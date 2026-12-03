@@ -8,7 +8,7 @@ import type {} from "../../test/v2-wide-only.client";
 import { measureV2Layout } from "./testing";
 
 // A task for a wide screen only (test/v2-wide-only.client.tsx): `Pane wideOnly` shows its content on a wide screen and
-// one sentence in its place on the phone, under the pane's head; `Button wide` is there on a wide screen only.
+// one sentence in its place on the phone, under the pane's head; `Button wideOnly` is there on a wide screen only.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss = "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; }";

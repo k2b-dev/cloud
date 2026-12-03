@@ -155,7 +155,7 @@ export default function TableScreen(props: TableScreenProps) {
                   icon="settings"
                   label={t().configureTable}
                   href={v2Paths.config(props.base.id, props.table.id)}
-                  wide
+                  wideOnly
                 />
                 <Show when={props.table.canWrite}>
                   <Button variant="primary" icon="plus" href={newRecord()} floats>

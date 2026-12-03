@@ -1,7 +1,7 @@
 import { render } from "solid-js/web";
 import { Bar, Button, Pane, Section, Text, Workspace } from "../src/v2";
 
-// A task for a wide screen only (`Pane wideOnly`, `Button wide`; test of src/v2/wide-only.browser.test.ts): a table's
+// A task for a wide screen only (`Pane wideOnly`, `Button wideOnly`; test of src/v2/wide-only.browser.test.ts): a table's
 // settings, with the deed that opens them in another pane's head. On the phone the settings say one sentence in place
 // of their content, and the deed is not there.
 
@@ -22,7 +22,7 @@ render(
           head={
             <Bar
               start={<Text type="lead">Kunden</Text>}
-              end={<Button variant="ghost" icon="settings" label="Tabelle einrichten" href="#einrichten" wide />}
+              end={<Button variant="ghost" icon="settings" label="Tabelle einrichten" href="#einrichten" wideOnly />}
             />
           }
         >
