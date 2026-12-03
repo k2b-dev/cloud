@@ -448,6 +448,15 @@ test("a failed 'Weitere laden' says so on its row and tries again on Enter (tabl
     await page.waitForFunction(() => document.querySelector("tr[data-more][data-failed]") !== null);
     expect(await more.textContent()).toContain("nicht geladen");
     expect(await more.getAttribute("aria-posinset")).toBe("51");
+    // the failed row keeps the room it held while loading (three rows), so nothing below it moves; its line closes it
+    const room = await more.evaluate((element) => {
+      const state = element.querySelector(".k2-state")!.getBoundingClientRect();
+      const above = element.previousElementSibling!.getBoundingClientRect();
+      const row = element.getBoundingClientRect();
+      return { rows: row.height / above.height, state: [state.height, state.bottom], row: [row.height, row.bottom] };
+    });
+    expect(room.rows).toBe(3);
+    expect(room.state).toEqual(room.row);
     await page.keyboard.press("Enter");
     await page.waitForFunction(() => document.activeElement?.textContent?.includes("IMG_00051") === true);
 

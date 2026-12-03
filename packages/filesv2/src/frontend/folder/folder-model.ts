@@ -30,7 +30,10 @@ export type FilesFolderProps = {
   search: { q: string; result: SearchResult | null } | null;
   /** The start of a search the address asked for that Files does not take (too long): the folder shows itself and says why. */
   refused: string | null;
-  /** The levels open in the tree (`open` in the address), each with its first page, so a reload shows them open again. */
+  /**
+   * The levels open in the tree (`open` in the address), each with its first page, so a reload shows them open again;
+   * a level that could not be read stands open without its things and `TREE_RESTART`, so the browser loads its start.
+   */
   open: [path: string, page: { items: FileEntry[]; next: string | null }][];
   /** What others and the person changed in the folder since the start of yesterday; null when it could not be read. */
   news: StartNews[] | null;
@@ -57,5 +60,20 @@ export const TREE_LEVELS = 6;
 export const OPEN_LEVELS = TREE_LEVELS;
 /** The address's order of open levels: by path, so a level always comes after the one it lies in. */
 export const byPath = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+/**
+ * The open levels the address keeps, by path, from the levels open on the page (`opened`, full paths, oldest first):
+ * only those the page shows (below the folder or below another open level), at most OPEN_LEVELS. Over the budget the
+ * oldest level without an open level below it leaves first, so a parent stays while it holds a kept level and the
+ * address never names a level without its parent (the server would drop it).
+ */
+export function keptLevels(folder: string, opened: readonly string[]): string[] {
+  const parentOf = (path: string) => path.split("/").slice(0, -1).join("/");
+  // by path a level comes after the one it lies in
+  const shown = new Set<string>();
+  for (const path of [...opened].sort(byPath)) if (parentOf(path) === folder || shown.has(parentOf(path))) shown.add(path);
+  const kept = opened.filter((path) => shown.has(path));
+  while (kept.length > OPEN_LEVELS) kept.splice(kept.findIndex((path) => !kept.some((other) => parentOf(other) === path)), 1);
+  return kept.sort(byPath);
+}
 /** Characters of a README the folder's side shows; the whole file opens beside its folder. */
 export const README_SHOWN = 1_200;

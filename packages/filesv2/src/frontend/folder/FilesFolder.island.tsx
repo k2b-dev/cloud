@@ -27,7 +27,7 @@ import { activityUrl, filesUrl } from "../urls";
 import { entrySign, pictureOf } from "../v2/entry-sign";
 import { createAction, FilesNav } from "../v2/files-nav";
 import { useFolderMessages } from "./folder-messages";
-import { byPath, type FilesFolderProps, type FolderLayout, OPEN_LEVELS } from "./folder-model";
+import { type FilesFolderProps, type FolderLayout, keptLevels, TREE_RESTART } from "./folder-model";
 import { type FolderListState, folderQuery, folderSearch, folderSearchQuery, folderState, listState } from "./folder-query";
 
 const parentOf = (path: string) => path.split("/").slice(0, -1).join("/");
@@ -214,7 +214,7 @@ export default function FilesFolder(props: FilesFolderProps) {
   const [children, setChildren] = createSignal<ReadonlyMap<string, FolderPage>>(new Map(props.open));
   const [expanded, setExpanded] = createSignal<readonly string[]>(props.open.map(([path]) => path));
   const below = (path: string) => (props.path ? path.slice(props.path.length + 1) : path);
-  /** The open levels in the order they were opened: the address keeps the last OPEN_LEVELS of them. */
+  /** The open levels in the order they were opened; the address keeps at most OPEN_LEVELS of them (`keptLevels`). */
   let opened = props.open.map(([path]) => path);
   const expand = (keys: string[]) => {
     setExpanded(keys);
@@ -222,15 +222,18 @@ export default function FilesFolder(props: FilesFolderProps) {
     // the address keeps them in place, by path; Back still leads to the page before
     const url = new URL(window.location.href);
     url.searchParams.delete("open");
-    for (const key of opened.slice(-OPEN_LEVELS).map(below).sort(byPath)) url.searchParams.append("open", key);
+    for (const key of keptLevels(props.path, opened).map(below)) url.searchParams.append("open", key);
     history.replaceState(history.state, "", url);
   };
   /** Levels that started again after a stale continuation; a second one in a row stops the level, until a retry. */
   const restartedLevels = new Set<string>();
   const loadChildren = async (entry: FileEntry, signal: AbortSignal, after?: string): Promise<void> => {
-    const page = await readPage(entry.path, after, signal).catch((error: unknown) => {
+    // an open level the server could not read stands open without its things (`TREE_RESTART`): its first page loads
+    // here, and a failure shows on its row of more with a retry
+    const from = after === TREE_RESTART ? undefined : after;
+    const page = await readPage(entry.path, from, signal).catch((error: unknown) => {
       // a level whose continuation went stale starts again from its first page, once
-      if (after && staleCursor(error) && !restartedLevels.has(entry.path)) return null;
+      if (from && staleCursor(error) && !restartedLevels.has(entry.path)) return null;
       restartedLevels.delete(entry.path);
       throw error;
     });
@@ -240,7 +243,7 @@ export default function FilesFolder(props: FilesFolderProps) {
     }
     setChildren((current) =>
       new Map(current).set(entry.path, {
-        items: [...(after ? (current.get(entry.path)?.items ?? []) : []), ...page.items],
+        items: [...(from ? (current.get(entry.path)?.items ?? []) : []), ...page.items],
         next: page.next,
       }),
     );

@@ -144,10 +144,11 @@ export async function loadFolder(
     const page = read(lists[(folderRead ? 1 : 0) + index]);
     return page && { items: page.items.filter((entry) => entry.directory), next: page.next };
   });
-  // a level that cannot be read now stays shut; it loads when the person opens it
-  const opened = open.map((path, index): FilesFolderProps["open"][number] | null => {
+  // a level that cannot be read now stays open without its things: the browser loads its start (`TREE_RESTART`), and
+  // a failure shows there with a retry, never as a level that silently closed
+  const opened = open.map((path, index): FilesFolderProps["open"][number] => {
     const page = read(lists[(folderRead ? 1 : 0) + sidebar.length + index]);
-    return page && [path, { items: page.items, next: page.next }];
+    return [path, page ? { items: page.items, next: page.next } : { items: [], next: TREE_RESTART }];
   });
   // a level whose folders were not read, or lie deeper, holds the way down alone until the person opens its others
   const tree = levels.map((level, index): FolderTreePages[number] => {
@@ -175,7 +176,7 @@ export async function loadFolder(
     directory,
     search,
     refused: options.refused ?? null,
-    open: opened.flatMap((level) => (level ? [level] : [])),
+    open: opened,
     news,
     readme,
     tree,

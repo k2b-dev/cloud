@@ -95,6 +95,8 @@ export const staleEntries: FileEntry[] = [
 export const sevenFolders: FileEntry[] = Array.from({ length: 7 }, (_, index) =>
   entry(`Raum ${index + 1}`, "2026-12-01T10:00:00Z", "felix", { directory: true }),
 );
+/** A folder inside "Raum 1", for levels inside levels at the address's budget. */
+export const roomNook: FileEntry[] = [entry("Nische", "2026-12-01T10:00:00Z", "felix", { directory: true, in: `${folder}/Raum 1` })];
 export const levelMore: FileEntry[] = [
   entry("Skizze Wand.png", "2026-12-01T09:30:00Z", "felix", { size: 410_000, in: `${folder}/Aufmaß` }),
 ];
@@ -163,6 +165,8 @@ export const folderStates: Record<string, () => FilesFolderProps> = {
     }),
   // levels open in the address: the server read their first pages, so a reload shows them open again
   "ordner-baum-offen": () => props("tree", { open: [[`${folder}/Aufmaß`, { items: levelFirst, next: "c2" }]] }),
+  // a level open in the address that the server could not read: it stands open and loads its start in the browser
+  "ordner-baum-offen-fehler": () => props("tree", { open: [[`${folder}/Aufmaß`, { items: [], next: TREE_RESTART }]] }),
   // a search Files does not take (more than eight words): the folder shows itself whole and says why
   "suche-zu-lang": () => props("list", { refused: "eins zwei drei vier fünf sechs sieben acht neun" }),
   suche: () => props("list", { directory: null, search: search("Angebot", searchHits, "s2"), state: searched("Angebot") }),

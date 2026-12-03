@@ -199,6 +199,7 @@ const open = async (state: string, width: number, height: number) => {
       if (at === folders.folderPath && !after) return json({ items: folders.folderEntries, next: null });
       if (at === folders.staleFolder && !after) return json({ items: folders.staleEntries, next: "stale-forever" });
       if (at === `${folders.folderPath}/Aufmaß/Pläne`) return json({ items: folders.plans, next: null });
+      if (at === `${folders.folderPath}/Raum 1`) return json({ items: folders.roomNook, next: null });
       if (at === folders.folderPath && after === "p2") return json({ items: folders.folderMore, next: null });
       if (at === `${folders.folderPath}/Aufmaß`)
         return json(after === "c2" ? { items: folders.levelMore, next: null } : { items: folders.levelFirst, next: "c2" });
@@ -645,7 +646,64 @@ test("the address keeps open levels by path, the last six opened, a level after 
   } finally {
     await seven.context.close();
   }
+  // a level inside a level at the budget: the oldest level without one below it leaves, never a parent before its
+  // level, so the address never names a level without its parent
+  const nested = await liveFolder("ordner-baum-sieben");
+  try {
+    const grid = nested.page.getByRole("treegrid");
+    const openLevel = async (name: string, path: string) => {
+      await grid.locator("tr[data-tree-row]", { hasText: name }).first().focus();
+      await nested.page.keyboard.press("ArrowRight");
+      await nested.page.waitForFunction((path) => new URLSearchParams(location.search).getAll("open").includes(path), path);
+    };
+    await openLevel("Raum 1", "Raum 1");
+    await openLevel("Nische", "Raum 1/Nische");
+    for (let index = 2; index <= 5; index++) await openLevel(`Raum ${index}`, `Raum ${index}`);
+    // the seventh: "Raum 1/Nische" is the oldest without a level below it ("Raum 1" holds it)
+    await grid.locator("tr[data-tree-row]", { hasText: "Raum 6" }).first().focus();
+    await nested.page.keyboard.press("ArrowRight");
+    await nested.page.waitForFunction(() => new URLSearchParams(location.search).getAll("open").includes("Raum 6"));
+    expect(await nested.page.evaluate(() => new URLSearchParams(location.search).getAll("open"))).toEqual([
+      "Raum 1",
+      "Raum 2",
+      "Raum 3",
+      "Raum 4",
+      "Raum 5",
+      "Raum 6",
+    ]);
+    expect(await grid.locator('tr[data-tree-row][aria-expanded="true"]', { hasText: "Nische" }).count()).toBe(1);
+    expect(nested.errors).toEqual([]);
+  } finally {
+    await nested.context.close();
+  }
 }, 90_000);
+
+test("an open level the server could not read stays open and loads its start; a failure shows there with a retry", async () => {
+  // the room between the open level and the folder after it: the level's things, or the row where they will stand
+  const room = (page: Page) =>
+    page.getByRole("treegrid").evaluate((grid) => {
+      const top = (name: string) =>
+        [...grid.querySelectorAll("tr[data-tree-row]")].find((row) => row.textContent?.includes(name))!.getBoundingClientRect().top;
+      return top("Fotos Baustelle") - top("Aufmaß");
+    });
+  // the server's page holds the level open, with the row where its things will stand
+  const still = await open("ordner-baum-offen-fehler", 1440, 900);
+  const before = await room(still.page);
+  await still.context.close();
+  failing.add(`entries:${folders.folderPath}/Aufmaß:`);
+  const { page, context, errors } = await liveFolder("ordner-baum-offen-fehler");
+  try {
+    await shown(page, "Weitere Einträge konnten nicht geladen werden.");
+    // the failure stands in the level's own row: nothing below it moves, and the level stays open
+    expect(await room(page)).toBe(before);
+    expect(await page.locator('tr[data-tree-row][aria-expanded="true"]', { hasText: "Aufmaß" }).count()).toBe(1);
+    await page.getByRole("button", { name: "Erneut versuchen" }).click();
+    await shown(page, "Skizze Ecke.png");
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
 
 test("a level the person opens stands in the address, so a reload reads it open again", async () => {
   const { page, context, errors } = await liveFolder("ordner-baum");

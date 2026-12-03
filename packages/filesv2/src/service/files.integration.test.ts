@@ -1741,7 +1741,8 @@ suite("Files service and durable bindings", () => {
       expect(listed).toContain("Projekte");
       hidden(listed);
 
-      // the old folder page, as the server renders it, with all three pages of the folder
+      // the folder page, as the server renders it (the v2 page reads every folder address; the later pages come
+      // through the API above)
       const { resolve } = await import("node:path");
       const { registerSsrTestPlugin } = await import("../../../ui/test/ssr-test-plugin");
       registerSsrTestPlugin({ dev: true, rootDir: resolve(import.meta.dir, "../.."), componentRoots: [] });
@@ -1771,9 +1772,8 @@ suite("Files service and durable bindings", () => {
         return html;
       };
       expect(await render({ path: "" })).toContain("Projekte");
-      const folder = await render({ path: "Projekte", pages: "3" });
+      const folder = await render({ path: "Projekte" });
       expect(folder).toContain("d-01");
-      expect(folder).toContain("y-Lesbar");
     } finally {
       for (const spy of spies) spy.mockRestore();
     }
