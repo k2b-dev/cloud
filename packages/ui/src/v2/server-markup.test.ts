@@ -1001,6 +1001,33 @@ test("Tools sends its place and the buttons and menus it holds in the server's m
   expect(markup.match(/class="k2-btn/g)?.length).toBe(2);
 });
 
+// A server's render binds nothing to the window: a test that lends the server a `window` and takes it back before the
+// render's owner is cleaned up failed between tests (#5406, menu columns listened for resize).
+test("a menu in columns listens to no window on the server, also where a window exists while it renders", async () => {
+  const { Menu } = await import("./menu");
+  const listened: string[] = [];
+  Reflect.set(globalThis, "window", {
+    innerWidth: 1440,
+    addEventListener: (type: string) => listened.push(type),
+    removeEventListener: () => {},
+  });
+  try {
+    renderToString(() =>
+      createComponent(Menu, {
+        label: "Weitere Aktionen",
+        columns: 3,
+        items: [
+          { title: "Bestellung", items: [{ label: "Bearbeiten" }] },
+          { title: "Versand", items: [{ label: "Etikett" }] },
+        ],
+      }),
+    );
+  } finally {
+    Reflect.deleteProperty(globalThis, "window");
+  }
+  expect(listened).toEqual([]);
+});
+
 test("a field that takes the focus says so in the server's markup, so the first page already has it there", () => {
   const markup = renderToString(() => createComponent(Input, { autofocus: true, value: "" }));
   expect(markup).toMatch(/<input[^>]* autofocus[ >=]/);

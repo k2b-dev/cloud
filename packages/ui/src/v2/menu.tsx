@@ -664,12 +664,13 @@ const MenuRoot = (incoming: MenuRootProps) => {
       if (props.columns && typeof window !== "undefined") setRoom(window.innerWidth);
     },
   }));
-  // a window that narrows while the menu is open takes columns away
-  if (typeof window !== "undefined") {
+  // a window that narrows while the menu is open takes columns away; only in the browser: a server's render never
+  // listens, also where a test gave it a `window` for a while
+  onMount(() => {
     const resized = () => setRoom(window.innerWidth);
     window.addEventListener("resize", resized);
     onCleanup(() => window.removeEventListener("resize", resized));
-  }
+  });
   return (
     <>
       <level.Trigger
