@@ -8522,12 +8522,12 @@
   column-gap: 20px;
   height: 20px;
   overflow: hidden;
-  /* 4 px after the name, less the gap after the empty first item (below) */
-  margin-left: -16px;
+  /* 4 px after the name, less the gap after the empty first item (below); on the name's side in either direction */
+  margin-inline-start: -16px;
 }
 /* an empty first item, so the first fact too goes whole into the unseen second row when it has no room beside the
-   name, instead of being cut on the first (a flex row always keeps its first item); the row starts one gap further
-   left (its `margin-left`), so the facts stand where they stood */
+   name, instead of being cut on the first (a flex row always keeps its first item); the row starts one gap earlier
+   (its `margin-inline-start`), so the facts stand where they stood */
 .k2-ui .k2-ohead-line-facts::before {
   content: "";
   flex: none;

@@ -197,6 +197,41 @@ for (const width of [1440, 390]) {
         // name lengths between: whatever stands beside the name stands whole
         for (const words of ["Angebot Eichenplatten – Liefertermin", "Angebot Eichenplatten – Liefertermin für die Werkstatt Nord"])
           expect((await measure(words)).halves).toBe(0);
+
+        // In both directions, at every width of the name (in 2 px steps), a fact that shows stands inside its row and
+        // touches neither the name nor the deeds (in RTL the row's start is on the right, beside the name).
+        for (const dir of ["ltr", "rtl"] as const) {
+          const found = await page.evaluate(
+            ({ pane, dir }) => {
+              document.documentElement.dir = dir;
+              const line = document.querySelector<HTMLElement>(`${pane} .k2-ohead-line`)!;
+              const title = line.querySelector<HTMLElement>(".k2-ohead-line-name")!;
+              const end = line.querySelector<HTMLElement>(".k2-ohead-line-end")!;
+              const facts = line.querySelector<HTMLElement>(".k2-ohead-line-facts")!;
+              const meets = (a: DOMRect, b: DOMRect) => a.left < b.right - 0.5 && b.left < a.right - 0.5;
+              title.textContent = "Angebot";
+              const widths: number[] = [];
+              for (let width = 60; width <= line.clientWidth; width += 2) {
+                // the name as wide as `width`, as a longer or shorter name would be
+                title.style.flex = "none";
+                title.style.width = `${width}px`;
+                const row = facts.getBoundingClientRect();
+                const others = [title.getBoundingClientRect(), end.getBoundingClientRect()];
+                const clash = [...facts.querySelectorAll<HTMLElement>(".k2-ohead-line-fact")]
+                  .map((fact) => fact.getBoundingClientRect())
+                  .filter((box) => box.width > 0 && box.top < row.bottom)
+                  .some((box) => box.left < row.left - 0.5 || box.right > row.right + 0.5 || others.some((other) => meets(box, other)));
+                if (clash) widths.push(width);
+              }
+              title.style.removeProperty("flex");
+              title.style.removeProperty("width");
+              return widths;
+            },
+            { pane, dir },
+          );
+          expect({ dir, found }).toEqual({ dir, found: [] });
+        }
+        await page.evaluate(() => document.documentElement.removeAttribute("dir"));
       });
     });
 
