@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { EventInvitationPrepareDataSchema } from "../capability-contracts";
 import {
   buildCalendarResponse,
@@ -6,6 +7,11 @@ import {
   parseCalendarInvitation,
   preparedEventInvitationCalendarFits,
 } from "./calendar-invitations";
+
+const exchangeInvitation = readFileSync(
+  new URL("../../../../scripts/fixtures/exchange-invitation.ics", import.meta.url),
+  "utf8",
+).replaceAll("\n", "\r\n");
 
 const request = `BEGIN:VCALENDAR\r
 VERSION:2.0\r
@@ -26,6 +32,18 @@ END:VCALENDAR\r
 `;
 
 describe("calendar invitation protocol", () => {
+  test("parses an Exchange/Teams invitation with a Windows time zone and vendor properties", () => {
+    expect(parseCalendarInvitation(exchangeInvitation)).toMatchObject({
+      ok: true,
+      data: {
+        title: "Partner planning",
+        startsAt: "2026-12-10T08:00:00.000Z",
+        endsAt: "2026-12-10T09:00:00.000Z",
+        recurrenceRule: null,
+        description: "Join the planning meeting.\nhttps://teams.microsoft.com/l/meetup-join/fixture",
+      },
+    });
+  });
   test("prepared calendar payload guard enforces the declared capability limit", () => {
     const calendar = EventInvitationPrepareDataSchema.shape.calendar;
     const limit = calendar.maxLength;
