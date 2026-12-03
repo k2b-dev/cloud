@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, spyOn } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { ServiceAccountSchema, type User } from "@k2b/cloud/contracts";
 import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
+import { RsqlTransportError } from "@k2b/cloud/services/rsql";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
@@ -9,12 +10,14 @@ import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../
 import { gridsCapabilities } from "../capabilities";
 import { GridsBase } from "../engine/base";
 import { frozenClock } from "../engine/engine.test-fixture";
-import { applySchema } from "../engine/schema-change";
+import { applySchema, currentBackup } from "../engine/schema-change";
+import { GridsDbError } from "../engine/store";
 import * as lifetimes from "../engine/table-lifetimes";
 import { activeTableIdentity, tableLifetimes } from "../engine/table-lifetimes";
 import { testUuid } from "../integration-test-utils";
 import { type BaseCaller, grantBaseAccess } from "./access";
 import { createBase, deleteBase, openBase, restoreBackup } from "./bases";
+import { GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 import { createHold, getRetentionPolicy, listHolds, listRetentionPolicies, releaseHold, setRetentionPolicy } from "./retention";
 import type { RetentionPolicyInput } from "./retention-contracts";
 import { defineRetentionSchema } from "./retention-schema";
@@ -176,7 +179,7 @@ describe("Grids v2 retention foundations", () => {
 
   retentionTest("an unavailable incarnation reader never commits a table policy or hold", async () => {
     const id = await fixture();
-    const reader = spyOn(lifetimes, "activeTableIdentity").mockRejectedValue(new Error("unavailable incarnation"));
+    const reader = spyOn(lifetimes, "activeTableIdentity").mockRejectedValue(new GridsDbError("unavailable incarnation", "unavailable"));
     try {
       expect(await setPolicy(id, "entry", { revision: 0, minimumDays: 30 }, caller)).toMatchObject({ ok: false, error: { status: 503 } });
       expect(
@@ -187,6 +190,64 @@ describe("Grids v2 retention foundations", () => {
     }
     expect(await getPolicy(id, "entry", caller)).toMatchObject({ ok: true, data: null });
     expect(await listHolds(id, { status: "all" }, caller)).toMatchObject({ ok: true, data: { entries: [] } });
+  });
+
+  retentionTest("transport errors are unavailable, but programming errors escape the incarnation check", async () => {
+    const id = await fixture();
+    const reader = spyOn(lifetimes, "activeTableIdentity").mockRejectedValue(new RsqlTransportError("rsql_timeout"));
+    try {
+      expect(await setPolicy(id, "entry", { revision: 0, minimumDays: 30 }, caller)).toMatchObject({ ok: false, error: { status: 503 } });
+      reader.mockRejectedValue(new TypeError("broken incarnation reader"));
+      await expect(setPolicy(id, "entry", { revision: 0, minimumDays: 30 }, caller)).rejects.toThrow("broken incarnation reader");
+    } finally {
+      reader.mockRestore();
+    }
+    expect(await getPolicy(id, "entry", caller)).toMatchObject({ ok: true, data: null });
+  });
+
+  retentionTest("an active table hold refuses catalog-less and partial backups before a restore can backfill identities", async () => {
+    const host = new PlatformHost(async () => GRIDS_RSQL_BUDGETS.resultBytes * 64);
+    for (const shape of ["missing", "partial"] as const) {
+      const id = await fixture();
+      const tableId = identity(id, "entry");
+      expect((await removeTable(id, "third", { version: 2 }, caller)).ok).toBe(true);
+      const opened = await openBase(id, caller, "admin");
+      if (!opened.ok) throw new Error(opened.error.message);
+      const backup = await currentBackup(opened.data.store);
+      if (!backup) throw new Error("Missing fixture backup");
+      const target = await host.open(backup);
+      await target.transaction(
+        shape === "missing"
+          ? [{ sql: "DROP TABLE grids_table_lifetimes" }, { sql: "DELETE FROM grids_meta WHERE key = 'table_lifetimes'" }]
+          : [{ sql: "UPDATE grids_meta SET value = '0' WHERE key = 'table_lifetimes'" }],
+      );
+      const held = { ...holdInput(), scope: { type: "table" as const, table: "entry", tableId } };
+      expect((await createHold(id, held, caller)).ok).toBe(true);
+      const [before] = await sql`SELECT generation,object FROM grids.v2_bases WHERE id=${id}::uuid`;
+      expect(await restoreBackup(id, { version: 3, before: 3 }, caller)).toMatchObject({
+        ok: false,
+        error: { status: 409, code: "BACKUP_IDENTITY_UNKNOWN" },
+      });
+      expect((await sql`SELECT generation,object FROM grids.v2_bases WHERE id=${id}::uuid`)[0]).toEqual(before);
+      expect(await activeTableIdentity(opened.data.store, "entry")).toBe(tableId);
+      expect(await listHolds(id, { tableId }, caller)).toMatchObject({ ok: true, data: { entries: [{ id: held.id }] } });
+      expect((await releaseHold(id, held.id, { reason: "Release before legacy restore" }, caller)).ok).toBe(true);
+      expect(await restoreBackup(id, { version: 3, before: 3 }, caller)).toMatchObject({ ok: true, data: { schemaVersion: 4 } });
+    }
+  });
+
+  retentionTest("a complete backup keeps the held identity, and retention services refuse a trashed base", async () => {
+    const id = await fixture();
+    const tableId = identity(id, "entry");
+    expect((await removeTable(id, "third", { version: 2 }, caller)).ok).toBe(true);
+    expect((await createHold(id, { ...holdInput(), scope: { type: "table", table: "entry", tableId } }, caller)).ok).toBe(true);
+    expect(await restoreBackup(id, { version: 3, before: 3 }, caller)).toMatchObject({ ok: true, data: { schemaVersion: 4 } });
+    const restored = await openBase(id, caller, "admin");
+    if (!restored.ok) throw new Error(restored.error.message);
+    expect(await activeTableIdentity(restored.data.store, "entry")).toBe(tableId);
+    expect((await deleteBase(id, caller)).ok).toBe(true);
+    expect(await listHolds(id, {}, caller)).toMatchObject({ ok: false, error: { status: 404 } });
+    expect(await getRetentionPolicy(id, tableId, caller)).toMatchObject({ ok: false, error: { status: 404 } });
   });
 
   retentionTest("one table period has no default, disables without losing its revision, and rejects stale writes", async () => {

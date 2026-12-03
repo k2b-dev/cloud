@@ -37,11 +37,18 @@ overwrite a later disable/re-enable cycle.
 
 Policy DTOs include `tableId` and the stored table name. Reads address the
 UUID; policy mutations also supply the route name and verify their match
-against the current engine under the base lock. A stale UUID returns 409,
-even if the replacement table has the same name or revision. Removed
+against the current engine under the base lock. A stale UUID returns 409
+if a replacement table has the same name, even if its revision matches;
+if the name no longer exists, the mutation returns 404. Removed
 incarnations retain their stored policy, but cannot receive a new policy
 until they are active again. An unavailable identity reader refuses the
 mutation with 503.
+
+A backup without a complete incarnation catalog cannot be restored while
+an active table hold exists (`BACKUP_IDENTITY_UNKNOWN`, 409). The check and
+restore hold the same base lock. A base in the trash currently returns 404
+from these retention services; placing or changing holds there awaits the
+guard integration.
 
 The engine integration must apply this single period to draft records from
 their authoritative deletion time, historical audit images from the event

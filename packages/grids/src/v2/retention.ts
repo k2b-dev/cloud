@@ -1,10 +1,12 @@
 import { sql } from "@k2b/cloud";
 import { hasPermission, lockAccessMutationAuthority, userFromActor } from "@k2b/cloud/server";
-import { audit } from "@k2b/cloud/services";
+import { audit, logger } from "@k2b/cloud/services";
+import { RsqlTransportError } from "@k2b/cloud/services/rsql";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import { z } from "zod";
 import { GridsBase } from "../engine/base";
+import { GridsDbError } from "../engine/store";
 import { activeTableIdentity } from "../engine/table-lifetimes";
 import { gridsLive, gridsLiveKey } from "../service/live";
 import { type BaseCaller, basePermission } from "./access";
@@ -67,6 +69,7 @@ const holdView = (row: HoldRow): Hold => ({
   releaseReason: row.release_reason,
 });
 const Uuid = z.string().uuid();
+const log = logger("grids:v2-retention");
 const Cursor = z.discriminatedUnion("kind", [
   z.object({ base: Uuid, kind: z.literal("policy"), key: Uuid }).strict(),
   z.object({ base: Uuid, kind: z.literal("hold"), at: z.string().datetime({ offset: true }), id: Uuid }).strict(),
@@ -131,7 +134,9 @@ async function tableMatches(tx: SQL, baseId: string, table: string, tableId: str
     if (!engine.schema.tables.some((t) => t.name === table)) return fail(err.notFound("Table"));
     const current = await activeTableIdentity(store, table);
     return current === tableId.toLowerCase() ? ok(undefined) : fail(err.conflict("The table's incarnation changed. Read it again."));
-  } catch {
+  } catch (error) {
+    if (!(error instanceof GridsDbError) && !(error instanceof RsqlTransportError)) throw error;
+    log.warn("The table incarnation could not be checked", { baseId, table, code: error.code, error: error.message });
     return fail(err.unavailable("The table's incarnation cannot be checked right now."));
   }
 }
