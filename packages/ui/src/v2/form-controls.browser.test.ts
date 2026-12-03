@@ -226,6 +226,19 @@ for (const touch of [false, true])
     );
   });
 
+test("a held switch: a press asks its holder and the box stays as the holder keeps it", async () => {
+  await withPage(async (page) => {
+    const toggle = page.getByRole("switch", { name: "Erst fragen", exact: true });
+    await page.locator("label").filter({ has: toggle }).click();
+    expect(await deeds(page)).toEqual(["asked true"]);
+    expect(await toggle.isChecked()).toBe(false);
+    expect(await page.locator('[data-k2-part="Check"]', { has: toggle }).locator(".k2-switch").getAttribute("data-checked")).toBeNull();
+    // the next press asks the same again, not the opposite of a box the holder never set
+    await page.locator("label").filter({ has: toggle }).click();
+    expect(await deeds(page)).toEqual(["asked true", "asked true"]);
+  });
+});
+
 test("server markup: the code is one named input under drawn boxes, the folded group's content is not sent", () => {
   expect(markup).toContain('autocomplete="one-time-code"');
   expect(markup).toContain('maxlength="6"');
