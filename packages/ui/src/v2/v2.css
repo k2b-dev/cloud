@@ -11357,6 +11357,11 @@
     box-shadow: var(--k2-float);
     z-index: 4;
   }
+  /* while changes wait, the UnsavedBar stands at the bottom of its pane: the floating main action stands above it
+     (16 + 44 + 8 px), never on its "Speichern", as every floating layer stacks above the bar under it */
+  .k2-ui .k2-ws:has(.k2-scroll > .k2-unsaved) > .k2-fab {
+    bottom: calc(16px + 44px + 8px + env(safe-area-inset-bottom, 0px));
+  }
   /* the page leaves room under its end for the floating main action (16 + 48 + 16 px), so the last row stays readable
      when scrolled to the end: the outermost pane of a workspace with that action ends in a spacer, and so does the
      last pane of a split that stands in its place that the phone shows (the empty place of a detail is not there) */
