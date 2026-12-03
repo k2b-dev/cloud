@@ -356,7 +356,7 @@ describe("Grids v2 trash services", () => {
     const record = String(row.id);
     must(await deleteRecord(id, "entries", record, { revision: 0 }, manager));
     const object = `${id}:g1.pool`;
-    await host.copy(id, object);
+    await host.nextGeneration(id, object);
     await sql`UPDATE grids.v2_bases SET generation=1,object=${object} WHERE id=${id}::uuid`;
     await host.remove(id, { backup: false });
     const meter = await meterSql();
