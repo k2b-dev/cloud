@@ -46,7 +46,7 @@ export const fullShards = { unit: 15, webkit: 30, integration: 7 } as const;
 
 type Kind = keyof typeof fullShards;
 
-/** Use the runner's measured plan, including the median weight for new suites, without raising its target. */
+/** Use the runner's measured plan, including its estimate for new suites, without raising its target. */
 export const measuredShardCount = (kind: Kind, suites: TestSuite[], weights: TestWeights = committedWeights, minimum = 1): number => {
   if (suites.length === 0) return minimum;
   const table = kind === "webkit" ? weights.browser : weights[kind];

@@ -209,7 +209,7 @@ jobs:
     strategy:
       fail-fast: false
       # All three modes balance measured suite times from scripts/test-weights.json:
-      # longest first; unknown suites use the median. Choose the smallest count
+      # longest first; unknown suites use the median (integration: the 90th percentile). Choose the smallest count
       # with a predicted slowest shard <= 15 min for unit/integration;
       # WebKit reserves more headroom as described below.
       # Unit timings are maxima from the twelve runs 46211307791 to 46214033922
