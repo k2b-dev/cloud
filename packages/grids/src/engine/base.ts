@@ -1,4 +1,7 @@
 import { Database } from "bun:sqlite";
+import { open, stat, unlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   AUDIT_ID,
   bootstrap,
@@ -561,19 +564,54 @@ export async function applyChange(base: GridsBase, actor: Actor, step: ChangeTyp
 
 // ---------- Export and import ----------
 
-/** Import never trusts executable schema from a file: Grids rebuilds DDL and triggers from metadata. */
+/** Install only a fully rebuilt and verified import; no untrusted file reaches the host. */
 export async function importBase(
   host: Host,
   name: string,
   file: Uint8Array,
   clock: () => string,
-  /** The base's storage budget (its rsql quota); a larger file is refused before it is opened. */
   limits: { bytes: number },
 ): Promise<GridsBase> {
   if (file.byteLength > limits.bytes) throw new GridsDbError("file exceeds the base's storage budget", "import");
+  // The byte-oriented host seam remains for in-process callers. Transfer workers use paths and stream installation.
+  const input = join(tmpdir(), `grids-import-${crypto.randomUUID()}.sqlite`);
+  const output = `${input}.rebuilt`;
+  const source = await open(input, "wx", 0o600);
+  try {
+    try {
+      await source.writeFile(file);
+    } finally {
+      await source.close();
+    }
+    const rebuilt = await rebuildImport({ input, output }, limits);
+    return new GridsBase(await host.importFile(name, new Uint8Array(await Bun.file(rebuilt.file).arrayBuffer())), rebuilt.schema, clock);
+  } finally {
+    await Promise.all(
+      [input, output].map((path) =>
+        unlink(path).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== "ENOENT") throw error;
+        }),
+      ),
+    );
+  }
+}
+
+/**
+ * Rebuild an untrusted SQLite file on disk without contacting its storage host.
+ * The caller owns both private paths and their cleanup; output must not exist yet.
+ * Rows are copied and checked one at a time. Both handles close before returning the output path.
+ */
+export async function rebuildImport(
+  paths: { input: string; output: string },
+  /** Bounds both the input file and the rebuilt database, including derived indexes. */
+  limits: { bytes: number },
+): Promise<{ file: string; schema: BaseSchema }> {
+  if (!Number.isSafeInteger(limits.bytes) || limits.bytes <= 0)
+    throw new GridsDbError("the import storage budget must be a positive safe integer", "import");
+  if ((await stat(paths.input)).size > limits.bytes) throw new GridsDbError("file exceeds the base's storage budget", "import");
   let src: Database;
   try {
-    src = Database.deserialize(file, { readonly: true, safeIntegers: true });
+    src = new Database(paths.input, { readonly: true, safeIntegers: true });
   } catch (e) {
     throw new GridsDbError(`not a sound SQLite file: ${(e as Error).message}`, "import");
   }
@@ -581,6 +619,8 @@ export async function importBase(
     try {
       src.run("PRAGMA trusted_schema = OFF");
       src.run("PRAGMA cell_size_check = ON");
+      src.run("PRAGMA temp_store = FILE");
+      src.run("PRAGMA mmap_size = 0");
       const [check] = src.query("PRAGMA quick_check").values();
       if (check?.[0] !== "ok") throw new Error(String(check?.[0]));
     } catch (e) {
@@ -593,13 +633,26 @@ export async function importBase(
         "table" && !(src.query("SELECT count(*) AS n FROM pragma_table_xinfo(?) WHERE hidden <> 0").get(name) as { n: bigint }).n;
     if (!isTable("grids_meta")) throw new GridsDbError("grids_meta is not a table", "import");
     const meta = Object.fromEntries(
-      (src.query("SELECT key, value FROM grids_meta").all() as { key: string; value: string }[]).map((r) => [r.key, r.value]),
+      (
+        src.query("SELECT key, value FROM grids_meta WHERE key IN ('format', 'schema') LIMIT 2").all() as { key: string; value: string }[]
+      ).map((r) => [r.key, r.value]),
     );
     if (meta.format !== "1") throw new GridsDbError("unknown base format", "import");
     const schema = parseSchema(JSON.parse(meta.schema ?? "null"));
-    const out = new Database(":memory:");
+    const destination = await open(paths.output, "wx", 0o600);
+    await destination.close();
+    const out = new Database(paths.output);
     try {
+      const pageSize = out.query<{ page_size: number }, []>("PRAGMA page_size").get()!.page_size;
+      const pages = Math.floor(limits.bytes / pageSize);
+      if (pages < 1) throw new GridsDbError("rebuilt file exceeds the base's storage budget", "import_too_large");
+      out.run(`PRAGMA max_page_count = ${pages}`);
+      // This is a new, private scratch file, never published before all checks pass. Discard it
+      // after any error: disabling rollback avoids a second database-sized journal or RAM copy.
+      out.run("PRAGMA journal_mode = OFF");
       out.run("PRAGMA foreign_keys = OFF");
+      out.run("PRAGMA temp_store = FILE");
+      out.run("PRAGMA mmap_size = 0");
       const tx = out.transaction(() => {
         // Plain tables first, data second, triggers last: copied rows keep ids, stamps and final state.
         for (const sql of metaTables.filter((s) => !s.startsWith("CREATE TRIGGER") && !s.startsWith("INSERT"))) out.run(sql);
@@ -609,9 +662,9 @@ export async function importBase(
         }
         const copy = (table: string, cols: string[]) => {
           if (!isTable(table)) throw new GridsDbError(`${table} is not a table`, "import");
-          const sel = src.query(`SELECT ${cols.map(q).join(", ")} FROM ${q(table)}`);
+          const sel = src.query<Row, []>(`SELECT ${cols.map(q).join(", ")} FROM ${q(table)}`);
           const ins = out.query(`INSERT INTO ${q(table)} (${cols.map(q).join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`);
-          for (const r of sel.values()) ins.run(...r.map(plainValue));
+          for (const r of sel.iterate()) ins.run(...cols.map((column) => plainValue(r[column])));
         };
         copy("grids_meta", ["key", "value"]);
         copy("grids_context", ["id"]);
@@ -624,7 +677,7 @@ export async function importBase(
         for (const t of schema.tables) {
           const own = t.fields.filter((f) => gridsOnly(t, f));
           if (!own.length) continue;
-          for (const stored of out.query(`SELECT * FROM ${q(t.name)}`).all() as Row[]) {
+          for (const stored of out.query<Row, []>(`SELECT * FROM ${q(t.name)}`).iterate()) {
             const input: Row = { ...stored };
             for (const f of t.fields) if (jsonField(f)) input[f.name] = JSON.parse(stored[f.name] as string);
             let again: Row;
@@ -659,20 +712,20 @@ export async function importBase(
           for (const tr of tableTriggers(t, schema)) out.run(tr.sql);
         }
       });
-      try {
-        tx();
-      } catch (e) {
-        if (e instanceof GridsDbError) throw e;
-        // A copied row that breaks a column rule (CHECK, NOT NULL, UNIQUE, type) refuses the whole file.
-        throw new GridsDbError(`imported rows break a rule: ${(e as Error).message}`, "import");
-      }
+      tx();
       out.run("PRAGMA foreign_keys = ON");
-      const fk = out.query("PRAGMA foreign_key_check").all();
-      if (fk.length) throw new GridsDbError("broken references in import", "import");
-      const imported = new GridsBase(await host.importFile(name, new Uint8Array(out.serialize())), schema, clock);
-      await reindexSearch(imported);
-      await verify(imported);
-      return imported;
+      const fk = out.query("PRAGMA foreign_key_check").get();
+      if (fk) throw new GridsDbError("broken references in import", "import");
+      reindexSearch(out, schema);
+      await verifyRows(schema, async (sql, params = []) => out.query(sql).all(...params) as Row[]);
+      return { file: paths.output, schema };
+    } catch (e) {
+      if (e instanceof GridsDbError) throw e;
+      // The page limit also applies to FTS rebuilding after the copy transaction.
+      if (e instanceof Error && "code" in e && e.code === "SQLITE_FULL")
+        throw new GridsDbError("rebuilt file exceeds the base's storage budget", "import_too_large");
+      // A copied row that breaks a column rule (CHECK, NOT NULL, UNIQUE, type) refuses the whole file.
+      throw new GridsDbError(`imported rows break a rule: ${(e as Error).message}`, "import");
     } finally {
       out.close();
     }
@@ -700,26 +753,30 @@ function gridsOnly(t: Table, f: Field): boolean {
 }
 
 /** Rebuild FTS rows for imported data (no triggers fired during the copy). */
-async function reindexSearch(base: GridsBase) {
-  for (const t of base.schema.tables) {
+function reindexSearch(db: Database, schema: BaseSchema) {
+  for (const t of schema.tables) {
     if (!searchDdl(t)) continue;
-    const ins = tableTriggers(t, base.schema).find((x) => x.name.endsWith("_fts_ins"))!;
+    const ins = tableTriggers(t, schema).find((x) => x.name.endsWith("_fts_ins"))!;
     const body = /VALUES \(NEW\.id, (.*)\); END$/.exec(ins.sql)![1]!.replaceAll("NEW.", "r.");
-    await base.store.transaction([{ sql: `INSERT INTO ${q(`${t.name}_search`)} (rowid, body) SELECT r.id, ${body} FROM ${q(t.name)} r` }]);
+    db.run(`INSERT INTO ${q(`${t.name}_search`)} (rowid, body) SELECT r.id, ${body} FROM ${q(t.name)} r`);
   }
 }
 
 /** Integrity check: Summe fields equal their lists, Summe über Verweis equals a fresh recount. */
 export async function verify(base: GridsBase) {
-  for (const t of base.schema.tables)
+  return verifyRows(base.schema, (sql, params) => base.store.query(sql, params));
+}
+
+async function verifyRows(schema: BaseSchema, query: BaseStore["query"]) {
+  for (const t of schema.tables)
     for (const f of t.fields)
       if (f.type === "refsum") {
-        const [r] = await base.store.query(
+        const [r] = await query(
           `SELECT count(*) AS n FROM ${q(t.name)} p LEFT JOIN ${q(`grids_sums_${t.name}`)} s ON s.id = p.id WHERE s.${q(f.name)} IS NOT coalesce((SELECT sum(c.${q(f.of)}) FROM ${q(f.table)} c WHERE c.${q(f.ref)} = p.id), 0)`,
         );
         if ((r!.n as number) > 0) throw new GridsDbError(`${t.name}.${f.name} does not match its rows`, "sum");
       } else if (f.type === "sum") {
-        const [r] = await base.store.query(
+        const [r] = await query(
           `SELECT count(*) AS n FROM ${q(t.name)} r WHERE r.${q(f.name)} IS NOT coalesce((SELECT sum(json_extract(j.value, ?)) FROM json_each(r.${q(f.list)}) j), 0)`,
           [`$.${f.of}`],
         );

@@ -84,23 +84,36 @@ export async function baseBytes(id: string): Promise<number> {
 /** Bases of this app in the installation's shared rsql. `bytes` is a base's storage budget. */
 export class PlatformHost implements Host {
   readonly kind = "platform";
-  constructor(private readonly bytes: () => Promise<number>) {}
+  constructor(
+    private readonly bytes: () => Promise<number>,
+    private readonly signal?: AbortSignal,
+  ) {}
   private database(id: string, signal?: AbortSignal) {
     return transport(() => connectRsql(GRIDS_RSQL_BUDGETS).database(id, { signal }));
   }
   /** `signal` ends every request of the store, for work with a deadline of its own. */
-  async open(id: string, signal?: AbortSignal): Promise<BaseStore> {
+  async open(id: string, signal = this.signal): Promise<BaseStore> {
     return new PlatformBase(id, await this.database(id, signal), this);
   }
   async create(id: string): Promise<BaseStore> {
-    const db = await this.database(id);
+    const db = await this.database(id, this.signal);
     const bytes = await this.bytes();
     await transport(async () => unwrap(await db.create(bytes, GRIDS_RSQL_BUDGETS.statementMs), "unavailable"));
     return new PlatformBase(id, db, this);
   }
-  /** Import arrives with slice 9; the platform API has no import yet. */
-  async importFile(): Promise<BaseStore> {
-    throw new GridsDbError("import is not available yet", "unavailable");
+  /** Only the engine's rebuilt SQLite file reaches this fresh, private object. */
+  async importFile(id: string, file: Uint8Array): Promise<BaseStore> {
+    await this.create(id);
+    const db = await this.database(id, this.signal);
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(file);
+        controller.close();
+      },
+    });
+    await transport(async () => unwrap(await db.import(body), "import"));
+    await transport(async () => unwrap(await db.configure(await this.bytes(), GRIDS_RSQL_BUDGETS.statementMs), "import"));
+    return this.open(id);
   }
   /**
    * Every copy of a base (its backups and what an interrupted change or restore left), complete and in order: the

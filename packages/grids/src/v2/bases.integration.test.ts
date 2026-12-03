@@ -151,9 +151,31 @@ describe("Grids v2 base directory", () => {
     const base = await createBase({ name: "Probe" }, anna.caller);
     if (!base.ok) throw new Error(base.error.message);
     const grants = (await listBaseAccess(base.data.id)).map((entry) => entry.id);
+    const transfers = [testUuid(), testUuid(), testUuid()];
+    for (const [index, transfer] of transfers.entries()) {
+      await sql`INSERT INTO grids.v2_transfers
+        (id, owner, subject, request_key, kind, source_base_id, name, file_name, max_bytes, status, run_token, expires_at)
+        VALUES (${transfer}::uuid, ${"account:" + anna.user.id}, '{}'::jsonb, ${testUuid()}::uuid,
+          ${index === 2 ? "import" : "export"}, ${base.data.id}::uuid, 'Fixture', 'fixture.sqlite', 1048576,
+          ${index === 1 ? "running" : "ready"}, ${index === 1 ? testUuid() : null}::uuid, '2099-01-01')`;
+      await sql`INSERT INTO grids.v2_transfer_chunks (transfer_id, side, part, body)
+        VALUES (${transfer}::uuid, 'output', 0, ${Buffer.from("fixture")})`;
+    }
     const denied = await deleteBase(base.data.id, ben.caller);
     expect(denied.ok ? 200 : denied.error.status).toBe(404);
+    expect((await sql`SELECT transfer_id FROM grids.v2_transfer_chunks WHERE transfer_id IN ${sql(transfers)}`).length).toBe(3);
     expect((await deleteBase(base.data.id, anna.caller)).ok).toBe(true);
+    expect(
+      await sql<
+        { status: string; error: string | null; run_token: string | null }[]
+      >`SELECT status, error, run_token FROM grids.v2_transfers WHERE id IN ${sql(transfers.slice(0, 2))}`,
+    ).toEqual([
+      { status: "expired", error: "source_deleted", run_token: null },
+      { status: "expired", error: "source_deleted", run_token: null },
+    ]);
+    expect(
+      await sql<{ transfer_id: string }[]>`SELECT transfer_id FROM grids.v2_transfer_chunks WHERE transfer_id IN ${sql(transfers)}`,
+    ).toEqual([{ transfer_id: transfers[2]! }]);
     expect((await getBase(base.data.id, anna.caller)).ok).toBe(false);
     const [left] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM auth.access WHERE id IN ${sql(grants)}`;
     expect(left!.n).toBe(0);
@@ -952,6 +974,60 @@ describe("Grids v2 base directory", () => {
         .catch(() => true);
     for (let page = 0; page < 64 && !(await gone()); page++) await sweepOrphanObjects();
     expect(await gone()).toBe(true);
+  });
+
+  baseTest("orphan collection preserves non-expired import targets until their retry window ends", async () => {
+    const host = new PlatformHost(async () => 1_048_576);
+    const targets: { id: string; object: string; transfer: string; protected: boolean }[] = [];
+    for (const [status, expired] of [
+      ["uploading", false],
+      ["queued", false],
+      ["running", false],
+      ["failed", false],
+      ["cancelled", false],
+      ["running", true],
+      ["ready", false],
+    ] as const) {
+      const id = testUuid();
+      const transfer = testUuid();
+      const object = `${id}:g0.${transfer}`;
+      targets.push({ id, object, transfer, protected: !expired && status !== "ready" });
+      await sql`INSERT INTO grids.v2_transfers
+        (id, owner, subject, request_key, kind, target_base_id, name, file_name, max_bytes, status, expires_at)
+        VALUES (${transfer}::uuid, ${"account:" + anna.user.id}, '{}'::jsonb, ${testUuid()}::uuid,
+          'import', ${id}::uuid, 'Fixture', 'fixture.sqlite', 1048576, ${status},
+          now() + ${expired ? -1 : 1} * interval '1 hour')`;
+      await GridsBase.create(host, object, { version: 1, tables: [] }, frozenClock());
+    }
+    const exists = (id: string) =>
+      host
+        .open(id)
+        .then((store) => store.query("SELECT 1"))
+        .then(
+          () => true,
+          () => false,
+        );
+    try {
+      // Two complete prefix cycles also cover a cursor left by a previous collection.
+      for (let page = 0; page < 32; page++) await sweepOrphanObjects();
+      for (const target of targets) expect(await exists(target.object)).toBe(target.protected);
+      const meter = await meterSql();
+      try {
+        const counts = [];
+        for (let prefix = 0; prefix < 16; prefix++) counts.push((await meter.during(() => sweepOrphanObjects())).length);
+        // One platform object listing, plus one combined lookup for a page with base IDs.
+        expect(Math.max(...counts)).toBe(2);
+      } finally {
+        await meter.close();
+      }
+      await sql`UPDATE grids.v2_transfers SET expires_at = now() - interval '1 hour'
+        WHERE id IN ${sql(targets.map((target) => target.transfer))}`;
+      for (let page = 0; page < 32; page++) await sweepOrphanObjects();
+      for (const target of targets) expect(await exists(target.object)).toBe(false);
+    } finally {
+      for (const target of targets) await host.remove(target.object, { backup: false });
+      await sql`DELETE FROM grids.v2_transfers WHERE id IN ${sql(targets.map((target) => target.transfer))}`;
+    }
   });
 
   baseTest("managers are named only while Grids v2 is on; a Code account is named as the platform names it", async () => {
