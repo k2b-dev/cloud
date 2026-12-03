@@ -55,6 +55,7 @@ import {
   serviceAccountCredentials,
   webauthn,
 } from "../services";
+import { hasReservedEmergencyUid } from "../services/accounts/identity";
 import { MandatePolicyV1Schema } from "../services/mandates";
 import { ConfirmedBrowserSignInError, requireConfirmedBrowserSignIn } from "../services/session/recent";
 import { coreSettings } from "../services/settings/api";
@@ -134,6 +135,11 @@ const lastingAccessMessage = (c: Context<AuthContext>, code: "REAUTHENTICATE" | 
  * The answer is null when allowed.
  */
 const sshKeyChangeDenied = async (c: Context<AuthContext>): Promise<Response | null> => {
+  if (hasReservedEmergencyUid(c.get("user")))
+    return c.json(
+      { code: "SIGN_IN_METHOD_UNAVAILABLE", message: lastingAccessApiMessages.resolve([getLocale(c)]).t.methodUnavailable },
+      403,
+    );
   if (auth.isAppSession(c)) return webOnly(c);
   const signIn = await auth.browserSignIn(c);
   if (!signIn)
@@ -248,16 +254,19 @@ export const createMeMandateRoutes = (
       const input = c.req.valid("json");
       return respond(
         c,
-        () =>
-          service.createPending({
-            authority: { kind: "interactive", userId: user.id },
-            subject: { type: "user", id: user.id },
-            ownerAppId: input.ownerAppId,
-            workloadType: input.workloadType,
-            workloadId: input.workloadId,
-            policy: input.policy,
-            expiresAt: input.expiresAt,
-          }),
+        async () =>
+          localizeLastingAccessResult(
+            c,
+            await service.createPending({
+              authority: { kind: "interactive", userId: user.id },
+              subject: { type: "user", id: user.id },
+              ownerAppId: input.ownerAppId,
+              workloadType: input.workloadType,
+              workloadId: input.workloadId,
+              policy: input.policy,
+              expiresAt: input.expiresAt,
+            }),
+          ),
         201,
       );
     });
@@ -538,7 +547,7 @@ const app = new Hono<AuthContext>()
         401: jsonResponse(ErrorResponseSchema, "Authentication required"),
         403: jsonResponse(
           ErrorResponseSchema,
-          "SSH key changes need a confirmed browser sign-in (BROWSER_SIGN_IN_REQUIRED or REAUTHENTICATE), not the mobile app",
+          "SSH key changes need a confirmed browser sign-in (BROWSER_SIGN_IN_REQUIRED or REAUTHENTICATE), not the mobile app; the sign-in method may be unavailable (SIGN_IN_METHOD_UNAVAILABLE)",
         ),
       },
     }),
@@ -756,7 +765,7 @@ const app = new Hono<AuthContext>()
         401: jsonResponse(ErrorResponseSchema, "Authentication required"),
         403: jsonResponse(
           ErrorResponseSchema,
-          "Confirmed browser sign-in required (BROWSER_SIGN_IN_REQUIRED or REAUTHENTICATE), or models-only API turned off",
+          "Confirmed browser sign-in required (BROWSER_SIGN_IN_REQUIRED or REAUTHENTICATE), sign-in method unavailable (SIGN_IN_METHOD_UNAVAILABLE), or models-only API turned off",
         ),
       },
     }),
