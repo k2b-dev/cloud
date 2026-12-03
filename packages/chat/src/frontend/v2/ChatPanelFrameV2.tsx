@@ -57,14 +57,16 @@ export default function ChatPanelFrameV2(props: ChatPanelFrameV2Props): JSX.Elem
   const locale = useLocale();
   const t = () => chatMessages.resolve([locale()]).t;
   const v2 = () => chatV2Messages.resolve([locale()]).t;
-  const back = (action: Action) => (
+  // One element for the pane's life: a detail computed anew (its chat loaded) changes the way back's words and address,
+  // never the link that holds the focus.
+  const back = (action: Accessor<Action>) => (
     <Button
       variant="ghost"
       icon="chevron-left"
-      label={action.label}
-      href={action.href}
-      onNavigate={action.onNavigate}
-      onClick={action.onClick}
+      label={action().label}
+      href={action().href}
+      onNavigate={action().onNavigate}
+      onClick={action().onClick}
     />
   );
   // One pane at a time: the list, an open chat, or its info, each deeper than the one before.
@@ -221,7 +223,7 @@ export default function ChatPanelFrameV2(props: ChatPanelFrameV2Props): JSX.Elem
                   <Bar
                     start={
                       <>
-                        {back(detail().back)}
+                        {back(() => detail().back)}
                         <RecordHead name={detail().head.name} kinds={detail().head.kinds} />
                         <Show when={detail().picker}>
                           {(picker) => (
@@ -262,7 +264,7 @@ export default function ChatPanelFrameV2(props: ChatPanelFrameV2Props): JSX.Elem
                 <Bar
                   start={
                     <>
-                      {back(info().back)}
+                      {back(() => info().back)}
                       <RecordHead name={v2().info} kinds={props.detail() ? [props.detail()!.head.name] : undefined} />
                     </>
                   }

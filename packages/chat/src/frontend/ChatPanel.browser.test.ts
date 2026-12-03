@@ -164,18 +164,22 @@ test("Chat in the panel shows all chats again after Unread, moves the focus with
     await page.keyboard.press("Enter");
     await shows(panel.locator(DETAIL_HEAD), "Project planning").waitFor();
     await focusOn("All chats");
-    // An open native popover (a picker) takes Escape first: it closes, the chat and the panel stay.
-    await panel.locator("html").evaluate(() => {
-      const popover = Object.assign(document.createElement("div"), { id: "picker", tabIndex: -1, popover: "auto", textContent: "Picker" });
-      document.body.append(popover);
-      popover.showPopover();
-      popover.focus();
-    });
-    await page.keyboard.press("Escape");
-    await chatFrame().waitForFunction(() => !document.querySelector("#picker")?.matches(":popover-open"));
-    await settled(page);
-    expect(await page.locator("[data-cloud-panel-frame]").count()).toBe(1);
-    await shows(panel.locator(DETAIL_HEAD), "Project planning").waitFor();
+    // An open native popover that the browser dismisses (auto: a picker; hint: a tip) takes Escape first: it closes,
+    // the chat and the panel stay.
+    for (const kind of ["auto", "hint"]) {
+      await panel.locator("html").evaluate((_html, kind) => {
+        const popover = Object.assign(document.createElement("div"), { id: `pop-${kind}`, tabIndex: -1, textContent: kind });
+        popover.setAttribute("popover", kind);
+        document.body.append(popover);
+        popover.showPopover();
+        popover.focus();
+      }, kind);
+      await page.keyboard.press("Escape");
+      await chatFrame().waitForFunction((kind) => !document.querySelector(`#pop-${kind}`)?.matches(":popover-open"), kind);
+      await settled(page);
+      expect(await page.locator("[data-cloud-panel-frame]").count()).toBe(1);
+      await shows(panel.locator(DETAIL_HEAD), "Project planning").waitFor();
+    }
     await panel.locator(DETAIL_HEAD).getByLabel("Chat info", { exact: true }).focus();
     await page.keyboard.press("Enter");
     await shows(panel.locator(DETAIL_HEAD), "Info").waitFor();
