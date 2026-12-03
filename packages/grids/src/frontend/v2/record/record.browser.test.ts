@@ -621,7 +621,9 @@ describe("Datensatz", () => {
         // with them, the dialog names the number the record takes; the values go with the finalising write
         await tab.locator("#gv-f-ust").fill("41,29");
         await tab.locator("#gv-f-brutto").fill("258,61");
-        // leaving the field commits it; a Tab would move on to the file field and scroll the head away
+        // leaving the field commits it. A Tab would focus the file field below and scroll the full head out of sight: its
+        // line (Pane headScrolls, #5379) then repeats the deeds, as designed, and a name finds the deed twice in the DOM
+        // although only the line's is in sight (the head-scroll test pins that each deed stands once in sight)
         await tab.locator("#gv-f-brutto").blur();
         const number = await own.engine.nextNumber("rechnungen");
         await tab.getByRole("button", { name: "Finalisieren" }).click();
@@ -688,7 +690,9 @@ describe("Datensatz", () => {
       const { tab, errors } = first;
       await tab.locator("#gv-f-ust").fill("41,29");
       await tab.locator("#gv-f-brutto").fill("258,61");
-      // leaving the field commits it; a Tab would move on to the file field and scroll the head away
+      // leaving the field commits it. A Tab would focus the file field below and scroll the full head out of sight: its
+        // line (Pane headScrolls, #5379) then repeats the deeds, as designed, and a name finds the deed twice in the DOM
+        // although only the line's is in sight (the head-scroll test pins that each deed stands once in sight)
       await tab.locator("#gv-f-brutto").blur();
       await tab.getByRole("button", { name: "Finalisieren" }).click();
       const dialog = tab.getByRole("dialog", { name: "Rechnung finalisieren?" });
@@ -723,7 +727,9 @@ describe("Datensatz", () => {
     try {
       await tab.locator("#gv-f-ust").fill("41,29");
       await tab.locator("#gv-f-brutto").fill("258,61");
-      // leaving the field commits it; a Tab would move on to the file field and scroll the head away
+      // leaving the field commits it. A Tab would focus the file field below and scroll the full head out of sight: its
+        // line (Pane headScrolls, #5379) then repeats the deeds, as designed, and a name finds the deed twice in the DOM
+        // although only the line's is in sight (the head-scroll test pins that each deed stands once in sight)
       await tab.locator("#gv-f-brutto").blur();
       // the next number answers only when the test lets it
       let answer = () => {};
