@@ -11,6 +11,10 @@ declare global {
     __k2Mounted?: boolean;
     /** Set before the fixture mounts: the list stands in a split inside a column whose status row holds the filters. */
     __selNested?: boolean;
+    /** Set before the fixture mounts: the head's end holds a second deed beside the primary, as a busy list's head does. */
+    __selHead?: boolean;
+    /** Set before the fixture mounts: what is chosen and whether a change waits as the page opens. */
+    __selStart?: { chosen: number; unsaved: boolean };
     __sel: {
       choose: (count: number) => void;
       all: () => void;
@@ -44,11 +48,12 @@ const root = document.getElementById("root");
 if (!root) throw new Error("selection-bar: #root is missing");
 // the list in a split inside a column whose status row holds the filters, as Files does
 const nested = window.__selNested === true;
+const start = window.__selStart;
 render(() => {
-  const [chosen, setChosen] = createSignal<readonly string[]>([]);
+  const [chosen, setChosen] = createSignal<readonly string[]>(rows.slice(0, start?.chosen ?? 0).map((row) => row.id));
   const [everything, setEverything] = createSignal(false);
   const [words, setWords] = createSignal(short);
-  const [unsaved, setUnsaved] = createSignal(0);
+  const [unsaved, setUnsaved] = createSignal(start?.unsaved ? 1 : 0);
   const [failed, setFailed] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
   const did: string[] = [];
@@ -82,9 +87,12 @@ render(() => {
             />
           }
           end={
-            <Button variant="primary" icon="plus" floats>
-              Neuer Artikel
-            </Button>
+            <>
+              {window.__selHead === true ? <Button icon="arrow-back-up">Retoure erfassen</Button> : undefined}
+              <Button variant="primary" icon="plus" floats>
+                Neuer Artikel
+              </Button>
+            </>
           }
         />
       }

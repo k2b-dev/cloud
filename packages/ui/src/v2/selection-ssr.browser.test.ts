@@ -13,11 +13,13 @@ import type {} from "../../test/v2-selection-ssr.client";
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 let browser: Browser;
 let client: string;
-let render: () => { html: string; script: string };
+type Render = () => { html: string; script: string };
+let render: Render;
+let renderChosen: Render;
 beforeAll(async () => {
   const server = resolve(mkdtempSync(resolve(tmpdir(), "k2-selection-ssr-")), "_ssr/server.js");
   await Bun.write(server, await bundleV2Entry("v2-selection-ssr.server.tsx", "ssr"));
-  ({ render } = await import(server));
+  ({ render, renderChosen } = await import(server));
   [browser, client] = await Promise.all([launchBrowser(), bundleV2Entry("v2-selection-ssr.client.tsx", "dom")]);
 }, launchHookMs);
 afterAll(async () => {
@@ -57,3 +59,57 @@ test("dirty with entries chosen: the server's picture is the live one", async ()
     await page.close();
   }
 });
+
+/** Where the bar's parts lie on each other or out of it: the actions that wrapped out of sight do not count. */
+const overlaps = (page: Page) =>
+  page.evaluate(() => {
+    const bar = document.querySelector(".k2-selbar")!;
+    const acts = bar.querySelector(".k2-selbar-acts")!.getBoundingClientRect();
+    const pane = document.querySelector(".k2-pane")!.getBoundingClientRect();
+    const own = bar.getBoundingClientRect();
+    const found: string[] = [];
+    if (own.left < pane.left - 0.5 || own.right > pane.right + 0.5) found.push("the bar reaches out of its pane");
+    const parts = [...bar.querySelectorAll<HTMLElement>(".k2-btn, .k2-selbar-count")]
+      .filter((part) => part.getClientRects().length > 0)
+      .filter((part) => !part.closest(".k2-selbar-acts") || part.getBoundingClientRect().top < acts.bottom - 0.5);
+    const name = (part: HTMLElement) => part.getAttribute("aria-label") || part.textContent?.trim() || part.className;
+    for (const [index, part] of parts.entries()) {
+      const box = part.getBoundingClientRect();
+      if (box.left < own.left - 0.5 || box.right > own.right + 0.5) found.push(`${name(part)} reaches out of the bar`);
+      if (part.closest(".k2-selbar-acts") && (box.left < acts.left - 0.5 || box.right > acts.right + 0.5))
+        found.push(`${name(part)} is cut`);
+      for (const other of parts.slice(index + 1)) {
+        const near = other.getBoundingClientRect();
+        if (box.right > near.left + 0.5 && box.left < near.right - 0.5 && box.bottom > near.top && box.top < near.bottom)
+          found.push(`${name(part)} lies on ${name(other)}`);
+      }
+    }
+    return { found, shown: parts.length };
+  });
+
+for (const width of [1440, 390])
+  test(`${width}: entries chosen with long deeds: before the page is alive the bar shows whole deeds only, none over another`, async () => {
+    const phone = width < 768;
+    const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: phone, hasTouch: phone });
+    const page = await context.newPage();
+    page.setDefaultTimeout(3000);
+    const errors = pageErrors(page);
+    try {
+      const sent = renderChosen();
+      await page.setContent(
+        `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${sent.script}<style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui"><div id="root">${sent.html}</div></body></html>`,
+      );
+      // the server's picture: the count, at least the first deed, "…" and the way out
+      const server = await overlaps(page);
+      expect(server.found).toEqual([]);
+      expect(server.shown).toBeGreaterThanOrEqual(4);
+      await page.evaluate(() => Object.assign(window, { __k2Chosen: true }));
+      await page.addScriptTag({ content: client });
+      await page.waitForFunction(() => window.__k2Hydrated === true);
+      await settled(page);
+      expect((await overlaps(page)).found).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });

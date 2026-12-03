@@ -166,6 +166,9 @@ export const SelectionBar = (props: SelectionBarProps) => {
 
     // The bar measures its pane: with every action at its whole width, how many fit beside the count and the way out.
     const fit = () => {
+      // until the first fit (the server's picture, a page not yet alive) v2.css shows only the actions whose whole
+      // width has room
+      own.setAttribute("data-k2-fitted", "");
       if (!on() || props.failure) return setShown(Number.POSITIVE_INFINITY);
       own.setAttribute("data-k2-measuring", "");
       const items = [...own.querySelectorAll<HTMLElement>(":scope > .k2-selbar-acts > .k2-selbar-item")];

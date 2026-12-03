@@ -109,7 +109,8 @@ const open = async (width: number, theme: "light" | "dark", app: string, run: (p
 };
 
 // a blue, Mail's teal, Notebooks' yellow, the warm amber the maintainer named, a green, a violet, a red, a cyan, and
-// colours near the turn between white and black ink, where a lightness instead of the luminance chose wrong (#009900)
+// colours near the turn between white and black ink: a lightness instead of the luminance chose wrong (#009900), and a
+// mix of both inks stood grey right at the turn (#0079c9 and its neighbours)
 const apps = [
   "#2563eb",
   "#0f766e",
@@ -124,6 +125,9 @@ const apps = [
   "#1c7ed6",
   "#e8590c",
   "#868e96",
+  "#0079c9",
+  "#007acb",
+  "#0078c7",
 ];
 
 for (const width of [1440, 390])

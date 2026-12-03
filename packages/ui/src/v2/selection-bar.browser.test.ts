@@ -24,7 +24,8 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (width: number, run: (page: Page) => Promise<void>, height = 900, nested = false) => {
+/** `before`: the fixture's settings on `window` before it mounts (`__selNested`, `__selHead`, `__selStart`). */
+const withPage = async (width: number, run: (page: Page) => Promise<void>, height = 900, before: Partial<Window> = {}) => {
   const phone = width < 768;
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: phone, isMobile: phone });
   const page = await context.newPage();
@@ -34,7 +35,7 @@ const withPage = async (width: number, run: (page: Page) => Promise<void>, heigh
     await page.setContent(
       `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
-    if (nested) await page.evaluate(() => Object.assign(window, { __selNested: true }));
+    await page.evaluate((values) => Object.assign(window, values), before);
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
     await settled(page);
@@ -189,7 +190,7 @@ test("1440: a list in a split inside a column rests the filters of that column t
       expect(above).toBeGreaterThanOrEqual(12);
     },
     900,
-    true,
+    { __selNested: true },
   );
 }, 30_000);
 
@@ -273,11 +274,80 @@ for (const width of [1440, 390])
       await row.getByText("12 ausgewählt", { exact: true }).waitFor();
       // the filters do not rest: the status row holds the selection itself
       expect(await page.locator("[data-k2-resting]").count()).toBe(0);
+      // in the head's one row (a wide pane) the status row of the selection stands as the head's middle, not as a band
+      await settled(page);
+      expect((await measureV2Layout(page, { root: ".k2-ws" })).problems).toEqual([]);
       await act(page, "window.__sel.unsaved(false)");
       await page.locator(".k2-selbar[data-on]").waitFor();
       expect(await page.locator('[data-k2-part="StatusRow"][data-selecting]').count()).toBe(0);
     });
   }, 30_000);
+
+/** Where a part of the status row of a selection reaches past the row's column, or onto a part of the head beside it. */
+const outOfRow = (page: Page) =>
+  page.evaluate(() => {
+    const row = document.querySelector<HTMLElement>('[data-k2-part="StatusRow"][data-selecting]');
+    if (!row) return ["no status row of a selection"];
+    // the row is the head grid's item in its column (its slot is laid out as its contents)
+    const slot = row.getBoundingClientRect();
+    const found: string[] = [];
+    const parts = [...row.querySelectorAll<HTMLElement>(".k2-btn, .k2-status-lead")].filter((part) => part.getClientRects().length > 0);
+    const beside = [
+      ...document.querySelectorAll<HTMLElement>('[data-slot="head"] .k2-bar-end > .k2-btn, [data-slot="head"] .k2-bar-end > * > .k2-btn'),
+    ].filter((part) => !row.contains(part) && part.getClientRects().length > 0);
+    for (const part of parts) {
+      const box = part.getBoundingClientRect();
+      const name = part.textContent?.trim() || part.getAttribute("aria-label") || part.className;
+      if (box.right > slot.right + 0.5 || box.left < slot.left - 0.5)
+        found.push(`${name} reaches past the column by ${Math.round(Math.max(box.right - slot.right, slot.left - box.left))} px`);
+      for (const other of beside) {
+        const near = other.getBoundingClientRect();
+        if (box.right > near.left + 0.5 && box.left < near.right - 0.5 && box.bottom > near.top && box.top < near.bottom)
+          found.push(`${name} lies on ${other.textContent?.trim()}`);
+      }
+    }
+    return found;
+  });
+
+test("1440: chosen and changed as the page opens, the status row keeps the deeds that have room in the head's row", async () => {
+  await withPage(
+    1440,
+    async (page) => {
+      // the head's bar and the status row in it are measured in the same pass
+      const row = page.locator('[data-k2-part="StatusRow"][data-selecting]');
+      await row.getByText("7 ausgewählt", { exact: true }).waitFor();
+      await settled(page);
+      const shown = await row.evaluate((element) =>
+        [...element.querySelectorAll<HTMLElement>(".k2-bar-end > .k2-btn:not([aria-haspopup])")]
+          .filter((button) => button.getClientRects().length > 0 && !button.hasAttribute("data-k2-folded"))
+          .map((button) => button.textContent?.trim()),
+      );
+      expect(shown).toEqual(["Verschieben", "Etiketten drucken", "Exportieren"]);
+      expect(await outOfRow(page)).toEqual([]);
+    },
+    900,
+    { __selStart: { chosen: 7, unsaved: true } },
+  );
+}, 30_000);
+
+for (const head of [false, true])
+  for (const width of [1440, 1100])
+    test(`${width}${head ? ", a second deed in the head" : ""}: long words of a selection beside a save bar stay in the status row's column`, async () => {
+      await withPage(
+        width,
+        async (page) => {
+          await act(page, "window.__sel.words(true)");
+          await act(page, "window.__sel.choose(12)");
+          await act(page, "window.__sel.unsaved(true)");
+          await page.locator('[data-k2-part="StatusRow"][data-selecting]').waitFor();
+          await settled(page);
+          expect(await outOfRow(page)).toEqual([]);
+          expect((await measureV2Layout(page, { root: ".k2-ws" })).problems).toEqual([]);
+        },
+        900,
+        head ? { __selHead: true } : {},
+      );
+    }, 30_000);
 
 for (const width of [1440, 390])
   test(`${width}: a deed that runs rests the others; a failure keeps its reason and the selection`, async () => {
