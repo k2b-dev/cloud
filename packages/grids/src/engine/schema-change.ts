@@ -3,6 +3,7 @@ import {
   AUDIT_ID,
   columnDef,
   retiredGuard,
+  reversalBad,
   rowRules,
   SEQUENCES_KEEP,
   searchDdl,
@@ -24,7 +25,7 @@ const MAX_STATEMENTS = 97;
 
 /** What one schema change does, table by table. */
 export type SchemaStep =
-  | { kind: "add_table" | "remove_table" | "edit_table"; table: string }
+  | { kind: "add_table" | "remove_table" | "edit_table" | "edit_rules"; table: string }
   | { kind: "add_field" | "remove_field" | "change_type" | "edit_field"; table: string; field: string }
   /** The whole base went back to its backup from before version `before`. */
   | { kind: "restore"; before: number };
@@ -219,6 +220,8 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
       }
     }
     if (old.rules.finalise && !t.rules.finalise) throw new GridsDbError(`${name} cannot stop being finalisable yet`, "schema");
+    if (old.rules.finalise && t.rules.finalise && old.rules.finalise.sequenceField !== t.rules.finalise.sequenceField)
+      throw new GridsDbError(`${name} cannot change its finalisation number field`, "schema");
     if (!old.rules.finalise && t.rules.finalise) {
       structural.add(name);
       ddl.push(
@@ -228,7 +231,8 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
         sequenceRow(t),
       );
     }
-    if (!sameShape({ ...old, fields: [] }, { ...t, fields: [] }) || !sameShape([...was.keys()], [...is.keys()]))
+    if (!sameShape(old.rules, t.rules)) steps.push({ kind: "edit_rules", table: name });
+    if (!sameShape({ ...old, fields: [], rules: {} }, { ...t, fields: [], rules: {} }) || !sameShape([...was.keys()], [...is.keys()]))
       steps.push({ kind: "edit_table", table: name });
     recheck.push(t);
   }
@@ -332,11 +336,24 @@ function checkableNow(current: Table, next: Table): Table {
   const checks = (next.rules.checks ?? []).filter((c) =>
     [...JSON.stringify(c.when).matchAll(/"ref":"([^"]+)"/g)].every((m) => names.has(m[1]!)),
   );
-  return { ...next, fields, rules: { checks } };
+  const finalise =
+    next.rules.finalise && names.has(next.rules.finalise.sequenceField)
+      ? { ...next.rules.finalise, requires: next.rules.finalise.requires?.filter((name) => names.has(name)) }
+      : undefined;
+  const rev = next.rules.reversal;
+  const reversal =
+    rev && names.has("reverses_id") && names.has(rev.invert.list) && rev.negate.every((name) => names.has(name)) ? rev : undefined;
+  return { ...next, fields, rules: { checks, finalise, reversal } };
 }
-const violationSql = (t: Table) => {
-  const rules = rowRules(t, "r");
-  return rules.length ? `(${rules.map((r) => `(${r.bad})`).join(" OR ")})` : "0";
+const violationSql = (t: Table, draft = false) => {
+  // Before the first finalisation rule, state and finalisation stamps have no physical columns yet.
+  const checkable = draft ? { ...t, rules: { ...t.rules, finalise: undefined } } : t;
+  const bad = rowRules(checkable, "r", draft ? "draft" : undefined).map((rule) => rule.bad);
+  if (draft && t.rules.finalise) bad.push(`r.${q(t.rules.finalise.sequenceField)} IS NOT NULL`);
+  const required = draft ? [] : (t.rules.finalise?.requires ?? []);
+  if (required.length) bad.push(`r.state = 'final' AND (${required.map((name) => `r.${q(name)} IS NULL`).join(" OR ")})`);
+  if (t.rules.reversal) bad.push(draft ? "r.reverses_id IS NOT NULL" : reversalBad(t, "r"));
+  return bad.length ? `(${bad.map((sql) => `(${sql})`).join(" OR ")})` : "0";
 };
 
 /** What the change would do, from the stored records, without changing anything. */
@@ -375,7 +392,7 @@ export async function previewSchema(base: GridsBase, requested: BaseSchema): Pro
   const duplicates: SchemaPreview["duplicates"] = [];
   for (const t of plan.recheck) {
     const old = base.schema.tables.find((x) => x.name === t.name)!;
-    const bad = violationSql(checkableNow(old, t));
+    const bad = violationSql(checkableNow(old, t), !old.rules.finalise);
     const ids = (await read(base, `SELECT r.id FROM ${q(t.name)} r WHERE ${bad} ORDER BY r.id LIMIT 20`)).map((row) => row.id as number);
     if (ids.length) {
       const [count] = await read(base, `SELECT count(*) AS n FROM ${q(t.name)} r WHERE ${bad}`);
@@ -522,10 +539,10 @@ export async function recordRestore(store: BaseStore, actor: Actor, opts: { vers
 }
 
 /**
- * The still-private restored copy skips historical delivery and allocates its next audit id above the retired
- * generation. Reinstall its three audit triggers per table: an older backup may predate the floor-aware DDL.
+ * The still-private restored copy skips historical delivery and reserves audit and record identities above the
+ * retired generation. Reinstall its audit and record-ID triggers: an older backup may predate the floor-aware DDL.
  */
-export async function continueAuditAfter(store: BaseStore, floor: number): Promise<void> {
+export async function continueAuditAfter(store: BaseStore, floor: number, recordFloor = 0): Promise<void> {
   const [row] = await store.query("SELECT value FROM grids_meta WHERE key = 'schema'");
   const schema = parseSchema(JSON.parse(String(row!.value)));
   const statements: Statement[] = [
@@ -533,9 +550,13 @@ export async function continueAuditAfter(store: BaseStore, floor: number): Promi
       sql: "INSERT INTO grids_meta (key, value) VALUES ('audit_floor', ?), ('events_sent', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
       params: [String(floor), String(floor)],
     },
+    {
+      sql: "INSERT INTO grids_meta (key, value) VALUES ('record_floor', ?) ON CONFLICT (key) DO UPDATE SET value = CAST(max(CAST(grids_meta.value AS INTEGER), CAST(excluded.value AS INTEGER)) AS TEXT)",
+      params: [String(recordFloor)],
+    },
     ...schema.tables.flatMap((table) =>
       tableTriggers(table, schema)
-        .filter((trigger) => trigger.sql.includes("INSERT INTO grids_audit"))
+        .filter((trigger) => trigger.sql.includes("INSERT INTO grids_audit") || trigger.name === `grids_${table.name}_record_id`)
         .flatMap((trigger) => [{ sql: `DROP TRIGGER IF EXISTS ${q(trigger.name)}` }, { sql: trigger.sql }]),
     ),
   ];

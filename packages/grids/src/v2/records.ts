@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { GridsBase, Row } from "../engine/base";
 import type { Table } from "../engine/model";
 import { type Page, type PageQuery, tablePage } from "../engine/page";
-import { GridsDbError } from "../engine/store";
+import { GridsDbError, type GridsErrorDetails } from "../engine/store";
 import type { BaseCaller } from "./access";
 import { openBase } from "./bases";
 import { notifyChanges } from "./changes";
@@ -22,7 +22,7 @@ export type V2Record = { record: Row; people: Record<string, V2Person> };
 /** A record after a write: the names come with reads, so a write costs Postgres only its permission check. */
 export type V2Written = { record: Row };
 /** A refusal; a record someone changed meanwhile comes back as it is now. */
-export type RecordRefusal = ServiceError & { current?: Row };
+export type RecordRefusal = ServiceError & { current?: Row; details?: GridsErrorDetails };
 /** Options for the same atomic update that stores the fields; a number preview never reserves a number. */
 export type RecordUpdate = { revision: number; values: Row; options?: { finalize?: boolean; expectNumber?: string } };
 export type RecordHistoryEntry = {
@@ -56,7 +56,7 @@ const personIds = (t: Table, rows: Row[]) => {
 const named = async (t: Table, rows: Row[]) => Object.fromEntries(await people(personIds(t, rows)));
 
 /** Engine refusals as answers with stable codes; what the caller can fix is 4xx, a base that cannot answer is 503. */
-function refused(error: unknown): Result<never, RecordRefusal> {
+function refused(error: unknown, table: Table): Result<never, RecordRefusal> {
   if (!(error instanceof GridsDbError)) throw error;
   switch (error.code) {
     case "not_found":
@@ -78,7 +78,12 @@ function refused(error: unknown): Result<never, RecordRefusal> {
       throw error;
     default:
       // Rule refusals keep their code (required, check, unique, locked, query, search, …) for the screen to word.
-      return fail({ code: error.code.toUpperCase(), message: error.message, status: 400 });
+      return fail({
+        code: error.code.toUpperCase(),
+        message: table.rules.checks?.find((rule) => rule.name === error.details?.rule)?.message ?? error.message,
+        status: 400,
+        ...(error.details ? { details: error.details } : {}),
+      });
   }
 }
 
@@ -102,7 +107,7 @@ export const recordPage = async (
     const page = await tablePage(opened.data.base, table, query);
     return ok({ ...page, people: await named(opened.data.table, page.rows) });
   } catch (error) {
-    return refused(error);
+    return refused(error, opened.data.table);
   }
 };
 
@@ -119,7 +124,7 @@ export const getRecord = async (
     const row = await opened.data.base.get(table, Number(record));
     return row ? ok({ record: row, people: await named(opened.data.table, [row]) }) : fail(err.notFound("Record"));
   } catch (error) {
-    return refused(error);
+    return refused(error, opened.data.table);
   }
 };
 
@@ -137,7 +142,7 @@ export const createRecord = async (
     notifyChanges(baseId);
     return ok({ record });
   } catch (error) {
-    return refused(error);
+    return refused(error, opened.data.table);
   }
 };
 
@@ -163,7 +168,7 @@ export const updateRecord = async (
     notifyChanges(baseId);
     return ok({ record: row });
   } catch (error) {
-    const answer = refused(error);
+    const answer = refused(error, opened.data.table);
     if (!answer.ok && answer.error.code === "RECORD_CHANGED") {
       const current = await base.get(table, Number(record)).catch(() => null);
       return current ? fail({ ...answer.error, current }) : fail(err.notFound("Record"));
@@ -183,7 +188,7 @@ export const nextRecordNumber = async (
   try {
     return ok({ number: await opened.data.base.nextNumber(table) });
   } catch (error) {
-    return refused(error);
+    return refused(error, opened.data.table);
   }
 };
 
@@ -207,7 +212,7 @@ export const reverseRecord = async (
     notifyChanges(baseId);
     return ok({ record: row });
   } catch (error) {
-    const answer = refused(error);
+    const answer = refused(error, opened.data.table);
     if (!answer.ok && answer.error.code === "RECORD_CHANGED") {
       const current = await base.get(table, Number(record)).catch(() => null);
       return current ? fail({ ...answer.error, current }) : fail(err.notFound("Record"));
@@ -253,7 +258,7 @@ export const recordHistory = async (
       next: rows.length === (query.limit ?? 100) ? rows.at(-1)!.id : null,
     });
   } catch (error) {
-    return refused(error);
+    return refused(error, opened.data.table);
   }
 };
 
@@ -273,7 +278,7 @@ export const deleteRecord = async (
     notifyChanges(baseId);
     return ok();
   } catch (error) {
-    const answer = refused(error);
+    const answer = refused(error, opened.data.table);
     if (!answer.ok && answer.error.code === "RECORD_CHANGED") {
       const current = await base.get(table, Number(record)).catch(() => null);
       if (current) return fail({ ...answer.error, current });

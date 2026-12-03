@@ -7,6 +7,8 @@ import {
   bootstrap,
   importChecks,
   metaTables,
+  recordIdFloor,
+  recordIdGuard,
   retiredGuard,
   scaled,
   schemaGuard,
@@ -72,14 +74,21 @@ export class GridsBase {
   /** Open an existing base: its schema is read from the file and checked like any schema from outside. */
   static async open(store: BaseStore, clock: () => string) {
     const [row] = await store.query(
-      "SELECT value, (SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name IN ('grids_context_schema', 'grids_context_retired')) = 2 AS guarded, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'retired') AS retired FROM grids_meta WHERE key = 'schema'",
+      "SELECT value, (SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name IN ('grids_context_schema', 'grids_context_retired')) = 2 AS guarded, (SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name GLOB 'grids_*_record_id') AS identities, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'retired') AS retired FROM grids_meta WHERE key = 'schema'",
     );
     if (!row) throw new GridsDbError("not a Grids base", "not_found");
     // A retired generation is a backup now, or a restore that stopped before the switch: the caller looks again.
     if (row.retired) throw new GridsDbError("the base moved to another generation", "moved");
     // A base made before the guards existed gets them before its first write.
     if (!row.guarded) await store.transaction([{ sql: schemaGuard("IF NOT EXISTS ") }, { sql: retiredGuard("IF NOT EXISTS ") }]);
-    return new GridsBase(store, parseSchema(JSON.parse(String(row.value))), clock);
+    const schema = parseSchema(JSON.parse(String(row.value)));
+    if (Number(row.identities) !== schema.tables.length) {
+      // Older preview files get the same generated guard; the ordinary open remains one read.
+      const guards = schema.tables.map((table) => ({ sql: recordIdGuard(table.name, "IF NOT EXISTS ") }));
+      // rsql accepts at most 100 statements in one transaction.
+      for (let at = 0; at < guards.length; at += 100) await store.transaction(guards.slice(at, at + 100));
+    }
+    return new GridsBase(store, schema, clock);
   }
 
   table(name: string): Table {
@@ -143,9 +152,9 @@ export class GridsBase {
     const cols = Object.keys(row);
     const [r] = await this.write(GRIDS, actor, [
       {
-        // Audit survives deletion and table recreation. Allocate above both live and historical IDs atomically.
-        sql: `INSERT INTO ${q(table)} (${["id", ...cols.map(q), "created_at", "created_by", "updated_at", "updated_by"].join(", ")}) VALUES (${[`(SELECT max(coalesce(max(id), 0), coalesce((SELECT max(row_id) FROM grids_audit WHERE table_name = ?), 0)) + 1 FROM ${q(table)})`, ...cols.map(() => "?"), NOW, ACTOR, NOW, ACTOR].join(", ")}) RETURNING id`,
-        params: [table, ...cols.map((c) => row[c] as string | number | null)],
+        // Audit and the restore floor reserve old identities. Allocation and insertion are one statement.
+        sql: `INSERT INTO ${q(table)} (${["id", ...cols.map(q), "created_at", "created_by", "updated_at", "updated_by"].join(", ")}) VALUES (${[`(SELECT max(coalesce(max(id), 0), ${recordIdFloor(table)}) + 1 FROM ${q(table)})`, ...cols.map(() => "?"), NOW, ACTOR, NOW, ACTOR].join(", ")}) RETURNING id`,
+        params: cols.map((c) => row[c] as string | number | null),
         mode: "query",
       },
     ]);
@@ -328,12 +337,12 @@ export function computeRow(t: Table, input: Row): Row {
   for (const f of t.fields) {
     if (f.type === "list") {
       const items = row[f.name] ?? [];
-      if (!Array.isArray(items)) throw new GridsDbError(`${f.name} is not a list`, `list_${f.name}`);
-      row[f.name] = items.map((item: Row) => {
+      if (!Array.isArray(items)) throw new GridsDbError(`${f.name} is not a list`, `list_${f.name}`, undefined, { field: f.name });
+      row[f.name] = items.map((item: Row, index) => {
         try {
           return computeItem(f.fields, item);
         } catch (e) {
-          throw new GridsDbError(`${f.name}: ${(e as Error).message}`, `list_${f.name}`);
+          throw new GridsDbError(`${f.name}: ${(e as Error).message}`, `list_${f.name}`, undefined, { field: f.name, row: index + 1 });
         }
       });
     } else if (f.type === "sum") {
@@ -364,9 +373,9 @@ function checkFields(t: Table, row: Row) {
 /** A value of the field's kind; numbers are scaled integers, so anything a JavaScript number cannot hold exactly goes. */
 function checkValue(f: Field, v: unknown) {
   if (v === null || v === undefined) return;
-  if (!fitsShape(f, v)) throw new GridsDbError(`${f.name} does not take a value of this kind`, "value");
+  if (!fitsShape(f, v)) throw new GridsDbError(`${f.name} does not take a value of this kind`, "value", undefined, { field: f.name });
   if (["integer", "decimal", "money", "reference"].includes(f.type) && !Number.isSafeInteger(v))
-    throw new GridsDbError(`${f.name} is not a whole number in range`, "range");
+    throw new GridsDbError(`${f.name} is not a whole number in range`, "range", undefined, { field: f.name });
 }
 
 const jsonField = (f: Field | undefined) => !!f && (f.type === "list" || (f.type === "person" && !!f.multiple));
