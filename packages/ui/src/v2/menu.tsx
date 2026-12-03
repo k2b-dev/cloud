@@ -634,7 +634,7 @@ const MenuRoot = (incoming: MenuRootProps) => {
   });
   const items = (): readonly MenuEntry[] => {
     const folded = fold && trigger && fold.host() === trigger ? fold.entries() : [];
-    const all = folded.length ? [...folded, "separator", ...props.items] : props.items;
+    const all: readonly MenuEntry[] = folded.length ? [...folded, "separator", ...props.items] : props.items;
     return columns() === undefined ? all : inSections(all);
   };
   const [align, setAlign] = createSignal<"start" | "end">("end");
