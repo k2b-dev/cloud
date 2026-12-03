@@ -32,7 +32,7 @@ export async function withTransferFiles<T>(run: (paths: { input: string; output:
             if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) failures.push(error);
           });
     if (failures.length)
-      log.warn("Transfer scratch cleanup failed; the bounded sweep retries", {
+      log.warn("Transfer scratch cleanup failed; the sweep retries after the next process start", {
         errors: failures.map((error) => (error instanceof Error ? error.message : String(error))),
       });
   }
@@ -55,6 +55,7 @@ export async function sweepTransferFiles(): Promise<void> {
       if (!file.isFile() || file.uid !== uid || (file.mode & 0o777) !== 0o600) continue;
       // PID 1 is reused after container restart. Age exceeds the rebuild deadline and also
       // protects fresh scratch belonging to another replica on a shared temporary volume.
+      // Failed cleanup of this process's files becomes eligible after the next process start.
       if (file.mtimeMs >= PROCESS_STARTED_AT || file.mtimeMs > staleBefore) continue;
       await unlink(path);
       removed++;

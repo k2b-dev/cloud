@@ -271,6 +271,7 @@ export async function retryTransfer(id: string, caller: BaseCaller): Promise<Res
     if (!target || !["failed", "cancelled"].includes(target.status) || target.expires_at <= new Date())
       return fail(err.conflict("This transfer cannot be retried. Start a new transfer if its file expired."));
     const reservation = target.kind === "export" ? Math.max(TRANSFER_CHUNK_BYTES, Number(target.max_bytes)) : Number(target.reserved_bytes);
+    if (reservation > budget) return fail({ code: "TOO_LARGE", message: "The file exceeds the transfer storage budget.", status: 413 });
     const [usage] = await tx<{ open: number; bytes: string }[]>`SELECT
       count(*) FILTER(WHERE status IN ('uploading','queued','running'))::int AS open,
       coalesce(sum(reserved_bytes),0)::text AS bytes FROM grids.v2_transfers

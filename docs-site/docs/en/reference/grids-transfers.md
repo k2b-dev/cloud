@@ -188,7 +188,8 @@ threshold exceeds the rebuild deadline and protects fresh files on a shared
 volume. Symlinks and other files remain untouched. A quick restart leaves
 fresh leftovers for a later recovery tick, without requiring container recreation.
 Sweep failures are logged and do not block startup or job recovery. A cleanup
-failure is logged without replacing the transfer result; later sweeps retry it. Prefer container-local scratch storage.
+failure is logged without replacing the transfer result; its files become eligible
+for the sweep after the next process start. Prefer container-local scratch storage.
 The subprocess shares the
 container's memory limit with the application. Memory still
 depends on the largest row, schema and SQLite work, so measure representative
