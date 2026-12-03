@@ -141,6 +141,19 @@
   flex: 1;
   min-width: 0;
 }
+.gs .gs-skill-line .gs-meta {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@container gp (max-width: 600px) {
+  /* Narrow: the meta line wraps under the name instead of running out under the deeds. */
+  .gs .gs-skill-line .gs-meta {
+    white-space: normal;
+  }
+}
 .gs .gs-strong {
   font-weight: 600;
 }

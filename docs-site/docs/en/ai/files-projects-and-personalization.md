@@ -278,7 +278,11 @@ Hono context. It answers what `GET /api/ai/skills` answers, so the browser's
 later read shows the same list: the Skills the request's actor may use, checked
 with the same grants and app-entry authority, at most 200, each with its public
 `id` (the Skill's short id) and its source app's name in the request's locale.
-Call it only on a route that requires a signed-in person, as the list route does.
+For one Skill, `loadPublicAiSkill(c, id)` answers what `GET /api/ai/skills/:id`
+answers, and for a person who manages the Skill also what `/access` and
+`/projects` answer: its grants and the Projects that pass it on. It returns
+`null` when the person may not read the Skill. Call both only on a route that
+requires a signed-in person, as the Skill routes do.
 
 User, group, authenticated-audience, standalone-account, and agent admin grants
 can keep a resource manageable when another admin grant is removed. Delegated
