@@ -1224,7 +1224,7 @@ type NoticeBase = {
 
 /**
  * At most two deeds at the end: two quiet text buttons, or the one thing to do and one quiet deed beside it. A state
- * with more ways out takes up to four `deeds` on a line of their own under the words.
+ * with more ways out takes up to four `deeds` on a line of their own under the words instead.
  */
 export type NoticeProps = NoticeBase &
   (
@@ -1232,7 +1232,6 @@ export type NoticeProps = NoticeBase &
         /** Text buttons at the end; at most two. */
         actions?: TwoActions;
         primary?: undefined;
-        deeds?: undefined;
       }
     | {
         /** One quiet text button before the primary deed. */
@@ -1242,27 +1241,24 @@ export type NoticeProps = NoticeBase &
          * quiet deed. It is no primary of the page; the page keeps its own one.
          */
         primary: Action;
-        deeds?: undefined;
       }
-    | {
-        /**
-         * Up to four deeds for a state with several ways out, such as a copy that a device could not save ("Erneut
-         * versuchen", "In diesem Tab bearbeiten", "Text kopieren", "Verwerfen"): on a line of their own under the words,
-         * on their edge, all of one size; the first is framed (the one thing to do), the others quiet. They wrap, two to
-         * a line on a phone. The notice then has as much room above and below as at its side.
-         */
-        deeds: FourActions;
-        actions?: undefined;
-        primary?: undefined;
-      }
-  );
+  ) & {
+    /**
+     * Up to four deeds for a state with several ways out, such as a copy that a device could not save ("Erneut
+     * versuchen", "In diesem Tab bearbeiten", "Text kopieren", "Verwerfen"): on a line of their own under the words, on
+     * their edge, all of one size; the first is framed (the one thing to do), the others quiet. They wrap, two to a
+     * line on a phone. The notice then has as much room above and below as at its side. With them, `actions` and
+     * `primary` do not show.
+     */
+    deeds?: FourActions;
+  };
 
 const toneIcon = { note: "note", ai: "sparkles", bad: "alert-circle", warn: "alert-triangle" } as const;
 
 /** A band with a sign, a sentence and its consequence, and at most two deeds (or four under it). The tint is its edge. */
 export const Notice = (props: NoticeProps) => {
   // Read the caller's getter in one owning computation; a child must not re-read cleared failure state during disposal.
-  const actions = createMemo(() => props.actions ?? []);
+  const actions = createMemo((): readonly Action[] => props.actions ?? []);
   const deeds = createMemo((): readonly Action[] => props.deeds ?? []);
   return (
     <div
@@ -1301,7 +1297,7 @@ export const Notice = (props: NoticeProps) => {
           </For>
         </span>
       </Show>
-      <Show when={actions().length || props.primary}>
+      <Show when={!deeds().length && (actions().length || props.primary)}>
         <span class="k2-notice-end">
           {/* A deed keeps its words while busy: key those, so rebuilt action data keeps focus and a reorder cannot give it to another deed. */}
           <For each={actions().map((action) => action.label)}>
