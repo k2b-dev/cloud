@@ -3248,6 +3248,10 @@
      button would reach past the head's own baseline box */
   margin-block: calc((20px - var(--k2-h-control-small)) / 2) calc((20px - var(--k2-h-control-small)) / 2 - 0.5px);
 }
+/* its one action stands at the end of the line */
+.k2-ui .k2-list-group > .k2-btn[data-variant="text"] {
+  margin-inline-start: auto;
+}
 .k2-ui .k2-list-group-count {
   font: var(--k2-t-meta);
   font-variant-numeric: tabular-nums;
@@ -8040,7 +8044,7 @@
 }
 .k2-ui .k2-ohead-fact > dt {
   font: var(--k2-t-meta);
-  color: var(--k2-n500);
+  color: var(--k2-n600);
 }
 .k2-ui .k2-ohead-fact > dd {
   display: flex;
@@ -8067,6 +8071,46 @@
 .k2-ui .k2-ohead-problem > .k2-icon {
   font-size: 16px;
 }
+/* a problem, or a fact to know first: its symbol, what it is over what follows from it, and its deed at the end */
+.k2-ui .k2-ohead-note {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  gap: 0 10px;
+  align-items: start;
+  margin: 16px 0 0;
+}
+.k2-ui .k2-ohead-note > .k2-icon {
+  margin-top: 2px;
+  font-size: 16px;
+  color: var(--k2-n600);
+}
+.k2-ui .k2-ohead-note > p {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.k2-ui .k2-ohead-note b {
+  display: block;
+  font: var(--k2-t-row);
+  font-weight: 500;
+}
+.k2-ui .k2-ohead-note small {
+  display: block;
+  max-width: 560px;
+  font: var(--k2-t-meta);
+  color: var(--k2-text-2);
+}
+.k2-ui .k2-ohead-note > .k2-btn {
+  align-self: center;
+}
+.k2-ui .k2-ohead-note[data-tone="warn"] > .k2-icon,
+.k2-ui .k2-ohead-note[data-tone="warn"] b {
+  color: var(--k2-warn-ink);
+}
+.k2-ui .k2-ohead-note[data-tone="bad"] > .k2-icon,
+.k2-ui .k2-ohead-note[data-tone="bad"] b {
+  color: var(--k2-bad);
+}
 /* the tabs stand on the head's bottom edge: the open tab's mark lies on its line */
 .k2-ui .k2-ohead-tabs {
   margin: 10px 0 -19px;
@@ -8081,14 +8125,14 @@
   border: 0;
 }
 /* beside a sign, what follows the name starts where the name starts (40 px of the sign and 14 px) */
-.k2-ui .k2-ohead[data-sign] > :is(.k2-ohead-facts, .k2-ohead-problem, .k2-ohead-tabs) {
+.k2-ui .k2-ohead[data-sign] > :is(.k2-ohead-facts, .k2-ohead-problem, .k2-ohead-note, .k2-ohead-tabs) {
   margin-left: 54px;
 }
 @media not all and (min-width: 768px) {
   .k2-ui .k2-ohead {
     padding: 14px var(--k2-edge) 14px;
   }
-  .k2-ui .k2-ohead[data-sign] > :is(.k2-ohead-facts, .k2-ohead-problem, .k2-ohead-tabs) {
+  .k2-ui .k2-ohead[data-sign] > :is(.k2-ohead-facts, .k2-ohead-problem, .k2-ohead-note, .k2-ohead-tabs) {
     margin-left: 0;
   }
   /* two by two */
@@ -8098,15 +8142,29 @@
     gap: 12px 16px;
     margin-top: 14px;
   }
+  /* the deed stands under the words */
+  .k2-ui .k2-ohead-note {
+    grid-template-columns: 16px minmax(0, 1fr);
+    margin-top: 14px;
+  }
+  .k2-ui .k2-ohead-note > .k2-btn {
+    grid-column: 2;
+    justify-self: start;
+    margin-top: 10px;
+  }
   .k2-ui .k2-ohead-fact > dd {
     white-space: normal;
   }
   .k2-ui .k2-ohead-tabs {
     margin: 12px 0 -15px;
   }
-  /* a deed with a symbol keeps only its symbol, as in a head's bar */
+  /* a deed with a symbol keeps only its symbol, as in a head's bar; its words stay its name (not `display: none`) */
   .k2-ui .k2-ohead-end .k2-btn:has(> .k2-icon:first-child) > .k2-btn-label {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }
 
@@ -9833,7 +9891,8 @@
   }
   /* a detail with its way back has one way back: its head's close x (`Button closes`) leaves the head here; a sheet
      keeps its x and the workspace's head behind it, as its way back gives way instead */
-  .k2-ui .k2-pane[data-detail]:not([data-phone="sheet"]):has(> .k2-pane-back) > [data-slot="head"] > .k2-bar > .k2-bar-end > [data-closes] {
+  .k2-ui .k2-pane[data-detail]:not([data-phone="sheet"]):has(> .k2-pane-back) > [data-slot="head"] > .k2-bar > .k2-bar-end > [data-closes],
+  .k2-ui .k2-pane[data-detail]:not([data-phone="sheet"]):has(> .k2-pane-back) > [data-slot="head"] > .k2-ohead > .k2-ohead-top > .k2-ohead-end > [data-closes] {
     display: none;
   }
   /* while a detail with its way back is the page, the head of the workspace (its views) gives way: the way back is

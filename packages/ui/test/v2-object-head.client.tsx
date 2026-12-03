@@ -18,7 +18,9 @@ render(
     <Workspace>
       <Pane.Split>
         <Pane
+          detail
           label="Milan Horvat"
+          back={{ label: "Personen", href: "#" }}
           head={
             <RecordHead
               avatar={{ name: "Milan Horvat" }}
@@ -27,6 +29,7 @@ render(
               actions={
                 <>
                   <Button icon="pencil">Bearbeiten</Button>
+                  <Button variant="ghost" icon="x" label="Schließen" href="#" closes />
                   <Menu label="Weitere Aktionen" items={[{ label: "Sperren", icon: "lock" }]} />
                 </>
               }
@@ -37,6 +40,13 @@ render(
                 { label: "Gruppen", value: "7", hint: "direkt" },
               ]}
               problem="Das Passwort läuft in 3 Tagen ab"
+              note={{
+                tone: "bad",
+                icon: "alert-triangle",
+                title: "Morgen löscht die Cloud dieses Konto",
+                text: "Es endet am 03.12.2026. Gelöscht wird mit allen Gruppen und Freigaben; zurückholen geht nicht.",
+                action: { label: "Verlängern" },
+              }}
               tabs={
                 <Tabs
                   label="Bereiche des Kontos"
