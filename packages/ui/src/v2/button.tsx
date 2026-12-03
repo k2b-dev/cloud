@@ -286,6 +286,8 @@ export const ActionButton = (props: {
   iconOnly?: boolean;
   titled?: boolean;
   about?: string;
+  /** As `Button floats`: the page's main action that the floating button repeats on the phone. */
+  floats?: boolean;
 }) => (
   <Show
     when={!props.action.items}
@@ -316,6 +318,7 @@ export const ActionButton = (props: {
           onClick={() => props.action.onClick?.()}
           disabled={props.action.disabled}
           busy={props.action.busy}
+          floats={props.floats}
         >
           {props.action.label}
         </Button>
