@@ -18,7 +18,17 @@ import {
   tableSupport,
   tableTriggers,
 } from "./ddl";
-import { copyFiles, FILE_CHUNK, FILE_HASH, type FileInput, fileIndexes, fileTables, fileTableTriggers, lockImportedFiles } from "./files";
+import {
+  copyFiles,
+  FILE_CHUNK,
+  FILE_HASH,
+  type FileInput,
+  type FileMetadata,
+  fileIndexes,
+  fileTables,
+  fileTableTriggers,
+  lockImportedFiles,
+} from "./files";
 import { compute, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, readTime, stored, type Table } from "./model";
 import { parseSchema } from "./schema";
@@ -176,10 +186,52 @@ export class GridsBase {
       throw new GridsDbError("invalid file metadata", "file");
     await this.write(GRIDS, actor, [
       {
-        sql: `INSERT INTO grids_files (sha256, name, type, size, chunks, created_at, created_by) VALUES (?, ?, ?, ?, ?, ${NOW}, ${ACTOR})`,
-        params: [input.sha256, input.name, input.type, input.size, input.chunks],
+        sql: `INSERT INTO grids_files (sha256, type, size, chunks, created_at, created_by) VALUES (?, ?, ?, ?, ${NOW}, ${ACTOR})`,
+        params: [input.sha256, input.type, input.size, input.chunks],
       },
     ]);
+  }
+
+  /** Read published metadata after the service's Base/record/file-field permission check. */
+  async readFile(sha256: string): Promise<FileMetadata | null> {
+    if (!FILE_HASH.test(sha256)) throw new GridsDbError("invalid file hash", "file");
+    const [row] = await this.store.query("SELECT * FROM grids_files WHERE sha256 = ?", [sha256]);
+    return row
+      ? {
+          sha256,
+          type: String(row.type),
+          size: Number(row.size),
+          chunks: Number(row.chunks),
+          createdAt: String(row.created_at),
+          createdBy: String(row.created_by),
+          lockedAt: row.locked_at === null ? null : String(row.locked_at),
+          lockedBy: row.locked_by === null ? null : String(row.locked_by),
+        }
+      : null;
+  }
+
+  /** One bounded chunk of a published file; unpublished blocks never become a readable file. */
+  async readFileChunk(sha256: string, n: number): Promise<Uint8Array | null> {
+    if (!FILE_HASH.test(sha256) || !Number.isSafeInteger(n) || n < 0) throw new GridsDbError("invalid file block", "file");
+    const [row] = await this.store.query(
+      "SELECT hex(c.data) AS data FROM grids_file_chunks c JOIN grids_files f ON f.sha256 = c.sha256 WHERE c.sha256 = ? AND c.n = ?",
+      [sha256, n],
+    );
+    return row ? new Uint8Array(Buffer.from(String(row.data), "hex")) : null;
+  }
+
+  /** Cancelled/failed upload cleanup, one bounded batch for a hash coordinated by the service. Published files are untouched. */
+  async discardFileChunks(actor: Actor, input: { sha256: string; limit?: number }): Promise<number> {
+    const limit = input.limit ?? PAGE;
+    if (!FILE_HASH.test(input.sha256) || !Number.isSafeInteger(limit) || limit < 1 || limit > PAGE_MAX)
+      throw new GridsDbError("invalid file cleanup batch", "file");
+    const [result] = await this.write(GRIDS, actor, [
+      {
+        sql: "DELETE FROM grids_file_chunks WHERE sha256 = ? AND n IN (SELECT n FROM grids_file_chunks WHERE sha256 = ? ORDER BY n LIMIT ?) AND NOT EXISTS (SELECT 1 FROM grids_files WHERE sha256 = ?)",
+        params: [input.sha256, input.sha256, limit, input.sha256],
+      },
+    ]);
+    return result?.changes ?? 0;
   }
 
   /** Formula fields, list sub-formulas and Summe fields, in field order. */
@@ -768,6 +820,7 @@ export async function rebuildImport(
         if (hasFiles) {
           if (!isTable("grids_files") || !isTable("grids_file_chunks"))
             throw new GridsDbError("file storage is not plain tables", "import");
+          checkImportCells(src, "grids_files", ["sha256", "type", "size", "chunks", "created_at", "created_by", "locked_at", "locked_by"]);
           copyFiles(src, out);
         }
         out.run("INSERT INTO grids_meta (key, value) VALUES ('files', '1') ON CONFLICT (key) DO UPDATE SET value = '1'");

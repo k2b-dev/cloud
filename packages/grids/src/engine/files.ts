@@ -2,9 +2,10 @@ import type { Database } from "bun:sqlite";
 import type { Table } from "./model";
 import { GridsDbError } from "./store";
 
-/** 384 KiB of bytes becomes 768 KiB of hex, below rsql's 1 MiB request and response budgets. */
+/** 384 KiB of bytes becomes 768 KiB of hex, below rsql's 1 MiB request and 4 MiB response limits. */
 export const FILE_CHUNK = 384 * 1024;
-export type FileInput = { sha256: string; name: string; type: string; size: number; chunks: number };
+export type FileInput = { sha256: string; type: string; size: number; chunks: number };
+export type FileMetadata = FileInput & { createdAt: string; createdBy: string; lockedAt: string | null; lockedBy: string | null };
 export const FILE_HASH = /^[0-9a-f]{64}$/;
 const q = (name: string) => `"${name.replaceAll('"', '""')}"`;
 const ctx = (name: string) => `(SELECT ${name} FROM grids_context WHERE id = 1)`;
@@ -16,7 +17,6 @@ export const fileHashSql = (value: string) =>
 /** Engine-owned schema. A header is published only after all of its immutable BLOB chunks exist. */
 export const fileTables = [
   `CREATE TABLE grids_files (sha256 TEXT PRIMARY KEY CHECK (length(sha256) = 64 AND sha256 NOT GLOB '*[^0-9a-f]*'),
-    name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 200),
     type TEXT NOT NULL CHECK (length(type) BETWEEN 1 AND 129),
     size INTEGER NOT NULL CHECK (size >= 0),
     chunks INTEGER NOT NULL CHECK (chunks = max(1, (size + ${FILE_CHUNK - 1}) / ${FILE_CHUNK})),
@@ -32,7 +32,7 @@ export const fileTables = [
       WHEN (SELECT count(*) = NEW.chunks AND coalesce(sum(length(data)), 0) = NEW.size AND min(n) = 0 AND max(n) = NEW.chunks - 1 AND sum(length(data) IS NOT CASE WHEN n = NEW.chunks - 1 THEN NEW.size - n * ${FILE_CHUNK} ELSE ${FILE_CHUNK} END) = 0 FROM grids_file_chunks WHERE sha256 = NEW.sha256) IS NOT 1 THEN RAISE(ABORT, 'grids:file_incomplete') END;
     END`,
   `CREATE TRIGGER grids_files_update BEFORE UPDATE ON grids_files WHEN OLD.locked_at IS NOT NULL OR
-    NEW.sha256 IS NOT OLD.sha256 OR NEW.name IS NOT OLD.name OR NEW.type IS NOT OLD.type OR NEW.size IS NOT OLD.size OR NEW.chunks IS NOT OLD.chunks OR NEW.created_at IS NOT OLD.created_at OR NEW.created_by IS NOT OLD.created_by OR
+    NEW.sha256 IS NOT OLD.sha256 OR NEW.type IS NOT OLD.type OR NEW.size IS NOT OLD.size OR NEW.chunks IS NOT OLD.chunks OR NEW.created_at IS NOT OLD.created_at OR NEW.created_by IS NOT OLD.created_by OR
     ${ctx("actor")} IS NULL OR NEW.locked_at IS NOT ${ctx("now")} OR NEW.locked_by IS NOT ${ctx("actor")}
     BEGIN SELECT RAISE(ABORT, 'grids:file_locked'); END`,
   `CREATE TRIGGER grids_files_delete BEFORE DELETE ON grids_files WHEN ${ctx("actor")} IS NULL OR OLD.locked_at IS NOT NULL
@@ -56,18 +56,19 @@ export const fileIndexes = (t: Table) =>
         );
 
 export function fileTableTriggers(t: Table): { name: string; sql: string }[] {
-  if (!t.rules.finalise) return [];
   const files = t.fields.filter((f) => f.type === "file");
   if (!files.length) return [];
   const out: { name: string; sql: string }[] = [];
   for (const f of files) {
     const name = `grids_${t.name}_file_${f.name}`;
     const hash = fileHashSql(`NEW.${q(f.name)}`);
-    out.push({
-      name,
-      sql: `CREATE TRIGGER ${q(name)} BEFORE UPDATE ON ${q(t.name)} WHEN NEW.state = 'final' AND ${hash} IS NOT NULL AND NOT EXISTS (SELECT 1 FROM grids_files WHERE sha256 = (${hash}))
+    for (const event of ["INSERT", "UPDATE"])
+      out.push({
+        name: `${name}_${event.toLowerCase()}`,
+        sql: `CREATE TRIGGER ${q(`${name}_${event.toLowerCase()}`)} BEFORE ${event} ON ${q(t.name)} WHEN ${hash} IS NOT NULL AND NOT EXISTS (SELECT 1 FROM grids_files WHERE sha256 = (${hash}))
       BEGIN SELECT RAISE(ABORT, 'grids:file_missing:field_${f.name}'); END`,
-    });
+      });
+    if (!t.rules.finalise) continue;
     const late = `${name}_late`;
     out.push({
       name: late,
@@ -75,6 +76,7 @@ export function fileTableTriggers(t: Table): { name: string; sql: string }[] {
       BEGIN SELECT RAISE(ABORT, 'grids:file_locked'); END`,
     });
   }
+  if (!t.rules.finalise) return out;
   const name = `grids_${t.name}_file_lock`;
   out.push({
     name,
@@ -98,12 +100,10 @@ export function copyFiles(src: Database, out: Database) {
 
   const putChunk = out.query("INSERT INTO grids_file_chunks (sha256, n, data) VALUES (?, ?, ?)");
   const putFile = out.query(
-    "INSERT INTO grids_files (sha256, name, type, size, chunks, created_at, created_by, locked_at, locked_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO grids_files (sha256, type, size, chunks, created_at, created_by, locked_at, locked_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
   );
   for (const row of src
-    .query<Record<string, unknown>, []>(
-      "SELECT sha256, name, type, size, chunks, created_at, created_by, locked_at, locked_by FROM grids_files",
-    )
+    .query<Record<string, unknown>, []>("SELECT sha256, type, size, chunks, created_at, created_by, locked_at, locked_by FROM grids_files")
     .iterate()) {
     if (typeof row.sha256 !== "string" || !FILE_HASH.test(row.sha256)) throw new GridsDbError("invalid file hash", "import");
     const size = Number(row.size),
@@ -135,17 +135,7 @@ export function copyFiles(src: Database, out: Database) {
       return value;
     };
     const locked = (key: string) => (row[key] === null ? null : text(key));
-    putFile.run(
-      row.sha256,
-      text("name"),
-      text("type"),
-      size,
-      chunks,
-      text("created_at"),
-      text("created_by"),
-      locked("locked_at"),
-      locked("locked_by"),
-    );
+    putFile.run(row.sha256, text("type"), size, chunks, text("created_at"), text("created_by"), locked("locked_at"), locked("locked_by"));
   }
 }
 

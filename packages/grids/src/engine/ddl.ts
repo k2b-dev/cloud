@@ -268,16 +268,12 @@ export function importChecks(t: Table): { name: string; sql: string }[] {
       sql: `SELECT (SELECT count(*) FROM ${T} WHERE state = 'final') IS NOT (SELECT next - 1 FROM ${s}) OR EXISTS (SELECT 1 FROM ${T} r, ${s} g WHERE r.state = 'final' AND r.${seq} IS NOT g.prefix || printf('%0' || g.width || 'd', CAST(substr(r.${seq}, length(g.prefix) + 1) AS INTEGER)) OR CAST(substr(r.${seq}, length(g.prefix) + 1) AS INTEGER) NOT BETWEEN 1 AND g.next - 1) AS n`,
     });
   }
-  if (t.rules.finalise)
-    for (const f of t.fields.filter((f) => f.type === "file")) {
-      const hash = fileHashSql(`r.${q(f.name)}`);
-      out.push(
-        count(
-          `${t.name}.${f.name} file`,
-          `r.state = 'final' AND (${hash}) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM grids_files WHERE sha256 = (${hash}))`,
-        ),
-      );
-    }
+  for (const f of t.fields.filter((f) => f.type === "file")) {
+    const hash = fileHashSql(`r.${q(f.name)}`);
+    out.push(
+      count(`${t.name}.${f.name} file`, `(${hash}) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM grids_files WHERE sha256 = (${hash}))`),
+    );
+  }
   if (t.rules.reversal) out.push(count(`${t.name} reversals`, reversalBad(t, "r")));
   return out;
 }
