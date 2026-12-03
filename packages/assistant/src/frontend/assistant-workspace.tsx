@@ -201,6 +201,7 @@ import { placeMessages } from "./place-messages";
 import { quotaText } from "./quota-messages";
 import { finishedPlanShown, shownTasks, type TaskHostChoice, taskHostOpen } from "./task-host";
 import { useAssistantCopy, useAssistantText } from "./ui-copy";
+import { openAssistantSkillLink } from "./rare-dialogs";
 import type { AssistantPrefsSeed } from "./v2/assistant-prefs-tabs";
 import { type ChatPanelActions, ChatPanelV2 } from "./v2/ChatPanelV2";
 import { chatPanelMessages } from "./v2/chat-panel-messages";
@@ -480,8 +481,6 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   };
   /** Gustav's settings at one tab, as v2's page shows them; the address keeps the tab for reload and Back. */
   const [prefsTab, setPrefsTab] = createSignal<AssistantPrefsTab>(props.initialPrefsTab ?? "personalization");
-  /** The Skill a Skill's Cloud link names: the settings' Skills tab opens with its editor. */
-  const [prefsSkill, setPrefsSkill] = createSignal<string>();
   // The server's settings serve only the page it rendered; a later visit reads them fresh.
   const [prefsRendered, setPrefsRendered] = createSignal(Boolean(props.initialPrefsTab));
   const openPrefs = (tab: AssistantPrefsTab) => {
@@ -1534,20 +1533,17 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     }
   };
 
-  // A Skill's Cloud link (`?skill=<id>`) opens that Skill once in the settings' Skills tab; the address forgets it. The
-  // settings are a page of their own, so the side panel hands the link to the page.
+  // A Skill's Cloud link (`?skill=<id>`) opens that Skill once, on the page and in the panel; the address forgets it.
+  // Back from its editor goes to the settings' Skills tab, which only the page has.
   onMount(() => {
     const url = new URL(window.location.href);
     const skillId = url.searchParams.get("skill");
     if (!skillId) return;
     url.searchParams.delete("skill");
     window.history.replaceState(window.history.state, "", url);
-    if (props.embedded) {
-      window.open(`/app/assistant?skill=${encodeURIComponent(skillId)}`, "_top");
-      return;
-    }
-    setPrefsSkill(skillId);
-    openPrefs("skills");
+    void openAssistantSkillLink(skillId, () => {
+      if (!props.embedded) openPrefs("skills");
+    });
   });
   onMount(() => {
     onCleanup(() => {
@@ -3845,7 +3841,6 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     mainView,
     openPrefs,
     prefsTab,
-    prefsSkill,
     prefsSeed: () => (prefsRendered() ? props.initialPrefs : undefined),
     projectSettings,
     openProjectSettings,

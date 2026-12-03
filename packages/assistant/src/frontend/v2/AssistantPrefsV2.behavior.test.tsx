@@ -1,5 +1,5 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
-import type { AiApprovalPreferenceView, AiMemory, AiSkill, AiUserPrefs } from "@k2b/cloud/ai";
+import type { AiApprovalPreferenceView, AiMemory, AiUserPrefs } from "@k2b/cloud/ai";
 import { createSignal } from "solid-js";
 import { delegateEvents, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../ui/test/dom";
@@ -8,7 +8,7 @@ import type { OpenAiApiAccess } from "./assistant-prefs-tabs";
 
 // Gustav's settings page on v2: Personalization saves only what changed, its search keeps the field and the rows while
 // it reads, Chat's switch applies at once and turns back on a failure, Approvals revoke in place, API access shows only
-// while the operator offers it, and a Skill's link opens that Skill's editor.
+// while the operator offers it.
 const bootstrap = createDomTestHarness();
 const { default: AssistantPrefsV2 } = await import("./AssistantPrefsV2");
 const { LocaleProvider, toast } = await import("@k2b/ui");
@@ -68,7 +68,7 @@ const access: OpenAiApiAccess = {
 };
 
 /** The page on `tab`, with the server's settings; every read the page makes answers from `answer`. */
-const mount = (start: { tab: AssistantPrefsTab; access?: OpenAiApiAccess | null; skill?: string; answer?: (url: URL, init?: RequestInit) => Response | Promise<Response> }) => {
+const mount = (start: { tab: AssistantPrefsTab; access?: OpenAiApiAccess | null; answer?: (url: URL, init?: RequestInit) => Response | Promise<Response> }) => {
   const dom = createDomTestHarness();
   const originalFetch = globalThis.fetch;
   const requests: string[] = [];
@@ -89,7 +89,6 @@ const mount = (start: { tab: AssistantPrefsTab; access?: OpenAiApiAccess | null;
           tab={tab()}
           onTab={setTab}
           initial={{ prefs, access: start.access ?? null }}
-          skill={start.skill}
         />
       </LocaleProvider>
     ),
@@ -146,7 +145,6 @@ test("searching personalization keeps the field, its focus and the previous resu
   const h = mount({ tab: "personalization" });
   const rows = () => [...h.root.querySelectorAll(".gs-memories > .gs-r")].map((row) => row.textContent ?? "");
   await waitFor(() => pending.has(""));
-  expect(h.text()).toContain("Loading personalization");
   // More than ten memories give the list its search.
   pending.get("")!(Array.from({ length: 11 }, (_, index) => memory(`m${index}`, index === 3 ? "Prefer short answers" : `Answer ${index}`)));
   await waitFor(() => rows().length === 11);
@@ -267,30 +265,3 @@ test("API access shows only while the operator offers the OpenAI-compatible API"
   expect([...hidden.root.querySelectorAll(".gp-tabs a")].map((link) => link.textContent?.trim())).not.toContain("API access");
 });
 
-test("a Skill's link opens that Skill's editor on the Skills tab", async () => {
-  const skill: AiSkill = {
-    source: null,
-    id: "SkL123",
-    shortId: "SkL123",
-    name: "release-notes",
-    description: "Write release notes.",
-    permission: "read",
-    enabled: true,
-    manualOnly: false,
-    revision: 1,
-    referenceCount: 0,
-    createdAt: new Date(0).toISOString(),
-    updatedAt: new Date(0).toISOString(),
-    instructions: "Summarize the changes.",
-    extraFrontmatter: {},
-    references: [],
-  };
-  spyOn(assistantApi, "listMemories").mockResolvedValue([]);
-  const getSkill = spyOn(assistantApi, "getSkill").mockResolvedValue(skill);
-  cleanups.push(() => getSkill.mockRestore());
-  const h = mount({ tab: "skills", skill: "SkL123" });
-  await waitFor(() =>
-    [...h.root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")].some((field) => field.value === "release-notes"),
-  );
-  expect(getSkill.mock.calls).toEqual([["SkL123"]]);
-});

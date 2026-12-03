@@ -54,8 +54,6 @@ export default function AssistantPrefsV2(props: {
   onTab: (tab: AssistantPrefsTab) => void;
   /** The settings the server read for this page, so its first picture shows them; without them the page reads them. */
   initial?: AssistantPrefsSeed | null;
-  /** A Skill's Cloud link (`?skill=<id>`): the Skills tab opens with that Skill's editor. */
-  skill?: string;
 }) {
   const text = useAssistantText();
   const locale = useLocale();
@@ -105,9 +103,7 @@ export default function AssistantPrefsV2(props: {
   const modelLabel = (selection: AiModelRequest | null) =>
     !selection ? v2().prefsModelDefault : "class" in selection ? aiModelClassLabel(locale(), selection.class) : v2().prefsModelOwn;
   const [suggest, setSuggest] = createSignal<boolean>();
-  const [skillEditor, setSkillEditor] = createSignal<AssistantSkillEditorRequest | undefined>(
-    props.skill ? { skillId: props.skill } : undefined,
-  );
+  const [skillEditor, setSkillEditor] = createSignal<AssistantSkillEditorRequest>();
   const [skillsRefresh, setSkillsRefresh] = createSignal(0);
   const choose = async (tab: AssistantPrefsTab) => {
     if (tab === props.tab) return;

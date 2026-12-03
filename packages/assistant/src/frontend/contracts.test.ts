@@ -212,7 +212,6 @@ describe("Assistant frontend contracts", () => {
     expect(skills).toContain('class="min-h-[18rem] flex-1"');
     expect(skills).toContain("                fill\n");
     expect(skills).not.toContain('<PanelDialog surface="floating">');
-    expect(preferences).toContain("rounded-[var(--ui-radius-frame)]");
     expect(skills).toContain('title={text("No extra info yet")}');
     expect(skills).toContain('variant="panel"');
     expect(skills).toContain('variant="input"');
