@@ -6,6 +6,7 @@ import { type GripOptions, useGrip } from "./behavior/resize";
 import { custom } from "./marks";
 import { ConfirmDialog, type ConfirmOptions, usePhone } from "./overlays";
 import { resolveRailWords } from "./rail-messages";
+import { pairable, seamPane } from "./seam-pane";
 import { type ToastOptions, Toasts } from "./toast";
 import { writeWidthCookie } from "./width-cookie";
 
@@ -158,6 +159,8 @@ type GripPlace = Pick<GripOptions, "measure" | "observe" | "rest"> & {
   write: (px: number) => number | undefined;
   /** Puts both columns of a grip between two widths back to their defaults; returns the first one's. */
   reset?: () => number;
+  /** The least the column can take where a neighbour's limits ask more than its own minimum. */
+  min?: () => number;
   direction: 1 | -1;
   retained?: HTMLElement;
   /** The workspace whose sidebar this grip shuts and opens (`Workspace collapsible`). */
@@ -179,9 +182,6 @@ const property = (element: HTMLElement, name: string) => ({
 /** A pane's width as it stands, with the line before it where it has one (v2.css). */
 const standing = (pane: Element) =>
   pane.getBoundingClientRect().width + (pane.previousElementSibling?.classList.contains("k2-seam") ? 1 : 0);
-/** A pane with a width a grip may move and no `narrow` of its own: a grip between two of them moves both. */
-const pairable = (pane: Element | null): pane is HTMLElement =>
-  pane instanceof HTMLElement && pane.dataset.k2WidthDefault !== undefined && pane.style.getPropertyValue("--k2-pane-narrow") === "";
 /** Where the page keeps a pane's width, if it does: the kept width follows, or is forgotten (`null`). */
 const keep = (pane: HTMLElement, px: number | null) => {
   const key = pane.dataset.k2WidthKey;
@@ -199,14 +199,18 @@ const pairPlace = (left: HTMLElement, right: HTMLElement, observe: () => Element
     pixels(pane.style.getPropertyValue("--k2-pane-min")) + (pane.previousElementSibling?.classList.contains("k2-seam") ? 1 : 0);
   const most = (pane: HTMLElement) =>
     pane.dataset.k2WidthKey ? pixels(pane.dataset.k2WidthMax) || Number.POSITIVE_INFINITY : Number.POSITIVE_INFINITY;
+  const both = () => Math.round(standing(left) + standing(right));
+  // the first pane goes down to its minimum, or as far as the second can grow
+  const min = () => Math.max(least(left), both() - most(right));
   return {
     value: first.value,
+    min,
     write: (px) => {
-      const both = Math.round(standing(left) + standing(right));
-      const next = Math.round(Math.min(Math.max(px, least(left), both - most(right)), most(left), both - least(right)));
+      const next = Math.round(Math.min(Math.max(px, min()), most(left), both() - least(right)));
+      const rest = both() - next;
       first.write(next);
-      second.write(both - next);
-      keep(right, both - next);
+      second.write(rest);
+      keep(right, rest);
       return next;
     },
     reset: () => {
@@ -221,7 +225,7 @@ const pairPlace = (left: HTMLElement, right: HTMLElement, observe: () => Element
     measure: () => {
       const now = standing(left);
       if (!now) return undefined;
-      return { now, max: now + standing(right) - least(right) };
+      return { now, max: Math.min(now + standing(right) - least(right), most(left)) };
     },
     observe,
   };
@@ -272,8 +276,8 @@ const placeOf = (grip: HTMLElement): GripPlace | undefined => {
     };
   if (pairable(before) && pairable(after)) return pairPlace(before, after, observe);
   // a seam of a split: the pane on its right moves it if it has a width, else the pane on its left
-  const moving = after?.matches(".k2-pane[data-width]") ? after : before?.matches(".k2-pane[data-width]") ? before : undefined;
-  if (!(moving instanceof HTMLElement)) return undefined;
+  const moving = seamPane(seam);
+  if (!moving) return undefined;
   const width = property(moving, "--k2-pane-w");
   const narrow = moving.style.getPropertyValue("--k2-pane-narrow") !== "";
   return {
@@ -325,7 +329,11 @@ const bindGrip = (grip: HTMLElement): GripHandle | undefined => {
     const named = grip.getAttribute("aria-label") ?? "";
     const handle = useGrip({
       label: () => (workspace ? (shut() ? words.sidebarSeamCollapsed : words.sidebarSeam) : named),
-      value,
+      // the width as it stands at each use: the grip beside it may have moved the same pane (a pair, #5387)
+      value: () => {
+        value();
+        return place.value();
+      },
       onChange: (px) => {
         const retained = place.retained;
         const key = retained?.dataset.k2WidthKey;
@@ -354,7 +362,7 @@ const bindGrip = (grip: HTMLElement): GripHandle | undefined => {
             }
           : undefined,
       // a seam that narrows its column to a rail says the rail as its minimum and keeps the column's own in data-min
-      min: () => pixels(grip.dataset.min ?? grip.getAttribute("aria-valuemin")),
+      min: place.min ?? (() => pixels(grip.dataset.min ?? grip.getAttribute("aria-valuemin"))),
       reset: () => pixels(grip.dataset.reset),
       rest: place.rest && {
         on: place.rest.on,

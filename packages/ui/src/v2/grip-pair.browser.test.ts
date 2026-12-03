@@ -20,7 +20,7 @@ const dist = resolve(import.meta.dir, "../../dist");
 const grip = '.k2-grip[aria-label="Packliste"]';
 let browser: Browser;
 let client: string;
-let render: (cookie: string) => { html: string; script: string; snapshot: PairSnapshot };
+let render: (cookie: string, max?: number) => { html: string; script: string; snapshot: PairSnapshot };
 beforeAll(async () => {
   const server = resolve(mkdtempSync(resolve(tmpdir(), "k2-pair-")), "_ssr/server.js");
   await Bun.write(server, await bundleV2Entry("v2-grip-pair.server.tsx", "ssr"));
@@ -49,7 +49,7 @@ const geometry = (page: Page) =>
     return { widths, off };
   }, panes);
 
-const open = async (attached: boolean) => {
+const open = async (attached: boolean, max?: number) => {
   const page = await browser.newPage({ viewport: { width: 1900, height: 900 } });
   page.setDefaultTimeout(3000);
   const errors = pageErrors(page);
@@ -58,7 +58,7 @@ const open = async (attached: boolean) => {
     if (path !== "/") return route.fulfill({ path: resolve(dist, `.${path}`) });
     // cookie-store: the server request header; client writes have been awaited with storedCookie before reload
     const cookie = (await page.context().cookies(route.request().url())).map(({ name, value }) => `${name}=${value}`).join("; ");
-    const sent = render(cookie);
+    const sent = render(cookie, max);
     await route.fulfill({
       contentType: "text/html",
       body: `<!doctype html><html lang="de"><head><meta charset="utf-8">${sent.script}<link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui"><div id="root">${sent.html}</div><script>window.__pairSnapshot=${JSON.stringify(sent.snapshot)}</script></body></html>`,
@@ -152,6 +152,57 @@ for (const attached of [false, true]) {
       await page.keyboard.press("Enter");
       await settled(page);
       expect((await geometry(page)).widths).toEqual(defaults);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+  test(`${name}: the grip beside the pair starts from the width the pair gave its column`, async () => {
+    const { page, errors } = await open(attached);
+    try {
+      // the scan's own grip is live before the pair moves its column (a server frame's grip comes alive on first use)
+      await page.locator('.k2-grip[aria-label="Scan"]').focus();
+      await settled(page);
+      await press(page, [-30, -30]);
+      await page.mouse.up();
+      await settled(page);
+      expect((await geometry(page)).widths.slice(0, 2)).toEqual([300, 500]);
+      // the scan's own grip, on the line before the delivery: one arrow step from 500
+      await page.locator('.k2-grip[aria-label="Scan"]').focus();
+      await page.keyboard.press("ArrowRight");
+      await settled(page);
+      expect((await geometry(page)).widths.slice(0, 2)).toEqual([300, 508]);
+      expect(await page.locator('.k2-grip[aria-label="Scan"]').getAttribute("aria-valuenow")).toBe("508");
+      // and the pair's grip follows that change too
+      await page.locator(grip).focus();
+      await page.keyboard.press("ArrowRight");
+      await settled(page);
+      expect((await geometry(page)).widths.slice(0, 2)).toEqual([308, 500]);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+  test(`${name}: the pair's grip says the first column's width from the start, and the least the second leaves it`, async () => {
+    // a kept width of at most 460: the scan cannot grow past 460, so the list cannot go below 800 - 460 = 340
+    const { page, errors } = await open(attached, 460);
+    try {
+      const said = () =>
+        page
+          .locator(grip)
+          .evaluate((element) => ["aria-valuemin", "aria-valuenow", "aria-valuetext"].map((name) => element.getAttribute(name)));
+      // before the pointer or the focus reached it (a server frame is not live yet)
+      expect((await said()).slice(1)).toEqual(["360", "360 px"]);
+      await press(page, [20.4, 20.3]);
+      await page.mouse.up();
+      await settled(page);
+      expect(await said()).toEqual(["340", "401", "401 px"]);
+      await page.keyboard.press("Home");
+      await settled(page);
+      expect((await geometry(page)).widths.slice(0, 2)).toEqual([340, 460]);
+      expect(await said()).toEqual(["340", "340", "340 px"]);
       expect(errors).toEqual([]);
     } finally {
       await page.close();

@@ -71,7 +71,12 @@ const centerGrip = (grip: HTMLElement) => {
 };
 
 /** A grip on a seam: its name and the one column it moves. */
-type SeamGrip = Omit<GripOptions, "label" | "min" | "reset" | "observe"> & { label: string; width: Width };
+type SeamGrip = Omit<GripOptions, "label" | "min" | "reset" | "observe"> & {
+  label: string;
+  width: Width;
+  /** The least the column can take where a neighbour's limits ask more than its own `min`. */
+  min?: () => number;
+};
 
 /** The grip of a seam: a pointer drag or the keys move the width of its column (`useGrip`). */
 const SeamGrip = (props: { grip: SeamGrip }) => {
@@ -79,7 +84,7 @@ const SeamGrip = (props: { grip: SeamGrip }) => {
     label: () => props.grip.label,
     value: () => props.grip.value(),
     onChange: (px) => props.grip.onChange(px),
-    min: () => props.grip.width.min,
+    min: () => props.grip.min?.() ?? props.grip.width.min,
     reset: () => props.grip.width.default,
     get rest() {
       return props.grip.rest;
@@ -1032,34 +1037,29 @@ const SplitBody = (props: {
   };
   // A column with a width the grip may move, and no `narrow` of its own.
   const pairable = (entry: SplitEntry): boolean => draggable(entry.width) && entry.width?.narrow === undefined;
-  // its width as it stands now, with the line before it where it has one (v2.css)
-  const rendered = (entry: SplitEntry) => {
-    const pane = entry.element;
-    const now = pane?.getBoundingClientRect().width;
-    return pane && now ? now + (pane.previousElementSibling?.classList.contains("k2-seam") ? 1 : 0) : undefined;
-  };
-  const pairGrip = (left: SplitEntry, right: SplitEntry): SeamGrip | undefined => {
+  // `left` is the pane at `index`, the column after it; every pane but the first stands after a line
+  const pairGrip = (left: SplitEntry, right: SplitEntry, index: number): SeamGrip | undefined => {
     const width = left.width;
     const other = right.width;
     if (!draggable(width) || !draggable(other)) return undefined;
     const most = (entry: SplitEntry) => entry.persistence?.["data-k2-width-max"] ?? Number.POSITIVE_INFINITY;
     // its minimum as the grip counts it: a column after a line stands at its `min` without the line (v2.css)
-    const least = (entry: SplitEntry, min: number) => min + (entry.element?.previousElementSibling?.classList.contains("k2-seam") ? 1 : 0);
+    const least = { left: width.min + (index > 0 ? 1 : 0), right: other.min + 1 };
+    // what the two have together, from their widths: the same on the server and in the browser
+    const both = () => Math.max(left.size?.() ?? width.default, least.left) + Math.max(right.size?.() ?? other.default, least.right);
+    // the first goes down to its minimum, or as far as the second can grow
+    const min = () => Math.max(least.left, both() - most(right));
     return {
       label: left.label ?? "Column",
       width,
+      min,
       value: () => left.size?.() ?? width.default,
       onChange: (px) => {
-        const was = rendered(left);
-        const beside = rendered(right);
-        if (was === undefined || beside === undefined) return;
         // the two share what they have now; each stays within its own limits, on whole pixels
-        const both = Math.round(was + beside);
-        const next = Math.round(
-          Math.min(Math.max(px, least(left, width.min), both - most(right)), most(left), both - least(right, other.min)),
-        );
+        const total = both();
+        const next = Math.round(Math.min(Math.max(px, min()), most(left), total - least.right));
         left.resize?.(next);
-        right.resize?.(both - next);
+        right.resize?.(total - next);
       },
       // back to both defaults; kept widths are forgotten (`persist`)
       onReset: () => {
@@ -1068,10 +1068,10 @@ const SplitBody = (props: {
       },
       direction: () => 1,
       measure: () => {
-        const now = rendered(left);
-        const beside = rendered(right);
-        if (now === undefined || beside === undefined) return undefined;
-        return { now, max: Math.min(now + beside - least(right, other.min), most(left)) };
+        const pane = left.element;
+        const rendered = pane?.getBoundingClientRect().width;
+        if (!pane || !rendered) return undefined;
+        return { now: rendered + (index > 0 ? 1 : 0), max: Math.min(both() - least.right, most(left)) };
       },
     };
   };
@@ -1083,7 +1083,7 @@ const SplitBody = (props: {
     if (!right) return undefined;
     // Two columns with a width at the grip: the grip moves the line between them, one grows as the other gives way, and
     // no other column changes (#5387).
-    if (left && pairable(left) && pairable(right)) return pairGrip(left, right);
+    if (left && pairable(left) && pairable(right)) return pairGrip(left, right, index);
     const moving = right.width ? right : left?.width ? left : undefined;
     const width = moving?.width;
     // a fixed width has no grip: it keeps its width
