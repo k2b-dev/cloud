@@ -644,8 +644,10 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
       role="group"
       aria-label={t().filters}
     >
+      {/* the phone's way to the filters: "+ Filter" while none is set, as on the desktop; the funnel once one is. The
+          sliders are the menu "Ansicht" (order, grouping, display), so the line never shows the same symbol twice */}
       <Show when={props.variant !== "toolbar"}>
-        <Button variant="secondary" icon="adjustments-horizontal" onClick={() => openSheet({})}>
+        <Button variant="secondary" icon={fieldCount() > 0 ? "filter" : "plus"} onClick={() => openSheet({})}>
           {t().filterCount}
           <Show when={fieldCount() > 0}>
             <span class="k2-fbar-n">{fieldCount()}</span>
