@@ -1,6 +1,6 @@
-### Two answers told an unreadable entry apart from a missing one
+### Every answer about an unreadable entry follows the listing's rule
 
-- **What happened:** Below a folder the person may read, Files answered a FreeIPA entry they may not read with 403 and a missing one with 404, and folder listing cursors carried Filegate's own continuation in plain base64.
-- **Root cause:** `authorizedPath` in `packages/filesv2/src/service/index.ts` kept the leaf permission refusal as `forbidden`, while the listings already left such entries out; `browsing.ts` and the trash encoded their cursors without sealing them.
-- **Error class:** A rule about what a person may see, applied to one answer of a resource but not to its other answers (status codes, cursors).
-- **Guard:** `files.integration.test.ts` checks that an unreadable and a missing entry answer alike below a readable folder and alike below one that may not be passed; `browsing.test.ts` and `trash-lifecycle.test.ts` check that cursors are sealed, bound to their listing, and do not open when changed.
+- **What happened:** Reads of a FreeIPA entry that a person may not read did not all follow the rule of the folder listings, which leave such entries out.
+- **Root cause:** The rule lived in the listings; the per-path read checks in `packages/filesv2/src/service/index.ts` and `trash-lifecycle.ts`, and the listing cursors, answered on their own.
+- **Error class:** A visibility rule enforced in one reader of a resource and not in the other ways the same resource answers (read checks, continuations).
+- **Guard:** `files.integration.test.ts` checks that reading an unreadable and a missing entry answers alike, and that a folder that may not be passed refuses both alike; `trash-lifecycle.test.ts` does the same for the trash; `browsing.test.ts`, `trash-lifecycle.test.ts` and `sharing.integration.test.ts` check that a cursor opens only for its listing and reader and not when changed.

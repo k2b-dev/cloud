@@ -1018,13 +1018,12 @@ managed-root preconditions, retained upload results, and sorting/filtering befor
 pagination. Follow the [Filegate upgrade procedure](/en/docs/operations/deployment-requirements#upgrade-filegate-to-710)
 before updating Files.
 
-Listing, search and trash cursors are sealed and bound to the listing they
-continue. After an update that seals them, a cursor from before the update
-answers `cursor_invalid` (409; `invalid_cursor` for the trash) once, and clients
-start again from the first page. Since the same update, a file or folder that
-FreeIPA Unix permissions do not let the caller read answers `not_found` (404)
-instead of 403, as a missing one does; a client that told the two apart sees
-404 for both.
+Listing, search, trash and shared-folder cursors are sealed and bound to the
+listing they continue and to its reader. After the update that seals them, a
+cursor from before the update answers `cursor_invalid` (409; `invalid_cursor`
+for the trash) once, and clients start again from the first page. Reading a file
+or folder that FreeIPA Unix permissions do not let the caller read answers
+`not_found` (404), as a missing one does.
 This does not establish production readiness for a particular filesystem or NFS
 export. Unmanaged external-writer conflict safety
 requires separate acceptance and has no atomic guarantee.

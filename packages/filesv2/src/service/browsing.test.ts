@@ -110,11 +110,13 @@ describe("globally ordered browsing", () => {
 test("a continuation says nothing of where it stands upstream, and one that was changed does not open", async () => {
   const first = await browsePage({}, "root/path", async () => ({ items: ["one"], next: "offset-150-of-filtered" }));
   for (const shown of [first.next!, Buffer.from(first.next!, "base64url").toString("latin1")]) expect(shown).not.toContain("offset");
-  const last = first.next!.at(-1) === "0" ? "1" : "0";
+  // one bit of the sealed bytes changed
+  const sealed = Buffer.from(first.next!.slice("c1.".length), "base64url");
+  sealed[sealed.length - 1]! ^= 1;
   const forbidden = async () => {
     throw new Error("must not read");
   };
-  await expect(browsePage({ after: `${first.next!.slice(0, -1)}${last}` }, "root/path", forbidden)).rejects.toMatchObject({
+  await expect(browsePage({ after: `c1.${sealed.toString("base64url")}` }, "root/path", forbidden)).rejects.toMatchObject({
     code: "cursor_invalid",
   });
 });

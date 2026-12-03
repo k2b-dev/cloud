@@ -6,7 +6,7 @@ import { testCall } from "../../test/files-call";
 import type { BaseSummary } from "../contracts";
 import type { TrashRow, trash } from "../data/trash";
 import { normalizeSelection, runFileBatch } from "./batches";
-import { sealCursor } from "./cursor-seal";
+import { readerOf, sealCursor } from "./cursor-seal";
 import { FilesError } from "./errors";
 import { createTrashLifecycle, type TrashAuthority, type TrashLocation } from "./trash-lifecycle";
 
@@ -174,6 +174,7 @@ function fixture() {
       basePath: "home/alice",
       bindingId: "00000000-0000-4000-8000-000000000002",
       userId: actor.user.id,
+      unix: null,
       base,
       relative: path,
       node: await root.stat(target),
@@ -450,13 +451,23 @@ describe("recoverable trash lifecycle", () => {
   test("sealed filesystem cursors allow the full Filegate cursor length, and only for the trash they were sealed for", async () => {
     const f = fixture();
     f.nodes.set("home/alice/trash", node("home/alice/trash", true));
-    const after = sealCursor({ phase: "filesystem", after: "a".repeat(8192) }, "trash:00000000-0000-4000-8000-000000000002");
+    const listing = (bindingId: string) => JSON.stringify(["trash", bindingId, readerOf(testCall(actor).accessSubject, null)]);
+    const after = sealCursor({ phase: "filesystem", after: "a".repeat(8192) }, listing("00000000-0000-4000-8000-000000000002"));
     expect(after.length).toBeGreaterThan(8192);
     expect(after.length).toBeLessThanOrEqual(16384);
     await expect(f.service.trash(testCall(actor), { baseId: base.id, after })).resolves.toMatchObject({ entries: [], next: null });
     // a cursor of another storage's trash, and one written by hand, do not open
     for (const other of [
-      sealCursor({ phase: "filesystem" }, "trash:00000000-0000-4000-8000-000000000003"),
+      sealCursor({ phase: "filesystem" }, listing("00000000-0000-4000-8000-000000000003")),
+      // the same trash, sealed for another reader
+      sealCursor(
+        { phase: "filesystem" },
+        JSON.stringify([
+          "trash",
+          "00000000-0000-4000-8000-000000000002",
+          readerOf({ type: "service_account", serviceAccountId: "sa" }, null),
+        ]),
+      ),
       Buffer.from(JSON.stringify({ phase: "filesystem" })).toString("base64url"),
     ])
       await expect(f.service.trash(testCall(actor), { baseId: base.id, after: other })).rejects.toMatchObject({ code: "invalid_cursor" });
@@ -506,10 +517,22 @@ describe("recoverable trash lifecycle", () => {
       name: "manual.txt",
       original: null,
     });
+    // an entry the person may not read answers as a missing one; a folder on the way they may not pass refuses
     f.denied.add(`home/alice/${row.trashed}`);
     await expect(f.service.trashEntry(testCall(actor), { baseId: base.id, id: row.id })).rejects.toMatchObject({
-      code: "permission_denied",
+      code: "not_found",
+      status: 404,
     });
+    f.denied.delete(`home/alice/${row.trashed}`);
+    f.denied.add("home/alice");
+    await expect(f.service.trashEntry(testCall(actor), { baseId: base.id, id: row.id })).rejects.toMatchObject({
+      code: "permission_denied",
+      status: 403,
+    });
+    // an entry whose move did not finish shows to readers of its original folder; that folder, unpassable, refuses
+    f.denied.delete("home/alice");
+    f.nodes.delete(`home/alice/${row.trashed}`);
+    await expect(f.service.trashEntry(testCall(actor), { baseId: base.id, id: row.id })).resolves.toMatchObject({ name: "report.txt" });
     row.server_url = "http://other-filegate:4000";
     await expect(f.service.trashEntry(testCall(actor), { baseId: base.id, id: row.id })).rejects.toMatchObject({ code: "not_found" });
     await expect(f.service.trashEntry(testCall(actor), { baseId: base.id, id: crypto.randomUUID() })).rejects.toMatchObject({

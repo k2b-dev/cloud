@@ -531,10 +531,20 @@ suite("share authority, public privacy and durable inbox budgets", () => {
   test("shared folder pages filter unreadable children and reject paths outside the selection", async () => {
     const share = await create({ kind: "download", paths: ["Docs"] });
     deniedPaths.add("Docs/private.txt");
-    const page = await service.publicShare(token(share), "download", { path: "Docs", after: "old-page" });
+    const page = await service.publicShare(token(share), "download", { path: "Docs" });
     expect(page.items.map((item) => item.name)).toEqual(["public.txt"]);
-    expect(page.next).toBe("next-page");
-    expect(listCalls[0]).toEqual({ path: "home/alice/Docs", after: "old-page" });
+    // the continuation is sealed: it shows nothing of the storage's own, and continues only this share's folder
+    expect(page.next).toStartWith("c1.");
+    expect(page.next).not.toContain("next-page");
+    await service.publicShare(token(share), "download", { path: "Docs", after: page.next! });
+    expect(listCalls.at(-1)).toEqual({ path: "home/alice/Docs", after: "next-page" });
+    await expect(service.publicShare(token(share), "download", { path: "Docs", after: "old-page" })).rejects.toMatchObject({
+      code: "cursor_invalid",
+    });
+    const other = await create({ kind: "download", paths: ["Docs"] });
+    await expect(service.publicShare(token(other), "download", { path: "Docs", after: page.next! })).rejects.toMatchObject({
+      code: "cursor_invalid",
+    });
     expect((await service.publicShareDownload(token(share), "Docs/public.txt")).method).toBe("GET");
     await expect(service.publicShareDownload(token(share), "Docs/private.txt")).rejects.toMatchObject({ code: "forbidden" });
     await expect(service.publicShare(token(share), "download", { path: "Other" })).rejects.toMatchObject({ code: "not_found" });
