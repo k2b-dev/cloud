@@ -16,7 +16,9 @@ declare global {
 
 window.__k2NoticeDeeds = [];
 const take = (label: string) => ({ label, onClick: () => window.__k2NoticeDeeds.push(label) });
-const names = {
+type Four = readonly [string, string, string, string];
+const lists: Record<"four" | "short" | "long", Four> = {
+  four: ["Erneut versuchen", "In diesem Tab bearbeiten", "Text kopieren", "Verwerfen"],
   short: ["Ja", "Nein", "Später", "OK"],
   long: [
     "Änderungen in diesem Browser wiederherstellen",
@@ -24,8 +26,9 @@ const names = {
     "Text kopieren",
     "Verwerfen",
   ],
-}[window.__k2NoticeCase as "short" | "long"] ?? ["Erneut versuchen", "In diesem Tab bearbeiten", "Text kopieren", "Verwerfen"];
-const [first, second, third, fourth] = names.map(take) as [ReturnType<typeof take>, ReturnType<typeof take>, ReturnType<typeof take>, ReturnType<typeof take>];
+};
+const which = window.__k2NoticeCase;
+const names = which === "short" || which === "long" ? lists[which] : lists.four;
 const root = document.getElementById("root");
 if (!root) throw new Error("notice deeds: #root is missing");
 render(
@@ -36,11 +39,10 @@ render(
           <Notice
             tone="warn"
             icon={window.__k2NoticeCase === "bare" ? false : undefined}
-            deeds={[first, second, third, fourth]}
+            deeds={[take(names[0]), take(names[1]), take(names[2]), take(names[3])]}
             {...(window.__k2NoticeCase === "beside" ? { primary: take("Neu laden") } : {})}
           >
-            Dieses Gerät konnte deine Änderungen nicht speichern. Eine Kopie liegt noch hier, bis du sie behältst oder
-            verwirfst.
+            Dieses Gerät konnte deine Änderungen nicht speichern. Eine Kopie liegt noch hier, bis du sie behältst oder verwirfst.
           </Notice>
           <Text>Kühlkette prüfen: Die Lieferung aus Hamburg kommt am Donnerstag.</Text>
         </Pane>
