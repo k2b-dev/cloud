@@ -18,7 +18,7 @@ import {
   Section,
   Text,
 } from "@k2b/ui/v2";
-import { createSignal, For, type JSX, Show } from "solid-js";
+import { For, type JSX, Show } from "solid-js";
 import type { z } from "zod";
 import type { MemberSchema, PermissionSchema, SharedItem } from "../../service/contracts";
 import { type ChatInfoPanelProps, createMemberList } from "../ChatInfoPanel";
@@ -210,19 +210,14 @@ function SharedV2(props: ChatSharedSectionProps): JSX.Element {
  */
 export default function ChatInfoV2(props: ChatInfoPanelProps): JSX.Element {
   const members = createMemberList(props);
-  // Most chats have few members: the search field shows once the person searches (the head's magnifier, approved
-  // mockup cloud-dev/chat-panel-v2 v5), and stays while it holds words.
-  const [searching, setSearching] = createSignal(false);
-  let searchField: HTMLInputElement | HTMLTextAreaElement | undefined;
-  const search = () => ({
-    label: t().searchMembers,
-    icon: "search",
-    onClick: () => {
-      setSearching((open) => !open || members.input() !== "");
-      // the magnifier hands its focus to the field it opened
-      if (searching()) searchField?.focus({ preventScroll: true });
+  // One deed object for the head's life: a live update (a rename) keeps its button, and so the focus on it.
+  const addPeople = {
+    get label() {
+      return t().addPeople;
     },
-  });
+    icon: "user-plus",
+    onClick: () => props.onAddPeople?.(),
+  };
   const t = members.t;
   const permissionLabel = (permission: Permission) =>
     permission === "read" ? t().permissionRead : permission === "write" ? t().permissionWrite : t().permissionManage;
@@ -312,7 +307,7 @@ export default function ChatInfoV2(props: ChatInfoPanelProps): JSX.Element {
         <Section
           title={t().membersTitle}
           count={props.conversation.memberCount}
-          actions={members.manager() ? [{ label: t().addPeople, icon: "user-plus", onClick: props.onAddPeople }, search()] : [search()]}
+          actions={members.manager() ? [addPeople] : undefined}
           more={
             members.cursor() && !members.moreFailed()
               ? {
@@ -324,18 +319,15 @@ export default function ChatInfoV2(props: ChatInfoPanelProps): JSX.Element {
               : undefined
           }
         >
-          <Show when={searching() || members.input() !== ""}>
-            <Input
-              type="search"
-              maxLength={SEARCH_MAX}
-              icon="search"
-              label={t().searchMembers}
-              placeholder={t().searchMembers}
-              ref={(element) => (searchField = element)}
-              value={members.input()}
-              onInput={members.setInput}
-            />
-          </Show>
+          <Input
+            type="search"
+            maxLength={SEARCH_MAX}
+            icon="search"
+            label={t().searchMembers}
+            placeholder={t().searchMembers}
+            value={members.input()}
+            onInput={members.setInput}
+          />
           <Show when={members.status() === "error"}>
             <Failed text={t().membersFailed} onRetry={() => void members.load()} />
           </Show>

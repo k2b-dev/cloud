@@ -162,8 +162,7 @@ the list as **This page**. The panel has no link to the full view.
 An open chat's head keeps only **Chat info**; adding people, unsubscribing,
 and leaving stand in the info, and renaming or archiving a thread in the thread
 picker. A discussion's head keeps only its menu, with following it, opening
-its element, and **Chat info**. In the info, the member search opens from the
-magnifier in the members' head.
+its element, and **Chat info**.
 To appear there, an application reports its page's place and declares that
 place's type in its `discussions` role, as the container or the item;
 Chat needs no application-specific code.

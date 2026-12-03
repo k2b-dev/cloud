@@ -1742,6 +1742,19 @@ export function ChatWorkspaceView(
    * After a choice whose menu went with the page it opened (a place's discussion): the focus left on the page moves to
    * the way back of the open detail, once the detail drew it.
    */
+  // Whether the person last used a pointer: a focus that moves on its own after a pointer's choice shows no ring.
+  let pointing = false;
+  onMount(() => {
+    const press = (event: Event) => {
+      pointing = event.type === "pointerdown";
+    };
+    document.addEventListener("pointerdown", press, true);
+    document.addEventListener("keydown", press, true);
+    onCleanup(() => {
+      document.removeEventListener("pointerdown", press, true);
+      document.removeEventListener("keydown", press, true);
+    });
+  });
   const focusOpened = (frames = 10) =>
     requestAnimationFrame(() => {
       const active = document.activeElement;
@@ -1751,7 +1764,7 @@ export function ChatWorkspaceView(
           '[data-k2-part="Pane"][data-detail] > :is(.k2-pane-back, [data-slot="head"]) :is(a[href], button)',
         ),
       ].find((element) => element.checkVisibility());
-      if (back) back.focus({ preventScroll: true });
+      if (back) back.focus({ preventScroll: true, focusVisible: !pointing });
       else if (frames > 0) focusOpened(frames - 1);
     });
   const openView = async (id: string, view: ThreadView, navigation?: LinkNavigateEvent, message?: string) => {

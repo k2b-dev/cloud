@@ -251,14 +251,14 @@ test('Chat in the panel keeps one deed per head: Info for a chat, "…" for a di
     // News in "Abholung" while "Rechnung 4471" shows: a dot at the picker says so
     fixture.backend.receiveIn(chat, nora, "Abholung um 7", { thread: pickup });
     await head.locator('.k2-dot[aria-label="New in another thread"]').waitFor();
-    // The members' search waits behind the magnifier of their section.
+    // In the info, a live rename keeps the members' "Add people" and the focus on it.
     await head.getByLabel("Chat info", { exact: true }).click();
-    const search = panel.getByRole("searchbox", { name: "Search members", exact: true });
-    await panel.getByRole("button", { name: "Search members", exact: true }).waitFor();
-    expect(await search.count()).toBe(0);
-    await panel.getByRole("button", { name: "Search members", exact: true }).click();
-    await search.waitFor();
-    await chatFrame().waitForFunction(() => document.activeElement?.matches('input[type="search"]') === true);
+    const add = panel.getByRole("button", { name: "Add people", exact: true });
+    await add.focus();
+    fixture.backend.rename(chat, "Werkstatt Nord");
+    await shows(head, "Werkstatt Nord").waitFor();
+    await settled(page);
+    await chatFrame().waitForFunction(() => document.activeElement?.textContent?.trim() === "Add people");
     // A discussion: its head has "…" only, with following it, its element and the Info.
     await chatFrame().goto(new URL(`/app/chat/panel/c/${place}`, fixture.url).href);
     await panel.locator('html[data-fixture-ready="true"]').waitFor();
@@ -269,6 +269,32 @@ test('Chat in the panel keeps one deed per head: Info for a chat, "…" for a di
     await panel.getByRole("menuitemradio", { name: /^Sockel/ }).press("Enter");
     await chatFrame().waitForURL(`**/app/chat/panel/c/${place}/t/${plinth}`);
     await shows(head, "Sockel").waitFor();
+    // Chosen from the keyboard, the focus stands on the way back with its whole ring: the head clips 3 px outside it.
+    const ring = () =>
+      head.evaluate((element) => {
+        const back = element.querySelector<HTMLElement>(
+          'a[aria-label="Ausstellung"], a[aria-label^="Back"], .k2-bar-start > :is(a, button)',
+        )!;
+        const start = back.closest(".k2-bar-start")!.getBoundingClientRect();
+        const box = back.getBoundingClientRect();
+        return {
+          focused: back === document.activeElement,
+          visible: back.matches(":focus-visible"),
+          whole: start.top <= box.top - 3 && start.bottom >= box.bottom + 3 && start.left <= box.left - 3,
+        };
+      });
+    await chatFrame().waitForFunction(() => document.activeElement?.closest(".k2-bar-start") !== null);
+    await settled(page);
+    expect(await ring()).toEqual({ focused: true, visible: true, whole: true });
+    // Chosen with the pointer, the focus moves there too, without a ring.
+    await head.locator(".k2-bar-start > a").first().click();
+    await shows(head, "Ausstellung").waitFor();
+    await head.getByRole("button", { name: /^(All threads|General)$/ }).click();
+    await settled(page);
+    await panel.getByRole("menuitemradio", { name: /^Sockel/ }).click();
+    await shows(head, "Sockel").waitFor();
+    await chatFrame().waitForFunction(() => document.activeElement?.closest(".k2-bar-start") !== null);
+    expect(await ring()).toEqual({ focused: true, visible: false, whole: true });
     expect(await head.getByLabel("Chat info", { exact: true }).count()).toBe(0);
     expect(await head.getByRole("button", { name: "You follow", exact: true }).count()).toBe(0);
     await head.getByRole("button", { name: "Chat actions", exact: true }).click();
