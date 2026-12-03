@@ -7,11 +7,11 @@ import { Dynamic } from "solid-js/web";
  * A Markdown field that reads formatted and loads the editor only to edit (`@k2b/editor/field`). Its first picture,
  * also the server's, is the Markdown as formatted text (`Prose`) in a frame as tall as the editor will be; the formatting
  * bar stands there already, dimmed, with the field's edit button. That button (Tab, then Enter, Space or any typed key)
- * or a click in the text loads the editor's code and puts the editor in the same place: the frame keeps its height and
- * the bar says "loading" meanwhile. What the person types then is the field's change at once (the host hears it, so a
- * form counts it), and the editor starts with it, the caret where it was. A load that fails says so in the bar with a
- * retry; the text stays as it is. This entry imports only `@k2b/ui/v2` and `@k2b/stdlib`: the editor comes with the
- * first edit. Styles: `@k2b/editor/field.css`.
+ * or a click in the text starts editing in the same place: while the editor's code loads, the Markdown stands in a plain
+ * textarea of the same height and type, a controlled field of its own (typing, composition, `maxLength` and the host's
+ * value work as in any textarea), and the editor takes its place with its text and selection once the code is there and
+ * no composition runs. A load that fails says so in the bar with a retry; the textarea stays. This entry imports only
+ * `@k2b/ui/v2` and `@k2b/stdlib`: the editor comes with the first edit. Styles: `@k2b/editor/field.css`.
  */
 
 export const markdownFieldMessages = i18n.define({
@@ -39,9 +39,9 @@ export const markdownFieldMessages = i18n.define({
 export type MarkdownFieldProps = {
   /** The field's name for assistive technology, such as "Anweisungen". */
   label: string;
-  /** The Markdown the field shows and edits. A new value from the host (such as after "Discard") reaches an open editor. */
+  /** The Markdown the field shows and edits. A new value from the host (such as after "Discard") reaches it in every state. */
   value: string;
-  /** Each change, also those typed while the editor loads. */
+  /** Each change, also those made while the editor loads. */
   onChange: (value: string) => void;
   /** What an empty editor says. */
   placeholder?: string;
@@ -49,7 +49,7 @@ export type MarkdownFieldProps = {
   rows?: number;
   /** Characters at most; 100 000 by default. Typing beyond it is refused; a longer text can still be shortened. */
   maxLength?: number;
-  /** Shows the text only: the editor does not load, and an open editor takes no more input. */
+  /** Shows the text only: editing does not start, and an open editor takes no more input. */
   disabled?: boolean;
 };
 
@@ -59,10 +59,20 @@ let loaded: EditorModule | undefined;
 /** The editor's code, loaded once for every field on the page. */
 const loadEditor = () => import("./field-editor").then((module) => (loaded = module));
 
+/** Where each block of the Markdown ends, in the order Prose draws them (blocks are apart by an empty line). */
+const blockEnds = (markdown: string) => {
+  const ends: number[] = [];
+  const pattern = /\n[ \t]*\n\s*/g;
+  for (let match = pattern.exec(markdown); match; match = pattern.exec(markdown)) ends.push(match.index);
+  ends.push(markdown.trimEnd().length);
+  return ends;
+};
+
 /**
  * Where a click in the text read stands in the Markdown: the words of the text node under the pointer, found in the
- * Markdown with the same count of equal text nodes before them. Link and image destinations and reference definitions
- * are not visible text, so the search skips them: a click on a link's words never lands in its address.
+ * Markdown with the same count of equal text nodes before them, with link destinations and reference definitions taken
+ * out of the search. Where that cannot be sure (a destination in parentheses, a reference definition over more lines),
+ * or the words are not found, the caret goes to the end of the block clicked rather than guess.
  */
 const sourceIndexAt = (event: MouseEvent, read: HTMLElement, markdown: string): number | undefined => {
   const position =
@@ -75,6 +85,15 @@ const sourceIndexAt = (event: MouseEvent, read: HTMLElement, markdown: string): 
   const node = position?.offsetNode ?? range?.startContainer;
   const offset = position?.offset ?? range?.startOffset ?? 0;
   if (!(node instanceof Text) || !read.contains(node) || !node.data.trim()) return;
+  const prose = read.querySelector(".k2-prose");
+  const block = prose ? [...prose.children].findIndex((child) => child.contains(node)) : -1;
+  const blockEnd = () => (block < 0 ? undefined : blockEnds(markdown)[block]);
+  const destinations = [...markdown.matchAll(/\]\(([^)\n]*)\)?/g)].map((match) => match[1] ?? "");
+  const unsure =
+    destinations.some((destination) => destination.includes("(")) ||
+    /^\s{0,3}\[[^\]]+\]:[ \t]*$/m.test(markdown) ||
+    /^\s{0,3}\[[^\]]+\]:.*\n[ \t]+["'(]/m.test(markdown);
+  if (unsure) return blockEnd();
   let nth = 0;
   const walker = document.createTreeWalker(read, NodeFilter.SHOW_TEXT);
   for (let other = walker.nextNode(); other && other !== node; other = walker.nextNode()) if (other.textContent === node.data) nth++;
@@ -85,7 +104,7 @@ const sourceIndexAt = (event: MouseEvent, read: HTMLElement, markdown: string): 
   let index = -1;
   for (let found = 0; found <= nth; found++) {
     index = visible.indexOf(node.data, index + 1);
-    if (index < 0) return;
+    if (index < 0) return blockEnd();
   }
   return index + Math.min(offset, node.data.length);
 };
@@ -100,66 +119,62 @@ export function MarkdownField(props: MarkdownFieldProps) {
   const disabled = createMemo(() => !!props.disabled);
   const limit = createMemo(() => props.maxLength ?? 100_000);
   const [state, setState] = createSignal<"read" | "loading" | "edit" | "failed">("read");
-  let root: HTMLDivElement | undefined;
-  let trigger: HTMLButtonElement | undefined;
-  // While the editor loads, the field edits on its own: the text so far and the caret in it. The editor takes both.
-  let text = "";
-  let caret = 0;
+  let source: HTMLTextAreaElement | undefined;
+  // The textarea's text selection and focus when the editor takes its place.
+  let selection = { anchor: 0, head: 0 };
+  let focused = false;
+  let composing = false;
+  let codeHere = false;
   let alive = true;
   onCleanup(() => {
     alive = false;
   });
-  /** Puts `insert` at the caret (after deleting `back` characters before it) and tells the host. */
-  const edit = (insert: string, back = 0) => {
-    const from = Math.max(0, caret - back);
-    const next = text.slice(0, from) + insert + text.slice(caret);
-    // the editor's own rule: only growth beyond the limit is refused
-    if (next.length > limit() && next.length > text.length) return;
-    text = next;
-    caret = from + insert.length;
-    props.onChange(text);
-  };
-  const begin = (at: number) => {
-    text = props.value;
-    caret = Math.min(at, text.length);
+  /** The editor takes the textarea's place: once its code is here and no composition runs. */
+  const swap = () => {
+    if (!alive || !codeHere || composing || state() === "edit") return;
+    if (source) {
+      selection = { anchor: source.selectionStart, head: source.selectionEnd };
+      focused = document.activeElement === source;
+    }
+    setState("edit");
   };
   const load = async () => {
-    if (loaded) return setState("edit");
-    // the focus waits in the frame (the button or the retry leave), so what the person types meanwhile reaches the
-    // field; a focus that went elsewhere stays there
-    const active = document.activeElement;
-    if (!active || active === document.body || root?.contains(active)) root?.focus();
     setState("loading");
     try {
       await loadEditor();
-      if (alive) setState("edit");
+      codeHere = true;
+      swap();
     } catch {
       if (alive) setState("failed");
     }
   };
-  const start = (at?: number) => {
+  /** Starts editing: the textarea at once, with the caret at `at` and the focus; the editor when its code is here. */
+  const start = (at?: number, typed?: string) => {
     if (disabled() || state() === "loading" || state() === "edit") return;
-    if (state() === "read") begin(at ?? props.value.length);
-    void load();
-  };
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (disabled() || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
-    const current = state();
-    if (current === "read") {
-      // Enter and Space press the edit button; a typed letter starts and is the first edit
-      if (event.target !== trigger || event.key.length !== 1 || event.key === " ") return;
-      event.preventDefault();
-      start();
-      edit(event.key);
-    } else if (current === "loading") {
-      const insert = event.key === "Enter" ? "\n" : event.key.length === 1 ? event.key : undefined;
-      if (insert === undefined && event.key !== "Backspace") return;
-      event.preventDefault();
-      if (insert === undefined) {
-        const surrogate = caret > 1 && /[\uDC00-\uDFFF]/.test(text[caret - 1] ?? "");
-        edit("", surrogate ? 2 : 1);
-      } else edit(insert);
+    if (state() === "read") {
+      setState("loading");
+      if (source) {
+        const caret = Math.min(at ?? props.value.length, props.value.length);
+        source.focus();
+        source.setSelectionRange(caret, caret);
+        // the key that started editing is its first input, as typed into the textarea
+        if (typed && props.value.length + typed.length <= limit()) {
+          source.setRangeText(typed, caret, caret, "end");
+          props.onChange(source.value);
+        }
+      }
     }
+    if (loaded) {
+      codeHere = true;
+      swap();
+    } else void load();
+  };
+  const onTriggerKey = (event: KeyboardEvent) => {
+    // Enter and Space press the button; a typed letter starts and is the first edit
+    if (disabled() || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+    if (event.key.length !== 1 || event.key === " ") return;
+    event.preventDefault();
+    start(undefined, event.key);
   };
   const rows = () => props.rows ?? 8;
   const content = () => (
@@ -169,14 +184,8 @@ export function MarkdownField(props: MarkdownFieldProps) {
   );
   return (
     <div
-      ref={(element) => {
-        root = element;
-        element.addEventListener("keydown", onKeyDown);
-        onCleanup(() => element.removeEventListener("keydown", onKeyDown));
-      }}
       class="k2-mdfield"
       data-state={state()}
-      tabindex={-1}
       aria-busy={state() === "loading" ? "true" : undefined}
       style={{ "--k2-mdfield-rows": String(rows()) }}
     >
@@ -190,7 +199,7 @@ export function MarkdownField(props: MarkdownFieldProps) {
                   <i class={`ti ti-${icon}`} />
                 ))}
               </span>
-              <Show when={!disabled()}>
+              <Show when={!disabled() || state() !== "read"}>
                 <span class="k2-mdfield-note">
                   <Show
                     when={state() === "failed"}
@@ -199,7 +208,10 @@ export function MarkdownField(props: MarkdownFieldProps) {
                         when={state() === "loading"}
                         fallback={
                           <button
-                            ref={trigger}
+                            ref={(element) => {
+                              element.addEventListener("keydown", onTriggerKey);
+                              onCleanup(() => element.removeEventListener("keydown", onTriggerKey));
+                            }}
                             type="button"
                             class="k2-mdfield-start"
                             aria-label={t().editLabel({ label: props.label })}
@@ -218,28 +230,69 @@ export function MarkdownField(props: MarkdownFieldProps) {
                       <i class="ti ti-alert-circle" aria-hidden="true" />
                       {t().failed}
                     </span>
-                    <button type="button" class="k2-mdfield-retry" onClick={() => start()}>
+                    <button
+                      type="button"
+                      class="k2-mdfield-retry"
+                      onClick={() => {
+                        // the retry leaves the bar: the focus goes on in the text
+                        source?.focus();
+                        void load();
+                      }}
+                    >
                       {t().retry}
                     </button>
                   </Show>
                 </span>
               </Show>
             </div>
-            {/* The text to read, as text for everyone; a click in it starts editing at the words clicked (the bar's
-                button does the same from the keyboard). */}
-            <div
-              class="k2-mdfield-read"
-              ref={(element) => {
-                const click = (event: MouseEvent) => {
-                  if (disabled() || state() !== "read") return start();
-                  start(sourceIndexAt(event, element, props.value));
-                };
-                element.addEventListener("click", click);
-                onCleanup(() => element.removeEventListener("click", click));
-              }}
-            >
-              {content()}
-            </div>
+            {/* While the editor loads (or could not), the Markdown is a plain field of its own, in the same place. */}
+            <Show when={state() !== "read"}>
+              <textarea
+                ref={(element) => {
+                  source = element;
+                  const begin = () => {
+                    composing = true;
+                  };
+                  const end = () => {
+                    composing = false;
+                    queueMicrotask(swap);
+                  };
+                  element.addEventListener("compositionstart", begin);
+                  element.addEventListener("compositionend", end);
+                  onCleanup(() => {
+                    element.removeEventListener("compositionstart", begin);
+                    element.removeEventListener("compositionend", end);
+                  });
+                }}
+                class="k2-mdfield-source"
+                aria-label={props.label}
+                value={props.value}
+                maxLength={limit()}
+                readOnly={disabled()}
+                placeholder={props.placeholder}
+                spellcheck={false}
+                onInput={(event) => props.onChange(event.currentTarget.value)}
+              />
+            </Show>
+            {/* The text to read, as text for everyone; a click in it, also on a link, starts editing at the words
+                clicked (the bar's button does the same from the keyboard). A field that cannot be edited keeps its
+                links. */}
+            <Show when={state() === "read"}>
+              <div
+                class="k2-mdfield-read"
+                ref={(element) => {
+                  const click = (event: MouseEvent) => {
+                    if (disabled()) return;
+                    if (event.target instanceof Element && event.target.closest("a")) event.preventDefault();
+                    start(sourceIndexAt(event, element, props.value));
+                  };
+                  element.addEventListener("click", click);
+                  onCleanup(() => element.removeEventListener("click", click));
+                }}
+              >
+                {content()}
+              </div>
+            </Show>
           </>
         }
       >
@@ -252,11 +305,8 @@ export function MarkdownField(props: MarkdownFieldProps) {
           maxLength={limit()}
           readOnly={disabled()}
           locale={locale()}
-          caret={caret}
-          takesFocus={() => {
-            const active = document.activeElement;
-            return !active || active === document.body || !!root?.contains(active);
-          }}
+          selection={selection}
+          focus={focused}
         />
       </Show>
     </div>

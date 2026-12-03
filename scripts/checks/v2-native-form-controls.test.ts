@@ -28,11 +28,12 @@ test("finds v1 controls from @k2b/ui and v1 parts whose Cloud area has a v2 entr
   ]);
 });
 
-test("reports v2 screens of applications only (a v2 value import, also through a barrel; not a type), beyond their baseline; not tests, harnesses or @k2b/ui", async () => {
+test("reports v2 screens of applications only (a v2 value import, also through a barrel; not a type), beyond their baseline; not tests, harnesses, @k2b/ui or @k2b/editor", async () => {
   const root = await mkdtemp(join(tmpdir(), "v2-native-form-controls-"));
   const app = join(root, "packages/notes/src/frontend");
   await mkdir(join(app, "v2"), { recursive: true });
   await mkdir(join(root, "packages/ui/src/v2"), { recursive: true });
+  await mkdir(join(root, "packages/editor/src"), { recursive: true });
   await mkdir(join(root, "packages/cloud/src/ai"), { recursive: true });
   await mkdir(join(root, "scripts/checks"), { recursive: true });
   await writeFile(
@@ -54,6 +55,7 @@ test("reports v2 screens of applications only (a v2 value import, also through a
   await writeFile(join(app, "Screen.test.tsx"), 'import { Pane } from "@k2b/ui/v2";\n<textarea />\n');
   await writeFile(join(app, "v2", "Screen.browser-harness.tsx"), "<textarea />\n");
   await writeFile(join(root, "packages/ui/src/v2/controls.tsx"), "<textarea />\n");
+  await writeFile(join(root, "packages/editor/src/field.tsx"), 'import { Prose } from "@k2b/ui/v2";\n<textarea />\n');
   const baseline = join(root, "scripts/checks/v2-native-form-controls.baseline");
   await writeFile(baseline, "packages/notes/src/frontend/v2/known.tsx | 1\npackages/notes/src/frontend/v2/gone.tsx | 1\n");
   try {

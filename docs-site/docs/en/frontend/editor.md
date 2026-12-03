@@ -155,20 +155,23 @@ import "@k2b/editor/field.css";
   `Prose` in a frame as high as the editor will be. The text reads as text
   for assistive technology. The formatting bar stands there already, dimmed,
   with the field's edit button ("Click to edit", named "Edit Instructions").
-- **Starting to edit.** A click in the text, or <kbd>Tab</kbd> to the edit
-  button and then <kbd>Enter</kbd>, <kbd>Space</kbd>, or any typed key, loads
-  the editor in the same place. The bar says "Loading editor …" meanwhile.
-  What the person types then, with <kbd>Space</kbd>, <kbd>Enter</kbd>, and
-  <kbd>Backspace</kbd>, changes the value at once: `onChange` reports it, so
-  a form counts the change, and the editor starts with it. A click puts the
-  caret at the words clicked (never in a link's address); otherwise the caret
-  goes to the end. The editor takes the focus only if the person has not
-  moved on to something else.
+- **Starting to edit.** A click in the text (also on a link, which then does
+  not open), or <kbd>Tab</kbd> to the edit button and then <kbd>Enter</kbd>,
+  <kbd>Space</kbd>, or any typed key, starts editing in the same place. While
+  the editor's code loads, the Markdown stands in a plain textarea of the same
+  height and type, and the bar says "Loading editor …". It is a field like any
+  other: typing, composition, `maxLength`, and a new `value` from the host
+  work as usual, and `onChange` reports each change, so a form counts it. The
+  editor takes its place with its text and selection once its code is there
+  and no composition runs. A click puts the caret at the words clicked; where
+  that is not sure (a link address in parentheses, a reference definition over
+  more lines), at the end of the block clicked. The editor takes the focus only
+  if the textarea had it.
 - **No jump.** The frame, the bar (40 px), and the text area (`rows` lines of
   22 px) keep their height in every state. The editor writes in the type of
   `Prose`, and every block stays where it was read.
 - **A failed load.** The bar says "Not loaded" with "Try again"; the text
-  stays as it is. On a phone, the dimmed formats leave the bar to these words.
+  stays in the textarea, where the person can go on writing. On a phone, the dimmed formats leave the bar to these words.
   The retry loads the code again.
 
 The editor's code loads once per page and serves every field on it. The field

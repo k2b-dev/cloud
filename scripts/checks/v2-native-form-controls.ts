@@ -17,8 +17,9 @@ import { usesV2Source } from "./v2-app-layout-css";
  *
  * A v2 screen is an application's frontend `.tsx` file that uses `@k2b/ui/v2` as `v2-app-layout-css` reads it (a value
  * import, also through a local barrel one level deep; a type-only import does not count), or that lives in a `v2/`
- * folder, where a ported screen draws its parts through local wrappers. `packages/ui` itself, tests, browser harnesses
- * and fixtures are left out. Screens that still draw a v1 control are counted in the baseline, which only shrinks.
+ * folder, where a ported screen draws its parts through local wrappers. The component libraries `packages/ui` and
+ * `packages/editor` (whose `MarkdownField` writes in a plain textarea only while its editor loads, never on the
+ * server), tests, browser harnesses and fixtures are left out. Screens that still draw a v1 control are counted in the baseline, which only shrinks.
  */
 const RAW_CONTROL = /<(textarea|select)\b/g;
 const SKIP = /\.(?:test|spec)\.tsx$|harness|fixture/;
@@ -101,6 +102,9 @@ const cloudV2Parts = (workspaceRoot: string): Map<string, Set<string>> => {
   return parts;
 };
 
+/** Standalone component libraries: their controls are the parts screens use, not screens. */
+const LIBRARIES = new Set(["ui", "editor"]);
+
 const isV2Screen = (path: string, source: string) => /\/v2\//.test(path) || usesV2Source(path, source);
 
 /** The application sources both v2 migration rules treat as screens. */
@@ -109,7 +113,7 @@ export const v2Screens = (workspaceRoot: string): { file: string; source: string
   const screens: { file: string; source: string }[] = [];
   if (!isDirectory(packages)) return screens;
   for (const name of readdirSync(packages)) {
-    if (name === "ui") continue;
+    if (LIBRARIES.has(name)) continue;
     const src = join(packages, name, "src");
     if (!isDirectory(src)) continue;
     for (const path of listFiles(src, /\.tsx$/)) {

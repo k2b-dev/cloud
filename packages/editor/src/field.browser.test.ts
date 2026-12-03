@@ -304,7 +304,10 @@ test("a failed load says so in the bar, keeps the text, the place and the height
     await page.locator(".k2-mdfield-read").click();
     await page.getByRole("alert").getByText("Nicht geladen").waitFor();
     expect(await frameBox(page)).toEqual(before);
-    expect(await page.locator(".k2-mdfield-read strong").textContent()).toBe("Prüfe jedes Angebot, bevor es rausgeht.");
+    // the text stays, as a plain field the person can go on writing in
+    expect(await page.locator(".k2-mdfield-source").inputValue()).toContain("**Prüfe jedes Angebot, bevor es rausgeht.**");
+    await page.keyboard.type("!");
+    await page.waitForFunction(() => window.__k2Value?.includes("!") === true);
     expect((await measureV2Layout(page, { root: "#root" })).problems).toEqual([]);
     const failed = asked();
     heal();
@@ -418,5 +421,133 @@ test("every block's first line stands where it was read: paragraph, numbered ite
     expect(errors).toEqual([]);
   } finally {
     await page.close();
+  }
+}, 30_000);
+
+test("while the editor loads, a value the host sets reaches the text, and typing goes on from it", async () => {
+  const { page, errors, release } = await open();
+  try {
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await page.getByRole("status").getByText("Editor wird geladen …").waitFor();
+    await page.keyboard.type(" eins");
+    await page.waitForFunction(() => window.__k2Value?.endsWith(" eins") === true);
+    // Discard while loading: the host sets its stored value
+    await page.evaluate(() => window.__k2SetValue!("Neu gesetzt."));
+    expect(await page.locator(".k2-mdfield-source").inputValue()).toBe("Neu gesetzt.");
+    await page.locator(".k2-mdfield-source").press("End");
+    await page.keyboard.type(" zwei");
+    await page.waitForFunction(() => window.__k2Value === "Neu gesetzt. zwei");
+    release();
+    await editing(page);
+    await page.keyboard.type("!");
+    await page.waitForFunction(() => window.__k2Value === "Neu gesetzt. zwei!");
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("two fields on one page: each keeps its own text, caret and focus while the shared editor code loads", async () => {
+  const { page, errors, release } = await open({ hash: "#two" });
+  try {
+    await page.getByRole("button", { name: "Anweisungen bearbeiten" }).click();
+    await page.getByRole("status").first().waitFor();
+    // the person goes on to the second field before the code is here
+    await page.getByRole("button", { name: "Notizen bearbeiten" }).click();
+    await page.keyboard.type(" Mehr");
+    await page.waitForFunction(() => window.__k2Value2?.endsWith(" Mehr") === true);
+    expect(await page.evaluate(() => window.__k2Value)).toBeUndefined();
+    release();
+    await page.waitForFunction(() => document.querySelectorAll(".cm-editor").length === 2);
+    await settled(page);
+    // the focus stays in the second field, the caret after what was typed
+    expect(await page.evaluate(() => document.activeElement?.closest(".k2-mdfield")?.textContent?.includes("Zweites Feld"))).toBe(true);
+    await page.keyboard.type("!");
+    await page.waitForFunction(() => window.__k2Value2 === "Zweites Feld. Mehr!");
+    expect(await page.evaluate(() => window.__k2Value)).toBeUndefined();
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("a composition that runs when the editor's code comes keeps the textarea until it ends", async () => {
+  const { page, errors, release } = await open();
+  try {
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await page.getByRole("status").getByText("Editor wird geladen …").waitFor();
+    const source = page.locator(".k2-mdfield-source");
+    await source.dispatchEvent("compositionstart", { data: "" });
+    await source.dispatchEvent("compositionupdate", { data: "か" });
+    const code = page.waitForResponse((response) => later.has(new URL(response.url()).pathname.slice(1)));
+    release();
+    // the code is here, but the composition runs: the textarea stays
+    await code;
+    await settled(page);
+    expect(await page.locator(".cm-editor").count()).toBe(0);
+    expect(await source.count()).toBe(1);
+    await source.dispatchEvent("compositionend", { data: "か" });
+    await editing(page);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("a link in an editable field starts editing where it was clicked; a field that cannot be edited keeps it a link", async () => {
+  const md = encodeURIComponent("Siehe [die Preisliste](https://x.test/liste) für alles.");
+  // the page notes whether the field kept the link from opening, and keeps the test page itself in place
+  const watch = (page: Page) =>
+    page.evaluate(() =>
+      document.addEventListener("click", (event) => {
+        document.body.dataset.prevented = String(event.defaultPrevented);
+        event.preventDefault();
+      }),
+    );
+  const editable = await open({ hash: `#md=${md}` });
+  try {
+    await watch(editable.page);
+    await editable.page.getByRole("link", { name: "die Preisliste" }).click();
+    await editable.page.locator(".k2-mdfield-source").waitFor();
+    expect(await editable.page.evaluate(() => document.body.dataset.prevented)).toBe("true");
+    // the caret stands in the link's words, never in its address
+    const caret = await editable.page.locator(".k2-mdfield-source").evaluate((field) => (field as HTMLTextAreaElement).selectionStart);
+    const text = decodeURIComponent(md);
+    expect(caret).toBeGreaterThan(text.indexOf("["));
+    expect(caret).toBeLessThanOrEqual(text.indexOf("]"));
+    expect(editable.errors).toEqual([]);
+  } finally {
+    await editable.page.close();
+  }
+  const fixed = await open({ hash: `#off&md=${md}` });
+  try {
+    await watch(fixed.page);
+    await fixed.page.getByRole("link", { name: "die Preisliste" }).click();
+    expect(await fixed.page.evaluate(() => document.body.dataset.prevented)).toBe("false");
+    expect(await fixed.page.locator(".k2-mdfield-source").count()).toBe(0);
+  } finally {
+    await fixed.page.close();
+  }
+}, 30_000);
+
+test("where the place of a click is not sure (an address in parentheses, a definition over two lines), the caret goes to the end of the block clicked", async () => {
+  for (const markdown of [
+    "Erster Absatz mit [Liste](https://x.test/liste_(2026)) darin.\n\nZweiter Absatz.",
+    "Erster Absatz mit [Liste][l] darin.\n\nZweiter Absatz.\n\n[l]:\n  https://x.test/liste",
+  ]) {
+    const { page } = await open({ hash: `#md=${encodeURIComponent(markdown)}` });
+    try {
+      await page
+        .getByText("darin.", { exact: false })
+        .first()
+        .click({ position: { x: 4, y: 8 } });
+      await page.locator(".k2-mdfield-source").waitFor();
+      const caret = await page.locator(".k2-mdfield-source").evaluate((field) => (field as HTMLTextAreaElement).selectionStart);
+      expect({ markdown, caret }).toEqual({ markdown, caret: markdown.indexOf("darin.") + "darin.".length });
+    } finally {
+      await page.close();
+    }
   }
 }, 30_000);

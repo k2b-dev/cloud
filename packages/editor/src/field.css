@@ -11,10 +11,6 @@
   background: var(--k2-surface);
   overflow: hidden;
 }
-/* The frame holds the focus only while the editor loads; its ring is the one of focus-within. */
-.k2-mdfield:focus {
-  outline: none;
-}
 .k2-mdfield:focus-within {
   border-color: var(--k2-blue);
   box-shadow: 0 0 0 3px var(--k2-blue-ring);
@@ -113,6 +109,7 @@
 
 /* ── the text: formatted to read, the editor to write, at the same place, height and type (body, 22 px lines, as Prose) ── */
 .k2-mdfield-read,
+.k2-mdfield-source,
 .k2-mdfield-edit {
   height: calc(var(--k2-mdfield-rows, 8) * 22px + 20px);
   overflow: auto;
@@ -121,6 +118,19 @@
   font: var(--k2-t-body);
   line-height: 22px;
   color: var(--k2-n950);
+}
+/* While the editor loads: the Markdown in a plain textarea, in the same place, height and type; the frame's ring is
+   its focus. */
+.k2-mdfield-source {
+  display: block;
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  resize: none;
+  outline: none;
+  color: var(--k2-text-2);
 }
 /* Prose stands on the frame's text edge here, not on a column's, so its first words are where the editor's will be. */
 .k2-mdfield .k2-mdfield-read > .k2-prose {

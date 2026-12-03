@@ -5,12 +5,14 @@ import { MarkdownField } from "./field";
 
 // Instructions in a MarkdownField, as a settings dialog places them (field.browser.test.ts): German, ten rows, with a
 // paragraph, a numbered list, a heading, a quote and a bulleted list. The test sets the value as a form's "Discard"
-// would, and the field's `disabled`; `#max=<n>` sets its `maxLength`.
+// would, and the field's `disabled`. The address's hash sets more: `max=<n>` its `maxLength`, `md=<text>` its Markdown,
+// `off` disabled from the start, `two` a second field below it ("Notizen").
 
 declare global {
   interface Window {
     __k2Mounted?: boolean;
     __k2Value?: string;
+    __k2Value2?: string;
     __k2SetValue?: (value: string) => void;
     __k2SetDisabled?: (disabled: boolean) => void;
   }
@@ -21,15 +23,17 @@ const fieldFixtureValue =
 
 const root = document.getElementById("root");
 if (!root) throw new Error("field: #root is missing");
-const max = /#max=(\d+)/.exec(location.hash)?.[1];
-const [value, setValue] = createSignal(fieldFixtureValue);
-const [disabled, setDisabled] = createSignal(false);
+const hash = new URLSearchParams(location.hash.slice(1));
+const max = hash.get("max");
+const [value, setValue] = createSignal(hash.get("md") ?? fieldFixtureValue);
+const [second, setSecond] = createSignal("Zweites Feld.");
+const [disabled, setDisabled] = createSignal(hash.has("off"));
 window.__k2SetValue = setValue;
 window.__k2SetDisabled = setDisabled;
 render(
   () => (
     <LocaleProvider locale="de">
-      <div style={{ padding: "24px", "max-width": "760px" }}>
+      <div style={{ padding: "24px", "max-width": "760px", display: "grid", gap: "16px" }}>
         <MarkdownField
           label="Anweisungen"
           value={value()}
@@ -41,6 +45,17 @@ render(
             window.__k2Value = next;
           }}
         />
+        {hash.has("two") ? (
+          <MarkdownField
+            label="Notizen"
+            value={second()}
+            rows={3}
+            onChange={(next) => {
+              setSecond(next);
+              window.__k2Value2 = next;
+            }}
+          />
+        ) : null}
       </div>
     </LocaleProvider>
   ),

@@ -61,9 +61,9 @@ const fieldType = [strong, blocks];
 
 /**
  * The editing half of `MarkdownField` (`field.tsx`), loaded with its first edit: the formatting bar where the field's
- * dimmed bar stood, and the editor in the frame's place. It starts with the field's value (with what was typed while it
- * loaded) and the caret where the person left it, takes the focus only while the focus is still the field's, follows
- * the host's value (such as after "Discard") without echoing it back, and takes no input while `readOnly`.
+ * dimmed bar stood, and the editor in the frame's place. It starts with the field's value and the selection of the
+ * textarea it replaces, takes the focus only if that textarea had it, follows the host's value (such as after
+ * "Discard") without echoing it back, and takes no input while `readOnly`.
  */
 export function FieldEditor(props: {
   label: string;
@@ -73,10 +73,10 @@ export function FieldEditor(props: {
   maxLength: number;
   readOnly: boolean;
   locale: string;
-  /** Where the caret starts, in the Markdown. */
-  caret: number;
-  /** Whether the focus may move into the editor now: false once the person went on to something else. */
-  takesFocus: () => boolean;
+  /** The selection it starts with, in the Markdown. */
+  selection: { anchor: number; head: number };
+  /** Whether it takes the focus: the textarea it replaces had it. */
+  focus: boolean;
 }) {
   const editor = createEditor();
   const actions = markdownActions(editor, props.locale);
@@ -134,13 +134,14 @@ export function FieldEditor(props: {
             // a value that changed while the editor started
             follow(untrack(() => props.value));
             const ready = controller.view;
-            const caret = props.caret;
-            const takesFocus = props.takesFocus;
-            // The editor shows only once it stands (its host is hidden until then): place the caret and focus after.
+            const { anchor, head } = props.selection;
+            const focus = props.focus;
+            // The editor shows only once it stands (its host is hidden until then): place the selection and focus after.
             queueMicrotask(() => {
               if (!ready.dom.isConnected) return;
-              ready.dispatch({ selection: EditorSelection.cursor(Math.min(caret, ready.state.doc.length)), scrollIntoView: true });
-              if (takesFocus()) ready.focus();
+              const length = ready.state.doc.length;
+              ready.dispatch({ selection: EditorSelection.single(Math.min(anchor, length), Math.min(head, length)), scrollIntoView: true });
+              if (focus) ready.focus();
             });
           }}
         />
