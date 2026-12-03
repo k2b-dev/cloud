@@ -1425,7 +1425,11 @@ screens. Compact buttons keep 28 px.
   `actions` (≤ 2 text buttons; `disabled` on one that cannot be taken
   now, and the sentence says why), `primary` (the one thing to do, such as
   "Neu laden": a framed button after one quiet text button at most; it is
-  no primary of the page), children (the sentence and its
+  no primary of the page), or `deeds` (one to four, for a state with
+  several ways out, such as a device copy that could not be saved: on a
+  line of their own under the words, on their edge, all of one size, the
+  first framed and the others quiet; two to a line on a phone; the band
+  then has as much room above and below as at its side), children (the sentence and its
   consequence), `inset` (a card in a reading column: on the text edges,
   framed in its tone, rounded; such as "Kurz gesagt" or an internal note
   above a conversation; `icon={false}` drops the sign, its words then start

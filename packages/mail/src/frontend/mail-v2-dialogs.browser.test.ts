@@ -3,6 +3,7 @@ import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 import { summaryState } from "./_components/mail-summary-fixtures";
 import { MAIL_V2_NOW } from "./mail-v2.browser-clock";
+import { mailV2Page, waitForMailV2 } from "./mail-v2-ready.test-fixture";
 
 // The dialogs of Mail's v2 reader are v2 dialogs (`Dialog`, `confirm` of `@k2b/ui/v2`), not v1's forms: the summary,
 // linking an existing task or event of Spaces (with the v2 `Lookup`), and "cannot send yet". They send what v1's did.
@@ -41,7 +42,7 @@ type Sent = { method: string; path: string; body: Record<string, unknown> };
 
 /** Opens the demo conversation; the summary, the search of Spaces and linking answer as Mail's server does. */
 const open = async (query = "", before?: (page: Page) => Promise<void>) => {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const page = await mailV2Page(browser, server, { viewport: { width: 1440, height: 900 } });
   const errors = pageErrors(page);
   const sent: Sent[] = [];
   await before?.(page);
@@ -67,7 +68,8 @@ const open = async (query = "", before?: (page: Page) => Promise<void>) => {
   });
   await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
   await page.goto(`${server.url}${MAIL_V2_PATH}?conversation=Demo01${query}`);
-  await page.waitForFunction(() => document.documentElement.dataset.mailV2Ready === "true", undefined, { timeout: 30_000 });
+  await waitForMailV2(page);
+  await settled(page);
   return { page, errors, sent };
 };
 
@@ -83,6 +85,58 @@ const calls = async (sent: Sent[], method: string, count: number) => {
 };
 
 describe("Mail v2: the reader's dialogs are v2 dialogs", () => {
+  test("island requests survive a browser network interruption", async () => {
+    const page = await mailV2Page(browser, server);
+    const errors = pageErrors(page);
+    try {
+      let interrupted = false;
+      await page.route("**/_ssr/*.js", async (route) => {
+        if (!interrupted) {
+          interrupted = true;
+          // Interrupt only once imports start: the document, styles and fonts have already loaded.
+          await page.context().setOffline(true);
+        }
+        await route.fallback();
+      });
+      await page.goto(`${server.url}${MAIL_V2_PATH}?conversation=Demo01`);
+      await waitForMailV2(page);
+      expect(interrupted).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  for (const part of ["entry", "dependency"] as const)
+    test(`a failed island ${part} reports the bootstrap error and failed request`, async () => {
+      let blocked: string | undefined;
+      const opening = open("", async (page) => {
+        // The guard must name the rejected bootstrap, rather than a readiness timeout.
+        await page.route("**/_ssr/*.js", async (route) => {
+          const dependency = new URL(route.request().url()).pathname.includes("/chunk-");
+          if (!blocked && dependency === (part === "dependency")) {
+            blocked = route.request().url();
+            return part === "entry" ? route.abort("failed") : route.fulfill({ status: 404 });
+          }
+          return route.fallback();
+        });
+      });
+      let failure: unknown;
+      try {
+        const { page } = await opening;
+        await page.close();
+      } catch (error) {
+        failure = error;
+      }
+      if (!(failure instanceof Error)) throw new Error("island_bootstrap_did_not_fail");
+      if (!blocked) throw new Error("island_request_not_intercepted");
+      expect(failure.message).toContain("Mail v2 islands:");
+      expect(failure.message).toContain(
+        part === "entry" ? "scripts and documents that failed to load:" : "scripts and documents answered with 400 and above:",
+      );
+      expect(failure.message).toContain(blocked);
+    }, 60_000);
+
   test("the summary is written in a v2 dialog: Abbrechen sends nothing, saving sends the text", async () => {
     const { page, errors, sent } = await open();
     try {
