@@ -151,9 +151,11 @@ describe("generated props", () => {
   });
 
   test("virtual lists and query paging have generated API coverage", () => {
-    expect(v2Props.VirtualList?.rows.map((row) => row.name)).toEqual(
-      expect.arrayContaining(["items", "rowKey", "paging", "restoreKey", "children"]),
-    );
+    const list = v2Props.VirtualList;
+    expect(list?.rows.map((row) => row.name)).toEqual(expect.arrayContaining(["items", "rowKey", "paging", "restoreKey"]));
+    // a row comes from `children` or from `row`, one of the two
+    expect(list?.groups.map((group) => group.title)).toEqual(["With `children`", "Or with `row`"]);
+    expect(list?.groups.map((group) => group.rows.map((row) => row.name))).toEqual([["children"], ["row"]]);
     expect(v2Props.Table?.rows.map((row) => row.name)).toEqual(expect.arrayContaining(["virtual", "paging"]));
     for (const name of ["VirtualList", "VirtualOptions", "VirtualPaging"])
       expect(topics.find((topic) => topic.slug === "lists-and-tables")?.markdown).toContain(`#### \`${v2Props[name]?.title}\``);

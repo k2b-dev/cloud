@@ -17,6 +17,9 @@ the file bytes. There is no separate external file object to back up.
 A file field refers to `file:<sha256>:<name>`. The hash uses 64 lowercase
 hexadecimal characters. Identical bytes are stored once per base, while
 references may use different display names. Names exist only in those references.
+Names contain 1–255 Unicode characters, with no control characters, slash or
+backslash. `parseFileRef` in `engine/files.ts` decodes this format; SQL writes
+enforce the same names. Download services encode the name as RFC 6266 `filename*`.
 Metadata keeps the media type, byte size, chunk count, creation time and request actor.
 
 ## Write through the engine
@@ -24,15 +27,27 @@ Metadata keeps the media type, byte size, chunk count, creation time and request
 After the owning service checks Write on the base, it computes SHA-256 from
 the upload bytes and calls these methods on its open `GridsBase`:
 
-- `stageFileChunk(actor, { sha256, n, bytes })` writes one unpublished block.
+- `stageFileChunk(actor, { sha256, n, bytes, maxBytes })` writes one unpublished
+  block and records its upload start and actor in the same transaction. The
+  service supplies its resolved file-size setting as `maxBytes`; the position
+  and block must fit that budget. Identical retries keep the original start;
+  different bytes at the same position return `file_conflict`.
 - `publishFile(actor, { sha256, type, size, chunks })` publishes its
   metadata only after every block is present and the lengths match.
 - `readFile(sha256)` reads published metadata; `readFileChunk(sha256, n)`
   reads one published block as bytes. Both return `null` when absent.
+- `readStagedFileChunk(sha256, n)` reads one stored block for the authorized
+  upload service to verify before publication. It is not a public download path.
 - `discardFileChunks(actor, { sha256, limit? })` removes only unpublished
   blocks of that upload, returning the removed count. Batches default to 100
   and permit at most 1,000 blocks, matching the engine page limits. Repeat
   after a full batch; zero means no unpublished blocks remained in that turn.
+- `sweepStagedFiles(actor, { olderThan, limit? })` removes a batch of expired,
+  unpublished upload hashes and their blocks, returning the removed hash count.
+- `collectUnusedFiles(actor, { after?, limit? })` examines one page of published
+  hashes and removes only unlocked files with no record or retained audit
+  reference. It returns `{ after, removed }`; continue with `after` until null.
+  Both maintenance methods default to 100 hashes and allow at most 1,000.
 
 Pass the request identity as `actor`; the access subject decides grants.
 These methods establish the engine transaction context and enforce schema
@@ -45,12 +60,21 @@ limits. All blocks except the last are full. An empty file has one empty
 block. A partial upload can leave blocks without a published header; those
 blocks count toward the base quota but are not a readable file. Cleanup
 protects published files in the same transaction. The upload service coordinates
-cancellation and cleanup for its hash; chunk rows carry no age or upload lease,
-so this API does not infer a retention period or sweep active uploads.
+cancellation and cleanup for its hash. The service chooses `olderThan` from its
+upload lifetime and excludes active uploads; the engine does not choose a timeout.
+Published headers leave the staged-upload age index. Collection uses keyset pages,
+an indexed audit-reference catalog and per-field record indexes. References in
+retained audit images keep their files, including after fields or tables disappear;
+these contents belong to audit-image retention, not unused-file collection.
 
 The upload service owns the file-size setting, filename cleanup and media
 type normalization. A read service checks Read through the base, record and
 file field before streaming blocks. Knowing a hash grants no access.
+Before `publishFile`, the upload service must hash the stored blocks via
+`readStagedFileChunk`, rather than rely only on the incoming stream. This takes
+N block reads, bounded by `grids.max_file_size_mb`; missing blocks or a different
+hash refuse publication. A newly assigned record hash must have been uploaded
+by that caller in the current session or already be readable to that caller.
 
 ## Finalisation and immutable data
 
@@ -61,7 +85,7 @@ SQLite transaction as its record, audit and sequence number. SQL writes
 enforce the same rule.
 
 A managed reference to a missing or unpublished file refuses any record write
-with `FILE_MISSING` and the field identifier, including drafts and SQL writes. A refusal changes neither the
+with `file_missing` and the field identifier, including drafts and SQL writes. Invalid names return `file_name`. A refusal changes neither the
 record nor its next number. Locked metadata cannot be deleted or unlocked,
 and its chunks cannot be replaced, changed or deleted. Multiple finalised
 records can share the same bytes. Removing a field or table does not release
@@ -74,7 +98,12 @@ published files one bounded block at a time, verifies their SHA-256 and
 structure, and reconstructs any lock omitted from a finalised record's file.
 It rejects missing or altered file content and discards unpublished orphan
 blocks. The import output budget includes file bytes and rebuilt indexes.
+The audit-reference catalog is derived from imported audit images, not trusted
+from an imported index. Upload markers and unpublished blocks are not imported.
 
 New databases initialize in transactions of at most 100 statements, RSQL's
 limit. Their format and schema marker is written last; a partial bootstrap
 cannot open as a usable Grids base.
+Older preview files install missing file tables and guards before opening. The
+upgrade rebuilds audit references in pages of 1,000 rows and records previously
+unstamped blocks with the upgrade time. It does not invent an earlier upload age.

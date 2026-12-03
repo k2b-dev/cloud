@@ -10,9 +10,25 @@ export const FILE_HASH = /^[0-9a-f]{64}$/;
 const q = (name: string) => `"${name.replaceAll('"', '""')}"`;
 const ctx = (name: string) => `(SELECT ${name} FROM grids_context WHERE id = 1)`;
 
-/** Only the content-addressed reference names a file managed by this base. Other opaque field values name none. */
-export const fileHashSql = (value: string) =>
-  `CASE WHEN substr(${value}, 1, 5) = 'file:' AND substr(${value}, 70, 1) = ':' AND length(${value}) > 70 AND length(substr(${value}, 6, 64)) = 64 AND substr(${value}, 6, 64) NOT GLOB '*[^0-9a-f]*' THEN substr(${value}, 6, 64) END`;
+/** Canonical managed references; old opaque values remain outside this storage contract. */
+export function parseFileRef(value: unknown): { sha256: string; name: string } | null {
+  if (typeof value !== "string") return null;
+  const match = /^file:([0-9a-f]{64}):(.*)$/s.exec(value);
+  if (!match || !match[2] || [...match[2]].length > 255 || /[\x00-\x1f\x7f/\\]/.test(match[2])) return null;
+  return { sha256: match[1]!, name: match[2] };
+}
+const filePrefixSql = (v: string) =>
+  `substr(${v}, 1, 5) = 'file:' AND substr(${v}, 70, 1) = ':' AND length(substr(${v}, 6, 64)) = 64 AND substr(${v}, 6, 64) NOT GLOB '*[^0-9a-f]*'`;
+export const invalidFileNameSql = (v: string) =>
+  `(${filePrefixSql(v)}) AND (length(substr(${v}, 71)) NOT BETWEEN 1 AND 255 OR instr(${v}, char(0)) > 0 OR substr(${v}, 71) GLOB ('*[' || char(1) || '-' || char(31) || char(127) || '/\\]*'))`;
+export const fileHashSql = (v: string) => `CASE WHEN (${filePrefixSql(v)}) AND NOT (${invalidFileNameSql(v)}) THEN substr(${v}, 6, 64) END`;
+
+/** Retained audit references include fields and tables absent from the current schema. */
+export const auditFileRefs = (where: string) => `INSERT OR IGNORE INTO grids_file_audit_refs (sha256, audit_id)
+  SELECT (${fileHashSql("j.atom")}), a.id FROM grids_audit a, json_tree(CASE WHEN json_valid(a.before) THEN a.before ELSE NULL END) j
+  WHERE ${where} AND j.type = 'text' AND (${fileHashSql("j.atom")}) IS NOT NULL
+  UNION SELECT (${fileHashSql("j.atom")}), a.id FROM grids_audit a, json_tree(CASE WHEN json_valid(a.after) THEN a.after ELSE NULL END) j
+  WHERE ${where} AND j.type = 'text' AND (${fileHashSql("j.atom")}) IS NOT NULL`;
 
 /** Engine-owned schema. A header is published only after all of its immutable BLOB chunks exist. */
 export const fileTables = [
@@ -22,6 +38,10 @@ export const fileTables = [
     chunks INTEGER NOT NULL CHECK (chunks = max(1, (size + ${FILE_CHUNK - 1}) / ${FILE_CHUNK})),
     created_at TEXT NOT NULL, created_by TEXT NOT NULL,
     locked_at TEXT, locked_by TEXT, CHECK ((locked_at IS NULL) = (locked_by IS NULL))) STRICT`,
+  `CREATE TABLE grids_file_uploads (sha256 TEXT PRIMARY KEY, started_at TEXT NOT NULL, started_by TEXT NOT NULL) STRICT`,
+  `CREATE INDEX grids_file_uploads_age ON grids_file_uploads (started_at, sha256)`,
+  `CREATE TABLE grids_file_audit_refs (sha256 TEXT NOT NULL, audit_id INTEGER NOT NULL, PRIMARY KEY (sha256, audit_id)) STRICT, WITHOUT ROWID`,
+  `CREATE TRIGGER grids_file_audit_insert AFTER INSERT ON grids_audit BEGIN ${auditFileRefs("a.id = NEW.id")}; END`,
   // Blocks precede their header while an upload is in progress, so this deliberately has no foreign key.
   `CREATE TABLE grids_file_chunks (sha256 TEXT NOT NULL CHECK (length(sha256) = 64 AND sha256 NOT GLOB '*[^0-9a-f]*'),
     n INTEGER NOT NULL CHECK (n >= 0), data BLOB NOT NULL CHECK (length(data) <= ${FILE_CHUNK}),
@@ -39,6 +59,15 @@ export const fileTables = [
     BEGIN SELECT RAISE(ABORT, 'grids:file_locked'); END`,
   `CREATE TRIGGER grids_file_chunks_insert BEFORE INSERT ON grids_file_chunks WHEN ${ctx("actor")} IS NULL OR EXISTS (SELECT 1 FROM grids_files WHERE sha256 = NEW.sha256)
     BEGIN SELECT RAISE(ABORT, 'grids:file_immutable'); END`,
+  `CREATE TRIGGER grids_file_chunks_conflict BEFORE INSERT ON grids_file_chunks WHEN NOT EXISTS (SELECT 1 FROM grids_files WHERE sha256 = NEW.sha256) AND EXISTS (SELECT 1 FROM grids_file_chunks WHERE sha256 = NEW.sha256 AND n = NEW.n AND data IS NOT NEW.data)
+    BEGIN SELECT RAISE(ABORT, 'grids:file_conflict'); END`,
+  `CREATE TRIGGER grids_files_cleanup AFTER DELETE ON grids_files BEGIN
+    DELETE FROM grids_file_chunks WHERE sha256 = OLD.sha256;
+    DELETE FROM grids_file_uploads WHERE sha256 = OLD.sha256;
+    END`,
+  `CREATE TRIGGER grids_files_publish AFTER INSERT ON grids_files BEGIN
+    DELETE FROM grids_file_uploads WHERE sha256 = NEW.sha256;
+    END`,
   `CREATE TRIGGER grids_file_chunks_update BEFORE UPDATE ON grids_file_chunks
     BEGIN SELECT RAISE(ABORT, 'grids:file_immutable'); END`,
   `CREATE TRIGGER grids_file_chunks_delete BEFORE DELETE ON grids_file_chunks WHEN ${ctx("actor")} IS NULL OR EXISTS (SELECT 1 FROM grids_files WHERE sha256 = OLD.sha256)
@@ -47,13 +76,9 @@ export const fileTables = [
 
 /** Indexes keep upload's late-reference guard a lookup instead of a scan over finalised records. */
 export const fileIndexes = (t: Table) =>
-  !t.rules.finalise
-    ? []
-    : t.fields
-        .filter((f) => f.type === "file")
-        .map(
-          (f) => `CREATE INDEX ${q(`grids_${t.name}_${f.name}_file`)} ON ${q(t.name)} (${fileHashSql(q(f.name))}) WHERE state = 'final'`,
-        );
+  t.fields
+    .filter((f) => f.type === "file")
+    .map((f) => `CREATE INDEX ${q(`grids_${t.name}_${f.name}_file`)} ON ${q(t.name)} (${fileHashSql(q(f.name))})`);
 
 export function fileTableTriggers(t: Table): { name: string; sql: string }[] {
   const files = t.fields.filter((f) => f.type === "file");
@@ -62,6 +87,12 @@ export function fileTableTriggers(t: Table): { name: string; sql: string }[] {
   for (const f of files) {
     const name = `grids_${t.name}_file_${f.name}`;
     const hash = fileHashSql(`NEW.${q(f.name)}`);
+    for (const event of ["INSERT", "UPDATE"])
+      out.push({
+        name: `${name}_name_${event.toLowerCase()}`,
+        sql: `CREATE TRIGGER ${q(`${name}_name_${event.toLowerCase()}`)} BEFORE ${event} ON ${q(t.name)} WHEN ${invalidFileNameSql(`NEW.${q(f.name)}`)}
+      BEGIN SELECT RAISE(ABORT, 'grids:file_name:field_${f.name}'); END`,
+      });
     for (const event of ["INSERT", "UPDATE"])
       out.push({
         name: `${name}_${event.toLowerCase()}`,

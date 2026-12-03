@@ -13,7 +13,7 @@ test("a gate imported by its full path is found; a relative path the runner miss
   expect(hiddenGateImports('import { applyTestRuntimeEnv } from "./test-infra-env";')).toEqual([]);
 });
 
-test("reports named integration files in root and workspace scripts and accepts discovery commands", async () => {
+test("reports integration file lists and partial paths in package scripts and accepts discovery commands", async () => {
   const root = await mkdtemp(join(tmpdir(), "cloud-integration-discovery-"));
   try {
     await mkdir(join(root, "packages/demo"), { recursive: true });
@@ -29,17 +29,27 @@ test("reports named integration files in root and workspace scripts and accepts 
       JSON.stringify({
         scripts: {
           "test:integration": "FLAG=1 bun test src/health.integration.test.ts && bun test src/other.integration.test.ts",
+          partial: "bun test './src/health.integration'",
+          noExtension: "bun test src/other.integration.test",
           discover: "bun scripts/test-integration.ts",
           "test:integration:list": "bun scripts/test-integration.ts --list",
           pattern: "bun test '**/*.integration.test.ts'",
           ordinary: "bun test src/parser.test.ts",
+          prepare: "bun scripts/seed.integration-data.ts",
         },
       }),
     );
     const findings = await rule.run({ workspaceRoot: root, fix: false, flags: new Set() });
-    expect(findings.map((finding) => relative(root, finding.file!))).toEqual(["package.json", "packages/demo/package.json"]);
+    expect(findings.map((finding) => relative(root, finding.file!))).toEqual([
+      "package.json",
+      "packages/demo/package.json",
+      "packages/demo/package.json",
+      "packages/demo/package.json",
+    ]);
     expect(findings[0]?.message).toContain("scripts.integration names integration test files");
     expect(findings[1]?.message).toContain("scripts.test:integration names integration test files");
+    expect(findings[2]?.message).toContain("scripts.partial names integration test files");
+    expect(findings[3]?.message).toContain("scripts.noExtension names integration test files");
   } finally {
     await rm(root, { recursive: true, force: true });
   }
