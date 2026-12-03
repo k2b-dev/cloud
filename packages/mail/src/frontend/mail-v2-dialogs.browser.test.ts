@@ -69,6 +69,7 @@ const open = async (query = "", before?: (page: Page) => Promise<void>) => {
   await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
   await page.goto(`${server.url}${MAIL_V2_PATH}?conversation=Demo01${query}`);
   await waitForMailV2(page);
+  await settled(page);
   return { page, errors, sent };
 };
 
@@ -86,7 +87,7 @@ const calls = async (sent: Sent[], method: string, count: number) => {
 describe("Mail v2: the reader's dialogs are v2 dialogs", () => {
   test("island requests survive a browser network interruption", async () => {
     const page = await mailV2Page(browser, server);
-    pageErrors(page);
+    const errors = pageErrors(page);
     try {
       let interrupted = false;
       await page.route("**/_ssr/*.js", async (route) => {
@@ -100,6 +101,7 @@ describe("Mail v2: the reader's dialogs are v2 dialogs", () => {
       await page.goto(`${server.url}${MAIL_V2_PATH}?conversation=Demo01`);
       await waitForMailV2(page);
       expect(interrupted).toBe(true);
+      expect(errors).toEqual([]);
     } finally {
       await page.close();
     }

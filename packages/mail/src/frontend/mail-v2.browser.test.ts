@@ -73,6 +73,7 @@ const open = async (path: string, width = 1440, height = width < 768 ? 844 : 900
   await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
   await page.goto(`${server.url}${path}`);
   await waitForMailV2(page);
+  await settled(page);
   return page;
 };
 /** A conversation of the list (the reader's message heads are rows too). */

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, pageErrors } from "../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 import { MAIL_V2_NOW } from "./mail-v2.browser-clock";
 import { mailV2Page, waitForMailV2 } from "./mail-v2-ready.test-fixture";
 
@@ -44,6 +44,7 @@ const open = async (query: string) => {
   await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
   await page.goto(`${server.url}${MAIL_V2_PATH}${query}`);
   await waitForMailV2(page);
+  await settled(page);
   return { page, errors };
 };
 const rows = (page: Page) => page.locator('[data-k2-part="List"] > [data-k2-part="Row"]');
