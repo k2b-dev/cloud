@@ -26,7 +26,8 @@ const v2FilesApi = new Hono<AuthContext>()
     "/",
     describeRoute({
       tags: ["Grids v2:Record"],
-      summary: "Store a file for a file field (Write); the body is the file's bytes, its type the Content-Type; set the answered `ref` as the field's value",
+      summary:
+        "Store a file for a file field (Write); the body is the file's bytes, its type the Content-Type; set the answered `ref` as the field's value",
       responses: {
         200: jsonResponse(FileAnswer, "The stored file"),
         400: jsonResponse(ErrorResponseSchema, "No name"),
