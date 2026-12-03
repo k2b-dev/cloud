@@ -539,11 +539,24 @@ export async function recordRestore(store: BaseStore, actor: Actor, opts: { vers
   ]);
 }
 
+/** One fenced head read: seek each historical table prefix instead of scanning its audit rows. */
+export const RESTORE_HEAD_SQL = `WITH RECURSIVE audited_tables(name) AS (
+  SELECT min(table_name) FROM grids_audit
+  UNION ALL
+  SELECT (SELECT min(table_name) FROM grids_audit WHERE table_name > t.name)
+  FROM audited_tables t WHERE t.name IS NOT NULL
+)
+SELECT max(coalesce((SELECT max(id) FROM grids_audit), 0),
+  coalesce((SELECT CAST(value AS INTEGER) FROM grids_meta WHERE key = 'audit_floor'), 0)) AS id,
+  max(coalesce((SELECT max((SELECT max(row_id) FROM grids_audit WHERE table_name = t.name))
+    FROM audited_tables t WHERE t.name IS NOT NULL), 0),
+    coalesce((SELECT CAST(value AS INTEGER) FROM grids_meta WHERE key = 'record_floor'), 0)) AS record_id`;
+
 /**
  * The still-private restored copy skips historical delivery and reserves audit and record identities above the
  * retired generation. Reinstall its audit and record-ID triggers: an older backup may predate the floor-aware DDL.
  */
-export async function continueAuditAfter(store: BaseStore, floor: number, recordFloor = 0): Promise<void> {
+export async function continueAuditAfter(store: BaseStore, floor: number, recordFloor: number): Promise<void> {
   const [row] = await store.query("SELECT value FROM grids_meta WHERE key = 'schema'");
   const schema = parseSchema(JSON.parse(String(row!.value)));
   const statements: Statement[] = [
