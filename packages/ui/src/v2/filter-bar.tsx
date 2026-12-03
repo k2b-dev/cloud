@@ -655,13 +655,22 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
   };
   onMount(() => {
     if (!root || typeof ResizeObserver === "undefined") return;
-    const watch = new ResizeObserver(() => fit());
+    // the bar's own width, and the statements' (a name that comes later makes them wider in place); measured in the
+    // next frame, as the fit itself changes the statements' size and must not answer within the observer's own round
+    let frame = 0;
+    const watch = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fit);
+    });
+    onCleanup(() => cancelAnimationFrame(frame));
     watch.observe(root);
+    const flow = root.querySelector(":scope > .k2-fbar-flow");
+    if (flow) watch.observe(flow);
     onCleanup(() => watch.disconnect());
   });
   createEffect(
     on(
-      () => [shown().length, quiet(), stateText(props.query, props.state)],
+      () => [shown().length, quiet(), stateText(props.query, props.state), names()],
       () => queueMicrotask(fit),
     ),
   );
@@ -678,15 +687,21 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
       role="group"
       aria-label={t().filters}
     >
-      {/* the phone's way to the filters: "+ Filter" while none is set, as on the desktop; the funnel once one is. The
-          sliders are the menu "Ansicht" (order, grouping, display), so the line never shows the same symbol twice */}
+      {/* the phone's way to the filters, the funnel: while none is set a symbol at the end of the row, beside the head's
+          own deeds (Valentin 03.12.); once one is set, with the count, where the statements have no room. The sliders
+          are the menu "Ansicht" (order, grouping, display), so the line never shows the same symbol twice */}
       <Show when={props.variant !== "toolbar"}>
-        <Button variant="secondary" icon={fieldCount() > 0 ? "filter" : "plus"} onClick={() => openSheet({})}>
-          {t().filterCount}
-          <Show when={fieldCount() > 0}>
-            <span class="k2-fbar-n">{fieldCount()}</span>
-          </Show>
-        </Button>
+        <Show
+          when={quiet()}
+          fallback={
+            <Button variant="secondary" icon="filter" onClick={() => openSheet({})}>
+              {t().filterCount}
+              <span class="k2-fbar-n">{fieldCount()}</span>
+            </Button>
+          }
+        >
+          <Button variant="ghost" icon="filter" label={t().filterCount} onClick={() => openSheet({})} />
+        </Show>
       </Show>
       <Show when={props.variant === "toolbar" && quick()}>{quick()}</Show>
       <div class="k2-fbar-flow" data-slot="statements">
@@ -967,16 +982,22 @@ const Statement = (props: {
           aria-label={t().removeFilter({ field: props.definition.label })}
           title={t().removeFilter({ field: props.definition.label })}
           onClick={(event) => {
-            // the focus goes on to the next statement, else to "+ Filter"
+            // the focus goes on to the next statement, else to "+ Filter": whichever of them shows (on the phone the
+            // last statement's removal makes the bar quiet, and its own filter button stands for "+ Filter")
             const item = event.currentTarget.closest(".k2-fbar-item");
             const next = item?.nextElementSibling;
             // found before the statement goes: a removed statement has no place left to look from
             const flow = item?.closest(".k2-fbar-flow");
+            const bar = flow?.parentElement;
             props.onRemove();
             queueMicrotask(() => {
-              const target =
-                (next?.classList.contains("k2-fbar-item") ? next.querySelector<HTMLElement>(".k2-stmt-b") : null) ??
-                flow?.querySelector<HTMLElement>(".k2-fbar-add .k2-btn");
+              const shows = (element: HTMLElement | null | undefined): element is HTMLElement =>
+                element !== null && element !== undefined && element.isConnected && element.getClientRects().length > 0;
+              const target = [
+                next?.classList.contains("k2-fbar-item") ? next.querySelector<HTMLElement>(".k2-stmt-b") : null,
+                flow?.querySelector<HTMLElement>(".k2-fbar-add .k2-btn"),
+                bar?.querySelector<HTMLElement>(":scope > .k2-btn"),
+              ].find(shows);
               target?.focus();
             });
           }}

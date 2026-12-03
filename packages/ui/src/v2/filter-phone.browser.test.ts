@@ -73,7 +73,9 @@ const line = (page: Page) =>
     const shown = (element: Element | null) =>
       element instanceof HTMLElement && element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden";
     const parts = (selector: string) => [...bar.querySelectorAll<HTMLElement>(selector)].filter(shown);
-    const words = (selector: string) => parts(selector).map((element) => element.textContent?.replace(/\s+/g, " ").trim());
+    // what a control says: its words, or the name of a symbol without words
+    const words = (selector: string) =>
+      parts(selector).map((element) => element.textContent?.replace(/\s+/g, " ").trim() || element.getAttribute("aria-label"));
     const edge = bar.getBoundingClientRect();
     return {
       statements: words(".k2-fbar-item .k2-stmt"),
@@ -99,9 +101,14 @@ test("390: one filter shows its statement with ×, then '+ Filter' and the order
     expect(found.add).toHaveLength(1);
     await page.getByRole("button", { name: "Filter", exact: true }).first().waitFor({ state: "visible" });
     expect(found.order).toEqual(["Fällig ↑"]);
-    // its × removes it, and the bar is quiet again
+    // its × removes it, and the bar is quiet again; the focus goes on to the filter button that shows
     await page.getByRole("button", { name: "Filter Tag entfernen" }).click();
     await page.waitForFunction(() => !location.search.includes("tag="));
+    await page.waitForFunction(() => {
+      const active = document.activeElement;
+      return active instanceof HTMLElement && active.closest(".k2-fbar") !== null && active.getClientRects().length > 0;
+    });
+    expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Filter");
     expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
   });
 }, 30_000);
@@ -134,6 +141,28 @@ test("320: three filters that cannot stand side by side open the sheet from thei
     expect(found).toMatchObject({ statements: [], count: ["Filter3"], overflow: false });
     await page.getByRole("button", { name: /^Filter\s*3$/ }).click();
     await page.getByRole("dialog").getByText("Tag", { exact: true }).first().waitFor({ state: "visible" });
+  });
+  // the pictures, apart from the checks: the line as measured, and its first picture as the server sends it
+  await withPage("?status=done&tag=a&prio=high", 320, async (page) => {
+    if (shots) {
+      // the line as the bar measured it, then its first picture as the server sends it: a copy without the measure's
+      // marks stands in the bar's place for the picture (nothing measures a copy)
+      await shoot(page, "gemessen-320");
+      await page.evaluate(() => {
+        const bar = document.querySelector<HTMLElement>(".k2-fbar")!;
+        const copy = bar.cloneNode(true) as HTMLElement;
+        copy.removeAttribute("data-tight");
+        copy.removeAttribute("data-crowded");
+        bar.style.display = "none";
+        bar.after(copy);
+      });
+      await shoot(page, "erste-darstellung-320");
+      await page.evaluate(() => {
+        const bars = document.querySelectorAll<HTMLElement>(".k2-fbar");
+        bars[1]?.remove();
+        bars[0]!.style.display = "";
+      });
+    }
   });
 }, 30_000);
 
@@ -168,7 +197,40 @@ test("390: a list without a filter keeps its quiet line", async () => {
   await withPage("", 390, async (page) => {
     await shoot(page, "ohne-filter-390");
     const found = await line(page);
-    // the quiet line's one way into the filters is "+ Filter"; nothing is set, so no statement stands there
+    // the quiet line's one way into the filters is the funnel's symbol; nothing is set, so no statement stands there
     expect(found).toMatchObject({ statements: [], count: ["Filter"], overflow: false });
   });
 }, 30_000);
+
+for (const [width, search] of [
+  [390, ""],
+  [320, ""],
+  [390, "?_bare"],
+] as const)
+  test(`${width}: without a filter the way to the filters is the funnel's symbol at the end of its row (${search || "own line"})`, async () => {
+    await withPage(search, width, async (page) => {
+      const found = await page.evaluate(() => {
+        const button = [...document.querySelectorAll<HTMLElement>(".k2-fbar > .k2-btn")].find(
+          (element) => element.getClientRects().length > 0,
+        )!;
+        const box = button.getBoundingClientRect();
+        const row = [...document.querySelectorAll<HTMLElement>('[data-slot="head"] .k2-btn, [data-slot="head"] .k2-fbar-results')]
+          .filter((element) => element.getClientRects().length > 0 && element !== button)
+          .map((element) => element.getBoundingClientRect())
+          .filter((other) => Math.abs(other.top + other.height / 2 - (box.top + box.height / 2)) < 4);
+        return {
+          name: button.getAttribute("aria-label"),
+          words: button.textContent?.trim(),
+          icon: button.querySelector<HTMLElement>(".k2-icon")?.dataset.name,
+          iconOnly: button.hasAttribute("data-icon-only"),
+          // what stands right of it in its row: only the head's own deeds
+          after: row.filter((other) => other.left >= box.right - 1).length,
+          before: row.filter((other) => other.right <= box.left + 1).length,
+        };
+      });
+      expect([found.name, found.words, found.icon, found.iconOnly]).toEqual(["Filter", "", "filter", true]);
+      if (search === "?_bare") expect(found.after).toBe(1);
+      else expect(found.after).toBeLessThanOrEqual(1);
+      await shoot(page, `ohne-filter-${search ? "kopf" : "zeile"}-${width}`);
+    });
+  }, 30_000);

@@ -168,14 +168,14 @@ for (const width of [1440, 390])
         // one row (48 or 52 px and its line), never the two rows of a set filter
         expect(found.head!.height).toBeLessThan(60);
       } else {
-        // the phone's row has no room beside the start: "Filter · 41 offen · …" takes the line under it, from the
-        // text edge (phone mockup, coordinator 29.11.)
+        // the phone's row has no room beside the start: "41 offen · …" takes the line under it, and the filter's symbol
+        // stands at that line's end (Valentin 03.12.)
         expect(found.filter!.top).toBeGreaterThanOrEqual(found.end!.top + found.end!.height);
-        expect(found.filter!.left - found.head!.left).toBe(16);
+        expect(found.head!.right - found.filter!.right).toBe(16);
         expect(found.head!.height).toBeLessThan(100);
-        // there it is "+ Filter" with its words whole, and the sliders of "Ansicht" stand at most once (coordinator 03.12.)
+        // there it is the funnel's symbol (named "Filter"), and the sliders of "Ansicht" stand at most once (03.12.)
         const phone = await phoneFilter(page);
-        expect(phone).toEqual({ words: "Filter", whole: true, icon: "plus", sliders: phone.sliders });
+        expect(phone).toEqual({ words: "", whole: true, icon: "filter", sliders: phone.sliders });
         expect(phone.sliders).toBeLessThanOrEqual(1);
       }
       const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });

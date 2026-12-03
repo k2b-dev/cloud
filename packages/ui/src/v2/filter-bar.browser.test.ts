@@ -32,7 +32,12 @@ const articles = "status=consigned,photographed&category=furniture,clocks&price=
 const withPage = async (
   search: string,
   run: (page: Page) => Promise<void>,
-  { width = 1440, touch = false, timezoneId }: { width?: number; touch?: boolean; timezoneId?: string } = {},
+  {
+    width = 1440,
+    touch = false,
+    timezoneId,
+    before,
+  }: { width?: number; touch?: boolean; timezoneId?: string; before?: (page: Page) => Promise<unknown> } = {},
 ) => {
   const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: touch, isMobile: touch, timezoneId });
   page.setDefaultTimeout(2000);
@@ -45,6 +50,7 @@ const withPage = async (
   );
   try {
     await page.goto(`${origin}/artikel${search ? `?${search}` : ""}`);
+    await before?.(page);
     await page.addScriptTag({ content: bundle });
     await page.waitForFunction(() => window.__mounted === true);
     await settled(page);
@@ -666,6 +672,33 @@ test("at the length limit, presets and sorts that would not fit are locked where
       expect(await page.getByRole("option", { name: "Preis ↓" }).getAttribute("aria-disabled")).toBe("true");
     },
     { width: 390, touch: true },
+  );
+});
+
+test("phone: names that come later and no longer fit hand the line to the count", async () => {
+  await withPage(
+    "consignor=c-1001,c-1002,c-1003",
+    async (page) => {
+      const crowded = () => page.locator(".k2-fbar").evaluate((bar) => bar.hasAttribute("data-crowded"));
+      // a phone width where the codes just fit (the browser's own font decides it): the line's own width with them,
+      // measured where it cannot hold them, and the room around the line
+      await page.setViewportSize({ width: 320, height: 900 });
+      await settled(page);
+      const width = await page.locator(".k2-fbar").evaluate((bar) => {
+        bar.removeAttribute("data-tight");
+        bar.removeAttribute("data-crowded");
+        return bar.scrollWidth + (window.innerWidth - bar.clientWidth) + 8;
+      });
+      expect(width).toBeLessThan(768);
+      await page.setViewportSize({ width, height: 900 });
+      await settled(page);
+      expect(await crowded()).toBe(false);
+      await page.evaluate(() => window.__releaseNames?.());
+      // the names are longer than the line: the count takes its place, and nothing stands outside the line
+      await page.waitForFunction(() => document.querySelector(".k2-fbar")?.hasAttribute("data-crowded") === true);
+      expect(await page.locator(".k2-fbar").evaluate((bar) => bar.scrollWidth <= bar.clientWidth + 1)).toBe(true);
+    },
+    { width: 700, touch: true, before: (page) => page.evaluate(() => (window.__holdNames = true)) },
   );
 });
 
