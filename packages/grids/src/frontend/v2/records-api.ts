@@ -47,8 +47,31 @@ export const recordsApi = {
     if (!response.ok) return failed(response);
     return (await response.json()).record;
   },
-  update: async (base: string, table: string, record: string, revision: number, values: Row): Promise<Row> => {
-    const response = await client(base, table)[":record"].$patch({ param: { id: base, table, record }, json: { revision, values } });
+  /** Changes a record at the revision the page shows; with `finalize`, the same write finalises it at the number it shows. */
+  update: async (
+    base: string,
+    table: string,
+    record: string,
+    revision: number,
+    values: Row,
+    finalize?: { expectNumber: string },
+  ): Promise<Row> => {
+    const response = await client(base, table)[":record"].$patch({
+      param: { id: base, table, record },
+      json: { revision, values, ...(finalize ? { options: { finalize: true, expectNumber: finalize.expectNumber } } : {}) },
+    });
+    if (!response.ok) return failed(response);
+    return (await response.json()).record;
+  },
+  /** The number the next finalised record of the table takes, without taking it. */
+  nextNumber: async (base: string, table: string): Promise<string> => {
+    const response = await client(base, table)["next-number"].$get({ param: { id: base, table } });
+    if (!response.ok) return failed(response);
+    return (await response.json()).number;
+  },
+  /** A new draft that cancels a finalised record (its reversal); answers the draft. */
+  reverse: async (base: string, table: string, record: string, revision: number): Promise<Row> => {
+    const response = await client(base, table)[":record"].reversal.$post({ param: { id: base, table, record }, json: { revision } });
     if (!response.ok) return failed(response);
     return (await response.json()).record;
   },

@@ -1,5 +1,6 @@
 import type { AppLifecycle } from "@k2b/cloud/contracts";
 import { logger, previews, trace } from "@k2b/cloud/services";
+import { prepareFilesLocks } from "./data/operations";
 import { MAINTENANCE_ID as ID, maintenanceScheduler as scheduler } from "./maintenance-schedule";
 import { migrate } from "./migrate";
 import { filesService } from "./service";
@@ -30,6 +31,7 @@ export async function runFilesMaintenance(
 export const filesLifecycle: AppLifecycle = {
   setup: migrate,
   async start() {
+    await prepareFilesLocks();
     previews.reader(readFilePreview);
     await scheduler().create({
       id: ID,

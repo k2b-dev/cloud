@@ -15,7 +15,13 @@ export type ViewTable = {
   /** What one record is called ("Rechnung"); the table's name without one. */
   recordName: string;
   fields: Field[];
-  finalise: boolean;
+  /**
+   * How a record is finalised: the field that takes its number then and the fields it needs a value in first; null for
+   * a table whose records are never finalised.
+   */
+  finalise: { sequence: string; requires: string[] } | null;
+  /** A finalised record is corrected by a reversal: a new draft that cancels it (`rules.reversal`). */
+  reversal: boolean;
   search: boolean;
   /** The base's tables by name, for the targets of references: their label and title field. */
   tables: Record<string, { label: string; title?: string }>;
@@ -37,7 +43,8 @@ export const viewTable = (table: Table, all: readonly Table[], schemaVersion: nu
   name: table.label,
   recordName: table.record || table.label,
   fields: table.fields,
-  finalise: Boolean(table.rules.finalise),
+  finalise: table.rules.finalise ? { sequence: table.rules.finalise.sequenceField, requires: table.rules.finalise.requires ?? [] } : null,
+  reversal: Boolean(table.rules.reversal),
   search: Boolean(table.rules.search?.length),
   tables: Object.fromEntries(all.map((t) => [t.name, { label: t.label, ...titled(t) }])),
   schemaVersion,

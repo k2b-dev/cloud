@@ -63,6 +63,13 @@ export type Action = {
 /** At most two actions, such as the text buttons in the head of a section; a third does not fit by type. */
 export type TwoActions = readonly [Action] | readonly [Action, Action];
 
+/** One to four deeds. */
+export type FourActions =
+  | readonly [Action]
+  | readonly [Action, Action]
+  | readonly [Action, Action, Action]
+  | readonly [Action, Action, Action, Action];
+
 /** The colours of meaning. A tone is never decoration: it says ok, wait, wrong, AI or "yours". */
 export type Status = "ok" | "warn" | "bad";
 

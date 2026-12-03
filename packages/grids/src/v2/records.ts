@@ -255,19 +255,49 @@ const AuditRow = z.object({
   after: z.string().nullable(),
 });
 
+/** How a page of a record's history is read: from the oldest on (`after`), or from the newest back (`before`). */
+export type HistoryQuery = { order?: "oldest" | "newest"; after?: number; before?: number; limit?: number };
+
+/**
+ * A page of a record's history from the newest back, before an exclusive cursor: the record page's "Alle" lists the
+ * latest writes first. One read of the base by its audit index on table, record and id, bounded as the engine's pages.
+ */
+const newestAudit = (base: GridsBase, table: string, record: number, query: { before?: number; limit?: number }) => {
+  const limit = query.limit ?? 100;
+  if (
+    (query.before !== undefined && (!Number.isSafeInteger(query.before) || query.before < 1)) ||
+    !Number.isSafeInteger(limit) ||
+    limit < 1 ||
+    limit > 1000
+  )
+    throw new GridsDbError("invalid history page", "range");
+  const cursor = query.before === undefined ? "" : " AND id < ?";
+  return base.store.query(`SELECT * FROM grids_audit WHERE table_name = ? AND row_id = ?${cursor} ORDER BY id DESC LIMIT ?`, [
+    table,
+    record,
+    ...(query.before === undefined ? [] : [query.before]),
+    limit,
+  ]);
+};
+
 /** History stays readable after deletion. Read on the base is required; one name lookup covers the whole page. */
 export const recordHistory = async (
   baseId: string,
   table: string,
   record: string,
-  query: { after?: number; limit?: number },
+  query: HistoryQuery,
   caller: BaseCaller,
 ): Promise<Result<RecordHistory, RecordRefusal>> => {
   if (!RECORD_ID.test(record)) return fail(err.notFound("Record"));
+  // each order has its own cursor: `after` reads on from the oldest, `before` back from the newest
+  if (query.order === "newest" ? query.after !== undefined : query.before !== undefined)
+    return fail(err.badInput("after belongs to the oldest first, before to the newest first."));
   const opened = await open(baseId, table, caller, "read");
   if (!opened.ok) return opened;
   try {
-    const rows = z.array(AuditRow).parse(await opened.data.base.audit(table, Number(record), query));
+    const { base } = opened.data;
+    const read = query.order === "newest" ? newestAudit(base, table, Number(record), query) : base.audit(table, Number(record), query);
+    const rows = z.array(AuditRow).parse(await read);
     const names = await people(rows.map((row) => row.actor));
     const snapshot = (value: string | null) => (value === null ? null : Snapshot.parse(JSON.parse(value)));
     return ok({
