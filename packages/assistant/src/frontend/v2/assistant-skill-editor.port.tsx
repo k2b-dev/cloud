@@ -229,6 +229,7 @@ function ReferenceDialog(props: {
       </Field>
       <Field label={text("Content")} hint={`${sizeOf(content(), locale())} · ${text("up to 200 KB")}`}>
         <MarkdownEditor
+          font="sans"
           value={content}
           onValueChange={setContent}
           placeholder={text("Add supporting context.")}
@@ -465,6 +466,7 @@ export function SkillEditorView(props: { editor: SkillEditor }) {
           <div class="gs-fields gs-wide">
             <Show when={form()} fallback={<Prose markdown={skill()?.instructions ?? ""} />}>
               <MarkdownEditor
+                font="sans"
                 value={() => form()?.instructions ?? ""}
                 onValueChange={(value) => set("instructions", value)}
                 placeholder={text("Explain the workflow, constraints, and expected output.")}
