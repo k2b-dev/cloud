@@ -1,156 +1,174 @@
-import { Bar, Button, Canvas, Dialog, FilterBar, ListOrder, Menu, Pane, Tabs, useLocale, useToast } from "@k2b/ui/v2";
+import { mutation, query as queries } from "@k2b/stdlib/solid";
+import { Bar, Button, Canvas, Dialog, FilterBar, ListOrder, Menu, Notice, Pane, Tabs, useLocale, useToast } from "@k2b/ui/v2";
 import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
-import type { Invoice } from "../_fixtures/rechnungen";
+import type { Row } from "../../../engine/base";
+import type { V2RecordPage } from "../../../v2/records";
 import GridsV2Frame from "../_frame/GridsV2Frame";
-import { v2Messages } from "../messages";
-import type { Base, TableConfig, View } from "../model";
+import type { Base } from "../model";
 import { v2Paths } from "../paths";
+import type { ValueWords, ViewTable } from "../record-values";
+import { RecordsApiError, recordsApi } from "../records-api";
+import { recordsMessages } from "../records-messages";
 import KindSwitch from "../views/KindSwitch";
 import { viewMessages } from "../views/messages";
-import { type InvoicePage, invoicePage, PAGE_SIZE } from "./data";
-import InvoiceTable from "./InvoiceTable";
-import { type InvoiceListState, invoiceQuery } from "./query";
+import { nameOf, pageQueryOf, type TableListState, tableQuery } from "./query";
+import RecordsTable from "./RecordsTable";
 
 export type TableScreenProps = {
   base: Base;
-  config: TableConfig;
-  views: View[];
+  table: ViewTable;
   /** The list state the server parsed from the address. */
-  state: InvoiceListState;
+  state: TableListState;
   /** The first page the server rendered for it. */
-  page: InvoicePage;
+  page: V2RecordPage;
+  /** The day the page was read (`YYYY-MM-DD`): days of its year stand without their year. */
+  today: string;
+  /** The viewer's time zone, for moments. */
+  timeZone: string;
+  /** The live cursor taken before the server read; without one the page does not follow the base. */
+  liveCursor?: string;
 };
 
+/** A page of records with the offset it starts at, so the next page knows where to begin. */
+type LoadedPage = V2RecordPage & { offset: number };
+
 /**
- * A table's view as a table, ported from cloud-dev/grids-v2-neu v19 (part 1, "Werkstatt › Rechnungen"): the views as
- * tabs with their kind and count, the count and the order, the table's settings and "+ <Datensatz>" in the head; the
- * filters under it; then the records in their groups with the groups' sums, a box to select each, the deeds of a row
- * under the pointer, and "N weitere" for the next page. The head is the same composition as the tiles and calendar
- * views (`@k2b/ui` `Bar`, `Tabs`, `FilterBar`, `ListOrder`); the views' bar is the workspace's head and the filters the
- * pane's status, so they stand as the mockup's two rows at every width (in one `Pane` head block they share one row
- * from 1080 px and the filters slide under the end). The table is the mockup's markup and CSS
- * (styles/grids-table.port.css). The address holds the filters, the order and the grouping.
+ * A table's view as a table, ported from cloud-dev/grids-v2-neu v19 (part 1): the view as a tab with its count, the
+ * table's settings and "+ <Datensatz>" in the head; the filters, the count and the order under it; then the records
+ * in their groups with the groups' sums, a box to select each, the deeds of a row under the pointer, and "N weitere"
+ * for the next page. The address holds the filters, the order and the grouping; the server renders the first page,
+ * later pages and other filters come from the records API (one infinite query), and saved or deleted records of the
+ * table read it again while the page follows the base.
  */
 export default function TableScreen(props: TableScreenProps) {
   const locale = useLocale();
-  const t = () => v2Messages.resolve([locale()]).t;
+  const t = () => recordsMessages.resolve([locale()]).t;
   const k = () => viewMessages.resolve([locale()]).t;
   const toast = useToast();
-  const query = createMemo(() => invoiceQuery(locale()));
+  const listQuery = createMemo(() => tableQuery(props.base.id, props.table, locale(), props.page.titles));
   const [state, setState] = createSignal(props.state);
-  const [page, setPage] = createSignal(props.page);
-  const [selected, setSelected] = createSignal<ReadonlySet<string>>(new Set());
-  const [removed, setRemoved] = createSignal<ReadonlySet<string>>(new Set());
+  const [selected, setSelected] = createSignal<ReadonlySet<number>>(new Set());
+  const records = queries.createInfinite<TableListState, LoadedPage, number>({
+    source: state,
+    // next pages by offset until the keyset cursor (`after`) of lane GR-VIEWS is on main in engine/page.ts
+    loadPage: async (source, { cursor, abortSignal }): Promise<LoadedPage> => {
+      const offset = cursor ?? 0;
+      const page = await recordsApi.page(props.base.id, props.table.id, pageQueryOf(props.table, source, offset), abortSignal);
+      return { ...page, offset };
+    },
+    getNextCursor: (page) => (page.offset + page.rows.length < page.matching ? page.offset + page.rows.length : null),
+    initial: { source: props.state, pages: [{ ...props.page, offset: 0 }] },
+    isSameSource: (left, right) => listQuery().serialize(left).toString() === listQuery().serialize(right).toString(),
+  });
+  const pages = () => records.pages();
+  const first = () => pages()[0] ?? { ...props.page, offset: 0 };
+  const rows = () => pages().flatMap((page) => page.rows);
+  const words = (): ValueWords => ({
+    locale: locale(),
+    yes: t().yes,
+    no: t().no,
+    rows: t().rowCount,
+    deletedPerson: t().deletedPerson,
+    deletedGroup: t().deletedGroup,
+    timeZone: props.timeZone,
+    // every page names the records and people of its own rows
+    titles: pages().reduce<Record<string, Record<string, string>>>((all, page) => {
+      for (const [field, titles] of Object.entries(page.titles)) all[field] = { ...all[field], ...titles };
+      return all;
+    }, {}),
+    people: Object.assign({}, ...pages().map((page) => page.people)),
+  });
   const number = (value: number) => value.toLocaleString(locale());
-  const name = (id: string) => props.config.fields.find((field) => field.id === id)?.name ?? id;
-  const tablePath = v2Paths.table(props.base.id, props.config.id);
-  const href = (next: InvoiceListState) => {
-    const text = query().serialize(next).toString();
+  const tablePath = v2Paths.table(props.base.id, props.table.id);
+  const href = (next: TableListState) => {
+    const text = listQuery().serialize(next).toString();
     return text ? `${tablePath}?${text}` : tablePath;
   };
-  // the views are saved states of the list (slice 8 stores them); a tab is open while the address holds its state
-  const viewStates: Record<string, InvoiceListState> = {
-    alle: { filters: {}, sort: { field: "datum", direction: "desc" }, group: "zustand" },
-    "nicht-finalisiert": { filters: { zustand: ["entwurf"] }, sort: { field: "datum", direction: "desc" } },
-    "noch-offen": { filters: { offen: { min: 0.01 } }, sort: { field: "datum", direction: "desc" } },
-  };
-  const currentView = () =>
-    Object.keys(viewStates).find((id) => {
-      const view = viewStates[id];
-      return view !== undefined && query().serialize(view).toString() === query().serialize(state()).toString();
-    });
+  const base = () => listQuery().parse(new URLSearchParams()).state;
 
-  // the filters, the order and the grouping live in the address: a change loads the first page for it
-  const change = (next: InvoiceListState) => {
-    history.pushState(null, "", href(next));
-    apply(next);
-  };
-  const apply = (next: InvoiceListState) => {
+  // the filters, the order and the grouping live in the address (FilterBar and ListOrder write it): a change loads the
+  // first page for it
+  const change = (next: TableListState) => apply(next);
+  const apply = (next: TableListState) => {
+    setSelected(new Set<number>());
     setState(next);
-    setSelected(new Set<string>());
-    setPage(invoicePage(next));
   };
   onMount(() => {
-    const back = () => apply(query().parse(new URLSearchParams(location.search)).state);
+    const back = () => apply(listQuery().parse(new URLSearchParams(location.search)).state);
     window.addEventListener("popstate", back);
     onCleanup(() => window.removeEventListener("popstate", back));
   });
 
-  const rows = () => page().rows.filter((row) => !removed().has(row.id));
-  const more = () => page().matching - page().rows.length;
-  const loadMore = () => {
-    const next = invoicePage(state(), page().rows.length, PAGE_SIZE);
-    setPage((current) => ({ ...current, rows: [...current.rows, ...next.rows] }));
-  };
-  const select = (id: string, on: boolean) =>
+  const more = () => first().matching - rows().length;
+  const select = (id: number, on: boolean) =>
     setSelected((current) => {
       const next = new Set(current);
       if (on) next.add(id);
       else next.delete(id);
       return next;
     });
-  const title = (row: Invoice) => row.number ?? row.customer.name;
-  const remove = async (row: Invoice) => {
-    if (
-      !(await Dialog.confirm({ title: t().deleteQuestion({ name: title(row) }), description: t().deleteDetail, confirm: t().deleteRecord }))
-    )
-      return;
-    setRemoved((current) => new Set([...current, row.id]));
-    toast(t().deleted({ name: title(row) }), {
-      status: "ok",
-      undo: () => setRemoved((current) => new Set([...current].filter((id) => id !== row.id))),
-    });
-  };
-  const filtered = () => page().matching !== page().total;
-  const previewOnly = () => toast(t().fixturePreviewOnly);
+  const remove = mutation.create<void, { row: Row; title: string }, { title: string }>({
+    onBefore: async ({ title }, { cancel }) => {
+      if (!(await Dialog.confirm({ title: t().deleteQuestion({ name: title }), description: t().deleteDetail, confirm: t().deleteRecord })))
+        return cancel();
+      return { title };
+    },
+    mutation: ({ row }) => recordsApi.remove(props.base.id, props.table.id, String(row.id), row.revision as number),
+    onSuccess: (_done, context) => {
+      toast(t().deleted({ name: context?.title ?? "" }), { status: "ok" });
+      void records.refresh();
+    },
+    onError: (error) =>
+      toast(error instanceof RecordsApiError && error.code === "RECORD_CHANGED" ? t().changedBeforeDelete : t().deleteFailed, {
+        status: "bad",
+      }),
+  });
+  const filtered = () => first().matching !== first().total;
+  const newRecord = () => v2Paths.record(props.base.id, props.table.id, "neu");
   return (
     <GridsV2Frame
       base={props.base}
-      current={props.config.id}
-      primary={{ label: t().newRecord({ name: props.config.recordName }), icon: "plus", onClick: previewOnly }}
-      head={
-        <Bar
-          start={
-            <>
-              <Tabs
-                label={t().views}
-                items={[
-                  ...props.views.map((view) => ({
-                    label: view.name,
-                    icon: view.kind === "tiles" ? "layout-grid" : view.kind,
-                    count: view.count,
-                    href: href(viewStates[view.id] ?? state()),
-                    current: view.id === currentView(),
-                  })),
-                ]}
-              />
-              <Button variant="ghost" icon="plus" label={t().newView} onClick={previewOnly} />
-            </>
-          }
-          end={
-            <>
-              <Button variant="ghost" icon="settings" label={t().configureTable} href={v2Paths.config(props.base.id, props.config.id)} />
-              <Button variant="primary" icon="plus" onClick={previewOnly} floats>
-                {props.config.recordName}
-              </Button>
-            </>
-          }
-        />
+      current={props.table.id}
+      live={
+        // invalidate settles only with a new snapshot, so the live client acknowledges what the page shows
+        props.liveCursor === undefined
+          ? undefined
+          : { cursor: props.liveCursor, records: props.table.id, refresh: () => records.invalidate() }
       }
+      primary={props.table.canWrite ? { label: props.table.recordName, icon: "plus", href: newRecord() } : undefined}
     >
       <Pane
-        label={props.config.name}
-        scrollKey={`grids-table-${props.config.id}`}
+        label={props.table.name}
+        scrollKey={`grids-table-${props.table.id}`}
+        // the views and the filters are one head block of the pane: one line under it, none between them
+        head={
+          <Bar
+            start={
+              // the table's saved views come with slice 8; until then its one view is all records
+              <Tabs label={t().views} items={[{ label: t().all, icon: "table", count: first().total, href: tablePath, current: true }]} />
+            }
+            end={
+              <>
+                <Button variant="ghost" icon="settings" label={t().configureTable} href={v2Paths.config(props.base.id, props.table.id)} />
+                <Show when={props.table.canWrite}>
+                  <Button variant="primary" icon="plus" href={newRecord()} floats>
+                    {props.table.recordName}
+                  </Button>
+                </Show>
+              </>
+            }
+          />
+        }
         status={
           <FilterBar
-            query={query()}
+            query={listQuery()}
             state={state()}
-            base={viewStates[currentView() ?? "alle"]}
+            base={base()}
             onChange={change}
             // the count stands in the line's end in the mockup's words ("<b>214</b> Rechnungen"), so no `results` beside it
             end={
               <>
-                <Canvas label={t().countOf({ formatted: number(page().matching), table: props.config.name })}>
+                <Canvas label={t().countOf({ formatted: number(first().matching), table: props.table.name })}>
                   <span class="gv-tool">
                     <span class="gv-count">
                       <Show
@@ -160,11 +178,11 @@ export default function TableScreen(props: TableScreenProps) {
                             when={filtered()}
                             fallback={
                               <>
-                                <b>{number(page().total)}</b> {props.config.name}
+                                <b>{number(first().total)}</b> {props.table.name}
                               </>
                             }
                           >
-                            <b>{number(page().matching)}</b> {t().ofTotal({ total: number(page().total) })}
+                            <b>{number(first().matching)}</b> {t().ofTotal({ total: number(first().total) })}
                           </Show>
                         }
                       >
@@ -172,7 +190,7 @@ export default function TableScreen(props: TableScreenProps) {
                       </Show>
                     </span>
                     <span class="gv-tsep" aria-hidden="true" />
-                    <ListOrder query={query()} state={state()} onChange={change} icons />
+                    <ListOrder query={listQuery()} state={state()} onChange={change} icons />
                   </span>
                 </Canvas>
                 {/* the kind of the view (mockup `.kindsw`), the same part as the tiles and calendar views */}
@@ -193,90 +211,103 @@ export default function TableScreen(props: TableScreenProps) {
           />
         }
       >
+        <Show when={records.error()}>
+          {(error) => (
+            <Notice tone="bad" title={error().message || t().loadFailed}>
+              <Button onClick={() => void records.refresh()}>{t().retry}</Button>
+            </Notice>
+          )}
+        </Show>
         <Show
           when={rows().length > 0}
           fallback={
-            <Canvas label={t().noneForFilters({ table: props.config.name })}>
+            <Canvas label={filtered() ? t().noneForFilters({ table: props.table.name }) : t().noRecords({ table: props.table.name })}>
               <div class="gv-empty">
                 <span class="gv-mark gv-m40">
-                  <i class="ti ti-filter-off" aria-hidden="true" />
+                  <i class={`ti ti-${filtered() ? "filter-off" : "table"}`} aria-hidden="true" />
                 </span>
-                <h2>{t().noneForFilters({ table: props.config.name })}</h2>
-                <p>{t().fewerFilters}</p>
-                <span class="gv-ea">
-                  <Button
-                    href={href({ ...state(), filters: {} })}
-                    onClick={(event) => {
-                      event.preventDefault();
-                      change({ ...state(), filters: {} });
-                    }}
-                  >
-                    {t().resetFilters}
-                  </Button>
-                </span>
+                <Show
+                  when={filtered()}
+                  fallback={
+                    <>
+                      <h2>{t().noRecords({ table: props.table.name })}</h2>
+                      <Show when={props.table.canWrite}>
+                        <span class="gv-ea">
+                          <Button variant="primary" icon="plus" href={newRecord()}>
+                            {props.table.recordName}
+                          </Button>
+                        </span>
+                      </Show>
+                    </>
+                  }
+                >
+                  <h2>{t().noneForFilters({ table: props.table.name })}</h2>
+                  <p>{t().fewerFilters}</p>
+                  <span class="gv-ea">
+                    <Button
+                      href={href({ ...state(), filters: {} })}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        history.pushState(null, "", href({ ...state(), filters: {} }));
+                        change({ ...state(), filters: {} });
+                      }}
+                    >
+                      {t().resetFilters}
+                    </Button>
+                  </span>
+                </Show>
               </div>
             </Canvas>
           }
         >
-          <Canvas label={props.config.name}>
-            <div class="gv-view">
-              <InvoiceTable
+          <Canvas label={props.table.name}>
+            {/* while other filters load, the rows of the last ones stay in place, quiet (no layout shift) */}
+            <div class="gv-view" aria-busy={records.loading() ? "true" : undefined}>
+              <RecordsTable
                 t={t()}
-                locale={locale()}
-                names={{
-                  nr: name("nr"),
-                  kunde: name("kunde"),
-                  datum: name("datum"),
-                  netto: name("netto"),
-                  ust: name("ust"),
-                  brutto: name("brutto"),
-                  offen: name("offen"),
-                }}
+                table={props.table}
+                words={words()}
                 rows={rows()}
-                groups={page().groups}
-                grouped={state().group}
-                sorted={state().sort.field}
+                sample={first().rows}
+                groups={first().groups}
+                grouped={state().group === undefined ? undefined : nameOf(state().group!)}
+                sorted={nameOf(state().sort.field)}
                 descending={state().sort.direction === "desc"}
+                today={props.today}
                 selected={selected()}
                 onSelect={select}
-                onSelectAll={(on) => setSelected(on ? new Set(rows().map((row) => row.id)) : new Set<string>())}
-                recordHref={(id) => v2Paths.record(props.base.id, props.config.id, id)}
-                actions={(row) => (
-                  <>
-                    {/* a record not finalised yet: edit and open at the row's end, as the mockup draws them under the pointer */}
-                    <Show when={row.state === "draft"}>
-                      <span class="gv-act-edit">
-                        <Button
-                          variant="ghost"
-                          icon="pencil"
-                          label={`${t().edit}: ${title(row)}`}
-                          href={v2Paths.record(props.base.id, props.config.id, row.id)}
-                        />
-                      </span>
-                      <Button
-                        variant="ghost"
-                        icon="arrow-right"
-                        label={`${t().open}: ${title(row)}`}
-                        href={v2Paths.record(props.base.id, props.config.id, row.id)}
+                onSelectAll={(on) => setSelected(on ? new Set(rows().map((row) => row.id as number)) : new Set<number>())}
+                recordHref={(id) => v2Paths.record(props.base.id, props.table.id, String(id))}
+                actions={(row, title) => {
+                  const open = v2Paths.record(props.base.id, props.table.id, String(row.id));
+                  const editable = props.table.canWrite && row.state !== "final";
+                  return (
+                    <>
+                      {/* a record not finalised yet: edit and open at the row's end, as the mockup draws them under the pointer */}
+                      <Show when={editable}>
+                        <span class="gv-act-edit">
+                          <Button variant="ghost" icon="pencil" label={`${t().edit}: ${title}`} href={open} />
+                        </span>
+                      </Show>
+                      <Button variant="ghost" icon="arrow-right" label={`${t().open}: ${title}`} href={open} />
+                      <Menu
+                        label={t().rowActions({ name: title })}
+                        items={[
+                          { label: t().open, icon: "arrow-right", href: open },
+                          ...(editable
+                            ? ([
+                                "separator",
+                                { label: t().deleteRecord, icon: "trash", danger: true, onClick: () => void remove.mutate({ row, title }) },
+                              ] as const)
+                            : []),
+                        ]}
                       />
-                    </Show>
-                    <Menu
-                      label={t().rowActions({ name: title(row) })}
-                      items={[
-                        { label: t().open, icon: "arrow-right", href: v2Paths.record(props.base.id, props.config.id, row.id) },
-                        ...(row.state === "draft"
-                          ? ([
-                              "separator",
-                              { label: t().deleteRecord, icon: "trash", danger: true, onClick: () => void remove(row) },
-                            ] as const)
-                          : []),
-                      ]}
-                    />
-                  </>
-                )}
+                    </>
+                  );
+                }}
                 more={
                   more() > 0 ? (
-                    <Button variant="text" icon="chevron-down" onClick={loadMore}>
+                    <Button variant="text" icon="chevron-down" disabled={records.loadingMore()} onClick={() => void records.loadMore()}>
                       {t().more({ formatted: number(more()) })}
                     </Button>
                   ) : undefined

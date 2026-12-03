@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import type { AppRegistryEntry } from "@k2b/cloud/contracts";
 import * as settings from "@k2b/cloud/services/settings";
-import { createSyncOpsService, isListedResource, type SyncResourceRow } from "./service";
+import { createSyncOpsService, isListedResource, type SyncResourceRow, scheduleRows } from "./service";
 
 let settingsSpy: ReturnType<typeof spyOn<typeof settings, "get">>;
 beforeEach(() => {
@@ -454,4 +454,46 @@ test("overview filters target apps before dispatch and retains only affected res
   expect(Number.isFinite(Date.parse(result.sampledAt))).toBe(true);
   expect(calls).toHaveLength(3);
   expect(calls.every((call) => call.url.includes("/sync/mail/"))).toBe(true);
+});
+
+test("invalid stored schedules use an additive collection and appear as problems", async () => {
+  const schedule = {
+    schedulerId: "maintenance",
+    id: "valid",
+    cron: "0 * * * *",
+    timezone: "UTC",
+    misfire: "latest",
+    nextRunAt: "2026-09-07T10:00:00.000Z",
+    runNumber: 0,
+    failureCount: 0,
+    lastError: null,
+    lastRunId: null,
+    lastCompletedAt: null,
+    handlerAvailable: true,
+    createdAt: "2026-09-01T00:00:00.000Z",
+    updatedAt: "2026-09-01T00:00:00.000Z",
+    meta: null,
+  };
+  const { fetch } = fakeFetch((call) => {
+    if (new URL(call.url).pathname.endsWith("/schedules"))
+      return json({
+        schedules: [schedule],
+        invalidSchedules: [{ ...schedule, id: "invalid", configurationError: "Invalid time zone: Mars/Olympus" }],
+      });
+    if (new URL(call.url).pathname.endsWith("/resources")) return json({ health, resources: [] });
+    return json({ stores: [] });
+  });
+  const service = createSyncOpsService({ coreOrigin: async () => "http://core:3000", fetch, listApps: async () => [app("mail")] });
+  const overview = await service.overview(credentials);
+  expect(overview.apps[0]?.status).toBe("ok");
+  expect(overview.schedules).toMatchObject([{ id: "valid", nextRunAt: schedule.nextRunAt }]);
+  expect(overview.schedules).toHaveLength(1);
+  expect(scheduleRows(overview).map((row) => [row.id, row.nextRunAt, row.configurationError])).toEqual([
+    ["invalid", null, "Invalid time zone: Mars/Olympus"],
+    ["valid", schedule.nextRunAt, null],
+  ]);
+  expect(overview.invalidSchedules).toMatchObject([{ id: "invalid", configurationError: "Invalid time zone: Mars/Olympus" }]);
+  const problems = await service.overview(credentials, { problems: true });
+  expect(problems.schedules).toEqual([]);
+  expect(problems.invalidSchedules.map((row) => row.id)).toEqual(["invalid"]);
 });

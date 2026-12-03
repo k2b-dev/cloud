@@ -12,8 +12,10 @@ export type GridColumn = {
   required?: boolean;
   /** The cell's value as the page writes it ("84,0336 €"). */
   show: (row: number) => string;
-  /** Takes what a person typed; returns false when it is no value of this column. */
+  /** Takes what a person typed when they leave the cell; returns false when it is no value of this column. */
   set?: (row: number, text: string) => boolean;
+  /** Hears every keystroke before the cell is left, so typing counts as an unsaved change at once. */
+  type?: (row: number, text: string) => void;
 };
 
 export type ListEditorProps = {
@@ -30,6 +32,8 @@ export type ListEditorProps = {
   /** The phone's list: each row's name and amount, and its quiet line ("2,500 × 84,0336 € · 19 %"). */
   phone: (row: number) => { name: string; amount: string; meta: string };
   onOpenRow: (row: number) => void;
+  /** Shows the rows without editing them: a reader's or a finalised record's list. */
+  readOnly?: boolean;
 };
 
 /**
@@ -95,7 +99,7 @@ export default function ListEditor(props: ListEditorProps) {
                       data-ro={column.computed ? "" : undefined}
                       data-err={props.errors.has(`${row}:${column.id}`) ? "" : undefined}
                     >
-                      <Show when={!column.computed} fallback={column.show(row)}>
+                      <Show when={!column.computed && !props.readOnly} fallback={column.show(row)}>
                         <input
                           class="gv-cell"
                           data-row={row}
@@ -105,6 +109,7 @@ export default function ListEditor(props: ListEditorProps) {
                           placeholder={column.required ? column.name : undefined}
                           value={column.show(row)}
                           inputMode={column.number ? "decimal" : undefined}
+                          onInput={(event) => column.type?.(row, event.currentTarget.value)}
                           onChange={(event) => {
                             column.set?.(row, event.currentTarget.value);
                             // the cell writes its value as the page does, also when it was no value of its column
@@ -117,26 +122,30 @@ export default function ListEditor(props: ListEditorProps) {
                   )}
                 </For>
                 <td class="gv-x">
-                  <button
-                    type="button"
-                    class="gv-rm"
-                    aria-label={props.t.removeRow({ row: String(row + 1) })}
-                    onClick={() => props.onRemove(row)}
-                  >
-                    <i class="ti ti-x" aria-hidden="true" />
-                  </button>
+                  <Show when={!props.readOnly}>
+                    <button
+                      type="button"
+                      class="gv-rm"
+                      aria-label={props.t.removeRow({ row: String(row + 1) })}
+                      onClick={() => props.onRemove(row)}
+                    >
+                      <i class="ti ti-x" aria-hidden="true" />
+                    </button>
+                  </Show>
                 </td>
               </tr>
             )}
           </For>
-          <tr class="gv-add">
-            <td class="gv-pos" />
-            <td colSpan={props.columns.length + 1}>
-              <button type="button" class="gv-add-btn" onClick={() => props.onAdd()}>
-                <i class="ti ti-plus" aria-hidden="true" /> {props.t.row}
-              </button>
-            </td>
-          </tr>
+          <Show when={!props.readOnly}>
+            <tr class="gv-add">
+              <td class="gv-pos" />
+              <td colSpan={props.columns.length + 1}>
+                <button type="button" class="gv-add-btn" onClick={() => props.onAdd()}>
+                  <i class="ti ti-plus" aria-hidden="true" /> {props.t.row}
+                </button>
+              </td>
+            </tr>
+          </Show>
         </tbody>
       </table>
       {/* the phone: each row two lines, a press opens it to edit */}
@@ -147,6 +156,7 @@ export default function ListEditor(props: ListEditorProps) {
               <button
                 type="button"
                 class="gv-pr"
+                disabled={props.readOnly}
                 data-err={props.columns.some((column) => props.errors.has(`${row}:${column.id}`)) ? "" : undefined}
                 onClick={() => props.onOpenRow(row)}
               >
@@ -159,7 +169,7 @@ export default function ListEditor(props: ListEditorProps) {
             </li>
           )}
         </For>
-        <li>
+        <li hidden={props.readOnly}>
           <button type="button" class="gv-padd" onClick={() => props.onAdd()}>
             <i class="ti ti-plus" aria-hidden="true" /> {props.t.row}
           </button>

@@ -183,6 +183,24 @@ A column that scrolls, with no padding: everything in it reaches both edges.
 - `wideBack`: the way back shows on a wide screen too, for a page that
   stands in the place of another one, not beside a list (a discussion in
   the place of its room's stream: "‹ Frühlingsausstellung").
+- `headScrolls`: the head scrolls away with the column, for a record's
+  page whose `RecordHead` is tall (its facts, its problem). The full head
+  stands first in the column; once no more of it is in sight than its
+  line, that line fades in over the pane's top (56 px; 44 px on the phone
+  in the place of the way back): the sign, the name, the problem's sign,
+  the quiet line and the facts that fit (from the first; the rest goes
+  whole), and the same deeds (on the phone their symbols). The head's
+  `tabs` stick under the line. Nothing changes a height, so nothing jumps.
+  The server draws the full head and the line unseen and `inert` (no Tab
+  stop before any script). While the line shows, its deeds are there to
+  press and to reach with the Tab key; what repeats the head is hidden
+  from assistive technology, and what takes the focus never stands
+  behind the line. A fact repeats in the line only with a text or a
+  number as its value; a fact with a link stays in the head alone. Pass
+  the head's `actions` in place, not as an element made beforehand: the
+  line draws its own copy. Not for a pane whose content scrolls itself (a
+  large table), and not in a phone's sheet (`phone="sheet"`), whose head
+  stays with its grip. Recipe: `record-scroll.tsx`.
 - `scrollKey` (such as "mail-list"): back and forward bring the column
   back to where it was scrolled.
 - `side`: the context column (the info column of a record, what a form
@@ -814,7 +832,9 @@ entry (a row's line, a comment drawn in a `Canvas`) it takes none of its
 own and starts on the entry's text edge. Opening a pane under its head (a
 page of Markdown), it keeps the edge's air above its first words; in a
 dialog or a sheet it stands on the title's edge. Put it there directly, no
-wrapper and no `Section`.
+wrapper and no `Section`. Markdown a person may edit in a form, such as
+instructions in a settings dialog, is a `MarkdownField` from
+`@k2b/editor/field`: it reads as `Prose` and loads the editor only to edit.
 
 ### Inline
 
@@ -1093,6 +1113,21 @@ screens. Compact buttons keep 28 px.
   default a square picture as a data URL; upload and return a URL for
   large files), `accept`, `round` (a person's picture), `disabled`. A
   dropped or pasted file counts as chosen.
+- `FileDrop`: a place to drop or pick files of any kind, such as in an
+  attach dialog: `onFiles(files)`, `onReject(files)` (what `accept` or
+  `maxSize` ruled out), `accept`, `maxSize`, `single` (one file; several by
+  default), `hint` ("bis 50 MB je Datei"), `disabled`. A thin dashed edge on
+  the text edges: "Dateien hierher ziehen" and "oder Dateien auswählen ·
+  hint"; dragged files turn the edge whole in the app's colour and say
+  "Zum Anhängen loslassen". On a touch screen it is the framed "Dateien
+  auswählen" and the hint. `FileDropTarget`: the whole page takes files
+  (`label`, `onFiles`, `onReject`, `accept`, `disabled`), such as a note
+  that inserts them at the caret; only while files are dragged over the
+  window its place (the nearest positioned part) shows a dashed edge with
+  `label` in a pill. A drop a `FileDrop` took goes to no target; of two
+  targets the innermost that may take it does; one that is disabled, inert
+  or behind a modal dialog takes nothing. Escape, a drag that ends
+  elsewhere or leaves the window, and a hidden page end the edge.
 - `Slider`: a number on a range: `value`, `onChange` (every step),
   `onCommit` (the drag or key press ended: save here), `min`, `max`,
   `step`, `format` (`Intl.NumberFormat` options, such as percent),
@@ -1181,6 +1216,23 @@ screens. Compact buttons keep 28 px.
 
 ## Components
 
+- `Code`: `label`, `children` (the text, one line or several), `copy?`
+  (`{ text, label }` for another text than the code, such as a command
+  beside its output, or `false`), `terminal?: { rows }` (a program's output:
+  dark, `rows` lines high, scrolling), `onCopy?: (copied) => void` (for the
+  app's own state: `true` when the clipboard took the text, `false` when it
+  refused it; once per press, when the clipboard has answered; a copy that a
+  later press overtook, or that answers after the block went away, calls
+  nothing). A command or a line of code in
+  monospace with its copy button at the top right. Words break between
+  words only: a path, an address or a flag stays whole, a word wider than
+  the line scrolls the block sideways; a wrapped line goes on 2ch further
+  in. Where the text goes on beyond an edge (right, below), that edge
+  fades. After a copy the button shows a tick (a warning when it failed)
+  for two seconds and is named "Kopiert"/"Nicht kopiert" as its hint;
+  assistive technology hears it; nothing floats, nothing moves. Its text
+  takes the keys (a ring on the block). Not a code to compare at a glance
+  (`CodeFigure`), not a token in a list of values (`Facts mono copy`).
 - `CodeFigure`: `value`, `label`, `group?` (signs per group, 3 by default).
   A code a person compares with another screen or types elsewhere, such as
   the code a sign-in by app shows on both devices: large, monospaced, in
@@ -1546,7 +1598,14 @@ For a button whose only deed is its menu, use `Menu` with words or an
 - `Menu`: `items`, the button's look like `Button` (`label`, `icon`,
   `variant`, `disabled`; children are the words). Without words it is the
   quiet "…" (`dots`) named by `label` ("Weitere Aktionen" by default); in a
-  head it stays on the phone. An entry: `label`, `icon` or `color` (a data
+  head it stays on the phone. `keepFocus`: the menu leaves the focus where
+  it is, such as a text style in an editor's toolbar: a press on its button
+  or an entry takes no focus, so the caret stays in the text and a phone's
+  keyboard stays open; it opens beside its button also on the phone (no
+  sheet). Only the pointer's way holds the focus: keys open and walk it as
+  any menu's, also keys used after the pointer opened it. It holds flat
+  menus and choices; a submenu or a panel takes the focus (a warning while
+  building). An entry: `label`, `icon` or `color` (a data
   colour as a dot before the words, such as an area; it goes through the
   colour guard and adds nothing to the name), `onClick` (a
   Promise keeps the menu open and the entry busy), `href`, `danger`,

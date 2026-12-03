@@ -127,6 +127,11 @@
 .gv-tbl tr[data-selected]:hover td {
   background: var(--k2-blue-tint);
 }
+/* on the selected row's tint the quiet grey keeps its contrast (axe color-contrast: n500 on blue tint is 4.4:1) */
+.gv-tbl tr[data-selected] td[data-muted],
+.gv-tbl tr[data-selected] .gv-muted {
+  color: var(--k2-subtle);
+}
 
 /* a box to select (.cb), the browser's own control in the mockup's look */
 .gv-cb {
@@ -252,7 +257,10 @@
 }
 .gv-tbl tr:hover .gv-acts,
 .gv-tbl tr[data-selected] .gv-acts,
-.gv-tbl tr:focus-within .gv-acts {
+.gv-tbl tr:focus-within .gv-acts,
+/* an open menu of the row lies in the top layer but inherits the row's visibility: it stays while it is open, also
+   when the pointer leaves the row on its way into the menu */
+.gv-tbl .gv-acts:has([aria-expanded="true"], :popover-open) {
   visibility: visible;
 }
 /* edit shows under the pointer and in the focus; a selected row keeps open and "…" (as the mockup draws it) */
@@ -301,7 +309,7 @@
     display: block;
   }
   .gv-tbl thead,
-  .gv-tbl td:not(.gv-c-kunde) {
+  .gv-tbl td:not(.gv-c-lead) {
     display: none;
   }
   .gv-tbl tr.gv-grp td,
@@ -316,11 +324,15 @@
     border-bottom: 0;
     white-space: normal;
   }
+  /* a group head on the phone is its name and count (part 1, phone) */
+  .gv-grp-more {
+    display: none;
+  }
   .gv-grp .gv-state {
     flex-wrap: wrap;
     white-space: normal;
   }
-  .gv-tbl td.gv-c-kunde {
+  .gv-tbl td.gv-c-lead {
     display: block;
     height: auto;
     padding: 9px 16px;

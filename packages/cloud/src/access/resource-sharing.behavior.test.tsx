@@ -67,7 +67,7 @@ const entries = [
   ["Files", "filesv2/src/frontend/Templates.tsx", "filesv2.template", {}],
   ["AI skill", "core/src/pages/admin/ai/content-access.tsx", "core.ai.skill", { skill: { shortId: "Targ01" } }],
   ["AI project", "core/src/pages/admin/ai/content-access.tsx", "core.ai.project", { project: { shortId: "Targ01" } }],
-  ["Assistant skill", "assistant/src/frontend/AssistantSkillsSettings.tsx", "core.ai.skill", {}],
+  ["Assistant skill", "assistant/src/frontend/v2/assistant-skill-editor.port.tsx", "core.ai.skill", {}],
   ["Assistant project", "assistant/src/frontend/AssistantProjectSettingsDialog.tsx", "core.ai.project", { project: { id: "Targ01" } }],
 ] as const;
 /** How the real share entry edits access: the shared dialog, or an editable editor of its own inline. */
@@ -121,7 +121,7 @@ const appTarget = (file: string, type: string, props: object): CloudResourceRef 
   const expression = ts.transpileModule(`return (${target.getText(tree)});`, {
     compilerOptions: { target: ts.ScriptTarget.ESNext },
   }).outputText;
-  return new Function("props", "options", "currentVenue", "bookId", "item", "skill", "project", expression)(
+  return new Function("props", "options", "currentVenue", "bookId", "item", "skill", "project", "s", expression)(
     props,
     { base: { id: "Targ01" }, artifactId: "Targ01" },
     () => ({ id: "Targ01" }),
@@ -130,6 +130,8 @@ const appTarget = (file: string, type: string, props: object): CloudResourceRef 
     // a share entry that takes the skill or project as its argument gets the one of the table's row
     "skill" in props ? props.skill : { id: "Targ01" },
     "project" in props ? props.project : { id: "Targ01" },
+    // the Skill a v2 editor shows, read as `s`
+    { id: "Targ01" },
   );
 };
 

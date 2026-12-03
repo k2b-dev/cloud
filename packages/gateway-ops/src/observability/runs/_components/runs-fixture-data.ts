@@ -348,6 +348,7 @@ export const fixtureSchedules: SyncScheduleRow[] = [
     timezone: "Europe/Berlin",
     misfire: "skip",
     nextRunAt: "2026-11-25T02:00:00.000Z",
+    configurationError: null,
     runNumber: 41,
     failureCount: 0,
     lastError: null,
