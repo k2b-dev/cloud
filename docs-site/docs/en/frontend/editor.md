@@ -159,7 +159,7 @@ import "@k2b/editor/field.css";
   not open), or <kbd>Tab</kbd> to the edit button and then <kbd>Enter</kbd>,
   <kbd>Space</kbd>, or any typed key, starts editing in the same place. While
   the editor's code loads, the Markdown stands in a plain textarea of the same
-  height and type, and the bar says "Loading editor …". It is a field like any
+  height, type, and scroll position, and the bar says "Loading editor …". It is a field like any
   other: typing, composition, `maxLength`, and a new `value` from the host
   work as usual, and `onChange` reports each change, so a form counts it. The
   editor takes its place with its text and selection once its code is there
@@ -174,7 +174,9 @@ import "@k2b/editor/field.css";
   stays in the textarea, where the person can go on writing. On a phone, the dimmed formats leave the bar to these words.
   The retry loads the code again.
 
-The editor's code loads once per page and serves every field on it. The field
+The editor's code loads once per page and serves every field on it. It starts
+loading when the pointer or the focus comes to a field, so the textarea is
+seldom seen; the page's first load does not carry it. The field
 is controlled: a new `value` from the host, such as after "Discard", reaches
 an open editor, and the editor does not report it back. `disabled` shows the
 text only: the editor does not load, and an open editor takes no more input.

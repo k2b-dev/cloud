@@ -120,6 +120,7 @@ export function MarkdownField(props: MarkdownFieldProps) {
   const limit = createMemo(() => props.maxLength ?? 100_000);
   const [state, setState] = createSignal<"read" | "loading" | "edit" | "failed">("read");
   let source: HTMLTextAreaElement | undefined;
+  let read: HTMLDivElement | undefined;
   // The textarea's text selection and focus when the editor takes its place.
   let selection = { anchor: 0, head: 0 };
   let focused = false;
@@ -148,20 +149,38 @@ export function MarkdownField(props: MarkdownFieldProps) {
       if (alive) setState("failed");
     }
   };
-  /** Starts editing: the textarea at once, with the caret at `at` and the focus; the editor when its code is here. */
+  /** Loads the editor's code ahead, when the pointer or the focus comes to the field: the textarea is then seldom seen. */
+  const preload = () => {
+    if (!loaded && !disabled() && state() === "read") loadEditor().catch(() => {});
+  };
+  /**
+   * Starts editing with the caret at `at` and the focus: the editor at once when its code is here, else the textarea
+   * in its place until it is. `typed` is the key that started editing, its first input.
+   */
   const start = (at?: number, typed?: string) => {
     if (disabled() || state() === "loading" || state() === "edit") return;
     if (state() === "read") {
+      const caret = Math.min(at ?? props.value.length, props.value.length);
+      const fits = !!typed && props.value.length + typed.length <= limit();
+      if (loaded) {
+        if (fits) props.onChange(props.value.slice(0, caret) + typed + props.value.slice(caret));
+        const end = caret + (fits ? typed!.length : 0);
+        selection = { anchor: end, head: end };
+        focused = true;
+        codeHere = true;
+        return setState("edit");
+      }
+      // the textarea stands where the text was read, scrolled as it was
+      const scrolled = read?.scrollTop ?? 0;
       setState("loading");
       if (source) {
-        const caret = Math.min(at ?? props.value.length, props.value.length);
-        source.focus();
+        source.focus({ preventScroll: true });
         source.setSelectionRange(caret, caret);
-        // the key that started editing is its first input, as typed into the textarea
-        if (typed && props.value.length + typed.length <= limit()) {
-          source.setRangeText(typed, caret, caret, "end");
+        if (fits) {
+          source.setRangeText(typed!, caret, caret, "end");
           props.onChange(source.value);
         }
+        source.scrollTop = scrolled;
       }
     }
     if (loaded) {
@@ -184,6 +203,14 @@ export function MarkdownField(props: MarkdownFieldProps) {
   );
   return (
     <div
+      ref={(element) => {
+        element.addEventListener("pointerenter", preload);
+        element.addEventListener("focusin", preload);
+        onCleanup(() => {
+          element.removeEventListener("pointerenter", preload);
+          element.removeEventListener("focusin", preload);
+        });
+      }}
       class="k2-mdfield"
       data-state={state()}
       aria-busy={state() === "loading" ? "true" : undefined}
@@ -281,6 +308,7 @@ export function MarkdownField(props: MarkdownFieldProps) {
               <div
                 class="k2-mdfield-read"
                 ref={(element) => {
+                  read = element;
                   const click = (event: MouseEvent) => {
                     if (disabled()) return;
                     if (event.target instanceof Element && event.target.closest("a")) event.preventDefault();

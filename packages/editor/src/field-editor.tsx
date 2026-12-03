@@ -140,8 +140,9 @@ export function FieldEditor(props: {
             queueMicrotask(() => {
               if (!ready.dom.isConnected) return;
               const length = ready.state.doc.length;
-              ready.dispatch({ selection: EditorSelection.single(Math.min(anchor, length), Math.min(head, length)), scrollIntoView: true });
-              if (focus) ready.focus();
+              // the text stays where it stood: no scroll to the caret (typing brings it into view)
+              ready.dispatch({ selection: EditorSelection.single(Math.min(anchor, length), Math.min(head, length)) });
+              if (focus) ready.contentDOM.focus({ preventScroll: true });
             });
           }}
         />

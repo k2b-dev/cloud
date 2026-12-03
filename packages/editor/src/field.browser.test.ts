@@ -551,3 +551,70 @@ test("where the place of a click is not sure (an address in parentheses, a defin
     }
   }
 }, 30_000);
+
+/** Where the first line of text starts, read, in the textarea while loading, or written: the top of its line box. */
+const firstLineTop = (page: Page) =>
+  page.evaluate(() => {
+    const source = document.querySelector<HTMLTextAreaElement>(".k2-mdfield-source");
+    if (source) {
+      const style = getComputedStyle(source);
+      return (
+        source.getBoundingClientRect().top +
+        Number.parseFloat(style.borderTopWidth) +
+        Number.parseFloat(style.paddingTop) -
+        source.scrollTop
+      );
+    }
+    const line = document.querySelector(".k2-mdfield-read .k2-prose > :first-child, .k2-mdfield-edit .cm-line");
+    return line!.getBoundingClientRect().top;
+  });
+
+test("from reading to the textarea while loading to the editor, the first line stays at its height and the field keeps its size", async () => {
+  const { page, errors, release } = await open();
+  try {
+    const before = await frameBox(page);
+    const top = await firstLineTop(page);
+    // by keyboard: the caret goes to the end, below the visible lines; the text does not scroll to it
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await page.getByRole("status").getByText("Editor wird geladen …").waitFor();
+    await settled(page);
+    expect(Math.abs((await firstLineTop(page)) - top)).toBeLessThanOrEqual(1);
+    expect(await frameBox(page)).toEqual(before);
+    release();
+    await editing(page);
+    await settled(page);
+    expect(Math.abs((await firstLineTop(page)) - top)).toBeLessThanOrEqual(1);
+    expect(await frameBox(page)).toEqual(before);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("the pointer over the field loads the editor's code ahead: a click then opens the editor at once, without the textarea", async () => {
+  const { page, errors, release, asked } = await open();
+  try {
+    await page.locator(".k2-mdfield-read").hover();
+    await settled(page);
+    expect(asked()).toBeGreaterThan(0);
+    const code = page.waitForResponse((response) => later.has(new URL(response.url()).pathname.slice(1)));
+    release();
+    await code;
+    await settled(page);
+    // notes any textarea that comes, however briefly
+    await page.evaluate(() =>
+      new MutationObserver(() => {
+        if (document.querySelector(".k2-mdfield-source")) document.body.dataset.sawSource = "yes";
+      }).observe(document.body, { childList: true, subtree: true }),
+    );
+    const last = await page.locator(".k2-mdfield-read ol li").last().boundingBox();
+    await page.mouse.click(last!.x + last!.width - 4, last!.y + last!.height / 2);
+    await editing(page);
+    expect(await page.evaluate(() => document.body.dataset.sawSource)).toBeUndefined();
+    expect(await page.locator(".k2-mdfield-source").count()).toBe(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);

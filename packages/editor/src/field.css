@@ -121,8 +121,16 @@
 }
 /* While the editor loads: the Markdown in a plain textarea, in the same place, height and type; the frame's ring is
    its focus. */
-.k2-mdfield-source {
+.k2-mdfield .k2-mdfield-source {
   display: block;
+  /* the read view's box and type, above any textarea rule of the page */
+  height: calc(var(--k2-mdfield-rows, 8) * 22px + 20px);
+  padding: 10px 12px;
+  font: var(--k2-t-body);
+  line-height: 22px;
+  letter-spacing: normal;
+  box-shadow: none;
+  overflow: auto;
   width: 100%;
   margin: 0;
   border: 0;
