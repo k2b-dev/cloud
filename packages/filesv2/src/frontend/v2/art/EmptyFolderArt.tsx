@@ -6,7 +6,7 @@
  */
 export function EmptyFolderArt() {
   return (
-    <svg class="fz-art" viewBox="0 0 132 100" aria-hidden="true" focusable="false">
+    <svg class="fz-art" viewBox="0 0 132 100" aria-hidden="true">
       <path class="fz-art-back" d="M14 30a8 8 0 0 1 8-8h22l9 11h57a8 8 0 0 1 8 8v46a8 8 0 0 1-8 8H22a8 8 0 0 1-8-8z" />
       <path class="fz-art-front" d="M14 46h104v41a8 8 0 0 1-8 8H22a8 8 0 0 1-8-8z" />
       <rect class="fz-art-page" x="48" y="6" width="36" height="46" rx="4" />
