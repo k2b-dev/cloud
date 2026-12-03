@@ -1,5 +1,5 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
-import type { AiApprovalPreferenceView, AiMemory, AiUserPrefs } from "@k2b/cloud/ai";
+import type { AiApprovalPreferenceView, AiMemory, AiSkillSummary, AiUserPrefs } from "@k2b/cloud/ai";
 import { createSignal } from "solid-js";
 import { delegateEvents, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../ui/test/dom";
@@ -370,5 +370,90 @@ test("an entry that is added is never added again: a failed read after it says s
   alert()!.querySelector("button")!.click();
   await waitFor(() => [...h.root.querySelectorAll(".gs-memories > .gs-r")].some((row) => row.textContent?.includes("Answer in German")));
   expect(createMemory).toHaveBeenCalledTimes(1);
+  expect(reads).toBe(3);
+});
+
+const skill = (id: string, name: string, extra: Partial<AiSkillSummary> = {}): AiSkillSummary => ({
+  source: null,
+  id,
+  shortId: id,
+  name,
+  description: `${name} in short`,
+  permission: "admin",
+  enabled: true,
+  manualOnly: false,
+  revision: 1,
+  referenceCount: 0,
+  createdAt: new Date(0).toISOString(),
+  updatedAt: new Date(0).toISOString(),
+  ...extra,
+});
+
+test("the Skills tab lists each Skill with where it comes from and its state, and its deeds change it in place", async () => {
+  spyOn(assistantApi, "listMemories").mockResolvedValue([]);
+  let disabled = false;
+  const listSkills = spyOn(assistantApi, "listSkills").mockImplementation(async () => [
+    skill("s1", "release-notes", { referenceCount: 2, enabled: !disabled }),
+    skill("s2", "angebote-pruefen", { source: { appId: "mail", appName: "Mail" }, manualOnly: true, permission: "read" }),
+  ]);
+  const setSkillEnabled = spyOn(assistantApi, "setSkillEnabled").mockImplementation(async (_id, enabled) => {
+    disabled = !enabled;
+  });
+  cleanups.push(() => {
+    listSkills.mockRestore();
+    setSkillEnabled.mockRestore();
+  });
+  const h = mount({ tab: "skills" });
+  const row = (name: string) => [...h.root.querySelectorAll<HTMLElement>(".gs-r")].find((element) => element.textContent?.includes(name));
+  await waitFor(() => row("angebote-pruefen") !== undefined);
+  expect(row("release-notes")!.textContent).toContain("2 references");
+  expect(row("angebote-pruefen")!.textContent).toContain("From app Mail");
+  expect(row("angebote-pruefen")!.textContent).toContain("Only when selected");
+  // A Skill the person only reads offers no access and no delete.
+  row("angebote-pruefen")!.querySelector<HTMLButtonElement>('button[aria-label^="Actions for"]')!.click();
+  const items = () => [...h.document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((item) => item.textContent?.trim());
+  await waitFor(() => items().length > 0);
+  expect(items()).toContain("View");
+  expect(items()).not.toContain("Delete");
+  h.document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await waitFor(() => items().length === 0);
+
+  row("release-notes")!.querySelector<HTMLButtonElement>('button[aria-label^="Actions for"]')!.click();
+  await waitFor(() => items().includes("Disable"));
+  [...h.document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent?.trim() === "Disable")!.click();
+  await waitFor(() => setSkillEnabled.mock.calls.length === 1);
+  await waitFor(() => row("release-notes")!.textContent?.includes("Disabled") === true);
+  await waitFor(() => h.text().includes("Skill disabled for you"));
+});
+
+test("a Skill deed that went through is never offered again: a failed read after it says so in place", async () => {
+  spyOn(assistantApi, "listMemories").mockResolvedValue([]);
+  let reads = 0;
+  const listSkills = spyOn(assistantApi, "listSkills").mockImplementation(async () => {
+    reads++;
+    if (reads === 2) throw new Error("offline");
+    return reads === 1 ? [skill("s1", "release-notes")] : [];
+  });
+  const deleteSkill = spyOn(assistantApi, "deleteSkill").mockResolvedValue(undefined);
+  cleanups.push(() => {
+    listSkills.mockRestore();
+    deleteSkill.mockRestore();
+  });
+  const h = mount({ tab: "skills" });
+  await waitFor(() => h.text().includes("release-notes"));
+  h.root.querySelector<HTMLButtonElement>('.gs-r button[aria-label^="Actions for"]')!.click();
+  await waitFor(() => h.document.querySelector('[role="menuitem"]') !== null);
+  [...h.document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent?.trim() === "Delete")!.click();
+  const question = () => h.document.querySelector<HTMLElement>('[role="alertdialog"]');
+  await waitFor(() => question() !== null);
+  const yes = [...question()!.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Delete")!;
+  expect(yes.hasAttribute("data-danger")).toBe(true);
+  yes.click();
+  const alert = () => h.root.querySelector<HTMLElement>('[role="alert"]');
+  await waitFor(() => alert()?.textContent?.includes("Could not load skills") === true);
+  expect(h.text()).not.toContain("Failed to delete skill");
+  alert()!.querySelector("button")!.click();
+  await waitFor(() => h.text().includes("No skills yet. Create or import one to get started."));
+  expect(deleteSkill).toHaveBeenCalledTimes(1);
   expect(reads).toBe(3);
 });

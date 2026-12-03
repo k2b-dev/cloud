@@ -6,10 +6,10 @@ import { confirmDiscardIfDirty, toast, useLocale } from "@k2b/ui";
 import { Canvas, createDraft, Failed, Field, Input, Loading, Menu, Pane, Select, UnsavedBar } from "@k2b/ui/v2";
 import { createEffect, createResource, createSignal, For, Match, Show, Switch } from "solid-js";
 import { assistantApi } from "../../api/client";
-import { openAssistantMemoryLearningActivity } from "../AssistantMemoryLearningActivity";
-import { AssistantSkillEditor, type AssistantSkillEditorRequest, AssistantSkillsSettings } from "../AssistantSkillsSettings";
+import { AssistantSkillEditor, type AssistantSkillEditorRequest } from "../AssistantSkillsSettings";
 import { type AssistantPrefsTab, assistantPrefsHref } from "../assistant-navigation";
 import { assistantMessages } from "../messages";
+import { openLearningActivity } from "../rare-dialogs";
 import { useAssistantText } from "../ui-copy";
 import {
   ApiAccessTab,
@@ -18,6 +18,7 @@ import {
   ChatTab,
   createPersonalization,
   loadOpenAiApiAccess,
+  SkillsTab,
   SystemPromptTab,
 } from "./assistant-prefs-tabs.port";
 import { assistantV2Messages } from "./assistant-v2-messages";
@@ -27,8 +28,8 @@ import { assistantV2Messages } from "./assistant-v2-messages";
  * "Gustav-Einstellungen": `.ohead` with its facts and tabs, `.sec` sections with their words on the left). The
  * address names the tab (`?prefs=<tab>`), so reload and Back keep it. Personalization is ported: its two switches save
  * with Cloud's `UnsavedBar`, its memories are rows with their deeds in a menu, the learning activity one press away.
- * Chat, System prompt, Approvals and API access are sections of the same form (`assistant-prefs-tabs.port.tsx`); Skills
- * keep their v1 list and editor under the same head until their own port. Unsaved switches ask before another
+ * Chat, Skills, System prompt, Approvals and API access are sections of the same form (`assistant-prefs-tabs.port.tsx`);
+ * a Skill's editor keeps v1's form under the same head until its own port. Unsaved switches ask before another
  * tab opens. Styles: `styles/project.port.css` (head `.gp-*`, sections `.gs-*`) and `styles/prefs.port.css`.
  */
 /** "Über dich" and the memory switches, saved together with Cloud's bar. */
@@ -256,7 +257,7 @@ export default function AssistantPrefsV2(props: {
                                             {
                                               label: v2().prefsActivityOpen,
                                               icon: "history",
-                                              onClick: () => void openAssistantMemoryLearningActivity(),
+                                              onClick: () => void openLearningActivity(),
                                             },
                                           ]}
                                         />
@@ -348,7 +349,7 @@ export default function AssistantPrefsV2(props: {
                     <Match when={props.tab === "skills"}>
                       <Show
                         when={skillEditor()}
-                        fallback={<AssistantSkillsSettings refreshKey={skillsRefresh()} onOpenEditor={setSkillEditor} />}
+                        fallback={<SkillsTab refreshKey={skillsRefresh()} onOpenEditor={setSkillEditor} />}
                       >
                         {(request) => (
                           <AssistantSkillEditor

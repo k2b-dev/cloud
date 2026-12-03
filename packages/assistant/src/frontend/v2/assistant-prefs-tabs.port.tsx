@@ -1,9 +1,14 @@
-import type { AiApprovalPreferenceView, AiMemory, AiMemoryKind, AiPeopleModels, AiUserPrefs } from "@k2b/cloud/ai";
+import { openAccessDialog } from "@k2b/cloud/access/v2";
+import type { AiApprovalPreferenceView, AiMemory, AiMemoryKind, AiPeopleModels, AiSkill, AiSkillSummary, AiUserPrefs } from "@k2b/cloud/ai";
+import { files as browserFiles } from "@k2b/stdlib/browser";
 import { LocaleProvider, useLocale } from "@k2b/ui";
-import { Button, confirm, Dialog, Facts, Field, Input, overlayParent, Select, useToast } from "@k2b/ui/v2";
-import { createResource, createSignal, For, type JSX, Show } from "solid-js";
+import { Button, confirm, Dialog, Facts, Field, Input, Menu, overlayParent, Select, useToast } from "@k2b/ui/v2";
+import { createMemo, createResource, createSignal, For, type JSX, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { assistantApi } from "../../api/client";
+import type { AssistantSkillEditorRequest } from "../AssistantSkillsSettings";
+import { downloadAiSkillMarkdown, downloadAiSkillZip, readAiSkillImport } from "../assistant-skill-files";
+import { SkillProjectsSection } from "../SkillProjectsSection";
 import { useAssistantCopy, useAssistantText } from "../ui-copy";
 
 /**
@@ -264,6 +269,233 @@ export function ApiAccessTab(props: { access: OpenAiApiAccess }) {
     </div>
   );
 }
+
+/** Skills a screen holds before the list gets its search. */
+const SKILL_SEARCH_FROM = 10;
+
+/**
+ * The person's Skills: each a row with its description, where it comes from and whether it waits to be chosen or is
+ * off, its deeds in a menu; adding is one press (write one or import a file). A failed deed says so as a toast that
+ * offers to try again; a deed that went through is never offered again.
+ */
+export function SkillsTab(props: { refreshKey: number; onOpenEditor: (request: AssistantSkillEditorRequest) => void }) {
+  const text = useAssistantText();
+  const copy = useAssistantCopy();
+  const toast = useToast();
+  const [query, setQuery] = createSignal("");
+  const [busyId, setBusyId] = createSignal<string | null>(null);
+  const [skills, { refetch }] = createResource(
+    () => props.refreshKey,
+    () => assistantApi.listSkills(),
+  );
+  // A resource in error throws when read: every read asks for the error first.
+  const list = () => (skills.error ? undefined : skills());
+  const filtered = createMemo(() => {
+    const needle = query().trim().toLowerCase();
+    return (list() ?? []).filter((skill) => !needle || skill.name.includes(needle) || skill.description.toLowerCase().includes(needle));
+  });
+  const fail = (words: string, retry: () => unknown) => toast(words, { status: "bad", retry });
+  const importSkill = async () => {
+    let file: File;
+    try {
+      file = await browserFiles.showFileDialog({ accept: ".md,.zip,text/markdown,application/zip" });
+    } catch {
+      return; // the person closed the file picker
+    }
+    try {
+      props.onOpenEditor({ imported: await readAiSkillImport(file) });
+    } catch {
+      fail(text("Failed to import skill"), importSkill);
+    }
+  };
+  /** Runs a deed on a Skill; a change reads the list again after it, and a failed read says so in the list's place. */
+  const deed = async (skill: AiSkillSummary, run: () => Promise<unknown>, done: string | null, failed: string, reads: boolean) => {
+    if (busyId()) return;
+    setBusyId(skill.id);
+    try {
+      await run();
+    } catch {
+      setBusyId(null);
+      fail(failed, () => deed(skill, run, done, failed, reads));
+      return;
+    }
+    if (done) toast(done, { status: "ok" });
+    if (reads) await Promise.resolve(refetch()).catch(() => undefined);
+    setBusyId(null);
+  };
+  const download = (skill: AiSkillSummary, save: (detail: AiSkill) => void | Promise<void>) =>
+    deed(skill, async () => save(await assistantApi.getSkill(skill.id)), null, text("Failed to load skill"), false);
+  const remove = async (skill: AiSkillSummary) => {
+    const agreed = await confirm({ title: copy().deleteNamed({ name: skill.name }), confirm: text("Delete"), danger: true });
+    if (agreed) await deed(skill, () => assistantApi.deleteSkill(skill.id), text("Skill deleted"), text("Failed to delete skill"), true);
+  };
+  const setEnabled = (skill: AiSkillSummary, enabled: boolean) =>
+    deed(
+      skill,
+      () => assistantApi.setSkillEnabled(skill.id, enabled),
+      text(enabled ? "Skill enabled for you" : "Skill disabled for you"),
+      text("Failed to update skill preference"),
+      true,
+    );
+  const access = async (skill: AiSkillSummary) => {
+    let loaded: Awaited<ReturnType<typeof readAccess>>;
+    try {
+      loaded = await readAccess(skill);
+    } catch {
+      fail(text("Failed to load skill access"), () => access(skill));
+      return;
+    }
+    // Changes are collected in the access dialog and saved together.
+    await openAccessDialog({
+      target: { type: "core.ai.skill", id: skill.id },
+      resourceName: skill.name,
+      subtitle: text("Skill · Assistant"),
+      initialEntries: loaded.entries,
+      allowPublic: false,
+      grantAccess: (principal, permission) => assistantApi.grantSkillAccess(skill.id, principal, permission),
+      updateAccess: (accessId, permission) => assistantApi.updateSkillAccess(skill.id, accessId, permission),
+      revokeAccess: (accessId) => assistantApi.revokeSkillAccess(skill.id, accessId),
+      // The projects that pass the Skill on stand as the dialog's own read-only section.
+      extraSections: (
+        <Show when={loaded.projects.length}>
+          <SkillProjectsSection
+            projects={loaded.projects}
+            title={text("Access through projects")}
+            summary={text("Members of these projects can read and use this Skill. Editing permissions stay unchanged.")}
+            unnamed={text("Project without access to its details")}
+          />
+        </Show>
+      ),
+    });
+  };
+  const meta = (skill: AiSkillSummary) =>
+    [
+      skill.description,
+      skill.referenceCount ? copy().referenceCount({ count: skill.referenceCount }) : "",
+      skill.source ? copy().fromApp({ app: skill.source.appName }) : "",
+      skill.manualOnly ? text("Only when selected") : "",
+      skill.enabled ? "" : text("Disabled"),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  return (
+    <div class="gs" data-port="">
+      <section class="gs-sec" aria-labelledby="gs-skills">
+        <div class="gs-shead">
+          <h2 id="gs-skills">
+            {text("Skills")}
+            <Show when={list()?.length}>{(count) => <em>{count()}</em>}</Show>
+          </h2>
+          <p class="gs-desc">
+            {text(
+              "Each Skill combines reusable instructions with optional extra information. Shared Skills start enabled for you; turn off any you don't want Gustav to use.",
+            )}
+          </p>
+        </div>
+        <div class="gs-fields gs-wide">
+          <Show when={(list()?.length ?? 0) > SKILL_SEARCH_FROM || query().trim()}>
+            <label class="gs-search">
+              <i class="ti ti-search" aria-hidden="true" />
+              <input
+                type="search"
+                aria-label={text("Search skills")}
+                placeholder={text("Search skills")}
+                value={query()}
+                onInput={(event) => setQuery(event.currentTarget.value)}
+              />
+            </label>
+          </Show>
+          <Show
+            when={list()}
+            fallback={
+              <ReadState
+                loading={skills.loading}
+                failed={skills.error ? text("Could not load skills") : false}
+                onRetry={() => void refetch()}
+                loadingText={text("Loading skills")}
+              />
+            }
+          >
+            <Show
+              when={filtered().length > 0}
+              fallback={
+                <p class="gs-none">
+                  {text(query().trim() ? "No matching skills. Try a different search." : "No skills yet. Create or import one to get started.")}
+                </p>
+              }
+            >
+              <ul class="gs-rows" aria-busy={Boolean(busyId()) || skills.loading}>
+                <For each={filtered()}>
+                  {(skill) => (
+                    <li class="gs-r">
+                      <span class="gs-mark" aria-hidden="true">
+                        <i class="ti ti-sparkles" />
+                      </span>
+                      <span class="gs-main gs-main--line">
+                        <button type="button" class="gs-nm gs-link" onClick={() => props.onOpenEditor({ skillId: skill.id })}>
+                          {skill.name}
+                        </button>
+                        <span class="gs-meta" title={meta(skill)}>
+                          {meta(skill)}
+                        </span>
+                      </span>
+                      <Menu
+                        label={`${text("Actions for")} ${skill.name}`}
+                        disabled={busyId() !== null}
+                        items={[
+                          {
+                            label: text(skill.permission === "read" ? "View" : "Edit"),
+                            icon: skill.permission === "read" ? "eye" : "pencil",
+                            onClick: () => props.onOpenEditor({ skillId: skill.id }),
+                          },
+                          {
+                            label: text(skill.enabled ? "Disable" : "Enable"),
+                            icon: skill.enabled ? "player-pause" : "player-play",
+                            onClick: () => void setEnabled(skill, !skill.enabled),
+                          },
+                          { label: text("Export ZIP"), icon: "download", onClick: () => void download(skill, downloadAiSkillZip) },
+                          ...(skill.referenceCount === 0
+                            ? [{ label: text("Download SKILL.md"), icon: "file-type-md", onClick: () => void download(skill, downloadAiSkillMarkdown) }]
+                            : []),
+                          ...(skill.permission === "admin"
+                            ? [
+                                "separator" as const,
+                                { label: text("Manage access"), icon: "users", onClick: () => void access(skill) },
+                                { label: text("Delete"), icon: "trash", danger: true, onClick: () => void remove(skill) },
+                              ]
+                            : []),
+                        ]}
+                      />
+                    </li>
+                  )}
+                </For>
+              </ul>
+            </Show>
+          </Show>
+          <div>
+            <Menu
+              variant="secondary"
+              icon="plus"
+              label={text("Add skill")}
+              disabled={busyId() !== null}
+              items={[
+                { label: text("Create skill"), icon: "plus", onClick: () => props.onOpenEditor({}) },
+                { label: text("Import skill"), icon: "upload", onClick: () => void importSkill() },
+              ]}
+            >
+              {text("Add")}
+            </Menu>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+const readAccess = async (skill: AiSkillSummary) => {
+  const [entries, projects] = await Promise.all([assistantApi.listSkillAccess(skill.id), assistantApi.linkedSkillProjects(skill.id)]);
+  return { entries, projects };
+};
 
 type EditableMemoryKind = Exclude<AiMemoryKind, "workflow">;
 type MemoryDraft = { kind: EditableMemoryKind; content: string };
