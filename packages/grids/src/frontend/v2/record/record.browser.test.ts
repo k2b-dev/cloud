@@ -647,7 +647,7 @@ describe("Datensatz", () => {
         await tab.getByText("Korrekturen gehen nur mit einem Storno.").waitFor();
         // the history shows the finalising at once, without a reload
         const history = tab.getByRole("complementary", { name: "Verlauf" });
-        await history.getByText("hat Änderungen gemacht").waitFor();
+        await history.getByText("hat Rechnung finalisiert").waitFor();
         expect(await history.getByRole("listitem").filter({ visible: true }).count()).toBe(2);
         expect(await bar(tab).count()).toBe(0);
         const stored = await own.engine.get("rechnungen", own.ids.get("re-mia")!);
@@ -755,6 +755,59 @@ describe("Datensatz", () => {
       await context.close();
     }
   }, 60_000);
+
+  test("Alle N opens the whole history, newest first, loading as it scrolls, down to the record's making", async () => {
+    const own = await werkstattEngine();
+    const id = own.ids.get("re-mia")!;
+    const anna = { id: "account:anna" };
+    const ben = { id: "account:ben" };
+    // 55 writes by two people to different fields (with the making: 56), after the making (30 November, 10:00) and
+    // spread over time: minutes, a quarter of an hour, an hour or half a day apart in turn, over three days
+    const steps = [2, 19, 74, 242].map((minutes) => minutes * 60_000);
+    let moment = Date.parse("2026-11-30T09:00:00.000Z");
+    for (let n = 1; n <= 55; n++) {
+      moment += steps[n % steps.length]!;
+      own.at(new Date(moment).toISOString());
+      const current = (await own.engine.get("rechnungen", id))!;
+      const write: [{ id: string }, Record<string, unknown>] =
+        n % 4 === 0
+          ? [anna, { datum: `2026-11-${String((n % 28) + 1).padStart(2, "0")}` }]
+          : n % 4 === 1
+            ? [ben, { bestellnummer: `BN-${n}` }]
+            : n % 4 === 2
+              ? [ben, { zustaendig: n % 8 === 2 ? ["account:ben"] : ["account:anna", "group:buero"] }]
+              : [anna, { bestellnummer: `BN-${n}`, datum: "2026-11-30" }];
+      await own.engine.update(write[0], "rechnungen", id, write[1], { expectRevision: current.revision as number });
+    }
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await open(mia(own.ids), view, own.engine);
+      try {
+        await tab.getByRole("button", { name: "56 insgesamt" }).click();
+        const dialog = tab.getByRole("dialog", { name: "Verlauf" });
+        // the newest write first, the person in strong words as beside the record
+        await dialog.getByText("hat Datum und Bestellnummer geändert").first().waitFor();
+        await settled(tab);
+        await shoot(tab, `history-all-light-${view.name}`);
+        // scrolled a little: the dialog's head draws its line over the rows that went beneath it
+        await dialog.locator("[data-virtual-index]").last().scrollIntoViewIfNeeded();
+        await settled(tab);
+        await shoot(tab, `history-all-scrolled-light-${view.name}`);
+        // the list loads on as it scrolls, down to the making; every write once
+        const rows = dialog.locator("[data-virtual-index]");
+        for (let step = 0; step < 20 && !(await dialog.getByText("hat Rechnung angelegt").filter({ visible: true }).count()); step++) {
+          await rows.last().scrollIntoViewIfNeeded();
+          await settled(tab);
+        }
+        const last = dialog.locator('[aria-posinset="56"]');
+        await last.getByText("hat Rechnung angelegt").waitFor();
+        expect(await last.getAttribute("aria-setsize")).toBe("56");
+        expect(await dialog.getByRole("button", { name: "Weitere laden" }).count()).toBe(0);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 120_000);
 
   test("on the phone the rows are a list; a row opens to edit and Fertig applies it", async () => {
     const { context, tab, errors } = await open(mia(), phone);

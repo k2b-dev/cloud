@@ -53,6 +53,8 @@ import {
 } from "../record-values";
 import { RecordsApiError, recordsApi } from "../records-api";
 import { recordsMessages } from "../records-messages";
+import HistoryDialog from "./HistoryDialog";
+import { historyDeed } from "./history-words";
 import ListEditor, { type GridColumn } from "./ListEditor";
 import { previewItem, previewRow } from "./preview";
 import { parseDay, showDay } from "./values";
@@ -541,6 +543,8 @@ export default function RecordScreen(props: RecordScreenProps) {
       return refuse(answer);
     }
   };
+  /** The whole history in its dialog ("Alle N"). */
+  const [allHistory, setAllHistory] = createSignal(false);
   const remove = mutation.create<void, void>({
     onBefore: async (_none, { cancel }) => {
       if (
@@ -1145,7 +1149,9 @@ export default function RecordScreen(props: RecordScreenProps) {
                     <h2>
                       {t().history}
                       <Show when={props.changes > props.history.length}>
-                        <span class="gv-lnk">{t().allHistory({ count: props.changes })}</span>
+                        <button type="button" class="gv-lnk" aria-haspopup="dialog" onClick={() => setAllHistory(true)}>
+                          {t().allHistory({ count: props.changes })}
+                        </button>
                       </Show>
                     </h2>
                     <ul class="gv-vlist">
@@ -1163,8 +1169,7 @@ export default function RecordScreen(props: RecordScreenProps) {
                               <Avatar name={by(entry.by)} decorative />
                             </Show>
                             <span class="gv-vt">
-                              <b>{by(entry.by)}</b>{" "}
-                              {entry.op === "insert" ? t().historyCreated({ record: props.table.recordName }) : t().historyChanged}
+                              <b>{by(entry.by)}</b> {historyDeed(t(), locale(), props.table, entry)}
                               <span>{dateText(entry.at, locale(), true, props.timeZone)}</span>
                             </span>
                           </li>
@@ -1177,6 +1182,19 @@ export default function RecordScreen(props: RecordScreenProps) {
             </div>
           </div>
         </Canvas>
+        <Show when={row()}>
+          {(stored) => (
+            <HistoryDialog
+              base={props.base.id}
+              table={props.table}
+              record={stored().id as number}
+              count={props.changes}
+              timeZone={props.timeZone}
+              open={allHistory()}
+              onOpenChange={setAllHistory}
+            />
+          )}
+        </Show>
         <Dialog
           title={t().finaliseQuestion({ record: props.table.recordName })}
           meta={summary()}

@@ -7,7 +7,7 @@ import { applySchema, previewSchema } from "../../../engine/schema-change";
 import { GridsDbError } from "../../../engine/store";
 import { checkFileRefs, fileOfRecord, readUpload, storeFile, type UploadClaims } from "../../../v2/files";
 import type { V2Person } from "../../../v2/people";
-import { personIds, readRecord } from "../../../v2/record-views";
+import { personIds, readChanges, readRecord } from "../../../v2/record-views";
 import { fieldsOfTable } from "../../../v2/schema-map";
 import type { TableConfig } from "../model";
 import { viewTable } from "../record-values";
@@ -171,7 +171,9 @@ const LINES: Record<string, Row[]> = {
  * A fresh base with the customers and the invoices of the fixtures, oldest first, so the newest has the highest id.
  * `names` replaces the customers' names in turn (worst-case data, only in tests).
  */
-export async function werkstattEngine(options: { names?: string[] } = {}): Promise<{ engine: GridsBase; ids: Map<string, number> }> {
+export async function werkstattEngine(
+  options: { names?: string[] } = {},
+): Promise<{ engine: GridsBase; ids: Map<string, number>; at: (iso: string) => void }> {
   let now = "2026-11-01T08:00:00.000Z";
   const engine = await GridsBase.create(new MemoryHost(), BASE, werkstattSchema, () => now);
   const customers = new Map<string, number>();
@@ -203,7 +205,14 @@ export async function werkstattEngine(options: { names?: string[] } = {}): Promi
     if (paid) await engine.insert(anna, "zahlungen", { rechnung: id, betrag: paid });
   }
   for (let n = 0; n < 3; n++) await engine.insert(anna, "notizen", {});
-  return { engine, ids };
+  // the base's clock stays frozen; a test moves it to write at other moments
+  return {
+    engine,
+    ids,
+    at: (iso) => {
+      now = iso;
+    },
+  };
 }
 
 /** The props of the table page for an address, as `frontend/v2/table/page.tsx` renders them. */
@@ -311,6 +320,16 @@ async function answer(
     if (method === "POST" && deed === undefined) {
       const id = await engine.insert(writer, table, values);
       return { status: 200, json: { record: await engine.get(table, id) } };
+    }
+    if (method === "GET" && deed === "changes") {
+      // the summaries of a page, newest first from the exclusive cursor `before`, as the service reads them
+      const before = search.get("before");
+      const page = await readChanges(engine, table, Number(record), {
+        limit: Number(search.get("limit") ?? 50),
+        ...(before ? { before: Number(before) } : {}),
+      });
+      const people = Object.fromEntries(page.entries.flatMap((entry) => (PEOPLE[entry.by] ? [[entry.by, PEOPLE[entry.by]]] : [])));
+      return { status: 200, json: { ...page, people } };
     }
     if (method === "GET" && record === "next-number") return { status: 200, json: { number: await engine.nextNumber(table) } };
     const revision = Number((body as { revision?: number })?.revision ?? search.get("revision"));
