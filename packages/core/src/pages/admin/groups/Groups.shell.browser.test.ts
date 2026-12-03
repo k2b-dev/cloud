@@ -368,8 +368,10 @@ describe("Gruppen in the Cloud shell", () => {
         .click();
       await dialog.getByRole("button", { name: "Gruppe anlegen" }).click();
       // no silent end: the dialog says the group stands and who is missing, and why
-      await dialog.getByText("einkauf ist angelegt, aber nicht alle sind dabei").waitFor();
-      expect(await dialog.textContent()).toContain("Hannah Stein (Mitglied): Keine Berechtigung.");
+      // the notice comes with the names it is about, never before them
+      const notice = dialog.locator('[data-k2-part="Notice"]').filter({ hasText: "einkauf ist angelegt, aber nicht alle sind dabei" });
+      await notice.waitFor();
+      expect(await notice.textContent()).toContain("Hannah Stein (Mitglied): Keine Berechtigung.");
       await dialog.getByRole("button", { name: "Erneut versuchen" }).click();
       await dialog.waitFor({ state: "hidden" });
       expect(adds).toHaveLength(2);

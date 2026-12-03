@@ -43,6 +43,9 @@ export const adminNavigation = (c: AdminNavContext, sections: readonly AdminNavi
     `${url.pathname}${url.search}`,
     groups.flatMap((group) => group.links),
   )?.href;
+  // A section named like another entry of the bar, such as Code's "Gruppen" beside "Anmeldung › Gruppen", tells a screen
+  // reader its area: "Gruppen, Code". The words on screen stay the section's own.
+  const entries = new Set(groups.flatMap((group) => group.links.map((link) => link.label)));
   return {
     title: t.admin,
     icon: "settings",
@@ -62,6 +65,7 @@ export const adminNavigation = (c: AdminNavContext, sections: readonly AdminNavi
           entry,
           ...sections.map((section) => ({
             label: section.label,
+            ...(entries.has(section.label) ? { spokenLabel: `${section.label}, ${link.label}` } : {}),
             icon: v2Icon(section.icon),
             href: section.href,
             nested: true,

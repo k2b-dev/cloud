@@ -1,7 +1,7 @@
 import { groupDisplayName } from "@k2b/cloud/shared";
 import { mutation } from "@k2b/stdlib/solid";
 import { Button, Dialog, Field, Input, Lookup, type LookupLoad, Notice } from "@k2b/ui/v2";
-import { createSignal, Show } from "solid-js";
+import { batch, createSignal, Show } from "solid-js";
 import { z } from "zod";
 import type { GroupsMessages } from "./messages";
 
@@ -201,15 +201,21 @@ export function NewGroupDialog(props: {
       .toLowerCase()
       .replace(/[_ ]/g, "-")
       .replace(/[^a-z0-9-]/g, "");
-  /** Adds the entries to the group that stands; whoever is there already counts as added. */
+  /**
+   * Adds the entries to the group that stands; whoever is there already counts as added. The dialog shows the outcome
+   * only once every entry has answered: the group and whom it is missing arrive together, never a notice without names.
+   */
   const fill = async (id: string, entries: { role: "members" | "managers"; key: string }[]) => {
     const left: { role: "members" | "managers"; key: string; reason: string }[] = [];
     for (const entry of entries) {
       const result = await addEntry(id, entry.role, entryOf(entry.key));
       if (!result.ok && result.status !== 409) left.push({ ...entry, reason: result.message });
     }
-    setRefused(left);
-    if (left.length === 0) props.close(id);
+    if (left.length === 0) return props.close(id);
+    batch(() => {
+      setMade(id);
+      setRefused(left);
+    });
   };
   const submit = async () => {
     const id = made();
@@ -225,7 +231,6 @@ export function NewGroupDialog(props: {
     }).catch(() => null);
     const body = (await response?.json().catch(() => null)) as { id?: string; message?: string } | null;
     if (!response?.ok || !body?.id) return setError(body?.message ?? props.t.notDone);
-    setMade(body.id);
     await fill(body.id, [
       ...members().map((key) => ({ role: "members" as const, key })),
       ...managers().map((key) => ({ role: "managers" as const, key })),

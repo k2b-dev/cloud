@@ -107,6 +107,7 @@ test("every section keeps the v2 rules at every width, the worst case included, 
 test("the sections stand nested under Code in the admin bar, with the waiting approvals counted and the open one current", async () => {
   await goto("sec=code");
   const nav = page.locator('[data-k2-part="Nav"]').first();
+  // the sections of Code only: "Anmeldung › Gruppen" stands in the same bar
   for (const label of [
     "Freigaben",
     "Alle Automationen",
@@ -119,7 +120,12 @@ test("the sections stand nested under Code in the admin bar, with the waiting ap
     "Grenzen",
     "Runner",
   ])
-    await nav.getByRole("link", { name: new RegExp(`^${label}`) }).waitFor();
+    await nav
+      .getByRole("link", { name: new RegExp(`^${label}`) })
+      .and(nav.locator('[href^="/admin/code"]'))
+      .waitFor();
+  // a screen reader tells Code's "Gruppen" from the people's "Gruppen" by its area
+  expect(await nav.getByRole("link", { name: /^Gruppen, Code/ }).count()).toBe(1);
   expect(await nav.getByRole("link", { name: /^Freigaben/ }).innerText()).toContain("4");
   expect(await nav.getByRole("link", { name: /^Alle Automationen/ }).getAttribute("aria-current")).toBe("page");
   // The notification links still land on the open entry.
