@@ -32,7 +32,14 @@ import * as syncRuntime from "./sync-runtime";
 const suite = suiteFor("database", "nats", "valkey");
 const at = new Date("2026-11-21T09:00:00Z");
 const password = "fixture-only-password";
-const initial: JmapSyncState = { version: 3, foldersRepairedAt: null, emailState: "Email:0", mailboxState: "Mailbox:0", scan: null };
+const initial: JmapSyncState = {
+  version: 4,
+  foldersRepairedAt: null,
+  foldersRepairCount: 0,
+  emailState: "Email:0",
+  mailboxState: "Mailbox:0",
+  scan: null,
+};
 // Measured in the first gate: the statements of one mailbox batch with 1 and with 5 JMAP messages.
 // 46 per message: the unchanged parser, the transport fence before and after it (as in the IMAP
 // batch) and the message's live invalidation. 11 fixed: target, fence, the loader's two reads,

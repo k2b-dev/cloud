@@ -25,13 +25,18 @@ again. Only tests queue this job. Without a queued account job, its worker
 makes no database queries or provider requests; startup still provisions its
 NATS consumer. The IMAP folder scheduler excludes JMAP folders.
 
-If a server keeps referring to unknown folders during a repair or in the
-15 minutes after its completion, the job reports `JMAP_FOLDERS_UNRESOLVED`
-and degrades the account instead of restarting the repair. This protection
-survives expired or missing Valkey counters. A rate-limited quiet probe leaves
-no failed sync run. Repair timestamps use the current internal checkpoint
-format (version 3); older test checkpoints are unsupported. No production
-mailbox uses this format yet.
+An unknown folder gets one account delta first, even during a repair or its
+pause, so a newly created folder can arrive normally. A repeated report during
+that window fails visibly with `JMAP_FOLDERS_UNRESOLVED` and degrades the
+account. A missing Valkey counter permits one delta; an unreadable counter
+counts as a repetition. The durable checkpoint prevents another full repair.
+
+After each full repair, the pause doubles from 15 minutes to 30, 60, 120 and
+then 240 minutes. A committed folder delta resets that backoff. The pause starts
+again when a long repair completes. IMAP folder requests, including mailbox
+refresh and reconciliation, exclude JMAP folders. A rate-limited quiet probe
+leaves no failed sync run. Repair history uses internal checkpoint version 4;
+older test checkpoints are unsupported. No production mailbox uses it yet.
 
 Each provider connection has an empty `jmap_origin` column for the JMAP server
 an operator approves later. Mail sends credentials only to that origin and

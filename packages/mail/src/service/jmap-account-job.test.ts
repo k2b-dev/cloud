@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { JmapAccountScan, JmapSyncState } from "./connectors/jmap-account-state";
 import { onJmapAccountJobError, routeJmapAccountTurn, summarizeJmapAccountTurn } from "./jmap-account-job";
-import { JMAP_SCAN_STALL_MS } from "./jmap-sync-runtime";
+import { JMAP_SCAN_STALL_MS, jmapFolderRepairWaitMs } from "./jmap-sync-runtime";
 
 const now = new Date("2026-11-21T09:00:00Z");
 const scan = (change: Partial<JmapAccountScan> = {}): JmapAccountScan => ({
@@ -14,8 +14,9 @@ const scan = (change: Partial<JmapAccountScan> = {}): JmapAccountScan => ({
   ...change,
 });
 const state = (change: Partial<JmapSyncState> = {}): JmapSyncState => ({
-  version: 3,
+  version: 4,
   foldersRepairedAt: null,
+  foldersRepairCount: 0,
   emailState: "Email:1",
   mailboxState: "Mailbox:1",
   scan: null,
@@ -105,4 +106,22 @@ describe("summarizeJmapAccountTurn", () => {
     });
     expect(summarizeJmapAccountTurn({ kind: "ended", reason: "auth_required" })).toEqual({ ended: "auth_required" });
   });
+});
+
+test("folder repair backoff doubles the durable stall pause, caps at the scan restart limit and resets on progress", () => {
+  for (const [repairs, minutes] of [
+    [0, 15],
+    [1, 15],
+    [2, 30],
+    [3, 60],
+    [4, 120],
+    [5, 240],
+    [6, 240],
+  ] as const) {
+    expect(jmapFolderRepairWaitMs(state({ foldersRepairedAt: now.toISOString(), foldersRepairCount: repairs }), now)).toBe(
+      minutes * 60_000,
+    );
+  }
+  expect(jmapFolderRepairWaitMs(state(), now)).toBe(0);
+  expect(jmapFolderRepairWaitMs(state({ foldersRepairedAt: "2026-11-20T08:00:00Z", foldersRepairCount: 5 }), now)).toBe(0);
 });

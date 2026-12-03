@@ -118,6 +118,18 @@ export function diffJmapMemberships(desired: readonly string[], active: readonly
 // The IMAP folder job's stall budget (sync-runtime.ts): restarts before a pause, and the pause.
 export const JMAP_SCAN_RESTART_LIMIT = SYNC_FOLDER_MAX_ATTEMPTS;
 export const JMAP_SCAN_STALL_MS = SYNC_FOLDER_DATA_ERROR_RECHECK_MS;
+
+/**
+ * Repeated full repairs double the existing scan stall pause. The scan's restart limit bounds
+ * the exponent too: 15, 30, 60, 120, then 240 minutes. A committed folder delta resets the count.
+ * The checkpoint and comparison both use database time; Valkey expiry cannot reset this wait.
+ */
+export const jmapFolderRepairWaitMs = (state: JmapSyncState | null, now: Date): number => {
+  if (!state?.foldersRepairedAt) return 0;
+  const exponent = Math.min(Math.max(state.foldersRepairCount - 1, 0), JMAP_SCAN_RESTART_LIMIT - 1);
+  return Math.max(0, Date.parse(state.foldersRepairedAt) + JMAP_SCAN_STALL_MS * 2 ** exponent - now.getTime());
+};
+
 export type JmapVerifyRef = { folderId: string; emailId: string };
 type ScanOutcome =
   | { kind: "page"; next: JmapScanStep }
@@ -241,8 +253,12 @@ export async function commitJmapAccountBatch(
   const nextStateAt = (now: Date): JmapSyncState => {
     if (batch.kind === "start")
       return serializeJmapSyncState({
-        version: 3,
-        foldersRepairedAt: batch.reason === "repair" ? now.toISOString() : null,
+        version: 4,
+        foldersRepairedAt: batch.reason === "repair" ? now.toISOString() : (beforeState?.foldersRepairedAt ?? null),
+        foldersRepairCount:
+          batch.reason === "repair"
+            ? Math.min((beforeState?.foldersRepairCount ?? 0) + 1, JMAP_SCAN_RESTART_LIMIT)
+            : (beforeState?.foldersRepairCount ?? 0),
         // A repair keeps the Email state, so the delta still reports every message since then.
         emailState: batch.reason === "repair" ? (beforeState?.emailState ?? null) : batch.start.emailState,
         mailboxState: batch.start.mailboxState,
@@ -269,7 +285,7 @@ export async function commitJmapAccountBatch(
     return serializeJmapSyncState({
       ...beforeState,
       ...(batch.kind === "mailbox"
-        ? { mailboxState: batch.delta.newState }
+        ? { mailboxState: batch.delta.newState, foldersRepairCount: 0 }
         : { emailState: batch.delta.newState, mailboxState: batch.mailboxState.newState }),
     });
   };

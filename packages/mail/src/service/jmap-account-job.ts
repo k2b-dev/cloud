@@ -14,6 +14,7 @@ import {
   type JmapAccountScanResult,
   type JmapAccountScanStartResult,
   type JmapAccountSyncResult,
+  jmapFolderRepairWaitMs,
   readJmapAccountCheckpoint,
   startJmapAccountScan,
   syncJmapAccountDelta,
@@ -98,7 +99,9 @@ export type JmapAccountTurn =
  *
  * `folders-required` only chooses when to try the first repair. A committed repair is
  * remembered in the durable checkpoint: its running scan and the stall window after completion
- * reject a further report even if the Valkey counter expires or disappears.
+ * reject a repeated report even if the Valkey counter expires or disappears: a missing
+ * counter allows one delta first, while an unreadable counter counts as two reports.
+ * Repeated repairs back off exponentially in the checkpoint, reset by real folder deltas.
  *
  * `delta-required`: scan steps that yielded to a delta since the Email state last moved on. A
  * server whose Email/get state never matches its Email/changes state would otherwise make scan and
@@ -123,7 +126,8 @@ const countUp = async (counter: AccountCounter, remoteResourceId: string, unknow
 };
 const readCounter = async (counter: AccountCounter, remoteResourceId: string, unknown: number): Promise<number> => {
   try {
-    return Number((await redis.send("GET", [counterKey(counter, remoteResourceId)])) ?? 0);
+    const value = Number((await redis.send("GET", [counterKey(counter, remoteResourceId)])) ?? 0);
+    return Number.isSafeInteger(value) && value >= 0 ? value : unknown;
   } catch {
     return unknown;
   }
@@ -272,7 +276,10 @@ export const runJmapAccountJob = async (
         const ended = (): JmapAccountTurn => ({ kind: "ended", reason: "account_changed" });
         const scanRunning = read.state?.scan != null && !stalled(read.state.scan, read.now);
 
+        const repairBlocked = () => read.state?.scan?.reason === "repair" || jmapFolderRepairWaitMs(read.state, read.now) > 0;
         const start = async (reason: JmapAccountScan["reason"]): Promise<JmapAccountTurn> => {
+          if (reason === "repair" && repairBlocked())
+            throw visibleFailure("JMAP_FOLDERS_UNRESOLVED", "JMAP mailboxes stay unknown after a repair");
           const result = await withSession(() => startJmapAccountScan({ ...account(), reason }));
           if (result === "changed") return ended();
           if (result.status === "committed") {
@@ -293,10 +300,8 @@ export const runJmapAccountJob = async (
         // `folders_required` although the delta has no folder change: the next turn is a delta,
         // which brings the folders; a repetition starts a repair instead.
         const foldersRequired = async (turnResult: JmapAccountTurn): Promise<JmapAccountTurn> => {
-          const repaired = read.state?.foldersRepairedAt;
-          if (read.state?.scan?.reason === "repair" || (repaired && Date.parse(repaired) > read.now.getTime() - JMAP_SCAN_STALL_MS))
-            throw visibleFailure("JMAP_FOLDERS_UNRESOLVED", "JMAP mailboxes stay unknown after a repair");
-          // Before a committed repair, a missing counter can cost another delta, never a repair loop.
+          // A legitimate folder can appear during any scan or its backoff. Give the first
+          // report one delta even then; only a repeated (or unreadable) report escalates.
           const reports = await readCounter("folders-required", resource, FOLDERS_REPAIR_DUE);
           if (reports < FOLDERS_REPORTED) {
             await storeCounter("folders-required", resource, FOLDERS_REPORTED);

@@ -4277,6 +4277,15 @@ const submitSyncFolderJob = async (
   pushed = false,
   remoteResourceId?: string,
 ): Promise<void> => {
+  if (!remoteResourceId) {
+    const [folder] = await sql<{ remote_resource_id: string }[]>`
+      SELECT f.remote_resource_id FROM mail.folders f
+      JOIN mail.remote_resources resource ON resource.id = f.remote_resource_id
+      WHERE f.id = ${folderId}::uuid AND resource.connector_kind = 'imap_smtp'
+    `;
+    if (!folder) return;
+    remoteResourceId = folder.remote_resource_id;
+  }
   countFolderSyncTrigger(trigger);
   // Recorded even while this process stops and queues nothing: another one's scheduled sync of the
   // folder then records the run the command waits for.
@@ -4552,12 +4561,13 @@ export const enqueueMailboxSync = async (
   mailboxId: string,
   options: { trigger?: FolderSyncTrigger; awaited?: boolean } = {},
 ): Promise<number> => {
-  const folders = await sql<{ id: string }[]>`
-    SELECT f.id
+  const folders = await sql<{ id: string; remote_resource_id: string }[]>`
+    SELECT f.id, f.remote_resource_id
     FROM mail.folders f
     JOIN mail.remote_resources rr ON rr.id = f.remote_resource_id
     JOIN mail.mailboxes m ON m.id = rr.mailbox_id
     WHERE rr.mailbox_id = ${mailboxId}::uuid
+      AND rr.connector_kind = 'imap_smtp'
       AND f.selected_for_sync = true
       AND f.discovery_state = 'active'
       AND f.sync_status <> 'excluded'
@@ -4566,7 +4576,7 @@ export const enqueueMailboxSync = async (
     ORDER BY CASE f.role WHEN 'inbox' THEN 0 ELSE 1 END, f.id
   `;
   for (const folder of folders) {
-    await submitSyncFolderJob(folder.id, options.trigger ?? "mailbox", options.awaited);
+    await submitSyncFolderJob(folder.id, options.trigger ?? "mailbox", options.awaited, false, folder.remote_resource_id);
   }
   return folders.length;
 };

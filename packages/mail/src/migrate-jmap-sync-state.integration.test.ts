@@ -9,8 +9,9 @@ const suite = suiteFor("database", "nats");
 const mailboxId = "00000000-0000-4000-8000-0000000003c1";
 const resourceId = "00000000-0000-4000-8000-0000000003c2";
 const state = serializeJmapSyncState({
-  version: 3,
+  version: 4,
   foldersRepairedAt: null,
+  foldersRepairCount: 0,
   emailState: "opaque:/email",
   mailboxState: "opaque:/mailbox",
   scan: null,
