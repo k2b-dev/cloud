@@ -2,6 +2,7 @@ import { afterAll } from "bun:test";
 import { createRsqlClient } from "@k2b/rsql";
 import { suiteFor, testInfra } from "../../../../scripts/fixtures/test-infra";
 import { automationSuite } from "./automation.suite";
+import { filesSuite } from "./files.suite";
 import { integritySuite } from "./integrity.suite";
 import { pageSuite } from "./page.suite";
 import { propertySuite } from "./property.suite";
@@ -33,6 +34,7 @@ suiteFor("rsql")("Grids engine on rsql", () => {
   recipeSuite(host);
   automationSuite(host);
   integritySuite(host);
+  filesSuite(host);
   schemaChangeSuite(host);
   pageSuite(host);
   writePathsSuite(host);
