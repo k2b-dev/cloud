@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, describe, expect, onTestFinished, spyOn, test } from "bun:test";
 import { RedisClient, SQL } from "bun";
-import { closePlatformClients, initializeClients, redis, sql } from "../../packages/cloud/src/runtime/clients";
+import { bindPlatformClients, closePlatformClients, initializeClients, redis, sql } from "../../packages/cloud/src/runtime/clients";
 import { stubConnections } from "../../packages/cloud/src/runtime/connections.test-fixture";
 import { useUnitClients } from "./unit-clients";
 
-// The counterfactual uses the old process-wide module mock, so keep its damage
-// inside the child while checking the actual fixture and startup/teardown APIs.
+// Startup, teardown and binding-order probes change process-global clients and
+// connection state; keep them separate from the other root-script test files.
 if (process.env.UNIT_CLIENTS_LIFECYCLE_CHILD !== "1") {
   test("unit fixtures preserve native bindings across later platform startup and teardown", async () => {
     const child = Bun.spawn([process.execPath, "test", import.meta.path], {
@@ -27,9 +27,14 @@ if (process.env.UNIT_CLIENTS_LIFECYCLE_CHILD !== "1") {
     useUnitClients();
     test("platform teardown closes the currently bound native handles", async () => {
       const database = spyOn(sql, "close").mockResolvedValue();
-      const cache = spyOn(redis, "close").mockImplementation(() => {});
+      const failedClose = new Error("fixture cache close failed");
+      const cache = spyOn(redis, "close").mockImplementation(() => {
+        throw failedClose;
+      });
       try {
-        await closePlatformClients();
+        // Fail before teardown unbinds the handles; scoped restoration must
+        // still run in order, even after a client close fails.
+        await expect(closePlatformClients()).rejects.toBe(failedClose);
         expect(database).toHaveBeenCalledTimes(1);
         expect(cache).toHaveBeenCalledTimes(1);
       } finally {
@@ -42,6 +47,24 @@ if (process.env.UNIT_CLIENTS_LIFECYCLE_CHILD !== "1") {
     expect(() => sql.options).toThrow("sql used before platform start");
     expect(() => redis.connected).toThrow("redis used before platform start");
     await closePlatformClients();
+  });
+  test("rejects out-of-order restoration without replacing the active clients", async () => {
+    const first = { sql: new SQL("postgres://127.0.0.1:1/unused_test"), redis: new RedisClient("redis://127.0.0.1:1") };
+    const second = { sql: new SQL("postgres://127.0.0.1:1/unused_test"), redis: new RedisClient("redis://127.0.0.1:1") };
+    const restoreFirst = bindPlatformClients(first);
+    const restoreSecond = bindPlatformClients(second);
+    try {
+      expect(restoreFirst).toThrow("PLATFORM_CLIENT_BINDING_ORDER");
+      expect(sql).toBe(second.sql);
+      expect(redis).toBe(second.redis);
+    } finally {
+      restoreSecond();
+      restoreFirst();
+      await first.sql.close();
+      first.redis.close();
+      await second.sql.close();
+      second.redis.close();
+    }
   });
   describe("after platform startup", () => {
     let originalSql: SQL;

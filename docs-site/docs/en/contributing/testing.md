@@ -951,7 +951,10 @@ fails on `mock.module` in shared test files and their relative imports,
 including `.test-fixture` helpers. It recognizes explicit `*_CHILD === "1"`
 branches (and the `else` of `*_CHILD !== "1"`) as child-only code. A standalone
 child fixture and helpers imported only by isolated behavior tests are outside
-the shared suite.
+the shared suite. The rule resolves named and namespace `bun:test` mock imports.
+Files configured as bunfig preloads and their relative imports intentionally
+own process-wide setup. The helper graph follows relative imports only;
+package specifiers such as `@k2b/cloud/...` are not followed.
 
 The same isolation rule applies when a test installs a top-level `spyOn`,
 imports a module, and restores the spy before running its tests. The imported

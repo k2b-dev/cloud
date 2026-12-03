@@ -120,3 +120,24 @@ test("does not treat quoted examples or comments as module replacements", async 
     { file: "packages/demo/src/replacement.test.ts", line: 1 },
   ]);
 });
+
+test.each([
+  'import { mock as m } from "bun:test"; m.module("./x", () => ({}));',
+  'import * as ns from "bun:test"; ns.mock.module("./x", () => ({}));',
+  'import * as ns from "bun:test"; const native = { ...ns }; native.mock.module("./x", () => ({}));',
+])("resolves Bun mock bindings in imported helpers (%s)", async (source) => {
+  expect(await findings(undefined, 'import "./alias";', { "alias.ts": source })).toEqual([
+    { file: "packages/demo/src/alias.ts", line: 1 },
+    { file: "packages/demo/src/replacement.test.ts", line: 1 },
+  ]);
+});
+
+test("explicit bunfig preloads and their imports own process-wide replacements", async () => {
+  expect(
+    await findings(undefined, 'import "./bootstrap-helper";', {
+      "../bunfig.toml": '[test]\npreload = ["./src/bootstrap.ts"]',
+      "bootstrap.ts": 'import "./bootstrap-helper";',
+      "bootstrap-helper.ts": 'import { mock } from "bun:test"; mock.module("./x", () => ({}));',
+    }),
+  ).toEqual([{ file: "packages/demo/src/replacement.test.ts", line: 1 }]);
+});

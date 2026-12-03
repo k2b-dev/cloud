@@ -68,13 +68,15 @@ export let redis: RedisClient = notStarted("redis");
 let live = false;
 
 /** Internal native binding shared by startup and scoped unit fixtures.
- * Restoring a fixture also restores whether the previous handles need closing. */
+ * Only runtime and scripts/fixtures may use this; it is not an application API.
+ * Restoration is LIFO and also restores whether previous handles need closing. */
 export const bindPlatformClients = (next: { sql: SQL; redis: RedisClient }) => {
   const previous = { sql, redis, live };
   sql = next.sql;
   redis = next.redis;
   live = true;
   return () => {
+    if (sql !== next.sql || redis !== next.redis) throw new Error("PLATFORM_CLIENT_BINDING_ORDER: restore clients in LIFO order");
     sql = previous.sql;
     redis = previous.redis;
     live = previous.live;
