@@ -99,6 +99,11 @@ submission failure or an expired recovery deadline leaves `failed` with
 retry available. A broken publication candidate returns to validation so a
 retry rebuilds the retained upload.
 
+`import_too_large` means rebuilding the file, including its derived search
+data, exceeds the transfer's captured base budget. The import publishes no
+base and retains its input. Use a smaller file, or start a new transfer after
+an operator raises the base budget; retry keeps the original budget.
+
 Files expire seven days after creation. Expiry removes uploaded and exported
 bytes, while the result remains visible as `expired`. An imported base is
 independent of this file retention and keeps its `baseId`. Successful import
@@ -140,7 +145,7 @@ file into RSQL. Cancellation terminates the worker before deleting its input,
 output and SQLite sidecars; retry starts again from the Postgres chunks.
 
 Provide a writable disk-backed temporary directory with space for the input,
-rebuilt output and SQLite journal or sorting files. A memory-backed temporary
+rebuilt output and SQLite sorting files. A memory-backed temporary
 directory counts these files against container memory. An abrupt process kill
 can leave disposable scratch files; clean them during container recreation.
 Worker threads share the application's process memory limit. Memory still

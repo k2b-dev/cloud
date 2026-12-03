@@ -513,6 +513,33 @@ describe("Grids v2 transfers", () => {
     }
   });
 
+  transferTest("an oversized rebuilt search index leaves a visible failure with retained input and retry", async () => {
+    const source = await fixture();
+    await source.base.insert({ id: `account:${anna.id}` }, "sale", {
+      title: Array.from({ length: 10_000 }, (_, i) => `word${i.toString().padStart(5, "0")}`).join(" "),
+      lines: [],
+    });
+    const compact = Database.deserialize(await source.base.store.exportFile());
+    let file: Uint8Array;
+    try {
+      compact.run("DROP TABLE sale_search");
+      compact.run("VACUUM");
+      file = compact.serialize();
+    } finally {
+      compact.close();
+    }
+    const imported = await beginImport(file);
+    await sql`UPDATE grids.v2_transfers SET max_bytes=${file.byteLength + 32 * 1024 + 17} WHERE id=${imported.id}::uuid`;
+    await runTransfer(imported.id, 1, context());
+    const failed = await getTransfer(imported.id, caller);
+    expect(failed.ok && failed.data).toMatchObject({ status: "failed", error: "import_too_large", baseId: null });
+    expect((await loadTransfer(imported.id))?.candidate).toBeNull();
+    expect(
+      (await sql`SELECT part FROM grids.v2_transfer_chunks WHERE transfer_id=${imported.id}::uuid AND side='input'`).length,
+    ).toBeGreaterThan(0);
+    expect((await retryTransfer(imported.id, caller)).ok).toBe(true);
+  });
+
   transferTest("an owner has two open slots and a two-base artifact budget; other owners keep their slots", async () => {
     const create = (user: BaseCaller, bytes = 512) =>
       createTransfer({ kind: "import", key: testUuid(), name: "Budget", fileName: "budget.sqlite", bytes }, user);
