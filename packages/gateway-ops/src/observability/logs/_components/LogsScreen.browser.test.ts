@@ -396,8 +396,9 @@ describe("the log list on v2", () => {
   test("a failed search replaces the old logs and retries with loading rows for that search", async () => {
     for (const view of [desktop, { width: 390, height: 844, touch: true }]) {
       const held = Promise.withResolvers<void>();
+      const retryHeld = Promise.withResolvers<void>();
       const { context, tab, errors, calls } = await open(view, "/admin/observability/logs?time=last-15m&live=off", {
-        answer: (call) => (call === 1 ? { status: 503, until: held.promise } : { delay: 1_000 }),
+        answer: (call) => (call === 1 ? { status: 503, until: held.promise } : { until: retryHeld.promise }),
       });
       try {
         const row = tab.locator('[data-k2-part="Table"] tbody tr, .k2-table-phone [data-k2-part="Row"]');
@@ -431,6 +432,9 @@ describe("the log list on v2", () => {
         const requested = tab.waitForRequest(listRequest);
         await failure.getByRole("button", { name: "Retry" }).click();
         await requested;
+        // Retry remounts the table; its phone rows appear in the first resize delivery.
+        // Hold the answer until every assertion on that loading state has finished.
+        await settled(tab);
         expect(await tab.locator('[data-k2-part="Failed"], [data-k2-part="Empty"]').count()).toBe(0);
         const placeholder =
           view === desktop ? '[data-k2-part="Table"] tr[data-loading]' : '.k2-table-phone [data-k2-part="Loading"] .k2-row';
@@ -438,11 +442,13 @@ describe("the log list on v2", () => {
         expect(await tab.locator(".k2-fbar-results, .k2-status-facts").count()).toBe(0);
         expect(await tab.locator(".k2-status-lead").innerText()).toBe("Entries unavailable");
         expect(await tab.locator("body").innerText()).not.toContain("Upstream mail: Zeitüberschreitung nach 30 s");
+        retryHeld.resolve();
         await tab.getByText("3 of 3 entries").waitFor({ state: "visible" });
         expect(calls).toHaveLength(2);
         expect(errors).toEqual([]);
       } finally {
         held.resolve();
+        retryHeld.resolve();
         await context.close();
       }
     }
