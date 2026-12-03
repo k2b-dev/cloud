@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { type ServiceAccount, ServiceAccountSchema, type User } from "@k2b/cloud/contracts";
 import type { LiveViewer } from "@k2b/cloud/events";
-import { createLiveEngine, createMemoryLiveTopic } from "@k2b/cloud/events/testing";
+import { createAppEventTestHarness, createLiveEngine, createMemoryLiveTopic } from "@k2b/cloud/events/testing";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
 import { Hono } from "hono";
@@ -12,6 +12,7 @@ import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { gridsLiveChannels } from "../api/live-channels";
 import v2BasesApi from "../api/v2-bases";
+import { gridsCapabilities } from "../capabilities";
 import { GridsBase } from "../engine/base";
 import { anna as engineAnna, frozenClock } from "../engine/engine.test-fixture";
 import type { BaseSchema, Field } from "../engine/model";
@@ -28,6 +29,7 @@ import { people } from "./people";
 import { attemptObject, PlatformHost } from "./platform-store";
 import { createRecord, deleteRecord, getRecord, recordPage, updateRecord } from "./records";
 import { addTable, changeFields, previewFields, removeTable, renameTable, setGroups, tableConfig } from "./tables";
+import { installPurgeGuard } from "./trash-contracts";
 
 const baseTest = testFor("database", "valkey", "rsql");
 /** A base that never restored lives in generation 0, in the object named by its id. */
@@ -66,8 +68,10 @@ describe("Grids v2 base directory", () => {
   beforeAll(async () => {
     if (!testInfra.database || !testInfra.rsql) return;
     database = await useMigratedDatabase("grids_v2_bases");
+    installPurgeGuard();
     clearProcessApplicationId();
     bindProcessApplicationId("grids");
+    createAppEventTestHarness("grids", gridsCapabilities);
     const url = new URL(requireInfraUrl("rsql"));
     await writeKey("rsql.url", url.toString().replace(/\/+$/, ""));
     await writeKey("rsql.api_token", process.env.RSQL_API_TOKEN ?? "cloud-code-test-token");
@@ -178,9 +182,10 @@ describe("Grids v2 base directory", () => {
     ).toEqual([{ transfer_id: transfers[2]! }]);
     expect((await getBase(base.data.id, anna.caller)).ok).toBe(false);
     const [left] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM auth.access WHERE id IN ${sql(grants)}`;
-    expect(left!.n).toBe(0);
+    expect(left!.n).toBe(grants.length);
     const store = await new PlatformHost(async () => 1_048_576).open(base.data.id);
-    await expect(store.query("SELECT 1")).rejects.toThrow();
+    expect(await store.query("SELECT 1 AS n")).toEqual([{ n: 1 }]);
+    await expect(GridsBase.open(store, frozenClock())).rejects.toMatchObject({ code: "trashed" });
   });
 
   baseTest("backup copies: every one is known, cleanups converge to one, and a lost reply after the commit is no failure", async () => {
@@ -288,14 +293,15 @@ describe("Grids v2 base directory", () => {
     await host.cleanBackups(id, firstPlacement(id));
     expect(await host.copies(id)).toEqual([kept!]);
 
-    // Deleting the base goes through every copy the platform knows, also more than a page of them.
+    // Trashing the base preserves every known copy, including more than a page of them.
     for (let n = 0; n < 205; n++)
       await sql`INSERT INTO rsql.namespaces(app_id, object_id, namespace, server_url)
         SELECT 'grids', ${`${id}:backup:lost-${String(n).padStart(3, "0")}`}, ${`lost_${id.slice(0, 8)}_${n}`}, server_url
         FROM rsql.namespaces WHERE app_id = 'grids' AND object_id = ${id}`;
     expect((await host.copies(id)).length).toBe(206);
     expect((await deleteBase(id, anna.caller)).ok).toBe(true);
-    expect(await host.copies(id)).toEqual([]);
+    expect((await host.copies(id)).length).toBe(206);
+    await host.remove(id);
   });
 
   baseTest("a key that may only read creates no base; someone whose account expired grants nothing", async () => {
@@ -534,6 +540,42 @@ describe("Grids v2 base directory", () => {
       SELECT id, payload FROM events.outbox
       WHERE app_id = 'grids' AND kind = 'event' AND payload->'place'->>'id' = ${id} ORDER BY seq`;
 
+  baseTest("repeated restores retain record identities from rows deleted after the backup", async () => {
+    const { id, must, version, engine, actor } = await restorable("Reserved identities");
+    const before = await engine();
+    const old = await before.insert(actor, "kunden", { name: "Deleted after backup" });
+    await before.delete(actor, "kunden", old);
+    must(await restoreBackup(id, { version, before: version }, anna.caller));
+    // Neither generation has this record any more. Each restore must still carry the reservation forward.
+    must(await restoreBackup(id, { version: version + 1, before: version + 1 }, anna.caller));
+    must(await restoreBackup(id, { version: version + 2, before: version + 2 }, anna.caller));
+    const next = await engine();
+    const history = await next.audit("kunden", old);
+    const fresh = must(await createRecord(id, "kunden", { name: "Different record" }, anna.caller));
+    expect(fresh.record.id).toBeGreaterThan(old);
+    expect(await next.audit("kunden", old)).toEqual(history);
+    const stale = await updateRecord(id, "kunden", String(old), { revision: 0, values: { name: "Stale editor" } }, anna.caller);
+    expect(stale.ok ? 200 : stale.error.status).toBe(404);
+    expect(must(await getRecord(id, "kunden", String(fresh.record.id), anna.caller)).record.name).toBe("Different record");
+    must(await deleteBase(id, anna.caller));
+  });
+
+  baseTest("a restored backup reserves identities of tables absent from that backup", async () => {
+    const { id, must, version, engine, actor } = await restorable("Recreated table identity");
+    const added = must(await addTable(id, { version, name: "Archive" }, anna.caller));
+    const before = await engine();
+    const old = await before.insert(actor, "archive", {});
+    must(await restoreBackup(id, { version: added.schemaVersion, before: version }, anna.caller));
+    expect((await engine()).schema.tables.some((table) => table.name === "archive")).toBe(false);
+    must(await addTable(id, { version: added.schemaVersion + 1, name: "Archive" }, anna.caller));
+    const next = await engine();
+    expect(await next.audit("archive", old)).toEqual([]);
+    const fresh = must(await createRecord(id, "archive", {}, anna.caller));
+    expect(fresh.record.id).toBeGreaterThan(old);
+    expect(await next.audit("archive", old)).toEqual([]);
+    must(await deleteBase(id, anna.caller));
+  });
+
   baseTest("delivery contention: a second replica waits out a short delivery and publishes within one second", async () => {
     const { id, must, current, engine, actor } = await restorable("Short delivery contention");
     const store = await current();
@@ -606,8 +648,9 @@ describe("Grids v2 base directory", () => {
       must(await restoreBackup(id, { version, before: version }, anna.caller));
       const next = await engine();
       const fresh = await next.insert(actor, "kunden", { name: "After" });
-      // Record ids and timestamps can repeat, while the audit change identity must continue across generations.
-      expect(fresh).toBe(old);
+      // The retired generation's record identities stay reserved, even though its rows are absent now.
+      expect(fresh).toBeGreaterThan(old);
+      expect(await next.audit("kunden", old)).toEqual([]);
       expect(await deliverChanges(id)).toBe(1);
       expect(await deliverChanges(id)).toBe(0);
       const events = await restoreEvents(id);
@@ -617,7 +660,7 @@ describe("Grids v2 base directory", () => {
         "grids.v2_base.restored",
         "grids.v2_record.saved",
       ]);
-      expect(events.filter((row) => row.payload.type.endsWith("saved")).map((row) => row.payload.data.record)).toEqual([1, 2, 2]);
+      expect(events.filter((row) => row.payload.type.endsWith("saved")).map((row) => row.payload.data.record)).toEqual([1, old, fresh]);
       expect(events.filter((row) => row.payload.type.endsWith("saved")).map((row) => row.payload.data.change)).toEqual([1, 2, 3]);
       expect(new Set(events.map((row) => row.id)).size).toBe(4);
       const frames = await sql<{ payload: { d: { type: string; version?: number } } }[]>`
@@ -769,8 +812,9 @@ describe("Grids v2 base directory", () => {
     expect(await currentBackup(await current())).toBe(first);
     expect(await host.copies(id)).toEqual([first, await object()]);
     await expect((await host.open(id)).query("SELECT 1")).rejects.toThrow();
+    const retained = await host.copies(id);
     expect((await deleteBase(id, anna.caller)).ok).toBe(true);
-    expect(await host.copies(id)).toEqual([]);
+    expect(await host.copies(id)).toEqual(retained);
   });
 
   baseTest("a write meets a restore that stops after it fenced the base: refused with a reason, never taken and lost", async () => {
@@ -931,7 +975,7 @@ describe("Grids v2 base directory", () => {
     expect((await deleteBase(id, anna.caller)).ok).toBe(true);
   });
 
-  baseTest("deleting a base waits for a restore and then removes every object; an orphan without a directory row goes", async () => {
+  baseTest("trashing a base waits for a restore and preserves its objects; an orphan without a directory row goes", async () => {
     const { id, must, version, host } = await restorable("Löschen");
     let release!: () => void;
     let reached!: () => void;
@@ -961,7 +1005,7 @@ describe("Grids v2 base directory", () => {
     release();
     must(await restoring);
     expect((await deleting).ok).toBe(true);
-    expect(await host.copies(id)).toEqual([]);
+    expect((await host.copies(id)).length).toBeGreaterThan(0);
 
     // An object whose base has no directory row (a restore that lost its lock after the base was deleted) is swept.
     const orphan = await createBase({ name: "Verwaist" }, anna.caller);
@@ -976,27 +1020,28 @@ describe("Grids v2 base directory", () => {
     expect(await gone()).toBe(true);
   });
 
-  baseTest("orphan collection preserves non-expired import targets until their retry window ends", async () => {
+  baseTest("orphan collection preserves import targets through expiry grace and retry", async () => {
     const host = new PlatformHost(async () => 1_048_576);
     const targets: { id: string; object: string; transfer: string; protected: boolean }[] = [];
-    for (const [status, expired] of [
-      ["uploading", false],
-      ["queued", false],
-      ["running", false],
-      ["failed", false],
-      ["cancelled", false],
-      ["running", true],
-      ["ready", false],
+    for (const [status, age, protectedTarget] of [
+      ["uploading", 3600, true],
+      ["queued", 3600, true],
+      ["running", 3600, true],
+      ["failed", 3600, true],
+      ["cancelled", 3600, true],
+      ["running", -3600, false],
+      ["running", -1, true],
+      ["ready", 3600, false],
     ] as const) {
       const id = testUuid();
       const transfer = testUuid();
       const object = `${id}:g0.${transfer}`;
-      targets.push({ id, object, transfer, protected: !expired && status !== "ready" });
+      targets.push({ id, object, transfer, protected: protectedTarget });
       await sql`INSERT INTO grids.v2_transfers
         (id, owner, subject, actor_id, request_key, kind, target_base_id, name, file_name, max_bytes, reserved_bytes, status, expires_at)
         VALUES (${transfer}::uuid, ${"account:" + anna.user.id}, '{}'::jsonb, ${"account:" + anna.user.id}, ${testUuid()}::uuid,
           'import', ${id}::uuid, 'Fixture', 'fixture.sqlite', 1048576, 1048576, ${status},
-          now() + ${expired ? -1 : 1} * interval '1 hour')`;
+          now() + ${age} * interval '1 second')`;
       await GridsBase.create(host, object, { version: 1, tables: [] }, frozenClock());
     }
     const exists = (id: string) =>
@@ -1225,7 +1270,7 @@ describe("Grids v2 base directory", () => {
     await sql`DELETE FROM auth.service_accounts WHERE id = ${accountId}::uuid`;
   });
 
-  baseTest("every change cleans copies best effort; a copy that cannot go keeps the base until it can", async () => {
+  baseTest("every change cleans copies best effort; an unreachable copy does not block trash", async () => {
     const created = await createBase({ name: "Aufräumen" }, anna.caller);
     if (!created.ok) throw new Error(created.error.message);
     const id = created.data.id;
@@ -1244,12 +1289,13 @@ describe("Grids v2 base directory", () => {
       VALUES ('grids', ${`${id}:backup:unreachable`}, ${`unreachable_${id.slice(0, 8)}`}, 'http://elsewhere.test')`;
     version = must(await changeFields(id, "kunden", { version, fields: [name, note] }, anna.caller)).schemaVersion;
     expect((await host.copies(id)).sort()).toEqual([`${id}:backup:unreachable`, `${id}:backup:v${version - 1}`].sort());
-    // Deleting the base cannot remove it either: the base stays, ready for another try.
-    const blocked = await deleteBase(id, anna.caller);
-    expect(blocked.ok ? 200 : blocked.error.status).toBe(503);
-    expect((await getBase(id, anna.caller)).ok).toBe(true);
-    await sql`DELETE FROM rsql.namespaces WHERE app_id = 'grids' AND object_id = ${`${id}:backup:unreachable`}`;
+    // Trashing only fences the current file; the unreachable copy remains retained.
+    const retained = await host.copies(id);
     expect((await deleteBase(id, anna.caller)).ok).toBe(true);
+    expect((await getBase(id, anna.caller)).ok).toBe(false);
+    expect(await host.copies(id)).toEqual(retained);
+    await sql`DELETE FROM rsql.namespaces WHERE app_id = 'grids' AND object_id = ${`${id}:backup:unreachable`}`;
+    await host.remove(id);
     expect(await host.copies(id)).toEqual([]);
   });
 
@@ -1354,7 +1400,7 @@ describe("Grids v2 base directory", () => {
         ["grids.v2_record.saved", { table: "kunden", record: Number(mia.id), revision: 0, created: true, change: 1 }],
         ["grids.v2_record.saved", { table: "kunden", record: Number(tom.id), revision: 0, created: true, change: 2 }],
         ["grids.v2_record.saved", { table: "kunden", record: Number(mia.id), revision: 1, created: false, change: 3 }],
-        ["grids.v2_record.deleted", { table: "kunden", record: Number(tom.id), change: 4 }],
+        ["grids.v2_record.deleted", { table: "kunden", record: Number(tom.id), change: 4, action: "trash" }],
       ];
       expect(await events()).toEqual(sent);
       expect(await deliverChanges(id)).toBe(0);

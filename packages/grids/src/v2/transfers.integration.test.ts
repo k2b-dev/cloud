@@ -1,8 +1,9 @@
 import { Database } from "bun:sqlite";
-import { afterAll, afterEach, beforeAll, describe, expect, spyOn } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, setSystemTime, spyOn } from "bun:test";
 import { resolve } from "node:path";
 import { bindProcessSync, getProcessSync, sql, unbindProcessSync } from "@k2b/cloud";
 import { ServiceAccountSchema, type User } from "@k2b/cloud/contracts";
+import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { connectRsql } from "@k2b/cloud/services/rsql";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
@@ -12,6 +13,7 @@ import { bindProcessApplicationId, clearProcessApplicationId } from "../../../..
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import v2TransfersApi from "../api/v2-transfers";
+import { gridsCapabilities } from "../capabilities";
 import { GridsBase } from "../engine/base";
 import { frozenClock } from "../engine/engine.test-fixture";
 import type { BaseSchema } from "../engine/model";
@@ -33,6 +35,7 @@ import {
   getTransfer,
   listTransfers,
   loadTransfer,
+  publishImportedBase,
   retryTransfer,
   uploadTransferChunk,
 } from "./transfers";
@@ -90,6 +93,7 @@ describe("Grids v2 transfers", () => {
     process.env.APP_DIR = resolve(import.meta.dir, "../..");
     clearProcessApplicationId();
     bindProcessApplicationId("grids");
+    createAppEventTestHarness("grids", gridsCapabilities);
     const url = new URL(requireInfraUrl("rsql"));
     await writeKey("rsql.url", url.toString().replace(/\/+$/, ""));
     await writeKey("rsql.api_token", process.env.RSQL_API_TOKEN ?? "cloud-code-test-token");
@@ -141,6 +145,79 @@ describe("Grids v2 transfers", () => {
     if (!finished.ok) throw new Error(finished.error.message);
     return finished.data;
   };
+
+  transferTest("create and list transfers use the access subject as owner for users and service actors", async () => {
+    const accountId = testUuid();
+    await sql`INSERT INTO auth.service_accounts(id,name,kind) VALUES(${accountId}::uuid,'Transfer owner fixture','standalone')`;
+    const account = ServiceAccountSchema.parse({
+      id: accountId,
+      name: "Transfer owner fixture",
+      kind: "standalone",
+      status: "active",
+      delegatedUserId: null,
+      appId: null,
+      resourceType: null,
+      resourceId: null,
+      createdBy: null,
+      createdAt: "2026-12-03T12:00:00Z",
+    });
+    const machine: BaseCaller = {
+      actor: { kind: "service_account", serviceAccount: account, delegatedUser: null, scopes: ["grids:write"] },
+      accessSubject: { type: "service_account", serviceAccountId: accountId },
+    };
+    try {
+      for (const owner of [caller, machine]) {
+        const made = await createTransfer({ kind: "import", key: testUuid(), name: "Owner", fileName: "base.sqlite", bytes: 1 }, owner);
+        if (!made.ok) throw new Error(made.error.message);
+        expect((await loadTransfer(made.data.id))?.owner).toBe(owner === caller ? `account:${anna.id}` : `service_account:${accountId}`);
+        const listed = await listTransfers(owner);
+        expect(listed.ok && listed.data.some((transfer) => transfer.id === made.data.id)).toBe(true);
+        expect((await getTransfer(made.data.id, owner)).ok).toBe(true);
+        expect(await getTransfer(made.data.id, actor(ben))).toMatchObject({ ok: false, error: { status: 404 } });
+      }
+    } finally {
+      await sql`DELETE FROM grids.v2_transfers WHERE owner=${`service_account:${accountId}`}`;
+      await sql`DELETE FROM auth.service_accounts WHERE id=${accountId}::uuid`;
+    }
+  });
+
+  transferTest("publication uses SQL expiry even when the caller snapshot still has time left", async () => {
+    const id = testUuid();
+    const target = testUuid();
+    const token = testUuid();
+    const candidate = `${target}:g0.${id}`;
+    const host = new PlatformHost(async () => 1_048_576);
+    await GridsBase.create(host, candidate, { version: 1, tables: [] }, frozenClock());
+    await sql`INSERT INTO grids.v2_transfers
+      (id, owner, subject, actor_id, actor_user_id, request_key, kind, target_base_id, name, file_name,
+       max_bytes, reserved_bytes, status, candidate, run_token, expires_at)
+      VALUES (${id}::uuid, ${"account:" + anna.id}, ${JSON.stringify(caller.accessSubject)}::text::jsonb,
+        ${"account:" + anna.id}, ${anna.id}::uuid, ${testUuid()}::uuid, 'import', ${target}::uuid, 'Expired', 'fixture.sqlite',
+        1048576, 1048576, 'running', ${candidate}, ${token}::uuid, now() + interval '1 hour')`;
+    const row = (await loadTransfer(id))!;
+    const [{ n: before }] = await sql`SELECT count(*)::int AS n FROM auth.access WHERE user_id = ${anna.id}::uuid`;
+    try {
+      await sql`UPDATE grids.v2_transfers SET expires_at = now() - interval '1 second' WHERE id = ${id}::uuid`;
+      // A slow application clock must not admit a transfer already expired in Postgres.
+      setSystemTime(new Date("2020-01-01T00:00:00Z"));
+      await expect(publishImportedBase(row, token)).rejects.toThrow("transfer_stopped");
+      setSystemTime();
+      expect(await sql`SELECT id FROM grids.v2_bases WHERE id = ${target}::uuid`).toHaveLength(0);
+      expect(await sql`SELECT base_id FROM grids.v2_base_access WHERE base_id = ${target}::uuid`).toHaveLength(0);
+      expect((await sql`SELECT count(*)::int AS n FROM auth.access WHERE user_id = ${anna.id}::uuid`)[0]!.n).toBe(before);
+      expect((await loadTransfer(id))!.status).toBe("running");
+      await sql`UPDATE grids.v2_transfers SET expires_at = now() + interval '1 hour' WHERE id = ${id}::uuid`;
+      await publishImportedBase(row, token);
+      expect((await loadTransfer(id))!.status).toBe("ready");
+      expect((await sql`SELECT object FROM grids.v2_bases WHERE id = ${target}::uuid`)[0]!.object).toBe(candidate);
+      expect((await openBase(target, caller, "admin")).ok).toBe(true);
+    } finally {
+      setSystemTime();
+      await deleteBase(target, caller);
+      await host.remove(candidate, { backup: false });
+      await sql`DELETE FROM grids.v2_transfers WHERE id = ${id}::uuid`;
+    }
+  });
 
   transferTest(
     "exports and imports a real rsql snapshot once, with sums, history and search intact",

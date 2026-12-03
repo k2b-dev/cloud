@@ -1,4 +1,4 @@
-import { createUniqueId, type JSX, Show } from "solid-js";
+import { createUniqueId, type JSX, children as resolveChildren, Show } from "solid-js";
 import { Icon } from "./marks";
 
 export type ErrorScreenProps = {
@@ -34,6 +34,9 @@ export type ErrorScreenProps = {
  */
 const ErrorScreenRoot = (props: ErrorScreenProps) => {
   const title = createUniqueId();
+  // made once and read from here: a `Show` that read the prop again would make it again, and a hydrating browser
+  // would look for nodes the server never sent
+  const foot = resolveChildren(() => props.foot);
   return (
     <section class="k2-errorscreen" data-k2-part="ErrorScreen" data-compact={props.compact ? "" : undefined} aria-labelledby={title}>
       {/* the words: where a layer that plays on the screen's stage anchors below them */}
@@ -48,8 +51,8 @@ const ErrorScreenRoot = (props: ErrorScreenProps) => {
         <p class="k2-es-text">{props.text}</p>
         <div class="k2-es-actions">{props.actions}</div>
       </div>
-      <Show when={props.foot}>
-        <div class="k2-es-foot">{props.foot}</div>
+      <Show when={foot()}>
+        <div class="k2-es-foot">{foot()}</div>
       </Show>
     </section>
   );

@@ -1,0 +1,148 @@
+---
+title: Grids v2 trash contract
+navTitle: Grids trash
+section: Reference
+order: 547
+description: Recover deleted drafts and bases, and check holds before permanent deletion.
+tags: [grids, sqlite, trash, retention]
+updated: 2026-12-03
+---
+
+# Grids v2 trash contract
+
+The Grids v2 delete endpoints move drafts and bases to the trash. Explicit
+trash reads, recovery and permanent deletion use the internal services below;
+this page does not announce additional HTTP routes or UI controls.
+
+## Delete and recover
+
+Only drafts can enter the record trash. A finalized record remains immutable:
+create a reversal or counter-entry instead. Deleting one returns a typed
+`FINAL_RECORD` refusal with that explanation. A whole base can enter the trash
+with its finalized records intact.
+
+Ordinary reads, lists, search, counts, references, views and SQL see active
+records and bases. Explicit trash reads require Read. Deleting and restoring
+a draft require Write; deleting or restoring a base and every permanent delete
+require Manage. Credential scopes and resource bindings still apply. The
+request actor supplies audit stamps; the access subject supplies grants.
+
+A deleted draft keeps its values, ID, deletion time, actor and revision in the
+same SQLite file. Restore validates the current schema, rules and references.
+A conflict leaves the draft in the trash. Delete and restore advance its
+revision; a stale revision returns `RECORD_CHANGED` (409). A referenced active
+record cannot be removed while a current reference still needs it.
+Lists, multiple-person values and booleans retain their saved types even after
+a field changes type. Incompatible values refuse restoration without changing
+the saved snapshot. Removing a table with trash returns `SCHEMA_TRASH_SCHEMA`
+(409); schema preview lists its trash count in `trashed`.
+
+Schema previews validate active records. Trashed records can become incompatible
+with later field or rule changes; restoration checks the saved values against
+the current schema and refuses incompatible values without changing the trash.
+Restore a parent before its child: a child whose referenced parent is absent
+stays in the trash with a reference conflict.
+
+A deleted base retains its grants and storage. Ordinary reads and writes are
+blocked, and its exports are revoked. Restoring it uses its deletion UUID;
+an old request cannot affect a later deletion. `restoreTrashedBase` is separate
+from restoring a schema backup. Backup cleanup and orphan collection preserve
+the storage of trashed bases. Restoring a schema backup or cleaning backups of
+an active base checks an installed guard under the base lock. Without the
+retention module, these backup operations keep their existing behavior.
+Once installed, the guard checks holds: a hold refuses restoration and
+cleanup; a guard that cannot answer preserves the backups. Permanent
+deletion always requires a working guard.
+
+## Internal services for transfer and UI modules
+
+The permission-aware record module exposes `getTrashedRecord`,
+`listTrashedRecords`, `restoreRecord` and `purgeRecord`; `deleteRecord` moves a
+draft to the trash. Record mutations carry the expected revision.
+
+The base module exposes `getTrashedBase`, `listTrashedBases`,
+`restoreTrashedBase` and `purgeBase`; `deleteBase` moves the base to the trash.
+Restore and purge carry its deletion UUID. Trash pages use exclusive cursors,
+100 entries by default and at most 1,000. Permission filtering precedes paging.
+
+| Module | Functions | Mutation version |
+| --- | --- | --- |
+| `v2/records.ts` | `getTrashedRecord(baseId, table, recordId, caller)`, `listTrashedRecords(baseId, table, page, caller)` | Read only |
+| `v2/records.ts` | `restoreRecord(baseId, table, recordId, input, caller)`, `purgeRecord(baseId, table, recordId, input, caller)` | `input: { revision: number }` |
+| `v2/bases.ts` | `getTrashedBase(baseId, caller)`, `listTrashedBases(caller, page?)` | Read only |
+| `v2/bases.ts` | `restoreTrashedBase(baseId, input, caller)`, `purgeBase(baseId, input, caller)` | `input: { deletionId: string }` |
+
+Functions return the existing `Result<T, ServiceError>` shape. A record result
+contains `record`, `deletion` and resolved `people`; a base result contains
+`base`, `deletion`, `permission` and nullable `purgeStartedAt`. `deletion` is
+`{ deletionId, deletedAt, deletedBy }`. Lists return `{ entries, next }` and
+accept `{ after?, limit? }`; use `next` unchanged as `after`. A cursor remains
+valid when its previous entry has been purged. Record IDs are decimal strings
+at the service boundary. A missing, invisible or incorrectly placed entry
+returns 404; an insufficient grant on a visible entry returns 403.
+
+## Permanent deletion and holds
+
+Permanent deletion requires the internal purge guard, current Manage access,
+the expected revision or deletion UUID and a currently deleted object. An
+active object cannot be purged. The guard checks base and record holds and
+the applicable retention policy; no retention duration is invented here.
+Holds return `PURGE_HELD` (409), unmet retention returns `RETENTION_ACTIVE`
+(409), and an absent or unavailable guard returns
+`PURGE_GUARD_UNAVAILABLE` (503). Failure leaves the trash entry intact.
+
+The guard and hold mutations use the same PostgreSQL base-row lock. A hold
+precheck outside that lock cannot authorize deletion. Base purge records its
+durable intent before removing external storage; a failed removal stays
+visible and can be retried. Hold mutations must reject a base whose purge has
+already started.
+
+The retention module binds `installPurgeGuard` from `v2/trash-contracts.ts`
+during startup. Its `PurgeGuard` receives a target
+`{ kind: "base", baseId, operation? }` or
+`{ kind: "record", baseId, table, tableId, recordId, revision, deletion }`
+and `{ tx, caller? }`, and
+returns `Promise<Result<void, ServiceError>>`. Base operations distinguish
+`backup_restore` and `backup_cleanup`; an omitted operation means purge.
+Base purge also carries the checked deletion stamp. All base operations
+provide the paginated contents inventory described in
+[table incarnations](./grids-table-incarnations.md). A record's `tableId` is
+its engine incarnation UUID, not the route name. The guard consumes inventory
+readers while the same transaction holds the lock; incomplete provenance
+cannot authorize destruction.
+Background cleanup has no request caller and an installed guard still checks
+holds. A missing caller never bypasses an installed guard. When the retention
+module has not installed a guard, backup restoration and cleanup remain
+available; base and record purge remain refused.
+It uses that transaction rather than opening a second connection. Hold
+mutations lock `grids.v2_bases` first and reject non-null `purge_started_at`.
+An initial purge checks the guard; a retry of the same committed base-purge
+intent continues the removal. Restore returns `BASE_PURGING` (409) once that
+intent exists. After removal completes, another purge returns 404.
+Each call removes at most 20 storage copies from a page of 200, within the
+existing five-second cleanup budget. `PURGE_PENDING` (409) means that storage
+remains; repeat with the same deletion UUID. A storage failure returns 503 and
+leaves the same intent available for retry.
+
+Delete, restore and purge are distinguishable in history and use the existing
+durable change delivery. A purge never releases a record ID for reuse. Exports
+include trash; importing a snapshot must preserve its deleted state. Removing
+one trash entry does not also erase old audit images or existing backups.
+Retention must cover those separately; audit metadata remains.
+
+History keeps its existing `op` and adds `action: "trash" | "restore" |
+"purge"` for these transitions. A trash marker carries only `id`, `revision`
+and a reserved `_trash` object with the deletion stamp. Delete and purge
+markers do not duplicate the saved record contents. A delete keeps its normal
+`before` image as record history. That image follows audit-image retention;
+purging a trash entry does not erase it.
+Normal record images keep their existing storage representation. Record live
+and application events retain their saved/deleted names and add the same
+optional `action`. A restored record has `created: false` in its saved event.
+Whole-base transitions emit `v2.trash.changed` live invalidations and
+`grids.v2_base.trash_changed` application events, with `action` equal to
+`trash`, `restore`, `purge_started` or `purge` and its `deletionId`. The existing
+`v2.base.restored` signal still means a schema-backup restore.
+
+Person-field group references resolve to the group's saved name with
+`kind: "group"`; missing groups remain visible by their ID.

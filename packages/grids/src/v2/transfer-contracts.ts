@@ -2,6 +2,9 @@ import { z } from "zod";
 
 /** An artifact chunk has the same ceiling as an ordinary rsql response. Uploads and downloads never buffer a base. */
 export const TRANSFER_CHUNK_BYTES = 1_048_576;
+/** Promotion must reach its final update within 30 s. GC also covers its bounded update, idle and commit windows. */
+export const IMPORT_PUBLISH_MS = 30_000;
+export const IMPORT_GC_GRACE_MS = 4 * IMPORT_PUBLISH_MS;
 /** Transfers keep their files for seven days, matching the job queue's recovery window. */
 export const TRANSFER_KEEP_MS = 7 * 24 * 60 * 60_000;
 /** Two open slots and a shared retained-artifact budget of two base budgets per owner. */

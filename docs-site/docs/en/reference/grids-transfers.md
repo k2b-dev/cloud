@@ -33,8 +33,8 @@ Send `POST /api/grids/v2/transfers` with a fresh UUID `key`:
 Keep the returned `id`. Read `GET /api/grids/v2/transfers/:id` until its
 `status` is `ready`, then download the SQLite file from
 `GET /api/grids/v2/transfers/:id/download`. This is a consistent database
-snapshot, including its schema, records and history. It contains file
-references; attachment bytes are separate.
+snapshot, including its schema, active records, record trash, history and
+the base's attachment chunks. Import preserves trashed records as deleted.
 
 Reusing a key with identical input returns the same transfer. A key with
 different input returns 409. A completed export stays downloadable until
@@ -63,6 +63,10 @@ inconsistent sums, and rebuild search indexes. No new base appears in the
 directory until all checks pass. The new base grants its requester Admin
 access. Imported history remains history; it does not replay old change
 events in the destination installation.
+
+Unreadable metadata and malformed schema JSON report `import`; they never
+create a destination base. A readable schema that fails Grids schema validation
+keeps the `schema` code.
 
 ## Read progress and recover
 
@@ -203,9 +207,29 @@ The same row shape under a 32 MiB budget used a 33,468,416-byte input and
 peaked at 206,548,992 bytes combined RSS (197.0 MiB), taking 0.39 seconds.
 Both sizes therefore had a similar combined memory peak for this fixture.
 
-Private import targets remain protected from orphan collection throughout a
-non-expired upload, queued or running job, and its failed or cancelled retry
-window. After expiry, unused private targets can be collected.
+Private import targets remain protected from orphan collection during upload,
+queued or running jobs, and failed or cancelled retries, until two minutes
+after expiry. Publication locks the transfer and checks expiry in SQL, then
+rechecks against the database clock at its final update. Publication must reach
+that update within 30 seconds; each statement and idle transaction interval
+also has a 30-second limit. The grace covers the final update, idle interval
+and commit, so collection cannot remove a candidate about to become visible.
+After the grace, unused private targets can be collected.
+
+Import requires a writable private input copy. It normalizes only SQLite's two
+journal-version header bytes before opening that copy readonly, so WAL-marked
+standalone snapshots create no WAL or shared-memory sidecar files. All other
+input bytes remain unchanged. Declared column length limits
+and the 1 MiB SQL response budget are checked in SQL before copying a row into
+the worker. A full scratch filesystem is an operational failure (`unavailable`); exhausting
+the output page quota reports `import_too_large`. SQLite may roll back page
+allocations and clear its last operating-system error when a write runs out
+of disk space. On `SQLITE_FULL`, `statfs` therefore checks space available to
+the application user in both the output directory and the system temporary
+directory. Both must have at least the configured byte budget available to
+classify the failure as `import_too_large`. Less or unknown headroom returns
+the retryable `unavailable` error. This deliberately keeps an ambiguous
+storage failure retryable; it does not reserve disk space against other work.
 
 RSQL requests use the Grids budgets: 30 seconds per statement, 1 MiB per query
 response and 120 seconds per export/import request. The server may apply

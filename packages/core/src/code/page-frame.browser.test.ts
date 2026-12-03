@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type CodeFrameKit, codeFrameDocument } from "@k2b/cloud/code";
-import type { Browser, Frame, Page } from "playwright";
+import type { Browser, Frame, Page, Route } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { launchBrowser } from "../../../ui/test/browser";
@@ -217,14 +217,27 @@ beforeEach(() => {
 });
 
 /** Opens the page's home with the bridge running, and returns the frame once the bridge answered it. */
-const open = async (home: string): Promise<{ page: Page; frame: () => Frame }> => {
+const open = async (home: string, listening?: string): Promise<{ page: Page; frame: () => Frame }> => {
   state.pages.set("/", home);
   const page = await browser.newPage({ viewport: { width: 1024, height: 800 } });
-  await page.goto(`http://127.0.0.1:${server.port}/code/${codeId}/`);
-  // The page's frame sits inside the Cloud's wrapper: the frame whose parent is not the Cloud page itself.
-  const frame = () => page.frames().find((candidate) => candidate.parentFrame() && candidate.parentFrame() !== page.mainFrame())!;
-  await page.waitForFunction(() => document.querySelector<HTMLIFrameElement>("iframe[data-code-page-frame]")?.style.height !== "");
-  return { page, frame };
+  const client = Promise.withResolvers<Route>();
+  if (listening) await page.route("**/client.js", (route) => client.resolve(route));
+  try {
+    await page.goto(`http://127.0.0.1:${server.port}/code/${codeId}/`, { waitUntil: "commit" });
+    if (listening) {
+      // This test uses an additional raw-port listener in the body. The real bridge starts in the head.
+      await page.frameLocator("iframe[data-code-page-frame]").frameLocator("iframe").locator(listening).waitFor({ state: "attached" });
+      await (await client.promise).continue();
+    }
+    await page.waitForLoadState("load");
+    // The page's frame sits inside the Cloud's wrapper: the frame whose parent is not the Cloud page itself.
+    const frame = () => page.frames().find((candidate) => candidate.parentFrame() && candidate.parentFrame() !== page.mainFrame())!;
+    await page.waitForFunction(() => document.querySelector<HTMLIFrameElement>("iframe[data-code-page-frame]")?.style.height !== "");
+    return { page, frame };
+  } catch (error) {
+    await page.close();
+    throw error;
+  }
 };
 /** Waits for a text in the page's frame, across the frame being replaced by the next page. */
 const textIn = async (frame: () => Frame, selector: string, text: string, timeout = 5000) => {
@@ -239,6 +252,53 @@ const textIn = async (frame: () => Frame, selector: string, text: string, timeou
 };
 const settledHeight = (page: Page) =>
   page.evaluate(() => Number.parseFloat(document.querySelector<HTMLIFrameElement>("iframe[data-code-page-frame]")!.style.height));
+
+test("a frame that connects before its first load keeps the same document", async () => {
+  const style = Promise.withResolvers<Route>();
+  const client = Promise.withResolvers<Route>();
+  state.pages.set(
+    "/",
+    `<script>console.debug("frame-listening")</script><link rel="stylesheet" media="print" href="http://127.0.0.1:${server.port}/public/code-kit/first-load.css"><p id="same">Same page</p>`,
+  );
+  const page = await browser.newPage({ viewport: { width: 1024, height: 800 } });
+  await page.route("**/public/code-kit/first-load.css", (route) => style.resolve(route));
+  await page.route("**/client.js", (route) => client.resolve(route));
+  // The body script runs after the real bridge registered its listener in the head.
+  const listening = page.waitForEvent("console", { predicate: (message) => message.text() === "frame-listening" });
+  try {
+    await page.goto(`http://127.0.0.1:${server.port}/code/${codeId}/`, { waitUntil: "commit" });
+    const heldStyle = await style.promise;
+    await listening;
+    await (await client.promise).continue();
+    await page.evaluate(() => document.documentElement.classList.replace("light", "dark"));
+    const inner = page.frameLocator("iframe[data-code-page-frame]").frameLocator("iframe");
+    // The theme round trip proves the real bridge is connected before the first load.
+    // A print stylesheet holds load open without blocking scripts or rendering.
+    await inner.locator('html[data-theme="dark"]').waitFor({ state: "attached" });
+    const frame = () => page.frames().find((candidate) => candidate.parentFrame() && candidate.parentFrame() !== page.mainFrame())!;
+    await frame().evaluate(() => {
+      document.documentElement.dataset.sameDocument = "yes";
+    });
+    await heldStyle.fulfill({ contentType: "text/css", body: "" });
+    await page.waitForLoadState("load");
+    await inner.locator("#same").waitFor();
+    expect(await inner.locator("html").getAttribute("data-same-document")).toBe("yes");
+    expect(state.seen.filter((request) => request.method === "GET" && request.path === "/")).toHaveLength(1);
+    // A later reload must still ask the route again.
+    state.pages.set("/", '<p id="same">Reloaded</p>');
+    await page.unroute("**/public/code-kit/first-load.css");
+    await frame().evaluate(() => {
+      const refresh = document.createElement("meta");
+      refresh.httpEquiv = "refresh";
+      refresh.content = "0";
+      document.head.append(refresh);
+    });
+    await textIn(frame, "#same", "Reloaded");
+    expect(state.seen.filter((request) => request.method === "GET" && request.path === "/")).toHaveLength(2);
+  } finally {
+    await page.close();
+  }
+}, 20_000);
 
 test("the frame grows and shrinks with its content", async () => {
   const { page, frame } = await open(
@@ -567,13 +627,20 @@ test("messages outside the contract change nothing, and a page cannot speak for 
       addEventListener("message", (event) => {
         const port = event.ports?.[0];
         if (!port) return;
+        port.addEventListener("message", ({ data }) => {
+          if (data.type === "result" && data.id === 1 && data.error === "code_message_refused")
+            document.getElementById("done").textContent = "sent";
+        });
+        port.start();
         port.postMessage({ type: "ready" });
-        for (const message of [{ type: "height", px: 1e9 }, { type: "fetch", id: 1, url: "x", method: "TRACE" }, { type: "toast", text: "x", tone: "ok" }])
-          port.postMessage(message);
         parent.parent.postMessage({ type: "navigate", url: location.href }, "*");
-        setTimeout(() => { document.getElementById("done").textContent = "sent"; }, 200);
+        // The refused fetch acknowledges that the preceding invalid messages were processed too.
+        for (const message of [{ type: "height", px: 1e9 }, { type: "toast", text: "x", tone: "ok" }, { type: "fetch", id: 1, url: "x", method: "TRACE" }])
+          port.postMessage(message);
       });
+      document.getElementById("done").dataset.listening = "yes";
     </script>`,
+    '#done[data-listening="yes"]',
   );
   try {
     await frame().waitForFunction(() => document.getElementById("done")?.textContent === "sent");

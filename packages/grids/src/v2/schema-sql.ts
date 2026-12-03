@@ -35,7 +35,16 @@ export const defineV2Schema = async (sql: SQL): Promise<void> => {
     )
   `.simple();
   // Where the base lives: its generation, and the rsql object its last restore built (the base id while none did).
-  await addColumns(sql, "grids.v2_bases", { generation: "integer DEFAULT 0 NOT NULL", object: "text" });
+  await addColumns(sql, "grids.v2_bases", {
+    generation: "integer DEFAULT 0 NOT NULL",
+    object: "text",
+    deletion_id: "uuid",
+    deleted_at: "timestamp with time zone",
+    deleted_by: "text",
+    purge_started_at: "timestamp with time zone",
+    purge_started_by: "text",
+  });
+  await createIndexes(sql, "grids.v2_bases", [{ name: "v2_bases_trash", definition: "(id) WHERE deleted_at IS NOT NULL" }]);
   // Only a missing index takes the table lock, not every start.
   await createIndexes(sql, "grids.v2_base_access", [{ name: "idx_grids_v2_base_access_access", definition: "(access_id)" }]);
 };

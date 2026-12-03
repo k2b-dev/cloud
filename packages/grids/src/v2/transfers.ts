@@ -18,6 +18,7 @@ import { type BaseCaller, basePermission, basePrincipalCondition, boundToOneBase
 import { actorIdOf } from "./people";
 import { GRIDS_RSQL_BUDGETS } from "./platform-store";
 import {
+  IMPORT_PUBLISH_MS,
   TRANSFER_CHUNK_BYTES,
   TRANSFER_KEEP_MS,
   TRANSFER_OWNER_SLOTS,
@@ -116,7 +117,7 @@ export async function listTransfers(caller: BaseCaller): Promise<Result<Transfer
   const mayRead = hasPermission(scopeCap(caller.actor), "read");
   const rows = await sql<TransferRow[]>`SELECT * FROM grids.v2_transfers
     WHERE owner=${ownerOf(caller)} AND (source_base_id IS NULL AND ${bound}::uuid IS NULL OR (${mayRead} AND (${bound}::uuid IS NULL OR source_base_id=${bound}::uuid) AND EXISTS(
-      SELECT 1 FROM grids.v2_base_access ba JOIN auth.access a ON a.id=ba.access_id
+      SELECT 1 FROM grids.v2_base_access ba JOIN grids.v2_bases b ON b.id=ba.base_id AND b.deleted_at IS NULL JOIN auth.access a ON a.id=ba.access_id
       WHERE ba.base_id=source_base_id AND ${basePrincipalCondition(caller.accessSubject)} AND a.permission IN ('read','write','admin')
     ))) ORDER BY created_at DESC,id DESC LIMIT 100`;
   return ok(rows.map(transferView));
@@ -136,7 +137,9 @@ export async function createTransfer(input: TransferInput, caller: BaseCaller): 
   if (input.kind === "export" && !hasPermission(await basePermission(input.baseId, caller), "read")) return fail(err.notFound("Base"));
   let maxBytes = bytes;
   if (input.kind === "export") {
-    const [base] = await sql<{ object: string | null }[]>`SELECT object FROM grids.v2_bases WHERE id=${input.baseId}::uuid`;
+    const [base] = await sql<
+      { object: string | null }[]
+    >`SELECT object FROM grids.v2_bases WHERE id=${input.baseId}::uuid AND deleted_at IS NULL`;
     if (!base) return fail(err.notFound("Base"));
     const database = await connectRsql(GRIDS_RSQL_BUDGETS).database(base.object ?? input.baseId);
     maxBytes = unwrap(await database.overview.get(), "unavailable").storage.quota_bytes;
@@ -173,7 +176,7 @@ export async function createTransfer(input: TransferInput, caller: BaseCaller): 
       });
     const source =
       input.kind === "export"
-        ? (await tx<{ name: string }[]>`SELECT name FROM grids.v2_bases WHERE id=${input.baseId}::uuid`)[0]
+        ? (await tx<{ name: string }[]>`SELECT name FROM grids.v2_bases WHERE id=${input.baseId}::uuid AND deleted_at IS NULL`)[0]
         : undefined;
     if (input.kind === "export" && !source) return fail(err.notFound("Base"));
     const name = input.kind === "import" ? input.name : source!.name;
@@ -296,7 +299,7 @@ export async function downloadTransfer(
           const [chunk] = await sql<{ body: Uint8Array }[]>`SELECT c.body FROM grids.v2_transfer_chunks c
           JOIN grids.v2_transfers t ON t.id=c.transfer_id
           WHERE t.id=${id}::uuid AND t.status='ready' AND t.expires_at>now() AND c.side='output' AND c.part=${part}
-            AND EXISTS (SELECT 1 FROM grids.v2_base_access ba JOIN auth.access a ON a.id=ba.access_id
+            AND EXISTS (SELECT 1 FROM grids.v2_base_access ba JOIN grids.v2_bases b ON b.id=ba.base_id AND b.deleted_at IS NULL JOIN auth.access a ON a.id=ba.access_id
               WHERE ba.base_id=t.source_base_id AND ${basePrincipalCondition(caller.accessSubject)} AND a.permission IN ('read','write','admin'))`;
           signal.throwIfAborted();
           if (cancelled) return;
@@ -304,7 +307,7 @@ export async function downloadTransfer(
             // A lost artifact becomes retryable state; revocation simply stops delivering bytes.
             await sql`UPDATE grids.v2_transfers t SET status='failed',error='artifact_missing',updated_at=now()
             WHERE t.id=${id}::uuid AND t.status='ready' AND EXISTS (
-              SELECT 1 FROM grids.v2_base_access ba JOIN auth.access a ON a.id=ba.access_id
+              SELECT 1 FROM grids.v2_base_access ba JOIN grids.v2_bases b ON b.id=ba.base_id AND b.deleted_at IS NULL JOIN auth.access a ON a.id=ba.access_id
               WHERE ba.base_id=t.source_base_id AND ${basePrincipalCondition(caller.accessSubject)} AND a.permission IN ('read','write','admin'))`;
             throw new Error("transfer_artifact_missing");
           }
@@ -328,7 +331,7 @@ export const transferReadPermission = async (row: TransferRow, db: SQL = sql) =>
   (
     await getEffectivePermissions(
       {
-        accessIds: db`SELECT access_id FROM grids.v2_base_access WHERE base_id=${row.source_base_id}::uuid`,
+        accessIds: db`SELECT access_id FROM grids.v2_base_access ba JOIN grids.v2_bases b ON b.id=ba.base_id WHERE base_id=${row.source_base_id}::uuid AND b.deleted_at IS NULL`,
         subjects: [row.subject],
       },
       db,
@@ -338,10 +341,13 @@ export const transferReadPermission = async (row: TransferRow, db: SQL = sql) =>
 /** Import promotion is one Postgres transaction: grant, directory row, audit and ready status appear together. */
 export async function publishImportedBase(row: TransferRow, token: string): Promise<void> {
   await sql.begin(async (tx) => {
+    // PostgreSQL 15-compatible bounds. The final update enforces the full publication deadline;
+    // GC's grace also covers that statement, idle time before COMMIT, and COMMIT itself.
+    await tx.unsafe(`SET LOCAL statement_timeout = '${IMPORT_PUBLISH_MS}ms'`);
+    await tx.unsafe(`SET LOCAL idle_in_transaction_session_timeout = '${IMPORT_PUBLISH_MS}ms'`);
     if (!(await lockAccessMutationAuthority({ subject: row.subject }, tx))) throw new Error("import_authority_revoked");
-    const [current] = await tx<TransferRow[]>`SELECT * FROM grids.v2_transfers WHERE id=${row.id}::uuid FOR UPDATE`;
-    if (!current || current.status !== "running" || current.run_token !== token || current.expires_at <= new Date())
-      throw new Error("transfer_stopped");
+    const [current] = await tx<TransferRow[]>`SELECT * FROM grids.v2_transfers WHERE id=${row.id}::uuid AND expires_at > now() FOR UPDATE`;
+    if (!current || current.status !== "running" || current.run_token !== token) throw new Error("transfer_stopped");
     const principal: Principal =
       row.subject.type === "user"
         ? { type: "user", userId: row.subject.userId }
@@ -361,6 +367,10 @@ export async function publishImportedBase(row: TransferRow, token: string): Prom
       tx,
     );
     await tx`DELETE FROM grids.v2_transfer_chunks WHERE transfer_id=${row.id}::uuid AND side='input'`;
-    await tx`UPDATE grids.v2_transfers SET status='ready',stage='done',reserved_bytes=0,updated_at=now() WHERE id=${row.id}::uuid`;
+    const promoted = await tx`UPDATE grids.v2_transfers SET status='ready',stage='done',reserved_bytes=0,updated_at=now()
+      WHERE id=${row.id}::uuid AND expires_at > clock_timestamp()
+        AND clock_timestamp() < transaction_timestamp() + ${IMPORT_PUBLISH_MS} * interval '1 millisecond'
+      RETURNING id`;
+    if (promoted.length === 0) throw new Error("transfer_stopped");
   });
 }
