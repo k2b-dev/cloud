@@ -737,7 +737,7 @@ test("write mode sends the saved Markdown and no collaboration state, which load
 
 test("the preview shares the incomplete-history notice with the editor", async () => {
   const html = await renderEditorPage({ historyIncomplete: true });
-  const [notice] = await select(html, '#notebook-note-preview [role="status"]');
+  const [notice] = await select(html, '#notebook-note-preview [data-k2-part="Notice"][data-tone="warn"]');
   expect(notice?.text).toContain("Einige Änderungen der Notiz konnten nicht wiederhergestellt werden");
 });
 

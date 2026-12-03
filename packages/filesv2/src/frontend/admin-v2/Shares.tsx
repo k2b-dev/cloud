@@ -1,7 +1,8 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { refreshCurrentPath } from "@k2b/ssr/nav";
+import { mutation } from "@k2b/stdlib/solid";
 import { Avatar, Bar, Button, Canvas, confirm, Facts, Icon, type NavProps, Pane, Tabs, useLocale, useToast } from "@k2b/ui/v2";
-import { createSignal, For, Show } from "solid-js";
+import { For, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { SharePage, ShareView } from "../../contracts";
 import { type AdminLocation, type AdminSnapshot, adminHref } from "../admin-location";
@@ -31,28 +32,48 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
   const href = (patch: Partial<AdminLocation>) => adminHref(location(), patch);
   const uploadsTab = () => location().tab === "uploads";
   const open = () => (location().open ? props.shares.items.find((share) => share.id === location().open) : undefined);
-  const [busy, setBusy] = createSignal(false);
-  const revoke = async (share: ShareView) => {
-    if (busy()) return;
-    if (
-      !(await confirm({
-        title: t().revokeQuestion({ name: share.title }),
-        description: t().revokeText,
-        confirm: t().revoke,
-        cancel: t().cancel,
-      }))
-    )
-      return;
-    setBusy(true);
-    try {
-      await read(await apiClient.admin.shares[":id"].revoke.$post({ param: { id: share.id } }), t().failed);
-      toast(t().revoked, { status: "ok" });
-      refreshCurrentPath();
-    } catch (error) {
-      toast(error instanceof Error && error.message ? error.message : t().failed, { status: "bad" });
-    } finally {
-      setBusy(false);
+  const createRevocation = () =>
+    mutation.create({
+      // The detail and its Button can close; retry the confirmed share from this invocation.
+      onError: (error, _context, run) => toast(error.message, { status: "bad", retry: run.retry }),
+      mutation: async (share: ShareView, { abortSignal }) => {
+        await read(
+          await apiClient.admin.shares[":id"].revoke.$post({ param: { id: share.id } }, { init: { signal: abortSignal } }),
+          t().failed,
+        );
+        toast(t().revoked, { status: "ok" });
+        refreshCurrentPath();
+      },
+    });
+  const revocations = new Map<string, ReturnType<typeof createRevocation>>();
+  const revocationFor = (id: string) => {
+    let revocation = revocations.get(id);
+    if (!revocation) {
+      revocation = createRevocation();
+      revocations.set(id, revocation);
     }
+    return revocation;
+  };
+  const RevocationButton = (button: { id: string; share: ShareView; detail?: boolean }) => {
+    const revocation = revocationFor(button.id);
+    const revoke = async () => {
+      const share = button.share;
+      if (
+        !(await confirm({
+          title: t().revokeQuestion({ name: share.title }),
+          description: t().revokeText,
+          confirm: t().revoke,
+          cancel: t().cancel,
+        }))
+      )
+        return;
+      await revocationFor(share.id).mutate(share);
+    };
+    return (
+      <Button variant={button.detail ? undefined : "ghost"} mutation={revocation} failed={false} action={revoke}>
+        {button.detail ? t().revokeLink : t().revoke}
+      </Button>
+    );
   };
   const kindWord = (share: ShareView) => (share.kind === "inbox" ? t().uploadLink : t().downloadLink);
   const expiry = (share: ShareView) =>
@@ -182,9 +203,7 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
                                   <td data-end="">
                                     <Show when={share.state === "active"}>
                                       <span class="fa-ra">
-                                        <Button variant="ghost" disabled={busy()} onClick={() => void revoke(share)}>
-                                          {t().revoke}
-                                        </Button>
+                                        <RevocationButton id={share.id} share={share} />
                                       </span>
                                     </Show>
                                   </td>
@@ -250,12 +269,12 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
                                   <Button variant="ghost" icon="x" label={t().close} href={href({ open: undefined })} />
                                 </div>
                               </div>
-                              <Show when={share().state === "active"}>
-                                <div class="fa-acts">
-                                  <Button disabled={busy()} onClick={() => void revoke(share())}>
-                                    {t().revokeLink}
-                                  </Button>
-                                </div>
+                              <Show when={share().state === "active" ? share().id : undefined} keyed>
+                                {(id) => (
+                                  <div class="fa-acts">
+                                    <RevocationButton id={id} share={share()} detail />
+                                  </div>
+                                )}
                               </Show>
                             </div>
                             <div class="fa-dsec">

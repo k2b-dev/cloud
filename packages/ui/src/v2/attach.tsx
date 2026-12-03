@@ -1,7 +1,8 @@
-import { resolveUiMessages } from "../intl/messages";
 import { keyboardPlatform } from "../intl/shortcut";
 import type { GripHandle, Live } from "./attach-live";
 import type { ConfirmOptions } from "./overlays";
+import type { RailParts } from "./rail-base";
+import { keepSidebar } from "./rail-keep";
 import type { ToastOptions } from "./toast";
 import { resolveWorkspaceMessages } from "./workspace-messages";
 
@@ -160,7 +161,6 @@ const closeNotice = () => {
 const showNotice = () => {
   if (notice?.dataset.retried === String(retried)) return;
   closeNotice();
-  const t = resolveUiMessages();
   const words = resolveWorkspaceMessages();
   // the v2 scope of the workspace, beside the page's other content
   const scope = document.createElement("div");
@@ -181,7 +181,7 @@ const showNotice = () => {
   text.textContent = words.controlsFailed;
   if (!retried)
     item.append(
-      button(t.retry, () => {
+      button(words.retry, () => {
         retried = true;
         closeNotice();
         const waiting = [...pending];
@@ -192,7 +192,7 @@ const showNotice = () => {
   else
     item.append(
       button(words.reloadPage, () => window.location.reload()),
-      button(t.close, () => {
+      button(words.close, () => {
         closeNotice();
         const waiting = [...pending];
         pending.clear();
@@ -355,36 +355,60 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
   // it comes alive then, so its name and values follow the sidebar
   let wakeSeam: (() => void) | undefined;
   if (element.hasAttribute("data-collapsible") && aside && seam) {
-    const focus = document.activeElement;
+    // the last focus in the sidebar or on its seam: the module hands it on, also one the phone took while it loaded
+    let focus = document.activeElement;
     let gone = false;
-    const rail = import("./rail-base").then(
-      (base) => (gone ? undefined : { keep: base.keepSidebar, ...base.mountRail(aside, seam, host, focus) }),
-      () => undefined,
-    );
+    // Without its module the rail hands no focus on and closes no menu. A load that fails is tried again by the next use;
+    // a deed that needed it says so with the notice's "Retry", which hands the focus on once it is there.
+    let rail: Promise<RailParts | undefined> | undefined;
+    const loadRail = () =>
+      (rail ??= import("./rail-base").then(
+        (base) => (gone ? undefined : base.mountRail(aside, seam, host, focus)),
+        () => (rail = undefined),
+      ));
+    void loadRail();
+    for (const part of [aside, seam]) {
+      listen(part, "focusin", (event) => {
+        if (event.target instanceof Element) focus = event.target;
+        void loadRail();
+      });
+      // a focus the person moved away is not to be handed on; only one that hiding the sidebar took away is
+      listen(part, "focusout", (event) => {
+        if (event.target instanceof Element && event.target.getClientRects().length) focus = null;
+      });
+    }
+    const settle = (held: Element | null) => {
+      const entry: Waiting = {
+        owner: element,
+        run: () =>
+          void loadRail().then((parts) => {
+            if (parts) parts.settle(held);
+            else if (!gone) {
+              pending.add(entry);
+              showNotice();
+            }
+          }),
+        drop: () => {},
+      };
+      entry.run();
+    };
     stops.push(() => {
       gone = true;
-      void rail.then((parts) => parts?.stop());
+      void rail?.then((parts) => parts?.stop());
     });
     const tell = (collapsed: boolean) => {
-      const page = () => {
-        const now = pageOptions();
-        return typeof now === "object" ? now : undefined;
-      };
-      const told = options.onSidebarCollapsedChange ?? page()?.onSidebarCollapsedChange;
+      const now = pageOptions();
+      const entry = typeof now === "object" ? now : undefined;
+      const told = options.onSidebarCollapsedChange ?? entry?.onSidebarCollapsedChange;
       told?.(collapsed);
-      void rail.then((parts) => {
-        // the mark's cookie keeps it; else the page's frame entry hears it, also one that came meanwhile or still comes
-        if (parts?.keep(collapsed) || told) return;
-        const entry = page();
-        if (entry) entry.onSidebarCollapsedChange?.(collapsed);
-        else Reflect.set(document, pageKey, collapsed);
-      });
+      // the mark's cookie keeps it; else the page's frame entry, once it comes, hears it
+      if (!keepSidebar(collapsed) && !told && !entry) Reflect.set(document, pageKey, collapsed);
     };
     const set = (collapsed: boolean) => {
       if (element.hasAttribute("data-collapsed") === collapsed) return;
       const held = document.activeElement;
       element.toggleAttribute("data-collapsed", collapsed);
-      void rail.then((parts) => parts?.settle(held));
+      settle(held);
       wakeSeam?.();
       tell(collapsed);
     };

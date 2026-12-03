@@ -503,7 +503,8 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
   const base = mailboxData(source);
   const data = {
     ...base,
-    identities: base.identities.map((identity) => ({
+    // `?sender=none`: no sender identity, so this mailbox cannot send
+    identities: (url.searchParams.get("sender") === "none" ? [] : base.identities).map((identity) => ({
       ...identity,
       label: "Kontakt",
       displayName: "Kontakt",
@@ -532,9 +533,13 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
     mailbox: { ...data.mailbox, name: "Kontakt" },
     // The server names the list in the page's language (service/workspace.ts: the mailbox's start, without a folder, is
     // "Alle E-Mails"); the shared fixture's is English.
-    listTitle: german
-      ? (savedViewNames[data.listTitle] ?? (data.listTitle === "All mail" ? "Alle E-Mails" : data.listTitle))
-      : data.listTitle,
+    listTitle: data.eventsMode
+      ? german
+        ? "Ereignisse"
+        : "Events"
+      : german
+        ? (savedViewNames[data.listTitle] ?? (data.listTitle === "All mail" ? "Alle E-Mails" : data.listTitle))
+        : data.listTitle,
     // The shared fixture's saved views are English; the German page names them in German.
     savedViews: german ? data.savedViews.map((view) => ({ ...view, name: savedViewNames[view.name] ?? view.name })) : data.savedViews,
     folders: data.folders
@@ -548,12 +553,14 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
     scheduledCount: 3,
     draftsPage: data.draftsMode ? v2Drafts(url, now) : data.draftsPage,
     // `&reader=1`: a member who may only read the mailbox
+    // `&admin=1`: a person who manages the mailbox
+    ...(url.searchParams.has("admin") ? { permission: "admin" as const } : {}),
     ...(url.searchParams.has("reader") ? { permission: "read" as const } : {}),
     scheduledPage: data.scheduledMode ? v2Scheduled(url, now) : data.scheduledPage,
     viewCounts: { ...data.viewCounts, needs_action: 5, mine: 3, waiting: 4 },
     // `?listError=<code>`: the list as the server answers a failed load; a search that is not valid brings no rows
-    // Drafts and the Outbox list their own entries, never conversations (as the server answers)
-    listItems: listError(url) === "invalid_search" || data.draftsMode || data.scheduledMode ? [] : items,
+    // Drafts, the Outbox and Events list their own entries, never conversations (as the server answers)
+    listItems: listError(url) === "invalid_search" || data.draftsMode || data.scheduledMode || data.eventsMode ? [] : items,
     nextListCursor: null,
     listError: listError(url),
     doneTodayCounts: { doneToday: 12, doneByAutomation: 5 },

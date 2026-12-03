@@ -33,11 +33,12 @@ import { linkOr } from "./link";
 import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./marks";
 import { BarFold, Menu, type MenuEntry, type MenuItem } from "./menu";
 import { useOverlayMessages } from "./overlay-messages";
+import { createPaneFloat, PaneFloatContext } from "./pane-float";
 import { Empty, PlaceholderValue } from "./states";
 import { type StatusToolbar, StatusToolbarContext } from "./status-toolbar";
 import { type Action, columnPx, draggable, type OnNavigate, type PaneWidth, type Person, type Status, type Width } from "./types";
 import { retainedWidth, type WidthPersistence, widthCookieAttrs, writeWidthCookie } from "./width-cookie";
-import { useWorkspaceMessages } from "./workspace-messages";
+import { resolveWorkspaceMessages } from "./workspace-messages";
 
 // ── Grip ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -340,8 +341,8 @@ const HeadBlockContext = createContext<HeadBlock>();
  */
 export const Workspace = (props: WorkspaceProps) => {
   const t = useUiMessages();
-  const words = useWorkspaceMessages();
   const locale = useLocale();
+  const words = () => resolveWorkspaceMessages(locale());
   const layout = useContext(LayoutContext);
   const width = () => props.sidebarWidth ?? sidebarDefault;
   // A part passed as JSX is made once, here, and read from here: reading the prop again would make it again (the
@@ -747,7 +748,22 @@ export const Pane = (props: PaneProps) => {
   });
   // whether the status is a toolbar of the list (StatusRow, FilterBar): only a toolbar joins the head as one block
   const [toolbars, setToolbars] = createSignal<readonly StatusToolbar[]>([]);
-  const status = resolveChildren(() => <StatusToolbarContext.Provider value={setToolbars}>{props.status}</StatusToolbarContext.Provider>);
+  // the pane's floating bars, never two at once (pane-float.ts): its head, status and content share them
+  const float = createPaneFloat();
+  // The content is made first, also on the server: its floating bars tell the pane which of them shows before the
+  // status row (which may take what is chosen) is made, so the server's picture is the live one.
+  const content = resolveChildren(() => (
+    <ColumnsContext.Provider value={undefined}>
+      <PaneFloatContext.Provider value={float}>
+        <InnerContext.Provider value={registerInner}>{props.children}</InnerContext.Provider>
+      </PaneFloatContext.Provider>
+    </ColumnsContext.Provider>
+  ));
+  const status = resolveChildren(() => (
+    <PaneFloatContext.Provider value={float}>
+      <StatusToolbarContext.Provider value={setToolbars}>{props.status}</StatusToolbarContext.Provider>
+    </PaneFloatContext.Provider>
+  ));
   // the head's bar takes the toolbar between its start and its end, and says what it made of it
   const [block, setBlock] = createSignal<string>();
   const head = resolveChildren(() => {
@@ -765,7 +781,11 @@ export const Pane = (props: PaneProps) => {
         tell: setBlock,
       };
     };
-    return <HeadBlockContext.Provider value={claim}>{props.head}</HeadBlockContext.Provider>;
+    return (
+      <PaneFloatContext.Provider value={float}>
+        <HeadBlockContext.Provider value={claim}>{props.head}</HeadBlockContext.Provider>
+      </PaneFloatContext.Provider>
+    );
   });
   let section: HTMLElement | undefined;
   const sheet = () => props.detail === true && props.phone === "sheet" && props.back !== undefined;
@@ -874,9 +894,7 @@ export const Pane = (props: PaneProps) => {
         </div>
       </Show>
       <div class="k2-scroll" data-scroll-preserve={props.scrollKey}>
-        <ColumnsContext.Provider value={undefined}>
-          <InnerContext.Provider value={registerInner}>{props.children}</InnerContext.Provider>
-        </ColumnsContext.Provider>
+        {content()}
       </div>
     </section>
   );

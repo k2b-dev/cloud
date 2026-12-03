@@ -184,6 +184,26 @@ test("on the phone Escape closes the panel's sheet first and leaves the menu ope
       await page.keyboard.press("Escape");
       await panel(page).waitFor({ state: "detached" });
       expect(await page.locator('[role="menu"]').count()).toBe(1);
+      await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "Notiz und Zeit …");
+      expect(await focused(page)).toBe("Notiz und Zeit …");
+    },
+    { width: 390, touch: true },
+  );
+});
+
+test("Escape returns a phone panel to its entry when the menu held focus at open", async () => {
+  await withPage(
+    async (page) => {
+      await page.getByRole("button", { name: "Später" }).tap();
+      await sheetAtRest(page);
+      // WebKit can leave the tap's focus on the menu container. Keep that opening state deterministic.
+      await page.locator('[role="menu"]').focus();
+      await entry(page).dispatchEvent("click");
+      await panel(page).waitFor();
+      await page.keyboard.press("Escape");
+      await panel(page).waitFor({ state: "detached" });
+      expect(await page.locator('[role="menu"]').count()).toBe(1);
+      await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "Notiz und Zeit …");
       expect(await focused(page)).toBe("Notiz und Zeit …");
     },
     { width: 390, touch: true },

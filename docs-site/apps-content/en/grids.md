@@ -708,10 +708,18 @@ send, a note counts the fields that still need an answer, and each field keeps
 its own error. Single choices with up to four options appear as radio buttons
 when required or given an initial choice. Optional choices without an initial
 choice and longer option lists use a dropdown. Optional dropdowns can be cleared.
-When the server refuses the answers, its reason stands beside the send button and
-the fields stay open. When the server fails or the connection is lost, the form
+When the server refuses a first send, its reason stands beside the send button and
+the fields stay open; when it refuses a retry, the first send may still have
+arrived, so the answers stay locked and **Discard** starts over. When the server fails or the connection is lost, the form
 says that sending is not confirmed, locks the fields, and **Try again** sends the
-same answers once more. They are recorded only once.
+same answers once more. They are recorded only once. A reload of the same tab shows
+the locked form again. The unconfirmed answers are removed when sending is
+confirmed, when the server refuses a first send, with **Discard**, after a sign-out in any tab of this browser (also answers sent without signing in), when the
+form is opened any other way (also with the browser's Back), when its author
+changes it, and when the tab is closed. **Discard** starts the form over; **Undo** brings the same answers back.
+Two people who are not signed in cannot be told apart in one tab: a reload of the
+page shows the answers to whoever reloads it. If the browser cannot keep the
+answers, the form says that a reload would lose them.
 
 After a successful send, the confirmation shows **Your answers**, including the
 choice labels, formatted dates and amounts, and linked record titles. Empty

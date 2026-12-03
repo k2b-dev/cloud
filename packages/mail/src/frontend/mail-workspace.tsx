@@ -42,7 +42,6 @@ import { createMailEventsFeed, MailEventsFeed } from "./_components/MailEventsFe
 import { MAIL_LIST_MIN, MAIL_READER_MIN, MailListHandle, MailListShareStyle, mailListPercent } from "./_components/MailListHandle";
 import MailScheduledView from "./_components/MailScheduledView";
 import { observeMailUserPreferences, readMailUserPreferences, writeMailUserPreferences } from "./_components/MailSettingsStore";
-import type { MailSidebarMailbox, MailSidebarOpenMailbox } from "./_components/MailSidebar";
 import { MailboxViewTabs, MailSearchFilter } from "./_components/MailWorkspaceHead";
 import { MailSearchInput } from "./_components/MailWorkspaceSearch";
 import { createMailActionOutcomes, type MailActionCommand, type MailActionFailureReport } from "./_components/mail-action-outcomes";
@@ -145,6 +144,7 @@ import {
 import { createMailboxSearch } from "./_components/mailbox-search";
 import type { MailDraftReaderData } from "./_components/v2/MailDraftReaderV2";
 import { automationLogHref } from "./automation-log-href";
+import type { MailSidebarMailbox, MailSidebarOpenMailbox } from "./mail-sidebar-types";
 import { mailWorkspaceMessages } from "./mail-workspace-messages";
 import { assertCursorProgress } from "./pagination";
 
