@@ -92,7 +92,7 @@ export const VenueTodayDataSchema = z
       .int()
       .nonnegative()
       .nullable()
-      .describe("People still needed over the coming two weeks; null when the venue has more than 100 shifts then."),
+      .describe("People still needed over the coming two weeks; null when more than 100 shifts are configured for them."),
     nextShift: z
       .object({ startsAt: TimestampSchema, endsAt: TimestampSchema })
       .strict()

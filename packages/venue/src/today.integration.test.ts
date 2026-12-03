@@ -107,7 +107,7 @@ suite("the venue tile", () => {
     }
   });
 
-  test("with more than 100 shifts in two weeks it names that instead of summing some of them (#5297)", async () => {
+  test("with more than 100 configured shifts it names that instead of summing some of them (#5297)", async () => {
     for (let index = 1; index <= 101; index++)
       await sql`INSERT INTO venue.shift_templates (short_id, venue_id, weekday, title, start_time, end_time, min_people)
         VALUES (${testShortId()}, ${venueIds[0]!}::uuid, ${index % 7}, ${`Schicht ${index}`}, '08:00', '09:00', 1)`;
@@ -115,12 +115,7 @@ suite("the venue tile", () => {
     expect(data).toMatchObject({ venueId: short, shifts: [], freeSpots: null });
     expect(view?.blocks).toEqual([
       { kind: "Status", items: [{ tone: "ok", text: "Jetzt geöffnet" }] },
-      {
-        kind: "List",
-        items: [],
-        row: { id: ["id"], title: ["title"] },
-        empty: "Mehr als 100 Schichten in zwei Wochen.",
-      },
+      { kind: "Text", text: "Zu viele Schichten eingerichtet, um sie hier zu zählen." },
     ]);
   });
 });

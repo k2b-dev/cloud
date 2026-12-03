@@ -244,7 +244,7 @@ const runVenueToday = async (
     venue.publicEnabled ? venueService.status(venue, now, false, context.locale) : null,
     size === "small"
       ? []
-      : // as Venue shift lists, the tile reads at most 100 shifts; with more it says so instead of a partial sum
+      : // as Venue shift lists, the tile reads at most 100 configured shifts; with more it says so instead of a partial sum
         venueService.templates
           .listRange(venue, { days: 14, limit: TODAY_SHIFTS_READ + 1 })
           .then((templates) =>

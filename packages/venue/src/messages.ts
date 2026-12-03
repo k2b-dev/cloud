@@ -329,7 +329,7 @@ export const venueMessages = i18n.define({
       widgetStatusUnavailable: "Status unavailable",
       widgetNoStatus: "No public status",
       widgetFreeSpots: ({ count }: { count: number }): string => (count === 1 ? "spot still free" : "spots still free"),
-      widgetTooManyShifts: "More than 100 shifts in two weeks",
+      widgetTooManyShifts: "Too many shifts configured to count them here.",
       widgetNextShift: "Your next shift",
       widgetNoUpcoming: "No upcoming shifts",
       widgetShiftShort: ({ shift, count }: { shift: string; count: number }) =>
@@ -966,7 +966,7 @@ export const venueMessages = i18n.define({
       widgetStatusUnavailable: "Status nicht verfügbar",
       widgetNoStatus: "Kein öffentlicher Status",
       widgetFreeSpots: ({ count }) => (count === 1 ? "Platz noch frei" : "Plätze noch frei"),
-      widgetTooManyShifts: "Mehr als 100 Schichten in zwei Wochen",
+      widgetTooManyShifts: "Zu viele Schichten eingerichtet, um sie hier zu zählen.",
       widgetNextShift: "Deine nächste Schicht",
       widgetNoUpcoming: "Keine anstehenden Schichten",
       widgetShiftShort: ({ shift, count }) => (count === 1 ? `im ${shift} fehlt eine Person` : `im ${shift} fehlen ${count} Personen`),
