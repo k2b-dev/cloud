@@ -35,20 +35,32 @@ const mount = (locale: string, dialog: (close: () => void) => JSX.Element): Prom
     stop = render(() => <LocaleProvider locale={locale}>{dialog(close)}</LocaleProvider>, host);
   });
 
+/** What a run changed, in words: "1 added · 2 updated", or "No changes". */
+const changesOf = (run: AiMemoryLearningRun, text: (value: string) => string) =>
+  [
+    run.addedCount ? `${run.addedCount} ${text("added")}` : "",
+    run.updatedCount ? `${run.updatedCount} ${text("updated")}` : "",
+    run.mergedCount ? `${run.mergedCount} ${text("merged")}` : "",
+    run.retiredCount ? `${run.retiredCount} ${text("retired")}` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ") || text("No changes");
+
 const useRunWords = () => {
   const text = useAssistantText();
   return {
     text,
-    summary: (run: AiMemoryLearningRun) =>
+    summary: (run: AiMemoryLearningRun) => changesOf(run, text),
+    kind: (run: AiMemoryLearningRun) => text(run.kind === "workflow" ? "Repeated workflow" : "Chat turn"),
+    /** State, kind and, for a run that ended with changes or failed, what changed. */
+    line: (run: AiMemoryLearningRun) =>
       [
-        run.addedCount ? `${run.addedCount} ${text("added")}` : "",
-        run.updatedCount ? `${run.updatedCount} ${text("updated")}` : "",
-        run.mergedCount ? `${run.mergedCount} ${text("merged")}` : "",
-        run.retiredCount ? `${run.retiredCount} ${text("retired")}` : "",
+        { running: text("Running"), ok: text("Learned"), skipped: text("No changes"), failed: text("Failed") }[run.status],
+        text(run.kind === "workflow" ? "Repeated workflow" : "Chat turn"),
+        run.status === "ok" || run.status === "failed" ? changesOf(run, text) : "",
       ]
         .filter(Boolean)
-        .join(" · ") || text("No changes"),
-    kind: (run: AiMemoryLearningRun) => text(run.kind === "workflow" ? "Repeated workflow" : "Chat turn"),
+        .join(" · "),
     status: (run: AiMemoryLearningRun) =>
       ({ running: text("Running"), ok: text("Learned"), skipped: text("No changes"), failed: text("Failed") })[run.status],
     /** Only a learned or a failed run asks for attention; the others say their state in words. */
@@ -167,7 +179,8 @@ function LearningActivity(props: { close: () => void }) {
               <For each={loaded().runs}>
                 {(run) => (
                   <Row
-                    lines={[run.conversationTitle, `${words.kind(run)} · ${words.summary(run)}`]}
+                    // Its state in words, all four: the dot alone would tell learned from failed only by colour.
+                    lines={[run.conversationTitle, words.line(run)]}
                     time={formatTime(run.createdAt, locale())}
                     state={words.state(run) ? { status: words.state(run)!, label: words.status(run) } : undefined}
                     href={

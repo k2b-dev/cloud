@@ -3,7 +3,7 @@ import type { AiApprovalPreferenceView, AiMemory, AiMemoryKind, AiPeopleModels, 
 import { files as browserFiles } from "@k2b/stdlib/browser";
 import { LocaleProvider, useLocale } from "@k2b/ui";
 import { Button, confirm, Dialog, Facts, Field, Input, Menu, overlayParent, Select, useToast } from "@k2b/ui/v2";
-import { createMemo, createResource, createSignal, For, type JSX, Show } from "solid-js";
+import { createEffect, createMemo, createResource, createSignal, For, type JSX, on, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { assistantApi } from "../../api/client";
 import type { AssistantSkillEditorRequest } from "../AssistantSkillsSettings";
@@ -24,7 +24,7 @@ const MEMORY_MAX_CHARS = 500;
 /** Present only while the operator offers the OpenAI-compatible API. */
 export type OpenAiApiAccess = { baseUrl: string; models: AiPeopleModels["options"] };
 /** What Gustav's settings page shows first: the person's settings and, when it is on, the OpenAI-compatible API. */
-export type AssistantPrefsSeed = { prefs: AiUserPrefs; access: OpenAiApiAccess | null };
+export type AssistantPrefsSeed = { prefs: AiUserPrefs; access: OpenAiApiAccess | null; skills?: AiSkillSummary[] };
 
 /** The tab shows where to connect; keys stay in the profile, so there is one place to review and revoke them. */
 export const loadOpenAiApiAccess = async (): Promise<OpenAiApiAccess | null> => {
@@ -270,6 +270,10 @@ export function ApiAccessTab(props: { access: OpenAiApiAccess }) {
   );
 }
 
+/** The same words, whatever their case or Unicode form: NFC, lower case without a locale, so it reads the same everywhere. */
+export const sameWords = (left: string, right: string) =>
+  left.trim().normalize("NFC").toLowerCase() === right.trim().normalize("NFC").toLowerCase();
+
 /** Skills a screen holds before the list gets its search. */
 const SKILL_SEARCH_FROM = 10;
 
@@ -278,18 +282,25 @@ const SKILL_SEARCH_FROM = 10;
  * off, its deeds in a menu; adding is one press (write one or import a file). A failed deed says so as a toast that
  * offers to try again; a deed that went through is never offered again.
  */
-export function SkillsTab(props: { refreshKey: number; onOpenEditor: (request: AssistantSkillEditorRequest) => void }) {
+export function SkillsTab(props: {
+  refreshKey: number;
+  onOpenEditor: (request: AssistantSkillEditorRequest) => void;
+  /** The list the server read for this page, so its first picture shows it without a loader. */
+  initial?: readonly AiSkillSummary[];
+}) {
   const text = useAssistantText();
   const copy = useAssistantCopy();
   const toast = useToast();
   const [query, setQuery] = createSignal("");
   const [busyId, setBusyId] = createSignal<string | null>(null);
-  const [skills, { refetch }] = createResource(
-    () => props.refreshKey,
-    () => assistantApi.listSkills(),
-  );
-  // A resource in error throws when read: every read asks for the error first.
-  const list = () => (skills.error ? undefined : skills());
+  // Each read is one number; `false` while the server's list stands, so the first picture reads nothing and shows no
+  // loader. A changed Skill elsewhere (`refreshKey`) and each deed read again.
+  const [reads, setReads] = createSignal<number | false>(props.initial ? false : 0);
+  const reload = () => setReads((count) => (count === false ? 0 : count) + 1);
+  createEffect(on(() => props.refreshKey, reload, { defer: true }));
+  const [skills] = createResource(reads, () => assistantApi.listSkills());
+  // A resource in error throws when read: every read asks for the error first. While a read runs, the last list stays.
+  const list = () => (reads() === false ? props.initial : skills.error ? undefined : (skills.latest ?? props.initial));
   const filtered = createMemo(() => {
     const needle = query().trim().toLowerCase();
     return (list() ?? []).filter((skill) => !needle || skill.name.includes(needle) || skill.description.toLowerCase().includes(needle));
@@ -304,24 +315,25 @@ export function SkillsTab(props: { refreshKey: number; onOpenEditor: (request: A
     }
     try {
       props.onOpenEditor({ imported: await readAiSkillImport(file) });
-    } catch {
-      fail(text("Failed to import skill"), importSkill);
+    } catch (error) {
+      // The file itself is wrong (no SKILL.md, broken Markdown, too large): its reason, and no retry, which could not help.
+      toast(error instanceof Error && error.message ? error.message : text("Failed to import skill"), { status: "bad" });
     }
   };
   /** Runs a deed on a Skill; a change reads the list again after it, and a failed read says so in the list's place. */
-  const deed = async (skill: AiSkillSummary, run: () => Promise<unknown>, done: string | null, failed: string, reads: boolean) => {
+  const deed = async (skill: AiSkillSummary, run: () => Promise<unknown>, done: string | null, failed: string, rereads: boolean) => {
     if (busyId()) return;
     setBusyId(skill.id);
     try {
       await run();
     } catch {
       setBusyId(null);
-      fail(failed, () => deed(skill, run, done, failed, reads));
+      fail(failed, () => deed(skill, run, done, failed, rereads));
       return;
     }
     if (done) toast(done, { status: "ok" });
-    if (reads) await Promise.resolve(refetch()).catch(() => undefined);
     setBusyId(null);
+    if (rereads) reload();
   };
   const download = (skill: AiSkillSummary, save: (detail: AiSkill) => void | Promise<void>) =>
     deed(skill, async () => save(await assistantApi.getSkill(skill.id)), null, text("Failed to load skill"), false);
@@ -370,7 +382,8 @@ export function SkillsTab(props: { refreshKey: number; onOpenEditor: (request: A
   };
   const meta = (skill: AiSkillSummary) =>
     [
-      skill.description,
+      // A description that only repeats the name says nothing new.
+      sameWords(skill.description, skill.name) ? "" : skill.description,
       skill.referenceCount ? copy().referenceCount({ count: skill.referenceCount }) : "",
       skill.source ? copy().fromApp({ app: skill.source.appName }) : "",
       skill.manualOnly ? text("Only when selected") : "",
@@ -411,7 +424,7 @@ export function SkillsTab(props: { refreshKey: number; onOpenEditor: (request: A
               <ReadState
                 loading={skills.loading}
                 failed={skills.error ? text("Could not load skills") : false}
-                onRetry={() => void refetch()}
+                onRetry={reload}
                 loadingText={text("Loading skills")}
               />
             }

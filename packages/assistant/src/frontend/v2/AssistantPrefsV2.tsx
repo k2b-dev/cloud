@@ -347,7 +347,10 @@ export default function AssistantPrefsV2(props: {
                       <ChatTab suggest={suggest() ?? loaded().prefs.suggestNextMessage} onSuggestChange={setSuggest} />
                     </Match>
                     <Match when={props.tab === "skills"}>
-                      <Show when={skillEditor()} fallback={<SkillsTab refreshKey={skillsRefresh()} onOpenEditor={setSkillEditor} />}>
+                      <Show
+                        when={skillEditor()}
+                        fallback={<SkillsTab refreshKey={skillsRefresh()} onOpenEditor={setSkillEditor} initial={loaded().skills} />}
+                      >
                         {(request) => (
                           <AssistantSkillEditor
                             request={request()}

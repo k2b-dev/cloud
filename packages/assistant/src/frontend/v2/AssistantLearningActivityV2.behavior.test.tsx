@@ -46,7 +46,17 @@ test("the activity lists each run and opens its details; a failed read says so a
   let fail = true;
   const list = spyOn(assistantApi, "listMemoryLearningRuns").mockImplementation(async () => {
     if (fail) throw new Error("offline");
-    return { runs: [run], page: 1, perPage: 20, total: 1 };
+    return {
+      runs: [
+        run,
+        { ...run, id: "run2", conversationTitle: "Wochenplan", status: "running" as const, addedCount: 0, changes: [] },
+        { ...run, id: "run3", conversationTitle: "Mahnung", status: "failed" as const, addedCount: 0, error: "timeout", changes: [] },
+        { ...run, id: "run4", conversationTitle: "Rechnung", status: "skipped" as const, addedCount: 0, changes: [] },
+      ],
+      page: 1,
+      perPage: 20,
+      total: 4,
+    };
   });
   cleanups.push(async () => {
     list.mockRestore();
@@ -61,6 +71,15 @@ test("the activity lists each run and opens its details; a failed read says so a
   [...dom.document.querySelectorAll<HTMLButtonElement>('[data-k2-part="Failed"] button')].at(-1)!.click();
   await waitFor(() => text().includes("Angebot Küche"));
   expect(text()).toContain("1 added");
+  // Each run says its state in words, not only by a dot's colour; a running run is not shown as finished.
+  const row = (title: string) =>
+    [...dom.document.querySelectorAll<HTMLElement>('[data-k2-part="Row"]')].find((element) => element.textContent?.includes(title))
+      ?.textContent ?? "";
+  expect(row("Angebot Küche")).toContain("Learned");
+  expect(row("Wochenplan")).toContain("Running");
+  expect(row("Wochenplan")).not.toContain("No changes");
+  expect(row("Mahnung")).toContain("Failed");
+  expect(row("Rechnung")).toContain("No changes");
   expect(dom.document.querySelector('a[href*="chat01"]')).not.toBeNull();
   [...dom.document.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Details")!.click();
   await waitFor(() => text().includes("Learning run details"));

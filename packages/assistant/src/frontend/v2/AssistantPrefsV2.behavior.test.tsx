@@ -73,6 +73,7 @@ const access: OpenAiApiAccess = {
 const mount = (start: {
   tab: AssistantPrefsTab;
   access?: OpenAiApiAccess | null;
+  skills?: AiSkillSummary[];
   answer?: (url: URL, init?: RequestInit) => Response | Promise<Response>;
 }) => {
   const dom = createDomTestHarness();
@@ -90,7 +91,12 @@ const mount = (start: {
   const dispose = render(
     () => (
       <LocaleProvider locale="en">
-        <AssistantPrefsV2 basePath="/app/assistant" tab={tab()} onTab={setTab} initial={{ prefs, access: start.access ?? null }} />
+        <AssistantPrefsV2
+          basePath="/app/assistant"
+          tab={tab()}
+          onTab={setTab}
+          initial={{ prefs, access: start.access ?? null, ...(start.skills ? { skills: start.skills } : {}) }}
+        />
       </LocaleProvider>
     ),
     dom.root,
@@ -465,4 +471,65 @@ test("a Skill deed that went through is never offered again: a failed read after
   await waitFor(() => h.text().includes("No skills yet. Create or import one to get started."));
   expect(deleteSkill).toHaveBeenCalledTimes(1);
   expect(readsAfter).toBe(2);
+});
+
+test("a Skill whose description only repeats its name shows the name once", async () => {
+  spyOn(assistantApi, "listMemories").mockResolvedValue([]);
+  const listSkills = spyOn(assistantApi, "listSkills").mockResolvedValue([
+    skill("s1", "angebote-pruefen", { description: "Angebote-Pruefen" }),
+    // The same words in another Unicode form (a decomposed ü) count as the same.
+    skill("s2", "prüfung", { description: "pru\u0308fung" }),
+    skill("s3", "wochenplan", { description: "Plant die Woche." }),
+  ]);
+  cleanups.push(() => listSkills.mockRestore());
+  const h = mount({ tab: "skills" });
+  const meta = (name: string) =>
+    [...h.root.querySelectorAll<HTMLElement>(".gs-r")].find((row) => row.textContent?.includes(name))?.querySelector(".gs-meta")
+      ?.textContent ?? null;
+  await waitFor(() => meta("wochenplan") !== null);
+  expect(meta("angebote-pruefen")).toBe("");
+  expect(meta("prüfung")).toBe("");
+  expect(meta("wochenplan")).toBe("Plant die Woche.");
+  const { sameWords } = await import("./assistant-prefs-tabs.port");
+  expect(sameWords("Straße", "STRASSE")).toBe(false);
+  expect(sameWords("İstanbul", "istanbul")).toBe(false);
+});
+
+test("the Skills tab shows the server's list on its first render: no read and no loader", async () => {
+  spyOn(assistantApi, "listMemories").mockResolvedValue([]);
+  const listSkills = spyOn(assistantApi, "listSkills").mockResolvedValue([]);
+  cleanups.push(() => listSkills.mockRestore());
+  const h = mount({ tab: "skills", skills: [skill("s1", "release-notes")] });
+  expect(h.text()).toContain("release-notes");
+  expect(h.text()).not.toContain("Loading skills");
+  await Bun.sleep(50);
+  expect(h.text()).toContain("release-notes");
+  // Only the head's count of the person's own Skills reads; the tab itself does not.
+  expect(listSkills.mock.calls.length).toBeLessThanOrEqual(1);
+  expect(h.root.querySelector('[role="alert"]')).toBeNull();
+});
+
+test("an import of a file that is no Skill says why, and offers no retry that could not help", async () => {
+  spyOn(assistantApi, "listMemories").mockResolvedValue([]);
+  const listSkills = spyOn(assistantApi, "listSkills").mockResolvedValue([]);
+  const { files } = await import("@k2b/stdlib/browser");
+  const notes = new File(["just notes"], "notes.txt", { type: "text/plain" });
+  // The single-file form of the picker; its overloads type the spy as the multi-file one.
+  const picker = spyOn(files, "showFileDialog").mockResolvedValue(notes as never);
+  cleanups.push(() => {
+    listSkills.mockRestore();
+    picker.mockRestore();
+  });
+  const h = mount({ tab: "skills", skills: [] });
+  const add = () => [...h.root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Add");
+  await waitFor(() => add() !== undefined);
+  add()!.click();
+  await waitFor(() => h.document.querySelector('[role="menuitem"]') !== null);
+  [...h.document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent?.trim() === "Import skill")!.click();
+  await waitFor(() => h.text().includes("Choose a SKILL.md or a skill ZIP."));
+  expect(h.text()).not.toContain("Failed to import skill");
+  const toast = [...h.document.querySelectorAll<HTMLElement>("[data-k2-part='Toast'], [role='status'], [role='alert']")].find((element) =>
+    element.textContent?.includes("Choose a SKILL.md"),
+  );
+  expect(toast?.querySelector("button")?.textContent ?? "").not.toMatch(/try again|retry/i);
 });
