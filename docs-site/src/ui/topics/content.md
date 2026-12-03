@@ -48,6 +48,12 @@ Values with their labels; `mono` and `copy` make a key, a token or an ID easy to
 
 <Props of="Facts Fact" />
 
+### Code
+
+A command, a line of code or a program's output in monospace, with a button that copies it. Words break only between words: a path, an address or a flag stays whole, and a word wider than the line scrolls the block sideways. A wrapped line goes on a little further in. Where the text goes on beyond an edge, that edge fades. After a copy the button shows a tick or a warning for two seconds and is named "Copied" or "Not copied", in the inherited locale, and assistive technology hears it; nothing floats and nothing moves. `copy` copies another text (a command beside its output) or none; `terminal` draws a program's output dark, a number of rows high.
+
+<Props of="Code" />
+
 ### Tiles
 
 Like things to press, such as attachments and media files; each opens its file. A plain tile can carry its own deeds at its end: a copy button for a value (an endpoint's address) and its further deeds behind "…". `variant="media"` shows photos, pages and videos as a grid of pictures that people select.
@@ -125,7 +131,7 @@ Something that opens in place, such as the answer to a question. Its content is 
 ## Not in v2 yet
 
 - The menus of the Markdown editor: inside a `Canvas` the editor and its toolbar follow v2 (see [Editor](/en/frontend/editor)), but its bubble menu, slash menu and toolbar menus still open with the v1 look.
-- A code block with highlighting, and an image or video viewer.
+- A code block with highlighting (`Code` shows code without colours), and an image or video viewer.
 - A chart with `v2.css` alone: without the `@k2b/ui` stylesheet and a `.k2b-ui` ancestor it has no size.
 - A loading or failed state as high as a drawing: `Loading` and `Failed` hold rows, so the page moves while a chart loads.
 

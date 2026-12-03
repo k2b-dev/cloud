@@ -1,5 +1,11 @@
 /** Admin access to application-owned Sync diagnostics and recovery. */
-import type { SyncDeadLetterEntry, SyncDeadLetterKind, SyncDeadLetterStoreView, SyncScheduleView } from "../../services/sync-ops";
+import type {
+  SyncDeadLetterEntry,
+  SyncDeadLetterKind,
+  SyncDeadLetterStoreView,
+  SyncScheduleProblemView,
+  SyncScheduleView,
+} from "../../services/sync-ops";
 import { arg, type CloudCliContext, command, confirmFlag, flag } from "../index";
 import { apiGet, apiJson, printJsonOrTable, queryString } from "./shared";
 
@@ -10,6 +16,7 @@ export type SyncOverview = {
   deadLetters: (SyncDeadLetterEntry & { appId: string; store: string; kind: SyncDeadLetterKind })[];
   truncatedStores: string[];
   schedules: (SyncScheduleView & { appId: string; appName: string })[];
+  invalidSchedules?: (SyncScheduleProblemView & { appId: string; appName: string })[];
 };
 const filters = {
   app: flag.string({ description: "App ID" }),
@@ -152,11 +159,21 @@ export const syncCommands = [
     flags: filters,
     run: async ({ ctx, flags }) => {
       const result = await apiGet<SyncOverview>(ctx, `/api/gateway/sync${queryString(flags)}`);
+      const rows = [
+        ...result.schedules.map((schedule) => ({ ...schedule, configurationError: null })),
+        ...(result.invalidSchedules ?? []).map((schedule) => ({ ...schedule, nextRunAt: null })),
+      ];
+      if (ctx.options.output === "jsonl") {
+        ctx.jsonLine({ type: "snapshot", sampledAt: result.sampledAt, apps: result.apps });
+        for (const row of result.schedules) ctx.jsonLine({ type: "entry", ...row });
+        for (const row of result.invalidSchedules ?? []) ctx.jsonLine({ type: "invalid_schedule", ...row });
+        return;
+      }
       outputRows(
         ctx,
-        { sampledAt: result.sampledAt, apps: result.apps, items: result.schedules },
-        result.schedules,
-        ["appId", "schedulerId", "id", "nextRunAt", "handlerAvailable", "lastCompletedAt", "lastRunId", "lastError"],
+        { sampledAt: result.sampledAt, apps: result.apps, items: result.schedules, invalidSchedules: result.invalidSchedules ?? [] },
+        rows,
+        ["appId", "schedulerId", "id", "nextRunAt", "configurationError", "handlerAvailable", "lastCompletedAt", "lastRunId", "lastError"],
         { sampledAt: result.sampledAt, apps: result.apps },
       );
     },

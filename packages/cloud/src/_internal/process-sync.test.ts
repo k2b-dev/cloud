@@ -126,6 +126,43 @@ suite("process Sync lifecycle", () => {
     }
   });
 
+  test("reports startup subject-index overflow without logging unrelated handler errors", async () => {
+    await isolate();
+    const error = spyOn(console, "error");
+    const report = spyOn(logging, "logger").mockReturnValue({ debug: () => {}, info: () => {}, warn: () => {}, error });
+    const create = syncModule.createSync;
+    const at = new Date("2026-11-18T12:00:00Z");
+    const createSpy = spyOn(syncModule, "createSync").mockImplementation((input) => {
+      const detail = { phase: "startup_reconcile", code: "SubjectIndexOverflowError", bucket: "KV_runs", total: 100_001, limit: 100_000 };
+      input.observe?.({ at, type: "handler_error", kind: "pump", resource: "catchup", error: "Index overflow", detail });
+      input.observe?.({ at, type: "handler_error", kind: "pump", resource: "catchup", detail: { code: "SubjectIndexOverflowError" } });
+      input.observe?.({ at, type: "handler_error", kind: "pump", resource: "catchup", detail: { phase: "startup_reconcile" } });
+      input.observe?.({ at, type: "handler_error", kind: "pump", resource: "catchup", error: "Other handler failure" });
+      input.observe?.({ at, type: "worker_started", kind: "pump", resource: "catchup", detail });
+      return create(input);
+    });
+    let runtime: Awaited<ReturnType<typeof startProcessSync>> | undefined;
+    try {
+      runtime = await startProcessSync({ application: "test-app" });
+      expect(error).toHaveBeenCalledTimes(3);
+      expect(error).toHaveBeenCalledWith("Index overflow", {
+        application: "test-app",
+        resource: "catchup",
+        kind: "pump",
+        phase: "startup_reconcile",
+        code: "SubjectIndexOverflowError",
+        bucket: "KV_runs",
+        total: 100_001,
+        limit: 100_000,
+      });
+    } finally {
+      await runtime?.stop();
+      createSpy.mockRestore();
+      report.mockRestore();
+      error.mockRestore();
+    }
+  });
+
   test("retries a failed start with a fresh connection, fails at once on a Sync error, and starts cleanly later", async () => {
     await isolate();
     const connect = nats.connectNats;

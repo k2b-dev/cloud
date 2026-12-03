@@ -132,7 +132,8 @@ export default function RunsScreen(props: RunsScreenProps) {
     if (Number.isNaN(date.getTime())) return iso;
     return dayOf().format(date) === dayOf().format(new Date(props.now)) ? shortClock().format(date) : clock().format(date);
   };
-  const at = (iso: string) => {
+  const at = (iso: string | null) => {
+    if (!iso) return "—";
     const date = new Date(iso);
     return Number.isNaN(date.getTime()) ? iso : clock().format(date);
   };
@@ -1036,14 +1037,21 @@ export default function RunsScreen(props: RunsScreenProps) {
             rowKey={(row) => `${row.appId}:${row.schedulerId}:${row.id}`}
             empty={{ icon: "calendar-time", text: t().noSchedules }}
             phone={(row) => ({
-              lines: [row.id, [row.appName, row.cron, row.lastError ? t().lastFailed : ""].filter(Boolean).join(" · ")],
+              lines: [
+                row.id,
+                [row.appName, row.cron, row.configurationError ?? (row.lastError ? t().lastFailed : "")].filter(Boolean).join(" · "),
+              ],
               time: at(row.nextRunAt),
             })}
             columns={[
               { title: t().schedule, width: { min: 200, default: 300 }, cell: (row) => ({ lines: [row.id, row.schedulerId] }) },
               { title: t().app, width: { min: 90, default: 120 }, cell: (row) => row.appName, drop: true },
               { title: t().cron, width: { min: 110, default: 140 }, cell: (row) => ({ lines: [row.cron, row.timezone] }), drop: true },
-              { title: t().nextRun, width: { min: 120, default: 140 }, cell: (row) => at(row.nextRunAt) },
+              {
+                title: t().nextRun,
+                width: { min: 120, default: 140 },
+                cell: (row) => ({ lines: [at(row.nextRunAt), row.configurationError ?? ""] }),
+              },
               {
                 title: t().lastResult,
                 width: { min: 120, default: 160 },

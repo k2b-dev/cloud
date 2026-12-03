@@ -65,9 +65,9 @@ export async function runSchedulerRegistrationCase(
       if (realBroker) {
         try {
           await runtime.start({ notificationSender: {} });
-          assert.deepEqual(attempts, ["0 3 * * 7", ${JSON.stringify(fallback)}]);
-          assert.equal(warnings.length, 1);
-          assert.equal((await scheduler.get({ id: scheduleId })).cron, ${JSON.stringify(fallback)});
+          assert.deepEqual(attempts, ["0 3 * * 7"]);
+          assert.equal(warnings.length, 0);
+          assert.equal((await scheduler.get({ id: scheduleId })).cron, "0 3 * * 7");
         } finally {
           try { await runtime.stop(); await scheduler.delete({ id: scheduleId }); }
           finally { try { await broker.drain(); } finally { await connection.drain(); } }
