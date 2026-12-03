@@ -64,8 +64,9 @@ test("Filesv2 integration shards cover each gated file once and leave ordinary s
   await expect(filesIntegrationCommand(["src"])).rejects.toThrow("not a Filesv2 integration file");
   // The removed integration-job copies of ordinary tests remain in the package's unit command.
   const manifest = z.object({ scripts: z.object({ test: z.string() }) }).parse(await Bun.file(join(cwd, "package.json")).json());
+  // every ordinary file of test/ (render tests, teardown diagnostics) runs there; behavior and integration files run elsewhere
   expect(manifest.scripts.test).toBe(
-    "bun test --isolate ./src ./test/teardown-diagnostics.test.ts && bun test --isolate --preload ./test/solid-ssr-preload.ts ./test/files-ui.render.test.tsx",
+    "bun test --isolate ./src && bun test --isolate --preload ./test/solid-ssr-preload.ts --path-ignore-patterns=**/*.behavior.test.* --path-ignore-patterns=**/*.integration.test.* ./test",
   );
   const ordinary = (await listTestFiles(cwd)).filter((file) => file.startsWith("src/") && !listed.includes(file));
   expect(ordinary.length).toBeGreaterThan(0);

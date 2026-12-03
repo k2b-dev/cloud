@@ -237,7 +237,7 @@ for (const state of Object.keys(expectations))
         const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
         expect({ width, problems: layout.problems }).toEqual({ width, problems: [] });
         // the column of what others changed gives way on a narrow page, and the list keeps its width
-        expect(await page.locator(".fz-side").isVisible()).toBe(width >= 1280);
+        await page.locator(".fz-side").waitFor({ state: width >= 1280 ? "visible" : "hidden" });
         // the first row beside "Alle 9 anzeigen" shows two rows of two on the phone; all favorites show every one,
         // also the one that stands alone in its row
         const tiles = page.locator(".fz-tile");
