@@ -1,10 +1,11 @@
-import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { getProcessSync, type ProcessSync, sql, startProcessSync } from "@k2b/cloud";
-import { UserSchema } from "@k2b/cloud/contracts";
+import { type CloudRuntime, UserSchema } from "@k2b/cloud/contracts";
 import type { AppEventEnvelope } from "@k2b/cloud/events";
-import { type Principal, type RequestActor, resolveDisplayNames } from "@k2b/cloud/server";
+import { type AuthContext, type Principal, type RequestActor, resolveDisplayNames } from "@k2b/cloud/server";
 import { accountIdentities, previews, secrets } from "@k2b/cloud/services";
 import { type ExecutionIdentity, Filegate, FilegateError, type Node, type WriteOptions } from "@k2b/filegate";
+import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
@@ -1643,6 +1644,108 @@ suite("Files service and durable bindings", () => {
       });
     } finally {
       await body.cancel();
+    }
+  });
+  test("a folder lists no FreeIPA entry the person cannot read, on any page, through the old page, the API and a capability", async () => {
+    const actor = await user("alice", "ipa");
+    directory("freeipa", "users/alice");
+    directory("freeipa", "users/alice/Projekte");
+    directory("freeipa", "users/alice/Fremd-Geheim", 999, 999, "0700");
+    for (let index = 0; index < 50; index++) directory("freeipa", `users/alice/Projekte/d-${String(index).padStart(2, "0")}`);
+    directory("freeipa", "users/alice/Projekte/zz-Fremd-Spaeter", 999, 999, "0700");
+    const baseId = (await service.bases(testCall(actor))).items[0]!.id;
+    expect((await service.list(testCall(actor), { baseId })).items.map((item) => item.name)).toEqual(["Projekte"]);
+    // the second page of the folders holds only the unreadable one: it stays empty and ends the folders
+    const first = await service.list(testCall(actor), { baseId, path: "Projekte", type: "directories" });
+    expect(first.items).toHaveLength(50);
+    const second = await service.list(testCall(actor), { baseId, path: "Projekte", type: "directories", after: first.next! });
+    expect(second).toMatchObject({ items: [], next: null });
+
+    // The callers read through the same service: the old folder page, the browser's listing API and a capability.
+    const shared = (await import(".")).filesService;
+    const spies: { mockRestore: () => void }[] = [
+      spyOn(shared, "bases").mockImplementation((call) => service.bases(call)),
+      spyOn(shared, "list").mockImplementation((call, input) => service.list(call, input)),
+    ];
+    try {
+      const call = testCall(actor);
+      const shown: string[] = [];
+      // the browser's listing API, a later page included (rate limit and role check stand aside here)
+      const cloudServer = await import("@k2b/cloud/server");
+      const pass: MiddlewareHandler = async (_c, next) => next();
+      mock.module("@k2b/cloud/server", () => ({
+        ...cloudServer,
+        auth: { ...cloudServer.auth, requireRole: () => pass },
+        rateLimit: () => pass,
+      }));
+      const { default: routes } = await import("../api");
+      const api = new Hono<AuthContext>()
+        .use("*", async (c, next) => {
+          c.set("actor", actor);
+          c.set("accessSubject", call.accessSubject);
+          c.set("credentialKind", "session");
+          await next();
+        })
+        .route("/", routes);
+      const entries = async (query: Record<string, string>) =>
+        (await api.request(`/bases/${encodeURIComponent(baseId)}/entries?${new URLSearchParams(query)}`)).text();
+      shown.push(await entries({}));
+      const firstPage = z.object({ next: z.string() }).parse(JSON.parse(await entries({ path: "Projekte", type: "directories" })));
+      shown.push(await entries({ path: "Projekte", type: "directories", after: firstPage.next }));
+      // a capability that lists the top of each storage
+      const { filesCapabilities } = await import("../capabilities");
+      const user = actor.kind === "user" ? actor.user : null;
+      shown.push(
+        JSON.stringify(
+          await filesCapabilities.queries["entry.search"].run(
+            { query: "", tags: [], limit: 50 },
+            {
+              actor,
+              accessSubject: call.accessSubject,
+              user: user!,
+              locale: "en",
+              requestId: "test",
+              origin: "app",
+              signal: new AbortController().signal,
+            },
+          ),
+        ),
+      );
+      // the old folder page, as the server renders it
+      const { resolve } = await import("node:path");
+      const { registerSsrTestPlugin } = await import("../../../ui/test/ssr-test-plugin");
+      registerSsrTestPlugin({ dev: true, rootDir: resolve(import.meta.dir, "../.."), componentRoots: [] });
+      const { stubRailSnapshot } = await import("../../../../tests/fixtures/rail-snapshot");
+      const settings = await import("@k2b/cloud/server/middleware/settings");
+      const consent = await import("@k2b/cloud/ssr/panel-consent");
+      spies.push(
+        stubRailSnapshot(),
+        spyOn(settings, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
+        spyOn(consent, "preloadPanelConsent").mockResolvedValue(undefined),
+      );
+      const { default: page } = await import("../frontend/page");
+      const pages = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>()
+        .use(async (c, next) => {
+          c.set("runtime", { apps: [] });
+          if (user) c.set("user", user);
+          c.set("actor", actor);
+          c.set("accessSubject", call.accessSubject);
+          await next();
+        })
+        .get("/app/filesv2", ...page);
+      for (const path of ["", "Projekte"]) {
+        const response = await pages.request(`/app/filesv2?${new URLSearchParams({ base: baseId, path })}`);
+        expect(response.status).toBe(200);
+        shown.push(await response.text());
+      }
+      expect(shown.join("\n")).toContain("Projekte");
+      expect(shown.join("\n")).toContain("d-01");
+      for (const text of shown) {
+        expect(text).not.toContain("Fremd-Geheim");
+        expect(text).not.toContain("zz-Fremd-Spaeter");
+      }
+    } finally {
+      for (const spy of spies) spy.mockRestore();
     }
   });
   test("file chooser pages show readable children per base and path, and saves create once and conflict by name", async () => {
