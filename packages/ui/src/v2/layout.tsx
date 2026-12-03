@@ -1273,7 +1273,9 @@ export const Cells = /* @__PURE__ */ Object.assign(
     </div>
   ),
   {
-    Cell: (props: CellProps) => {
+    Cell: (incoming: CellProps) => {
+      // read anywhere: its link reads `href` and `onNavigate` in its click (safe-props.ts)
+      const props = safeProps(incoming);
       const meta = resolveChildren(() => props.meta);
       return (
         // a cell that leads somewhere: its label is the link, stretched over the cell, so a value may hold its own controls

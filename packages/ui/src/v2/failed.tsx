@@ -1,6 +1,6 @@
+import { createMemo } from "solid-js";
 import { useUiMessages } from "../intl/messages";
 import { Icon } from "./icon";
-import { safeProps } from "./safe-props";
 
 // The error fallback of every island is this state, so its module loads only what it draws: the sign, the sentence and
 // the button, without the button module, the marks and the other states. A module that every island shares is in
@@ -22,9 +22,10 @@ export type FailedProps = {
  * replaces only the data; the selection and the view around it stay. (A connection that retries on its own shows in
  * the status row instead, without a button; something a person must fix is a `Notice` that names the deed.)
  */
-export const Failed = (incoming: FailedProps) => {
-  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
-  const props = safeProps(incoming);
+export const Failed = (props: FailedProps) => {
+  // read here, in its own scope: the button's click reads it outside any owner, where an app's condition would make a
+  // memo on every press (a memo rather than `safeProps`, so the fallback of every island stays this small)
+  const onRetry = createMemo(() => props.onRetry);
   const t = useUiMessages();
   let root: HTMLDivElement | undefined;
   return (
@@ -41,7 +42,7 @@ export const Failed = (incoming: FailedProps) => {
         onClick={() => {
           // the focus is on the button, which leaves with this state: it goes on to what comes in its place
           if (root?.contains(document.activeElement)) focusWhatComes(root);
-          props.onRetry();
+          onRetry()();
         }}
       >
         <Icon name="refresh" />

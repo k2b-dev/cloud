@@ -80,9 +80,7 @@ const Panel = (incoming: PopoverPanelProps) => {
 };
 
 /** A hint on the thing itself: the words show above it after a moment and name or describe it for assistive technology. */
-const Tip = (incoming: PopoverTipProps) => {
-  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
-  const props = safeProps(incoming);
+const Tip = (props: PopoverTipProps) => {
   const tip = useTip();
   const resolved = resolveChildren(() => props.children);
   const element = () => resolved.toArray().find((node): node is HTMLElement => node instanceof HTMLElement);

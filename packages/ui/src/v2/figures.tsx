@@ -36,48 +36,44 @@ export type FigureListProps = {
  * for a statement that a screen ported from its mockup draws itself (its own main figure and words), at the end of its
  * row; `Figures` puts the same list beside its main figure.
  */
-const FigureList = (incoming: FigureListProps) => {
-  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
-  const props = safeProps(incoming);
-  return (
-    <dl class="k2-figures-list" data-k2-part="Figures.List" aria-label={props.label}>
-      <For each={props.figures}>
-        {(figure) => (
-          <div class="k2-figure" data-wide={figure.wide ? "" : undefined}>
-            <dt>{figure.label}</dt>
-            <dd data-status={figure.status}>
-              <b>
-                <Show when={figure.href !== undefined && !figure.status} fallback={figure.value}>
-                  <Dynamic
-                    component={linkOr(figure.href, "span")}
-                    class="k2-number-link"
-                    href={figure.href}
-                    onNavigate={figure.onNavigate}
-                    aria-label={`${figure.label}: ${figure.value}`}
-                  >
-                    <span class="k2-number-link-value">{figure.value}</span>
-                    <span aria-hidden="true">›</span>
-                  </Dynamic>
-                </Show>
-              </b>
-              <Show when={figure.unit}>
-                <span class="k2-figure-unit">{figure.unit}</span>
+const FigureList = (props: FigureListProps) => (
+  <dl class="k2-figures-list" data-k2-part="Figures.List" aria-label={props.label}>
+    <For each={props.figures}>
+      {(figure) => (
+        <div class="k2-figure" data-wide={figure.wide ? "" : undefined}>
+          <dt>{figure.label}</dt>
+          <dd data-status={figure.status}>
+            <b>
+              <Show when={figure.href !== undefined && !figure.status} fallback={figure.value}>
+                <Dynamic
+                  component={linkOr(figure.href, "span")}
+                  class="k2-number-link"
+                  href={figure.href}
+                  onNavigate={figure.onNavigate}
+                  aria-label={`${figure.label}: ${figure.value}`}
+                >
+                  <span class="k2-number-link-value">{figure.value}</span>
+                  <span aria-hidden="true">›</span>
+                </Dynamic>
               </Show>
-              <Show when={figure.href !== undefined ? undefined : figure.link}>
-                {(link) => (
-                  <Dynamic component={linkOr(link().href, "span")} class="k2-figure-link" href={link().href} onNavigate={link().onNavigate}>
-                    {link().label}
-                    <span aria-hidden="true"> ›</span>
-                  </Dynamic>
-                )}
-              </Show>
-            </dd>
-          </div>
-        )}
-      </For>
-    </dl>
-  );
-};
+            </b>
+            <Show when={figure.unit}>
+              <span class="k2-figure-unit">{figure.unit}</span>
+            </Show>
+            <Show when={figure.href !== undefined ? undefined : figure.link}>
+              {(link) => (
+                <Dynamic component={linkOr(link().href, "span")} class="k2-figure-link" href={link().href} onNavigate={link().onNavigate}>
+                  {link().label}
+                  <span aria-hidden="true"> ›</span>
+                </Dynamic>
+              )}
+            </Show>
+          </dd>
+        </div>
+      )}
+    </For>
+  </dl>
+);
 
 export type FiguresProps = {
   /** The main figure, such as 311. */
