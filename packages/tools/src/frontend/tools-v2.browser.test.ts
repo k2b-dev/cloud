@@ -353,6 +353,20 @@ test("the catalog finds a tool by task and keeps the search in the address", asy
   }
 });
 
+test("the search of Tools stands beside the main action at the top of the sidebar", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    await page.goto(`${server.url.href}?screen=catalog`);
+    await settled(page);
+    // #5191: the search is a symbol beside the main action at the top of the sidebar, not an entry of its list
+    const nav = page.locator('[data-k2-part="Nav"]');
+    expect(await nav.locator(".k2-nav-title").getByRole("button", { name: "Werkzeuge suchen", exact: true }).count()).toBe(1);
+    expect(await nav.getByText("Werkzeuge suchen", { exact: true }).count()).toBe(0);
+  } finally {
+    await page.close();
+  }
+});
+
 test("encoding shows its error at the field and the hash of the text", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   try {
