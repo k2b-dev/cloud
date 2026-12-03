@@ -43,7 +43,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
-type Live = "server" | "render" | "attach" | "sheet" | "dialog" | "split" | "hydrate" | "room" | "crowded";
+type Live = "server" | "render" | "attach" | "sheet" | "dialog" | "split" | "hydrate" | "room" | "crowded" | "controlled";
 /** What the last page warned of in the console, from its first line on. */
 let warnings: string[] = [];
 const withPage = async (width: number, live: Live, run: (page: Page) => Promise<void>, motion: "reduce" | "no-preference" = "reduce") => {
@@ -70,7 +70,7 @@ const withPage = async (width: number, live: Live, run: (page: Page) => Promise<
         });
       // the watcher loads on its own: the pane says its state once it watches
       // the watch has started: the pane says so once it observes its head (a sheet takes no head that scrolls away)
-      if (live !== "sheet")
+      if (live !== "sheet" && live !== "controlled")
         await page.waitForFunction(() => document.querySelector(".k2-pane[data-head-scrolls][data-head-watched]") !== null);
     }
     await settled(page);
@@ -785,6 +785,16 @@ for (const [deed, overlay] of [
       ).toBe(true);
     });
   });
+
+test("390: a panel that drops away, which its caller opens on the phone itself, stays open", async () => {
+  await withPage(390, "controlled", async (page) => {
+    await page.evaluate(() => window.__openPanel?.(true));
+    await page.getByRole("dialog").waitFor();
+    await settled(page);
+    // only the turn to the phone closes it, not its caller opening it there
+    expect(await page.getByRole("dialog").isVisible()).toBe(true);
+  });
+});
 
 test("without a way back, a deed of the line that has the focus hands it to the head's when the window narrows", async () => {
   await withPage(1440, "dialog", async (page) => {

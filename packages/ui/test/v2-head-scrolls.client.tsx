@@ -1,3 +1,4 @@
+import { createSignal } from "solid-js";
 import { hydrate, render } from "solid-js/web";
 import DeliveryRecord from "../skills/k2b-ui/recipes/record-scroll";
 import { attachWorkspaces, Button, Dialog, List, Menu, Pane, Popover, RecordHead, Row, Text, Workspace } from "../src/v2";
@@ -12,7 +13,9 @@ declare global {
      * `hydrate`: the server's page hydrated; `room` and `crowded`: a long way back with two deeds with words and "…",
      * or one more than its room.
      */
-    __headLive: "render" | "attach" | "sheet" | "dialog" | "split" | "hydrate" | "room" | "crowded";
+    __headLive: "render" | "attach" | "sheet" | "dialog" | "split" | "hydrate" | "room" | "crowded" | "controlled";
+    /** `controlled`: opens or closes the panel from outside, as its caller does from its own "…". */
+    __openPanel?: (open: boolean) => void;
   }
 }
 
@@ -51,8 +54,32 @@ const Crowded = (props: { crowded: boolean }) => (
   </Workspace>
 );
 
+/** A panel that drops away on the phone, whose caller keeps its open state. */
+const Controlled = () => {
+  const [open, setOpen] = createSignal(false);
+  window.__openPanel = setOpen;
+  return (
+    <Workspace>
+      <Pane label="Einlieferung">
+        <Popover
+          icon="info-circle"
+          label="Hinweis"
+          title="Hinweis"
+          drop
+          open={open()}
+          onOpenChange={setOpen}
+          content={<Text>Abholung bis Freitag</Text>}
+        />
+      </Pane>
+    </Workspace>
+  );
+};
+
 if (window.__headLive === "hydrate") hydrate(() => <DeliveryRecord />, root);
-else if (window.__headLive === "room" || window.__headLive === "crowded") {
+else if (window.__headLive === "controlled") {
+  root.replaceChildren();
+  render(() => <Controlled />, root);
+} else if (window.__headLive === "room" || window.__headLive === "crowded") {
   root.replaceChildren();
   render(() => <Crowded crowded={window.__headLive === "crowded"} />, root);
 } else if (window.__headLive === "render") {

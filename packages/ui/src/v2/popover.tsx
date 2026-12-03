@@ -1,4 +1,4 @@
-import { createEffect, createSignal, type JSX, onCleanup, children as resolveChildren, Show } from "solid-js";
+import { createEffect, createSignal, type JSX, onCleanup, children as resolveChildren, Show, untrack } from "solid-js";
 import { usePopover } from "./behavior/overlays";
 import { useTip } from "./behavior/tip";
 import { OverPage } from "./columns-context";
@@ -49,7 +49,8 @@ const Panel = (incoming: PopoverPanelProps) => {
   createEffect(() => {
     if (!props.drop || !phone()) return;
     setOpened(false);
-    if (props.open) props.onOpenChange?.(false);
+    // only the turn to the phone closes it: a caller that opens it there itself (from its "…") keeps it open
+    if (untrack(() => props.open)) props.onOpenChange?.(false);
   });
   const popover = usePopover(() => ({
     presentation: phone() ? "sheet" : "popover",
