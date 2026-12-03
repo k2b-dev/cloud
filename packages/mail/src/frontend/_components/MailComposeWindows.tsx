@@ -188,8 +188,13 @@ export default function MailComposeWindows(props: MailComposeWindowsProps) {
     },
   });
 
-  /** Close: the composer saves and releases the draft; a window that never loaded has nothing to keep. */
+  /**
+   * Close: the composer saves and releases the draft; a window that never loaded has nothing to keep. On a phone's
+   * sheet, a draft the reply box handed over goes back into that box instead.
+   */
   const close = (entry: ComposeWindow) => {
+    // A phone's sheet has no "Verkleinern": its close is the way back, so a reply written large returns to its box.
+    if (sheet() && shrink(entry)) return;
     const own = controls.get(entry.key);
     if (own) void own.collapse();
     else remove(entry, { returnFocus: true });
