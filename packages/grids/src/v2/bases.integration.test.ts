@@ -151,9 +151,31 @@ describe("Grids v2 base directory", () => {
     const base = await createBase({ name: "Probe" }, anna.caller);
     if (!base.ok) throw new Error(base.error.message);
     const grants = (await listBaseAccess(base.data.id)).map((entry) => entry.id);
+    const transfers = [testUuid(), testUuid(), testUuid()];
+    for (const [index, transfer] of transfers.entries()) {
+      await sql`INSERT INTO grids.v2_transfers
+        (id, owner, subject, request_key, kind, source_base_id, name, file_name, max_bytes, status, run_token, expires_at)
+        VALUES (${transfer}::uuid, ${"account:" + anna.user.id}, '{}'::jsonb, ${testUuid()}::uuid,
+          ${index === 2 ? "import" : "export"}, ${base.data.id}::uuid, 'Fixture', 'fixture.sqlite', 1048576,
+          ${index === 1 ? "running" : "ready"}, ${index === 1 ? testUuid() : null}::uuid, '2099-01-01')`;
+      await sql`INSERT INTO grids.v2_transfer_chunks (transfer_id, side, part, body)
+        VALUES (${transfer}::uuid, 'output', 0, ${Buffer.from("fixture")})`;
+    }
     const denied = await deleteBase(base.data.id, ben.caller);
     expect(denied.ok ? 200 : denied.error.status).toBe(404);
+    expect((await sql`SELECT transfer_id FROM grids.v2_transfer_chunks WHERE transfer_id IN ${sql(transfers)}`).length).toBe(3);
     expect((await deleteBase(base.data.id, anna.caller)).ok).toBe(true);
+    expect(
+      await sql<
+        { status: string; error: string | null; run_token: string | null }[]
+      >`SELECT status, error, run_token FROM grids.v2_transfers WHERE id IN ${sql(transfers.slice(0, 2))}`,
+    ).toEqual([
+      { status: "expired", error: "source_deleted", run_token: null },
+      { status: "expired", error: "source_deleted", run_token: null },
+    ]);
+    expect(
+      await sql<{ transfer_id: string }[]>`SELECT transfer_id FROM grids.v2_transfer_chunks WHERE transfer_id IN ${sql(transfers)}`,
+    ).toEqual([{ transfer_id: transfers[2]! }]);
     expect((await getBase(base.data.id, anna.caller)).ok).toBe(false);
     const [left] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM auth.access WHERE id IN ${sql(grants)}`;
     expect(left!.n).toBe(0);

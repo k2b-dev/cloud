@@ -36,7 +36,9 @@ references; attachment bytes are separate.
 
 Reusing a key with identical input returns the same transfer. A key with
 different input returns 409. A completed export stays downloadable until
-`expiresAt`, provided the requester still has source access.
+`expiresAt`, provided the requester still has source access. Deleting the
+source base expires its exports with `source_deleted`, removes their stored
+chunks and revokes running export workers in the same directory transaction.
 
 ## Upload and import a snapshot
 
