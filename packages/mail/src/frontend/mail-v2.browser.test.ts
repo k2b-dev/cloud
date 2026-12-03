@@ -1705,6 +1705,7 @@ describe("Mail on the v2", () => {
         // the caret at its end; nothing gets selected and nothing moves
         for (const where of ["under the text", "at the edge"] as const) {
           await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+          await settled(page);
           const spot = await page.evaluate(
             ({ selector, where }) => {
               const element = document.querySelector(selector)!;
@@ -1716,6 +1717,7 @@ describe("Mail on the v2", () => {
           );
           const before = await page.locator(composer).boundingBox();
           await page.mouse.click(spot.x, spot.y);
+          await settled(page);
           const focus = await page.evaluate((selector) => {
             const active = document.activeElement;
             const selection = getSelection();
