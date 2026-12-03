@@ -109,6 +109,12 @@
   gap: 5px;
   font: var(--k2-t-meta);
   color: var(--k2-bad);
+  /* the sign stays beside the first line of a sentence that wraps (a narrow column on the phone) */
+  flex-wrap: nowrap;
+  align-items: baseline;
+}
+.gv-fl dd.gv-ferr > .ti {
+  flex: none;
 }
 .gv-fl dd.gv-blk {
   display: block;
