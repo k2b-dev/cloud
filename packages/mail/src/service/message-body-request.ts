@@ -4,6 +4,9 @@ import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { messageVisibleTo } from "./access";
 import { type MailRequestContext, personalPrincipal } from "./auth";
 import { resolveMailExecution } from "./execution";
+import { enqueueMailInvalidation, mailLive } from "./live";
+import { createBlobReadable } from "./message-blobs";
+import { hydrateMessageFromSource } from "./message-hydration";
 import { canHydrateMessage, enqueueMessageHydration } from "./sync-runtime";
 
 /**
@@ -63,8 +66,8 @@ export const requestMessageBody = async (params: {
   if (!access.ok) return access;
   const visibility = access.data.access;
   if (!visibility) return fail(err.forbidden("Access denied"));
-  const [message] = await sql<{ hydration_status: string; hydration_error_code: string | null }[]>`
-    SELECT mc.hydration_status, mc.hydration_error_code
+  const [message] = await sql<{ hydration_status: string; hydration_error_code: string | null; source_blob_id: string | null }[]>`
+    SELECT mc.hydration_status, mc.hydration_error_code, mc.source_blob_id
     FROM mail.message_contents mc
     WHERE mc.id = ${params.messageId}::uuid AND mc.mailbox_id = ${params.mailboxId}::uuid
       AND ${messageVisibleTo(visibility, sql`mc.id`)}
@@ -72,6 +75,30 @@ export const requestMessageBody = async (params: {
   if (!message) return fail(err.notFound("Message"));
   if (message.hydration_status === "body" || message.hydration_status === "complete") return ok({ state: "loaded", waitedMs: 0 });
   if (message.hydration_error_code === "MESSAGE_TOO_LARGE") return ok({ state: "unavailable", waitedMs: 0 });
+
+  // A local parse failure needs no provider copy or lease. Explicit retries still share the
+  // mailbox's reader rate limit and hydration's exclusive claim and memory admission.
+  if (message.hydration_status === "failed" && message.source_blob_id && params.retry) {
+    const principal = personalPrincipal(params.context);
+    const limit = await requestLimiter.check(`${principal.kind}:${principal.id}:${params.mailboxId}`);
+    if (limit.limited) return ok({ state: "limited", waitedMs: 0 });
+    const reset = await sql`
+      UPDATE mail.message_contents SET hydration_attempt = 0
+      WHERE id = ${params.messageId}::uuid AND hydration_status = 'failed'
+    `;
+    if (reset.count === 0) return ok({ state: "requested", waitedMs: 0 });
+    try {
+      await hydrateMessageFromSource({
+        messageId: params.messageId,
+        source: createBlobReadable(message.source_blob_id),
+        repairMissingText: true,
+      });
+    } finally {
+      await enqueueMailInvalidation(sql, { mailboxId: params.mailboxId });
+      mailLive.wake();
+    }
+    return ok({ state: "loaded", waitedMs: 0 });
+  }
 
   let restarted = false;
   if (message.hydration_status === "failed") {

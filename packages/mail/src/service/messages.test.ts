@@ -115,6 +115,7 @@ describe("mapMessageDetail attachment checksums", () => {
         selected_headers: {},
         protocol_facts: {},
         source_available: false,
+        source_blob_id: null,
         delivery_submission_id: null,
         delivery_draft_id: null,
         delivery_state: null,

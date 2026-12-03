@@ -3086,6 +3086,49 @@ const sourceMessageFixture = {
   attachments: [{ id: ATTACHMENT_ID, filename: "a.pdf", contentType: "application/pdf", sizeBytes: 3, contentId: null, checksum: null }],
 };
 
+test("cat distinguishes a failed body from a known empty body and retries the same message", async () => {
+  let state = "failed";
+  const retries: unknown[] = [];
+  const server = withMailbox(async (request) => {
+    const path = `/api/mail/mailboxes/${MAILBOX_ID}/messages/${MESSAGE_ID}`;
+    const url = new URL(request.url);
+    if (request.method === "POST" && url.pathname === `${path}/body-request`) {
+      retries.push(await request.json());
+      state = "loaded";
+      return api({ state: "loaded", waitedMs: 0 });
+    }
+    if (request.method === "GET" && url.pathname === path)
+      return api({
+        ...sourceMessageFixture,
+        hydrationStatus: state === "failed" ? "failed" : "complete",
+        plainText: state === "loaded" ? "Recovered body" : null,
+      });
+    return api({ error: "Unexpected request" }, { status: 500 });
+  });
+  servers.push(server);
+  const base = `http://127.0.0.1:${server.port}`;
+  const args = ["mail", "cat", MESSAGE_ID, "--mailbox", MAILBOX_ID];
+  const failed = await runCli(base, args);
+  expect(failed.exitCode).toBe(1);
+  expect(failed.stdout).toContain("[Body could not be loaded]");
+  expect(failed.stdout).toContain(`cld mail cat ${MESSAGE_ID} --mailbox ${MAILBOX_ID} --retry`);
+  expect(failed.stdout).not.toContain("not loaded yet");
+  expect(retries).toEqual([]);
+  const structured = await runCli(base, ["--json", ...args]);
+  expect(structured.exitCode).toBe(1);
+  expect(JSON.parse(structured.stdout)).toMatchObject({ hydrationStatus: "failed", plainText: null });
+  const recovered = await runCli(base, [...args, "--retry"]);
+  expect(recovered.exitCode, recovered.stderr).toBe(0);
+  expect(recovered.stdout).toContain("Recovered body");
+  expect(retries).toEqual([{ retry: true }]);
+  state = "empty";
+  const empty = await runCli(base, args);
+  expect(empty.exitCode, empty.stderr).toBe(0);
+  expect(empty.stdout).toContain("[No text body]");
+  const german = await runCli(base, ["--locale", "de", ...args]);
+  expect(german.stdout).toContain("[Kein Textinhalt]");
+});
+
 /** A mailbox with one conversation, its latest message, a default identity, and a send pipeline. */
 const composeServer = (bodies: Array<{ path: string; body: unknown }>, draftOverrides: Record<string, unknown> = {}) =>
   withMailbox(async (request) => {

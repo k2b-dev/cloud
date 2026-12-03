@@ -48,6 +48,33 @@ scheduled pass instead of retrying continuously. A message has at most five
 hydration attempts. The minute scheduler remains the recovery path for those
 message failures; it is not required to wake newly imported messages.
 
+## Text missing from a complete message
+
+`multipart/alternative` mail can contain HTML with an empty or absent plain-text
+alternative. Mail derives readable text from that HTML for the CLI and search.
+A single stored HTML part does not prove that the MIME boundary was misread.
+
+Older messages can have an exact stored source and HTML but no readable text,
+while already marked `complete`. Reading a message repairs that text, its
+stored parts, and its body search index from the exact source. A conversation
+read repairs at most one such message per request. The source stays unchanged;
+no provider connection or backfill command is needed. A repaired message with
+no text, such as an empty HTML part, is recorded as empty and is not repaired
+again on every read.
+
+If parsing or text conversion fails, the message retains its source and shows
+the failed state. In Mail, choose **Try again**. In the CLI, retry that message:
+
+```bash
+cld mail cat Messg1 --mailbox Mail01 --retry
+```
+
+An explicit retry uses the stored source when available, even if the provider
+copy is gone. Reader retries share the mailbox's rate limit. `cat` distinguishes
+a failed body from a message with no text; a failed text read exits with status
+1 and prints the retry command. Ordinary reads do not repeatedly parse a source
+that already failed.
+
 ## Separate discovery from body delay
 
 A row that appears late is a different symptom. Compare the time Mail created

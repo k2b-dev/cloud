@@ -26,7 +26,10 @@ import {
   staysInAggregatedViews,
 } from "./folder-display";
 import { FOLLOW_UP_VIEWS, isFollowUpConversation, isOpenConversation } from "./follow-up-scope";
+import { enqueueMailInvalidation, mailLive } from "./live";
 import { mailingListMetadata } from "./mailing-list-metadata";
+import { createBlobReadable } from "./message-blobs";
+import { hydrateMessageFromSource } from "./message-hydration";
 import { parseMessageProtocolFacts } from "./message-protocol";
 import { OUTBOX_MAX_ATTEMPTS } from "./outbound-delivery";
 import { type MessageRemoteContent, resolveMessagesRemoteContent } from "./remote-content";
@@ -1082,6 +1085,7 @@ type DbMessageDetail = DbMessageSummary & {
   selected_headers: Record<string, unknown> | string;
   protocol_facts: Record<string, unknown> | string;
   source_available: boolean;
+  source_blob_id: string | null;
   delivery_submission_id: string | null;
   delivery_draft_id: string | null;
   delivery_state: MessageDeliveryState | null;
@@ -1200,6 +1204,7 @@ const messageDetailSelect = () => sql`
   mc.size_bytes,
   mc.plain_text,
   mc.sanitized_html,
+  mc.source_blob_id,
   (
     mc.source_blob_id IS NOT NULL
     AND EXISTS (
@@ -1261,6 +1266,40 @@ const messageDetailDeliveryJoin = () => sql`
   LEFT JOIN mail.outbox_submissions delivery ON delivery.message_id = mc.id
 `;
 
+/** One legacy source per reader request, sharing hydration's claim and memory budget. Healthy
+ * snapshots issue no extra SQL. A failed repair stays failed until an explicit body retry. */
+const repairMissingMessageText = async (mailboxId: string, rows: DbMessageDetail[]): Promise<DbMessageDetail[]> => {
+  const legacy = rows.find(
+    (row) =>
+      row.hydration_status === "complete" &&
+      row.source_blob_id &&
+      row.sanitized_html !== null &&
+      (row.plain_text === null || (row.plain_text.length > 0 && !row.plain_text.trim())),
+  );
+  if (!legacy?.source_blob_id) return rows;
+  try {
+    await hydrateMessageFromSource({
+      messageId: legacy.id,
+      source: createBlobReadable(legacy.source_blob_id),
+      repairMissingText: true,
+    });
+  } catch {
+    // Hydration persists and logs the failure. Return that snapshot so the reader offers retry.
+  }
+  await enqueueMailInvalidation(sql, { mailboxId });
+  mailLive.wake();
+  const [current] = await sql<DbMessageDetail[]>`
+    SELECT ${messageDetailSelect()}
+    FROM mail.message_contents mc
+    ${messageSummaryJoins()}
+    ${messageDetailAddressJoin()}
+    ${messageDetailAttachmentJoin()}
+    ${messageDetailDeliveryJoin()}
+    WHERE mc.id = ${legacy.id}::uuid AND mc.mailbox_id = ${mailboxId}::uuid
+  `;
+  return current ? rows.map((row) => (row.id === current.id ? current : row)) : rows;
+};
+
 export const listConversationMessageDetails = async (params: {
   context: MailRequestContext;
   mailboxId: string;
@@ -1299,7 +1338,11 @@ export const listConversationMessageDetails = async (params: {
     ${messageDetailDeliveryJoin()}
     ORDER BY mc.internal_date, mc.id
   `;
-  return attachMessageMetadata(params.context, params.mailboxId, rows.map(mapMessageDetail));
+  return attachMessageMetadata(
+    params.context,
+    params.mailboxId,
+    (await repairMissingMessageText(params.mailboxId, rows)).map(mapMessageDetail),
+  );
 };
 
 export const getMessage = async (params: {
@@ -1327,7 +1370,11 @@ export const getMessage = async (params: {
       AND ${messageVisibleTo(visibility, sql`mc.id`)}
   `;
   if (!row) return fail(err.notFound("Message"));
-  const resolved = await attachMessageMetadata(params.context, params.mailboxId, [mapMessageDetail(row)]);
+  const resolved = await attachMessageMetadata(
+    params.context,
+    params.mailboxId,
+    (await repairMissingMessageText(params.mailboxId, [row])).map(mapMessageDetail),
+  );
   return resolved.ok ? ok(resolved.data[0]!) : resolved;
 };
 
