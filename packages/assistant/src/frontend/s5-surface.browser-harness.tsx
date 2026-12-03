@@ -3,16 +3,12 @@ import { AiChatActionsProvider, createAiChatTimeline } from "@k2b/cloud/ai/ui";
 import { Chat, LocaleProvider } from "@k2b/ui";
 import { createSignal, type JSX } from "solid-js";
 import { render } from "solid-js/web";
-import AssistantApprovalsView from "./AssistantApprovalsView";
-import AssistantCodeView from "./AssistantCodeView";
 import AssistantQueue, { type AssistantQueueEntry } from "./AssistantQueue";
-import { FIXTURE_TIME_ZONE, myAppsFixture, waitingFixture } from "./code-overview.fixture";
 
-// Automationen als Code v5, section 7, with fictional data: the card with its chat, Waiting for you with the
-// automation, and a chat where an automation wrote with data and waits in the queue.
+// Automationen als Code v5, section 7, with fictional data: a chat where an automation wrote with data and waits in the
+// queue. (The Code list and Waiting for you are v2 now; `v2/AssistantV2.browser.test.ts` holds them.)
 const query = new URLSearchParams(location.search);
 const locale = query.get("lang") === "en" ? "en" : "de";
-const scene = query.get("scene") ?? "chat";
 
 const message = (seq: number, role: "user" | "assistant", text: string, meta: AiStoredMessage["meta"] = {}): AiStoredMessage => ({
   id: `m${seq}`,
@@ -87,24 +83,10 @@ const ChatScene = (): JSX.Element => {
   );
 };
 
-const Scene = (): JSX.Element => {
-  if (scene === "apps-chat" || scene === "apps-chat-fehlt")
-    return (
-      <AssistantCodeView
-        userId="fixture"
-        timeZone={FIXTURE_TIME_ZONE}
-        {...myAppsFixture(scene === "apps-chat" ? "chat" : "chat-fehlt")}
-        onCreateInChat={() => {}}
-      />
-    );
-  if (scene === "waiting") return <AssistantApprovalsView {...waitingFixture("automation")} />;
-  return <ChatScene />;
-};
-
 render(
   () => (
     <LocaleProvider locale={locale}>
-      <Scene />
+      <ChatScene />
     </LocaleProvider>
   ),
   document.getElementById("root")!,

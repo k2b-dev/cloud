@@ -153,6 +153,10 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   limits, Enter or a double click back to the default) move the width; a reload starts at the
   default again. The sidebar's grip works the same. A grip shows only under the
   pointer, on keyboard focus and while dragged (on touch screens it stays).
+  `width={{ min, default, narrow }}` stands at `narrow` in a split narrower
+  than 1080 px, until the grip moves it; Enter and a double click go
+  back there. Escape restores the state before that drag. A list of 432 px
+  beside an open record stands at 340 at 1024.
   `width={{ fixed }}` keeps one width without a grip, for a page to read
   rather than to arrange (a visitor page, a wall screen).
 - `detail`: the reader beside a list. What is open belongs in the address:
@@ -830,6 +834,10 @@ hours (`from`, `to`, `now` from the server, `spans` with `start`, `end`,
   lies over the initials: while it loads and when it fails the initials
   show, and nothing moves. Beside the name (`RecordHead`, a `Button`) the
   avatar is decoration and says nothing a second time.
+- `Dot`: a small round dot of a state: an unread row, something new behind
+  a switcher. `status` is a state, `app` (the app's colour) or `new`;
+  `label` names it for assistive technology ("Ungelesen"). Without a label
+  it is decoration, so the words beside it say the same.
 - `Chip`: exactly one kind: `status` (dot + word), `yours` (+ `dot` for
   "in Arbeit"), `tag` (+ `color`), `amount` (`out` or `in`), `ai`, or
   plain; `icon`; `onClick` or `href` makes it a control, `pressed` marks an
@@ -1445,6 +1453,13 @@ screens. Compact buttons keep 28 px.
   breaking between words and inside a token only when it cannot fit. The
   head grows with the name before hydration; mounting keeps the same
   height. Renaming to a longer name can move the content below.
+  In a narrow place such as a side panel, `compact` sets the name in a
+  row's strong words (14/600) instead of 18/600. `switcher` chooses what
+  the record shows right beside the name, such as a chat's thread: a
+  `Menu variant="text"` whose words may end with a `Dot` for news in
+  another choice. Where the row is short the name is cut first, down to
+  6ch, then the switcher's words with "…"; its dot and chevron stay whole,
+  and its whole words stay its name and its hint on hover.
 
 ### SplitButton
 

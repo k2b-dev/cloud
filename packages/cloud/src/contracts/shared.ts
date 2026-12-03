@@ -395,7 +395,7 @@ export type MessageResponse = z.infer<typeof MessageResponseSchema>;
 export const SignOutOthersResponseSchema = MessageResponseSchema.extend({ signInAgain: z.boolean() });
 export type SignOutOthersResponse = z.infer<typeof SignOutOthersResponseSchema>;
 
-export type MutationResult<T = void> = { ok: true; data: T } | { ok: false; error: string; status: ServiceError["status"] };
+export type MutationResult<T = void> = { ok: true; data: T } | { ok: false; error: string; status: ServiceError["status"]; code?: string };
 
 export const PermissionLevelSchema = z.enum(["none", "read", "write", "admin"]);
 export type PermissionLevel = z.infer<typeof PermissionLevelSchema>;

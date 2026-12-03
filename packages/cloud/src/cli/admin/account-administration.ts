@@ -1,11 +1,35 @@
 import { z } from "zod";
 import { cliText, command, confirmFlag, flag, printStructured, readCliInput } from "../index";
-import { apiGet } from "./shared";
+import { apiGet, printJsonOrTable } from "./shared";
 
 const path = "/api/admin/core/settings";
 const Configuration = z.object({ requestsEnabled: z.boolean(), actionNotice: z.string() }).strict();
 
 export const accountAdministrationCommands = [
+  command("accounts sources list", {
+    summary: "List which account sources may determine administrators and any protected withdrawals",
+    async run({ ctx }) {
+      const state = await apiGet<{
+        sources: { id: string; maySetAdmin: boolean }[];
+        protectedReports: { id: string; source: string; observedAt: string }[];
+        noneLeft: boolean;
+        upgradePending: boolean;
+      }>(ctx, `${path}/account-sources`);
+      printJsonOrTable(
+        ctx,
+        state,
+        state.sources.map((source) => ({
+          ...source,
+          protected: state.protectedReports.filter((report) => report.source === source.id).length,
+        })),
+        [
+          { key: "id", label: "Source" },
+          { key: "maySetAdmin", label: "May determine admins" },
+          { key: "protected", label: "Protected withdrawals" },
+        ],
+      );
+    },
+  }),
   command("accounts administration get", {
     summary: "Export account-request policy and the optional account/group follow-up template",
     async run({ ctx }) {

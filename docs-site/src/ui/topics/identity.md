@@ -61,6 +61,12 @@ People over each other with "+n" for the rest, as one picture with one name.
 
 <Props of="Avatar.Stack" />
 
+### Dot
+
+A small round dot of a state: an unread row, or something new behind a switcher, such as news in another thread beside a chat's name. With `label` it is a picture of that name for assistive technology; without one it is decoration, so the words beside it say the same.
+
+<Props of="Dot" />
+
 ### Spark
 
 A few bars of a short history beside a number or on a card, the last in full colour. Sparks side by side that people compare share one `max`, so the same value has the same height in each.

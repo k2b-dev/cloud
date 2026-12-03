@@ -120,7 +120,7 @@ suite("isolated account category policy", () => {
     const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
     expect((await adminSettings.request("/account-categories")).status).toBe(401);
     expect((await adminSettings.request("/account-categories", { headers })).status).toBe(403);
-    await sql`UPDATE auth.users SET admin = true WHERE id = ${existing.id}::uuid`;
+    await sql`UPDATE auth.users SET is_admin = true WHERE id = ${existing.id}::uuid`;
     expect((await adminSettings.request("/account-categories", { headers })).status).toBe(200);
     const save = (updates: Record<string, unknown>) =>
       adminSettings.request("/", { method: "PUT", headers, body: JSON.stringify({ updates }) });
@@ -132,8 +132,21 @@ suite("isolated account category policy", () => {
     expect(
       await sql`SELECT id FROM audit.events WHERE action = 'accounts.categories.configure' AND actor_user_id = ${existing.id}::uuid`,
     ).toHaveLength(1);
-    expect((await save({ "user.category.login.enabled": false })).status).toBe(204);
-    expect((await adminSettings.request("/account-categories", { headers })).status).toBe(401);
+    const refused = await save({ "user.category.login.enabled": false });
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ code: "LAST_ADMIN" });
+    expect((await readAccountCategoryPolicy()).login.enabled).toBe(true);
+    // Self-disable is permitted once an administrator in another category can still sign in.
+    const keeper = await user("ipa");
+    try {
+      await sql`UPDATE auth.users SET is_admin=true WHERE id=${keeper.id}::uuid`;
+      await sql`INSERT INTO auth.webauthn_credentials(user_id,name,credential_id,public_key,rp_id)
+        VALUES (${keeper.id}::uuid,'Key',${keeper.uid},${new Uint8Array([1])},'127.0.0.1')`;
+      expect((await save({ "user.category.login.enabled": false })).status).toBe(204);
+      expect((await adminSettings.request("/account-categories", { headers })).status).toBe(401);
+    } finally {
+      await sql`DELETE FROM auth.users WHERE id=${keeper.id}::uuid`;
+    }
   });
 
   test("hidden accounts keep sessions; disabling gates existing and new sessions without deletion", async () => {
@@ -232,11 +245,11 @@ suite("isolated account category policy", () => {
       nbf: 1,
       exp: 30,
     };
-    expect(await resolveOAuthTokenActor(oauth, [])).not.toBeNull();
-    expect(await resolveInvocationAuthority(claims, sql, [])).not.toBeNull();
+    expect(await resolveOAuthTokenActor(oauth)).not.toBeNull();
+    expect(await resolveInvocationAuthority(claims, sql)).not.toBeNull();
     await settings.set("user.category.freeipa.enabled", false);
-    expect(await resolveOAuthTokenActor(oauth, [])).toBeNull();
-    expect(await resolveInvocationAuthority(claims, sql, [])).toBeNull();
+    expect(await resolveOAuthTokenActor(oauth)).toBeNull();
+    expect(await resolveInvocationAuthority(claims, sql)).toBeNull();
   });
 
   test("emergency recovery requires a valid token and explicit restoration", async () => {

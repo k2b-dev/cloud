@@ -106,13 +106,13 @@ suite("Files activity with real storage", () => {
         autoCreate: false,
         autoArchive: false,
       },
-      freeipa: { enabled: true, root: "freeipa", prefix, homes: "users", groups: "groups", archive: "archive" },
+      freeipa: { autoCreate: false, enabled: true, root: "freeipa", prefix, homes: "users", groups: "groups", archive: "archive" },
       collabora: { url: "", internalUrl: "", wopiOrigin: "", documentFormat: "odf" },
     };
     client = new Filegate({ baseUrl: config.url, transferBaseUrl: config.url, token });
     facade = connectFilegate(config);
     await sql`CREATE SCHEMA IF NOT EXISTS auth`.simple();
-    await sql`CREATE TABLE IF NOT EXISTS auth.users(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),uid text,provider text,profile text,admin boolean,account_expires timestamptz)`.simple();
+    await sql`CREATE TABLE IF NOT EXISTS auth.users(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),uid text,provider text,profile text,status text NOT NULL DEFAULT 'active',is_admin boolean,account_expires timestamptz)`.simple();
     await sql`CREATE TABLE IF NOT EXISTS auth.access(id uuid PRIMARY KEY DEFAULT gen_random_uuid())`.simple();
     await migrate();
     await migrateAudit();
@@ -141,7 +141,7 @@ suite("Files activity with real storage", () => {
       }),
     };
     for (const user of [actor.user, ipa.user])
-      await sql`INSERT INTO auth.users(id,uid,provider,profile,admin) VALUES(${user.id}::uuid,${user.uid},${user.provider},'user',false)`;
+      await sql`INSERT INTO auth.users(id,uid,provider,profile,is_admin) VALUES(${user.id}::uuid,${user.uid},${user.provider},'user',false)`;
     for (const name of ["cloud", "freeipa"]) {
       await client.root(name).mkdir(prefix, { ownership: { dirMode: "0755" } });
       await client.root(name).mkdir(`${prefix}/users`, { ownership: { dirMode: "0755" } });

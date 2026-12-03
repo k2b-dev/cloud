@@ -1499,6 +1499,18 @@ export type RecordHeadProps = {
    */
   meta?: string;
   /**
+   * In a narrow place, such as a side panel's head: the name in the size of a row's strong words (14/600) instead of
+   * the head's 18/600. In the start of a head `Bar`.
+   */
+  compact?: boolean;
+  /**
+   * What the record shows, chosen right beside its name, such as a chat's thread: a `Menu` with words and
+   * `variant="text"`; its words may end with a `Dot` for news in another choice. In the start of a head `Bar`. Where the
+   * row is short the name is cut first, down to 6ch; then the switcher cuts its words with "…", while its dot and
+   * chevron stay whole and its whole words stay its name and its hint on hover.
+   */
+  switcher?: JSX.Element;
+  /**
    * Kinds of the record, such as "Private". Kinds sum up: whatever a kind says also stands in the record's `Facts`,
    * because on the phone kinds give way to the name.
    */
@@ -1604,19 +1616,39 @@ const RecordLine = (props: RecordHeadProps) => (
     <Show
       when={props.meta}
       fallback={
-        <h1 class="k2-record-name" data-k2-part="RecordHead" data-wrap={props.wrap ? "" : undefined}>
+        <h1
+          class="k2-record-name"
+          data-k2-part="RecordHead"
+          data-wrap={props.wrap ? "" : undefined}
+          data-compact={props.compact ? "" : undefined}
+        >
           {props.name}
         </h1>
       }
     >
       {(meta) => (
-        <div class="k2-record-name" data-meta="" data-wrap={props.wrap ? "" : undefined}>
+        <div class="k2-record-name" data-meta="" data-wrap={props.wrap ? "" : undefined} data-compact={props.compact ? "" : undefined}>
           <h1 class="k2-record-title" data-k2-part="RecordHead">
             {props.name}
           </h1>
           <span class="k2-record-meta">{meta()}</span>
         </div>
       )}
+    </Show>
+    <Show when={props.switcher}>
+      {/* where its words are cut with "…", their whole stays as a hint on hover (its name has them whole) */}
+      <span
+        class="k2-record-switch"
+        onPointerEnter={(event) => {
+          const button = event.currentTarget.querySelector<HTMLElement>(":scope > .k2-btn");
+          const label = button?.querySelector<HTMLElement>(":scope > .k2-btn-label");
+          if (!button || !label) return;
+          if (label.scrollWidth > label.clientWidth + 0.5) button.title = label.textContent?.trim() ?? "";
+          else button.removeAttribute("title");
+        }}
+      >
+        {props.switcher}
+      </span>
     </Show>
     <For each={props.kinds}>{(kind) => <Chip>{kind}</Chip>}</For>
     <For each={props.ids}>

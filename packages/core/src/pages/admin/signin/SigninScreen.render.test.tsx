@@ -56,6 +56,39 @@ const linux = (enabled: boolean, items: PosixCandidate[] = [alice]) =>
   );
 
 describe("Sign-in & security on the server", () => {
+  test.each(["en", "de"])("the source-owned administrator mapping is read-only in the initial %s response", (locale) => {
+    const html = render(
+      () =>
+        createComponent(SigninFormScreen, {
+          nav,
+          section: "freeipa",
+          groups: ["freeipa"],
+          sourceManagedAdmins: true,
+          sections: [{ title: "Mapping", keys: ["freeipa.admin_groups"] }],
+          entries: [
+            {
+              key: "freeipa.admin_groups",
+              label: "Administrator groups",
+              description: "Original description",
+              kind: "string_list",
+              value: ["admins"],
+              default: ["admins"],
+              resetValue: ["admins"],
+              valueSource: "custom",
+              resetValueSource: "default",
+              isCustom: true,
+              unreadable: false,
+              group: "freeipa",
+            },
+          ],
+        }),
+      locale,
+    );
+    expect(html).toContain(locale === "de" ? "Wird über die Admin-Quelle verwaltet." : "Managed through the administrator source.");
+    expect(html).toContain("disabled");
+    expect(html).not.toContain("arrow-back-up");
+    noLoader(html);
+  });
   test("operations hide the FreeIPA job when the integration is off and lead each job to its logs", () => {
     const operations = (freeIpaEnabled: boolean) => render(() => createComponent(OperationsScreen, { nav, freeIpaEnabled }));
     expect(operations(false)).not.toContain("FreeIPA account expiry");

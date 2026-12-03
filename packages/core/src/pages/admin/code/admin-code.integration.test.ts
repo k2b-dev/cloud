@@ -302,7 +302,8 @@ databaseSuite()("Administration › Code: statements per first view and the inde
     // Limits read the shared registry once, including both Core and platform RSQL settings.
     expect(counts).toEqual({
       approvals: 4,
-      "approval open": 30,
+      // The account field replaces two mapping reads and the separate legacy authority read (30 → 27).
+      "approval open": 27,
       decided: 2,
       "decided open": 13,
       automations: 3,
@@ -317,6 +318,7 @@ databaseSuite()("Administration › Code: statements per first view and the inde
       limits: 3,
       runners: 5,
     });
+    expect(report["approval open"]!.some((statement) => statement.includes("pg_advisory"))).toBe(false);
     const starts = (name: string) => report[name]!.map((statement) => statement.slice(0, 48));
     // "Zuletzt geändert" beside the policy: one statement for the newest changes with their people and group names, and
     // they read as the first entries of Verlauf, names resolved alike.

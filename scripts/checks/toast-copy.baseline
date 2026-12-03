@@ -4,8 +4,6 @@
 packages/assistant/src/frontend/AssistantChatSidebar.tsx | untitled | error instanceof Error ? error.message : String(error)
 packages/assistant/src/frontend/AssistantChatSidebar.tsx | untitled | error instanceof Error ? error.message : String(error)
 packages/assistant/src/frontend/AssistantChatSidebar.tsx | untitled | error instanceof Error ? error.message : String(error)
-packages/assistant/src/frontend/AssistantConversationEditor.tsx | untitled | text("Chat archived")
-packages/assistant/src/frontend/AssistantConversationEditor.tsx | untitled | text("Chat saved")
 packages/assistant/src/frontend/AssistantProjectSettingsDialog.tsx | untitled | text("Project saved")
 packages/assistant/src/frontend/AssistantProjectView.tsx | untitled | error instanceof Error ? error.message : String(error)
 packages/assistant/src/frontend/AssistantProjectView.tsx | untitled | success
