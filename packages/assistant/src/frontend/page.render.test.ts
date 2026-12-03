@@ -31,7 +31,6 @@ const { default: handler } = await import("./page");
 const cloudSsr = await import("@k2b/cloud/ssr");
 const { codePageFixture } = await import("@k2b/cloud/ssr/code-page/code-page.fixture");
 const { LocaleProvider } = await import("@k2b/ui");
-const { default: AssistantCodeView } = await import("./AssistantCodeView");
 const { default: AssistantAppsV2 } = await import("./v2/AssistantAppsV2");
 
 /** Only for parsing the HTML: the SSR render itself runs without browser globals. */
@@ -920,7 +919,7 @@ test("the Code list loads today's timeline for each card on the server, for the 
   const html = await (await request("https://cloud.example.test/app/assistant?code=1")).text();
   const seed = codeSeed(html);
   expect(seed?.page?.items[0]).toMatchObject({ id: "c_week01", extras: { activity: { timeline: { total: 1 } } } });
-  const list = renderSeeded(AssistantCodeView, { userId: user.id, timeZone: "UTC", initial: seed?.page, onCreateInChat: () => {} });
+  const list = renderSeeded(AssistantAppsV2, { userId: user.id, timeZone: "UTC", initial: seed?.page, onCreateInChat: () => {} });
   expect(list).toContain('href="/app/assistant/code/c_week01"');
   const activity = codeInvoke.mock.calls.find(([invocation]) => invocation.capabilityId === "code.activity.words");
   expect(activity?.[0].input).toEqual({

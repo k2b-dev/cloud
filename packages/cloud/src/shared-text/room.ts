@@ -914,8 +914,6 @@ export function createSharedTextRoom<
     Object.assign(ctx, { phase: "closing" });
     warn(ctx, code, message, docId, reopen);
     try {
-      await leave(ctx);
-    } finally {
       const encoded = config.protocol.encode(WS_TYPE.error, { code }, ctx);
       const reason =
         encoded &&
@@ -926,7 +924,10 @@ export function createSharedTextRoom<
         "code" in encoded.payload
           ? String(encoded.payload.code)
           : code;
+      // Terminal access/lifecycle decisions must not wait for snapshot storage.
       ctx.socket.close(closeCodeForError(code), reason);
+    } finally {
+      await leave(ctx);
     }
   };
   const requireReopen = (ctx: Context, docId?: string) => fatal(ctx, ERROR_CODE.resyncRequired, ctx.messages.reopenRequired, docId, true);

@@ -100,7 +100,14 @@ export default function AssistantAppsV2(
                 <span class="cp-sp" />
                 {create()}
               </div>
-              <Show when={o.page() !== undefined} fallback={<p class="cp-none">{v2().appsLoading}</p>}>
+              <Show
+                when={o.page() !== undefined}
+                fallback={
+                  <p class="cp-none" role="status">
+                    {v2().appsLoading}
+                  </p>
+                }
+              >
                 <div class="cp-full">
                   <table class="cp-t">
                     <thead>
