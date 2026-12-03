@@ -19,6 +19,8 @@ principal can read its status or download it. Source access is checked again
 while processing and before each download chunk. An import requires a
 credential with write scope and a principal allowed to create a base.
 Resource-bound keys can export their own base but cannot import a new one.
+For delegated accounts, `accessSubject` owns the transfer and receives its
+base grant. Audit preserves the requesting `actor` identity separately.
 
 ## Export a base
 
@@ -171,6 +173,15 @@ directory. Both must have at least the configured byte budget available to
 classify the failure as `import_too_large`. Less or unknown headroom returns
 the retryable `unavailable` error. This deliberately keeps an ambiguous
 storage failure retryable; it does not reserve disk space against other work.
+
+A Linux/Bun 1.4.4 measurement used a 1,073,655,808-byte SQLite input under the
+default 1 GiB budget, with 60 KiB text rows and no search index. The rebuilt
+file was 1,073,668,096 bytes. Peak process RSS was 5,853,630,464 bytes
+(5.45 GiB), including a 124,407,808-byte baseline; rebuilding took 4.47 seconds
+and the 10 ms main-thread sampler ran 427 times. This is a measured fixture,
+not an upper bound: row shape, formulas, history and search indexes change
+memory use and output size. Provision headroom above this peak and measure
+representative data before increasing the default budget.
 
 RSQL requests use the Grids budgets: 30 seconds per statement, 1 MiB per query
 response and 120 seconds per export/import request. The server may apply

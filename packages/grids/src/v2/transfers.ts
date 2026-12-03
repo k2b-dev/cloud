@@ -32,6 +32,7 @@ export type TransferRow = {
   id: string;
   owner: string;
   subject: AccessSubject;
+  actor_id: string;
   actor_user_id: string | null;
   kind: Transfer["kind"];
   source_base_id: string | null;
@@ -176,8 +177,8 @@ export async function createTransfer(input: TransferInput, caller: BaseCaller): 
     if (input.kind === "export" && !source) return fail(err.notFound("Base"));
     const name = input.kind === "import" ? input.name : source!.name;
     const [row] = await tx<TransferRow[]>`INSERT INTO grids.v2_transfers
-      (owner,subject,actor_user_id,request_key,kind,source_base_id,target_base_id,name,file_name,max_bytes,expected_bytes,reserved_bytes,status,stage,expires_at)
-      VALUES(${ownerOf(caller)},${JSON.stringify(caller.accessSubject)}::text::jsonb,${userFromActor(caller.actor)?.id ?? null}::uuid,
+      (owner,subject,actor_id,actor_user_id,request_key,kind,source_base_id,target_base_id,name,file_name,max_bytes,expected_bytes,reserved_bytes,status,stage,expires_at)
+      VALUES(${ownerOf(caller)},${JSON.stringify(caller.accessSubject)}::text::jsonb,${actorIdOf(caller.actor)},${userFromActor(caller.actor)?.id ?? null}::uuid,
         ${input.key}::uuid,${input.kind},${input.kind === "export" ? input.baseId : null}::uuid,
         ${input.kind === "import" ? crypto.randomUUID() : null}::uuid,${name},${input.kind === "import" ? input.fileName : `${name}.sqlite`},
         ${maxBytes},${input.kind === "import" ? input.bytes : null},${reservation},${input.kind === "import" ? "uploading" : "queued"},${input.kind === "import" ? "upload" : "snapshot"},
@@ -355,7 +356,7 @@ export async function publishImportedBase(row: TransferRow, token: string): Prom
       {
         action: "grids.v2_base.import",
         outcome: "allowed",
-        actor: { userId: row.actor_user_id ?? undefined },
+        actor: { userId: row.actor_user_id ?? undefined, uid: row.actor_id },
         target: { type: "grids_v2_base", id: row.target_base_id! },
         metadata: { transferId: row.id },
       },

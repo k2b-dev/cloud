@@ -10,6 +10,7 @@ export async function defineTransferSchema(db: SQL): Promise<void> {
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
       owner text NOT NULL,
       subject jsonb NOT NULL,
+      actor_id text NOT NULL,
       actor_user_id uuid,
       request_key uuid NOT NULL,
       kind text NOT NULL CHECK (kind IN ('export','import')),

@@ -154,9 +154,9 @@ describe("Grids v2 base directory", () => {
     const transfers = [testUuid(), testUuid(), testUuid()];
     for (const [index, transfer] of transfers.entries()) {
       await sql`INSERT INTO grids.v2_transfers
-        (id, owner, subject, request_key, kind, source_base_id, name, file_name, max_bytes, status, run_token, expires_at)
-        VALUES (${transfer}::uuid, ${"account:" + anna.user.id}, '{}'::jsonb, ${testUuid()}::uuid,
-          ${index === 2 ? "import" : "export"}, ${base.data.id}::uuid, 'Fixture', 'fixture.sqlite', 1048576,
+        (id, owner, subject, actor_id, request_key, kind, source_base_id, name, file_name, max_bytes, reserved_bytes, status, run_token, expires_at)
+        VALUES (${transfer}::uuid, ${"account:" + anna.user.id}, '{}'::jsonb, ${"account:" + anna.user.id}, ${testUuid()}::uuid,
+          ${index === 2 ? "import" : "export"}, ${base.data.id}::uuid, 'Fixture', 'fixture.sqlite', 1048576, 1048576,
           ${index === 1 ? "running" : "ready"}, ${index === 1 ? testUuid() : null}::uuid, '2099-01-01')`;
       await sql`INSERT INTO grids.v2_transfer_chunks (transfer_id, side, part, body)
         VALUES (${transfer}::uuid, 'output', 0, ${Buffer.from("fixture")})`;

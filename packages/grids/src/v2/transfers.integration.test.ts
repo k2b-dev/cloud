@@ -294,6 +294,63 @@ describe("Grids v2 transfers", () => {
     expect((await loadTransfer(made.data.id))?.status).toBe("cancelled");
   });
 
+  transferTest("a delegated transfer belongs to the access subject and audits its actor", async () => {
+    const source = await fixture();
+    const accountId = testUuid();
+    await sql`INSERT INTO auth.service_accounts(id,name,kind,delegated_user_id)
+      VALUES(${accountId}::uuid,'Delegated transfer fixture','user_delegated',${ben.id}::uuid)`;
+    const account = ServiceAccountSchema.parse({
+      id: accountId,
+      name: "Delegated transfer fixture",
+      kind: "user_delegated",
+      status: "active",
+      delegatedUserId: ben.id,
+      appId: null,
+      resourceType: null,
+      resourceId: null,
+      createdBy: null,
+      createdAt: "2026-12-03T12:00:00Z",
+    });
+    const delegated: BaseCaller = {
+      actor: { kind: "service_account", serviceAccount: account, delegatedUser: ben, scopes: ["grids:write"] },
+      accessSubject: actor(ben).accessSubject,
+    };
+    const imported = await createTransfer(
+      {
+        kind: "import",
+        key: testUuid(),
+        name: "Delegated",
+        fileName: "base.sqlite",
+        bytes: (await source.base.store.exportFile()).byteLength,
+      },
+      delegated,
+    );
+    if (!imported.ok) throw new Error(imported.error.message);
+    const row = await loadTransfer(imported.data.id);
+    expect(row?.owner).toBe(`account:${ben.id}`);
+    expect(row?.actor_id).toBe(`service_account:${accountId}`);
+    expect(row?.actor_user_id).toBe(ben.id);
+    expect((await getTransfer(imported.data.id, caller)).ok).toBe(false);
+    expect((await getTransfer(imported.data.id, actor(ben))).ok).toBe(true);
+    const file = await source.base.store.exportFile();
+    for (let offset = 0, part = 0; offset < file.byteLength; offset += TRANSFER_CHUNK_BYTES, part++)
+      expect((await uploadTransferChunk(imported.data.id, part, file.subarray(offset, offset + TRANSFER_CHUNK_BYTES), delegated)).ok).toBe(
+        true,
+      );
+    expect((await finishTransferUpload(imported.data.id, delegated)).ok).toBe(true);
+    await runTransfer(imported.data.id, 1, context());
+    const ready = await getTransfer(imported.data.id, actor(ben));
+    if (!ready.ok || !ready.data.baseId) throw new Error("Delegated import did not publish");
+    expect((await openBase(ready.data.baseId, caller, "read")).ok).toBe(false);
+    expect((await openBase(ready.data.baseId, actor(ben), "write")).ok).toBe(true);
+    const [audit] = await sql<{ actor_uid: string; actor_user_id: string }[]>`SELECT actor_uid,actor_user_id FROM audit.events
+      WHERE action='grids.v2_base.import' AND target_id=${ready.data.baseId}`;
+    expect(audit?.actor_uid).toBe(`service_account:${accountId}`);
+    expect(audit?.actor_user_id).toBe(ben.id);
+    expect((await deleteBase(ready.data.baseId, actor(ben))).ok).toBe(true);
+    await sql`DELETE FROM auth.service_accounts WHERE id=${accountId}::uuid`;
+  });
+
   transferTest("expired files are cleaned atomically with a frozen cutoff, while a promoted base stays readable", async () => {
     const source = await fixture();
     const exported = await createTransfer({ kind: "export", key: testUuid(), baseId: source.id }, caller);
@@ -475,7 +532,7 @@ describe("Grids v2 transfers", () => {
         (
           await meter.during(async () => {
             const result = await listTransfers(actor(ben));
-            expect(result.ok && result.data).toEqual([]);
+            expect(result.ok && result.data.some((item) => item.id === transfer.data.id)).toBe(false);
           })
         ).length,
       ).toBe(1);
