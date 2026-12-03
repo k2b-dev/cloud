@@ -6,6 +6,7 @@ import type v2RecordsApi from "../../api/v2-records";
 import type { Row } from "../../engine/base";
 import type { PageQuery } from "../../engine/page";
 import type { V2RecordPage } from "../../v2/records";
+import { fileHref } from "./file-href";
 
 /** A refusal of the records API as the screens word it: its code, and the record as it is now after a conflict. */
 export class RecordsApiError extends Error {
@@ -68,8 +69,7 @@ export const recordsApi = {
     return response.json();
   },
   /** Where a stored file of a record downloads from. */
-  download: (base: string, table: string, record: string, field: string) =>
-    `/api/grids/v2/bases/${encodeURIComponent(base)}/tables/${encodeURIComponent(table)}/files/${encodeURIComponent(record)}/${encodeURIComponent(field)}`,
+  download: (base: string, table: string, record: string, field: string) => fileHref(base, { table, record, field }),
   /**
    * Records of `table` whose title field holds `search`, ordered by it, as a reference filter or picker offers them;
    * a table without a title field offers its newest records by number.
