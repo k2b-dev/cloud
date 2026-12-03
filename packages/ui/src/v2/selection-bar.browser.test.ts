@@ -227,6 +227,41 @@ test("1024 and 390: actions without room go into “…” from the end; in a na
     });
 }, 60_000);
 
+test("390 and 1440: a line in the bar stands right beside what it parts, never before an empty room", async () => {
+  for (const width of [390, 1440])
+    await withPage(width, async (page) => {
+      // every row chosen: "Alle 312 wählen" takes the room, and on the phone every action goes into "…"
+      await act(page, "window.__sel.choose(9999)");
+      const bar = await page.evaluate(() => {
+        const seen = (element: Element) => element.getClientRects().length > 0 && element.getBoundingClientRect().width > 0;
+        const parts = [
+          ...document.querySelectorAll(
+            ".k2-selbar-count, .k2-selbar > .k2-btn, .k2-selbar-item:not([data-folded]) .k2-btn, .k2-selbar-more .k2-btn, .k2-selbar-clear .k2-btn, .k2-selbar-sep",
+          ),
+        ]
+          .filter(seen)
+          .map((element) => ({ line: element.classList.contains("k2-selbar-sep"), box: element.getBoundingClientRect() }))
+          .sort((a, b) => a.box.left - b.box.left);
+        return {
+          actions: document.querySelectorAll(".k2-selbar-item:not([data-folded])").length,
+          lines: parts.filter((part) => part.line).length,
+          // the room on each side of a line, to what stands beside it
+          rooms: parts.flatMap((part, index) =>
+            part.line
+              ? [Math.round(part.box.left - parts[index - 1]!.box.right), Math.round(parts[index + 1]!.box.left - part.box.right)]
+              : [],
+          ),
+        };
+      });
+      if (width === 390) expect(bar.actions).toBe(0);
+      else expect(bar.actions).toBeGreaterThan(0);
+      // no action in sight: only the line before the way out; else also the one before the actions
+      expect({ width, lines: bar.lines }).toEqual({ width, lines: bar.actions ? 2 : 1 });
+      // 6 px of the line's margin and 2 px of the bar's gap: no empty room beside a line
+      for (const room of bar.rooms) expect({ width, room: room <= 8 }).toEqual({ width, room: true });
+    });
+}, 60_000);
+
 test("1440: one Tab stop, the arrows, Home and End; Escape clears and the focus goes back to the box", async () => {
   await withPage(1440, async (page) => {
     const box = page.getByRole("checkbox", { name: "Schraube M6 × 20 · 3", exact: true });
