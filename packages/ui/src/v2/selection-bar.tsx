@@ -89,7 +89,12 @@ export const SelectionBar = (props: SelectionBarProps) => {
   const float = useContext(PaneFloatContext);
   const yielded = () => float?.unsaved() === true;
   const on = () => props.count > 0 && !yielded();
-  const busy = () => props.actions.some((action) => action.busy);
+  // what its presses read, read in the bar's own scope: a click reads it outside any owner, where an app's condition
+  // (`all={chosen() ? { … } : undefined}`) would make a memo on every read that is never disposed
+  const all = createMemo(() => props.all);
+  const actions = createMemo(() => props.actions);
+  const onClear = createMemo(() => props.onClear);
+  const busy = () => actions().some((action) => action.busy);
   const count = () => (props.all?.selected ? t().all({ count: number(props.all.total) }) : t().chosen({ count: number(props.count) }));
 
   // how many actions stand in the bar; the rest is in "…" (measured below)
@@ -113,7 +118,7 @@ export const SelectionBar = (props: SelectionBarProps) => {
   const clear = () => {
     if (busy()) return;
     const held = bar?.contains(document.activeElement) === true || document.activeElement === document.body;
-    props.onClear();
+    onClear()();
     if (held) queueMicrotask(() => before?.isConnected && before.focus());
   };
 
@@ -296,7 +301,7 @@ export const SelectionBar = (props: SelectionBarProps) => {
         )}
       </Show>
       <Show when={props.all && !props.all.selected && !props.failure}>
-        <Button variant="text" disabled={busy()} onClick={() => props.all?.onSelect()}>
+        <Button variant="text" disabled={busy()} onClick={() => all()?.onSelect()}>
           {t().selectAll({ count: number(props.all?.total ?? 0) })}
         </Button>
       </Show>
