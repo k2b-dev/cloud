@@ -621,7 +621,8 @@ describe("Datensatz", () => {
         // with them, the dialog names the number the record takes; the values go with the finalising write
         await tab.locator("#gv-f-ust").fill("41,29");
         await tab.locator("#gv-f-brutto").fill("258,61");
-        await tab.locator("#gv-f-brutto").press("Tab");
+        // leaving the field commits it; a Tab would move on to the file field and scroll the head away
+        await tab.locator("#gv-f-brutto").blur();
         const number = await own.engine.nextNumber("rechnungen");
         await tab.getByRole("button", { name: "Finalisieren" }).click();
         await dialog.getByText(number, { exact: true }).waitFor();
@@ -687,7 +688,8 @@ describe("Datensatz", () => {
       const { tab, errors } = first;
       await tab.locator("#gv-f-ust").fill("41,29");
       await tab.locator("#gv-f-brutto").fill("258,61");
-      await tab.locator("#gv-f-brutto").press("Tab");
+      // leaving the field commits it; a Tab would move on to the file field and scroll the head away
+      await tab.locator("#gv-f-brutto").blur();
       await tab.getByRole("button", { name: "Finalisieren" }).click();
       const dialog = tab.getByRole("dialog", { name: "Rechnung finalisieren?" });
       await dialog.getByText(/^RE-2026-\d{5}$/).waitFor();
@@ -721,7 +723,8 @@ describe("Datensatz", () => {
     try {
       await tab.locator("#gv-f-ust").fill("41,29");
       await tab.locator("#gv-f-brutto").fill("258,61");
-      await tab.locator("#gv-f-brutto").press("Tab");
+      // leaving the field commits it; a Tab would move on to the file field and scroll the head away
+      await tab.locator("#gv-f-brutto").blur();
       // the next number answers only when the test lets it
       let answer = () => {};
       const answered = new Promise<void>((resolve) => {
