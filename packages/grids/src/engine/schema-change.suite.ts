@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { applyChange, GridsBase, importBase } from "./base";
 import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
 import type { BaseSchema, Field, Table } from "./model";
-import { applySchema, continueAuditAfter, previewSchema, retire, schemaVersions, unretire } from "./schema-change";
+import { applySchema, continueAuditAfter, previewSchema, RESTORE_HEAD_SQL, retire, schemaVersions, unretire } from "./schema-change";
 import { type BaseStore, GridsDbError, type Host } from "./store";
 
 const code = async (p: Promise<unknown>) =>
@@ -326,11 +326,41 @@ export function schemaChangeSuite(host: Host) {
       await apply(base, withTables(base.schema.version, table));
       await base.insert(anna, "meter", { value: "12" });
       await base.insert(anna, "meter", { value: "34" });
-      await continueAuditAfter(base.store, 50);
+      await continueAuditAfter(base.store, 50, 0);
       await base.insert(anna, "meter", { value: "56" });
-      await continueAuditAfter(base.store, 100);
+      await continueAuditAfter(base.store, 100, 0);
       await apply(base, withTables(base.schema.version, withFields(table, [{ name: "value", type: "integer" }])));
       expect((await base.store.query("SELECT id FROM grids_audit ORDER BY id")).map((row) => row.id)).toEqual([1, 2, 51, 101, 102, 103]);
+    });
+
+    test("the restore head seeks audit table prefixes and record maxima through their index", async () => {
+      const { base } = await seeded();
+      await base.store.transaction([
+        {
+          sql: "INSERT INTO grids_audit (id, at, actor, table_name, row_id, op) VALUES (10, ?, ?, 'removed_a', 900, 'delete'), (11, ?, ?, 'removed_b', 700, 'delete')",
+          params: [frozenClock()(), anna.id, frozenClock()(), anna.id],
+        },
+      ]);
+      expect(await base.store.query(RESTORE_HEAD_SQL)).toEqual([{ id: 11, record_id: 900 }]);
+      // rsql's SELECT-only read route refuses EXPLAIN; its transaction query mode returns the plan.
+      const [explained] = await base.store.transaction([{ sql: `EXPLAIN QUERY PLAN ${RESTORE_HEAD_SQL}`, mode: "query" }]);
+      const plan = explained!.data!.map((row) => String(row.detail)).join("\n");
+      expect(plan).not.toMatch(/SCAN grids_audit\b/);
+      expect(plan).toContain("USING COVERING INDEX grids_audit_row (table_name>?)");
+      expect(plan).toContain("USING COVERING INDEX grids_audit_row (table_name=?)");
+    });
+
+    test("a restore carries the current record floor into a file without audit or a floor", async () => {
+      const current = await GridsBase.create(host, `sc${n++}`, withTables(1, customers), frozenClock());
+      const next = await GridsBase.create(host, `sc${n++}`, withTables(1, customers), frozenClock());
+      await continueAuditAfter(current.store, 50, 100);
+      expect(await next.store.query("SELECT id FROM grids_audit")).toEqual([]);
+      expect(await next.store.query("SELECT value FROM grids_meta WHERE key = 'record_floor'")).toEqual([]);
+      const [head] = await current.store.query(RESTORE_HEAD_SQL);
+      expect(head).toEqual({ id: 50, record_id: 100 });
+      await continueAuditAfter(next.store, Number(head!.id), Number(head!.record_id));
+      expect(await next.insert(anna, "customer", { name: "After restore" })).toBe(101);
+      expect(await next.store.query("SELECT id, row_id FROM grids_audit")).toEqual([{ id: 51, row_id: 101 }]);
     });
 
     test("record reservations survive lower restore floors and an exported file", async () => {
@@ -351,7 +381,7 @@ export function schemaChangeSuite(host: Host) {
       );
       await base.insert(anna, "meter", { value: "12" });
       await base.insert(anna, "meter", { value: "34" });
-      await continueAuditAfter(base.store, 50);
+      await continueAuditAfter(base.store, 50, 0);
       await applyChange(
         base,
         anna,

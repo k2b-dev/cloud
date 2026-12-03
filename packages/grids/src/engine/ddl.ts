@@ -72,7 +72,7 @@ export const recordIdFloor = (table: string) =>
 export function recordIdGuard(table: string, ifNotExists = "") {
   const live = `(SELECT coalesce(max(id), 0) FROM ${q(table)})`;
   return `CREATE TRIGGER ${ifNotExists}${q(`grids_${table}_record_id`)} BEFORE INSERT ON ${q(table)} WHEN
-    (NEW.id > 0 AND NEW.id <= ${recordIdFloor(table)}) OR
+    (NEW.id > 0 AND NEW.id <= ${recordIdFloor(table)} AND NOT EXISTS (SELECT 1 FROM ${q(table)} WHERE id = NEW.id)) OR
     (NEW.id = -1 AND (${live} < ${recordIdFloor(table)} OR ${live} = 9223372036854775807))
     BEGIN SELECT RAISE(ABORT, 'grids:record_id'); END`;
 }

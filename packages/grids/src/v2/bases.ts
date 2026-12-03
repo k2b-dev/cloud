@@ -17,7 +17,7 @@ import type { SQL } from "bun";
 import { app } from "../config";
 import { GridsBase } from "../engine/base";
 import type { Table } from "../engine/model";
-import { continueAuditAfter, recordRestore, retire, schemaVersions, unretire } from "../engine/schema-change";
+import { continueAuditAfter, RESTORE_HEAD_SQL, recordRestore, retire, schemaVersions, unretire } from "../engine/schema-change";
 import { type BaseStore, GridsDbError } from "../engine/store";
 import { gridsLive, gridsLiveKey } from "../service/live";
 import { type BaseCaller, basePermission, basePrincipalCondition, boundToOneBase, listBaseAccess, scopeCap } from "./access";
@@ -509,10 +509,7 @@ export const restoreBackup = async (
       await probes.fenced?.();
       await probes.delivering?.();
       drained = { store: current, batch: await drainChanges(tx, id, current) };
-      const [head] = await current.query(`SELECT max(coalesce(max(id), 0),
-        coalesce((SELECT CAST(value AS INTEGER) FROM grids_meta WHERE key = 'audit_floor'), 0)) AS id,
-        max(coalesce(max(row_id), 0), coalesce((SELECT CAST(value AS INTEGER) FROM grids_meta WHERE key = 'record_floor'), 0)) AS record_id
-        FROM grids_audit`);
+      const [head] = await current.query(RESTORE_HEAD_SQL);
       await continueAuditAfter(next, Number(head!.id), Number(head!.record_id));
       const switched = await tx`
         UPDATE grids.v2_bases SET generation = ${generation + 1}, object = ${attempt.next}
