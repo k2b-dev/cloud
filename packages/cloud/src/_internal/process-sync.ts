@@ -154,7 +154,22 @@ const connectReadySync = async (application: string): Promise<{ sync: Sync; conn
         namespace: connections().nats.namespace,
         application,
         defaults: { replicas: connections().nats.replicas },
-        observe: (event) => observeSyncEvent(event, application),
+        observe: (event) => {
+          const detail = event.detail;
+          if (event.type === "handler_error" && (detail?.code === "SubjectIndexOverflowError" || detail?.phase === "startup_reconcile")) {
+            logger("sync").error(event.error ?? "Sync startup reconciliation failed", {
+              application,
+              resource: event.resource,
+              kind: event.kind,
+              code: detail?.code,
+              phase: detail?.phase,
+              bucket: detail?.bucket,
+              total: detail?.total,
+              limit: detail?.limit,
+            });
+          }
+          observeSyncEvent(event, application);
+        },
       }),
       { connection, namespace: connections().nats.namespace },
     );

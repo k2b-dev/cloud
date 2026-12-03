@@ -498,6 +498,12 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
     }
     for (const grip of own<HTMLElement>(element, ".k2-cgrip")) bindGrip(grip);
     for (const button of own<HTMLElement>(element, ".k2-nav [data-fold][aria-controls]")) stops.push(bindFold(button));
+    // a head that scrolls away (`Pane headScrolls`) says when it has gone; loaded only for such a page
+    const rolling = own<HTMLElement>(element, ".k2-pane[data-head-scrolls]");
+    if (rolling.length > 0)
+      void import("./pane-head-scroll").then(({ watchHeadScroll }) => {
+        if (!stopped) for (const pane of rolling) stops.push(watchHeadScroll(pane));
+      });
   }
 
   return () => {

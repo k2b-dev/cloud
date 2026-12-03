@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { launchHookMs, settled } from "../../../../../ui/test/browser";
+import type { GridsBase } from "../../../engine/base";
+import { serveWerkstatt, werkstattEngine } from "../_fixtures/werkstatt-engine";
 import {
   axeViolations,
   buildV2Browser,
@@ -14,9 +16,10 @@ import {
   wide,
 } from "../v2.browser-fixture";
 
-// A table's view on Grids v2 (mockup cloud-dev/grids-v2-neu v19, part 1), in a real browser inside the Cloud shell:
-// the records in their groups with the groups' sums, the order and the filters in the address, a box to select,
-// "N weitere" for the next page, the phone's two-line rows, and the v2 rules and axe at 1440 and 390 px.
+// A table's view on Grids v2 (mockup cloud-dev/grids-v2-neu v19, part 1) on a real engine, in a real browser inside the
+// Cloud shell: the records in their groups with the groups' sums, the order and the filters in the address, other
+// filters and the next page from the records API, a box to select, deleting a draft, the phone's two-line rows, and the
+// v2 rules and axe at 1440 and 390 px.
 
 beforeAll(buildV2Browser, v2BuildMs);
 beforeAll(() => startV2Browser(process.env.GRIDS_V2_SHOTS), launchHookMs);
@@ -28,14 +31,108 @@ declare global {
   }
 }
 
-const ALLE = "/app/grids/v2/werkstatt/rechnungen?group=zustand";
+let werkstatt: { engine: GridsBase; ids: Map<string, number> };
+beforeAll(async () => {
+  werkstatt = await werkstattEngine();
+});
+
+const TABLE = "/app/grids/v2/werkstatt/rechnungen";
+const ALLE = `${TABLE}?group=state`;
 /** Text as a person reads it: the narrow spaces of numbers and units as plain spaces. */
-const words = async (locator: { innerText: () => Promise<string> }) => (await locator.innerText()).replace(/[  ]/g, " ");
+const words = async (locator: { innerText: () => Promise<string> }) => (await locator.innerText()).replace(/[\u00A0\u202F]/g, " ");
 const table = (tab: Page) => tab.locator("table.gv-tbl");
+const rows = (tab: Page) => table(tab).locator("tbody tr:not(.gv-grp, .gv-more)");
+const open = (address: string, view = wide, engine = werkstatt.engine, calls?: { method: string; path: string; body: unknown }[]) =>
+  openV2(view, address, (tab) => serveWerkstatt(tab, engine, calls));
 
 describe("Tabelle", () => {
-  test("filter-view selection while resizing keeps hiding writes outside resize delivery", async () => {
-    const { context, tab, errors } = await openV2(wide, ALLE, async (tab) => {
+  test("groups the records by state with the groups' counts and sums, and pages the rest from the records API", async () => {
+    const { context, tab, errors } = await open(ALLE);
+    try {
+      const text = await words(table(tab));
+      expect(text).toContain("Nicht finalisiert\t");
+      expect(text).toContain("3 · Netto 1.139,17 €");
+      expect(text).toContain("211 · Netto 40.598,55 € · USt 7.713,85 € · Brutto 48.312,40 €");
+      // the engine numbers the invoices as it finalises them, oldest first
+      expect(text).toContain("RE-2026-00211");
+      expect(await rows(tab).count()).toBe(100);
+      await tab.getByRole("button", { name: "114 weitere" }).click();
+      await tab.getByRole("button", { name: "14 weitere" }).waitFor();
+      expect(await rows(tab).count()).toBe(200);
+      await tab.getByRole("button", { name: "14 weitere" }).click();
+      await tab.waitForFunction(() => document.querySelectorAll("table.gv-tbl tbody tr:not(.gv-grp, .gv-more)").length === 214);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a filter lives in the address; a box selects a row and the count says so; reset loads all again", async () => {
+    const { context, tab, errors } = await open(`${TABLE}?state=draft`);
+    try {
+      expect(await rows(tab).count()).toBe(3);
+      expect(await words(tab.locator(".gv-count"))).toContain("3 von 214");
+      await tab.getByRole("checkbox", { name: "Mia Lindqvist auswählen" }).check();
+      await tab.locator(".gv-count").filter({ hasText: "1 ausgewählt" }).waitFor({ state: "visible" });
+      // the selected row keeps open and "…" at its end, as the mockup draws it
+      await tab.mouse.move(0, 0);
+      await tab.getByRole("link", { name: "Öffnen: Mia Lindqvist" }).waitFor({ state: "visible" });
+      await shoot(tab, "table-filtered-light-1440");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+    const empty = await open(`${TABLE}?state=draft&bestellnummer=gibt-es-nicht`);
+    try {
+      await empty.tab.getByText("Keine Rechnungen für diese Filter").waitFor();
+      await empty.tab.getByRole("link", { name: "Filter zurücksetzen" }).click();
+      await empty.tab.waitForFunction(() => document.querySelectorAll("table.gv-tbl tbody tr:not(.gv-grp, .gv-more)").length === 100);
+      expect(new URL(empty.tab.url()).search).toBe("");
+      expect(empty.errors).toEqual([]);
+    } finally {
+      await empty.context.close();
+    }
+  }, 60_000);
+
+  test("a record opens from its row; a new record has its own address", async () => {
+    const { context, tab, errors } = await open(ALLE);
+    try {
+      expect(
+        await tab
+          .getByRole("link", { name: /Paula Brandt/ })
+          .first()
+          .getAttribute("href"),
+      ).toBe(`${TABLE}/${werkstatt.ids.get("re-00214")}`);
+      expect(await tab.getByRole("link", { name: "Rechnung", exact: true }).first().getAttribute("href")).toBe(`${TABLE}/neu`);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("deleting a draft asks first, sends its revision and reads the table again", async () => {
+    const own = await werkstattEngine();
+    const calls: { method: string; path: string; body: unknown }[] = [];
+    const { context, tab, errors } = await open(`${TABLE}?state=draft`, wide, own.engine, calls);
+    try {
+      await tab.getByRole("row", { name: /Mia Lindqvist/ }).hover();
+      await tab.getByRole("button", { name: "Aktionen für Mia Lindqvist" }).click();
+      await tab.getByRole("menuitem", { name: "Löschen" }).click();
+      await tab.getByRole("button", { name: "Löschen", exact: true }).last().click();
+      await tab.getByText("Mia Lindqvist gelöscht").waitFor();
+      await tab.waitForFunction(() => document.querySelectorAll("table.gv-tbl tbody tr:not(.gv-grp, .gv-more)").length === 2);
+      expect(calls).toEqual([
+        { method: "DELETE", path: `/api/grids/v2/bases/werkstatt/tables/rechnungen/records/${own.ids.get("re-mia")}`, body: null },
+      ]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("selecting while the page resizes keeps hiding writes outside resize delivery", async () => {
+    const { context, tab, errors } = await openV2(wide, `${TABLE}?state=draft`, async (tab) => {
+      await serveWerkstatt(tab, werkstatt.engine);
       await tab.addInitScript(() => {
         const Native = ResizeObserver;
         let delivering = false;
@@ -63,52 +160,29 @@ describe("Tabelle", () => {
     });
     try {
       for (const width of [1280, 1080, 1024]) {
-        await tab.setViewportSize({ width: 1440, height: 900 });
-        await settled(tab);
-        await tab
-          .getByRole("link", { name: /Nicht finalisiert/ })
-          .first()
-          .click();
         await Promise.all([
           tab.setViewportSize({ width, height: 900 }),
-          tab.getByRole("checkbox", { name: "Mia Lindqvist · Mo., 30.11. auswählen" }).check(),
+          tab.getByRole("checkbox", { name: "Mia Lindqvist auswählen" }).check(),
         ]);
         await tab.locator(".gv-count").filter({ hasText: "1 ausgewählt" }).waitFor({ state: "visible" });
         await settled(tab);
-        expect(await words(tab.locator(".gv-count"))).toContain("1 ausgewählt");
-        expect(errors).toEqual([]);
         expect(await tab.evaluate(() => window.__gridsResizeWrites)).toEqual([]);
+        await tab.getByRole("checkbox", { name: "Mia Lindqvist auswählen" }).uncheck();
         await tab.setViewportSize({ width: 1440, height: 900 });
         await settled(tab);
-        await tab.getByRole("link", { name: /^Alle/ }).first().click();
-        await settled(tab);
       }
+      expect(errors).toEqual([]);
     } finally {
       await context.close();
     }
   }, 120_000);
 
-  test("unfinished preview actions explain their limit without leaving the table", async () => {
-    const { context, tab, errors } = await openV2(wide, ALLE);
-    try {
-      await tab.getByRole("button", { name: "Rechnung", exact: true }).click();
-      await tab.getByText("In dieser Vorschau mit Beispieldaten lassen sich noch keine Datensätze oder Ansichten anlegen.").waitFor();
-      expect(new URL(tab.url()).pathname).toBe("/app/grids/v2/werkstatt/rechnungen");
-      const newView = tab.getByRole("button", { name: "Neue Ansicht", exact: true });
-      expect(await newView.innerText()).toBe("");
-      expect(await newView.locator(".ti-plus").count()).toBe(1);
-      await newView.click();
-      expect(new URL(tab.url()).searchParams.has("neue-ansicht")).toBe(false);
-      expect(await tab.locator('.gw-kind[aria-disabled="true"]').count()).toBe(2);
-      expect(errors).toEqual([]);
-    } finally {
-      await context.close();
-    }
-  }, 60_000);
-
   test("long, unbreakable, non-Latin and one-letter names keep the table inside the screen", async () => {
+    const worst = await werkstattEngine({
+      names: ["Aleksandra Wiśniewska-Kowalczyk", "ZweiradwerkstattBodenseeErsatzteilversorgung", "李明 🚲", "J"],
+    });
     for (const view of [wide, phone]) {
-      const { context, tab, errors } = await openV2(view, `${ALLE}&variant=worst`);
+      const { context, tab, errors } = await open(ALLE, view, worst.engine);
       try {
         await expectClean(tab);
         expect(await axeViolations(tab)).toEqual([]);
@@ -128,7 +202,7 @@ describe("Tabelle", () => {
           ).toBe(true);
           expect(await table(tab).evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
         }
-        expect(await table(tab).locator("tbody tr:not(.gv-grp, .gv-more)").count()).toBe(100);
+        expect(await rows(tab).count()).toBe(100);
         await shoot(tab, `table-worst-light-${view.name}`);
         expect(errors).toEqual([]);
       } finally {
@@ -137,87 +211,60 @@ describe("Tabelle", () => {
     }
   }, 120_000);
 
+  test("rows of records that name nothing still link to their records", async () => {
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await open("/app/grids/v2/werkstatt/notizen", view);
+      try {
+        const links = await table(tab)
+          .locator("a.gv-cust")
+          .evaluateAll((all) => all.map((link) => link.getAttribute("href")));
+        expect(links).toEqual([3, 2, 1].map((id) => `/app/grids/v2/werkstatt/notizen/${id}`));
+        await tab
+          .getByRole("link", { name: /Notiz 3/ })
+          .first()
+          .waitFor({ state: "visible" });
+        await shoot(tab, `table-empty-light-${view.name}`);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+  test("Ja/Nein groups by its value, with each group's head", async () => {
+    const { context, tab, errors } = await open("/app/grids/v2/werkstatt/kunden?group=stammkunde");
+    try {
+      const heads = await table(tab).locator("tr.gv-grp").allInnerTexts();
+      expect(heads.map((head) => head.replace(/\s+/g, " ").trim())).toEqual(["Nein 6", "Ja 4"]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("keeps the v2 rules and axe at 1440 and 390 px", async () => {
     for (const view of [wide, phone]) {
-      const { context, tab, errors } = await openV2(view, ALLE);
+      const { context, tab, errors } = await open(ALLE, view);
       try {
+        if (view === wide) {
+          // as the mockup draws it: the first draft selected, the deeds of the next under the pointer
+          await tab.getByRole("checkbox", { name: "Mia Lindqvist auswählen" }).check();
+          await tab
+            .getByRole("row", { name: /Campus-Café Nord/ })
+            .first()
+            .hover();
+          // the row's deeds stand inside the screen at 1440, "…" included
+          await settled(tab);
+          const deeds = await tab.getByRole("button", { name: "Aktionen für Mia Lindqvist" }).boundingBox();
+          expect(deeds !== null && deeds.x + deeds.width <= 1440 - 16).toBe(true);
+        }
         await shoot(tab, `table-light-${view.name}`);
         await expectClean(tab);
         expect(await axeViolations(tab)).toEqual([]);
-        const newView = tab.getByRole("button", { name: "Neue Ansicht", exact: true });
-        await newView.waitFor({ state: "visible" });
-        await settled(tab);
-        expect(
-          await newView.evaluate((button) => {
-            const box = button.getBoundingClientRect();
-            return box.left >= 0 && box.right <= innerWidth;
-          }),
-        ).toBe(true);
-        if (view === phone) await tab.locator("[data-k2-more]").waitFor({ state: "visible" });
         expect(errors).toEqual([]);
       } finally {
         await context.close();
       }
     }
   }, 120_000);
-
-  test("groups the records by state with the groups' counts and sums, and pages the rest", async () => {
-    const { context, tab, errors } = await openV2(wide, ALLE);
-    try {
-      const text = await words(table(tab));
-      expect(text).toContain("Nicht finalisiert\t");
-      expect(text).toContain("3 · Netto 1.139,17 €");
-      expect(text).toContain("211 · Brutto 48.312,40 € · Offen 1.284,10 €");
-      expect(text).toContain("RE-2026-00214");
-      expect(text).toContain("Storno zu 00209");
-      expect(await table(tab).locator("tbody tr:not(.gv-grp, .gv-more)").count()).toBe(100);
-      await tab.getByRole("button", { name: "114 weitere" }).click();
-      await settled(tab);
-      expect(await table(tab).locator("tbody tr:not(.gv-grp, .gv-more)").count()).toBe(200);
-      await tab.getByRole("button", { name: "14 weitere" }).click();
-      expect(await table(tab).locator("tbody tr:not(.gv-grp, .gv-more)").count()).toBe(214);
-      expect(errors).toEqual([]);
-    } finally {
-      await context.close();
-    }
-  }, 60_000);
-
-  test("a filter view lives in the address; a box selects a row and the count says so", async () => {
-    const { context, tab, errors } = await openV2(wide, ALLE);
-    try {
-      await tab
-        .getByRole("link", { name: /Nicht finalisiert/ })
-        .first()
-        .click();
-      await tab.waitForFunction(() => new URL(location.href).searchParams.get("zustand") === "entwurf");
-      // Navigation commits the address before the new document's module has rendered its filtered rows.
-      await tab.waitForFunction(() => document.querySelectorAll("table.gv-tbl tbody tr").length === 3);
-      expect(await table(tab).locator("tbody tr").count()).toBe(3);
-      await tab.getByRole("checkbox", { name: "Mia Lindqvist · Mo., 30.11. auswählen" }).check();
-      await tab.locator(".gv-count").filter({ hasText: "1 ausgewählt" }).waitFor({ state: "visible" });
-      expect(await words(tab.locator(".gv-count"))).toContain("1 ausgewählt");
-      // the selected row keeps open and "…" at its end, as the mockup draws it
-      await tab.mouse.move(0, 0);
-      await tab.getByRole("link", { name: "Öffnen: Mia Lindqvist" }).waitFor({ state: "visible" });
-      await shoot(tab, "table-filtered-light-1440");
-      expect(errors).toEqual([]);
-    } finally {
-      await context.close();
-    }
-  }, 60_000);
-
-  test("a record opens from its row", async () => {
-    const { context, tab, errors } = await openV2(wide, ALLE);
-    try {
-      expect(
-        await tab
-          .getByRole("link", { name: /Paula Brandt/ })
-          .first()
-          .getAttribute("href"),
-      ).toBe("/app/grids/v2/werkstatt/rechnungen/re-00214");
-      expect(errors).toEqual([]);
-    } finally {
-      await context.close();
-    }
-  }, 60_000);
 });
