@@ -65,6 +65,8 @@ export default function SpeedtestPane(
   const lead = () => {
     const result = s.result();
     if (s.state() === "done" && result && !s.copyFailed()) return t().doneAfter({ seconds: seconds(result.duration_ms) });
+    // while it runs the phase with the time left, also on the phone, where the note at the end leaves
+    if (s.running()) return s.status();
     return s.phaseLabel();
   };
   const modeLabel = () => (s.mode() === "quick" ? t().quick : t().accurate);
@@ -79,7 +81,10 @@ export default function SpeedtestPane(
       : `${new Intl.DateTimeFormat(s.locale(), { day: "2-digit", month: "2-digit" }).format(at)}, ${time}`;
   };
   /** A reason stands above the measurement: a failure, a limit, the operator's switch, no network, a failed copy. */
-  const reason = () => s.copyFailed() || s.disabled() || !s.online() || s.state() === "error" || s.state() === "cancelled";
+  // a stop the person chose is no reason: the statement says it, and nothing moves
+  const reason = () => s.copyFailed() || s.disabled() || !s.online() || s.state() === "error";
+  /** A failure is wrong; a limit, an offline device or the operator's switch is a wait or a fact. */
+  const wrong = () => s.copyFailed() || (s.state() === "error" && !s.limited() && !s.disabled() && s.online());
   return (
     <Pane label={props.label ?? t().measurement}>
       {/* MOCKUP PORT (cloud-dev/u2-tools-mockup v1, screen speedtest; speedtest.port.css) */}
@@ -87,10 +92,7 @@ export default function SpeedtestPane(
         <SpeedtestView
           notice={
             <Show when={reason()}>
-              <Notice
-                tone={s.state() === "cancelled" && !s.copyFailed() && !s.disabled() && s.online() ? "note" : "bad"}
-                title={s.copyFailed() ? t().copyFailedTitle : s.phaseLabel()}
-              >
+              <Notice tone={wrong() ? "bad" : "note"} title={s.copyFailed() ? t().copyFailedTitle : s.phaseLabel()}>
                 {s.status()}
               </Notice>
             </Show>
@@ -98,7 +100,7 @@ export default function SpeedtestPane(
           lead={lead()}
           serverLabel={t().server}
           server={s.server()}
-          note={s.running() ? t().remaining({ seconds: s.remaining() }) : t().atMost({ mode: modeLabel() })}
+          note={t().atMost({ mode: modeLabel() })}
           start={props.speedtest ? undefined : <SpeedtestStart speedtest={s} />}
           gauge={{ value: s.reading() ?? 0, max: s.gaugeMax(), text: reading(s.reading()), label: s.readingLabel() }}
           mode={

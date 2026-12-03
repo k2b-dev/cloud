@@ -51,7 +51,7 @@ export const speedTestMessages = i18n.define({
       terminalOutput: "Measurement progress",
       progress: "Progress",
       copyResult: "Copy result",
-      result: "Result",
+      result: "Copy result",
       copyCommand: "Copy command",
       commandCopied: "Command copied",
       terminalHint: "Same engine and limits. Download the script, then run it with Node or Bun. Add --json for structured output.",
