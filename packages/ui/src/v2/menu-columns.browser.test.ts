@@ -226,7 +226,7 @@ test("a bar's folded buttons stand in the columns as a section of their own, not
     expect(children.every((name) => name.includes("k2-mgroup"))).toBe(true);
     const folded = page.locator(".k2-menu[data-columns] > .k2-mgroup").first();
     expect(await folded.locator(".k2-mh").count()).toBe(0);
-    expect(await folded.getByRole("menuitem", { name: "Bearbeiten" }).count()).toBe(1);
+    expect(await folded.getByRole("menuitem", { name: "Duplizieren" }).count()).toBe(1);
     expect((await groups(page)).map((group) => group.row)).toEqual(["0", "0", "1"]);
   });
 });
