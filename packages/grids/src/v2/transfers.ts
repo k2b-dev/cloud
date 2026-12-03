@@ -15,6 +15,7 @@ import { app } from "../config";
 import { type BaseCaller, basePermission, basePrincipalCondition, boundToOneBase, scopeCap, V2_BASE_RESOURCE } from "./access";
 import { actorIdOf } from "./people";
 import {
+  IMPORT_PUBLISH_MS,
   TRANSFER_CHUNK_BYTES,
   TRANSFER_KEEP_MS,
   type Transfer,
@@ -296,10 +297,13 @@ export const transferReadPermission = async (row: TransferRow, db: SQL = sql) =>
 /** Import promotion is one Postgres transaction: grant, directory row, audit and ready status appear together. */
 export async function publishImportedBase(row: TransferRow, token: string): Promise<void> {
   await sql.begin(async (tx) => {
+    // PostgreSQL 15-compatible bounds. The final update enforces the full publication deadline;
+    // GC's grace also covers that statement, idle time before COMMIT, and COMMIT itself.
+    await tx.unsafe(`SET LOCAL statement_timeout = '${IMPORT_PUBLISH_MS}ms'`);
+    await tx.unsafe(`SET LOCAL idle_in_transaction_session_timeout = '${IMPORT_PUBLISH_MS}ms'`);
     if (!(await lockAccessMutationAuthority({ subject: row.subject }, tx))) throw new Error("import_authority_revoked");
-    const [current] = await tx<TransferRow[]>`SELECT * FROM grids.v2_transfers WHERE id=${row.id}::uuid FOR UPDATE`;
-    if (!current || current.status !== "running" || current.run_token !== token || current.expires_at <= new Date())
-      throw new Error("transfer_stopped");
+    const [current] = await tx<TransferRow[]>`SELECT * FROM grids.v2_transfers WHERE id=${row.id}::uuid AND expires_at > now() FOR UPDATE`;
+    if (!current || current.status !== "running" || current.run_token !== token) throw new Error("transfer_stopped");
     const principal: Principal =
       row.subject.type === "user"
         ? { type: "user", userId: row.subject.userId }
@@ -318,6 +322,10 @@ export async function publishImportedBase(row: TransferRow, token: string): Prom
       },
       tx,
     );
-    await tx`UPDATE grids.v2_transfers SET status='ready',stage='done',updated_at=now() WHERE id=${row.id}::uuid`;
+    const promoted = await tx`UPDATE grids.v2_transfers SET status='ready',stage='done',updated_at=now()
+      WHERE id=${row.id}::uuid AND expires_at > clock_timestamp()
+        AND clock_timestamp() < transaction_timestamp() + ${IMPORT_PUBLISH_MS} * interval '1 millisecond'
+      RETURNING id`;
+    if (promoted.length === 0) throw new Error("transfer_stopped");
   });
 }

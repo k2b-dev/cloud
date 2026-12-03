@@ -24,6 +24,7 @@ import { type BaseCaller, basePermission, basePrincipalCondition, boundToOneBase
 import { acknowledgeChanges, type ChangeBatch, drainChanges, preDrainChanges, publishRestore, wakeChanges } from "./change-delivery";
 import { actorIdOf, people, type V2Person } from "./people";
 import { attemptObject, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
+import { IMPORT_GC_GRACE_MS } from "./transfer-contracts";
 
 export type V2Base = {
   id: string;
@@ -587,7 +588,7 @@ export async function sweepOrphanObjects(limit = 20): Promise<number> {
       SELECT id::text AS id FROM grids.v2_bases WHERE id IN ${sql(ids)}
       UNION
       SELECT target_base_id::text AS id FROM grids.v2_transfers
-      WHERE kind = 'import' AND target_base_id IN ${sql(ids)} AND expires_at > now()
+      WHERE kind = 'import' AND target_base_id IN ${sql(ids)} AND expires_at > now() - ${IMPORT_GC_GRACE_MS} * interval '1 millisecond'
         AND status IN ('uploading', 'queued', 'running', 'failed', 'cancelled')
     `
     ).map((row) => row.id),

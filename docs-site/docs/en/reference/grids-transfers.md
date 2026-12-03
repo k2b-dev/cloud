@@ -114,12 +114,31 @@ The rebuilt database, including search indexes and derived tables, has the
 same byte budget as the input. If rebuilding exceeds it, validation fails
 with `import_too_large` before installation. The private output has no
 rollback journal; a failed output is discarded and a retry rebuilds it.
-Input and output databases and SQLite's temporary work need local disk space;
-the worker must stream files through storage rather than buffering them in
-memory. Postgres also needs space for retained upload and export files.
-Private import targets remain protected from orphan collection throughout a
-non-expired upload, queued or running job, and its failed or cancelled retry
-window. After expiry, unused private targets can be collected.
+Input and output databases and SQLite's temporary work need local disk space.
+The current worker buffers the complete input, and installation reads the
+complete rebuilt output into memory. Plan memory for those buffers in addition
+to SQLite and the application's normal resident memory; file-backed rebuilding
+alone does not make the worker's memory use constant. Postgres also needs space
+for retained upload and export files.
+
+Private import targets remain protected from orphan collection during upload,
+queued or running jobs, and failed or cancelled retries, until two minutes
+after expiry. Publication locks the transfer and checks expiry in SQL, then
+rechecks against the database clock at its final update. Publication must reach
+that update within 30 seconds; each statement and idle transaction interval
+also has a 30-second limit. The grace covers the final update, idle interval
+and commit, so collection cannot remove a candidate about to become visible.
+After the grace, unused private targets can be collected.
+
+Import requires a writable private input copy. It normalizes only SQLite's two
+journal-version header bytes before opening that copy readonly, so WAL-marked
+standalone snapshots create no WAL or shared-memory sidecar files. All other
+input bytes remain unchanged. Declared column length limits
+and the 1 MiB SQL response budget are checked in SQL before copying a row into
+the worker. A full scratch filesystem is an operational failure (`unavailable`); exhausting
+the output page quota reports `import_too_large`. SQLite may roll back page
+allocations before returning that error, so classification also checks the
+storage driver's last operating-system error.
 
 RSQL requests use the Grids budgets: 30 seconds per statement, 1 MiB per query
 response and 120 seconds per export/import request. The server may apply

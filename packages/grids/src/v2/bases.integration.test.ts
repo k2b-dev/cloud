@@ -1013,27 +1013,28 @@ describe("Grids v2 base directory", () => {
     expect(await gone()).toBe(true);
   });
 
-  baseTest("orphan collection preserves non-expired import targets until their retry window ends", async () => {
+  baseTest("orphan collection preserves import targets through expiry grace and retry", async () => {
     const host = new PlatformHost(async () => 1_048_576);
     const targets: { id: string; object: string; transfer: string; protected: boolean }[] = [];
-    for (const [status, expired] of [
-      ["uploading", false],
-      ["queued", false],
-      ["running", false],
-      ["failed", false],
-      ["cancelled", false],
-      ["running", true],
-      ["ready", false],
+    for (const [status, age, protectedTarget] of [
+      ["uploading", 3600, true],
+      ["queued", 3600, true],
+      ["running", 3600, true],
+      ["failed", 3600, true],
+      ["cancelled", 3600, true],
+      ["running", -3600, false],
+      ["running", -1, true],
+      ["ready", 3600, false],
     ] as const) {
       const id = testUuid();
       const transfer = testUuid();
       const object = `${id}:g0.${transfer}`;
-      targets.push({ id, object, transfer, protected: !expired && status !== "ready" });
+      targets.push({ id, object, transfer, protected: protectedTarget });
       await sql`INSERT INTO grids.v2_transfers
         (id, owner, subject, request_key, kind, target_base_id, name, file_name, max_bytes, status, expires_at)
         VALUES (${transfer}::uuid, ${"account:" + anna.user.id}, '{}'::jsonb, ${testUuid()}::uuid,
           'import', ${id}::uuid, 'Fixture', 'fixture.sqlite', 1048576, ${status},
-          now() + ${expired ? -1 : 1} * interval '1 hour')`;
+          now() + ${age} * interval '1 second')`;
       await GridsBase.create(host, object, { version: 1, tables: [] }, frozenClock());
     }
     const exists = (id: string) =>
