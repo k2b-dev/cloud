@@ -1,4 +1,4 @@
-import { type JSX, Show } from "solid-js";
+import { type JSX, onCleanup, onMount, Show } from "solid-js";
 
 export type ComposerProps = {
   /** What the composer writes, for assistive technology, such as "Reply to Holzwerk Brandt". */
@@ -36,8 +36,34 @@ export type ComposerProps = {
  * editor goes into `children`.
  */
 export function Composer(props: ComposerProps) {
+  let section: HTMLElement | undefined;
+  // The band's foot holds at the bottom of its scroll box. A phone's keyboard (iOS) shrinks only the visual viewport,
+  // so the foot is raised by what the keyboard covers of that box (`--composer-keyboard`), and Send stays in sight.
+  onMount(() => {
+    const viewport = window.visualViewport;
+    const place = section;
+    if (props.variant !== "band" || !viewport || !place) return;
+    const scrollBox = () => {
+      let node = place.parentElement;
+      while (node && !/auto|scroll/.test(getComputedStyle(node).overflowY)) node = node.parentElement;
+      return node;
+    };
+    const update = () => {
+      // a zoomed page is no keyboard: the foot stays where it is
+      const bottom = Math.min(scrollBox()?.getBoundingClientRect().bottom ?? window.innerHeight, window.innerHeight);
+      const covered = Math.abs(viewport.scale - 1) < 0.01 ? Math.max(0, Math.round(bottom - (viewport.offsetTop + viewport.height))) : 0;
+      place.style.setProperty("--composer-keyboard", `${covered}px`);
+    };
+    update();
+    viewport.addEventListener("resize", update);
+    viewport.addEventListener("scroll", update);
+    onCleanup(() => {
+      viewport.removeEventListener("resize", update);
+      viewport.removeEventListener("scroll", update);
+    });
+  });
   return (
-    <section class="k2-composer" data-k2-part="Composer" data-variant={props.variant ?? "card"} aria-label={props.label}>
+    <section ref={section} class="k2-composer" data-k2-part="Composer" data-variant={props.variant ?? "card"} aria-label={props.label}>
       <Show when={props.head !== undefined || props.headEnd !== undefined}>
         <div class="k2-composer-head">
           {props.head}
