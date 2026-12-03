@@ -91,6 +91,17 @@ export const werkstattSchema: BaseSchema = {
       },
     },
     {
+      // a table whose records may name nothing at all: its rows still link to their records
+      name: "notizen",
+      label: "Notizen",
+      record: "Notiz",
+      fields: [
+        { name: "titel", label: "Titel", type: "text" },
+        { name: "wichtig", label: "Wichtig", type: "boolean" },
+      ],
+      rules: {},
+    },
+    {
       name: "zahlungen",
       label: "Zahlungen",
       record: "Zahlung",
@@ -154,6 +165,7 @@ export async function werkstattEngine(options: { names?: string[] } = {}): Promi
     const paid = invoice.gross - (invoice.open ?? 0);
     if (paid) await engine.insert(anna, "zahlungen", { rechnung: id, betrag: paid });
   }
+  for (let n = 0; n < 3; n++) await engine.insert(anna, "notizen", {});
   return { engine, ids };
 }
 
@@ -214,7 +226,13 @@ async function answer(engine: GridsBase, method: string, path: string, search: U
  * Serves the base to a page in the test: `/__grids-view/<address>` with the page's props for the harness, and the
  * records API of the base. Every write the page sends is kept in `calls`.
  */
-export async function serveWerkstatt(tab: Tab, engine: GridsBase, calls: { method: string; path: string; body: unknown }[] = []) {
+export async function serveWerkstatt(
+  tab: Tab,
+  engine: GridsBase,
+  calls: { method: string; path: string; body: unknown }[] = [],
+  /** Before the base answers a write: a test holds a save here to type while it runs. */
+  hold?: () => Promise<void>,
+) {
   await tab.route("**/__grids-view/**", async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname.slice("/__grids-view".length);
@@ -226,6 +244,7 @@ export async function serveWerkstatt(tab: Tab, engine: GridsBase, calls: { metho
     const url = new URL(request.url());
     const body = request.postData() ? JSON.parse(request.postData()!) : null;
     if (request.method() !== "POST" || !url.pathname.endsWith("/query")) calls.push({ method: request.method(), path: url.pathname, body });
+    if (request.method() !== "POST" || !url.pathname.endsWith("/query")) await hold?.();
     const { status, json } = await answer(engine, request.method(), url.pathname, url.searchParams, body);
     return route.fulfill({ status, json });
   });

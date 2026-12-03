@@ -211,6 +211,27 @@ describe("Tabelle", () => {
     }
   }, 120_000);
 
+  test("rows of records that name nothing still link to their records", async () => {
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await open("/app/grids/v2/werkstatt/notizen", view);
+      try {
+        const links = await table(tab)
+          .locator("a.gv-cust")
+          .evaluateAll((all) => all.map((link) => link.getAttribute("href")));
+        expect(links).toEqual([3, 2, 1].map((id) => `/app/grids/v2/werkstatt/notizen/${id}`));
+        expect(
+          await tab
+            .getByRole("link", { name: /Notiz 3/ })
+            .first()
+            .isVisible(),
+        ).toBe(true);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
   test("Ja/Nein groups by its value, with each group's head", async () => {
     const { context, tab, errors } = await open("/app/grids/v2/werkstatt/kunden?group=stammkunde");
     try {
