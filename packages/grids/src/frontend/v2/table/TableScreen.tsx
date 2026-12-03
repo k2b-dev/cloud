@@ -12,7 +12,7 @@ import { recordsMessages } from "../records-messages";
 import KindSwitch from "../views/KindSwitch";
 import { viewMessages } from "../views/messages";
 import { nameOf, pageQueryOf, type TableListState, tableQuery } from "./query";
-import RecordsTable from "./RecordsTable";
+import RecordsTable from "./RecordsTable.port";
 
 export type TableScreenProps = {
   base: Base;
@@ -149,7 +149,17 @@ export default function TableScreen(props: TableScreenProps) {
             }
             end={
               <>
-                <Button variant="ghost" icon="settings" label={t().configureTable} href={v2Paths.config(props.base.id, props.table.id)} />
+                {/* a table is set up on a computer: on the phone its settings are not offered (k2b-ui gap: see DesktopOnly.port.tsx) */}
+                <Canvas label={t().configureTable}>
+                  <span class="gv-desk-deed">
+                    <Button
+                      variant="ghost"
+                      icon="settings"
+                      label={t().configureTable}
+                      href={v2Paths.config(props.base.id, props.table.id)}
+                    />
+                  </span>
+                </Canvas>
                 <Show when={props.table.canWrite}>
                   <Button variant="primary" icon="plus" href={newRecord()} floats>
                     {props.table.recordName}

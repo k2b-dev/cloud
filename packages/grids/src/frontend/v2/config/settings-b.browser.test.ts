@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { launchHookMs } from "../../../../../ui/test/browser";
-import { axeViolations, expectClean, open, phone, shoot, start, stop, wide, xl } from "../_harness/lane-b.browser-page";
+import { axeViolations, expectClean, open, shoot, start, stop, wide, xl } from "../_harness/lane-b.browser-page";
 
 // The configuration tab "Darstellung" (mockup cloud-dev/grids-v2-neu v20, part 4 D) in a real
 // browser: the settings stand label-left with their control beside them, every change applies at once and the preview
@@ -14,7 +14,8 @@ const display = "/app/grids/v2/werkstatt/ersatzteile/konfiguration/darstellung";
 const settings = async (tab: import("playwright").Page) => JSON.parse((await tab.evaluate(() => document.body.dataset.settings)) ?? "{}");
 
 describe("the tab Darstellung", () => {
-  for (const view of [wide, phone])
+  // the configuration is a desktop task (03.12.); its phone sentence is tested in config.browser.test.ts
+  for (const view of [wide])
     test(`keeps worst-case names, labels and values contained (${view.name})`, async () => {
       const { context, tab, errors } = await open(view, `${display}?variant=worst`);
       try {
@@ -29,20 +30,18 @@ describe("the tab Darstellung", () => {
       }
     }, 90_000);
 
-  for (const view of [xl, wide, phone])
+  for (const view of [xl, wide])
     test(`shows record, tiles and calendar with a preview (${view.name})`, async () => {
       const { context, tab, errors } = await open(view, display);
       try {
-        // the phone names the page in the shell's bar; the tab's body is there at every width
         await tab.locator(".gs-tset").waitFor();
         await shoot(tab, `grids-v2-darstellung-light-${view.name}`);
         expect(await tab.locator(".gs-sec h2").allTextContents()).toEqual(["Datensatz", "Kacheln", "Kalender"]);
         expect(await tab.getByRole("link", { name: "Darstellung" }).getAttribute("aria-current")).toBe("page");
         // the preview shows the first part as its tile and its calendar entry
         const preview = tab.getByRole("complementary", { name: "Vorschau" });
-        // (the phone's tiles leave the quiet first field out, as on the tiles view)
         expect((await preview.locator(".gk-card").innerText()).replace(/\s+/g, " ").trim()).toBe(
-          view === phone ? "Bestellt Bremsbelag Shimano B01S 0 Stück 24,90 €" : "Bestellt Bremsbelag Shimano B01S SH-B01S 0 Stück 24,90 €",
+          "Bestellt Bremsbelag Shimano B01S SH-B01S 0 Stück 24,90 €",
         );
         expect((await preview.locator(".gs-ev").innerText()).replace(/\s+/g, " ").trim()).toBe(
           "Bremsbelag Shimano B01S Do., 03.12. · Regal B",

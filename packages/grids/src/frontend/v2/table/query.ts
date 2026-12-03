@@ -32,7 +32,9 @@ export const VIEW_PAGE_PARAMS = ["art", "woche", "nach", "stand"] as const;
 /** Names the list query keeps for itself and the page's own: a field of one of these names sorts and groups, but filters not. */
 const TAKEN = new Set<string>(["view", "q", "sort", "group", STATE, ...VIEW_PAGE_PARAMS]);
 
-/** The newest records first: the order of a table without one chosen. */
+/** A table has no order of its own: without a chosen one, its newest records come first by id. */
+const ID = "id";
+/** When a record was made: an order a person picks, kept so the addresses that name it keep their meaning. */
 const CREATED = "created_at";
 
 /** A choice's option as a code of the address, with `%` and the list's separator `,` escaped, and back. */
@@ -126,12 +128,14 @@ export const tableQuery = (
       }
     }
   }
-  const sort: Record<string, SortOption> = { [codeOf(CREATED)]: { label: t.created, directions: ["desc", "asc"] } };
+  const sort: Record<string, SortOption> = {
+    [ID]: { label: t.byId, directions: ["desc", "asc"] },
+    [codeOf(CREATED)]: { label: t.created, directions: ["desc", "asc"] },
+  };
   for (const field of table.fields)
     if (sortable(field))
       sort[codeOf(field.name)] = { label: labelOf(field), directions: field.type === "date" ? ["desc", "asc"] : ["asc", "desc"] };
   sort[codeOf("updated_at")] = { label: t.changed, directions: ["desc", "asc"] };
-  const firstDate = table.fields.find((field) => field.type === "date");
   const group: Record<string, { label: string }> = {};
   if (opts.groups !== false) {
     if (table.finalise) group[STATE] = { label: t.state };
@@ -141,8 +145,8 @@ export const tableQuery = (
     key: `grids.v2.${base}.${table.id}`,
     fields,
     ...(table.search ? { search: { label: t.search } } : {}),
-    // newest first: by the table's first date (the mockup's "Datum ↓"), else by when a record was made
-    sort: { options: sort, default: { field: codeOf(firstDate?.name ?? CREATED), direction: "desc" } },
+    // a table has no order of its own: newest first by id; a manual order is a number field the list sorts by
+    sort: { options: sort, default: { field: ID, direction: "desc" } },
     ...(Object.keys(group).length ? { group } : {}),
     pageParams: VIEW_PAGE_PARAMS,
   });
