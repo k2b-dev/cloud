@@ -232,7 +232,8 @@ export class GridsBase {
 
   /** The number a finalise would take now. */
   async nextNumber(table: string): Promise<string> {
-    const seq = this.table(table).rules.finalise!.sequenceField;
+    const seq = this.table(table).rules.finalise?.sequenceField;
+    if (!seq) throw new GridsDbError("table cannot be finalised", "finalise");
     const [r] = await this.store.query("SELECT prefix || printf('%0' || width || 'd', next) AS n FROM grids_sequences WHERE name = ?", [
       `${table}.${seq}`,
     ]);
@@ -260,11 +261,14 @@ export class GridsBase {
   }
 
   /** Correction of a finalised record: a new record that copies the inputs, flips the declared input and points back. */
-  async reverse(actor: Actor, table: string, id: number, patch: Row = {}): Promise<number> {
+  async reverse(actor: Actor, table: string, id: number, patch: Row = {}, opts: { expectRevision?: number } = {}): Promise<number> {
     const t = this.table(table);
-    const rule = t.rules.reversal!;
+    const rule = t.rules.reversal;
+    if (!rule) throw new GridsDbError("table has no reversal rule", "reversal");
     const original = await this.get(table, id);
     if (!original) throw new GridsDbError("not found", "not_found");
+    if (opts.expectRevision !== undefined && original.revision !== opts.expectRevision)
+      throw new GridsDbError("the record changed since it was read", "changed");
     const inputs: Row = {};
     for (const f of t.fields)
       if (stored(t, f) && f.type !== "sequence" && f.type !== "sum" && !("formula" in f && f.formula)) inputs[f.name] = original[f.name];
@@ -272,7 +276,7 @@ export class GridsBase {
     for (const n of rule.negate) if (typeof inputs[n] === "number") inputs[n] = -(inputs[n] as number);
     const { list, column } = rule.invert;
     inputs[list] = (original[list] as Row[]).map((l) => ({ ...l, [column]: -(l[column] as number) }));
-    return this.insert(actor, table, { ...inputs, reverses_id: id, ...patch });
+    return this.insert(actor, table, { ...inputs, ...patch, reverses_id: id });
   }
 
   /** One page in id order. The page size follows the platform's pagination cap. */
@@ -300,8 +304,18 @@ export class GridsBase {
     }
   }
 
-  async audit(table: string, id: number) {
-    return this.store.query(`SELECT * FROM grids_audit WHERE table_name = ? AND row_id = ? ORDER BY id`, [table, id]);
+  /** Stored snapshots, oldest first; the cursor is exclusive. Uses grids_audit_row, bounded by the platform page cap. */
+  async audit(table: string, id: number, opts: { after?: number; limit?: number } = {}) {
+    const after = opts.after ?? 0;
+    const limit = opts.limit ?? PAGE;
+    if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > PAGE_MAX)
+      throw new GridsDbError("invalid history page", "range");
+    return this.store.query(`SELECT * FROM grids_audit WHERE table_name = ? AND row_id = ? AND id > ? ORDER BY id LIMIT ?`, [
+      table,
+      id,
+      after,
+      limit,
+    ]);
   }
 }
 
