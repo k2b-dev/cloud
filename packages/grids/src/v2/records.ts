@@ -31,7 +31,7 @@ const tableOf = (base: GridsBase, name: string): Table | undefined => base.schem
 const personIds = (t: Table, rows: Row[]) => {
   const ids = new Set<string>();
   const add = (value: unknown) => {
-    if (typeof value === "string" && (value.startsWith("account:") || value.startsWith("service_account:"))) ids.add(value);
+    if (typeof value === "string" && /^(account|service_account|group):/.test(value)) ids.add(value);
   };
   for (const row of rows) {
     for (const name of ["created_by", "updated_by", "finalised_by"]) add(row[name]);

@@ -2,7 +2,6 @@ import { LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
 import { EMPTY_BASE, FIXTURE_NOW, FIXTURE_TIME_ZONE, SWITCHER, WERKSTATT_ACCESS, WERKSTATT_BASE } from "./_fixtures/bases";
 import { fixtureFieldsStore } from "./_fixtures/fields-store";
-import { INVOICE_VIEWS, invoiceDetail, neighboursOf } from "./_fixtures/rechnungen";
 import { FORMULA_EXAMPLES, PEOPLE, TABLE_CONFIGS, WERKSTATT } from "./_fixtures/werkstatt";
 import BaseHome from "./bases/BaseHome";
 import BaseSettings from "./bases/BaseSettings";
@@ -11,10 +10,8 @@ import FieldsScreen from "./config/FieldsScreen";
 import { apiFieldsStore } from "./config/fields-store";
 import { v2Messages } from "./messages";
 import { BASE_SETTINGS_TABS, GRIDS_V2_BASE } from "./paths";
-import RecordScreen from "./record/RecordScreen";
-import { invoicePage } from "./table/data";
-import { invoiceQuery } from "./table/query";
-import TableScreen from "./table/TableScreen";
+import RecordScreen, { type RecordScreenProps } from "./record/RecordScreen";
+import TableScreen, { type TableScreenProps } from "./table/TableScreen";
 
 /**
  * The Grids v2 screens for a browser test, rendered for the page's address as the server renders them, from the
@@ -29,34 +26,17 @@ const stored = [WERKSTATT_BASE, EMPTY_BASE].find((base) => base.id === baseId);
 const base = stored && params.get("as") === "read" ? { ...stored, permission: "read" as const } : stored;
 const settingsTab = tableId === "einstellungen" ? BASE_SETTINGS_TABS.find((tab) => tab === (area ?? "allgemein")) : undefined;
 const config = baseId === WERKSTATT.id ? TABLE_CONFIGS[tableId ?? ""] : undefined;
-// Worst-case values enter through the screens' data boundary, only in this test harness.
-const worst = params.get("variant") === "worst";
-const names = ["Aleksandra Wiśniewska-Kowalczyk", "ZweiradwerkstattBodenseeErsatzteilversorgung", "李明 🚲", "J"];
-const detail = area ? invoiceDetail(area) : undefined;
-const record =
-  detail && worst
-    ? {
-        ...detail,
-        invoice: { ...detail.invoice, customer: { ...detail.invoice.customer, name: names[0]! } },
-        zustaendig: [{ kind: "account" as const }, { kind: "group" as const, name: "Ersatzteilversorgung und Werkstattkoordination" }],
-        lines: detail.lines.map((line, index) => ({ ...line, bezeichnung: names[index % names.length]! })),
-        history: detail.history.map((entry) => ({ ...entry, who: { ...entry.who, name: names[0]! } })),
-      }
-    : detail;
+// The table and record pages read a real engine in the test (_fixtures/werkstatt-engine.ts): it serves their props.
+const records = baseId === WERKSTATT.id && tableId !== undefined && tableId !== "einstellungen" && area !== "konfiguration";
+const view = records ? await fetch(`/__grids-view${location.pathname}${location.search}`).then((response) => (response.ok ? response.json() : undefined)) : undefined;
 
 render(
   () => (
     <LocaleProvider locale="de">
-      {area === undefined && config && tableId === "rechnungen" ? (
-        (() => {
-          const state = invoiceQuery("de").parse(params).state;
-          const page = invoicePage(state);
-          if (worst)
-            page.rows = page.rows.map((row, index) => ({ ...row, customer: { ...row.customer, name: names[index % names.length]! } }));
-          return <TableScreen base={WERKSTATT} config={config} views={INVOICE_VIEWS} state={state} page={page} />;
-        })()
-      ) : area !== undefined && area !== "konfiguration" && config && record ? (
-        <RecordScreen base={WERKSTATT} config={config} detail={record} neighbours={neighboursOf(area)} />
+      {view && area === undefined ? (
+        <TableScreen base={WERKSTATT} {...(view as Omit<TableScreenProps, "base">)} />
+      ) : view ? (
+        <RecordScreen base={WERKSTATT} timeZone="Europe/Berlin" {...(view as Omit<RecordScreenProps, "base" | "timeZone">)} />
       ) : !baseId ? (
         <FirstStart />
       ) : base && !tableId ? (

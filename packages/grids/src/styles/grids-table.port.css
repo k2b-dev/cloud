@@ -301,7 +301,7 @@
     display: block;
   }
   .gv-tbl thead,
-  .gv-tbl td:not(.gv-c-kunde) {
+  .gv-tbl td:not(.gv-c-lead) {
     display: none;
   }
   .gv-tbl tr.gv-grp td,
@@ -320,7 +320,7 @@
     flex-wrap: wrap;
     white-space: normal;
   }
-  .gv-tbl td.gv-c-kunde {
+  .gv-tbl td.gv-c-lead {
     display: block;
     height: auto;
     padding: 9px 16px;

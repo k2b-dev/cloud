@@ -1,88 +1,173 @@
-import { defineListQuery, field, type ListQueryStateOf } from "@k2b/ui/v2/list-query";
-import { CUSTOMERS, type Invoice, type InvoiceState } from "../_fixtures/rechnungen";
-import { TABLE_CONFIGS } from "../_fixtures/werkstatt";
-import { v2Messages } from "../messages";
+import {
+  defineListQuery,
+  field as filter,
+  type ListQueryField,
+  type ListQueryState,
+  type LookupItem,
+  type SortOption,
+} from "@k2b/ui/v2/list-query";
+import { type Field, scaleOf } from "../../../engine/model";
+import type { PageFilter, PageQuery } from "../../../engine/page";
+import { parseNumberInput } from "../number-input";
+import { currencyOf, labelOf, type ViewTable } from "../record-values";
+import { recordsMessages } from "../records-messages";
+import { recordsApi } from "../records-api";
 
 /**
- * The filters, orders and groups of the table "Rechnungen", declared once for the server and the island. The engine
- * (slice 6b) builds this from the table's fields; until then it is written out for the fixtures.
+ * The filters, orders and groups of a table, declared from its fields once for the server and the island: a choice,
+ * Ja/Nein and the record's state filter by values; a date by days; a number by a range; a text by what it contains; a
+ * reference by the records it may point to. A table groups by its choices, Ja/Nein, references, a single person and
+ * the state. Filter and sort keys are the fields' identifiers, so the address keeps its meaning when a label changes.
  */
-export const invoiceQuery = (locale: string) => {
-  const { t } = v2Messages.resolve([locale]);
-  // the columns are the table's fields, named by their data
-  const name = (id: string) => TABLE_CONFIGS.rechnungen?.fields.find((entry) => entry.id === id)?.name ?? id;
+
+/** The record's state as a filter and a group (only for a table that finalises). */
+export const STATE = "state";
+/** The newest records first: the order of a table without one chosen. */
+const CREATED = "created_at";
+
+/** Options of a choice as codes in the address: the option itself, unless it holds the list's separator. */
+const choiceOptions = (options: readonly string[]) =>
+  options.filter((option) => option && !option.includes(",")).map((option) => ({ value: option, label: option }));
+
+/** A reference filter searches the target table by its title through the records API. */
+const referenceLookup = (
+  base: string,
+  target: { table: string; title?: string },
+  label: string,
+  titles: Record<string, string>,
+) =>
+  filter.lookup({
+    label,
+    common: true,
+    load: async (search, { signal, limit }) => ({ items: await recordsApi.titles(base, target, search, limit, signal) }),
+    resolve: async (values): Promise<LookupItem[]> => values.map((value) => ({ value, label: titles[value] ?? `#${value}` })),
+  });
+
+/** A field the list can sort by: one value per record that orders. */
+const sortable = (field: Field) =>
+  field.type !== "list" &&
+  field.type !== "longtext" &&
+  field.type !== "file" &&
+  field.type !== "app" &&
+  !(field.type === "person" && field.multiple);
+
+/** A field the list can group by: few repeating values. */
+export const groupable = (field: Field) =>
+  field.type === "select" || field.type === "boolean" || field.type === "reference" || (field.type === "person" && !field.multiple);
+
+export const tableQuery = (base: string, table: ViewTable, locale: string, titles: Record<string, Record<string, string>> = {}) => {
+  const { t } = recordsMessages.resolve([locale]);
+  const fields: Record<string, ListQueryField> = {};
+  if (table.finalise)
+    fields[STATE] = filter.choice({
+      label: t.state,
+      common: true,
+      options: [
+        { value: "draft", label: t.stateDraft },
+        { value: "final", label: t.stateFinal },
+      ],
+    });
+  for (const field of table.fields) {
+    const label = labelOf(field);
+    switch (field.type) {
+      case "select":
+        fields[field.name] = filter.choice({ label, common: true, options: choiceOptions(field.options) });
+        break;
+      case "boolean":
+        fields[field.name] = filter.bool({ label, labels: { yes: t.yes, no: t.no } });
+        break;
+      case "date":
+        fields[field.name] = filter.dateRange({ label, common: true });
+        break;
+      case "reference":
+        fields[field.name] = referenceLookup(base, { table: field.table, ...table.tables[field.table] }, label, titles[field.name] ?? {});
+        break;
+      case "text":
+      case "sequence":
+        fields[field.name] = filter.text({ label, op: t.contains });
+        break;
+      case "integer":
+      case "decimal":
+      case "money":
+      case "sum":
+      case "refsum": {
+        const currency = currencyOf(field);
+        const unit = currency
+          ? (new Intl.NumberFormat(locale, { style: "currency", currency }).formatToParts(0).find((part) => part.type === "currency")?.value ??
+            currency)
+          : field.type === "decimal"
+            ? field.unit
+            : undefined;
+        fields[field.name] = filter.numberRange({ label, ...(unit ? { unit } : {}) });
+        break;
+      }
+    }
+  }
+  const sort: Record<string, SortOption> = { [CREATED]: { label: t.created, directions: ["desc", "asc"] } };
+  for (const field of table.fields)
+    if (sortable(field)) sort[field.name] = { label: labelOf(field), directions: field.type === "date" ? ["desc", "asc"] : ["asc", "desc"] };
+  sort.updated_at = { label: t.changed, directions: ["desc", "asc"] };
+  const group: Record<string, { label: string }> = {};
+  if (table.finalise) group[STATE] = { label: t.state };
+  for (const field of table.fields) if (groupable(field)) group[field.name] = { label: labelOf(field) };
   return defineListQuery({
-    key: "grids.v2.rechnungen",
-    fields: {
-      kunde: field.choice({
-        label: name("kunde"),
-        common: true,
-        options: CUSTOMERS.map((entry) => ({ value: entry.id, label: entry.name })),
-      }),
-      zustand: field.choice({
-        label: t.state,
-        common: true,
-        options: [
-          { value: "entwurf", label: t.stateDraft },
-          { value: "final", label: t.stateFinal },
-          { value: "storno", label: t.stateReversal },
-        ],
-      }),
-      datum: field.dateRange({ label: name("datum"), common: true }),
-      offen: field.numberRange({ label: name("offen"), unit: "€", presets: [{ min: 0.01 }] }),
-    },
-    sort: {
-      options: {
-        datum: { label: name("datum"), directions: ["desc", "asc"] },
-        nr: { label: name("nr"), directions: ["desc", "asc"] },
-        kunde: { label: name("kunde"), directions: ["asc", "desc"] },
-        brutto: { label: name("brutto"), directions: ["desc", "asc"] },
-      },
-      default: { field: "datum", direction: "desc" },
-    },
-    group: { zustand: { label: t.state }, kunde: { label: name("kunde") } },
+    key: `grids.v2.${base}.${table.id}`,
+    fields,
+    ...(table.search ? { search: { label: t.search } } : {}),
+    sort: { options: sort, default: { field: CREATED, direction: "desc" } },
+    ...(Object.keys(group).length ? { group } : {}),
     // the kind of the view ("art=kacheln"), which the tiles and calendar screens of slice 8 read
     pageParams: ["art"],
   });
 };
 
-export type InvoiceQuery = ReturnType<typeof invoiceQuery>;
-export type InvoiceListState = ListQueryStateOf<InvoiceQuery>;
+export type TableQuery = ReturnType<typeof tableQuery>;
+export type TableListState = ListQueryState;
 
-/** The state of an invoice as the filter "Zustand" names it. */
-export const stateKey = (state: InvoiceState) => (state === "draft" ? "entwurf" : state === "final" ? "final" : "storno");
+/** A number of the filter (in units, as typed) as the field's scaled integer; undefined when it does not fit. */
+const scaled = (field: Field, value: number | undefined) => {
+  if (value === undefined) return undefined;
+  const parsed = parseNumberInput(String(value), "en", field.type === "integer" ? 0 : scaleOf(field));
+  return parsed?.ok ? parsed.value : undefined;
+};
 
-/** The day of an ISO date as a plain number, for comparing (20261130). */
-const dayNumber = (iso: string) => Number(iso.replaceAll("-", ""));
+/** Days of a moment field reach to the end of the last day. */
+const END_OF_DAY = "T~";
 
-/** The invoices the state lets through, in its order. The engine does this in SQL in slice 6b. */
-export const filterInvoices = (rows: readonly Invoice[], state: InvoiceListState): Invoice[] => {
-  const { kunde, zustand, datum, offen } = state.filters;
-  const kept = rows.filter((row) => {
-    if (kunde?.length && !kunde.includes(row.customer.id)) return false;
-    if (zustand?.length && !zustand.includes(stateKey(row.state))) return false;
-    if (offen) {
-      const open = (row.open ?? 0) / 100;
-      if (offen.min !== undefined && open < offen.min) return false;
-      if (offen.max !== undefined && open > offen.max) return false;
+/** The list state as the records API's page query; the offset is the page's first record. */
+export const pageQueryOf = (table: ViewTable, state: TableListState, offset = 0, limit?: number): PageQuery => {
+  const filters: PageFilter[] = [];
+  for (const [key, value] of Object.entries(state.filters)) {
+    if (value === undefined) continue;
+    if (key === STATE && Array.isArray(value)) {
+      filters.push({ field: STATE, in: value.map((entry) => (entry === "draft" ? "draft" : "final")) });
+      continue;
     }
-    if (datum?.kind === "range") {
-      if (datum.from && dayNumber(row.date) < dayNumber(datum.from)) return false;
-      if (datum.to && dayNumber(row.date) > dayNumber(datum.to)) return false;
+    const field = table.fields.find((entry) => entry.name === key);
+    if (!field) continue;
+    if (field.type === "select" && Array.isArray(value)) filters.push({ field: key, in: value as string[] });
+    else if (field.type === "reference" && Array.isArray(value)) filters.push({ field: key, in: value.map(Number) });
+    else if (field.type === "boolean" && typeof value === "boolean") filters.push({ field: key, in: [value] });
+    else if ((field.type === "text" || field.type === "sequence") && typeof value === "string") filters.push({ field: key, contains: value });
+    else if (field.type === "date" && typeof value === "object" && value !== null && "kind" in value && value.kind === "range")
+      filters.push({
+        field: key,
+        ...(value.from ? { min: value.from } : {}),
+        ...(value.to ? { max: field.time ? `${value.to}${END_OF_DAY}` : value.to } : {}),
+      });
+    else if (typeof value === "object" && value !== null && ("min" in value || "max" in value)) {
+      const range = value as { min?: number; max?: number };
+      const min = scaled(field, range.min);
+      const max = scaled(field, range.max);
+      if (min !== undefined || max !== undefined) filters.push({ field: key, ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}) });
     }
-    return true;
-  });
-  const direction = state.sort.direction === "asc" ? 1 : -1;
-  const by: Record<string, (row: Invoice) => string | number> = {
-    datum: (row) => dayNumber(row.date),
-    nr: (row) => row.number ?? "",
-    kunde: (row) => row.customer.name,
-    brutto: (row) => row.gross ?? row.net,
+  }
+  return {
+    ...(filters.length ? { filters } : {}),
+    ...(state.search ? { search: state.search } : {}),
+    sort: state.sort,
+    ...(state.group ? { group: state.group } : {}),
+    ...(offset ? { offset } : {}),
+    ...(limit ? { limit } : {}),
   };
-  const key = by[state.sort.field] ?? by.datum!;
-  return kept.toSorted((left, right) => {
-    const a = key(left);
-    const b = key(right);
-    return (a < b ? -1 : a > b ? 1 : 0) * direction;
-  });
 };

@@ -1,210 +1,629 @@
-import { Avatar, Button, Canvas, createDraft, Dialog, Field, Input, Menu, Pane, UnsavedBar, useLocale, useToast } from "@k2b/ui/v2";
+import { PrincipalPicker, type PickedPrincipal } from "@k2b/cloud/access/v2";
+import type { Principal } from "@k2b/cloud/contracts";
+import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
+import { mutation } from "@k2b/stdlib/solid";
+import {
+  Avatar,
+  Button,
+  Canvas,
+  Check,
+  createDraft,
+  DateTimeInput,
+  Dialog,
+  Field,
+  Input,
+  Lookup,
+  Menu,
+  Pane,
+  Popover,
+  Select,
+  UnsavedBar,
+  useLocale,
+} from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
-import type { InvoiceDetail, InvoiceLine } from "../_fixtures/rechnungen";
+import type { Row } from "../../../engine/base";
+import type { Field as EngineField, ListField } from "../../../engine/model";
+import { scaleOf } from "../../../engine/model";
+import type { V2Person } from "../../../v2/people";
+import type { V2RecordChange } from "../../../v2/record-views";
 import GridsV2Frame from "../_frame/GridsV2Frame";
-import { product } from "../exact";
 import { v2Messages } from "../messages";
-import type { Base, ListColumn, TableConfig } from "../model";
+import type { Base } from "../model";
+import { parseNumberInput } from "../number-input";
 import { v2Paths } from "../paths";
+import {
+  computed,
+  dateText,
+  fileName,
+  labelOf,
+  numberText,
+  numeric,
+  personIdsOf,
+  personName,
+  recordTitle,
+  type ValueWords,
+  type ViewTable,
+  valueText,
+} from "../record-values";
+import { RecordsApiError, recordsApi } from "../records-api";
+import { recordsMessages } from "../records-messages";
 import ListEditor, { type GridColumn } from "./ListEditor";
-import { centsOf, parseDay, parseDecimal, showCents, showDay, showDecimal } from "./values";
+import { previewItem, previewRow } from "./preview";
+import { parseDay, showDay } from "./values";
 
 export type RecordScreenProps = {
   base: Base;
-  config: TableConfig;
-  detail: InvoiceDetail;
-  /** The records before and after this one in the table's order, for the head's arrows. */
-  neighbours: { previous?: string; next?: string };
+  table: ViewTable;
+  /** The record as the server read it; null for a new record. */
+  record: Row | null;
+  /** Titles of the records its references point to, by field. */
+  titles: Record<string, string>;
+  people: Record<string, V2Person>;
+  /** The records above and below in the table's first order, for the head's arrows. */
+  neighbours: { previous?: number; next?: number };
+  history: V2RecordChange[];
+  changes: number;
+  /** The viewer's time zone, for moments. */
+  timeZone: string;
+  liveCursor?: string;
 };
 
-/** What the record's draft holds: its scalar fields and each line of "Positionen" under `line:<n>`. */
-type RecordDraft = Record<string, string | InvoiceLine | undefined>;
+/** What the draft holds: the values of the fields a person writes, as the engine stores them. */
+type Values = Record<string, unknown>;
 
-const LINE = "line:";
-const lineKeys = (draft: RecordDraft) =>
-  Object.keys(draft)
-    .filter((key) => key.startsWith(LINE) && draft[key] !== undefined)
-    .sort((left, right) => Number(left.slice(LINE.length)) - Number(right.slice(LINE.length)));
-const lineAt = (draft: RecordDraft, key: string): InvoiceLine | undefined => {
-  const value = draft[key];
-  return value && typeof value === "object" ? value : undefined;
+/** Fields a person writes on the record page; the others Grids computes, assigns or keeps (files come with their upload). */
+const writable = (field: EngineField) => !computed(field) && field.type !== "file" && field.type !== "app" && field.type !== "refsum";
+
+const valuesOf = (table: ViewTable, row: Row | null): Values =>
+  Object.fromEntries(table.fields.filter(writable).map((field) => [field.name, row?.[field.name] ?? (field.type === "list" ? [] : null)]));
+
+/** A list row that holds nothing a person typed: left out when the record is saved. */
+const blank = (fields: ListField[], item: Row) =>
+  fields.every((field) => ("formula" in field && field.formula) || item[field.name] === null || item[field.name] === undefined || item[field.name] === "");
+
+/** A moment stored in UTC as the wall time of `timeZone` ("2026-11-30T10:15"), and back. */
+const wallOf = (iso: string, timeZone: string) => {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+      .formatToParts(new Date(iso))
+      .map((part) => [part.type, part.value]),
+  );
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
 };
-const text = (draft: RecordDraft, key: string) => {
-  const value = draft[key];
-  return typeof value === "string" ? value : "";
+const isoOf = (wall: string, timeZone: string) => {
+  const guess = new Date(`${wall}:00Z`);
+  // the zone's offset at that moment: the wall time it shows for the guess, against the guess
+  const offset = new Date(`${wallOf(guess.toISOString(), timeZone)}:00Z`).getTime() - guess.getTime();
+  return new Date(guess.getTime() - offset).toISOString().replace(/\.\d{3}Z$/, "Z");
 };
+
+/** Grids' person ids as the platform's principals, and back. */
+const principalOf = (id: string): Principal | undefined => {
+  const [kind, rest] = [id.slice(0, id.indexOf(":")), id.slice(id.indexOf(":") + 1)];
+  return kind === "account"
+    ? { type: "user", userId: rest }
+    : kind === "group"
+      ? { type: "group", groupId: rest }
+      : kind === "service_account"
+        ? { type: "service_account", serviceAccountId: rest }
+        : undefined;
+};
+const idOf = (principal: Principal) =>
+  principal.type === "user"
+    ? `account:${principal.userId}`
+    : principal.type === "group"
+      ? `group:${principal.groupId}`
+      : principal.type === "service_account"
+        ? `service_account:${principal.serviceAccountId}`
+        : undefined;
+
+/** The field a refusal of the base names ("NOT NULL constraint failed: rechnung.kunde"). */
+const namedField = (message: string) => /(?:failed|constraint): \w+\.(\w+)/.exec(message)?.[1] ?? /^(\w+) (?:does not|is not)/.exec(message)?.[1];
 
 /**
- * A record of Grids v2, ported from cloud-dev/grids-v2-neu v19 (part 5 A and C, approved by the maintainer: "flache
- * Feldliste, Label links, Positionen als kompaktes 32-px-Raster ohne Zell-Kästen, Summen als normale Felder"): the
- * tinted head with the record's title, who made it, its facts and deeds; every field in the order of the table's
- * fields with its label on the left, the list as the compact list editor, computed fields read only with who computed
- * them; the Verlauf beside it. Changes wait in one draft until "Speichern"; a rule of the table that the record breaks
- * stands under the head with the way to its field.
+ * A record of Grids v2, ported from cloud-dev/grids-v2-neu v19 (part 5 A and C, approved: "flache Feldliste, Label
+ * links, Positionen als kompaktes 32-px-Raster ohne Zell-Kästen, Summen als normale Felder") for any table: the tinted
+ * head with the record's title, who made it, its facts and deeds; every field in the order of the table's fields with
+ * its label on the left, a list as the compact list editor, computed fields read only with the value the base will
+ * store; the Verlauf beside it. Changes wait in one draft until "Speichern" and are sent at the revision the page
+ * shows; a rule of the table that refuses them stands under the head with the way to its field. A new record ("neu")
+ * is the same page without its head's facts; saving it opens the record.
  */
 export default function RecordScreen(props: RecordScreenProps) {
   const locale = useLocale();
-  const t = () => v2Messages.resolve([locale()]).t;
-  const toast = useToast();
-  const invoice = () => props.detail.invoice;
-  const draft = createDraft<RecordDraft>({
-    datum: invoice().date,
-    leistungsdatum: props.detail.leistungsdatum ?? "",
-    bestellnummer: props.detail.bestellnummer,
-    ...Object.fromEntries(props.detail.lines.map((line, index) => [`${LINE}${index}`, line])),
-  });
-  const [ruleError, setRuleError] = createSignal<string>();
+  const t = () => recordsMessages.resolve([locale()]).t;
+  const v = () => v2Messages.resolve([locale()]).t;
+  const [row, setRow] = createSignal<Row | null>(props.record);
+  const draft = createDraft<Values>(valuesOf(props.table, props.record));
+  /** What a person typed that is no value of its field, by field, or by `<list>:<row>:<column>` in a list. */
+  const [typed, setTyped] = createSignal<Record<string, string>>({});
+  const [refusal, setRefusal] = createSignal<{ message: string; field?: string }>();
   const [triedSave, setTriedSave] = createSignal(false);
-  const [editing, setEditing] = createSignal<number>();
-  // what the phone's row editor holds until "Fertig" applies it, by column
-  const [rowText, setRowText] = createSignal<Record<string, string>>({});
-  const openRow = (row: number) => {
-    setRowText(Object.fromEntries(columns().map((entry) => [entry.id, entry.show(row)])));
-    setEditing(row);
-  };
-  const applyRow = () => {
-    const row = editing();
-    if (row === undefined) return;
-    for (const entry of columns()) if (!entry.computed) entry.set?.(row, rowText()[entry.id] ?? "");
-    setEditing(undefined);
-  };
-  const field = (id: string) => props.config.fields.find((entry) => entry.id === id);
-  const name = (id: string) => field(id)?.name ?? id;
-  const list = () => {
-    const value = field("positionen");
-    return value?.type === "list" ? value : undefined;
-  };
-  const column = (id: string) => list()?.columns.find((entry) => entry.id === id);
-  const keys = createMemo(() => lineKeys(draft.value()));
-  const line = (row: number) => lineAt(draft.value(), keys()[row] ?? "");
-  // a row that misses a required value is no part of the record yet: no amount, not in the sums
-  const lineNet = (row: number) => {
-    const value = line(row);
-    if (!value?.menge || !value.einzelpreis || !value.bezeichnung.trim()) return undefined;
-    return product(value.menge, value.einzelpreis, 2, "half-up").rounded;
-  };
-  const net = () => keys().reduce((sum, _key, row) => sum + (lineNet(row) ? centsOf(lineNet(row) ?? "0") : 0), 0);
-  const final = () => invoice().state !== "draft";
-  const gross = () => props.detail.computed?.brutto;
-  const open = () => (gross() === undefined ? undefined : (gross() ?? 0) - props.detail.bezahlt);
-  const title = () =>
-    final()
-      ? `${invoice().number} · ${invoice().customer.name}`
-      : `${invoice().customer.name} · ${showDay(text(draft.value(), "datum"), locale())}`;
-  const recordName = () => props.config.recordName;
-
-  const setLine = (row: number, patch: Partial<InvoiceLine>) => {
-    const key = keys()[row];
-    const value = key ? line(row) : undefined;
-    if (key && value) draft.set(key, { ...value, ...patch });
-  };
-  const addLine = () => {
-    const last = keys().at(-1);
-    const next = last ? Number(last.slice(LINE.length)) + 1 : 0;
-    draft.set(`${LINE}${next}`, { bezeichnung: "", menge: "1.000", einzelpreis: "", ustSatz: "19.00" });
-  };
-  const removeLine = (row: number) => {
-    const key = keys()[row];
-    if (key) draft.set(key, undefined);
+  const fresh = () => row() === null;
+  const final = () => row()?.state === "final";
+  const locked = () => final() || !props.table.canWrite;
+  const preview = createMemo(() => previewRow(props.table, { ...(row() ?? {}), ...draft.value() }));
+  const words = (): ValueWords => ({
+    locale: locale(),
+    yes: t().yes,
+    no: t().no,
+    rows: t().rowCount,
+    deletedPerson: t().deletedPerson,
+    deletedGroup: t().deletedGroup,
+    titles: Object.fromEntries(Object.entries(props.titles).map(([field, title]) => [field, { [String(row()?.[field] ?? "")]: title }])),
+    people: props.people,
+  });
+  const title = () => (fresh() ? t().newRecordTitle({ record: props.table.recordName }) : recordTitle(props.table, preview(), words().titles));
+  const field = (name: string) => props.table.fields.find((entry) => entry.name === name);
+  const setTypedFor = (key: string, text: string | undefined) =>
+    setTyped((current) => {
+      const next = { ...current };
+      if (text === undefined) delete next[key];
+      else next[key] = text;
+      return next;
+    });
+  /** Why what a person typed into a number field is no value of it, in words. */
+  const typedError = (entry: EngineField) => {
+    const text = typed()[entry.name];
+    const parsed = text === undefined ? undefined : parseNumberInput(text, locale(), entry.type === "integer" ? 0 : scaleOf(entry));
+    if (!parsed || parsed.ok) return undefined;
+    return parsed.reason === "places"
+      ? t().tooManyPlaces({ places: entry.type === "integer" ? 0 : scaleOf(entry) })
+      : parsed.reason === "long"
+        ? t().tooLong
+        : parsed.reason === "range"
+          ? t().tooLarge
+          : t().notANumber;
   };
 
-  // a problem of the list: a required value missing in a row that holds something, or every row after a save
-  const problems = createMemo(() => {
-    const found: { row: number; column: string }[] = [];
-    keys().forEach((_key, row) => {
-      const value = line(row);
-      if (!value) return;
-      const touched = triedSave() || Boolean(value.menge && value.einzelpreis);
-      if (touched && !value.bezeichnung.trim()) found.push({ row, column: "bezeichnung" });
+  // ── the record's facts: its state and its first and last number
+  const numbers = () => props.table.fields.filter(numeric);
+  const facts = () => [...new Set([numbers()[0], numbers().at(-1)].filter((entry) => entry !== undefined))];
+
+  // ── lists
+  const listItems = (list: string) => (Array.isArray(draft.value()[list]) ? (draft.value()[list] as Row[]) : []);
+  const setItem = (list: string, index: number, patch: Row) =>
+    draft.set(
+      list,
+      listItems(list).map((item, at) => (at === index ? { ...item, ...patch } : item)),
+    );
+  const addItem = (list: string) => draft.set(list, [...listItems(list), {}]);
+  const removeItem = (list: string, index: number) => {
+    draft.set(
+      list,
+      listItems(list).filter((_, at) => at !== index),
+    );
+    setTyped((current) => Object.fromEntries(Object.entries(current).filter(([key]) => !key.startsWith(`${list}:`))));
+  };
+  const listProblems = (list: Extract<EngineField, { type: "list" }>) => {
+    const found: { row: number; column: string; text: string }[] = [];
+    listItems(list.name).forEach((item, index) => {
+      for (const column of list.fields) {
+        const text = typed()[`${list.name}:${index}:${column.name}`];
+        if (text !== undefined) found.push({ row: index, column: column.name, text: t().notAValue({ row: index + 1, column: labelOf(column) }) });
+        else if (
+          column.required &&
+          (triedSave() || !blank(list.fields, item)) &&
+          !blank(list.fields, item) &&
+          (item[column.name] === null || item[column.name] === undefined || item[column.name] === "")
+        )
+          found.push({ row: index, column: column.name, text: v().missingIn({ row: index + 1, column: labelOf(column) }) });
+      }
     });
     return found;
-  });
-  const problemText = () => {
-    const first = problems()[0];
-    return first ? t().missingIn({ row: first.row + 1, column: column(first.column)?.name ?? first.column }) : undefined;
+  };
+  const gridColumns = (list: Extract<EngineField, { type: "list" }>): GridColumn[] =>
+    list.fields.map((column) => {
+      const key = (index: number) => `${list.name}:${index}:${column.name}`;
+      const formula = "formula" in column && Boolean(column.formula);
+      const value = (index: number) => {
+        const item = listItems(list.name)[index] ?? {};
+        return formula ? previewItem(list.fields, item)[column.name] : item[column.name];
+      };
+      return {
+        id: column.name,
+        name: labelOf(column),
+        number: numeric(column),
+        required: column.required,
+        computed: formula,
+        show: (index) => {
+          const text = typed()[key(index)];
+          if (text !== undefined) return text;
+          const stored = value(index);
+          if (stored === null || stored === undefined) return formula ? "–" : "";
+          return numeric(column) ? numberText(column, stored, locale()) : String(stored);
+        },
+        set: (index, text) => {
+          if (column.type === "text" || column.type === "select") {
+            setItem(list.name, index, { [column.name]: text.trim() ? text : null });
+            return true;
+          }
+          const parsed = parseNumberInput(text, locale(), column.type === "integer" ? 0 : scaleOf(column));
+          if (parsed && !parsed.ok) {
+            setTypedFor(key(index), text);
+            return false;
+          }
+          setTypedFor(key(index), undefined);
+          setItem(list.name, index, { [column.name]: parsed?.value ?? null });
+          return true;
+        },
+      };
+    });
+  const [editing, setEditing] = createSignal<{ list: string; row: number }>();
+  const [rowText, setRowText] = createSignal<Record<string, string>>({});
+  const editingList = () => {
+    const open = editing();
+    const list = open && field(open.list);
+    return list?.type === "list" ? list : undefined;
+  };
+  const openRow = (list: string, index: number) => {
+    const entry = field(list);
+    if (entry?.type !== "list") return;
+    setRowText(Object.fromEntries(gridColumns(entry).map((column) => [column.id, column.show(index)])));
+    setEditing({ list, row: index });
+  };
+  const applyRow = () => {
+    const open = editing();
+    const list = editingList();
+    if (!open || !list) return;
+    for (const column of gridColumns(list)) if (!column.computed) column.set?.(open.row, rowText()[column.id] ?? "");
+    setEditing(undefined);
   };
 
-  const decimalColumn = (id: string, scale: number, options: { currency?: string; unit?: string }): GridColumn => {
-    const spec = column(id);
-    return {
-      id,
-      name: spec?.name ?? id,
-      number: true,
-      required: spec?.required,
-      show: (row) =>
-        showDecimal(line(row)?.[id === "menge" ? "menge" : id === "einzelpreis" ? "einzelpreis" : "ustSatz"] ?? "", locale(), options),
-      set: (row, typed) => {
-        const value = parseDecimal(typed, locale(), scale);
-        if (value === undefined && typed.trim()) return false;
-        setLine(
-          row,
-          id === "menge" ? { menge: value ?? "" } : id === "einzelpreis" ? { einzelpreis: value ?? "" } : { ustSatz: value ?? "" },
-        );
-        return true;
-      },
-    };
-  };
-  const scaleOf = (spec: ListColumn | undefined, fallback: number) =>
-    spec && (spec.type === "decimal" || spec.type === "money") ? spec.scale : fallback;
-  const columns = (): GridColumn[] => [
-    {
-      id: "bezeichnung",
-      name: column("bezeichnung")?.name ?? "",
-      required: true,
-      show: (row) => line(row)?.bezeichnung ?? "",
-      set: (row, typed) => {
-        setLine(row, { bezeichnung: typed });
-        return true;
-      },
-    },
-    decimalColumn("menge", scaleOf(column("menge"), 3), {}),
-    decimalColumn("einzelpreis", scaleOf(column("einzelpreis"), 4), { currency: "EUR" }),
-    decimalColumn("ust-satz", scaleOf(column("ust-satz"), 2), { unit: "%" }),
-    {
-      id: "netto",
-      name: column("netto")?.name ?? "",
-      number: true,
-      computed: true,
-      show: (row) => (lineNet(row) ? showDecimal(lineNet(row) ?? "", locale(), { currency: "EUR" }) : "–"),
-    },
-  ];
-
-  const save = async (value: RecordDraft) => {
-    setTriedSave(true);
-    const problem = problemText();
-    if (problem) throw new Error(problem);
-    if (props.detail.rule && !text(value, props.detail.rule.field).trim()) {
-      setRuleError(props.detail.rule.message);
-      throw new Error(props.detail.rule.message);
+  // ── saving
+  const refused = (error: unknown) => {
+    if (!(error instanceof RecordsApiError)) return { message: t().saveFailed };
+    const named = namedField(error.message);
+    const label = named && field(named) ? labelOf(field(named)!) : undefined;
+    switch (error.code) {
+      case "REQUIRED":
+        return { message: label ? t().requiredMissing({ field: label }) : t().saveFailed, ...(named ? { field: named } : {}) };
+      case "UNIQUE":
+        return { message: label ? t().notUnique({ field: label }) : t().saveFailed, ...(named ? { field: named } : {}) };
+      case "CHECK": {
+        const rule = props.table.checks.find((check) => error.message.includes(check.name));
+        return { message: rule?.message ?? t().ruleRefused };
+      }
+      case "VALUE":
+      case "RANGE":
+        return { message: label ? t().valueRefused({ field: label }) : t().saveFailed, ...(named ? { field: named } : {}) };
+      case "RECORD_CHANGED":
+        return { message: t().changedMeanwhile };
+      case "SCHEMA_CHANGED":
+        return { message: t().schemaChanged };
+      case "LOCKED":
+        return { message: t().lockedWords };
+      case "BASE_RESTORING":
+        return { message: t().restoring };
+      default:
+        return { message: error.status === 403 ? t().needsWrite : t().saveFailed };
     }
-    setRuleError(undefined);
-    setTriedSave(false);
-    return value;
   };
-  const finalise = async () => {
-    if (
-      await Dialog.confirm({
-        title: t().finaliseQuestion({ record: recordName() }),
-        description: t().finaliseDetail,
-        confirm: t().finalise,
-      })
-    )
-      toast(t().finaliseLater, { status: "ok" });
+  /** The values to send: what changed (all a person filled in, for a new record), lists without their blank rows. */
+  const outgoing = (values: Values) => {
+    const out: Values = {};
+    for (const entry of props.table.fields.filter(writable)) {
+      if (!fresh() && !draft.changed(entry.name)) continue;
+      const value = values[entry.name];
+      if (fresh() && (value === null || (Array.isArray(value) && value.length === 0))) continue;
+      out[entry.name] = entry.type === "list" && Array.isArray(value) ? (value as Row[]).filter((item) => !blank(entry.fields, item)) : value;
+    }
+    return out;
   };
-  const remove = async () => {
-    if (await Dialog.confirm({ title: t().deleteQuestion({ name: title() }), description: t().deleteDetail, confirm: t().deleteRecord }))
-      location.assign(`${v2Paths.table(props.base.id, props.config.id)}?group=zustand`);
+  const save = async (values: Values) => {
+    setTriedSave(true);
+    const problem =
+      Object.keys(typed()).length > 0
+        ? t().fixTyped
+        : props.table.fields.flatMap((entry) => (entry.type === "list" ? listProblems(entry) : []))[0]?.text;
+    if (problem) throw new Error(problem);
+    try {
+      const current = row();
+      const saved = current
+        ? await recordsApi.update(props.base.id, props.table.id, String(current.id), current.revision as number, outgoing(values))
+        : await recordsApi.create(props.base.id, props.table.id, outgoing(values));
+      setRefusal(undefined);
+      setTriedSave(false);
+      if (!current) {
+        // the new record has its own address: open it once the bar took the save
+        queueMicrotask(() => void swapPage(v2Paths.record(props.base.id, props.table.id, String(saved.id)), { replace: true }));
+        return values;
+      }
+      setRow(saved);
+      return valuesOf(props.table, saved);
+    } catch (error) {
+      const answer = refused(error);
+      setRefusal(answer);
+      throw new Error(answer.message);
+    }
   };
-  let orderInput: HTMLInputElement | undefined;
-  const recordHref = (id: string) => v2Paths.record(props.base.id, props.config.id, id);
+  const remove = mutation.create<void, void>({
+    onBefore: async (_none, { cancel }) => {
+      if (!(await Dialog.confirm({ title: t().deleteQuestion({ name: title() }), description: t().deleteDetail, confirm: t().deleteRecord })))
+        return cancel();
+    },
+    mutation: async () => {
+      const current = row();
+      if (current) await recordsApi.remove(props.base.id, props.table.id, String(current.id), current.revision as number);
+    },
+    onSuccess: () => void swapPage(v2Paths.table(props.base.id, props.table.id), { replace: true }),
+    onError: (error) => setRefusal(refused(error)),
+  });
+  const recordHref = (id: number) => v2Paths.record(props.base.id, props.table.id, String(id));
+  const focusField = (name: string) => document.getElementById(`gv-f-${name}`)?.focus();
+  const by = (id: unknown) => (typeof id === "string" ? personName(id, { people: props.people, deletedPerson: t().deletedPerson, deletedGroup: t().deletedGroup }) : "");
+
+  const Value = (cell: { field: EngineField }) => {
+    const name = cell.field.name;
+    const value = () => draft.value()[name];
+    const invalid = () => (typed()[name] !== undefined || refusal()?.field === name ? "true" : undefined);
+    return (
+      <Switch fallback={<dd class="gv-cv">{valueText(cell.field, preview()[name], words()) || "–"}</dd>}>
+        <Match when={cell.field.type === "sequence"}>
+          <dd class={preview()[name] ? "gv-mono" : "gv-muted"}>{preview()[name] ? String(preview()[name]) : t().numberOnFinalise}</dd>
+        </Match>
+        <Match when={cell.field.type === "file"}>
+          <dd>
+            <Show when={fileName(preview()[name])} fallback={<span class="gv-muted">–</span>}>
+              {(file) => (
+                <span class="gv-fchip">
+                  <i class="ti ti-file" aria-hidden="true" />
+                  {file()}
+                </span>
+              )}
+            </Show>
+          </dd>
+        </Match>
+        <Match when={!writable(cell.field)}>
+          <dd class="gv-cv">{valueText(cell.field, preview()[name], words()) || "–"}</dd>
+        </Match>
+        <Match when={cell.field.type === "text" || numeric(cell.field)}>
+          <dd>
+            <input
+              id={`gv-f-${name}`}
+              class="gv-fin"
+              data-num={numeric(cell.field) ? "" : undefined}
+              disabled={locked()}
+              placeholder="–"
+              inputMode={numeric(cell.field) ? "decimal" : undefined}
+              maxLength={cell.field.type === "text" ? cell.field.maxLength : undefined}
+              aria-invalid={invalid()}
+              aria-describedby={typed()[name] !== undefined ? `gv-e-${name}` : undefined}
+              value={typed()[name] ?? (numeric(cell.field) ? numberText(cell.field, value(), locale()) : ((value() as string | null) ?? ""))}
+              onInput={(event) => {
+                if (cell.field.type === "text") draft.set(name, event.currentTarget.value === "" ? null : event.currentTarget.value);
+                if (refusal()?.field === name) setRefusal(undefined);
+              }}
+              onChange={(event) => {
+                if (!numeric(cell.field)) return;
+                const text = event.currentTarget.value;
+                const parsed = parseNumberInput(text, locale(), cell.field.type === "integer" ? 0 : scaleOf(cell.field));
+                if (parsed && !parsed.ok) return setTypedFor(name, text);
+                setTypedFor(name, undefined);
+                draft.set(name, parsed?.value ?? null);
+                event.currentTarget.value = numberText(cell.field, parsed?.value ?? null, locale());
+              }}
+            />
+            <Show when={typedError(cell.field)}>
+              {(error) => (
+                <span id={`gv-e-${name}`} class="gv-ferr">
+                  {error()}
+                </span>
+              )}
+            </Show>
+          </dd>
+        </Match>
+        <Match when={cell.field.type === "longtext"}>
+          <dd>
+            <Input
+              label={labelOf(cell.field)}
+              multiline
+              value={(value() as string | null) ?? ""}
+              disabled={locked()}
+              onInput={(text) => draft.set(name, text === "" ? null : text)}
+            />
+          </dd>
+        </Match>
+        <Match when={cell.field.type === "date" && !(cell.field as { time?: boolean }).time}>
+          <dd>
+            <input
+              id={`gv-f-${name}`}
+              class="gv-fin"
+              disabled={locked()}
+              placeholder="–"
+              aria-invalid={invalid()}
+              value={showDay((value() as string | null) ?? "", locale())}
+              onChange={(event) => {
+                const day = parseDay(event.currentTarget.value, locale());
+                if (day || !event.currentTarget.value.trim()) draft.set(name, day ?? null);
+                event.currentTarget.value = showDay((draft.value()[name] as string | null) ?? "", locale());
+              }}
+            />
+          </dd>
+        </Match>
+        <Match when={cell.field.type === "date"}>
+          <dd>
+            <DateTimeInput
+              label={labelOf(cell.field)}
+              timeZone={props.timeZone}
+              value={typeof value() === "string" ? wallOf(value() as string, props.timeZone) : ""}
+              onInput={(wall) => draft.set(name, wall ? isoOf(wall, props.timeZone) : null)}
+            />
+          </dd>
+        </Match>
+        <Match when={cell.field.type === "boolean"}>
+          <dd>
+            <Check label={labelOf(cell.field)} labelHidden checked={value() === true} disabled={locked()} onChange={(on) => draft.set(name, on)} />
+          </dd>
+        </Match>
+        <Match when={cell.field.type === "select"}>
+          <dd>
+            <Select
+              label={labelOf(cell.field)}
+              options={[{ value: "", label: "–" }, ...(cell.field.type === "select" ? cell.field.options : []).map((option) => ({ value: option, label: option }))]}
+              value={(value() as string | null) ?? ""}
+              disabled={locked()}
+              onChange={(choice) => draft.set(name, choice || null)}
+            />
+          </dd>
+        </Match>
+        <Match when={cell.field.type === "reference" && cell.field}>
+          {(reference) => <ReferenceValue field={reference() as Extract<EngineField, { type: "reference" }>} />}
+        </Match>
+        <Match when={cell.field.type === "person" && cell.field}>
+          {(person) => <PersonValue field={person() as Extract<EngineField, { type: "person" }>} />}
+        </Match>
+        <Match when={cell.field.type === "list" && cell.field}>
+          {(list) => <ListValue field={list() as Extract<EngineField, { type: "list" }>} />}
+        </Match>
+      </Switch>
+    );
+  };
+
+  /** A reference: the record it points to with its face, and a search of the target table to point elsewhere. */
+  const ReferenceValue = (cell: { field: Extract<EngineField, { type: "reference" }> }) => {
+    const [chosen, setChosen] = createSignal<{ id: number; title: string } | undefined>(
+      typeof props.record?.[cell.field.name] === "number"
+        ? { id: props.record[cell.field.name] as number, title: props.titles[cell.field.name] ?? `#${props.record[cell.field.name]}` }
+        : undefined,
+    );
+    const [open, setOpen] = createSignal(false);
+    const current = () => {
+      const value = draft.value()[cell.field.name];
+      return typeof value === "number" ? (chosen()?.id === value ? chosen()!.title : `#${value}`) : undefined;
+    };
+    const target = () => ({ table: cell.field.table, ...props.table.tables[cell.field.table] });
+    return (
+      <dd>
+        <Show when={current()}>
+          {(name) => (
+            <>
+              <Avatar name={name()} decorative />
+              <span class="gv-ref">{name()}</span>
+            </>
+          )}
+        </Show>
+        <Show when={!locked()}>
+          <Popover
+            variant="ghost"
+            label={current() ? t().changeReference({ field: labelOf(cell.field) }) : t().chooseReference({ field: labelOf(cell.field) })}
+            icon={current() ? "pencil" : "plus"}
+            title={labelOf(cell.field)}
+            open={open()}
+            onOpenChange={setOpen}
+            content={
+              <Lookup
+                label={labelOf(cell.field)}
+                single
+                value={typeof draft.value()[cell.field.name] === "number" ? [String(draft.value()[cell.field.name])] : []}
+                known={chosen() ? [{ value: String(chosen()!.id), label: chosen()!.title }] : []}
+                load={async (search, context) => ({
+                  items: await recordsApi.titles(props.base.id, target(), search, context.limit, context.signal),
+                })}
+                onChange={([picked]) => {
+                  if (refusal()?.field === cell.field.name) setRefusal(undefined);
+                  draft.set(cell.field.name, picked ? Number(picked) : null);
+                  setOpen(false);
+                }}
+              />
+            }
+          />
+        </Show>
+        <Show when={locked() && !current()}>
+          <span class="gv-muted">–</span>
+        </Show>
+      </dd>
+    );
+  };
+
+  /** A person field: the people and groups it names; the platform's picker adds and removes them. */
+  const PersonValue = (cell: { field: Extract<EngineField, { type: "person" }> }) => {
+    const picked = (): PickedPrincipal[] =>
+      personIdsOf(draft.value()[cell.field.name]).flatMap((id) => {
+        const principal = principalOf(id);
+        const person = props.people[id];
+        return principal ? [{ principal, display: { displayName: by(id), ...(person?.avatarHash ? { avatarHash: person.avatarHash } : {}) } }] : [];
+      });
+    return (
+      <dd>
+        <Show
+          when={!locked()}
+          fallback={
+            <For each={personIdsOf(draft.value()[cell.field.name])} fallback={<span class="gv-muted">–</span>}>
+              {(id) => (
+                <span class="gv-pp" data-gone={props.people[id] && props.people[id]!.name !== id ? undefined : ""}>
+                  <Avatar name={by(id)} decorative />
+                  {by(id)}
+                </span>
+              )}
+            </For>
+          }
+        >
+          <PrincipalPicker
+            label={labelOf(cell.field)}
+            single={!cell.field.multiple}
+            value={picked()}
+            allowAuthenticated={false}
+            onChange={(next) => {
+              const ids = next.flatMap((entry) => idOf(entry.principal) ?? []);
+              draft.set(cell.field.name, cell.field.multiple ? ids : (ids[0] ?? null));
+            }}
+          />
+        </Show>
+      </dd>
+    );
+  };
+
+  const ListValue = (cell: { field: Extract<EngineField, { type: "list" }> }) => {
+    const columns = () => gridColumns(cell.field);
+    const problems = () => listProblems(cell.field);
+    const nameColumn = () => cell.field.fields.find((column) => column.type === "text");
+    const amountColumn = () => [...cell.field.fields].reverse().find((column) => numeric(column));
+    return (
+      <dd class="gv-blk">
+        <ListEditor
+          t={v()}
+          label={labelOf(cell.field)}
+          columns={columns()}
+          rows={listItems(cell.field.name).length}
+          errors={new Set(problems().map((problem) => `${problem.row}:${problem.column}`))}
+          error={problems()[0]?.text}
+          onAdd={() => addItem(cell.field.name)}
+          onRemove={(index) => removeItem(cell.field.name, index)}
+          onOpenRow={(index) => openRow(cell.field.name, index)}
+          phone={(index) => {
+            const show = (id: string | undefined) => (id ? (columns().find((column) => column.id === id)?.show(index) ?? "") : "");
+            return {
+              name: show(nameColumn()?.name),
+              amount: show(amountColumn()?.name),
+              meta: columns()
+                .filter((column) => column.id !== nameColumn()?.name && column.id !== amountColumn()?.name)
+                .map((column) => column.show(index))
+                .filter((text) => text && text !== "–")
+                .join(" · "),
+            };
+          }}
+        />
+      </dd>
+    );
+  };
 
   return (
     <GridsV2Frame
       base={props.base}
-      current={props.config.id}
-      primary={final() ? undefined : { label: t().finalise, icon: "lock", onClick: () => void finalise() }}
+      current={props.table.id}
+      live={
+        props.liveCursor === undefined || fresh()
+          ? undefined
+          : {
+              cursor: props.liveCursor,
+              records: props.table.id,
+              // the page shows the server's state again; unsaved changes keep it waiting until they are saved or gone
+              refresh: async () => void (await refreshCurrentPath()),
+            }
+      }
     >
-      <Pane label={title()} scrollKey={`grids-record-${invoice().id}`}>
+      <Pane label={title()} scrollKey={`grids-record-${props.table.id}-${row()?.id ?? "neu"}`}>
         <Canvas label={title()}>
           <div class="gv-rec">
             <header class="gv-dhead">
@@ -215,68 +634,70 @@ export default function RecordScreen(props: RecordScreenProps) {
                 <div class="gv-dname">
                   <h1>{title()}</h1>
                   <p class="gv-ometa">
-                    {t().createdBy({ record: recordName(), at: props.detail.created.at, by: props.detail.created.by })}
+                    <Show when={row()} fallback={props.table.name}>
+                      {(current) =>
+                        t().createdBy({
+                          record: props.table.recordName,
+                          at: dateText(current().created_at, locale(), true),
+                          by: by(current().created_by),
+                        })
+                      }
+                    </Show>
                   </p>
                 </div>
                 <div class="gv-acts2">
-                  {/* without a record before or after, the arrow is a dimmed button, not a link without an address */}
-                  <Show when={props.neighbours.previous} fallback={<Button icon="chevron-up" label={t().previous} disabled />}>
-                    {(id) => <Button icon="chevron-up" label={t().previous} href={recordHref(id())} />}
+                  <Show when={!fresh()}>
+                    {/* without a record before or after, the arrow is a dimmed button, not a link without an address */}
+                    <Show when={props.neighbours.previous} fallback={<Button icon="chevron-up" label={t().previous} disabled />}>
+                      {(id) => <Button icon="chevron-up" label={t().previous} href={recordHref(id())} />}
+                    </Show>
+                    <Show when={props.neighbours.next} fallback={<Button icon="chevron-down" label={t().next} disabled />}>
+                      {(id) => <Button icon="chevron-down" label={t().next} href={recordHref(id())} />}
+                    </Show>
+                    <Show when={!locked()}>
+                      <Button icon="trash" busy={remove.loading()} onClick={() => void remove.mutate()}>
+                        {t().deleteRecord}
+                      </Button>
+                    </Show>
                   </Show>
-                  <Show when={props.neighbours.next} fallback={<Button icon="chevron-down" label={t().next} disabled />}>
-                    {(id) => <Button icon="chevron-down" label={t().next} href={recordHref(id())} />}
-                  </Show>
-                  <Show when={!final()}>
-                    <Button icon="trash" onClick={() => void remove()}>
-                      {t().deleteRecord}
-                    </Button>
-                    <Button variant="primary" icon="lock" floats onClick={() => void finalise()}>
-                      {t().finalise}
-                    </Button>
-                  </Show>
-                  <Menu
-                    label={t().recordActions}
-                    items={[{ label: t().open, icon: "table", href: `${v2Paths.table(props.base.id, props.config.id)}?group=zustand` }]}
-                  />
+                  <Menu label={t().recordActions} items={[{ label: t().toTable({ table: props.table.name }), icon: "table", href: v2Paths.table(props.base.id, props.table.id) }]} />
                 </div>
               </div>
-              <dl class="gv-dfacts">
-                <div>
-                  <dt>{t().state}</dt>
-                  <dd>
-                    <span class="gv-dot" data-ok={final() ? "" : undefined} />
-                    {final() ? t().stateFinal : t().stateDraft}
-                  </dd>
-                </div>
-                <Show
-                  when={final()}
-                  fallback={
+              <Show when={!fresh()}>
+                <dl class="gv-dfacts">
+                  <Show when={props.table.finalise}>
                     <div>
-                      <dt>{name("netto")}</dt>
-                      <dd>{showCents(net(), locale())}</dd>
+                      <dt>{t().state}</dt>
+                      <dd>
+                        <span class="gv-dot" data-ok={final() ? "" : undefined} />
+                        {final() ? t().stateFinal : t().stateDraft}
+                      </dd>
                     </div>
-                  }
-                >
-                  <div>
-                    <dt>{name("brutto")}</dt>
-                    <dd>{showCents(gross(), locale())}</dd>
-                  </div>
-                  <div>
-                    <dt>{name("offen")}</dt>
-                    <dd>{showCents(open(), locale())}</dd>
-                  </div>
-                </Show>
-              </dl>
-              <Show when={ruleError()}>
-                {(message) => (
+                  </Show>
+                  <For each={facts()}>
+                    {(fact) => (
+                      <div>
+                        <dt>{labelOf(fact)}</dt>
+                        <dd>{valueText(fact, preview()[fact.name], words()) || "–"}</dd>
+                      </div>
+                    )}
+                  </For>
+                </dl>
+              </Show>
+              <Show when={refusal()}>
+                {(answer) => (
                   <div class="gv-rec-err" role="alert">
                     <i class="ti ti-alert-circle" aria-hidden="true" />
                     <span>
-                      <b>{t().notSaved}</b> {message()}
+                      <b>{t().notSaved}</b> {answer().message}
                     </span>
-                    <span class="gv-rec-err-act">
-                      <Button onClick={() => orderInput?.focus()}>{t().goTo({ field: name(props.detail.rule?.field ?? "") })}</Button>
-                    </span>
+                    <Show when={answer().field ? field(answer().field!) : undefined}>
+                      {(target) => (
+                        <span class="gv-rec-err-act">
+                          <Button onClick={() => focusField(target().name)}>{t().goTo({ field: labelOf(target()) })}</Button>
+                        </span>
+                      )}
+                    </Show>
                   </div>
                 )}
               </Show>
@@ -284,183 +705,57 @@ export default function RecordScreen(props: RecordScreenProps) {
             <div class="gv-dbody">
               <div class="gv-dmain">
                 <dl class="gv-fl">
-                  <For each={props.config.fields}>
+                  <For each={props.table.fields}>
                     {(entry) => (
                       <>
                         <dt>
-                          <label for={`gv-f-${entry.id}`}>{entry.name}</label>
+                          <label for={`gv-f-${entry.name}`}>{labelOf(entry)}</label>
                         </dt>
-                        <Switch>
-                          <Match when={entry.type === "sequence"}>
-                            <dd class={invoice().number ? "gv-mono" : "gv-muted"}>{invoice().number ?? "–"}</dd>
-                          </Match>
-                          <Match when={entry.type === "reference"}>
-                            <dd>
-                              <span class="gv-av gv-s22" style={{ "--h": invoice().customer.color }} aria-hidden="true">
-                                {invoice().customer.initials}
-                              </span>
-                              <span class="gv-ref">{invoice().customer.name}</span>
-                            </dd>
-                          </Match>
-                          <Match when={entry.type === "date"}>
-                            <dd>
-                              <input
-                                id={`gv-f-${entry.id}`}
-                                class="gv-fin"
-                                disabled={final()}
-                                value={showDay(text(draft.value(), entry.id), locale())}
-                                onChange={(event) => {
-                                  const day = parseDay(event.currentTarget.value, locale());
-                                  if (day || !event.currentTarget.value.trim()) draft.set(entry.id, day ?? "");
-                                  event.currentTarget.value = showDay(text(draft.value(), entry.id), locale());
-                                }}
-                              />
-                            </dd>
-                          </Match>
-                          <Match when={entry.type === "text"}>
-                            <dd>
-                              <input
-                                id={`gv-f-${entry.id}`}
-                                ref={(element) => {
-                                  if (entry.id === props.detail.rule?.field) orderInput = element;
-                                }}
-                                class="gv-fin"
-                                disabled={final()}
-                                placeholder="–"
-                                aria-invalid={ruleError() && entry.id === props.detail.rule?.field ? "true" : undefined}
-                                value={text(draft.value(), entry.id)}
-                                onInput={(event) => {
-                                  draft.set(entry.id, event.currentTarget.value);
-                                  setRuleError(undefined);
-                                }}
-                              />
-                            </dd>
-                          </Match>
-                          <Match when={entry.type === "person"}>
-                            <dd>
-                              <For each={props.detail.zustaendig}>
-                                {(principal) => (
-                                  <span class="gv-pp" data-gone={principal.name ? undefined : ""}>
-                                    <Show
-                                      when={principal.kind === "account" && principal.name}
-                                      fallback={
-                                        <span class="gv-gm" aria-hidden="true">
-                                          <i
-                                            class={`ti ti-${principal.name ? "users" : principal.kind === "group" ? "users-minus" : "user-off"}`}
-                                          />
-                                        </span>
-                                      }
-                                    >
-                                      <Avatar
-                                        name={principal.name ?? ""}
-                                        initials={principal.initials}
-                                        color={principal.color}
-                                        decorative
-                                      />
-                                    </Show>
-                                    {principal.name ?? (principal.kind === "group" ? t().deletedGroup : t().deletedPerson)}
-                                  </span>
-                                )}
-                              </For>
-                            </dd>
-                          </Match>
-                          <Match when={entry.type === "list"}>
-                            <dd class="gv-blk">
-                              <ListEditor
-                                t={t()}
-                                label={entry.name}
-                                columns={columns()}
-                                rows={keys().length}
-                                errors={new Set(problems().map((problem) => `${problem.row}:${problem.column}`))}
-                                error={problemText()}
-                                onAdd={addLine}
-                                onRemove={removeLine}
-                                onOpenRow={openRow}
-                                phone={(row) => ({
-                                  name: line(row)?.bezeichnung ?? "",
-                                  amount: lineNet(row) ? showDecimal(lineNet(row) ?? "", locale(), { currency: "EUR" }) : "–",
-                                  meta: `${showDecimal(line(row)?.menge ?? "", locale())} × ${showDecimal(line(row)?.einzelpreis ?? "", locale(), { currency: "EUR" })} · ${showDecimal(line(row)?.ustSatz ?? "", locale(), { unit: "%" })}`,
-                                })}
-                              />
-                            </dd>
-                          </Match>
-                          <Match when={entry.id === "netto"}>
-                            <dd class="gv-cv">{showCents(net(), locale())}</dd>
-                          </Match>
-                          <Match when={entry.id === "ust" || entry.id === "brutto"}>
-                            <dd class="gv-cv">
-                              {showCents(entry.id === "ust" ? props.detail.computed?.ust : props.detail.computed?.brutto, locale())}
-                              <Show when={props.detail.computed && !final()}>
-                                <span class="gv-byc">{t().computedBy({ who: props.detail.computed?.by ?? "" })}</span>
-                              </Show>
-                            </dd>
-                          </Match>
-                          <Match when={entry.id === "bezahlt"}>
-                            <dd class="gv-cv">{showCents(props.detail.bezahlt, locale())}</dd>
-                          </Match>
-                          <Match when={entry.id === "offen"}>
-                            <dd class="gv-cv">{showCents(open(), locale())}</dd>
-                          </Match>
-                          <Match when={entry.type === "file"}>
-                            <dd>
-                              <Show
-                                when={entry.id === "pdf" ? props.detail.files.pdf : props.detail.files.eRechnung}
-                                fallback={
-                                  <Button icon="upload" disabled={final()}>
-                                    {t().addFile}
-                                  </Button>
-                                }
-                              >
-                                {(file) => (
-                                  <span class="gv-fchip">
-                                    <i class={`ti ti-${entry.id === "pdf" ? "file-type-pdf" : "file-code"}`} aria-hidden="true" />
-                                    {file()}
-                                  </span>
-                                )}
-                              </Show>
-                            </dd>
-                          </Match>
-                        </Switch>
+                        <Value field={entry} />
                       </>
                     )}
                   </For>
                 </dl>
               </div>
-              <aside class="gv-dside" aria-label={t().history}>
-                <section class="gv-dsec">
-                  <h2>
-                    {t().history}
-                    <span class="gv-lnk">{t().allHistory({ count: props.detail.history.length })}</span>
-                  </h2>
-                  <ul class="gv-vlist">
-                    <For each={props.detail.history}>
-                      {(entry) => (
-                        <li class="gv-vline">
-                          <Show
-                            when={!entry.who.code}
-                            fallback={
-                              <span class="gv-mark gv-m24" style={{ "--c": "#7c3aed" }} aria-hidden="true">
-                                <i class="ti ti-code" />
-                              </span>
-                            }
-                          >
-                            <Avatar name={entry.who.name} initials={entry.who.initials} color={entry.who.color} decorative />
-                          </Show>
-                          <span class="gv-vt">
-                            <b>{entry.who.name}</b> {entry.what}
-                            <span>{entry.when}</span>
-                          </span>
-                        </li>
-                      )}
-                    </For>
-                  </ul>
-                </section>
-              </aside>
+              <Show when={!fresh()}>
+                <aside class="gv-dside" aria-label={t().history}>
+                  <section class="gv-dsec">
+                    <h2>
+                      {t().history}
+                      <Show when={props.changes > props.history.length}>
+                        <span class="gv-lnk">{t().allHistory({ count: props.changes })}</span>
+                      </Show>
+                    </h2>
+                    <ul class="gv-vlist">
+                      <For each={props.history}>
+                        {(entry) => (
+                          <li class="gv-vline">
+                            <Show
+                              when={props.people[entry.by]?.kind !== "code"}
+                              fallback={
+                                <span class="gv-mark gv-m24" style={{ "--c": "#7c3aed" }} aria-hidden="true">
+                                  <i class="ti ti-code" />
+                                </span>
+                              }
+                            >
+                              <Avatar name={by(entry.by)} decorative />
+                            </Show>
+                            <span class="gv-vt">
+                              <b>{by(entry.by)}</b> {entry.op === "insert" ? t().historyCreated({ record: props.table.recordName }) : t().historyChanged}
+                              <span>{dateText(entry.at, locale(), true)}</span>
+                            </span>
+                          </li>
+                        )}
+                      </For>
+                    </ul>
+                  </section>
+                </aside>
+              </Show>
             </div>
           </div>
         </Canvas>
         <Dialog
-          title={t().editRow({ row: (editing() ?? 0) + 1 })}
+          title={v().editRow({ row: (editing()?.row ?? 0) + 1 })}
           open={editing() !== undefined}
           onOpenChange={(open) => {
             if (!open) setEditing(undefined);
@@ -470,32 +765,40 @@ export default function RecordScreen(props: RecordScreenProps) {
               <Button
                 icon="trash"
                 onClick={() => {
-                  removeLine(editing() ?? 0);
+                  const open = editing();
+                  if (open) removeItem(open.list, open.row);
                   setEditing(undefined);
                 }}
               >
-                {t().removeRow({ row: "" })}
+                {v().removeRow({ row: "" })}
               </Button>
               <Button variant="primary" onClick={applyRow}>
-                {t().done}
+                {v().done}
               </Button>
             </>
           }
         >
-          <For each={columns().filter((entry) => !entry.computed)}>
-            {(entry) => (
-              <Field label={entry.name}>
-                <Input
-                  value={rowText()[entry.id] ?? ""}
-                  inputMode={entry.number ? "decimal" : undefined}
-                  onInput={(typed) => setRowText((current) => ({ ...current, [entry.id]: typed }))}
-                />
-              </Field>
+          <Show when={editingList()}>
+            {(list) => (
+              <For each={gridColumns(list()).filter((entry) => !entry.computed)}>
+                {(entry) => (
+                  <Field label={entry.name}>
+                    <Input
+                      value={rowText()[entry.id] ?? ""}
+                      inputMode={entry.number ? "decimal" : undefined}
+                      onInput={(text) => setRowText((current) => ({ ...current, [entry.id]: text }))}
+                    />
+                  </Field>
+                )}
+              </For>
             )}
-          </For>
+          </Show>
         </Dialog>
-        <UnsavedBar draft={draft} onSave={save} />
+        <Show when={!locked()}>
+          <UnsavedBar draft={draft} onSave={save} />
+        </Show>
       </Pane>
     </GridsV2Frame>
   );
 }
+

@@ -1,0 +1,285 @@
+import { personColor } from "@k2b/ui";
+import { For, type JSX, Match, Show, Switch } from "solid-js";
+import type { Row } from "../../../engine/base";
+import type { Field } from "../../../engine/model";
+import type { PageGroup } from "../../../engine/page";
+import {
+  initialsOf,
+  labelOf,
+  numberText,
+  numeric,
+  personIdsOf,
+  personName,
+  recordTitle,
+  type ValueWords,
+  type ViewTable,
+  valueText,
+} from "../record-values";
+import type { RecordsWords } from "../records-messages";
+import { STATE } from "./query";
+
+export type RecordsTableProps = {
+  t: RecordsWords;
+  table: ViewTable;
+  words: ValueWords;
+  rows: Row[];
+  groups: PageGroup[];
+  /** The field the rows are grouped by now. */
+  grouped?: string;
+  /** The field the rows are ordered by now, and whether downwards. */
+  sorted: string;
+  descending: boolean;
+  /** The date the page shows days of the current year without their year for. */
+  today: string;
+  selected: ReadonlySet<number>;
+  onSelect: (id: number, selected: boolean) => void;
+  onSelectAll: (selected: boolean) => void;
+  recordHref: (id: number) => string;
+  /** The deeds at the end of a row (a v2 `Menu`, made by the screen). */
+  actions: (row: Row, title: string) => JSX.Element;
+  /** The last row: "N weitere" (a v2 control made by the screen), while more rows match. */
+  more?: JSX.Element;
+};
+
+/** Fields a row shows in a cell: everything that reads in one line. Lists, long texts, files and app objects open with the record. */
+export const cellFields = (table: ViewTable) =>
+  table.fields.filter((field) => field.type !== "list" && field.type !== "longtext" && field.type !== "file" && field.type !== "app");
+
+/** The column a row's name and face stand in, its link: the first text or reference, else the first column. */
+const leadOf = (fields: Field[]) => fields.find((field) => field.type === "text" || field.type === "reference") ?? fields[0];
+
+/**
+ * The records of a table view, ported from cloud-dev/grids-v2-neu v19 (part 1, `.tbl.tight`) for any table: a box to
+ * select, the fields that read in one line as columns in the table's order (the state after the first column of a table
+ * that finalises), the row's name with its face as its link, numbers right aligned, the row's deeds at its end under
+ * the pointer. Group rows carry the group's count and the sums of its numbers over the whole group. On the phone each
+ * row becomes two lines: the face and name, two quiet values under it, the first amount at its end (part 1, phone). A
+ * drawing placed inside the screen's `Canvas`.
+ */
+export default function RecordsTable(props: RecordsTableProps) {
+  const fields = () => cellFields(props.table);
+  const lead = () => leadOf(fields());
+  const year = () => props.today.slice(0, 4);
+  // a day of this year as the mockup writes it ("Mo., 30.11."), any other with its year
+  const day = (value: unknown, time?: boolean) => {
+    if (typeof value !== "string" || !value) return "";
+    if (time || value.slice(0, 4) !== year()) return valueText({ name: "", type: "date", time }, value, props.words);
+    return new Intl.DateTimeFormat(props.words.locale, { weekday: "short", day: "2-digit", month: "2-digit", timeZone: "UTC" }).format(
+      new Date(`${value.slice(0, 10)}T00:00:00Z`),
+    );
+  };
+  const text = (field: Field, row: Row) => (field.type === "date" ? day(row[field.name], field.time) : valueText(field, row[field.name], props.words));
+  const title = (row: Row) => recordTitle(props.table, row, props.words.titles);
+  const final = (row: Row) => row.state === "final";
+  const allSelected = () => props.rows.length > 0 && props.rows.every((row) => props.selected.has(row.id as number));
+  /** The phone's quiet line: the two next values that are no numbers, and its amount: the first number with a value. */
+  const quiet = (row: Row) =>
+    fields()
+      .filter((field) => field !== lead() && !numeric(field) && text(field, row))
+      .slice(0, 2)
+      .map((field) => text(field, row))
+      .join(" · ");
+  const amount = (row: Row) => {
+    const field = fields().find((entry) => numeric(entry) && typeof row[entry.name] === "number");
+    return field ? numberText(field, row[field.name], props.words.locale) : "";
+  };
+  const groupField = () => fields().find((field) => field.name === props.grouped) ?? props.table.fields.find((field) => field.name === props.grouped);
+  const groupKey = (row: Row) => (props.grouped ? JSON.stringify(row[props.grouped] ?? null) : "");
+  const groupLabel = (key: unknown) => {
+    if (key === null || key === undefined || key === "") return props.t.without({ field: groupField() ? labelOf(groupField()!) : "" });
+    if (props.grouped === STATE) return key === "final" ? props.t.stateFinal : props.t.stateDraft;
+    const field = groupField();
+    return field ? valueText(field, key, props.words) : String(key);
+  };
+  const sums = (group: PageGroup) =>
+    fields()
+      .filter((field) => numeric(field) && group.sums[field.name])
+      .slice(0, 3)
+      .map((field) => ` · ${labelOf(field)} ${numberText(field, group.sums[field.name], props.words.locale)}`)
+      .join("");
+
+  const GroupRow = (group: PageGroup) => {
+    const label = groupLabel(group.key);
+    const face = () => {
+      const field = groupField();
+      return group.key !== null && (field?.type === "reference" || field?.type === "person");
+    };
+    return (
+      <tr class="gv-grp">
+        <td colSpan={fields().length + 3}>
+          <span class="gv-state">
+            <Show
+              when={face()}
+              fallback={
+                <>
+                  <Show when={props.grouped === STATE}>
+                    <span class="gv-dot" data-ok={group.key === "final" ? "" : undefined} />
+                  </Show>
+                  <b>{label}</b>
+                </>
+              }
+            >
+              <span class="gv-av gv-s22" style={{ "--h": personColor(label) }} aria-hidden="true">
+                {initialsOf(label)}
+              </span>
+              <b>{label}</b>
+            </Show>
+            <span class="gv-grp-sums">
+              {group.count.toLocaleString(props.words.locale)}
+              {sums(group)}
+            </span>
+          </span>
+        </td>
+      </tr>
+    );
+  };
+
+  const Cell = (cell: { field: Field; row: Row }) => (
+    <Switch fallback={<td>{text(cell.field, cell.row)}</td>}>
+      <Match when={cell.field === lead()}>
+        <td class="gv-c-lead">
+          <a class="gv-cust" href={props.recordHref(cell.row.id as number)}>
+            <span class="gv-av gv-s22" style={{ "--h": personColor(title(cell.row)) }} aria-hidden="true">
+              {initialsOf(text(cell.field, cell.row) || title(cell.row))}
+            </span>
+            <span class="gv-cust-main">
+              <span class="gv-cust-nm">{text(cell.field, cell.row) || title(cell.row)}</span>
+              {/* the phone's second line */}
+              <span class="gv-pmeta">{quiet(cell.row)}</span>
+            </span>
+            <span class="gv-pamt">{amount(cell.row)}</span>
+          </a>
+        </td>
+      </Match>
+      <Match when={cell.field.type === "sequence"}>
+        <td class={cell.row[cell.field.name] ? "gv-mono" : "gv-muted"}>
+          <Show when={cell.row[cell.field.name]} fallback="–">
+            <Show when={final(cell.row)}>
+              <i class="ti ti-lock gv-lock" aria-hidden="true" />{" "}
+            </Show>
+            {String(cell.row[cell.field.name])}
+          </Show>
+        </td>
+      </Match>
+      <Match when={numeric(cell.field)}>
+        <td class="gv-num" data-muted={typeof cell.row[cell.field.name] !== "number" || !cell.row[cell.field.name] ? "" : undefined}>
+          {text(cell.field, cell.row) || "–"}
+        </td>
+      </Match>
+      <Match when={cell.field.type === "person" && personIdsOf(cell.row[cell.field.name]).length === 1}>
+        <td>
+          <span class="gv-cust">
+            <span
+              class="gv-av gv-s22"
+              style={{ "--h": personColor(personName(personIdsOf(cell.row[cell.field.name])[0]!, props.words)) }}
+              aria-hidden="true"
+            >
+              {initialsOf(personName(personIdsOf(cell.row[cell.field.name])[0]!, props.words))}
+            </span>
+            {text(cell.field, cell.row)}
+          </span>
+        </td>
+      </Match>
+      <Match when={cell.field.type === "boolean"}>
+        <td>
+          <Show when={cell.row[cell.field.name] === true} fallback={<span class="gv-muted">{text(cell.field, cell.row) || "–"}</span>}>
+            <i class="ti ti-check" aria-hidden="true" /> {props.words.yes}
+          </Show>
+        </td>
+      </Match>
+    </Switch>
+  );
+
+  return (
+    <table class="gv-tbl">
+      <thead>
+        <tr>
+          <th class="gv-w1">
+            <input
+              type="checkbox"
+              class="gv-cb"
+              aria-label={props.t.selectAll}
+              checked={allSelected()}
+              onChange={(event) => props.onSelectAll(event.currentTarget.checked)}
+            />
+          </th>
+          <For each={fields()}>
+            {(field, index) => (
+              <>
+                <th
+                  scope="col"
+                  class={numeric(field) ? "gv-num" : undefined}
+                  data-sorted={props.sorted === field.name ? "" : undefined}
+                  aria-sort={props.sorted === field.name ? (props.descending ? "descending" : "ascending") : undefined}
+                >
+                  {labelOf(field)}
+                  <Show when={props.sorted === field.name}>
+                    <i class={`ti ti-arrow-${props.descending ? "down" : "up"}`} aria-hidden="true" />
+                  </Show>
+                </th>
+                <Show when={index() === 0 && props.table.finalise}>
+                  <th scope="col">{props.t.state}</th>
+                </Show>
+              </>
+            )}
+          </For>
+          <th class="gv-w1 gv-acts-h">
+            <span class="gv-sr">{props.t.actions}</span>
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        <For each={props.rows}>
+          {(row, index) => {
+            const group = () =>
+              props.grouped && (index() === 0 || groupKey(props.rows[index() - 1]!) !== groupKey(row))
+                ? props.groups.find((entry) => JSON.stringify(entry.key ?? null) === groupKey(row))
+                : undefined;
+            return (
+              <>
+                <Show when={group()}>{(entry) => GroupRow(entry())}</Show>
+                <tr data-selected={props.selected.has(row.id as number) ? "" : undefined} data-draft={final(row) ? undefined : ""}>
+                  <td>
+                    <input
+                      type="checkbox"
+                      class="gv-cb"
+                      aria-label={props.t.selectRow({ name: title(row) })}
+                      checked={props.selected.has(row.id as number)}
+                      onChange={(event) => props.onSelect(row.id as number, event.currentTarget.checked)}
+                    />
+                  </td>
+                  <For each={fields()}>
+                    {(field, column) => (
+                      <>
+                        <Cell field={field} row={row} />
+                        <Show when={column() === 0 && props.table.finalise}>
+                          <td>
+                            <span class="gv-state" data-final={final(row) ? "" : undefined}>
+                              <Show when={!final(row)}>
+                                <span class="gv-dot" />
+                              </Show>
+                              {final(row) ? props.t.stateFinal : props.t.stateDraft}
+                            </span>
+                          </td>
+                        </Show>
+                      </>
+                    )}
+                  </For>
+                  <td>
+                    <span class="gv-acts">{props.actions(row, title(row))}</span>
+                  </td>
+                </tr>
+              </>
+            );
+          }}
+        </For>
+        <Show when={props.more}>
+          <tr class="gv-more">
+            <td />
+            <td colSpan={fields().length + 2}>{props.more}</td>
+          </tr>
+        </Show>
+      </tbody>
+    </table>
+  );
+}
