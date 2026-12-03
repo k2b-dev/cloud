@@ -142,7 +142,8 @@ const open = async ({ open = true, list, trail, banner = false, width = 390, rec
   const response = await server.request(`/app/phone?${query}`);
   expect(response.status).toBe(200);
   let html = await response.text();
-  expect(html.split("</header>").length).toBe(2);
+  // one bar of the shell (a record's head draws a header of its own)
+  expect(html.match(/<header[^>]*class="[^"]*\blayout-header\b/g)?.length).toBe(1);
   if (banner) html = html.replace("</header>", '</header><div role="status">Neue Version verfügbar</div>');
   const page = await browser.newPage({ viewport: { width, height: 844 } });
   await page.setContent(html);
