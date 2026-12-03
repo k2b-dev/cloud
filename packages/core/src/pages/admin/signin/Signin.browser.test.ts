@@ -104,36 +104,55 @@ test("turning on the FreeIPA administrator switch names who gains and loses the 
   expect(errors).toEqual([]);
 }, 30_000);
 
-test("the administrator switch shows the held administrators, the missing administrator and the wait after an update", async () => {
-  await goto("/admin/signin/freeipa?sourceManagedAdmins=true&held=true&noneLeft=true&upgradePending=true");
-  await page.getByText("No administrator left", { exact: true }).waitFor();
-  expect(await page.getByText("1 administrator kept", { exact: true }).count()).toBe(1);
+test("the administrator switch shows each state on its own: held administrators, no administrator left, the wait after an update", async () => {
+  const toggle = () => page.getByRole("switch", { name: "FreeIPA may determine administrators" });
+  // FreeIPA determines administrators and withdrew one: Cloud keeps the right and says whom
+  await goto("/admin/signin/freeipa?sourceManagedAdmins=true&held=true");
+  await page.getByText("1 administrator kept", { exact: true }).waitFor();
   expect(await page.getByRole("link", { name: /Bert Basis/ }).getAttribute("href")).toBe(
     "/admin/people/bbbbbbbb-0000-4000-8000-00000000000b",
   );
-  // During the wait after an update the server refuses every change, so the switch does not offer one.
-  expect(await page.getByRole("switch", { name: "FreeIPA may determine administrators" }).isDisabled()).toBe(true);
-  const shots = process.env.CLOUD_PEOPLE_SHOTS;
-  if (shots) {
-    await page.goto(`${fixture.url}/admin/signin/freeipa?held=true&noneLeft=true`);
-    await page.waitForSelector('body[data-ready="true"]');
-    for (const width of [1440, 390]) {
-      await page.setViewportSize({ width, height: 900 });
-      await settled(page);
-      const toggle = page.getByRole("switch", { name: "FreeIPA darf Administratoren bestimmen" });
-      await toggle.scrollIntoViewIfNeeded();
-      await page.screenshot({ path: `${shots}/admin-source-${width}.png` });
-      await page.locator("label").filter({ has: toggle }).click();
-      const asked = page.getByRole("alertdialog").or(page.getByRole("dialog", { name: "FreeIPA Administratoren bestimmen lassen?" }));
-      await asked.waitFor();
-      await settled(page);
-      await page.screenshot({ path: `${shots}/admin-source-confirm-${width}.png` });
-      await asked.getByRole("button", { name: "Abbrechen" }).click();
-      await asked.waitFor({ state: "hidden" });
-    }
-  }
+  expect(await page.getByText("No administrator left", { exact: true }).count()).toBe(0);
+  expect(await toggle().isChecked()).toBe(true);
+  // nobody can administer any more: the warning stands alone, nobody is held
+  await goto("/admin/signin/freeipa?noneLeft=true");
+  await page.getByText("No administrator left", { exact: true }).waitFor();
+  expect(await page.getByText("1 administrator kept", { exact: true }).count()).toBe(0);
+  // during the wait after an update the server refuses every change, so the switch does not offer one
+  await goto("/admin/signin/freeipa?upgradePending=true");
+  await page.getByText("Available shortly after the update", { exact: true }).waitFor();
+  expect(await toggle().isDisabled()).toBe(true);
   expect(errors).toEqual([]);
-}, 60_000);
+
+  const shots = process.env.CLOUD_PEOPLE_SHOTS;
+  if (!shots) return;
+  // one realistic picture per state, in German, light
+  const states = [
+    ["aus", ""],
+    ["an", "sourceManagedAdmins=true"],
+    ["frage", ""],
+    ["gehalten", "sourceManagedAdmins=true&held=true"],
+    ["kein-admin", "noneLeft=true"],
+    ["warten", "upgradePending=true"],
+  ] as const;
+  for (const width of [1440, 390])
+    for (const [name, query] of states) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`${fixture.url}/admin/signin/freeipa${query ? `?${query}` : ""}`);
+      await page.waitForSelector('body[data-ready="true"]');
+      const german = page.getByRole("switch", { name: "FreeIPA darf Administratoren bestimmen" });
+      await page.getByRole("heading", { name: "Administratoren", exact: true }).scrollIntoViewIfNeeded();
+      if (name === "frage") {
+        await page.locator("label").filter({ has: german }).click();
+        await page
+          .getByRole("alertdialog")
+          .or(page.getByRole("dialog", { name: "FreeIPA Administratoren bestimmen lassen?" }))
+          .waitFor();
+      }
+      await settled(page);
+      await page.screenshot({ path: `${shots}/admin-switch-${name}-${width}.png` });
+    }
+}, 90_000);
 
 test("a changed Linux setup saves only with the range confirmed as reserved", async () => {
   await goto("/admin/signin/linux");
