@@ -7,7 +7,7 @@ import { type HealthApp, type HealthWebhook, responseErrorMessage } from "../../
 import { gatewayOpsMessages } from "../../../messages";
 import { afterMenu } from "../../_components/after-menu";
 import { areaMessages } from "../../_components/area-messages";
-import { SettingsSaveBar } from "../../_components/SettingsSaveBar";
+import { SettingsSaveBar, SettingsSaveDeeds, useSettingsSaveFact } from "../../_components/SettingsSaveBar";
 import WebhookForm, { ALERTS_PATH, webhookHref } from "../WebhookForm";
 import { SettingsTabs } from "./SettingsTabs";
 
@@ -43,6 +43,8 @@ export default function SettingsScreen(props: SettingsScreenProps) {
   const t = () => areaMessages.resolve([locale()]).t;
   const g = () => gatewayOpsMessages.resolve([locale()]).t;
   const toast = useToast();
+  // an open alert saves from its record's head: the draft's state stands first among its facts
+  const saveFact = useSettingsSaveFact();
   const add = () => ({ label: t().addWebhook, icon: "plus", href: webhookHref("new") });
   const selected = () =>
     props.open && props.open !== "new" ? (props.webhooks?.find((row) => row.id === props.open) ?? props.openWebhook) : null;
@@ -153,6 +155,7 @@ export default function SettingsScreen(props: SettingsScreenProps) {
                     name={webhook().name}
                     meta={hostOf(webhook().url)}
                     facts={[
+                      saveFact(),
                       { label: g().apps, value: appsOf(webhook()) },
                       { label: g().minimumStatus, value: minimumOf(webhook()) },
                       { label: g().method, value: webhook().method },
@@ -165,7 +168,7 @@ export default function SettingsScreen(props: SettingsScreenProps) {
                     }
                     actions={
                       <>
-                        <SettingsSaveBar primary={false} />
+                        <SettingsSaveDeeds />
                         <Menu
                           label={g().actions}
                           items={[{ label: t().deleteAlert, icon: "trash", danger: true, onClick: afterMenu(() => remove(webhook())) }]}
