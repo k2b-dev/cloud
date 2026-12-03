@@ -1,60 +1,107 @@
+import { open } from "node:fs/promises";
 import { lazySync, sql } from "@k2b/cloud";
 import { hasPermission } from "@k2b/cloud/server";
 import { backgroundWork, logger, startRuntimeInterval, stopRuntimeResources } from "@k2b/cloud/services";
 import { connectRsql, RsqlTransportError } from "@k2b/cloud/services/rsql";
-import type { Worker } from "@k2b/sync";
-import { GridsBase, importBase, verify } from "../engine/base";
+import type { Worker as SyncWorker } from "@k2b/sync";
+import { GridsBase, verify } from "../engine/base";
 import { unwrap } from "../engine/rsql-store";
 import { GridsDbError } from "../engine/store";
 import { GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
-import { TRANSFER_CHUNK_BYTES, type TransferCheck } from "./transfer-contracts";
-import { checkTransferFile } from "./transfer-file";
+import { TRANSFER_CHUNK_BYTES, TRANSFER_MAX_RECOVERIES, type TransferCheck } from "./transfer-contracts";
+import { REBUILD_MS, rebuildTransferFile, TransferRebuildError } from "./transfer-rebuild";
+import { sweepTransferFiles, withTransferFiles } from "./transfer-scratch";
 import { loadTransfer, publishImportedBase, type TransferRow, transferReadPermission } from "./transfers";
 
 const log = logger("grids:v2-transfers");
-/** A claim outlives one RSQL export or import request plus the next statement. */
-const CLAIM_MS = GRIDS_RSQL_BUDGETS.exportMs + 2 * GRIDS_RSQL_BUDGETS.statementMs;
+/** Create, stream import, configure and reopen/verify are bounded separately. */
+const INSTALL_MS = GRIDS_RSQL_BUDGETS.exportMs + 3 * GRIDS_RSQL_BUDGETS.statementMs;
+export const TRANSFER_CLAIM_MS = Math.max(REBUILD_MS, INSTALL_MS) + GRIDS_RSQL_BUDGETS.statementMs;
+const CLAIM_MS = TRANSFER_CLAIM_MS;
 const delivery = { ackWaitMs: CLAIM_MS, maxAttempts: 3, maxInFlight: 1, backoffMs: [1000, 5000] };
 const transferJob = lazySync((sync) => sync.job<{ id: string; attempt: number }>({ id: "grids:v2-transfer", delivery }));
 type Context = { signal: AbortSignal; heartbeat(): Promise<void>; resubmit?(options: { delayMs: number }): void };
 class Stopped extends Error {}
 
 /** A stable job key is only a wakeup; the database is the intent and result, including after queue retention. */
-export async function submitTransfer(id: string): Promise<void> {
-  const row = await loadTransfer(id);
-  if (!row || row.status !== "queued") return;
+export async function submitTransfer(id?: string, background = false): Promise<void> {
+  // One durable dispatch slot globally prevents a single owner from filling NATS ahead of the others.
+  const row = await sql.begin(async (tx) => {
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended('grids:v2-transfer-dispatch',0))`;
+    const active = await tx`SELECT id FROM grids.v2_transfers WHERE expires_at>now() AND
+      (status='running' AND updated_at>now()-${CLAIM_MS}*interval '1 millisecond'
+        OR status='queued' AND dispatched_at>now()-${CLAIM_MS}*interval '1 millisecond') LIMIT 1`;
+    if (active.length) return undefined;
+    const [next] = await tx<TransferRow[]>`SELECT t.* FROM grids.v2_transfers t
+      JOIN grids.v2_transfer_owners o ON o.owner=t.owner
+      WHERE t.status='queued' AND t.expires_at>now()
+      ORDER BY o.last_served_at,t.created_at,t.id LIMIT 1 FOR UPDATE OF t`;
+    if (!next) return undefined;
+    await tx`UPDATE grids.v2_transfers SET dispatched_at=now() WHERE id=${next.id}::uuid`;
+    await tx`UPDATE grids.v2_transfer_owners SET last_served_at=now() WHERE owner=${next.owner}`;
+    return next;
+  });
+  if (!row) return;
   try {
-    await transferJob().submit({ key: `${id}:${row.attempt}`, input: { id, attempt: row.attempt }, coalesce: true });
+    await transferJob().submit({
+      key: `${row.id}:${row.attempt}:${row.recoveries}`,
+      input: { id: row.id, attempt: row.attempt },
+      coalesce: true,
+    });
   } catch (error) {
-    await sql`UPDATE grids.v2_transfers SET status='failed',error='queue_unavailable',updated_at=now()
-      WHERE id=${id}::uuid AND status='queued' AND attempt=${row.attempt}`;
-    log.warn("Transfer could not be queued; the caller can retry", { id, error: error instanceof Error ? error.message : String(error) });
+    await sql`UPDATE grids.v2_transfers SET
+      status=CASE WHEN ${!background && row.id === id} OR queue_failed_at<now()-${CLAIM_MS}*interval '1 millisecond' THEN 'failed' ELSE 'queued' END,
+      error='queue_unavailable',queue_failed_at=coalesce(queue_failed_at,now()),dispatched_at=NULL,updated_at=now()
+      WHERE id=${row.id}::uuid AND status='queued' AND attempt=${row.attempt}`;
+    log.warn("Transfer could not be queued; recovery retries", {
+      id: row.id,
+      error: error instanceof Error ? error.message : String(error),
+    });
   }
 }
 
 /** Claims are fenced in Postgres, so a late worker cannot publish after retry, cancellation or another claim. */
-export async function runTransfer(id: string, attempt: number, context: Context): Promise<void> {
+export async function runTransfer(id: string, attempt: number, context: Context, leaseMs = CLAIM_MS): Promise<void> {
   context.signal.throwIfAborted();
+  await sql`UPDATE grids.v2_transfers SET status='failed',error='stalled',run_token=NULL,updated_at=now()
+    WHERE id=${id}::uuid AND attempt=${attempt} AND status='running' AND recoveries+1>=${TRANSFER_MAX_RECOVERIES}
+      AND updated_at<now()-${leaseMs}*interval '1 millisecond'`;
   const token = crypto.randomUUID();
-  const [row] = await sql<TransferRow[]>`UPDATE grids.v2_transfers SET status='running',run_token=${token}::uuid,updated_at=now(),error=NULL
+  const [row] = await sql<TransferRow[]>`UPDATE grids.v2_transfers SET recoveries=recoveries+CASE WHEN status='running' THEN 1 ELSE 0 END,
+    status='running',run_token=${token}::uuid,updated_at=now(),error=NULL,queue_failed_at=NULL
     WHERE id=${id}::uuid AND attempt=${attempt} AND expires_at>now() AND
-      (status='queued' OR (status='running' AND updated_at < now() - ${CLAIM_MS} * interval '1 millisecond')) RETURNING *`;
+      (status='queued' OR (status='running' AND updated_at < now() - ${leaseMs} * interval '1 millisecond')) RETURNING *`;
   if (!row) {
     const pending = await loadTransfer(id);
     if (pending?.status === "running" && pending.attempt === attempt) context.resubmit?.({ delayMs: CLAIM_MS });
     return;
   }
+  const stopped = new AbortController();
+  const signal = AbortSignal.any([context.signal, stopped.signal]);
   const checkpoint = async (stage?: TransferRow["stage"], checks?: TransferCheck[]) => {
-    context.signal.throwIfAborted();
+    signal.throwIfAborted();
     const updated =
       await sql`UPDATE grids.v2_transfers SET updated_at=now(),stage=coalesce(${stage ?? null},stage),checks=coalesce(${checks ? JSON.stringify(checks) : null}::text::jsonb,checks)
       WHERE id=${id}::uuid AND status='running' AND run_token=${token}::uuid AND attempt=${attempt} AND expires_at>now() RETURNING id`;
     if (!updated.length) throw new Stopped();
     await context.heartbeat();
   };
+  let pulse: Promise<void> | undefined;
+  // runtime-timer: Renew an in-flight job lease even during a worker rebuild or an RSQL request; drain owns its lifetime.
+  const timer = setInterval(
+    () => {
+      if (pulse) return;
+      pulse = checkpoint()
+        .catch((error) => stopped.abort(error))
+        .finally(() => {
+          pulse = undefined;
+        });
+    },
+    Math.max(1, Math.floor(leaseMs / 3)),
+  );
   try {
-    if (row.kind === "export") await exportTransfer(row, token, context.signal, checkpoint);
-    else await importTransfer(row, token, context.signal, checkpoint);
+    if (row.kind === "export") await exportTransfer(row, token, signal, checkpoint);
+    else await importTransfer(row, token, signal, checkpoint);
   } catch (error) {
     if (error instanceof Stopped || (error instanceof Error && error.message === "transfer_stopped")) return;
     if (context.signal.aborted) {
@@ -66,8 +113,14 @@ export async function runTransfer(id: string, attempt: number, context: Context)
     }
     const code = error instanceof GridsDbError || error instanceof RsqlTransportError ? error.code : "transfer_failed";
     const retryable = ["unavailable", "rsql_unavailable", "rsql_timeout"].includes(code);
+    const interruptedRebuild = ["rebuild_timeout", "rebuild_killed"].includes(code);
     const failed = await sql`UPDATE grids.v2_transfers SET status=${retryable ? "queued" : "failed"},error=${code},updated_at=now(),
-      checks=CASE WHEN ${retryable} THEN checks WHEN ${code}='foreign_triggers'
+      dispatched_at=CASE WHEN ${retryable} THEN coalesce(dispatched_at,now()) ELSE NULL END,
+      stage=CASE WHEN ${!retryable && row.stage === "publish"} THEN 'validate' ELSE stage END,
+      candidate=CASE WHEN ${!retryable && row.stage === "publish"} THEN NULL ELSE candidate END,
+      checks=CASE WHEN ${retryable} THEN checks WHEN ${interruptedRebuild}
+        THEN coalesce((SELECT jsonb_agg(c) FROM jsonb_array_elements(checks) c WHERE c->>'state'='done'),'[]'::jsonb)
+        WHEN ${code}='foreign_triggers'
         THEN '[{"code":"foreign-triggers","state":"failed"}]'::jsonb
         ELSE coalesce((SELECT jsonb_agg(CASE WHEN c->>'state'='running' THEN c || '{"state":"failed"}'::jsonb ELSE c END)
           FROM jsonb_array_elements(checks) c),'[]'::jsonb) END
@@ -78,7 +131,11 @@ export async function runTransfer(id: string, attempt: number, context: Context)
       id,
       code,
       error: error instanceof Error ? error.message : String(error),
+      ...(error instanceof TransferRebuildError ? error.diagnostics : {}),
     });
+  } finally {
+    clearInterval(timer);
+    await pulse;
   }
 }
 
@@ -90,7 +147,7 @@ async function exportTransfer(row: TransferRow, token: string, signal: AbortSign
   if (!base) throw new GridsDbError("The source base was removed.", "not_found");
   const db = await connectRsql(GRIDS_RSQL_BUDGETS).database(base.object ?? row.source_base_id!, { signal });
   const overview = unwrap(await db.overview.get(), "unavailable");
-  const budget = overview.storage.quota_bytes;
+  const budget = Math.min(overview.storage.quota_bytes, Number(row.max_bytes));
   if (!Number.isSafeInteger(budget) || budget <= 0) throw new GridsDbError("The base has no storage budget.", "too_large");
   await checkpoint("snapshot");
   // An interrupted VACUUM snapshot restarts as a whole; never append bytes from two database generations.
@@ -144,7 +201,7 @@ async function exportTransfer(row: TransferRow, token: string, signal: AbortSign
   }
   await checkpoint();
   if (!hasPermission(await transferReadPermission(row), "read")) throw new GridsDbError("Source access was revoked.", "access_revoked");
-  await sql`UPDATE grids.v2_transfers SET status='ready',stage='done',updated_at=now()
+  await sql`UPDATE grids.v2_transfers SET status='ready',stage='done',reserved_bytes=greatest(${TRANSFER_CHUNK_BYTES},bytes),updated_at=now()
     WHERE id=${row.id}::uuid AND status='running' AND run_token=${token}::uuid`;
 }
 
@@ -158,75 +215,97 @@ async function importTransfer(row: TransferRow, token: string, signal: AbortSign
     return;
   }
   await checkpoint("validate", [{ code: "is-base", state: "running" }]);
-  // The engine rebuilds a private SQLite file. Its peak input is bounded by the base quota; one transfer runs at a time.
-  const file = new Uint8Array(Number(row.expected_bytes));
-  let offset = 0;
-  for (let part = 0; part < row.input_chunks; part++) {
+  // A fresh build cannot retain older attempts indefinitely. One current candidate plus the bounded
+  // stale takeovers fits this page. One extra entry distinguishes a full page from more work.
+  const cleanupLimit = TRANSFER_MAX_RECOVERIES + 1;
+  const previous = await connectRsql(GRIDS_RSQL_BUDGETS).objects(`${row.target_base_id}:g0.`, { limit: cleanupLimit + 1, signal });
+  for (const candidate of previous.slice(0, cleanupLimit)) {
     await checkpoint();
-    const [chunk] = await sql<
-      { body: Uint8Array }[]
-    >`SELECT body FROM grids.v2_transfer_chunks WHERE transfer_id=${row.id}::uuid AND side='input' AND part=${part}`;
-    if (!chunk || offset + chunk.body.byteLength > file.byteLength) throw new GridsDbError("Incomplete upload.", "import");
-    file.set(chunk.body, offset);
-    offset += chunk.body.byteLength;
+    await host.remove(candidate, { backup: false, signal });
   }
-  if (offset !== file.byteLength) throw new GridsDbError("Incomplete upload.", "import");
-  checkTransferFile(file);
-  await checkpoint("install", [
-    { code: "is-base", state: "done" },
-    { code: "readable", state: "done" },
-    { code: "sums", state: "running" },
-  ]);
-  const candidate = `${row.target_base_id}:g0.${token}`;
-  await sql`UPDATE grids.v2_transfers SET candidate=${candidate} WHERE id=${row.id}::uuid AND run_token=${token}::uuid AND status='running'`;
-  const imported = await importBase(host, candidate, file, () => row.created_at.toISOString(), { bytes: Number(row.max_bytes) });
-  // A file's old delivery cursor, restore lock and backup belong to its source installation. No historical event is replayed.
-  await imported.store.transaction([
-    { sql: "DELETE FROM grids_meta WHERE key IN ('retired','backup','expect')" },
-    {
-      sql: "INSERT INTO grids_meta(key,value) VALUES ('events_sent',CAST((SELECT coalesce(max(id),0) FROM grids_audit) AS TEXT)) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-    },
-  ]);
-  const completed: TransferCheck[] = [
-    { code: "is-base", state: "done" },
-    { code: "readable", state: "done" },
-    { code: "sums", state: "done" },
-    { code: "search", state: "done" },
-  ];
-  await checkpoint("publish", completed);
-  await publishImportedBase({ ...row, candidate }, token);
+  if (previous.length > cleanupLimit)
+    throw new GridsDbError("Old import attempts were removed; retry to continue.", "import_cleanup_pending");
+  await withTransferFiles(async ({ input, output }) => {
+    // Only one Postgres chunk is resident; SQLite and the RSQL upload work from caller-owned files.
+    const file = await open(input, "r+");
+    let offset = 0;
+    try {
+      for (let part = 0; part < row.input_chunks; part++) {
+        await checkpoint();
+        const [chunk] = await sql<
+          { body: Uint8Array }[]
+        >`SELECT body FROM grids.v2_transfer_chunks WHERE transfer_id=${row.id}::uuid AND side='input' AND part=${part}`;
+        if (!chunk || offset + chunk.body.byteLength > Number(row.expected_bytes)) throw new GridsDbError("Incomplete upload.", "import");
+        await file.writeFile(chunk.body);
+        offset += chunk.body.byteLength;
+      }
+    } finally {
+      await file.close();
+    }
+    if (offset !== Number(row.expected_bytes)) throw new GridsDbError("Incomplete upload.", "import");
+    await rebuildTransferFile(input, output, Number(row.max_bytes), signal);
+    await checkpoint("install", [
+      { code: "is-base", state: "done" },
+      { code: "readable", state: "done" },
+      { code: "sums", state: "running" },
+    ]);
+    const candidate = `${row.target_base_id}:g0.${token}`;
+    await sql`UPDATE grids.v2_transfers SET candidate=${candidate} WHERE id=${row.id}::uuid AND run_token=${token}::uuid AND status='running'`;
+    const installSignal = AbortSignal.any([signal, AbortSignal.timeout(INSTALL_MS)]);
+    const installHost = new PlatformHost(async () => Number(row.max_bytes), installSignal);
+    const imported = await GridsBase.open(await installHost.importFile(candidate, Bun.file(output).stream()), () =>
+      row.created_at.toISOString(),
+    );
+    await verify(imported);
+    // A file's old delivery cursor, restore lock and backup belong to its source installation. No historical event is replayed.
+    await imported.store.transaction([
+      { sql: "DELETE FROM grids_meta WHERE key IN ('retired','backup','expect')" },
+      {
+        sql: "INSERT INTO grids_meta(key,value) VALUES ('events_sent',CAST((SELECT coalesce(max(id),0) FROM grids_audit) AS TEXT)) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+      },
+    ]);
+    const completed: TransferCheck[] = [
+      { code: "is-base", state: "done" },
+      { code: "readable", state: "done" },
+      { code: "sums", state: "done" },
+      { code: "search", state: "done" },
+    ];
+    await checkpoint("publish", completed);
+    await publishImportedBase({ ...row, candidate }, token);
+  });
 }
 
 /** Recovery is bounded to one indexed page. Expired artifacts remain a visible expired result. */
-export async function reconcileTransfers(signal = new AbortController().signal, now = new Date()): Promise<void> {
+export async function reconcileTransfers(signal = new AbortController().signal, now = new Date(), leaseMs = CLAIM_MS): Promise<void> {
   signal.throwIfAborted();
-  const expired = await sql<{ id: string }[]>`SELECT id FROM grids.v2_transfers
+  const expired = await sql<{ id: string; status: TransferRow["status"] }[]>`SELECT id,status FROM grids.v2_transfers
     WHERE expires_at<=${now} AND status<>'expired' ORDER BY expires_at,id LIMIT 100`;
   for (const row of expired) {
     signal.throwIfAborted();
     if (backgroundWork.paused()) return;
     // Both changes commit together: a failed cleanup remains eligible for the next recovery tick.
     await sql.begin(async (tx) => {
-      await tx`UPDATE grids.v2_transfers SET status='expired',error='artifact_expired',updated_at=now() WHERE id=${row.id}::uuid`;
-      await tx`DELETE FROM grids.v2_transfer_chunks WHERE transfer_id=${row.id}::uuid`;
+      const [changed] = await tx<{ id: string }[]>`UPDATE grids.v2_transfers
+        SET status='expired',error='artifact_expired',reserved_bytes=0,updated_at=now()
+        WHERE id=${row.id}::uuid AND status=${row.status} AND expires_at<=${now} RETURNING id`;
+      if (changed) await tx`DELETE FROM grids.v2_transfer_chunks WHERE transfer_id=${changed.id}::uuid`;
     });
   }
-  const pending = await sql<{ id: string; status: string }[]>`SELECT id,status FROM grids.v2_transfers
-    WHERE status IN ('queued','running') AND expires_at>${now} ORDER BY updated_at,id LIMIT 100`;
-  for (const row of pending) {
-    signal.throwIfAborted();
-    if (backgroundWork.paused()) return;
-    if (row.status === "running")
-      await sql`UPDATE grids.v2_transfers SET status='queued',updated_at=now()
-      WHERE id=${row.id}::uuid AND status='running' AND updated_at<now()-${CLAIM_MS}*interval '1 millisecond'`;
-    await submitTransfer(row.id);
-  }
+  await sql`UPDATE grids.v2_transfers SET recoveries=recoveries+1,
+    status=CASE WHEN recoveries+1>=${TRANSFER_MAX_RECOVERIES} THEN 'failed' ELSE 'queued' END,
+    error=CASE WHEN recoveries+1>=${TRANSFER_MAX_RECOVERIES} THEN 'stalled' ELSE 'claim_lost' END,
+    run_token=NULL,dispatched_at=NULL,updated_at=now()
+    WHERE id IN (SELECT id FROM grids.v2_transfers WHERE status='running' AND expires_at>${now}
+      AND updated_at<now()-${leaseMs}*interval '1 millisecond' ORDER BY updated_at,id LIMIT 100)
+      AND status='running' AND updated_at<now()-${leaseMs}*interval '1 millisecond'`;
+  if (!backgroundWork.paused()) await submitTransfer(undefined, true);
 }
 
-let worker: Worker | undefined;
+let worker: SyncWorker | undefined;
 let interval: ReturnType<typeof startRuntimeInterval> | undefined;
 export async function startV2Transfers(): Promise<void> {
   if (worker) return;
+  await sweepTransferFiles();
   worker = await transferJob().process(
     {
       concurrency: 1,
@@ -238,7 +317,12 @@ export async function startV2Transfers(): Promise<void> {
         return { action: "dead_letter", reason: "transfer_failed" };
       },
     },
-    (context) => runTransfer(context.input.id, context.input.attempt, context),
+    async (context) => {
+      await runTransfer(context.input.id, context.input.attempt, context);
+      await submitTransfer(undefined, true).catch((error) =>
+        log.warn("Next transfer dispatch failed; recovery retries", { error: error instanceof Error ? error.message : String(error) }),
+      );
+    },
   );
   interval = startRuntimeInterval({
     intervalMs: 60_000,

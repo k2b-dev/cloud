@@ -5,7 +5,7 @@ section: Operations
 order: 1125
 description: Choose Cloud applications and identify their infrastructure, secrets, feature dependencies, startup order, and verification checks.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-02
+updated: 2026-12-03
 ---
 
 # Deployment requirements
@@ -918,6 +918,25 @@ supplying data within that interval. RSQL also applies `max-import-bytes`
 `413 import_too_large`. The effective upload size limit is the smaller of this
 server limit and the target quota. Failed or cancelled uploads keep the
 candidate private until the application verifies or removes it.
+
+Grids v2 transfer jobs require the packaged SQLite rebuild subprocess under
+`dist/assets/`, Postgres artifact storage and NATS JetStream. Rebuilds run in
+a separate Bun process that shares the container memory limit with Grids.
+Cancellation and the rebuild deadline kill and reap that process before
+releasing the transfer slot. Provide writable, container-local,
+disk-backed temporary storage for the input, rebuilt output and SQLite work
+files; a memory-backed temporary directory counts toward container memory.
+Startup sweeps a bounded number of user-owned mode-0600 `grids-transfer-*`
+files whose modification time predates process start and is at least ten
+minutes old. The sweep tolerates container PID reuse and preserves fresh files
+and symlinks. `rebuild_timeout` and `rebuild_killed` leave a visible failure
+with retry; warning logs include the exit code, signal and final 4 KiB of stderr.
+Before enabling large imports, run the memory benchmark and provision its
+combined parent/child memory peak plus headroom for ordinary traffic and filesystem caching.
+Each requester can retain at most twice the
+configured base budget in transfer reservations. See
+[Grids transfers](/en/docs/reference/grids-transfers#operate-transfer-jobs)
+for the benchmark, lease deadlines, recovery and artifact retention.
 
 Chat jobs share runner admission and execution budgets. Their fixed wall-clock
 budget includes queue and approval time; the JSON bridge also limits each file

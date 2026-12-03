@@ -19,6 +19,8 @@ principal can read its status or download it. Source access is checked again
 while processing and before each download chunk. An import requires a
 credential with write scope and a principal allowed to create a base.
 Resource-bound keys can export their own base but cannot import a new one.
+For delegated accounts, `accessSubject` owns the transfer and receives its
+base grant. Audit preserves the requesting `actor` identity separately.
 
 ## Export a base
 
@@ -85,45 +87,125 @@ machine codes; clients supply localized display text.
 
 Send `POST /api/grids/v2/transfers/:id/cancel` to cancel unfinished work.
 Cancellation fences publication immediately; processing stops at its next
-checkpoint. SQLite validation and rebuilding are synchronous stages, so a
-cancel request can wait for that stage to yield. Cancellation does not undo
-an already published base.
+checkpoint. SQLite validation and rebuilding run in a separate Bun subprocess.
+HTTP requests and lease renewal remain responsive during this work. On abort
+or the rebuild deadline, the parent sends `SIGKILL` and waits for process exit
+before releasing the job or removing files. This also stops a long individual
+SQLite statement. Cancellation does not
+undo an already published base.
 
 Send `POST /api/grids/v2/transfers/:id/retry` after a failure or cancellation.
 Retry increments `attempt`. A partial upload resumes at its existing part;
 an interrupted export restarts its snapshot; an import that finished its
 checks resumes publication from its verified private candidate. Repeated job
 delivery cannot publish a second base. `queue_unavailable` means the durable
-intent exists but the job could not be submitted; retry after NATS recovers.
+intent exists but the job could not be submitted. Background recovery keeps
+it queued for up to four minutes of submission failures; an explicit
+submission failure or an expired recovery deadline leaves `failed` with
+retry available. A broken publication candidate returns to validation so a
+retry rebuilds the retained upload.
+
+`rebuild_timeout` means the rebuild exceeded its two-minute deadline;
+`rebuild_killed` means its subprocess crashed, was killed (for example by the
+memory limit), or returned an unusable result. These failures do not mark the
+file validation as failed. Check the operator warning log for the exit code,
+signal and final 4 KiB of stderr, resolve the resource or runtime problem and
+retry the retained upload.
+
+A fresh rebuild first removes older private installation attempts in a
+bounded page. `import_cleanup_pending` means that page was removed; retry
+continues cleanup before building another candidate.
+
+`import_too_large` means rebuilding the file, including its derived search
+data, exceeds the transfer's captured base budget. The import publishes no
+base and retains its input. Use a smaller file, or start a new transfer after
+an operator raises the base budget; retry keeps the original budget.
 
 Files expire seven days after creation. Expiry removes uploaded and exported
 bytes, while the result remains visible as `expired`. An imported base is
-independent of this file retention and keeps its `baseId`.
+independent of this file retention and keeps its `baseId`. Successful import
+publication removes its uploaded chunks immediately.
+
+Each requesting principal has two open transfer slots and retained artifact
+reservations totalling at most twice `grids.v2_base_bytes`. Imports reserve
+their announced input size; running exports reserve the source namespace quota.
+Ready exports reduce their reservation to their actual stored bytes in the
+same update that marks them ready. Each reservation has a minimum of 1 MiB
+to bound small artifacts too. Failed and cancelled files keep their reservation
+until expiry; successful imports release it immediately. A source quota larger
+than the entire two-base budget returns 413. Exceeding the remaining storage
+or open-slot budget returns 429 with
+`TRANSFER_BUSY`. Finish or retry existing work, or wait for file expiry.
 
 ## Operate transfer jobs
 
 Deploy the transfer schema with Grids. NATS JetStream runs the transfer job;
 Postgres stores its durable intent, progress and bounded file chunks. Domain
 state commits before submission. A maintenance-aware recovery pass examines
-at most 100 pending transfers and 100 expired files each minute. Stale claims
-can be recovered after 180 seconds. Jobs have three automatic delivery
-attempts before leaving a visible failed state for explicit retry.
+at most 100 stale claims and 100 expired files each minute, then dispatches
+one job. A durable dispatch slot selects the least recently served owner,
+then that owner's oldest job. One owner cannot queue all its jobs ahead of
+other owners.
+
+A lease lasts 240 seconds, derived from the longest stage: the 120-second
+import request plus three 30-second RSQL operations and a 30-second margin.
+An independent heartbeat renews Postgres and NATS every 80 seconds. SQLite
+validation/rebuilding has a 120-second subprocess deadline; installation has a
+210-second deadline. Three stale takeovers leave a visible `failed` result
+with `stalled`. Jobs also have three automatic NATS delivery attempts before
+explicit retry is needed.
 
 The worker uses local concurrency one and global `maxInFlight: 1`. Upload and
 download buffers are at most 1 MiB per chunk. An import's input is bounded by
 `grids.v2_base_bytes` at creation (default 1 GiB); an export uses its source
 namespace's actual quota. Oversized files return 413. The engine rebuilds
-SQLite between private local files, copying and recomputing one row at a time.
+SQLite from private temporary files, copying and checking rows individually.
+The main process writes input one chunk at a time and streams the rebuilt
+file into RSQL. Cancellation kills and reaps the rebuild subprocess before
+deleting its input, output and SQLite sidecars; retry starts again from the
+Postgres chunks.
+
 The rebuilt database, including search indexes and derived tables, has the
 same byte budget as the input. If rebuilding exceeds it, validation fails
 with `import_too_large` before installation. The private output has no
 rollback journal; a failed output is discarded and a retry rebuilds it.
-Input and output databases and SQLite's temporary work need local disk space.
-The current worker buffers the complete input, and installation reads the
-complete rebuilt output into memory. Plan memory for those buffers in addition
-to SQLite and the application's normal resident memory; file-backed rebuilding
-alone does not make the worker's memory use constant. Postgres also needs space
-for retained upload and export files.
+
+Provide a writable disk-backed temporary directory with space for the input,
+rebuilt output and SQLite sorting files. A memory-backed temporary
+directory counts these files against container memory. At startup, a bounded
+sweep checks at most 1,000 temporary-directory entries and removes at most 100
+abandoned scratch files within a two-second work budget. It removes only
+regular mode-0600 files named `grids-transfer-*`, owned by the application user,
+whose modification time predates the current process start and is at least ten
+minutes old. This works even when a restarted container reuses PID 1; the age
+threshold exceeds the rebuild deadline and protects fresh files on a shared
+volume. Symlinks and other files remain untouched. Remaining leftovers are
+removed during container recreation. Prefer container-local scratch storage.
+The subprocess shares the
+container's memory limit with the application. Memory still
+depends on the largest row, schema and SQLite work, so measure representative
+data before increasing the base budget. Reproduce the measured memory peak with
+`bun packages/grids/scripts/transfer-memory.ts` (default 1 GiB fixture;
+`--bytes N` selects a smaller diagnostic budget). The benchmark reports
+the sum of parent and rebuild-subprocess RSS, sampled every 10 ms on Linux,
+plus elapsed time and main-thread sampler ticks. Postgres also needs space
+for each owner's two-base artifact budget.
+
+A Linux/Bun 1.4.4 measurement used a 1,073,655,808-byte SQLite input under the
+default 1 GiB budget, with 60 KiB text rows and no search index. The rebuilt
+file was 1,073,668,096 bytes. Sampled combined parent and child RSS peaked at
+208,306,176 bytes (198.7 MiB), with a 130,396,160-byte parent baseline;
+rebuilding took 5.32 seconds and the main-thread sampler ran 503 times.
+Summed RSS can count shared pages more than once; it is not a container-memory
+measurement. This is a measured fixture,
+not an upper bound: row shape, formulas, history and search indexes change
+memory use and output size. RSS excludes filesystem cache accounting and
+the disk space occupied by scratch files. Provision headroom and measure
+representative data before increasing the default budget.
+
+The same row shape under a 32 MiB budget used a 33,468,416-byte input and
+peaked at 206,548,992 bytes combined RSS (197.0 MiB), taking 0.39 seconds.
+Both sizes therefore had a similar combined memory peak for this fixture.
 
 Private import targets remain protected from orphan collection during upload,
 queued or running jobs, and failed or cancelled retries, until two minutes
