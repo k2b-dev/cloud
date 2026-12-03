@@ -325,6 +325,30 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
     }
   });
 
+  finalTest("history reads back from the newest with its own cursor, in the same statements as from the oldest", async () => {
+    const id = await base();
+    const record = idOf(must(await createRecord(id, "notes", { title: "First" }, manager)).record);
+    must(await updateRecord(id, "notes", record, { revision: 0, values: { title: "Second" } }, manager));
+    must(await updateRecord(id, "notes", record, { revision: 1, values: { title: "Third" } }, manager));
+    const latest = must(await recordHistory(id, "notes", record, { order: "newest", limit: 2 }, reader));
+    expect(latest.entries.map((entry) => entry.after?.title)).toEqual(["Third", "Second"]);
+    expect(latest.next).toBe(latest.entries[1]!.id);
+    const rest = must(await recordHistory(id, "notes", record, { order: "newest", before: latest.next!, limit: 2 }, reader));
+    expect([rest.entries.map((entry) => entry.op), rest.next]).toEqual([["insert"], null]);
+    // each order has its own cursor
+    expect(status(await recordHistory(id, "notes", record, { order: "newest", after: 1 }, reader))).toBe(400);
+    expect(status(await recordHistory(id, "notes", record, { before: 5 }, reader))).toBe(400);
+    expect(status(await recordHistory(id, "notes", record, { order: "newest", limit: 1001 }, reader))).toBe(400);
+    const meter = await meterSql();
+    try {
+      expect(
+        (await meter.during(async () => void must(await recordHistory(id, "notes", record, { order: "newest" }, manager)))).length,
+      ).toBe(2);
+    } finally {
+      await meter.close();
+    }
+  });
+
   finalTest("HTTP validates options, scopes and revisions, and the preview switch guards every new route", async () => {
     const id = await base();
     const draft = must(await createRecord(id, "entries", values, manager)).record;

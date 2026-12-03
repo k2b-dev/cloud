@@ -132,7 +132,9 @@ their announced input size; running exports reserve the source namespace quota.
 Ready exports reduce their reservation to their actual stored bytes in the
 same update that marks them ready. Each reservation has a minimum of 1 MiB
 to bound small artifacts too. Failed and cancelled files keep their reservation
-until expiry; successful imports release it immediately. A source quota larger
+until expiry; successful imports release it immediately. Retrying an export
+reserves its full source quota again and returns 429 if the owner budget cannot
+cover it. Replaying a creation request key needs no RSQL request. A source quota larger
 than the entire two-base budget returns 413. Exceeding the remaining storage
 or open-slot budget returns 429 with
 `TRANSFER_BUSY`. Finish or retry existing work, or wait for file expiry.
@@ -141,7 +143,13 @@ or open-slot budget returns 429 with
 
 Deploy the transfer schema with Grids. NATS JetStream runs the transfer job;
 Postgres stores its durable intent, progress and bounded file chunks. Domain
-state commits before submission. A maintenance-aware recovery pass examines
+state commits before submission. Upgrading from the import-core schema adds
+the dispatch and reservation columns, initializes retained-file reservations
+and preserves existing uploaded chunks. Older intents retain their known user
+identity; a missing historical actor UID is never inferred from their owner.
+Completed imports from that earlier schema still reserve their retained input
+until expiry; imports without input chunks remain unreserved.
+A maintenance-aware recovery pass examines
 at most 100 stale claims and 100 expired files each minute, then dispatches
 one job. A durable dispatch slot selects the least recently served owner,
 then that owner's oldest job. One owner cannot queue all its jobs ahead of
@@ -153,7 +161,9 @@ An independent heartbeat renews Postgres and NATS every 80 seconds. SQLite
 validation/rebuilding has a 120-second subprocess deadline; installation has a
 210-second deadline. Three stale takeovers leave a visible `failed` result
 with `stalled`. Jobs also have three automatic NATS delivery attempts before
-explicit retry is needed.
+explicit retry is needed. Their last specific error is retained; `worker_stopped`
+means delivery attempts ended without a more specific cause. An orderly
+maintenance drain releases the claim without consuming a stale takeover.
 
 The worker uses local concurrency one and global `maxInFlight: 1`. Upload and
 download buffers are at most 1 MiB per chunk. An import's input is bounded by
@@ -165,22 +175,21 @@ file into RSQL. Cancellation kills and reaps the rebuild subprocess before
 deleting its input, output and SQLite sidecars; retry starts again from the
 Postgres chunks.
 
-The rebuilt database, including search indexes and derived tables, has the
-same byte budget as the input. If rebuilding exceeds it, validation fails
-with `import_too_large` before installation. The private output has no
-rollback journal; a failed output is discarded and a retry rebuilds it.
-
 Provide a writable disk-backed temporary directory with space for the input,
 rebuilt output and SQLite sorting files. A memory-backed temporary
-directory counts these files against container memory. At startup, a bounded
+directory counts these files against container memory. At startup and each
+minute, a bounded
 sweep checks at most 1,000 temporary-directory entries and removes at most 100
 abandoned scratch files within a two-second work budget. It removes only
 regular mode-0600 files named `grids-transfer-*`, owned by the application user,
 whose modification time predates the current process start and is at least ten
 minutes old. This works even when a restarted container reuses PID 1; the age
 threshold exceeds the rebuild deadline and protects fresh files on a shared
-volume. Symlinks and other files remain untouched. Remaining leftovers are
-removed during container recreation. Prefer container-local scratch storage.
+volume. Symlinks and other files remain untouched. A quick restart leaves
+fresh leftovers for a later recovery tick, without requiring container recreation.
+Sweep failures are logged and do not block startup or job recovery. A cleanup
+failure is logged without replacing the transfer result; its files become eligible
+for the sweep after the next process start. Prefer container-local scratch storage.
 The subprocess shares the
 container's memory limit with the application. Memory still
 depends on the largest row, schema and SQLite work, so measure representative
@@ -190,6 +199,36 @@ data before increasing the base budget. Reproduce the measured memory peak with
 the sum of parent and rebuild-subprocess RSS, sampled every 10 ms on Linux,
 plus elapsed time and main-thread sampler ticks. Postgres also needs space
 for each owner's two-base artifact budget.
+
+The rebuilt database, including search indexes and derived tables, has the
+same byte budget as the input. If rebuilding exceeds it, validation fails
+with `import_too_large` before installation. The private output has no
+rollback journal; a failed output is discarded and a retry rebuilds it.
+
+Private import targets remain protected from orphan collection during upload,
+queued or running jobs, and failed or cancelled retries, until two minutes
+after expiry. Publication locks the transfer and checks expiry in SQL, then
+rechecks against the database clock at its final update. Publication must reach
+that update within 30 seconds; each statement and idle transaction interval
+also has a 30-second limit. The grace covers the final update, idle interval
+and commit, so collection cannot remove a candidate about to become visible.
+After the grace, unused private targets can be collected.
+
+Import requires a writable private input copy. It normalizes only SQLite's two
+journal-version header bytes before opening that copy readonly, so WAL-marked
+standalone snapshots create no WAL or shared-memory sidecar files. All other
+input bytes remain unchanged. Declared column length limits
+and the 1 MiB SQL response budget are checked in SQL before copying a row into
+the worker. A full scratch filesystem, including ENOSPC or EDQUOT while writing the input,
+is an operational failure (`unavailable`) that remains queued for automatic retry; exhausting
+the output page quota reports `import_too_large`. SQLite may roll back page
+allocations and clear its last operating-system error when a write runs out
+of disk space. On `SQLITE_FULL`, `statfs` therefore checks space available to
+the application user in both the output directory and the system temporary
+directory. Both must have at least the configured byte budget available to
+classify the failure as `import_too_large`. Less or unknown headroom returns
+the retryable `unavailable` error. This deliberately keeps an ambiguous
+storage failure retryable; it does not reserve disk space against other work.
 
 A Linux/Bun 1.4.4 measurement used a 1,073,655,808-byte SQLite input under the
 default 1 GiB budget, with 60 KiB text rows and no search index. The rebuilt
@@ -206,30 +245,6 @@ representative data before increasing the default budget.
 The same row shape under a 32 MiB budget used a 33,468,416-byte input and
 peaked at 206,548,992 bytes combined RSS (197.0 MiB), taking 0.39 seconds.
 Both sizes therefore had a similar combined memory peak for this fixture.
-
-Private import targets remain protected from orphan collection during upload,
-queued or running jobs, and failed or cancelled retries, until two minutes
-after expiry. Publication locks the transfer and checks expiry in SQL, then
-rechecks against the database clock at its final update. Publication must reach
-that update within 30 seconds; each statement and idle transaction interval
-also has a 30-second limit. The grace covers the final update, idle interval
-and commit, so collection cannot remove a candidate about to become visible.
-After the grace, unused private targets can be collected.
-
-Import requires a writable private input copy. It normalizes only SQLite's two
-journal-version header bytes before opening that copy readonly, so WAL-marked
-standalone snapshots create no WAL or shared-memory sidecar files. All other
-input bytes remain unchanged. Declared column length limits
-and the 1 MiB SQL response budget are checked in SQL before copying a row into
-the worker. A full scratch filesystem is an operational failure (`unavailable`); exhausting
-the output page quota reports `import_too_large`. SQLite may roll back page
-allocations and clear its last operating-system error when a write runs out
-of disk space. On `SQLITE_FULL`, `statfs` therefore checks space available to
-the application user in both the output directory and the system temporary
-directory. Both must have at least the configured byte budget available to
-classify the failure as `import_too_large`. Less or unknown headroom returns
-the retryable `unavailable` error. This deliberately keeps an ambiguous
-storage failure retryable; it does not reserve disk space against other work.
 
 RSQL requests use the Grids budgets: 30 seconds per statement, 1 MiB per query
 response and 120 seconds per export/import request. The server may apply

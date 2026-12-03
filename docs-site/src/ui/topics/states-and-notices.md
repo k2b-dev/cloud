@@ -113,7 +113,7 @@ A spot illustration for `Empty` or `Failed` on a main page: one motif of a fixed
 
 ### Notice
 
-A band with a sign, a sentence and its consequence, and at most two deeds; a deed that cannot be taken now is `disabled`, and the sentence says why.
+A band with a sign, a sentence and its consequence, and at most two deeds at its end; a deed that cannot be taken now is `disabled`, and the sentence says why. A state with several ways out, such as a copy a device could not save, takes up to four `deeds` instead: on a line of their own under the words, the first framed and the others quiet, two to a line on a phone. A name too long for its place ends in "…" and keeps its whole name as its title. With `deeds`, `actions` and `primary` do not show.
 
 <Props of="Notice" />
 

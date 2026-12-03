@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
-import { browserName, hoverInPlace, launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
+import { browserName, hoverInPlace, launchBrowser, pageErrors, settled, waitInPage } from "../../../../ui/test/browser";
 import { nora, pinPageClock, startChatHarness, tobias, viewer } from "../ChatWorkspace.browser-fixture";
 import { chatShellPage } from "../ChatWorkspace.shell-fixture";
 
@@ -97,17 +97,28 @@ const load = async (path: string, width: number, height: number) => {
   const page = await context.newPage();
   page.setDefaultTimeout(8_000);
   const errors = pageErrors(page);
-  await page.goto(new URL(path, harness.url).href);
-  await settled(page);
-  await page.evaluate(
-    ({ props }) => {
-      document.getElementById("root")!.replaceChildren();
-      return window.mountChat(props, "en", "v2");
-    },
-    { props: propsFor(path) },
-  );
-  await settled(page);
-  return { page, errors, close: () => context.close() };
+  try {
+    await page.goto(new URL(path, harness.url).href);
+    await settled(page);
+    await waitInPage(
+      page,
+      "the Chat harness module defines window.mountChat",
+      () => typeof window.mountChat === "function",
+      () => errors,
+    );
+    await page.evaluate(
+      ({ props }) => {
+        document.getElementById("root")!.replaceChildren();
+        return window.mountChat(props, "en", "v2");
+      },
+      { props: propsFor(path) },
+    );
+    await settled(page);
+    return { page, errors, close: () => context.close() };
+  } catch (error) {
+    await context.close();
+    throw error;
+  }
 };
 
 const shoot = async (page: Page, name: string) => {
