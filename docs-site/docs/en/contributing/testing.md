@@ -1303,10 +1303,11 @@ variables, so the test would only ever be skipped there.
 
 When a package has a `test:integration` script, `bun run test --integration`
 runs that script instead of the package's integration files, so the script
-must run every one of them. Assistant's runner, for example, gives its
-artifact service suite disposable PostgreSQL and rsql containers and runs
-every other Assistant integration file, such as the Code Mode PDF test against
-Gotenberg, against the `CLOUD_TEST_*` targets.
+must run every one of them through discovery rather than a hand-written file
+list. The `integration-discovery` check rejects package scripts that name
+individual `*.integration.test.*` files. Packages that need no special setup,
+including Gateway Ops, use the root runner directly with
+`bun run test --integration --filter packages/gateway-ops`.
 
 A package whose script also accepts one of its files can add a
 `test:integration:list` script that prints the files without starting
