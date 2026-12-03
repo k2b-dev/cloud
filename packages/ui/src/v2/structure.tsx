@@ -94,6 +94,8 @@ export const Section = (incoming: SectionProps) => {
   const context = useContext(SectionLevel);
   const heading = () => `h${props.level ?? context}` as const;
   const summary = resolveChildren(() => props.summary);
+  // made once: read twice (whether the head has an end, and in it), the slot would make its search twice
+  const search = resolveChildren(() => props.search);
   // a section folds only where the caller holds its state; the others stay as they were, without a toggle or a body
   const fold = props.onOpenChange
     ? useDisclosure(() => ({
@@ -132,9 +134,9 @@ export const Section = (incoming: SectionProps) => {
             {props.meta}
           </span>
         </Show>
-        <Show when={props.search || props.actions?.length || fold}>
+        <Show when={search() || props.actions?.length || fold}>
           <span class="k2-sh-end">
-            {props.search}
+            {search()}
             <HeadActions actions={props.actions} />
             {fold && (
               <fold.Trigger

@@ -1,15 +1,21 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { sentVsLive } from "../../test/sent-vs-live";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-section-search.client";
+import type {} from "../../test/v2-section-search.fixture";
+import type {} from "../../test/v2-section-search.hydrate.client";
 import { measureV2Layout } from "./testing";
 
 // The search of a section's head (Section search, test/v2-section-search.client.tsx): the magnifier opens the field in
 // the head's row itself, so the head, its first row and the next section keep their place; the field takes the focus,
-// and Escape, "Leeren" or leaving it empty closes it and hands the focus back to the magnifier. Words keep it open.
+// and Escape, "Leeren" or leaving it empty closes it and hands the focus back to the magnifier. Words keep it open, also
+// words the app sets and those of the server's page, which the browser hydrates to the same picture. The value reaches
+// the search through a condition, so a read without an owner fails the page (the ownerless guard of v2-bundle).
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss =
@@ -17,11 +23,23 @@ const testCss =
 
 let browser: Browser;
 let client: string;
+let hydrating: string;
+let server: { html: string; script: string };
+const temp = mkdtempSync(resolve(tmpdir(), "k2-v2-section-search-"));
 beforeAll(async () => {
-  [client, browser] = await Promise.all([bundleV2Entry("v2-section-search.client.tsx", "dom"), launchBrowser()]);
+  const serverFile = resolve(temp, "server.js");
+  await Bun.write(serverFile, await bundleV2Entry("v2-section-search.server.tsx", "ssr"));
+  const { render }: { render: () => { html: string; script: string } } = await import(serverFile);
+  server = render();
+  [client, hydrating, browser] = await Promise.all([
+    bundleV2Entry("v2-section-search.client.tsx", "dom"),
+    bundleV2Entry("v2-section-search.hydrate.client.tsx", "dom"),
+    launchBrowser(),
+  ]);
 }, launchHookMs);
 afterAll(async () => {
   await browser?.close();
+  rmSync(temp, { recursive: true, force: true });
 });
 
 const withPage = async (width: number, run: (page: Page) => Promise<void>, query?: string) => {
@@ -140,17 +158,27 @@ for (const width of [1440, 390]) {
   });
 }
 
-test("1440 px: Tab walks from the field to its clear button; leaving it empty closes it, with words it stays open", async () => {
+/** Where the focus is: "field", "clear", "magnifier", or the tag of anything else. */
+const focusAt = (page: Page) =>
+  page.evaluate(() => {
+    const active = document.activeElement;
+    if (active?.closest(".k2-sh-search-field") && active instanceof HTMLInputElement) return "field";
+    if (active?.closest(".k2-sh-search-field")) return "clear";
+    if (active?.matches(".k2-sh-search > .k2-btn")) return "magnifier";
+    return active?.tagName ?? null;
+  });
+
+test("1440 px: Tab walks from the field to its clear button; leaving it empty closes it and the focus comes back to the magnifier", async () => {
   await withPage(1440, async (page) => {
     await magnifier(page).click();
     await page.keyboard.press("Tab");
-    expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent)).toBe(
-      "Leeren",
-    );
-    // the next stop is past the head: the covered deed is out of the way, and the empty field closes
+    expect(await focusAt(page)).toBe("clear");
+    // the next stop is past the head (the covered deed is out of the way): the empty field closes, and a focus that
+    // would rest on nothing comes back to the magnifier
     await page.keyboard.press("Tab");
     await field(page).waitFor({ state: "detached" });
-    expect(await page.getByRole("button", { name: "Hinzufügen" }).evaluate((button) => button === document.activeElement)).toBe(false);
+    await settled(page);
+    expect(await focusAt(page)).toBe("magnifier");
     // with words the field stays when the focus leaves
     await magnifier(page).click();
     await field(page).fill("Mira");
@@ -159,6 +187,48 @@ test("1440 px: Tab walks from the field to its clear button; leaving it empty cl
     await settled(page);
     await field(page).waitFor({ state: "visible" });
     expect(await field(page).inputValue()).toBe("Mira");
+  });
+});
+
+test('1440 px: Escape on "Leeren" empties and closes the field, hands the focus to the magnifier and goes no further', async () => {
+  await withPage(1440, async (page) => {
+    await magnifier(page).click();
+    await field(page).fill("Jonas");
+    await page.keyboard.press("Tab");
+    expect(await focusAt(page)).toBe("clear");
+    // a listener around the head, as a dialog has, must not see this Escape
+    await page.evaluate(() => {
+      Object.assign(window, { __k2Outer: 0 });
+      document.body.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") Object.assign(window, { __k2Outer: Reflect.get(window, "__k2Outer") + 1 });
+      });
+    });
+    await page.keyboard.press("Escape");
+    await field(page).waitFor({ state: "detached" });
+    await settled(page);
+    expect(await focusAt(page)).toBe("magnifier");
+    expect((await places(page)).rows).toBe(5);
+    expect(await page.evaluate(() => Reflect.get(window, "__k2Outer"))).toBe(0);
+  });
+});
+
+test("1440 px: words the app sets open the field with them; emptied by the app while the focus is elsewhere, it closes", async () => {
+  await withPage(1440, async (page) => {
+    await page.evaluate(() => window.__k2SetQuery("Lena"));
+    await field(page).waitFor({ state: "visible" });
+    expect(await field(page).inputValue()).toBe("Lena");
+    expect((await places(page)).rows).toBe(1);
+    expect(await focusAt(page)).not.toBe("field");
+    await page.evaluate(() => window.__k2SetQuery(""));
+    await field(page).waitFor({ state: "detached" });
+    expect((await places(page)).rows).toBe(5);
+    // emptied by the app while the person types in it, the field stays theirs
+    await magnifier(page).click();
+    await field(page).fill("To");
+    await page.evaluate(() => window.__k2SetQuery(""));
+    await settled(page);
+    await field(page).waitFor({ state: "visible" });
+    expect(await focusAt(page)).toBe("field");
   });
 });
 
@@ -175,4 +245,45 @@ test("390 px: a page that starts with words shows the field open with them, with
     },
     "Nora",
   );
+});
+
+test("the server's page with words sends the field open with them, and the browser hydrates the same picture", async () => {
+  // the server's markup: the search open, its field with the words, the rows filtered
+  expect(server.html).toContain('class="k2-sh-search" data-open=""');
+  expect(server.html).toMatch(/<input[^>]*value="Nora"/);
+  for (const width of [1440, 390]) {
+    const phone = width < 768;
+    const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: phone, hasTouch: phone });
+    const page = await context.newPage();
+    page.setDefaultTimeout(3000);
+    const errors = pageErrors(page);
+    try {
+      await page.setContent(
+        `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${server.script}<style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${server.html}</div></body></html>`,
+      );
+      await page.evaluate(() => {
+        window.__k2Sent = document.getElementById("root")!.cloneNode(true);
+      });
+      await page.addScriptTag({ content: hydrating });
+      await page
+        .waitForFunction(() => window.__k2Hydrated === true)
+        .catch((error: unknown) => {
+          throw new AggregateError([error, ...errors], "the page did not hydrate");
+        });
+      await settled(page);
+      expect(await page.evaluate(sentVsLive)).toEqual([]);
+      await field(page).waitFor({ state: "visible" });
+      expect(await field(page).inputValue()).toBe("Nora");
+      expect((await places(page)).rows).toBe(1);
+      // the first picture takes no focus, and the live search works on the hydrated markup
+      expect(await focusAt(page)).not.toBe("field");
+      await field(page).focus();
+      await page.keyboard.press("Escape");
+      await field(page).waitFor({ state: "detached" });
+      expect((await places(page)).rows).toBe(5);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }
 });
