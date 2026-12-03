@@ -1,8 +1,8 @@
 import { formatDateTime } from "@k2b/cloud/shared";
 import { createSettingsDraft, oneStepFailure } from "@k2b/cloud/ssr/settings-draft";
 import { useLocale } from "@k2b/ui";
-import { Band, Bar, Button, Check, Choice, Field, Input, Notice, Text, useToast } from "@k2b/ui/v2";
-import { createSignal, For, Show } from "solid-js";
+import { useToast } from "@k2b/ui/v2";
+import { createSignal } from "solid-js";
 import { apiClient } from "../../api/client";
 import {
   type HealthApp,
@@ -13,12 +13,11 @@ import {
 } from "../../frontend/health-webhook-queries";
 import { gatewayOpsMessages } from "../../messages";
 import { areaMessages } from "../_components/area-messages";
-import { SettingsOutcome } from "../_components/SettingsOutcome";
 
 export const ALERTS_PATH = "/admin/observability/settings";
 export const webhookHref = (id: string) => `${ALERTS_PATH}?webhook=${encodeURIComponent(id)}`;
 
-const SEND_ON = ["ok", "warn", "error", "recovery", "every_check"] as const;
+export const SEND_ON = ["ok", "warn", "error", "recovery", "every_check"] as const;
 
 export const newWebhook = (): HealthWebhookInput => ({
   name: "",
@@ -50,10 +49,11 @@ const toggle = <T extends string>(items: T[], item: T, checked: boolean) =>
   checked ? [...new Set([...items, item])] : items.filter((value) => value !== item);
 
 /**
- * One alert's fields in the detail column. An existing alert saves with the button in the column's head; a new one
- * is created there and then opens as itself. The draft registers with `settingsSaveControls`.
+ * One alert's draft for the detail column: its fields, their errors, save and test. An existing alert saves with the
+ * button in the column's head; a new one is created there and then opens as itself. The draft registers with
+ * `settingsSaveControls`. The alerts screen draws the fields (a port of the approved mockup, inside its Canvas).
  */
-export default function WebhookForm(props: { webhook: HealthWebhook | null; apps: HealthApp[]; timeZone: string }) {
+export const useWebhookForm = (props: { webhook: HealthWebhook | null; apps: HealthApp[]; timeZone: string }) => {
   const locale = useLocale();
   const t = () => areaMessages.resolve([locale()]).t;
   const g = () => gatewayOpsMessages.resolve([locale()]).t;
@@ -117,124 +117,5 @@ export default function WebhookForm(props: { webhook: HealthWebhook | null; apps
         })
       : t().neverSent;
 
-  return (
-    <>
-      <SettingsOutcome outcome={form.outcome()} onRetry={() => void form.save()} />
-      <Show when={props.webhook?.lastError}>
-        {(error) => (
-          <Notice tone="bad" title={g().error}>
-            {error()}
-          </Notice>
-        )}
-      </Show>
-      <Band>
-        <Check
-          switch
-          label={g().enabled}
-          checked={draft().enabled}
-          onChange={(enabled) => form.update({ enabled })}
-          disabled={disabled()}
-        />
-        <Field label={g().name} hint={g().webhookNameDescription} error={fieldError("name")}>
-          <Input value={draft().name} onInput={(name) => edit("name", name)} disabled={disabled()} />
-        </Field>
-        <Field label="URL" hint={g().urlDescription} error={fieldError("url")}>
-          <Input type="url" value={draft().url} onInput={(url) => edit("url", url)} disabled={disabled()} />
-        </Field>
-        <Field label={g().method} hint={g().methodDescription}>
-          <Choice
-            name="method"
-            options={[
-              { value: "GET", label: "GET ping" },
-              { value: "POST", label: "POST JSON" },
-            ]}
-            value={draft().method}
-            onChange={(method) => form.update({ method: method === "POST" ? "POST" : "GET" })}
-            disabled={disabled()}
-          />
-        </Field>
-      </Band>
-      <Band>
-        <Field label={g().minimumStatus} hint={g().minimumStatusDescription}>
-          <Choice
-            name="minStatus"
-            options={[
-              { value: "ok", label: g().ok },
-              { value: "warn", label: g().warning },
-              { value: "error", label: g().error },
-            ]}
-            value={draft().minStatus}
-            onChange={(minStatus) => form.update({ minStatus: minStatus === "ok" ? "ok" : minStatus === "warn" ? "warn" : "error" })}
-            disabled={disabled()}
-          />
-        </Field>
-        <Field label={g().sendWhen} hint={g().sendWhenDescription}>
-          <For each={SEND_ON}>
-            {(value) => (
-              <Check
-                label={sendLabel(value)}
-                checked={draft().sendOn.includes(value)}
-                onChange={(checked) => form.update({ sendOn: toggle(draft().sendOn, value, checked) })}
-                disabled={disabled()}
-              />
-            )}
-          </For>
-        </Field>
-        <Field label={g().repeatInterval} hint={g().repeatIntervalDescription} optional="min">
-          <Input
-            type="number"
-            min={1}
-            value={String(Math.round(draft().repeatIntervalMs / 60_000))}
-            onInput={(minutes) => form.update({ repeatIntervalMs: Math.max(1, Number(minutes) || 1) * 60_000 })}
-            disabled={disabled()}
-          />
-        </Field>
-      </Band>
-      <Band>
-        <Field label={g().scope} hint={g().scopeDescription}>
-          <Choice
-            name="scope"
-            options={[
-              { value: "all", label: g().allApps },
-              { value: "include", label: g().selectedOnly },
-              { value: "exclude", label: g().excludeSelected },
-            ]}
-            value={draft().scopeKind}
-            onChange={(scopeKind) =>
-              form.update({ scopeKind: scopeKind === "include" ? "include" : scopeKind === "exclude" ? "exclude" : "all" })
-            }
-            disabled={disabled()}
-          />
-        </Field>
-        <Show when={draft().scopeKind !== "all"}>
-          <Field label={g().apps}>
-            <For each={props.apps}>
-              {(app) => (
-                <Check
-                  label={app.name}
-                  checked={draft().scopeAppIds.includes(app.id)}
-                  onChange={(checked) => form.update({ scopeAppIds: toggle(draft().scopeAppIds, app.id, checked) })}
-                  disabled={disabled()}
-                />
-              )}
-            </For>
-          </Field>
-        </Show>
-      </Band>
-      <Show when={props.webhook}>
-        <Bar
-          start={
-            <Text type="meta" muted>
-              {lastSent()}
-            </Text>
-          }
-          end={
-            <Button icon="plug" busy={testing()} disabled={form.saving()} onClick={() => void test()}>
-              {g().test}
-            </Button>
-          }
-        />
-      </Show>
-    </>
-  );
-}
+  return { form, draft, edit, fieldError, disabled, test, testing, sendLabel, lastSent, toggle, SEND_ON };
+};

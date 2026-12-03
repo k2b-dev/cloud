@@ -1,6 +1,8 @@
 /* Scoped scan: only this app's own .ts/.tsx. Cloud-lib classes (UI components,
    layout primitives, etc.) come in via global.css. Apps must NEVER scan each
    other's source. */
+/* Betrieb · Einstellungen · Alarme: mockup port */
+@import "./alerts.port.css";
 @import "tailwindcss/utilities.css" layer(utilities);
 @import "./overview.port.css";
 /* Betrieb · Einstellungen · Prüfung und Aufbewahrung: mockup port */

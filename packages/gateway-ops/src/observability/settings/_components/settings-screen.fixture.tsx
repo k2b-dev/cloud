@@ -1,6 +1,37 @@
 import { LocaleProvider } from "@k2b/ui";
+import type { NavProps } from "@k2b/ui/v2";
 import type { HealthApp, HealthWebhook } from "../../../frontend/health-webhook-queries";
-import { fixtureNav, LONG } from "../../_components/services-fixture-area";
+import { LONG } from "../../_components/services-fixture-area";
+
+/** The admin bar with Observability › Einstellungen as the current place. */
+const settingsNav: NavProps = {
+  title: "Administration",
+  icon: "settings",
+  groups: [
+    {
+      items: [
+        { label: "Übersicht", icon: "layout-dashboard", href: "/admin" },
+        { label: "Basiseinstellungen", icon: "adjustments", href: "/admin/settings" },
+      ],
+    },
+    {
+      label: "Betrieb",
+      items: [
+        { label: "Apps", icon: "apps", href: "/admin/apps" },
+        { label: "Observability", icon: "activity", href: "/admin/observability" },
+        { label: "Übersicht", icon: "dashboard", href: "/admin/observability", nested: true, dot: "warn" },
+        { label: "Protokolle", icon: "file-text", href: "/admin/observability/logs", nested: true },
+        { label: "Workflows", icon: "binary-tree", href: "/admin/observability/workflows", nested: true },
+        { label: "Telemetrie", icon: "activity", href: "/admin/observability/telemetry", nested: true },
+        { label: "Metriken", icon: "chart-bar", href: "/admin/observability/metrics", nested: true },
+        { label: "Infrastruktur", icon: "server-2", href: "/admin/observability/infrastructure", nested: true, dot: "bad" },
+        { label: "Einstellungen", icon: "settings", href: "/admin/observability/settings", nested: true, current: true },
+        { label: "Personen", icon: "users", href: "/app/accounts" },
+      ],
+    },
+  ],
+};
+
 import SettingsFormScreen from "./SettingsFormScreen.island";
 import SettingsScreen from "./SettingsScreen.island";
 
@@ -62,7 +93,7 @@ export const SettingsScreenFixture = (props: {
     <LocaleProvider locale={locale}>
       {area === "alerts" ? (
         <SettingsScreen
-          nav={fixtureNav}
+          nav={settingsNav}
           timeZone="Europe/Berlin"
           webhooks={webhooks}
           more={props.worst === true}
@@ -72,7 +103,7 @@ export const SettingsScreenFixture = (props: {
         />
       ) : (
         <SettingsFormScreen
-          nav={fixtureNav}
+          nav={settingsNav}
           values={{ schedule: "*/5 * * * *", targets: ["alerts.internal", "10.20.0.0/16"], logs: 14, events: 14, rollups: 90 }}
           unreadable={{ schedule: unreadable, events: unreadable }}
         />

@@ -1,0 +1,372 @@
+/* MOCKUP PORT: cloud-dev/v2-gwops-rest v7, screen 04-alerts (source: the mockup's v3 HTML, which the v7 images show
+   unchanged). The mockup's CSS (taste.css and the settings' parts: list + detail, `.set` rows, object head) ported
+   nearly 1:1. Values map to @k2b/ui v2 tokens where one exists; numbers without a token keep the mockup's value (the
+   280 px control column, sizes, gaps). It reads tokens only and never names a v2 class. Scopes: `.gw-al-list` (the
+   alerts, in the list's Canvas) and `.gw-al` (the open alert, in the detail's Canvas).
+
+   Token map: n950/n900 → --k2-text, n800 → --k2-n800, n600 → --k2-n600, n500 → --k2-n500, n400 → --k2-n400,
+   hair → --k2-line-subtle, line → --k2-line, bad → --k2-bad-dot, bad-ink → --k2-bad, warn → --k2-warn-dot,
+   warn-ink → --k2-warn-ink, ink → --k2-app-text, tint → --k2-app-tint, #fff → --k2-surface, mono → --k2-font-mono. */
+
+:is(.gw-al-list, .gw-al, .gw-al-more) {
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+:is(.gw-al-list, .gw-al) :where(h1, h2, p, ul, dl, dd) {
+  margin: 0;
+  padding: 0;
+}
+.gw-al-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+:is(.gw-al-list, .gw-al) :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+:is(.gw-al-list, .gw-al) :where(a):focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+  border-radius: var(--k2-r-mark);
+}
+:is(.gw-al-list, .gw-al) .gw-mono {
+  font-family: var(--k2-font-mono);
+  font-size: 12px;
+}
+
+/* the sign of an alert, its state as a dot and a word */
+.gw-al-mark {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: inline-grid;
+  place-items: center;
+  font-size: 16px;
+  flex: none;
+  color: var(--k2-n600);
+  background: var(--k2-n100);
+}
+.gw-al-mark[data-size="40"] {
+  width: 40px;
+  height: 40px;
+  font-size: 21px;
+  border-radius: 11px;
+  background: var(--k2-surface);
+}
+.gw-al-mark[data-tone="bad"] {
+  color: var(--k2-bad);
+  background: color-mix(in srgb, var(--k2-bad-dot) 13%, var(--k2-surface));
+}
+.gw-al-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--k2-n400);
+  display: inline-block;
+  flex: none;
+}
+.gw-al-dot[data-tone="bad"] {
+  background: var(--k2-bad-dot);
+}
+.gw-al-dot[data-tone="warn"] {
+  background: var(--k2-warn-dot);
+}
+.gw-al-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  color: var(--k2-n800);
+  font-size: 12px;
+}
+.gw-al-state[data-tone="bad"] {
+  color: var(--k2-bad);
+  font-weight: 500;
+}
+.gw-al-state[data-tone="warn"] {
+  color: var(--k2-warn-ink);
+  font-weight: 500;
+}
+.gw-al-state[data-tone="off"] {
+  color: var(--k2-n500);
+}
+
+/* ── the alerts: a row each ── */
+.gw-al-r {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 20px 8px 24px;
+  border-top: 1px solid var(--k2-line-subtle);
+}
+.gw-al-list > li:first-child > .gw-al-r {
+  border-top: 0;
+}
+.gw-al-r:hover {
+  background: var(--k2-n50);
+}
+.gw-al-r[aria-current] {
+  background: var(--k2-app-tint);
+  box-shadow: inset 2px 0 0 var(--k2-app-text);
+}
+.gw-al-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+.gw-al-main b {
+  font-weight: 500;
+  color: var(--k2-text);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gw-al-r[aria-current] .gw-al-main b {
+  color: var(--k2-app-text);
+}
+.gw-al-main .gw-mono {
+  color: var(--k2-n500);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gw-al-main .gw-al-why {
+  font-size: 12px;
+  color: var(--k2-bad);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gw-al-more {
+  padding: 12px 24px;
+  font-size: 12px;
+  color: var(--k2-n500);
+}
+
+/* ── the open alert: a tinted head, then its settings as rows ── */
+.gw-al {
+  container: gw-al / inline-size;
+}
+.gw-al-head {
+  background: var(--k2-app-tint);
+  padding: 14px 12px 16px 20px;
+  border-bottom: 1px solid var(--k2-line);
+}
+.gw-al-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+.gw-al-name {
+  min-width: 0;
+  flex: 1;
+}
+.gw-al-name h1 {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 24px;
+  color: var(--k2-text);
+  overflow-wrap: anywhere;
+}
+.gw-al-name .gw-mono {
+  margin-top: 1px;
+  color: var(--k2-n600);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gw-al-acts {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  flex: none;
+}
+.gw-al-prob {
+  display: flex;
+  gap: 10px;
+  margin-top: 14px;
+  color: var(--k2-bad);
+  font-size: 13px;
+}
+.gw-al-prob > span:first-child {
+  font-size: 17px;
+  margin-top: 1px;
+  display: inline-flex;
+}
+.gw-al-prob b {
+  font-weight: 500;
+  display: block;
+}
+.gw-al-prob span span {
+  font-size: 12px;
+  color: var(--k2-n600);
+  overflow-wrap: anywhere;
+}
+.gw-al-facts {
+  display: flex;
+  gap: 28px;
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+.gw-al-facts dt {
+  font-size: 12px;
+  color: var(--k2-n600);
+}
+.gw-al-facts dd {
+  margin: 2px 0 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--k2-text);
+  white-space: nowrap;
+}
+.gw-al-body {
+  padding: 0 20px 20px;
+}
+.gw-al-sec {
+  padding: 4px 0 14px;
+  border-top: 1px solid var(--k2-line);
+}
+.gw-al-sec:first-of-type {
+  border-top: 0;
+}
+.gw-al-sec > h2 {
+  font-size: 14px;
+  font-weight: 600;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  color: var(--k2-text);
+}
+.gw-al-set {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: 24px;
+  align-items: center;
+  padding: 12px 0;
+  border-top: 1px solid var(--k2-line-subtle);
+}
+.gw-al-sec > h2 + .gw-al-set {
+  border-top: 1px solid var(--k2-line);
+}
+.gw-al-sl b {
+  font-weight: 500;
+  color: var(--k2-text);
+  display: block;
+}
+.gw-al-sl span {
+  font-size: 12px;
+  color: var(--k2-n500);
+}
+.gw-al-ctl {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+/* the rarer settings behind "Erweitert": a quiet toggle row, the rows below it as above */
+.gw-al-adv {
+  border-top: 1px solid var(--k2-line-subtle);
+}
+.gw-al-adv > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--k2-muted);
+  cursor: pointer;
+  list-style: none;
+}
+.gw-al-adv > summary::-webkit-details-marker {
+  display: none;
+}
+.gw-al-adv > summary::before {
+  content: "›";
+  display: inline-block;
+  width: 12px;
+  color: var(--k2-n400);
+  transition: transform 0.12s;
+}
+.gw-al-adv[open] > summary::before {
+  transform: rotate(90deg);
+}
+.gw-al-adv > summary:hover {
+  color: var(--k2-text);
+}
+.gw-al-adv > summary:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: var(--k2-r-mark);
+}
+.gw-al-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.gw-al-err {
+  font-size: 12px;
+  color: var(--k2-bad);
+}
+/* a section's title with its one deed beside it ("Testen") */
+.gw-al-sechead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 44px;
+}
+.gw-al-sechead > h2 {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--k2-text);
+}
+.gw-al-kv {
+  display: grid;
+  grid-template-columns: 116px minmax(0, 1fr);
+  gap: 8px 16px;
+  font-size: 13px;
+  margin-bottom: 4px;
+}
+.gw-al-kv dt {
+  color: var(--k2-n500);
+}
+.gw-al-kv dd {
+  color: var(--k2-text);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* on the phone the open alert is the page, and the pane's own back row closes it (the workspace's 768 px step) */
+@media not all and (min-width: 768px) {
+  .gw-al-close {
+    display: none;
+  }
+}
+@container gw-al (max-width: 600px) {
+  .gw-al-head {
+    padding: 14px 16px;
+  }
+  .gw-al-row {
+    flex-wrap: wrap;
+  }
+  .gw-al-acts {
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .gw-al-body {
+    padding: 0 16px 16px;
+  }
+  .gw-al-set {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+}
