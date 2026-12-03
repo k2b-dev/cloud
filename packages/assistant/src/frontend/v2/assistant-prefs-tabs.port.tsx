@@ -420,7 +420,9 @@ export function SkillsTab(props: { refreshKey: number; onOpenEditor: (request: A
               when={filtered().length > 0}
               fallback={
                 <p class="gs-none">
-                  {text(query().trim() ? "No matching skills. Try a different search." : "No skills yet. Create or import one to get started.")}
+                  {text(
+                    query().trim() ? "No matching skills. Try a different search." : "No skills yet. Create or import one to get started.",
+                  )}
                 </p>
               }
             >
@@ -455,7 +457,13 @@ export function SkillsTab(props: { refreshKey: number; onOpenEditor: (request: A
                           },
                           { label: text("Export ZIP"), icon: "download", onClick: () => void download(skill, downloadAiSkillZip) },
                           ...(skill.referenceCount === 0
-                            ? [{ label: text("Download SKILL.md"), icon: "file-type-md", onClick: () => void download(skill, downloadAiSkillMarkdown) }]
+                            ? [
+                                {
+                                  label: text("Download SKILL.md"),
+                                  icon: "file-type-md",
+                                  onClick: () => void download(skill, downloadAiSkillMarkdown),
+                                },
+                              ]
                             : []),
                           ...(skill.permission === "admin"
                             ? [

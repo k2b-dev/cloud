@@ -14,7 +14,8 @@ import { useAssistantCopy, useAssistantText } from "../ui-copy";
  */
 const PAGE_SIZE = 20;
 
-const formatTime = (iso: string, locale: string): string => new Date(iso).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
+const formatTime = (iso: string, locale: string): string =>
+  new Date(iso).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
 const formatDuration = (durationMs: number | null): string =>
   durationMs === null ? "–" : durationMs >= 1_000 ? `${(durationMs / 1_000).toFixed(1)}s` : `${durationMs}ms`;
 
@@ -51,8 +52,7 @@ const useRunWords = () => {
     status: (run: AiMemoryLearningRun) =>
       ({ running: text("Running"), ok: text("Learned"), skipped: text("No changes"), failed: text("Failed") })[run.status],
     /** Only a learned or a failed run asks for attention; the others say their state in words. */
-    state: (run: AiMemoryLearningRun) =>
-      run.status === "ok" ? ("ok" as const) : run.status === "failed" ? ("bad" as const) : undefined,
+    state: (run: AiMemoryLearningRun) => (run.status === "ok" ? ("ok" as const) : run.status === "failed" ? ("bad" as const) : undefined),
     change: (change: AiMemoryLearningChange) =>
       ({ added: text("Added"), updated: text("Updated"), merged: text("Merged"), retired: text("Retired") })[change.action],
     memoryKind: (change: AiMemoryLearningChange) =>
@@ -87,7 +87,9 @@ function RunDetails(props: { run: AiMemoryLearningRun; close: () => void }) {
       />
       <Show
         when={props.run.changes.length > 0}
-        fallback={<Empty icon="history" text={`${text("No personalization changed")} ${text("This run found nothing durable to save.")}`} />}
+        fallback={
+          <Empty icon="history" text={`${text("No personalization changed")} ${text("This run found nothing durable to save.")}`} />
+        }
       >
         <List label={text("Memories changed by this learning run")}>
           <For each={props.run.changes}>
@@ -119,7 +121,9 @@ function LearningActivity(props: { close: () => void }) {
   const copy = useAssistantCopy();
   const locale = useLocale();
   const [page, setPage] = createSignal(1);
-  const [activity, { refetch }] = createResource(page, (current) => assistantApi.listMemoryLearningRuns({ page: current, perPage: PAGE_SIZE }));
+  const [activity, { refetch }] = createResource(page, (current) =>
+    assistantApi.listMemoryLearningRuns({ page: current, perPage: PAGE_SIZE }),
+  );
   // A resource in error throws when read: every read asks for the error first.
   const runs = () => (activity.error ? undefined : activity());
   const pages = createMemo(() => Math.max(1, Math.ceil((runs()?.total ?? 0) / PAGE_SIZE)));
@@ -152,7 +156,12 @@ function LearningActivity(props: { close: () => void }) {
         {(loaded) => (
           <Show
             when={loaded().runs.length > 0}
-            fallback={<Empty icon="history" text={text("No learning runs yet. Activity appears after Gustav checks a completed private-chat turn.")} />}
+            fallback={
+              <Empty
+                icon="history"
+                text={text("No learning runs yet. Activity appears after Gustav checks a completed private-chat turn.")}
+              />
+            }
           >
             <List label={text("Personalization learning runs")}>
               <For each={loaded().runs}>
@@ -161,7 +170,11 @@ function LearningActivity(props: { close: () => void }) {
                     lines={[run.conversationTitle, `${words.kind(run)} · ${words.summary(run)}`]}
                     time={formatTime(run.createdAt, locale())}
                     state={words.state(run) ? { status: words.state(run)!, label: words.status(run) } : undefined}
-                    href={run.conversationId ? assistantConversationHref(globalThis.location?.href ?? "/app/assistant", run.conversationId) : undefined}
+                    href={
+                      run.conversationId
+                        ? assistantConversationHref(globalThis.location?.href ?? "/app/assistant", run.conversationId)
+                        : undefined
+                    }
                     action={{ label: text("Details"), onClick: () => void openRunDetails(run, locale()) }}
                   />
                 )}

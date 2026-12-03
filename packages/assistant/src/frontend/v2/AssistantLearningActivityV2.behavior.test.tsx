@@ -67,7 +67,9 @@ test("the activity lists each run and opens its details; a failed read says so a
   expect(text()).toContain("Prefers short answers");
   expect(text()).toContain("flash");
   expect(list).toHaveBeenCalledTimes(2);
-  for (const dialog of [...dom.document.querySelectorAll<HTMLButtonElement>("button")].filter((button) => button.textContent?.trim() === "Close"))
+  for (const dialog of [...dom.document.querySelectorAll<HTMLButtonElement>("button")].filter(
+    (button) => button.textContent?.trim() === "Close",
+  ))
     dialog.click();
   dom.document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   void closed;
