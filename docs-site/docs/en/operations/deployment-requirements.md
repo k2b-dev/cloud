@@ -919,6 +919,15 @@ supplying data within that interval. RSQL also applies `max-import-bytes`
 server limit and the target quota. Failed or cancelled uploads keep the
 candidate private until the application verifies or removes it.
 
+Grids v2 transfer jobs require the packaged SQLite rebuild worker under
+`dist/assets/`, Postgres artifact storage and NATS JetStream. Rebuilds run in
+a Bun worker thread within the Grids process memory limit. Before enabling
+large imports, run the memory benchmark and provision its measured peak plus
+headroom for ordinary traffic. Each requester can retain at most twice the
+configured base budget in transfer reservations. See
+[Grids transfers](/en/docs/reference/grids-transfers#operate-transfer-jobs)
+for the benchmark, lease deadlines, recovery and artifact retention.
+
 Chat jobs share runner admission and execution budgets. Their fixed wall-clock
 budget includes queue and approval time; the JSON bridge also limits each file
 or capability transfer, including base64 overhead. See

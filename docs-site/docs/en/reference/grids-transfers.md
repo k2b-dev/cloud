@@ -85,29 +85,52 @@ machine codes; clients supply localized display text.
 
 Send `POST /api/grids/v2/transfers/:id/cancel` to cancel unfinished work.
 Cancellation fences publication immediately; processing stops at its next
-checkpoint. SQLite validation and rebuilding are synchronous stages, so a
-cancel request can wait for that stage to yield. Cancellation does not undo
-an already published base.
+checkpoint. SQLite validation and rebuilding run in a separate Bun worker
+thread. HTTP requests and lease renewal remain responsive during this work;
+the next checkpoint terminates a cancelled worker. Cancellation does not
+undo an already published base.
 
 Send `POST /api/grids/v2/transfers/:id/retry` after a failure or cancellation.
 Retry increments `attempt`. A partial upload resumes at its existing part;
 an interrupted export restarts its snapshot; an import that finished its
 checks resumes publication from its verified private candidate. Repeated job
 delivery cannot publish a second base. `queue_unavailable` means the durable
-intent exists but the job could not be submitted; retry after NATS recovers.
+intent exists but the job could not be submitted. Background recovery keeps
+it queued for up to four minutes of submission failures; an explicit
+submission failure or an expired recovery deadline leaves `failed` with
+retry available. A broken publication candidate returns to validation so a
+retry rebuilds the retained upload.
 
 Files expire seven days after creation. Expiry removes uploaded and exported
 bytes, while the result remains visible as `expired`. An imported base is
-independent of this file retention and keeps its `baseId`.
+independent of this file retention and keeps its `baseId`. Successful import
+publication removes its uploaded chunks immediately.
+
+Each requesting principal has two open transfer slots and retained artifact
+reservations totalling at most twice `grids.v2_base_bytes`. Imports reserve
+their announced input size; exports reserve the source namespace quota.
+Each reservation has a minimum of 1 MiB to bound small artifacts too. Ready,
+failed and cancelled files keep their reservation until expiry; successful
+imports release it immediately. Exceeding either budget returns 429 with
+`TRANSFER_BUSY`. Finish or retry existing work, or wait for file expiry.
 
 ## Operate transfer jobs
 
 Deploy the transfer schema with Grids. NATS JetStream runs the transfer job;
 Postgres stores its durable intent, progress and bounded file chunks. Domain
 state commits before submission. A maintenance-aware recovery pass examines
-at most 100 pending transfers and 100 expired files each minute. Stale claims
-can be recovered after 180 seconds. Jobs have three automatic delivery
-attempts before leaving a visible failed state for explicit retry.
+at most 100 stale claims and 100 expired files each minute, then dispatches
+one job. A durable dispatch slot selects the least recently served owner,
+then that owner's oldest job. One owner cannot queue all its jobs ahead of
+other owners.
+
+A lease lasts 240 seconds, derived from the longest stage: the 120-second
+import request plus three 30-second RSQL operations and a 30-second margin.
+An independent heartbeat renews Postgres and NATS every 80 seconds. SQLite
+validation/rebuilding has a 120-second worker deadline; installation has a
+210-second deadline. Three stale takeovers leave a visible `failed` result
+with `stalled`. Jobs also have three automatic NATS delivery attempts before
+explicit retry is needed.
 
 The worker uses local concurrency one and global `maxInFlight: 1`. Upload and
 download buffers are at most 1 MiB per chunk. An import's input is bounded by
