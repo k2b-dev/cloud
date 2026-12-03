@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { launchHookMs, settled } from "../../../../../ui/test/browser";
-import { serveWerkstatt, werkstattEngine } from "../_fixtures/werkstatt-engine";
+import { rulesAnswer, serveWerkstatt, werkstattEngine } from "../_fixtures/werkstatt-engine";
 import {
   axeViolations,
   buildV2Browser,
@@ -161,14 +161,16 @@ describe("Regeln", () => {
     const own = await werkstattEngine();
     const { context, tab, errors } = await openV2(wide, RULES, (tab) => serveWerkstatt(tab, own.engine));
     try {
-      // the dry run of the finalising settings waits until the test lets it answer
+      // the base runs the dry run of the finalising settings at once (their version is current then); its answer
+      // reaches the page only when the test lets it
       let answer = () => {};
       const answered = new Promise<void>((resolve) => {
         answer = resolve;
       });
       await tab.route("**/rules/preview", async (route) => {
+        const run = await rulesAnswer(own.engine, "POST", "rechnungen", true, JSON.parse(route.request().postData()!));
         await answered;
-        await route.fallback();
+        await route.fulfill({ status: run.status, json: run.json });
       });
       const required = tab.locator(".gs-row", { hasText: "Pflicht beim Finalisieren" });
       await required.getByRole("button", { name: "Brutto entfernen" }).click();
