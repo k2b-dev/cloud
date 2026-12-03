@@ -33,8 +33,9 @@ const unmount = render(
       get children() {
         if (options.inline) return createComponent(EmojiPicker, { onPick: (emoji) => window.state.picked.push(emoji) });
         return [
+          // The default composer keeps its emoji button beside the field; the conversation's waits behind "+".
           createComponent(Chat.Composer, {
-            variant: "conversation",
+            variant: "default",
             get value() {
               return draft();
             },
