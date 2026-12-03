@@ -428,13 +428,22 @@ test("the Skills tab lists each Skill with where it comes from and its state, an
 
 test("a Skill deed that went through is never offered again: a failed read after it says so in place", async () => {
   spyOn(assistantApi, "listMemories").mockResolvedValue([]);
-  let reads = 0;
+  // The page's head counts the Skills too; only the read right after the delete fails.
+  let deleted = false;
+  let failNext = false;
+  let readsAfter = 0;
   const listSkills = spyOn(assistantApi, "listSkills").mockImplementation(async () => {
-    reads++;
-    if (reads === 2) throw new Error("offline");
-    return reads === 1 ? [skill("s1", "release-notes")] : [];
+    if (deleted) readsAfter++;
+    if (failNext) {
+      failNext = false;
+      throw new Error("offline");
+    }
+    return deleted ? [] : [skill("s1", "release-notes")];
   });
-  const deleteSkill = spyOn(assistantApi, "deleteSkill").mockResolvedValue(undefined);
+  const deleteSkill = spyOn(assistantApi, "deleteSkill").mockImplementation(async () => {
+    deleted = true;
+    failNext = true;
+  });
   cleanups.push(() => {
     listSkills.mockRestore();
     deleteSkill.mockRestore();
@@ -455,5 +464,5 @@ test("a Skill deed that went through is never offered again: a failed read after
   alert()!.querySelector("button")!.click();
   await waitFor(() => h.text().includes("No skills yet. Create or import one to get started."));
   expect(deleteSkill).toHaveBeenCalledTimes(1);
-  expect(reads).toBe(3);
+  expect(readsAfter).toBe(2);
 });
