@@ -12,6 +12,7 @@ const { checkBehaviorMessages } = await import("./messages");
 const { checkCoreBehaviorMessages } = await import("./core-messages");
 
 test("every locale has every behaviour message", () => {
-  expect(() => checkBehaviorMessages()).not.toThrow();
-  expect(() => checkCoreBehaviorMessages()).not.toThrow();
+  // a check returns what is missing or extra; it does not throw
+  expect(checkBehaviorMessages()).toEqual([]);
+  expect(checkCoreBehaviorMessages()).toEqual([]);
 });
