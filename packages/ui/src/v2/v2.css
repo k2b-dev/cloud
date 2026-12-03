@@ -10619,6 +10619,162 @@
   border-color: var(--k2-danger-line);
 }
 
+/* ProgressTray: work that runs on while the person goes on (an upload), as a floating card at the end of its pane: the
+   surface with its edge and the float shadow of the floating bars, concentric (14 px: the 32 px buttons in its corner
+   with 6 px around them, the radius of a card), at the bottom right on a wide screen. While entries are chosen it stands
+   above the SelectionBar (22 + 44 + 8 px), never on it; on the phone across the pane, above the floating main action
+   or the SelectionBar. It floats over the list and moves nothing in it. */
+.k2-ui .k2-pane:has(> .k2-scroll > .k2-tray) {
+  position: relative;
+}
+.k2-ui .k2-tray {
+  position: absolute;
+  z-index: 3;
+  right: 16px;
+  bottom: 22px;
+  width: min(380px, calc(100% - 32px));
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  max-height: min(420px, calc(100% - 44px));
+  border-radius: var(--k2-r-card);
+  background: var(--k2-surface);
+  color: var(--k2-text);
+  box-shadow: 0 0 0 1px var(--k2-line), var(--k2-float);
+  overflow: hidden;
+  font: var(--k2-t-row);
+}
+.k2-ui .k2-scroll:has(> .k2-selbar[data-on]) > .k2-tray {
+  bottom: calc(22px + 44px + 8px);
+}
+.k2-ui .k2-tray-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+  padding: 6px 6px 6px 14px;
+  min-height: 56px;
+  box-sizing: border-box;
+}
+.k2-ui .k2-tray-words {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.k2-ui :is(.k2-tray-title, .k2-tray-summary, .k2-tray-name, .k2-tray-detail, .k2-tray-error, .k2-tray-left) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.k2-ui .k2-tray-title {
+  font-weight: 600;
+}
+.k2-ui :is(.k2-tray-summary, .k2-tray-detail, .k2-tray-left) {
+  font: var(--k2-t-meta);
+  color: var(--k2-muted);
+}
+.k2-ui .k2-tray-meter {
+  flex: none;
+  height: 3px;
+  background: var(--k2-line);
+}
+/* how far the work is (0 to 1, set by the tray on the line itself): the line grows from the start, by transform */
+.k2-ui .k2-tray-meter > span {
+  --k2-tray-done: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--k2-app, var(--k2-blue));
+  transform: scaleX(var(--k2-tray-done));
+  transform-origin: left;
+  transition: transform 0.2s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .k2-ui .k2-tray-meter > span {
+    transition: none;
+  }
+}
+/* the list scrolls inside the card without a scroll bar of its own, as a pane's column does: its rows reach both
+   edges of the card */
+.k2-ui .k2-tray-rows {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.k2-ui .k2-tray-rows::-webkit-scrollbar {
+  display: none;
+}
+.k2-ui .k2-tray-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  padding: 0 14px;
+  border-bottom: var(--k2-hairline-subtle);
+}
+.k2-ui .k2-tray-row > .k2-mk {
+  flex: none;
+}
+/* the name keeps its whole word where it can: a reason gives way first, the name only below 40 % of the row */
+.k2-ui .k2-tray-name {
+  flex: 1 1 auto;
+  min-width: min(40%, max-content);
+}
+.k2-ui .k2-tray-detail {
+  flex: none;
+  margin-left: auto;
+}
+.k2-ui .k2-tray-error {
+  flex: 0 1 auto;
+  margin-left: auto;
+}
+.k2-ui .k2-tray-error {
+  font: var(--k2-t-meta);
+  color: var(--k2-bad);
+}
+.k2-ui .k2-tray-row > .k2-btn {
+  flex: none;
+  height: auto;
+  padding: 0;
+}
+.k2-ui .k2-tray-row[data-state="done"] > .k2-icon {
+  color: var(--k2-ok);
+}
+.k2-ui .k2-tray-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+  min-height: 40px;
+  padding: 0 14px;
+}
+.k2-ui .k2-tray-left {
+  flex: 1;
+}
+@media not all and (min-width: 768px) {
+  /* across the pane, 12 px from its edges, above the floating main action (16 + 48 + 8 px) or, while entries are
+     chosen, above the SelectionBar (16 + 56 + 8 px) */
+  .k2-ui .k2-tray {
+    left: 12px;
+    right: 12px;
+    width: auto;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    max-height: min(360px, calc(100% - 96px));
+  }
+  .k2-ui .k2-ws:has(> .k2-fab) .k2-tray {
+    bottom: calc(16px + 48px + 8px + env(safe-area-inset-bottom, 0px));
+  }
+  .k2-ui .k2-scroll:has(> .k2-selbar[data-on]) > .k2-tray {
+    bottom: calc(16px + 56px + 8px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
 /* the main action floats on the phone only (K12) */
 .k2-ui .k2-fab {
   display: none;

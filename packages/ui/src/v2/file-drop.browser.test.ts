@@ -216,6 +216,63 @@ test("of two page targets the innermost active one takes a drop; one that is off
   });
 });
 
+test("a target that takes folders gets a dropped folder's files with their paths, every folder, and what it could not read", async () => {
+  await withPage(false, async (page) => {
+    // a drop as the browser hands it over: entries of folders and files, read later (Playwright cannot drag a folder)
+    const dropTree = (size: "fits" | "too many") =>
+      page.evaluate((size) => {
+        type Fake = { name: string; isFile: boolean; isDirectory: boolean };
+        const file = (name: string): Fake & { file: (ok: (file: File) => void) => void } => ({
+          name,
+          isFile: true,
+          isDirectory: false,
+          file: (ok) => ok(new File(["x"], name, { type: "image/jpeg" })),
+        });
+        const folder = (name: string, children: Fake[], fails = false) => ({
+          name,
+          isFile: false,
+          isDirectory: true,
+          createReader: () => {
+            let given = false;
+            return {
+              readEntries: (ok: (entries: Fake[]) => void, bad: (error: DOMException) => void) => {
+                if (fails) return bad(new DOMException("Not readable", "NotReadableError"));
+                ok(given ? [] : children);
+                given = true;
+              },
+            };
+          },
+        });
+        const tree = folder("Fotos", [
+          folder("Vorher", [file("1.jpg")]),
+          folder("Nachher", []),
+          file("2.jpg"),
+          folder("System", [], true),
+          ...(size === "too many" ? [file("3.jpg")] : []),
+        ]);
+        const drop = new DragEvent("drop", { bubbles: true, cancelable: true });
+        Object.defineProperty(drop, "dataTransfer", {
+          value: { types: ["Files"], files: [], items: [{ kind: "file", webkitGetAsEntry: () => tree }] },
+        });
+        document.querySelector(".zz-box")!.dispatchEvent(drop);
+      }, size);
+    await dropTree("fits");
+    await page.waitForFunction(() => window.__k2Files.length >= 2);
+    // the files as a folder dialog gives them, every folder (the empty one too), and the one it could not read
+    expect(await received(page)).toEqual([
+      "box:Fotos/Vorher/1.jpg,Fotos/2.jpg",
+      "box-folders:Fotos,Fotos/Vorher,Fotos/Nachher,Fotos/System|Fotos/System",
+    ]);
+    // more entries than the budget: nothing is taken, and the target says so
+    await page.evaluate(() => {
+      window.__k2Files.length = 0;
+    });
+    await dropTree("too many");
+    await page.waitForFunction(() => window.__k2Files.length >= 1);
+    expect(await received(page)).toEqual(["box-too-many"]);
+  });
+});
+
 test("the page's target rejects the kinds it does not take, wholly or in part", async () => {
   await withPage(false, async (page) => {
     // the box is off, so the page takes what lands on the page

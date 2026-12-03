@@ -42,6 +42,46 @@ const watchDragEnd = (end: () => void) => {
   };
 };
 
+/** The path from the drop, as the device's folder dialog gives it (`webkitRelativePath` is read-only on a File). */
+const placed = (file: File, path: string) => {
+  Object.defineProperty(file, "webkitRelativePath", { value: path, configurable: true });
+  return file;
+};
+
+/**
+ * Reads what a drop holds, down every folder, at most `max` entries (files and folders): the files with their paths
+ * from the drop, every folder, and the entries that could not be read. null when the drop holds more than `max`.
+ * WebKit refuses to read a dropped file whose name starts with a dot; that one is unreadable too.
+ */
+const readDrop = async (entries: readonly FileSystemEntry[], max: number) => {
+  const files: File[] = [];
+  const folders: string[] = [];
+  const unreadable: string[] = [];
+  let seen = 0;
+  const visit = async (entry: FileSystemEntry, path: string): Promise<boolean> => {
+    if (++seen > max) return false;
+    if (entry.isDirectory) {
+      folders.push(path);
+      const reader = (entry as FileSystemDirectoryEntry).createReader();
+      for (;;) {
+        const batch = await new Promise<FileSystemEntry[] | null>((resolve) => reader.readEntries(resolve, () => resolve(null)));
+        if (batch === null) {
+          unreadable.push(path);
+          return true;
+        }
+        if (!batch.length) return true;
+        for (const child of batch) if (!(await visit(child, `${path}/${child.name}`))) return false;
+      }
+    }
+    const file = await new Promise<File | null>((resolve) => (entry as FileSystemFileEntry).file(resolve, () => resolve(null)));
+    if (file) files.push(path.includes("/") ? placed(file, path) : file);
+    else unreadable.push(path);
+    return true;
+  };
+  for (const entry of entries) if (!(await visit(entry, entry.name))) return null;
+  return { files, folders, unreadable };
+};
+
 /** Whether `file` is of a kind `accept` names, as an input's `accept`: ".pdf", "image/*", "application/pdf". */
 const accepts = (file: File, accept: string | undefined) => {
   if (!accept?.trim()) return true;
@@ -185,18 +225,36 @@ export const FileDrop = (incoming: FileDropProps) => {
   );
 };
 
+/** What a drop of folders brought besides its files (`FileDropTarget folders`). */
+export type DroppedFolders = {
+  /** Every folder the drop held, by its path from the drop ("Fotos", "Fotos/Vorher"), the empty ones too. */
+  folders: string[];
+  /** Entries the browser could not read, by their path, such as a system folder on a volume's root. */
+  unreadable: string[];
+};
+
 export type FileDropTargetProps = {
   /** What a drop does, such as "Zum Einfügen an der Cursorstelle loslassen": it shows while files are dragged in. */
   label: string;
-  /** Called with the dropped files that pass `accept`. */
-  onFiles: (files: File[]) => void;
+  /**
+   * Called with the dropped files that pass `accept`. With `folders`, a dropped folder's files come as a folder picked
+   * with the device's dialog gives them: each with its path from the drop in `webkitRelativePath` ("Fotos/Vorher/1.jpg"),
+   * and `dropped` says which folders the drop held and what could not be read.
+   */
+  onFiles: (files: File[], dropped?: DroppedFolders) => void;
+  /**
+   * Take whole folders: their files, read down every level, and their folders. `maxEntries` bounds the reading (files
+   * and folders together), from the app's own budget, such as what one upload may hold; a drop with more takes nothing
+   * and calls `onTooMany`. Without `folders` a dropped folder brings nothing, as before.
+   */
+  folders?: { maxEntries: number; onTooMany?: () => void };
   /** Called with the dropped files `accept` ruled out, also when it took some of the others. */
   onReject?: (files: File[]) => void;
   accept?: string;
   disabled?: boolean;
 };
 
-type Target = { zone: HTMLElement; active: () => boolean; take: (files: File[]) => void };
+type Target = { zone: HTMLElement; active: () => boolean; take: (files: File[], dropped?: DroppedFolders) => void };
 /** The page's targets that are in place, so a drop goes to one of them: the innermost that may take it. */
 const targets = new Set<Target>();
 /** Which target a drop went to, decided once per drop (every target listens to it): none when a FileDrop took it. */
@@ -253,10 +311,10 @@ export const FileDropTarget = (incoming: FileDropTargetProps) => {
     const entry: Target = {
       zone: own,
       active,
-      take: (files: File[]) => {
+      take: (files: File[], dropped?: DroppedFolders) => {
         const taken = files.filter((file) => accepts(file, props.accept));
         const rejected = files.filter((file) => !taken.includes(file));
-        if (taken.length) props.onFiles(taken);
+        if (taken.length || dropped?.folders.length || dropped?.unreadable.length) props.onFiles(taken, dropped);
         if (rejected.length) props.onReject?.(rejected);
       },
     };
@@ -271,7 +329,20 @@ export const FileDropTarget = (incoming: FileDropTargetProps) => {
       const to = decide(event);
       // this page takes files: never let the browser open one and leave it
       event.preventDefault();
-      if (to === entry) entry.take([...(event.dataTransfer?.files ?? [])]);
+      if (to !== entry) return;
+      const folders = props.folders;
+      // the entries are only there while the drop is handled: taken now, read after
+      const entries = folders
+        ? [...(event.dataTransfer?.items ?? [])].flatMap((item) => {
+            const found = item.kind === "file" ? item.webkitGetAsEntry?.() : null;
+            return found ? [found] : [];
+          })
+        : [];
+      if (!folders || !entries.some((found) => found.isDirectory)) return entry.take([...(event.dataTransfer?.files ?? [])]);
+      void readDrop(entries, folders.maxEntries).then((read) => {
+        if (!read) return folders.onTooMany?.();
+        entry.take(read.files, { folders: read.folders, unreadable: read.unreadable });
+      });
     };
     const over = (event: DragEvent) => {
       if (carriesFiles(event)) event.preventDefault();

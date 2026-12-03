@@ -527,6 +527,10 @@ function measureInPage(options: InPage): DomResult {
     }
 
     // 4. Double lines: parallel, at most 1 px apart, sharing more than 1 px of length, of different elements.
+    // A floating layer (SelectionBar, UnsavedBar, ProgressTray) stands over the rows on purpose: its lines meet the rows'
+    // lines only by chance of the scroll, so lines are compared within one layer.
+    const layerOf = (element: Element) => element.closest(".k2-selbar, .k2-scroll > .k2-unsaved, .k2-tray");
+    const otherLayer = (a: Element, b: Element) => layerOf(a) !== layerOf(b);
     const collapsedPair = (a: Element, b: Element) => {
       const table = a.closest("table");
       return !!table && table === b.closest("table") && getComputedStyle(table).borderCollapse === "collapse";
@@ -541,7 +545,15 @@ function measureInPage(options: InPage): DomResult {
       for (const [index, a] of list.entries())
         for (const b of list.slice(index + 1)) {
           if (b.across0 - a.across1 > 1) break;
-          if (a.element === b.element || a.round || b.round || collapsedPair(a.element, b.element) || samePixels(a, b)) continue;
+          if (
+            a.element === b.element ||
+            a.round ||
+            b.round ||
+            collapsedPair(a.element, b.element) ||
+            samePixels(a, b) ||
+            otherLayer(a.element, b.element)
+          )
+            continue;
           const shared = Math.min(a.along1, b.along1) - Math.max(a.along0, b.along0);
           if (shared > 1)
             double.push(
@@ -562,7 +574,13 @@ function measureInPage(options: InPage): DomResult {
         // from line to line; lines at most 1 px apart are the double rule's
         const apart = b.across0 - a.across0;
         if (apart >= 16) break;
-        if (b.across0 - a.across1 <= 1 || a.element === b.element || collapsedPair(a.element, b.element)) continue;
+        if (
+          b.across0 - a.across1 <= 1 ||
+          a.element === b.element ||
+          collapsedPair(a.element, b.element) ||
+          otherLayer(a.element, b.element)
+        )
+          continue;
         const shared = Math.min(a.along1, b.along1) - Math.max(a.along0, b.along0);
         const shorter = Math.min(a.along1 - a.along0, b.along1 - b.along0);
         if (shared < 60 || shared < 0.9 * shorter) continue;
@@ -786,7 +804,7 @@ function measureInPage(options: InPage): DomResult {
     const seen = new Map(inSight.map((element) => [element, seenBox(element)] as const));
     // A floating bar (SelectionBar, UnsavedBar) stands over the rows on purpose; what is inside one bar still may not
     // lie over each other.
-    const floatingBar = (element: Element) => element.closest(".k2-selbar, .k2-scroll > .k2-unsaved");
+    const floatingBar = (element: Element) => element.closest(".k2-selbar, .k2-scroll > .k2-unsaved, .k2-tray");
     for (const [index, one] of inSight.entries())
       for (const other of inSight.slice(index + 1)) {
         if (one.contains(other) || other.contains(one)) continue;

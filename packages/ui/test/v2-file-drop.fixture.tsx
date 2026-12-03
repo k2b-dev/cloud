@@ -1,12 +1,13 @@
 import { createSignal, Show } from "solid-js";
 import { isServer } from "solid-js/web";
 import { LocaleProvider } from "../src/intl/locale";
-import { FileDrop, FileDropTarget, Pane, Row, Section, Text, Workspace } from "../src/v2";
+import { type DroppedFolders, FileDrop, FileDropTarget, Pane, Row, Section, Text, Workspace } from "../src/v2";
 
 // A note's page that takes pictures anywhere (`FileDropTarget`, "page"), a box of its own inside it that takes files
 // too ("box"), and, as an attach dialog holds it, a place to drop or pick files (`FileDrop`, "drop"); test of
 // src/v2/file-drop.browser.test.ts. `window.__k2Files` holds what each received as "<who>:<names>", the rejected as
-// "<who>-reject:<names>"; `window.__k2Off` turns the page's or the box's target off, or takes the box away. A panel out
+// "<who>-reject:<names>", the folders of a folder drop on the box as "box-folders:<paths>|<unreadable>";
+// `window.__k2Off` turns the page's or the box's target off, or takes the box away. A panel out
 // of sight holds a target of its own ("hidden").
 
 declare global {
@@ -16,8 +17,11 @@ declare global {
   }
 }
 
-const note = (what: string) => (files: File[]) => {
-  if (!isServer) window.__k2Files.push(`${what}:${files.map((file) => file.name).join(",")}`);
+const note = (what: string) => (files: File[], dropped?: DroppedFolders) => {
+  if (isServer) return;
+  // a file from a dropped folder says its path from the drop, as one picked with the folder dialog does
+  window.__k2Files.push(`${what}:${files.map((file) => file.webkitRelativePath || file.name).join(",")}`);
+  if (dropped) window.__k2Files.push(`${what}-folders:${dropped.folders.join(",")}|${dropped.unreadable.join(",")}`);
 };
 
 export const Fixture = () => {
@@ -39,7 +43,13 @@ export const Fixture = () => {
           />
           <div class="zz-box" style={{ position: "relative", height: "120px", margin: "0 20px" }}>
             <Show when={boxThere()}>
-              <FileDropTarget label="In den Kasten legen" onFiles={note("box")} disabled={boxOff()} />
+              <FileDropTarget
+                label="In den Kasten legen"
+                onFiles={note("box")}
+                disabled={boxOff()}
+                // the box takes whole folders, at most six entries in one drop (this test's own budget)
+                folders={{ maxEntries: 6, onTooMany: () => window.__k2Files.push("box-too-many") }}
+              />
             </Show>
           </div>
           <div class="zz-hidden" style={{ position: "relative", display: "none" }}>
