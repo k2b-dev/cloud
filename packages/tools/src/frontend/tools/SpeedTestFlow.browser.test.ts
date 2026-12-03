@@ -186,6 +186,21 @@ test("a run keeps every region in place, counts down, copies JSON and stops clea
       expect(await geometry(page)).toEqual(initial);
       await expectResultHierarchy(page);
       await expectCleanHistory(page);
+      // the arc and the download line take the app's colour from its token (as the shell sets it), the upload stays dashed
+      const colours = await page.evaluate(() => {
+        document.getElementById("app")!.style.setProperty("--k2-app", "#c2410c");
+        const stroke = (selector: string) => getComputedStyle(document.querySelector(selector)!);
+        return {
+          arc: stroke(".spd-gauge .spd-arc").stroke,
+          download: stroke(".spd-down").stroke,
+          upload: stroke(".spd-up").strokeDasharray,
+        };
+      });
+      expect({ arc: colours.arc, download: colours.download, dashed: colours.upload !== "none" }).toEqual({
+        arc: "rgb(194, 65, 12)",
+        download: "rgb(194, 65, 12)",
+        dashed: true,
+      });
       // the reading is the page's figure: large in the gauge, its label readable
       const gaugeFonts = await page.locator(".spd-gauge").evaluate((element) =>
         [...element.querySelectorAll<SVGTextElement>("text")].map((text) => ({
@@ -247,6 +262,20 @@ test("on a phone the time left and the stop stand whole beside the longest phase
         };
       }, stop);
       expect({ lang, ...line, left: /\d+ s\b/.test(line.left ?? "") }).toEqual({ lang, left: true, leftWhole: true, buttonWhole: true });
+      // the gauge shows the live value of the phase, or names the phase until its first value: never "no measurement"
+      const gauge = await page.locator(".spd-gauge").evaluate((element) => ({
+        value: element.querySelector(".spd-value")?.textContent,
+        label: element.querySelector(".spd-unit")?.textContent,
+      }));
+      expect({
+        lang,
+        label: gauge.label === phase || gauge.label === "Upload · Mbit/s",
+        value: gauge.label !== phase || gauge.value === "—",
+      }).toEqual({
+        lang,
+        label: true,
+        value: true,
+      });
       // after the run the statement stands whole too: the server is what gives way
       await page.clock.runFor(14_000);
       await settled(page);

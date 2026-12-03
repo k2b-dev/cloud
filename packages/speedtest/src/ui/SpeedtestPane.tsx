@@ -1,4 +1,4 @@
-import { Button, Canvas, Field, Notice, Pane, SegmentedControl, useToast } from "@k2b/ui/v2";
+import { Button, Canvas, Menu, Notice, Pane, SegmentedControl, useToast } from "@k2b/ui/v2";
 import { type JSX, Show } from "solid-js";
 import type { Mode } from "../engine";
 import { formatSpeedTestReading } from "./format";
@@ -7,6 +7,12 @@ import { type CliVariant, createSpeedtest, type Speedtest, type SpeedtestProps }
 
 export { speedTestMessages } from "./messages";
 export { type CliVariant, createSpeedtest, type Speedtest, speedtestSnippet } from "./speedtest-state";
+
+const RUNTIMES: readonly { value: CliVariant; label: string }[] = [
+  { value: "cloud", label: "Cloud CLI" },
+  { value: "node", label: "Node" },
+  { value: "bun", label: "Bun" },
+];
 
 const startLabel = (s: Speedtest) =>
   s.running() ? s.t().stop : s.state() === "done" || s.state() === "error" ? s.t().runAgain : s.t().startTest;
@@ -196,26 +202,26 @@ export default function SpeedtestPane(
             ),
             run: (
               <>
-                <Field label={t().runtime}>
-                  <SegmentedControl
-                    value={s.cliVariant()}
-                    onChange={(value) => s.setCliVariant(value as CliVariant)}
-                    options={[
-                      { value: "cloud", label: "Cloud CLI" },
-                      { value: "node", label: "Node" },
-                      { value: "bun", label: "Bun" },
-                    ]}
-                  />
-                </Field>
+                <Menu
+                  variant="text"
+                  icon="terminal-2"
+                  label={t().runtime}
+                  items={[
+                    {
+                      title: t().runtime,
+                      choice: s.cliVariant(),
+                      onChoose: (value) => s.setCliVariant(value as CliVariant),
+                      items: RUNTIMES.map((runtime) => ({ label: runtime.label, value: runtime.value })),
+                    },
+                  ]}
+                >
+                  {`${t().runtime} ${RUNTIMES.find((runtime) => runtime.value === s.cliVariant())?.label ?? ""}`}
+                </Menu>
+                <Button variant="text" icon="copy" onClick={() => void copy(s.snippet(), t().commandCopied)}>
+                  {t().copyCommand}
+                </Button>
               </>
             ),
-            command: {
-              label: t().command,
-              text: s.snippet(),
-              copy: (
-                <Button variant="ghost" icon="copy" label={t().copyCommand} onClick={() => void copy(s.snippet(), t().commandCopied)} />
-              ),
-            },
           }}
         />
       </Canvas>

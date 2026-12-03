@@ -338,46 +338,18 @@
   overflow-wrap: normal;
   word-break: normal;
 }
+/* under the terminal, quiet: the runtime and the copy of the command, as text in one row (the mockup draws the
+   terminal as the end of the column) */
 .spd-run {
   display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin-top: 16px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-top: 8px;
+  margin-left: -8px;
 }
 .spd-w {
   white-space: nowrap;
-}
-.spd-cmd {
-  display: grid;
-  grid-template-columns: 96px minmax(0, 1fr);
-  column-gap: 16px;
-  align-items: start;
-}
-.spd-cmd dt {
-  padding-top: 3px;
-  font: var(--k2-t-meta);
-  color: var(--k2-subtle);
-}
-.spd-cmd dd {
-  display: flex;
-  align-items: start;
-  gap: 8px;
-  min-width: 0;
-}
-.spd-cmd code {
-  flex: 1;
-  min-width: 0;
-  overflow-x: auto;
-  padding-top: 3px;
-  font: 12px/19px var(--k2-font-mono);
-  color: var(--k2-text);
-  white-space: pre-wrap;
-  overflow-wrap: normal;
-  word-break: normal;
-  scrollbar-width: none;
-}
-.spd-cmd code::-webkit-scrollbar {
-  display: none;
 }
 
 /* ── the phone (mockup container 600 px): one column, the measurement with its start first ── */
