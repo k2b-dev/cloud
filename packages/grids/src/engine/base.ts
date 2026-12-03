@@ -95,6 +95,15 @@ export class GridsBase {
   }
 
   /**
+   * Trusted Grids modules write their own metadata after the service's permission check.
+   * Uses the same actor, schema and retired-generation fences as record writes, without
+   * adding a record audit entry. Never accept caller-supplied SQL through this internal seam.
+   */
+  async writeOwn(actor: Actor, statements: Statement[]) {
+    return this.write(GRIDS, actor, statements);
+  }
+
+  /**
    * Every write runs in one transaction that opens and closes the actor context. Grids' own statements only. It
    * names the schema version its statements were built from: after a schema change in between, the base refuses it
    * ("schema_changed") instead of running it against other columns.

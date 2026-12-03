@@ -15,6 +15,7 @@ Bases as SQLite files in rsql. Plan: `cloud-dev/grids-sqlite` (slice 1). No rout
 Rules that hold here:
 
 - Every write is one transaction that sets the actor first; stamps come from SQL, never from parameters.
+- Trusted Grids modules write view/display metadata with `writeOwn(actor, statements)` after the service's permission check. It uses the actor, schema and retired-generation fences in one transaction, returns only the supplied statements' results, and adds no record audit entry. It never accepts SQL from a request or Code caller. Removing a table also removes its views and exact `display:<table>` key.
 - Rules are condition trees. Grids writes every CHECK and trigger itself; a base never carries SQL from outside.
 - Import opens the file read-only with `trusted_schema=OFF`, reads only real tables, and rebuilds DDL and triggers from the parsed schema.
 - Round trips per operation are pinned in `guards.test.ts`: insert 1, read 1, update 2, finalise 2.

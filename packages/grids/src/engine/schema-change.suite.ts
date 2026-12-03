@@ -3,7 +3,7 @@ import { applyChange, GridsBase } from "./base";
 import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
 import type { BaseSchema, Field, Table } from "./model";
 import { applySchema, continueAuditAfter, previewSchema, retire, schemaVersions, unretire } from "./schema-change";
-import { GridsDbError, type Host } from "./store";
+import { type BaseStore, GridsDbError, type Host } from "./store";
 
 const code = async (p: Promise<unknown>) =>
   p.then(
@@ -49,6 +49,85 @@ export function schemaChangeSuite(host: Host) {
       await base.insert(anna, "orders", { customer_id: mia, note: "12" });
       return { base, mia, tom };
     };
+
+    test("own metadata writes use one guarded actor turn without record audit", async () => {
+      const base = await empty();
+      await apply(base, withTables(1, customers));
+      let writes = 0;
+      const store: BaseStore = {
+        name: base.store.name,
+        query: (sql, params) => base.store.query(sql, params),
+        transaction: (statements) => {
+          writes++;
+          return base.store.transaction(statements);
+        },
+        exportFile: () => base.store.exportFile(),
+        duplicate: (target) => base.store.duplicate(target),
+      };
+      const own = new GridsBase(store, base.schema, frozenClock());
+      const statements = [
+        {
+          sql: "INSERT INTO grids_views (table_name, name, kind, config) VALUES (?, ?, 'table', json_object('actor', (SELECT actor FROM grids_context), 'at', (SELECT now FROM grids_context))) RETURNING id, config",
+          params: ["customer", "All"],
+          mode: "query" as const,
+        },
+        { sql: "INSERT INTO grids_meta (key, value) VALUES (?, ?)", params: ["display:customer", "{}"] },
+      ];
+      expect(await code(own.tx(anna, statements))).toBe("statement");
+      const result = await own.writeOwn(ben, statements);
+      expect(writes).toBe(1);
+      expect(result).toHaveLength(2);
+      expect(result[0]!.data![0]!.id).toBe(1);
+      expect(JSON.parse(String(result[0]!.data![0]!.config))).toEqual({ actor: ben.id, at: "2026-11-29T12:00:00.000Z" });
+      expect(await store.query("SELECT actor, now FROM grids_context")).toEqual([{ actor: null, now: null }]);
+      expect(await store.query("SELECT count(*) AS n FROM grids_meta WHERE key = 'expect'")).toEqual([{ n: 0 }]);
+      expect(await store.query("SELECT count(*) AS n FROM grids_audit")).toEqual([{ n: 0 }]);
+      // A failure rolls back the complete batch and its context.
+      expect(
+        await code(
+          own.writeOwn(anna, [
+            { sql: "UPDATE grids_views SET name = 'Changed' WHERE id = 1" },
+            { sql: "INSERT INTO grids_meta (key, value) VALUES ('display:customer', '{}')" },
+          ]),
+        ),
+      ).toBe("unique");
+      expect(await store.query("SELECT name FROM grids_views")).toEqual([{ name: "All" }]);
+      expect(await store.query("SELECT actor, now FROM grids_context")).toEqual([{ actor: null, now: null }]);
+    });
+
+    test("own metadata writes refuse stale schemas and retired generations before touching settings", async () => {
+      const base = await empty();
+      await apply(base, withTables(1, customers));
+      const stale = await GridsBase.open(base.store, frozenClock());
+      await apply(base, withTables(base.schema.version, { ...customers, label: "People" }));
+      const write = [{ sql: "INSERT INTO grids_meta (key, value) VALUES ('display:customer', '{}')" }];
+      expect(await code(stale.writeOwn(anna, write))).toBe("schema_changed");
+      await retire(base.store, "settings-restore");
+      expect(await code(base.writeOwn(anna, write))).toBe("restoring");
+      expect(await base.store.query("SELECT key FROM grids_meta WHERE key IN ('display:customer', 'expect')")).toEqual([]);
+      expect(await base.store.query("SELECT actor, now FROM grids_context")).toEqual([{ actor: null, now: null }]);
+    });
+
+    test("removing a table clears its display and views without changing another table's settings", async () => {
+      const { base } = await seeded();
+      await base.writeOwn(anna, [
+        {
+          sql: "INSERT INTO grids_meta (key, value) VALUES ('display:customer', '{}'), ('display:orders', '{}'), ('display:orders_archive', '{}')",
+        },
+        {
+          sql: "INSERT INTO grids_views (table_name, name, kind, config) VALUES ('customer', 'Customers', 'table', '{}'), ('orders', 'Orders', 'table', '{}')",
+        },
+      ]);
+      await apply(base, withTables(base.schema.version, customers));
+      expect(await base.store.query("SELECT key FROM grids_meta WHERE key LIKE 'display:%' ORDER BY key")).toEqual([
+        { key: "display:customer" },
+        { key: "display:orders_archive" },
+      ]);
+      expect(await base.store.query("SELECT table_name FROM grids_views")).toEqual([{ table_name: "customer" }]);
+      await apply(base, withTables(base.schema.version, customers, orders));
+      expect(await base.store.query("SELECT value FROM grids_meta WHERE key = 'display:orders'")).toEqual([]);
+      expect(await base.store.query("SELECT id FROM grids_views WHERE table_name = 'orders'")).toEqual([]);
+    });
 
     test("tables come into an empty base and enforce their rules at once", async () => {
       const base = await empty();

@@ -381,6 +381,8 @@ following page is empty. A request exceeding the base's response-size budget
 returns HTTP 413; retry with a smaller limit.
 Record IDs are not reused after deletion or after removing and recreating a
 table with the same name; retained history stays attached to its original ID.
+Removing a v2 table also removes its saved views and display settings. A new
+table with that name starts without those settings.
 
 ### Control record changes
 
