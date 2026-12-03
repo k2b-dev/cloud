@@ -1744,6 +1744,8 @@ export function ChatWorkspaceView(
    */
   const focusOpened = (frames = 10) =>
     requestAnimationFrame(() => {
+      // a document that does not hold the focus (the panel while the person works in its host page) never takes it
+      if (!document.hasFocus()) return;
       const active = document.activeElement;
       if (active && active !== document.body && active instanceof HTMLElement && active.checkVisibility()) return;
       const back = [
