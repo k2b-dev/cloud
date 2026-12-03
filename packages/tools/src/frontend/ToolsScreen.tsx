@@ -76,7 +76,12 @@ export default function ToolsScreen(props: {
   ];
   return (
     <>
-      <V2WorkspaceNavigation label={open()?.name ?? t().appName} groups={groups()} />
+      <V2WorkspaceNavigation
+        label={open()?.name ?? t().appName}
+        groups={groups()}
+        // public tool pages: a signed-out visitor's phone bar has no search, so the phone menu offers this one
+        search={{ label: toolSearchMessages.resolve([locale()]).t.searchTools, icon: "search", onClick: () => void search() }}
+      />
       <Workspace
         sidebar={
           <Nav

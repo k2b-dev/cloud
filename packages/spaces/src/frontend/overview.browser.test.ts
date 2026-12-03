@@ -246,7 +246,12 @@ describe("the Spaces home on v2", () => {
           });
         }),
       );
-      await tab.locator('[data-k2-part="Nav"]').getByRole("button", { name: "Search Spaces", exact: true }).click();
+      // exactly one search, in the sidebar's title row beside New task, and none among its entries (#5191)
+      const nav = tab.locator('[data-k2-part="Nav"]');
+      expect(await nav.locator(".k2-nav-title").getByRole("button", { name: "Search Spaces", exact: true }).count()).toBe(1);
+      expect(await nav.locator(".k2-nav-groups").getByText("Search Spaces", { exact: true }).count()).toBe(0);
+      expect(await nav.getByRole("button", { name: "Search Spaces", exact: true }).count()).toBe(1);
+      await nav.locator(".k2-nav-title").getByRole("button", { name: "Search Spaces", exact: true }).click();
       await tab.waitForFunction(() => (window as unknown as { searchOpened?: boolean }).searchOpened === true);
       expect(opened).toEqual([{ scope: { appId: "spaces", label: "Spaces", icon: "ti ti-layout-kanban" } }]);
       expect(errors).toEqual([]);
