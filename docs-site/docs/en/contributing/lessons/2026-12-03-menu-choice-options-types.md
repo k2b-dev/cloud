@@ -1,0 +1,6 @@
+### Choice options carried links the menu never followed
+
+- **What happened:** The v2 chat page's thread picker and a place's menu were choice sections whose entries had `href` and `onNavigate` but whose section had no `onChoose`. Choosing an entry closed the menu and opened nothing (#5315). Mail's offered times were options with an `onClick` that the menu never ran; the section's `onChoose` happened to do the same deed.
+- **Root cause:** A choice section draws its entries as radio options and reports the chosen value only to `onChoose`. It ignores an option's link, deed, tick, submenu and panel. The types allowed all of them, and `onChoose` was optional, so the mistake compiled.
+- **Error class:** A data shape whose runtime ignores fields that its type still accepts.
+- **Guard:** `MenuSection` is a discriminated union. A `MenuChoiceSection` needs `choice` and `onChoose`, and its `MenuChoiceItem` options forbid `href`, `onNavigate`, `onClick`, `checked`, `page`, `items` and `panel` with `?: never`, so an entry made as a `MenuItem` elsewhere is refused too. `menu-choice.typecheck.ts` holds a `@ts-expect-error` for each refused shape; with the old types each directive was unused. A typecheck of all workspaces found the chat, Mail and demo callers.
