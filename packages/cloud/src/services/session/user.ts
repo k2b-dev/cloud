@@ -6,10 +6,11 @@ import { accountLockedSql } from "../account-lock";
 import { buildRoles } from "../accounts/authz";
 import { resolveProviderProfile } from "../accounts/base-user";
 import { managedGroupIdsSubquery } from "../accounts/group-sql";
-import { adminSql, reservedEmergencyIdentitySql } from "../accounts/identity";
+import { adminSql } from "../accounts/identity";
 import { buildIpaUserData, emptyIpaUserData, userIpaDataColumns, userIpaDataJoin } from "../accounts/ipa-data";
 import { resolveAccountExpires } from "../accounts/model";
 import { setRailCacheVersion } from "../rail-snapshot";
+import { reservedSessionMethodBlockedSql } from "./policy";
 import { sharedWorkstationIdleSeconds } from "./shared-workstation";
 
 type DbRow = Record<string, unknown>;
@@ -161,8 +162,7 @@ const loadSessionRow = async (
 ): Promise<{ row: DbRow; idle: SessionIdle | null } | null> => {
   const [row] = await query<DbRow[]>`
     SELECT ${projection}, sf.pwa_device_id AS pwa_device_id,
-      (${reservedEmergencyIdentitySql("u")} AND
-        (sf.sign_in_method IS DISTINCT FROM 'admin_token' OR sf.pwa_device_id IS NOT NULL OR sf.app_device_id IS NOT NULL)) AS reserved_method_blocked,
+      ${reservedSessionMethodBlockedSql("u", "sf")} AS reserved_method_blocked,
       EXTRACT(EPOCH FROM now() - sf.last_input_at)::float8 AS idle_seconds, (
       SELECT value FROM settings.entries WHERE key = 'user.category.' ||
         CASE WHEN u.provider = 'ipa' THEN 'freeipa' WHEN u.profile = 'guest' THEN 'guest' ELSE 'login' END || '.enabled'
@@ -185,8 +185,7 @@ const loadSessionRow = async (
     // Unknown legacy origins require one token sign-in, including writes by old processes during rollout.
     await query`UPDATE auth.session_families sf SET revoked_at=now(),revocation_reason='reserved_account_policy'
       FROM auth.users u WHERE sf.sid=${params.sid}::uuid AND sf.user_id=u.id AND sf.revoked_at IS NULL
-        AND ${reservedEmergencyIdentitySql("u")}
-        AND (sf.sign_in_method IS DISTINCT FROM 'admin_token' OR sf.pwa_device_id IS NOT NULL OR sf.app_device_id IS NOT NULL)`;
+        AND ${reservedSessionMethodBlockedSql("u", "sf")}`;
     return null;
   }
   if (!(await decodeAccountCategoryEnabled(row.category_enabled))) return null;

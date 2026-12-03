@@ -58,6 +58,9 @@ remove its Cloud Login devices directly after a recent token sign-in.
 Existing sessions without a recorded token sign-in end on their next validation.
 This includes older token sessions whose sign-in method was not recorded:
 sign in again with `ADMIN_LOGIN_TOKEN` after the update.
+Existing OAuth sign-ins for this account also end once during the update. Run
+`cld login` again for command-line access. App-PWA devices paired from a session
+without recorded token sign-in no longer work; pair them again after token sign-in.
 Directory locks and expiry, and signing out everywhere, still take effect; the
 audit records when no usable administrator remains.
 

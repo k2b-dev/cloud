@@ -5,6 +5,7 @@ import * as settings from "@k2b/cloud/services/settings";
 import { decodeJwt, generateKeyPair, jwtVerify } from "jose";
 import { z } from "zod";
 import { databaseSuite, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { migrateSessionSignInMethods } from "../migrate/core/auth";
 import type { OAuthNewAccessNotice } from "../notifications";
 import { notifyPendingOAuthNewAccess } from "./identity-oauth-device-approval";
 import { createIdentityOAuthIssuanceRoutes } from "./identity-oauth-issuance";
@@ -549,6 +550,69 @@ const epochAuthorityFixture = async (notify?: (notice: OAuthNewAccessNotice) => 
 };
 
 withDatabase("Core OAuth issuance authority database resolution", () => {
+  test.each(["local", "ipa"] as const)("session-method upgrade ends only reserved local account refresh families (%s)", (provider) =>
+    withFrozenTime(async () => {
+      const f = await epochAuthorityFixture();
+      try {
+        await sql`UPDATE auth.users SET uid='admin',provider=${provider} WHERE id=${f.userId}::uuid`;
+        const family = await f.reserve({ status: "active" });
+        const pending = await f.reserve();
+        const ordinary = await f.reserve({ status: "active", userId: f.otherUserId });
+        const ended = await f.reserve({ status: "revoked" });
+        await sql`UPDATE oauth.refresh_token_families SET revoked_reason='previous_reason' WHERE id=${ended.id}::uuid`;
+        const nonce = crypto.randomUUID();
+        const [token] = await sql<{ id: string }[]>`INSERT INTO oauth.refresh_tokens(family_id,token_prefix,secret_hash,generation,status,
+          expires_at,authority_nonce,authority_reserved_at,authority_scopes,authority_audiences)
+          VALUES (${family.id}::uuid,${crypto.randomUUID().replaceAll("-", "").slice(0, 24)},'unused',1,'issuing',now()+interval '2 minutes',
+            ${nonce}::uuid,now(),ARRAY['openid','offline_access'],ARRAY['cloud',${f.clientId}]) RETURNING id`;
+        // Model the schema before this release, then exercise the actual startup step.
+        await sql`ALTER TABLE auth.session_families DROP COLUMN sign_in_method`;
+        await migrateSessionSignInMethods();
+        for (const id of [family.id, pending.id]) {
+          const [row] = await sql`SELECT status,revoked_at,revoked_reason FROM oauth.refresh_token_families WHERE id=${id}::uuid`;
+          expect(row.status).toBe(provider === "local" ? "revoked" : id === family.id ? "active" : "reserved");
+          if (provider === "local") {
+            expect(row.revoked_at).not.toBeNull();
+            expect(row.revoked_reason).toBe("reserved_account_policy");
+          }
+        }
+        expect((await f.issue({ kind: "refresh_token", tokenId: token!.id, nonce })).status).toBe(provider === "local" ? 403 : 200);
+        expect((await sql`SELECT status FROM oauth.refresh_token_families WHERE id=${ordinary.id}::uuid`)[0].status).toBe("active");
+        expect((await sql`SELECT revoked_reason FROM oauth.refresh_token_families WHERE id=${ended.id}::uuid`)[0].revoked_reason).toBe(
+          "previous_reason",
+        );
+        const current = await f.reserve({ status: "active" });
+        await migrateSessionSignInMethods();
+        expect((await sql`SELECT status FROM oauth.refresh_token_families WHERE id=${current.id}::uuid`)[0].status).toBe("active");
+      } finally {
+        await migrateSessionSignInMethods();
+        await f.cleanup();
+      }
+    }),
+  );
+
+  test("session-method upgrade rolls its marker and refresh-family change back together", () =>
+    withFrozenTime(async () => {
+      const f = await epochAuthorityFixture();
+      try {
+        await sql`UPDATE auth.users SET uid='admin' WHERE id=${f.userId}::uuid`;
+        const family = await f.reserve({ status: "active" });
+        await expect(
+          sql.begin(async (tx) => {
+            await tx`ALTER TABLE auth.session_families DROP COLUMN sign_in_method`;
+            await migrateSessionSignInMethods(tx);
+            expect((await tx`SELECT status FROM oauth.refresh_token_families WHERE id=${family.id}::uuid`)[0].status).toBe("revoked");
+            throw new Error("Abort upgrade");
+          }),
+        ).rejects.toThrow("Abort upgrade");
+        expect((await sql`SELECT status FROM oauth.refresh_token_families WHERE id=${family.id}::uuid`)[0].status).toBe("active");
+        const [column] = await sql`SELECT 1 FROM information_schema.columns WHERE table_schema='auth'
+        AND table_name='session_families' AND column_name='sign_in_method'`;
+        expect(column).toBeDefined();
+      } finally {
+        await f.cleanup();
+      }
+    }));
   test("signed access and ID claims exclude personal groups and retain ordinary ancestors", () =>
     withFrozenTime(async () => {
       const f = await epochAuthorityFixture();
