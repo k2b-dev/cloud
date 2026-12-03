@@ -173,6 +173,8 @@ export type TrashEntry = {
   name: string;
   directory: boolean;
   deletedAt: string | null;
+  /** The display name of the person who deleted it, where Files recorded the deletion and knows their name. */
+  deletedBy?: string;
   state?: "pending" | "trashed" | "restoring";
   error?: string;
 };
@@ -316,11 +318,12 @@ export const BrowseQuerySchema = BrowseOptionsSchema.extend({
   path: z.string().max(4096).default(""),
   after: z.string().max(16384).optional(),
 });
+export const DownloadInputSchema = z.object({ path: z.string().min(1).max(4096) });
 /**
- * `intent` says why the lease is asked for: `open` to show the file (a preview, the browser's viewer, reading it), `download`
- * to save it. The person's recent entries remember which; it changes nothing else.
+ * A single-file lease. `intent` says why it is asked for: `open` to show the file (a preview, the browser's viewer,
+ * reading it), `download` to save it. The person's recent entries remember which; it changes nothing else.
  */
-export const DownloadInputSchema = z.object({ path: z.string().min(1).max(4096), intent: z.enum(["open", "download"]).default("open") });
+export const DownloadLeaseInputSchema = DownloadInputSchema.extend({ intent: z.enum(["open", "download"]).default("open") });
 export const SEARCH_SORTS = ["relevance", "name", "modified", "size"] as const;
 export type SearchSort = (typeof SEARCH_SORTS)[number];
 /** Filegate rejects queries with more than eight words. */

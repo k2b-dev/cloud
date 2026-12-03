@@ -123,8 +123,8 @@ export function toNewsList(entries: readonly ActivityEntry[]): StartNews[] {
 
 /**
  * What this person did lately, by thing: the files they opened (recent marks) and their own changes (Activity, first
- * page), the newer of both per thing, newest first. A row says what was done: "geöffnet" for a mark, the change's deed
- * otherwise. Opening and downloading leave the same mark, so a download reads as "geöffnet".
+ * page), the newer of both per thing, newest first. A row says what was done: "geöffnet" or "heruntergeladen" for a mark
+ * (only saving a file marks it downloaded), the change's deed otherwise.
  */
 export function recentRows(marks: readonly MarkedEntry[], own: readonly ActivityEntry[], bases: readonly BaseSummary[]): StartRow[] {
   const rows = new Map<string, StartRow>();
@@ -133,7 +133,7 @@ export function recentRows(marks: readonly MarkedEntry[], own: readonly Activity
     const seen = rows.get(key);
     if (!seen || seen.time < row.time) rows.set(key, row);
   };
-  for (const mark of marks) keep({ base: mark.base, entry: mark.entry, what: "opened", time: mark.markedAt });
+  for (const mark of marks) keep({ base: mark.base, entry: mark.entry, what: mark.kind ?? "opened", time: mark.markedAt });
   const byId = new Map(bases.map((base) => [base.id, base]));
   for (const entry of own) {
     if (entry.state !== "done" || !OWN_DEEDS.has(entry.action)) continue;

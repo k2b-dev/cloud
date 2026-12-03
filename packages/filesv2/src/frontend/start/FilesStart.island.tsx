@@ -1,32 +1,18 @@
 import { startOfDay } from "@k2b/stdlib";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Avatar, Button, Canvas, Icon, Nav, type NavTreeNode, Notice, navTree, Pane, useToast, Workspace } from "@k2b/ui/v2";
+import { Avatar, Button, Canvas, Icon, Notice, Pane, useToast, Workspace } from "@k2b/ui/v2";
 import { createSignal, For, type JSX, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { BaseSummary, FileEntry, MarkedEntry } from "../../contracts";
 import { baseLabel } from "../base-label";
 import { type PreviewVariant, previewSource, previewUrl } from "../preview-client";
 import { activityUrl, filesUrl } from "../urls";
+import { entrySign } from "../v2/entry-sign";
+import { createAction, FilesNav } from "../v2/files-nav";
+import { storageIcon } from "../v2/files-places";
 import { type StartMessages, useStartMessages } from "./start-messages";
 import { FAVORITES_ROW, type FilesStartProps, type StartNews, type StartRow } from "./start-model";
-
-/** The sign of a thing by its kind: the symbol and colour of `Mark`, the type on its corner. */
-export function entrySign(entry: { name: string; directory: boolean }): { icon: string; color: string; kind?: string } {
-  if (entry.directory) return { icon: "folder", color: "#2563eb" };
-  const ext = entry.name.includes(".") ? entry.name.split(".").at(-1)!.toLowerCase() : "";
-  if (ext === "pdf") return { icon: "file-type-pdf", color: "#dc2626", kind: "PDF" };
-  if (["jpg", "jpeg", "png", "gif", "webp", "heic", "svg"].includes(ext))
-    return { icon: "photo", color: "#0d9488", kind: ext.slice(0, 4).toUpperCase() };
-  if (["xls", "xlsx", "ods", "csv"].includes(ext)) return { icon: "table", color: "#15803d", kind: "XLS" };
-  if (["doc", "docx", "odt", "rtf", "txt"].includes(ext)) return { icon: "file-text", color: "#1d4ed8", kind: "DOC" };
-  if (["ppt", "pptx", "odp"].includes(ext)) return { icon: "presentation", color: "#c2410c", kind: "PPT" };
-  if (ext === "md") return { icon: "markdown", color: "#52525b", kind: "MD" };
-  if (["mp4", "mov", "webm", "mkv"].includes(ext)) return { icon: "movie", color: "#7c3aed", kind: "VID" };
-  if (["zip", "tar", "gz", "7z"].includes(ext)) return { icon: "file-zip", color: "#b45309", kind: "ZIP" };
-  if (["dxf", "dwg"].includes(ext)) return { icon: "ruler-2", color: "#0284c7", kind: ext.toUpperCase() };
-  return { icon: "file", color: "#71717a" };
-}
 
 /**
  * The picture of a thing from Files' preview service, for the kinds it draws as a picture (photos, PDFs, Office
@@ -45,20 +31,12 @@ const placeOf = (storage: string, path: string) => {
   const folders = parentOf(path).split("/").filter(Boolean);
   return folders.length ? `${storage} › ${folders.at(-1)}` : storage;
 };
-/** The sign of a storage, the same in the sidebar's tree and before a row's place: a home or a group. */
-const storageIcon = (base: { kind: BaseSummary["kind"] }) => (base.kind === "users" ? "home" : "users");
 /** The folder the thing lies in, or its storage at the top. */
 const folderOf = (storage: string, path: string) => parentOf(path).split("/").filter(Boolean).at(-1) ?? storage;
 
 /** The day a time belongs to in the person's zone, as `YYYY-MM-DD`. */
 const dayOf = (iso: string, timeZone: string) =>
   new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
-
-const treeKey = (baseId: string, path: string) => `${baseId}\u0000${path}`;
-const splitKey = (key: string) => {
-  const at = key.indexOf("\u0000");
-  return { baseId: key.slice(0, at), path: key.slice(at + 1) };
-};
 
 /**
  * "Zuletzt", the start page of Files (cloud-dev/files-v2-mockup v4, image 14): the favorites as tiles, what this person
@@ -125,90 +103,11 @@ export default function FilesStart(props: FilesStartProps) {
     return days;
   };
 
-  // ── the folder tree of the sidebar: each storage loads its folders the first time it opens ──
-  const [children, setChildren] = createSignal<Record<string, { items: FileEntry[]; next: string | null }>>({});
-  const loadFolders = async (key: string, after?: string) => {
-    const { baseId, path } = splitKey(key);
-    const response = await apiClient.bases[":baseId"].entries.$get({ param: { baseId }, query: { path, after, type: "directories" } });
-    if (!response.ok) throw new Error(String(response.status));
-    const page = await response.json();
-    setChildren((current) => ({
-      ...current,
-      [key]: { items: [...(after ? (current[key]?.items ?? []) : []), ...page.items.filter((entry) => entry.directory)], next: page.next },
-    }));
-  };
-  const node = (baseId: string, entry: FileEntry): NavTreeNode => {
-    const key = treeKey(baseId, entry.path);
-    const loaded = children()[key];
-    return {
-      key,
-      label: entry.name,
-      icon: "folder",
-      href: filesUrl(baseId, entry.path),
-      ...(loaded ? { children: loaded.items.map((child) => node(baseId, child)), more: loaded.next ? true : undefined } : { branch: true }),
-    };
-  };
-  const tree = () =>
-    props.bases.map((base): NavTreeNode => {
-      const key = treeKey(base.id, "");
-      const loaded = children()[key];
-      return {
-        key,
-        label: label(base),
-        icon: storageIcon(base),
-        href: filesUrl(base.id),
-        dot: base.status === "existing" ? undefined : "warn",
-        ...(base.status !== "existing"
-          ? {}
-          : loaded
-            ? { children: loaded.items.map((entry) => node(base.id, entry)), more: loaded.next ? true : undefined }
-            : { branch: true }),
-      };
-    });
-
-  // "Neu" and the trash lead to the person's own storage, where the old folder view creates and keeps deleted things;
-  // without one (no home, or a machine's) neither is offered, never another storage in its place
-  const home = () => props.bases.find((base) => base.kind === "users" && !base.owner && base.status === "existing");
-  const create = () => {
-    const own = home();
-    return own ? { label: t().create, icon: "plus", href: filesUrl(own.id) } : undefined;
-  };
-  const trash = () => {
-    const own = home();
-    return own ? [{ label: t().trash, icon: "trash", href: `${filesUrl(own.id)}&view=trash` }] : undefined;
-  };
-  const nav = () => (
-    <Nav
-      title={t().files}
-      icon="folders"
-      primary={create()}
-      foot={trash()}
-      groups={[
-        {
-          items: [
-            { label: t().recent, icon: "clock", href: "/app/filesv2", current: true },
-            { label: t().activity, icon: "history", href: activityUrl({ actor: "me" }) },
-            { label: t().shares, icon: "world-share", href: "/app/filesv2?view=shares", count: props.shareCount || undefined },
-          ],
-        },
-        {
-          label: t().storage,
-          tree: navTree({
-            label: t().folders,
-            items: tree(),
-            load: (key) => loadFolders(key),
-            loadMore: (key) => {
-              const next = key ? children()[key]?.next : null;
-              return key && next ? loadFolders(key, next) : Promise.resolve();
-            },
-          }),
-        },
-      ]}
-    />
-  );
-
   return (
-    <Workspace sidebar={nav()} primary={create()}>
+    <Workspace
+      sidebar={<FilesNav bases={props.bases} shareCount={props.shareCount} current="recent" />}
+      primary={createAction(props.bases, t().create)}
+    >
       <Pane label={t().recent}>
         <Canvas label={t().recent}>
           {/* one drawing with its own column beside it: the column gives way below 1000 px of the page (mockup v4) */}

@@ -19,7 +19,10 @@ registerSsrTestPlugin({ dev: true, rootDir: resolve(import.meta.dir, "../../..")
 const { defineApp } = await import("@k2b/cloud");
 const { Layout } = await import("@k2b/cloud/ssr");
 const { default: FilesStart } = await import("./FilesStart.island");
+const { default: FilesTrash } = await import("../trash/FilesTrash.island");
+const { default: FilesShares } = await import("../shares/FilesShares.island");
 const fixtures = await import("./files-start.fixture");
+const pages = await import("../v2/files-pages.fixture");
 const settings = await import("@k2b/cloud/server/middleware/settings");
 const consent = await import("@k2b/cloud/ssr/panel-consent");
 const spies = [
@@ -72,9 +75,23 @@ const server = new Hono<Env>()
           fullWidth: true,
           fullPage: true,
           headTitle: "page",
-          title: [{ title: "Dateien" }, { title: "Zuletzt" }],
+          title: [
+            { title: "Dateien" },
+            {
+              title: c.req.query("state")?.startsWith("papierkorb")
+                ? "Papierkorb"
+                : c.req.query("state")?.startsWith("freigabe")
+                  ? "Freigaben"
+                  : "Zuletzt",
+            },
+          ],
           get children() {
-            const state = fixtures.startStates[c.req.query("state") ?? "zuletzt"] ?? fixtures.startStates.zuletzt!;
+            const name = c.req.query("state") ?? "zuletzt";
+            const trash = pages.trashStates[name];
+            if (trash) return createComponent(FilesTrash, trash());
+            const shares = pages.sharesStates[name];
+            if (shares) return createComponent(FilesShares, shares());
+            const state = fixtures.startStates[name] ?? fixtures.startStates.zuletzt!;
             return createComponent(FilesStart, state());
           },
         }),
@@ -250,6 +267,56 @@ for (const state of Object.keys(expectations))
         const list = await page.locator(".fz-page > .fz").first().boundingBox();
         expect(list!.width).toBeGreaterThan(width < 600 ? 340 : 700);
         // nothing reaches past the screen's edge
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+/** What the trash and the shares must show (images 19 and 18), beyond the layout rules. */
+const pageExpectations: Record<string, (page: Page, width: number) => Promise<void>> = {
+  papierkorb: async (page, width) => {
+    await page.getByText("Papierkorb von Werkstatt").first().waitFor({ state: "visible" });
+    await page.getByText("Alter Entwurf.pdf").filter({ visible: true }).first().waitFor({ state: "visible" });
+    await page.getByText("Noch unbestätigt").filter({ visible: true }).first().waitFor({ state: "visible" });
+    if (width >= 600) {
+      await page.getByText("6 Einträge · bleiben, bis die Administration leert").first().waitFor({ state: "visible" });
+      expect(await page.getByRole("button", { name: "Alter Entwurf.pdf wiederherstellen" }).count()).toBe(1);
+    }
+  },
+  "papierkorb-leer": async (page) => {
+    await page.getByText("Der Papierkorb dieser Ablage ist leer.", { exact: false }).first().waitFor({ state: "visible" });
+  },
+  freigaben: async (page, width) => {
+    await page.getByText("Front für Kundin").filter({ visible: true }).first().waitFor({ state: "visible" });
+    if (width >= 600) await page.getByText("2 laufen in 3 Tagen ab").first().waitFor({ state: "visible" });
+    // the ended links stand under their own tab
+    expect(await page.getByText("Aufmaß für Monteur").filter({ visible: true }).count()).toBe(0);
+  },
+  "freigabe-offen": async (page) => {
+    await page.getByText("Notiz für Besucher").filter({ visible: true }).first().waitFor({ state: "visible" });
+    await page.getByText("3 aus 2 Netzen").filter({ visible: true }).first().waitFor({ state: "visible" });
+    await page.getByRole("button", { name: "Widerrufen" }).first().waitFor({ state: "visible" });
+  },
+  "freigaben-beendet": async (page) => {
+    await page.getByText("Aufmaß für Monteur").filter({ visible: true }).first().waitFor({ state: "visible" });
+    expect(await page.getByText("Front für Kundin").filter({ visible: true }).count()).toBe(0);
+  },
+};
+
+for (const state of Object.keys(pageExpectations))
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+  ] as const)
+    test(`the trash and the shares keep the v2 rules at ${width} px (${state})`, async () => {
+      const { page, context, errors } = await open(state, width, height);
+      try {
+        await pageExpectations[state]!(page, width);
+        await shoot(page, `page-${state}`, width);
+        const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
+        expect({ width, problems: layout.problems }).toEqual({ width, problems: [] });
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
         expect(errors).toEqual([]);
       } finally {

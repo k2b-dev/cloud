@@ -68,6 +68,7 @@ export const startMessages = i18n.define({
         (
           ({
             opened: "opened",
+            downloaded: "downloaded",
             "file.create": "created",
             "folder.create": "created",
             "file.upload": "uploaded",
@@ -159,6 +160,7 @@ export const startMessages = i18n.define({
         (
           ({
             opened: "geöffnet",
+            downloaded: "heruntergeladen",
             "file.create": "angelegt",
             "folder.create": "angelegt",
             "file.upload": "hochgeladen",
