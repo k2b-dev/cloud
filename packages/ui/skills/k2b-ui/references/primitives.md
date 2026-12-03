@@ -510,7 +510,9 @@ link; this content rule deliberately uses only the row's link. A `Row`:
 - lead: `mark` (the thing's `Mark`: a base, a file with its thumbnail, a
   table; 24 px, 32 in a list that shows pictures of its things (a mark
   with `image` or `kind`, and the folders beside them); a row with a mark
-  is 44 px, on the phone 56 with a mark of 40), or `avatar`, or
+  is 44 px, on the phone 56 with a mark of 40; a row of two or three lines
+  among people, and in a `VirtualList` of two or three lines, leads with
+  32 at every width, its marks and people alike), or `avatar`, or
   `state: { status, label }` (a run or a job: the dot of its state, `app`
   for running, named by `label` for assistive technology), or a
   quiet `icon` for a plain place or deed (`iconColor` gives it the data
@@ -631,7 +633,7 @@ Row keys must be unique. For a repeated key, the first row wins and development 
 Unbounded rows use `VirtualList` for a list, or `Table virtual={{ restoreKey, lines? }}` for a table. Both use the same
 ui-sdk virtualizer. `VirtualList` replaces `List`/`For`: `items` is the app's flattened rows, including the server page, `rowKey` is stable,
 `label` names it, `restoreKey` is stable within the URL, `lines` matches the child `Row` (and `marked` reserves its
-one-line mark/avatar), `children(row, index)` makes only mounted rows. `group(row) => { key, label, count?, action? }` groups
+one-line mark/avatar; each row is exactly its slot, every line cut to one with "…"), `children(row, index)` makes only mounted rows. `group(row) => { key, label, count?, action? }` groups
 consecutive rows with sticky heads; `action` is one quiet text action at the end of the head's line, and a head follows a
 changed label, count or action. Every entry, a head too, is an item of the list and says where it stands among all of them. Ordinary `List` loads none of the virtualization code.
 
