@@ -9283,6 +9283,10 @@
 .k2-ui .k2-mi:is([data-highlighted], [data-open]) {
   background: var(--k2-n100);
 }
+/* a menu that leaves the focus where it is (Menu keepFocus): the pointer marks its entry by hovering, without a focus */
+.k2-ui .k2-menu[data-keep-focus] .k2-mi:not([data-disabled]):hover {
+  background: var(--k2-n100);
+}
 .k2-ui .k2-mi[data-danger],
 .k2-ui .k2-mi[data-danger] .k2-icon {
   color: var(--k2-bad);

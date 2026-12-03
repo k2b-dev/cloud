@@ -1598,7 +1598,14 @@ For a button whose only deed is its menu, use `Menu` with words or an
 - `Menu`: `items`, the button's look like `Button` (`label`, `icon`,
   `variant`, `disabled`; children are the words). Without words it is the
   quiet "…" (`dots`) named by `label` ("Weitere Aktionen" by default); in a
-  head it stays on the phone. An entry: `label`, `icon` or `color` (a data
+  head it stays on the phone. `keepFocus`: the menu leaves the focus where
+  it is, such as a text style in an editor's toolbar: a press on its button
+  or an entry takes no focus, so the caret stays in the text and a phone's
+  keyboard stays open; it opens beside its button also on the phone (no
+  sheet). Only the pointer's way holds the focus: keys open and walk it as
+  any menu's, also keys used after the pointer opened it. It holds flat
+  menus and choices; a submenu or a panel takes the focus (a warning while
+  building). An entry: `label`, `icon` or `color` (a data
   colour as a dot before the words, such as an area; it goes through the
   colour guard and adds nothing to the name), `onClick` (a
   Promise keeps the menu open and the entry busy), `href`, `danger`,
