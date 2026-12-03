@@ -645,6 +645,12 @@ notifications, workflow infrastructure, application discovery, and shared
 administration surfaces. Mail also integrates with Spaces for calendar
 invitations without turning Mail into the calendar owner.
 
+Exchange and Teams invitations can be previewed, imported, and answered with
+their Windows time zones. For `cld mail calendar respond`, pass `--space` to
+choose a destination, or use the mailbox's calendar default. If neither is
+set, Mail uses the invitation's linked Space and checks current write access.
+The command creates an editable response draft; send it to notify the organizer.
+
 ## Choose the contact directory
 
 Mail reads recipients and participant contacts from the built-in

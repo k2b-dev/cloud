@@ -12,6 +12,7 @@ export const approvalErrorMessage = (error: unknown, t: Messages): string => {
   if (isRecentSignInRequired(error)) return t.recent;
   const code = error instanceof ApprovalError ? error.code : "UNKNOWN";
   if (code === "LAST_ADMIN") return t.lastAdmin;
+  if (code === "SIGN_IN_METHOD_UNAVAILABLE") return t.methodUnavailable;
   return code === "ACCOUNT_MISMATCH"
     ? t.accountMismatch
     : code === "FORBIDDEN"

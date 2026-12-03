@@ -1705,7 +1705,7 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
     try {
       const code = await newCode(),
         submission = await submitCodeVersion(input(code, "emergency"), author);
-      const signIn = await createTestBrowserSignIn(authorId);
+      const signIn = await createTestBrowserSignIn(authorId, "admin_token");
       const signed: CodeContext = {
         ...author,
         authority: {
@@ -1722,7 +1722,7 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
       await expect(decideCodeVersion(submission.binding, { outcome: "approved" }, signed)).rejects.toMatchObject({
         code: "REAUTHENTICATE",
       });
-      const recent = await createTestBrowserSignIn(authorId);
+      const recent = await createTestBrowserSignIn(authorId, "admin_token");
       signed.authority.credentialProof = {
         kind: "session",
         userId: authorId,

@@ -53,13 +53,19 @@ export default function PasskeysSection(props: {
       if (!browserSupportsWebAuthn()) throw new Error(t().passkeysUnsupported);
       const optionsRes = await apiClient.me.passkeys.registration.start.$post();
       await throwIfSignInNeeded(optionsRes.clone());
+      if (!optionsRes.ok)
+        throw new Error(
+          (await safeErrorCode(optionsRes)) === "SIGN_IN_METHOD_UNAVAILABLE" ? t().signInMethodUnavailable : t().passkeyRegistrationFailed,
+        );
       const options = await optionsRes.json();
-      if (!optionsRes.ok) throw new Error(t().passkeyRegistrationFailed);
       const response = await startRegistration({ optionsJSON: options as never });
       const verifyRes = await apiClient.me.passkeys.registration.verify.$post({ json: { name: trimmed, response } });
       await throwIfSignInNeeded(verifyRes.clone());
+      if (!verifyRes.ok)
+        throw new Error(
+          (await safeErrorCode(verifyRes)) === "SIGN_IN_METHOD_UNAVAILABLE" ? t().signInMethodUnavailable : t().passkeyAddFailed,
+        );
       const data = await verifyRes.json();
-      if (!verifyRes.ok) throw new Error(t().passkeyAddFailed);
       return data as WebAuthnPasskey;
     },
   });

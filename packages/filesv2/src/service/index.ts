@@ -80,7 +80,7 @@ import { createActivityActions } from "./activity-actions";
 import { createActivityExportService } from "./activity-export";
 import { createActivityObservations } from "./activity-observations";
 import { type ActivityReadBudget, readStep, withActivityReadBudget } from "./activity-read-budget";
-import { type ActivityReadCall, createActivityReader, parseActivityInput } from "./activity-reader";
+import { type ActivityReadCall, type ActivityReaderDependencies, createActivityReader, parseActivityInput } from "./activity-reader";
 import { recordAdminHistoryRead } from "./admin-history-read";
 import { normalizeSelection, runFileBatch } from "./batches";
 import { type BrowseInput, browsePage } from "./browsing";
@@ -92,6 +92,7 @@ import { fileEntry } from "./file-entry";
 import { connectFilegate, type FilesRoot } from "./filegate-facade";
 import { createHomeProvisioning } from "./home-provisioning";
 import { createDirectoryLifecycle } from "./lifecycle";
+import { createListingFactsReader } from "./listing-facts";
 import {
   checkStorage,
   currentCredential,
@@ -681,7 +682,7 @@ export function createFilesService(
    */
   async function searchIn(
     current: Awaited<ReturnType<typeof authorized>>,
-    input: { after?: string; signal?: AbortSignal } & Partial<SearchQuery>,
+    input: { after?: string; signal?: AbortSignal; facts?: "1" | boolean } & Partial<SearchQuery>,
     extras: boolean,
     pageSize?: number,
   ): Promise<SearchResult> {
@@ -736,6 +737,13 @@ export function createFilesService(
       if (current.inspection.candidate.area === "freeipa" && !actions.share) continue;
       items.push({ ...fileEntry(current.inspection.summary, relative, node), actions, highlight: highlight(below, ranges, within) });
     }
+    if (input.facts === true || input.facts === "1")
+      await listingFacts(
+        current,
+        items,
+        page.items.map(({ node }) => node),
+        input.signal,
+      );
     return {
       base: current.inspection.summary,
       path: current.relative,
@@ -1462,11 +1470,19 @@ export function createFilesService(
     return { activityChecked, activityPurged, shareAccessRolledUp: shareAccess.rolledUp, shareAccessPurged: shareAccess.purged };
   }
   const activityExport = createActivityExportService({ requireAdmin, displayNames: deps.displayNames });
-  const activityReader = createActivityReader({
-    recordAdminRead: recordAdminHistoryRead,
-    requestContext: async (actor, budget) => {
-      const state = await context(actor, budget);
-      let admin = false;
+  /**
+   * What a history read may see. With `page`, a listing that has just authorized that folder: its state and binding are
+   * reused, and only that exact folder's proof is (local Cloud children have no per-item Unix checks).
+   */
+  async function historyRequestContext(
+    actor: RequestActor,
+    budget: ActivityReadBudget,
+    page?: Awaited<ReturnType<typeof authorized>>,
+  ): ReturnType<ActivityReaderDependencies["requestContext"]> {
+    const state = page?.state ?? (await context(actor, budget));
+    if (page && !state.candidates.includes(page.inspection.candidate)) throw new FilesError("not_found", 404);
+    let admin = false;
+    if (!page)
       try {
         // Same canonical check as requireAdmin, without repeating self().
         await budget.run(() => deps.identities.inventory(actor, { kind: "groups", provider: "local" }));
@@ -1474,33 +1490,65 @@ export function createFilesService(
       } catch (error) {
         if (!((error instanceof AccountIdentityError || error instanceof FilesError) && [403, 404].includes(error.status))) throw error;
       }
-      const allowedBindingIds: string[] = [];
-      for (const item of state.candidates) {
-        if (item.area !== "cloud") continue;
-        if (issueFor(state.config, item.area, state.self.availability)) continue;
-        const found = await budget.run(() => deps.bindings.find(item));
-        for (const binding of found)
-          if (found.length === 1 && binding.lifecycle === "active" && sameBinding(binding, item) && !allowedBindingIds.includes(binding.id))
-            allowedBindingIds.push(binding.id);
-      }
-      const bases = new Map<string, ReturnType<typeof authorizedBase>>();
-      return {
-        userId: state.self.user.id,
-        admin,
-        config: state.config,
-        allowedBindingIds,
-        historyAvailable: admin || state.self.user.provider !== "ipa" || state.candidates.some((item) => item.area === "cloud"),
-        readOnlyAuthorized: (baseId, path) => {
-          budget.check();
-          let base = bases.get(baseId);
-          if (!base) {
-            base = authorizedBase(actor, baseId, state, true, budget);
-            bases.set(baseId, base);
-          }
-          return budget.run(async () => authorizedPath(await base, path, undefined, budget));
-        },
-      };
-    },
+    const allowedBindingIds: string[] = [];
+    for (const item of page ? [page.inspection.candidate] : state.candidates) {
+      if (item.area !== "cloud") continue;
+      if (issueFor(state.config, item.area, state.self.availability)) continue;
+      const found = page ? (page.inspection.binding ? [page.inspection.binding] : []) : await budget.run(() => deps.bindings.find(item));
+      for (const binding of found)
+        if (found.length === 1 && binding.lifecycle === "active" && sameBinding(binding, item) && !allowedBindingIds.includes(binding.id))
+          allowedBindingIds.push(binding.id);
+    }
+    const bases = new Map<string, ReturnType<typeof authorizedBase>>();
+    return {
+      userId: state.self.user.id,
+      admin,
+      config: state.config,
+      allowedBindingIds,
+      historyAvailable: admin || state.self.user.provider !== "ipa" || state.candidates.some((item) => item.area === "cloud"),
+      readOnlyAuthorized: (baseId, path) => {
+        budget.check();
+        if (page && baseId === page.inspection.summary.id && path === page.relative) return Promise.resolve(page);
+        let base = bases.get(baseId);
+        if (!base) {
+          base = authorizedBase(actor, baseId, state, true, budget);
+          bases.set(baseId, base);
+        }
+        return budget.run(async () => authorizedPath(await base, path, undefined, budget));
+      },
+    };
+  }
+  /** The listing facts of one page of a folder: one read of the history and the links, one of the authors' names. */
+  async function listingFacts(current: Awaited<ReturnType<typeof authorized>>, items: FileEntry[], nodes: Node[], signal?: AbortSignal) {
+    const binding = current.inspection.binding;
+    if (!binding || !items.length) return;
+    const byPath = new Map(nodes.map((node) => [node.path, node]));
+    const reader = createListingFactsReader({
+      requestContext: (actor, budget) => historyRequestContext(actor, budget, current),
+      displayNames: deps.displayNames,
+    });
+    const facts = await reader(
+      { actor: current.state.actor, requestAbort: signal },
+      {
+        binding,
+        baseId: current.inspection.summary.id,
+        folder: current.relative,
+        items: items.map((item) => {
+          const target = joinPath(binding.path, item.path);
+          return {
+            path: item.path,
+            target,
+            directory: item.directory,
+            itemId: current.info.stableIds ? (byPath.get(target)?.id ?? null) : null,
+          };
+        }),
+      },
+    );
+    for (const item of items) item.facts = facts.get(item.path);
+  }
+  const activityReader = createActivityReader({
+    recordAdminRead: recordAdminHistoryRead,
+    requestContext: (actor, budget) => historyRequestContext(actor, budget),
     requireAdmin: async (actor, budget) => {
       await currentUser(actor, budget);
       await budget.run(() => deps.identities.inventory(actor, { kind: "groups", provider: "local" }));
@@ -1995,7 +2043,10 @@ export function createFilesService(
         ...(item.owner ? { owner: item.owner } : {}),
       }));
     },
-    async list(call: UserFilesCall, input: { baseId: string; path?: string } & BrowseInput): Promise<DirectoryResult> {
+    async list(
+      call: UserFilesCall,
+      input: { baseId: string; path?: string; facts?: "1" | boolean; signal?: AbortSignal } & BrowseInput,
+    ): Promise<DirectoryResult> {
       const actor = call.actor;
       const current = await authorized(actor, input.baseId, input.path ?? "", true);
       const page = await browsePage(input, JSON.stringify([current.inspection.summary.locationKey, current.target]), (options) =>
@@ -2013,6 +2064,7 @@ export function createFilesService(
           actions: await entryActions(current, node, node.path, create),
         });
       }
+      if (input.facts === true || input.facts === "1") await listingFacts(current, items, page.items, input.signal);
       return {
         base: current.inspection.summary,
         path: current.relative,
@@ -2028,7 +2080,14 @@ export function createFilesService(
     },
     async search(
       call: UserFilesCall,
-      input: { baseId: string; path?: string; after?: string; pageSize?: number; signal?: AbortSignal } & Partial<SearchQuery>,
+      input: {
+        baseId: string;
+        path?: string;
+        after?: string;
+        pageSize?: number;
+        signal?: AbortSignal;
+        facts?: "1" | boolean;
+      } & Partial<SearchQuery>,
     ): Promise<SearchResult> {
       return searchIn(await authorized(call.actor, input.baseId, input.path ?? "", true), input, true, input.pageSize);
     },
