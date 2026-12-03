@@ -423,6 +423,8 @@ export default function RecordScreen(props: RecordScreenProps) {
         return { message: t().changedMeanwhile };
       case "SCHEMA_CHANGED":
         return { message: t().schemaChanged };
+      case "FINAL_RECORD":
+        return { message: t().finalDeleteRefused };
       case "LOCKED":
         return { message: t().lockedWords };
       case "BASE_RESTORING":

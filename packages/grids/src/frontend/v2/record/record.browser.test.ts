@@ -42,6 +42,32 @@ const open = (address: string, view = wide, engine = werkstatt.engine, calls?: C
   openV2(view, address, (tab) => serveWerkstatt(tab, engine, calls));
 
 describe("Datensatz", () => {
+  test("a record finalised meanwhile refuses deletion with the reversal message", async () => {
+    const own = await werkstattEngine();
+    const { context, tab, errors } = await open(mia(own.ids), wide, own.engine);
+    try {
+      await tab.route("**/records/*", async (route) => {
+        if (route.request().method() !== "DELETE") return route.fallback();
+        await route.fulfill({
+          status: 409,
+          contentType: "application/json",
+          body: JSON.stringify({ code: "FINAL_RECORD", message: "Final record" }),
+        });
+      });
+      await tab.getByRole("button", { name: "Löschen", exact: true }).click();
+      const dialog = tab.getByRole("alertdialog");
+      await dialog.getByRole("button", { name: "Löschen", exact: true }).click();
+      await tab
+        .getByText("Finalisierte Datensätze lassen sich nicht löschen. Erstelle stattdessen einen Storno oder eine Gegenbuchung.", {
+          exact: true,
+        })
+        .waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("long names and mixed scripts keep the record and its rows inside the screen", async () => {
     const worst = await werkstattEngine({ names: ["Aleksandra Wiśniewska-Kowalczyk-Ersatzteilversorgung und Werkstattkoordination"] });
     for (const view of [wide, phone]) {

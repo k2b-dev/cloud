@@ -74,10 +74,11 @@ export const basesMessages = i18n.define({
       deleteBase: "Delete base",
       deleteText: ({ tables }: { tables: number }) =>
         tables === 0
-          ? "Deletes the base. This cannot be undone."
-          : `Deletes the base with ${tables === 1 ? "its table" : `its ${tables} tables`} and every record in them. This cannot be undone.`,
+          ? "Moves the base to the trash."
+          : `Moves the base with ${tables === 1 ? "its table" : `its ${tables} tables`} and all their records to the trash.`,
       deleteQuestion: ({ base }: { base: string }) => `Delete ${base}?`,
-      deleteDetail: "The base and all its records are gone for everyone who has access.",
+      deleteDetail:
+        "The base goes to the trash. An administrator can restore it or permanently delete it after checking holds and retention.",
       delete: "Delete",
       deleteFailed: "The base could not be deleted.",
       whoHasAccess: "Who has access",
@@ -154,10 +155,11 @@ export const basesMessages = i18n.define({
       deleteBase: "Base löschen",
       deleteText: ({ tables }: { tables: number }) =>
         tables === 0
-          ? "Löscht die Base. Das lässt sich nicht rückgängig machen."
-          : `Löscht die Base mit ${tables === 1 ? "ihrer Tabelle" : `ihren ${tables} Tabellen`} und allen Datensätzen darin. Das lässt sich nicht rückgängig machen.`,
+          ? "Verschiebt die Base in den Papierkorb."
+          : `Verschiebt die Base mit ${tables === 1 ? "ihrer Tabelle" : `ihren ${tables} Tabellen`} und allen Datensätzen darin in den Papierkorb.`,
       deleteQuestion: ({ base }: { base: string }) => `${base} löschen?`,
-      deleteDetail: "Die Base und alle Datensätze sind danach für alle weg, die Zugriff haben.",
+      deleteDetail:
+        "Die Base kommt in den Papierkorb. Ein Administrator kann sie wiederherstellen oder nach Prüfung von Aufbewahrung und Sperren endgültig löschen.",
       delete: "Löschen",
       deleteFailed: "Die Base ließ sich nicht löschen.",
       whoHasAccess: "Wer Zugriff hat",
