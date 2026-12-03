@@ -23,7 +23,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (width: number, name: string | undefined, run: (page: Page) => Promise<void>) => {
+const withPage = async (width: number, name: string | undefined, run: (page: Page) => Promise<void>, thread?: string) => {
   const phone = width < 768;
   const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: phone, hasTouch: phone });
   const page = await context.newPage();
@@ -34,6 +34,7 @@ const withPage = async (width: number, name: string | undefined, run: (page: Pag
       `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
     if (name) await page.evaluate((value) => Object.assign(window, { __k2Name: value }), name);
+    if (thread) await page.evaluate((value) => Object.assign(window, { __k2Thread: value }), thread);
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
     await settled(page);
@@ -103,4 +104,31 @@ for (const width of [400, 390])
       expect(found.words).toBe("Alle Threads");
       expect((await measureV2Layout(page, { root: ".k2-ws" })).problems).toEqual([]);
     });
+  });
+
+for (const width of [400, 390])
+  test(`${width} px: a switcher with long words keeps them in sight beside a long name, which gives way below its 8ch`, async () => {
+    await withPage(
+      width,
+      "Nora Weber, Tobias Brandt, Lena Hoffmann, Jonas Keller und 38 weitere",
+      async (page) => {
+        const found = await page.evaluate(() => {
+          const switcher = document.querySelector<HTMLElement>(".k2-record-switch > .k2-btn")!;
+          // the nearest part that cuts what overflows it
+          let clip = switcher.parentElement;
+          while (clip && getComputedStyle(clip).overflowX === "visible") clip = clip.parentElement;
+          const own = switcher.getBoundingClientRect();
+          const room = clip!.getBoundingClientRect();
+          const label = switcher.querySelector<HTMLElement>(".k2-btn-label")!;
+          return {
+            inside: own.left >= room.left - 0.5 && own.right <= room.right + 0.5,
+            whole: label.scrollWidth <= label.clientWidth + 0.5,
+            words: switcher.textContent?.trim(),
+          };
+        });
+        expect(found).toEqual({ inside: true, whole: true, words: "Lieferung und Terminabstimmung" });
+        expect((await measureV2Layout(page, { root: ".k2-ws" })).problems).toEqual([]);
+      },
+      "Lieferung und Terminabstimmung",
+    );
   });
