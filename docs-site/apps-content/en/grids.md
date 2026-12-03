@@ -336,6 +336,99 @@ retired generation can be removed once its drain committed with the switch
 and it is no longer the current backup; a lost cursor acknowledgement does
 not retain it indefinitely.
 
+### Configure Grids v2 table rules
+
+While `grids.v2_preview` is enabled, the table API exposes its rules at
+`/api/grids/v2/bases/:id/tables/:table/rules`. Read returns
+`{ "id": "entries", "schemaVersion": 3, "rules": {} }` and requires Read
+on the base. Rules refer to stable field identifiers.
+
+Send `{ "version": 3, "rules": { ... } }` to `POST …/rules/preview` to see
+the proposed schema version and any records that would fail the new rules.
+Preview changes nothing. `PUT …/rules` saves the whole rule configuration
+as one schema version and returns the saved rules. Both operations require
+Manage. A manager using read-only OAuth can preview; saving also requires
+the OAuth write or admin scope. A stale schema version returns HTTP 409.
+
+Rules use the same typed condition trees as the base schema, never SQL:
+
+```json
+{
+  "version": 3,
+  "rules": {
+    "checks": [{
+      "name": "positive",
+      "message": "Amount must be positive.",
+      "when": { "op": "gt", "args": [{ "ref": "amount" }, { "const": "0" }] }
+    }]
+  }
+}
+```
+
+Each condition tree has at most eight levels and 64 nodes, including numeric
+expressions inside comparisons. Unknown fields and invalid rule shapes
+return HTTP 400. Conditions support comparisons, `empty`, `and`, `or`, `not`
+and `draft`; `draft` requires finalization to be configured. A condition must
+hold on every write path. As in SQLite CHECK constraints, an empty comparison
+result passes; use required fields or an explicit emptiness check to reject it.
+
+The same configuration contains `finalise` (`sequenceField`, optional
+`requires`), `reversal` (`negate`, `invert.list`, `invert.column`) and `search`
+(field identifiers). Reversal requires finalization and at least one numeric
+field to negate. A table that can finalize keeps that mode and its number
+field. When finalization is first enabled, existing records become drafts.
+New requirements and reversal rules also check existing final records and
+links. A failed check returns HTTP 409 and preserves the previous schema and
+records. The engine repeats these checks under its writer lock; an open
+preview grants no exception. Open screens receive the existing schema-change
+invalidation after a successful save.
+
+### Finalize a record through the v2 API (preview)
+
+With `grids.v2_preview` enabled, a table that has a finalization rule accepts
+`PATCH /api/grids/v2/bases/:id/tables/:table/records/:record` with:
+
+```json
+{
+  "revision": 0,
+  "values": { "document": "file:document.pdf" },
+  "options": { "finalize": true, "expectNumber": "N-0001" }
+}
+```
+
+The fields and finalization commit together. Required fields and table rules
+must pass; a refusal changes nothing and consumes no number. A final record
+cannot be changed or deleted. Changing records and finalizing require Write
+on the base. The request's identity supplies the audit attribution; its access
+subject supplies grants.
+
+`GET …/records/next-number` returns `{ "number": "N-0001" }` and requires
+Write. It does not reserve the number. If another record takes it first, the
+update returns HTTP 409 with `NUMBER_CHANGED`. Read the next number, regenerate
+any document that includes it, then retry. `expectNumber` is optional and is
+accepted only with `finalize: true`. A stale record revision returns HTTP 409
+with `RECORD_CHANGED` and the current record.
+
+For a table with a reversal rule, `POST …/records/:record/reversal` accepts
+`{ "revision": 1, "values": {} }` and requires Write. It creates a draft that
+negates the configured amounts and points to the immutable original. Values
+may supply a title or a replacement document; they cannot change that link or
+break the reversal rule. Finalize the draft separately to assign its own
+number. A draft cannot be reversed, and an original can have only one reversal.
+Deleting a reversal draft frees the original for a new reversal.
+
+`GET …/records/:record/history` requires Read and remains available after
+deletion. It returns `{ "entries": [...], "next": 42 }`, oldest first, with
+each entry's ID, timestamp, actor (`by`), operation and stored `before`/`after`
+snapshots. Snapshots retain the column values as stored at that time, including
+removed fields; list and multiple-person columns contain their stored JSON
+text. Pass `after=42` for the next page. `limit` defaults to 100 and permits
+1–1000; `next: null` marks the end. A full final page may supply a cursor whose
+following page is empty. A request exceeding the base's response-size budget
+returns HTTP 413; retry with a smaller limit.
+Record IDs are not reused after deletion or after removing and recreating a
+table with the same name; retained history stays attached to its original ID.
+
 ### Control record changes
 
 For Assistant discovery, `grids.gql.context` keeps the `fields` catalog compact. Request `kind: "list-columns"` with the parent `tableId` and `fieldId` to read an object list's column IDs, scalar settings, required flags and calculations. Follow the returned cursor; `data.list` contains its effective minimum and maximum row counts. Results use the same table permissions and byte budget as other context pages. An individual column that exceeds the result budget returns `BAD_INPUT`, not a silently truncated configuration. An optional `fieldId` also filters `kind: "fields"` to one field.

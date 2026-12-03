@@ -3,7 +3,7 @@ import { applyChange, GridsBase } from "./base";
 import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
 import type { BaseSchema, Field, Table } from "./model";
 import { applySchema, continueAuditAfter, previewSchema, retire, schemaVersions, unretire } from "./schema-change";
-import { GridsDbError, type Host } from "./store";
+import { type BaseStore, GridsDbError, type Host } from "./store";
 
 const code = async (p: Promise<unknown>) =>
   p.then(
@@ -60,6 +60,126 @@ export function schemaChangeSuite(host: Host) {
       const versions = await schemaVersions(base);
       expect(versions[0]!.version).toBe(2);
     });
+
+    const ledger: Table = {
+      name: "entry",
+      label: "Entry",
+      rules: {},
+      fields: [
+        { name: "number", type: "sequence", prefix: "N-", width: 4 },
+        { name: "alternate", type: "sequence", prefix: "A-", width: 4 },
+        { name: "amount", type: "integer" },
+        { name: "document", type: "file" },
+        { name: "items", type: "list", maxItems: 10, fields: [{ name: "units", type: "integer" }] },
+        { name: "reverses_id", type: "reference", table: "entry" },
+      ],
+    };
+    test("enabling finalisation previews existing records as drafts before the state column exists", async () => {
+      const base = await empty();
+      await apply(base, withTables(base.schema.version, ledger));
+      const id = await base.insert(anna, "entry", { amount: 0 });
+      const finalisable: Table = {
+        ...ledger,
+        rules: {
+          finalise: { sequenceField: "number" },
+          checks: [
+            {
+              name: "positive",
+              message: "A final amount is positive.",
+              when: { op: "or", args: [{ op: "draft" }, { op: "gt", args: [{ ref: "amount" }, { const: "0" }] }] },
+            },
+          ],
+        },
+      };
+      const next = withTables(base.schema.version, finalisable);
+      expect((await previewSchema(base, next)).violations).toEqual([]);
+      await apply(base, next);
+      expect((await base.get("entry", id))!.state).toBe("draft");
+      expect(await code(base.finalise(anna, "entry", id, {}))).toBe("check");
+      await base.finalise(anna, "entry", id, { amount: 1 });
+      expect((await base.get("entry", id))!.number).toBe("N-0001");
+    });
+
+    test("new finalisation requirements reject existing final records and number-field changes preserve the sequence", async () => {
+      const base = await empty();
+      const finalisable: Table = { ...ledger, rules: { finalise: { sequenceField: "number" } } };
+      await apply(base, withTables(base.schema.version, finalisable));
+      const id = await base.insert(anna, "entry", { amount: 1 });
+      await base.finalise(anna, "entry", id, {});
+      const before = await base.get("entry", id);
+      const required: Table = { ...finalisable, rules: { finalise: { sequenceField: "number", requires: ["document"] } } };
+      const next = withTables(base.schema.version, required);
+      expect((await previewSchema(base, next)).violations).toEqual([{ table: "entry", rows: 1, ids: [id] }]);
+      expect(await code(apply(base, next))).toBe("schema_rows");
+      const switched: Table = { ...finalisable, rules: { finalise: { sequenceField: "alternate" } } };
+      expect(await code(apply(base, withTables(base.schema.version, switched)))).toBe("schema");
+      expect(await base.get("entry", id)).toEqual(before);
+      expect(await base.nextNumber("entry")).toBe("N-0002");
+    });
+
+    test("a new reversal rule checks links and amounts already stored before installing triggers", async () => {
+      const base = await empty();
+      const finalisable: Table = { ...ledger, rules: { finalise: { sequenceField: "number" } } };
+      await apply(base, withTables(base.schema.version, finalisable));
+      const original = await base.insert(anna, "entry", { amount: 1 });
+      await base.finalise(anna, "entry", original, {});
+      const draft = await base.insert(anna, "entry", { amount: 2, reverses_id: original });
+      const rules = { ...finalisable.rules, reversal: { negate: ["amount"], invert: { list: "items", column: "units" } } };
+      const next = withTables(base.schema.version, { ...finalisable, rules });
+      expect((await previewSchema(base, next)).violations).toEqual([{ table: "entry", rows: 1, ids: [draft] }]);
+      expect(await code(apply(base, next))).toBe("schema_rows");
+      expect((await base.get("entry", draft))!.amount).toBe(2);
+    });
+
+    test("a record finalised after a rule preview is checked again inside the schema transaction", async () => {
+      const base = await empty();
+      const finalisable: Table = { ...ledger, rules: { finalise: { sequenceField: "number" } } };
+      await apply(base, withTables(base.schema.version, finalisable));
+      const id = await base.insert(anna, "entry", { amount: 1 });
+      let raced = false;
+      const store: BaseStore = {
+        name: base.store.name,
+        query: (sql, params) => base.store.query(sql, params),
+        exportFile: () => base.store.exportFile(),
+        duplicate: (target) => base.store.duplicate(target),
+        transaction: async (statements) => {
+          if (!raced && statements.some((st) => st.sql.startsWith("INSERT INTO grids_migrations"))) {
+            raced = true;
+            await base.finalise(ben, "entry", id, {});
+          }
+          return base.store.transaction(statements);
+        },
+      };
+      const racing = new GridsBase(store, base.schema, frozenClock());
+      const next = withTables(base.schema.version, {
+        ...finalisable,
+        rules: {
+          finalise: { sequenceField: "number", requires: ["document"] },
+        },
+      });
+      expect((await previewSchema(racing, next)).violations).toEqual([]);
+      expect(await code(apply(racing, next))).toBe("schema_rows");
+      expect(raced).toBe(true);
+      expect((await GridsBase.open(base.store, frozenClock())).schema).toEqual(base.schema);
+      expect((await base.get("entry", id))!.state).toBe("final");
+    });
+
+    for (const recreate of [false, true])
+      test(`record IDs retain their history after ${recreate ? "recreating a table" : "deleting its highest record"}`, async () => {
+        const base = await empty();
+        await apply(base, withTables(base.schema.version, customers));
+        const first = await base.insert(anna, "customer", { name: "Mia" });
+        if (recreate) {
+          await apply(base, withTables(base.schema.version));
+          await apply(base, withTables(base.schema.version, customers));
+        } else await base.delete(anna, "customer", first);
+        const history = await base.audit("customer", first);
+        const second = await base.insert(ben, "customer", { name: "Tom" });
+        expect(second).toBeGreaterThan(first);
+        expect(await base.audit("customer", first)).toEqual(history);
+        expect(await base.audit("customer", second)).toHaveLength(1);
+        expect(JSON.parse(String((await base.audit("customer", second))[0]!.after))).toMatchObject({ name: "Tom" });
+      });
 
     test("rules of a table others point to change without rebuilding it", async () => {
       const { base, mia } = await seeded();

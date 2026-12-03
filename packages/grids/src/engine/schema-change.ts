@@ -3,6 +3,7 @@ import {
   AUDIT_ID,
   columnDef,
   retiredGuard,
+  reversalBad,
   rowRules,
   SEQUENCES_KEEP,
   searchDdl,
@@ -219,6 +220,8 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
       }
     }
     if (old.rules.finalise && !t.rules.finalise) throw new GridsDbError(`${name} cannot stop being finalisable yet`, "schema");
+    if (old.rules.finalise && t.rules.finalise && old.rules.finalise.sequenceField !== t.rules.finalise.sequenceField)
+      throw new GridsDbError(`${name} cannot change its finalisation number field`, "schema");
     if (!old.rules.finalise && t.rules.finalise) {
       structural.add(name);
       ddl.push(
@@ -332,11 +335,21 @@ function checkableNow(current: Table, next: Table): Table {
   const checks = (next.rules.checks ?? []).filter((c) =>
     [...JSON.stringify(c.when).matchAll(/"ref":"([^"]+)"/g)].every((m) => names.has(m[1]!)),
   );
-  return { ...next, fields, rules: { checks } };
+  const finalise =
+    current.rules.finalise && next.rules.finalise && names.has(next.rules.finalise.sequenceField)
+      ? { ...next.rules.finalise, requires: next.rules.finalise.requires?.filter((name) => names.has(name)) }
+      : undefined;
+  const rev = next.rules.reversal;
+  const reversal =
+    rev && names.has("reverses_id") && names.has(rev.invert.list) && rev.negate.every((name) => names.has(name)) ? rev : undefined;
+  return { ...next, fields, rules: { checks, finalise, reversal } };
 }
-const violationSql = (t: Table) => {
-  const rules = rowRules(t, "r");
-  return rules.length ? `(${rules.map((r) => `(${r.bad})`).join(" OR ")})` : "0";
+const violationSql = (t: Table, draft = false) => {
+  const bad = rowRules(t, "r", draft ? "draft" : undefined).map((rule) => rule.bad);
+  const required = t.rules.finalise?.requires ?? [];
+  if (required.length) bad.push(`r.state = 'final' AND (${required.map((name) => `r.${q(name)} IS NULL`).join(" OR ")})`);
+  if (t.rules.reversal) bad.push(draft ? "r.reverses_id IS NOT NULL" : reversalBad(t, "r"));
+  return bad.length ? `(${bad.map((sql) => `(${sql})`).join(" OR ")})` : "0";
 };
 
 /** What the change would do, from the stored records, without changing anything. */
@@ -375,7 +388,7 @@ export async function previewSchema(base: GridsBase, requested: BaseSchema): Pro
   const duplicates: SchemaPreview["duplicates"] = [];
   for (const t of plan.recheck) {
     const old = base.schema.tables.find((x) => x.name === t.name)!;
-    const bad = violationSql(checkableNow(old, t));
+    const bad = violationSql(checkableNow(old, t), !old.rules.finalise);
     const ids = (await read(base, `SELECT r.id FROM ${q(t.name)} r WHERE ${bad} ORDER BY r.id LIMIT 20`)).map((row) => row.id as number);
     if (ids.length) {
       const [count] = await read(base, `SELECT count(*) AS n FROM ${q(t.name)} r WHERE ${bad}`);
