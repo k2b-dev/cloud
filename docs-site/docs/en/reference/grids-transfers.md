@@ -132,7 +132,9 @@ their announced input size; running exports reserve the source namespace quota.
 Ready exports reduce their reservation to their actual stored bytes in the
 same update that marks them ready. Each reservation has a minimum of 1 MiB
 to bound small artifacts too. Failed and cancelled files keep their reservation
-until expiry; successful imports release it immediately. A source quota larger
+until expiry; successful imports release it immediately. Retrying an export
+reserves its full source quota again and returns 429 if the owner budget cannot
+cover it. Replaying a creation request key needs no RSQL request. A source quota larger
 than the entire two-base budget returns 413. Exceeding the remaining storage
 or open-slot budget returns 429 with
 `TRANSFER_BUSY`. Finish or retry existing work, or wait for file expiry.
@@ -159,7 +161,9 @@ An independent heartbeat renews Postgres and NATS every 80 seconds. SQLite
 validation/rebuilding has a 120-second subprocess deadline; installation has a
 210-second deadline. Three stale takeovers leave a visible `failed` result
 with `stalled`. Jobs also have three automatic NATS delivery attempts before
-explicit retry is needed.
+explicit retry is needed. Their last specific error is retained; `worker_stopped`
+means delivery attempts ended without a more specific cause. An orderly
+maintenance drain releases the claim without consuming a stale takeover.
 
 The worker uses local concurrency one and global `maxInFlight: 1`. Upload and
 download buffers are at most 1 MiB per chunk. An import's input is bounded by
@@ -178,15 +182,18 @@ rollback journal; a failed output is discarded and a retry rebuilds it.
 
 Provide a writable disk-backed temporary directory with space for the input,
 rebuilt output and SQLite sorting files. A memory-backed temporary
-directory counts these files against container memory. At startup, a bounded
+directory counts these files against container memory. At startup and each
+minute, a bounded
 sweep checks at most 1,000 temporary-directory entries and removes at most 100
 abandoned scratch files within a two-second work budget. It removes only
 regular mode-0600 files named `grids-transfer-*`, owned by the application user,
 whose modification time predates the current process start and is at least ten
 minutes old. This works even when a restarted container reuses PID 1; the age
 threshold exceeds the rebuild deadline and protects fresh files on a shared
-volume. Symlinks and other files remain untouched. Remaining leftovers are
-removed during container recreation. Prefer container-local scratch storage.
+volume. Symlinks and other files remain untouched. A quick restart leaves
+fresh leftovers for a later recovery tick, without requiring container recreation.
+Sweep failures are logged and do not block startup or job recovery. A cleanup
+failure is logged without replacing the transfer result; later sweeps retry it. Prefer container-local scratch storage.
 The subprocess shares the
 container's memory limit with the application. Memory still
 depends on the largest row, schema and SQLite work, so measure representative
@@ -211,7 +218,8 @@ journal-version header bytes before opening that copy readonly, so WAL-marked
 standalone snapshots create no WAL or shared-memory sidecar files. All other
 input bytes remain unchanged. Declared column length limits
 and the 1 MiB SQL response budget are checked in SQL before copying a row into
-the worker. A full scratch filesystem is an operational failure (`unavailable`); exhausting
+the worker. A full scratch filesystem, including ENOSPC or EDQUOT while writing the input,
+is an operational failure (`unavailable`) that remains queued for automatic retry; exhausting
 the output page quota reports `import_too_large`. SQLite may roll back page
 allocations and clear its last operating-system error when a write runs out
 of disk space. On `SQLITE_FULL`, `statfs` therefore checks space available to
