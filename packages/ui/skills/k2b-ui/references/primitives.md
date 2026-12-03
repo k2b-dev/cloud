@@ -240,6 +240,10 @@ before it), `onChange`, `min`, `reset` (the default) and `max(row)` (the
 most now, such as 55 % of the row). The grip of `Workspace` and
 `Pane.Split`: a drag, the arrows (8 px, Shift 64), Home and End, and Enter or
 a double click back to `reset`. Inside `Workspace` use `Pane width` instead.
+`after` gives the width to the column after the seam, such as a preview at
+the end of a `Dialog stage`: it grows as the grip moves to the start. Keep
+the width the person chose for the next time (a cookie the page reads before
+it draws the column), so the column never jumps when it appears.
 
 ### Bar
 
@@ -1484,6 +1488,15 @@ For a button whose only deed is its menu, use `Menu` with words or an
   middle; `wide` makes it 720 px for a list, a table or settings in
   sections (all chats of a project). Below 768 px a sheet from the bottom
   that a swipe down closes, `wide` or not.
+  `stage` is a whole task in columns, such as choosing files (places, a
+  folder, the file in focus): 1120 × 720 px within the window, one fixed
+  size so nothing moves while a folder opens or a preview loads. A column
+  the person widens (a preview at the end) gets a `Seam` with `after`. Its children lay out their columns themselves in one
+  element that fills the body; each column scrolls on its own, and head and
+  foot carry their clear line. On the phone the sheet takes the window's
+  height. `status` is one quiet line at the start of the foot, beside the
+  buttons, announced when it changes: what the choice holds or why the
+  main action waits ("3 Dateien · 1,5 von 25 MB").
   The first field takes the focus (on the sheet the first control that is
   no text field), else the first action of the foot; focus stays inside,
   Escape and the close button close it, focus returns to what opened it.
@@ -1624,6 +1637,10 @@ For a button whose only deed is its menu, use `Menu` with words or an
   its column, no position of its own): it sticks 22 px above the column's
   bottom in the middle (16 px and the safe area on the phone), and scrolled
   to the end the last row stands whole above it, as with the other bars.
+  @k2b/ui's own v1 floating controls carry the class too (the Lightbox's
+  actions, zoom and pages and its paging arrows, the PDF viewer's bar), so
+  on a v2 page they wear this look and their v1 buttons its colours; on a
+  v1 page they keep their glass.
   `readFloatingBars(page, parts)` from
   `@k2b/ui/v2/testing` checks one look, contrast and concentric corners in a
   browser test.
@@ -1702,4 +1719,4 @@ status row above it never move.
 
 ### Retain pane and table widths
 
-Give `Pane.Split` and `Table` a `persist={{ key, widths, max }}`. Read `widths` on the server with `readWidthCookie(requestCookie, key)` from `@k2b/ui/v2` and hand the same decoded array to the island. The server renders it already; never read the browser cookie during hydration. Server-only workspaces write it through `attachWorkspaces()`. Keys are stable, app-prefixed, 1–64 letters, digits, underscores or hyphens; use a fixed set. Every persisted pane needs a unique, stable `persistIndex` from 0 to 63, even when siblings open, close or remount; a pane without one stays transient. Table columns use their array index, so keep their order stable. One `k2_widths_<key>` cookie keeps up to 64 widths as URI-encoded JSON, at most 2048 value bytes, for one year. Values clamp to the column minimum and required `max` in px; missing or malformed values use the defaults. Fixed and rest columns keep their own widths.
+Give `Pane.Split` and `Table` a `persist={{ key, widths, max }}`. Read `widths` on the server with `readWidthCookie(requestCookie, key)` from `@k2b/ui/v2` and hand the same decoded array to the island. The server renders it already; never read the browser cookie during hydration. Server-only workspaces write it through `attachWorkspaces()`. Keys are stable, app-prefixed, 1–64 letters, digits, underscores or hyphens; use a fixed set. Every persisted pane needs a unique, stable `persistIndex` from 0 to 63, even when siblings open, close or remount; a pane without one stays transient. Table columns use their array index, so keep their order stable. One `k2_widths_<key>` cookie keeps up to 64 widths as URI-encoded JSON, at most 2048 value bytes, for one year. Values clamp to the column minimum and required `max` in px; missing or malformed values use the defaults. Enter or a double click on a grip puts its width back to the default and forgets the kept one, so the next page starts from the default too. Fixed and rest columns keep their own widths.

@@ -342,7 +342,7 @@ export default function Lightbox(props: LightboxProps): JSX.Element {
         <Show when={props.items.length > 1}>
           <button
             type="button"
-            class="k2b-lightbox__edge k2b-overlay-surface"
+            class="k2b-lightbox__edge k2b-overlay-surface k2-floatbar"
             data-direction="previous"
             aria-label={t().previous}
             title={`${t().previous} (←)`}
@@ -353,7 +353,7 @@ export default function Lightbox(props: LightboxProps): JSX.Element {
           </button>
           <button
             type="button"
-            class="k2b-lightbox__edge k2b-overlay-surface"
+            class="k2b-lightbox__edge k2b-overlay-surface k2-floatbar"
             data-direction="next"
             aria-label={t().next}
             title={`${t().next} (→)`}
@@ -371,7 +371,7 @@ export default function Lightbox(props: LightboxProps): JSX.Element {
             <span>{meta()}</span>
           </Show>
         </p>
-        <div class="k2b-lightbox__actions k2b-pill k2b-overlay-surface" role="group" aria-label={t().actions}>
+        <div class="k2b-lightbox__actions k2b-pill k2b-overlay-surface k2-floatbar" role="group" aria-label={t().actions}>
           <Show when={item()?.open}>
             {(open) => (
               <Button size="sm" class="k2b-lightbox__open" onClick={() => open().onOpen()}>
@@ -411,7 +411,7 @@ export default function Lightbox(props: LightboxProps): JSX.Element {
       </div>
       {/* The pill keeps its place for every file, so nothing moves; files without zoom or pages leave it hidden. */}
       <div class="k2b-lightbox__bar" style={{ visibility: zoomable(kind()) || pages() > 1 ? "visible" : "hidden" }}>
-        <Toolbar label={t().view} class="k2b-lightbox__tools k2b-pill k2b-overlay-surface">
+        <Toolbar label={t().view} class="k2b-lightbox__tools k2b-pill k2b-overlay-surface k2-floatbar">
           <Toolbar.Action
             label={t().zoomOut}
             icon="ti ti-minus"

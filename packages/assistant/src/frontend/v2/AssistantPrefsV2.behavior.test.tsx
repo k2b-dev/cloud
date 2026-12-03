@@ -1,5 +1,5 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
-import type { AiApprovalPreferenceView, AiMemory, AiUserPrefs } from "@k2b/cloud/ai";
+import type { AiApprovalPreferenceView, AiMemory, AiSkillSummary, AiUserPrefs } from "@k2b/cloud/ai";
 import { createSignal } from "solid-js";
 import { delegateEvents, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../ui/test/dom";
@@ -73,6 +73,7 @@ const access: OpenAiApiAccess = {
 const mount = (start: {
   tab: AssistantPrefsTab;
   access?: OpenAiApiAccess | null;
+  skills?: AiSkillSummary[];
   answer?: (url: URL, init?: RequestInit) => Response | Promise<Response>;
 }) => {
   const dom = createDomTestHarness();
@@ -90,7 +91,12 @@ const mount = (start: {
   const dispose = render(
     () => (
       <LocaleProvider locale="en">
-        <AssistantPrefsV2 basePath="/app/assistant" tab={tab()} onTab={setTab} initial={{ prefs, access: start.access ?? null }} />
+        <AssistantPrefsV2
+          basePath="/app/assistant"
+          tab={tab()}
+          onTab={setTab}
+          initial={{ prefs, access: start.access ?? null, ...(start.skills ? { skills: start.skills } : {}) }}
+        />
       </LocaleProvider>
     ),
     dom.root,
@@ -371,4 +377,186 @@ test("an entry that is added is never added again: a failed read after it says s
   await waitFor(() => [...h.root.querySelectorAll(".gs-memories > .gs-r")].some((row) => row.textContent?.includes("Answer in German")));
   expect(createMemory).toHaveBeenCalledTimes(1);
   expect(reads).toBe(3);
+});
+
+const skill = (id: string, name: string, extra: Partial<AiSkillSummary> = {}): AiSkillSummary => ({
+  source: null,
+  id,
+  shortId: id,
+  name,
+  description: `${name} in short`,
+  permission: "admin",
+  enabled: true,
+  manualOnly: false,
+  revision: 1,
+  referenceCount: 0,
+  createdAt: new Date(0).toISOString(),
+  updatedAt: new Date(0).toISOString(),
+  ...extra,
+});
+
+test("the Skills tab lists each Skill with where it comes from and its state, and its deeds change it in place", async () => {
+  spyOn(assistantApi, "listMemories").mockResolvedValue([]);
+  let disabled = false;
+  const listSkills = spyOn(assistantApi, "listSkills").mockImplementation(async () => [
+    skill("s1", "release-notes", { referenceCount: 2, enabled: !disabled }),
+    skill("s2", "angebote-pruefen", { source: { appId: "mail", appName: "Mail" }, manualOnly: true, permission: "read" }),
+  ]);
+  const setSkillEnabled = spyOn(assistantApi, "setSkillEnabled").mockImplementation(async (_id, enabled) => {
+    disabled = !enabled;
+  });
+  cleanups.push(() => {
+    listSkills.mockRestore();
+    setSkillEnabled.mockRestore();
+  });
+  const h = mount({ tab: "skills" });
+  const row = (name: string) => [...h.root.querySelectorAll<HTMLElement>(".gs-r")].find((element) => element.textContent?.includes(name));
+  await waitFor(() => row("angebote-pruefen") !== undefined);
+  expect(row("release-notes")!.textContent).toContain("2 references");
+  expect(row("angebote-pruefen")!.textContent).toContain("From app Mail");
+  expect(row("angebote-pruefen")!.textContent).toContain("Only when selected");
+  // A Skill the person only reads offers no access and no delete.
+  row("angebote-pruefen")!.querySelector<HTMLButtonElement>('button[aria-label^="Actions for"]')!.click();
+  const items = () => [...h.document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((item) => item.textContent?.trim());
+  await waitFor(() => items().length > 0);
+  expect(items()).toContain("View");
+  expect(items()).not.toContain("Delete");
+  h.document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await waitFor(() => items().length === 0);
+
+  row("release-notes")!.querySelector<HTMLButtonElement>('button[aria-label^="Actions for"]')!.click();
+  await waitFor(() => items().includes("Disable"));
+  [...h.document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent?.trim() === "Disable")!.click();
+  await waitFor(() => setSkillEnabled.mock.calls.length === 1);
+  await waitFor(() => row("release-notes")!.textContent?.includes("Disabled") === true);
+  await waitFor(() => h.text().includes("Skill disabled for you"));
+});
+
+test("a Skill deed that went through is never offered again: a failed read after it says so in place", async () => {
+  spyOn(assistantApi, "listMemories").mockResolvedValue([]);
+  // The page's head counts the Skills too; only the read right after the delete fails.
+  let deleted = false;
+  let failNext = false;
+  let readsAfter = 0;
+  const listSkills = spyOn(assistantApi, "listSkills").mockImplementation(async () => {
+    if (deleted) readsAfter++;
+    if (failNext) {
+      failNext = false;
+      throw new Error("offline");
+    }
+    return deleted ? [] : [skill("s1", "release-notes")];
+  });
+  const deleteSkill = spyOn(assistantApi, "deleteSkill").mockImplementation(async () => {
+    deleted = true;
+    failNext = true;
+  });
+  cleanups.push(() => {
+    listSkills.mockRestore();
+    deleteSkill.mockRestore();
+  });
+  const h = mount({ tab: "skills" });
+  await waitFor(() => h.text().includes("release-notes"));
+  h.root.querySelector<HTMLButtonElement>('.gs-r button[aria-label^="Actions for"]')!.click();
+  await waitFor(() => h.document.querySelector('[role="menuitem"]') !== null);
+  [...h.document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent?.trim() === "Delete")!.click();
+  const question = () => h.document.querySelector<HTMLElement>('[role="alertdialog"]');
+  await waitFor(() => question() !== null);
+  const yes = [...question()!.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Delete")!;
+  expect(yes.hasAttribute("data-danger")).toBe(true);
+  yes.click();
+  const alert = () => h.root.querySelector<HTMLElement>('[role="alert"]');
+  await waitFor(() => alert()?.textContent?.includes("Could not load skills") === true);
+  expect(h.text()).not.toContain("Failed to delete skill");
+  alert()!.querySelector("button")!.click();
+  await waitFor(() => h.text().includes("No skills yet. Create or import one to get started."));
+  expect(deleteSkill).toHaveBeenCalledTimes(1);
+  expect(readsAfter).toBe(2);
+});
+
+test("a Skill whose description only repeats its name shows the name once", async () => {
+  spyOn(assistantApi, "listMemories").mockResolvedValue([]);
+  const listSkills = spyOn(assistantApi, "listSkills").mockResolvedValue([
+    skill("s1", "angebote-pruefen", { description: "Angebote-Pruefen" }),
+    // The same words in another Unicode form (a decomposed ü) count as the same.
+    skill("s2", "prüfung", { description: "pru\u0308fung" }),
+    skill("s3", "wochenplan", { description: "Plant die Woche." }),
+  ]);
+  cleanups.push(() => listSkills.mockRestore());
+  const h = mount({ tab: "skills" });
+  const meta = (name: string) =>
+    [...h.root.querySelectorAll<HTMLElement>(".gs-r")].find((row) => row.textContent?.includes(name))?.querySelector(".gs-meta")
+      ?.textContent ?? null;
+  await waitFor(() => meta("wochenplan") !== null);
+  expect(meta("angebote-pruefen")).toBe("");
+  expect(meta("prüfung")).toBe("");
+  expect(meta("wochenplan")).toBe("Plant die Woche.");
+  const { sameWords } = await import("./assistant-prefs-tabs.port");
+  expect(sameWords("Straße", "STRASSE")).toBe(false);
+  expect(sameWords("İstanbul", "istanbul")).toBe(false);
+});
+
+test("the Skills tab shows the server's list on its first render: no read and no loader", async () => {
+  spyOn(assistantApi, "listMemories").mockResolvedValue([]);
+  const listSkills = spyOn(assistantApi, "listSkills").mockResolvedValue([]);
+  cleanups.push(() => listSkills.mockRestore());
+  const h = mount({ tab: "skills", skills: [skill("s1", "release-notes")] });
+  expect(h.text()).toContain("release-notes");
+  expect(h.text()).not.toContain("Loading skills");
+  await Bun.sleep(50);
+  expect(h.text()).toContain("release-notes");
+  // Only the head's count of the person's own Skills reads; the tab itself does not.
+  expect(listSkills.mock.calls.length).toBeLessThanOrEqual(1);
+  expect(h.root.querySelector('[role="alert"]')).toBeNull();
+});
+
+test("an import of a file that is no Skill says why, and offers no retry that could not help", async () => {
+  spyOn(assistantApi, "listMemories").mockResolvedValue([]);
+  const listSkills = spyOn(assistantApi, "listSkills").mockResolvedValue([]);
+  const { files } = await import("@k2b/stdlib/browser");
+  const notes = new File(["just notes"], "notes.txt", { type: "text/plain" });
+  // The single-file form of the picker; its overloads type the spy as the multi-file one.
+  const picker = spyOn(files, "showFileDialog").mockResolvedValue(notes as never);
+  cleanups.push(() => {
+    listSkills.mockRestore();
+    picker.mockRestore();
+  });
+  const h = mount({ tab: "skills", skills: [] });
+  const add = () => [...h.root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Add");
+  await waitFor(() => add() !== undefined);
+  add()!.click();
+  await waitFor(() => h.document.querySelector('[role="menuitem"]') !== null);
+  [...h.document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent?.trim() === "Import skill")!.click();
+  await waitFor(() => h.text().includes("Choose a SKILL.md or a skill ZIP."));
+  expect(h.text()).not.toContain("Failed to import skill");
+  const toast = [...h.document.querySelectorAll<HTMLElement>("[data-k2-part='Toast'], [role='status'], [role='alert']")].find((element) =>
+    element.textContent?.includes("Choose a SKILL.md"),
+  );
+  expect(toast?.querySelector("button")?.textContent ?? "").not.toMatch(/try again|retry/i);
+});
+
+test("a change in the Skills tab stays after another tab and back: the server's list is the first picture only", async () => {
+  spyOn(assistantApi, "listMemories").mockResolvedValue([]);
+  let enabled = true;
+  const listSkills = spyOn(assistantApi, "listSkills").mockImplementation(async () => [skill("s1", "release-notes", { enabled })]);
+  const setSkillEnabled = spyOn(assistantApi, "setSkillEnabled").mockImplementation(async (_id, next) => {
+    enabled = next;
+  });
+  cleanups.push(() => {
+    listSkills.mockRestore();
+    setSkillEnabled.mockRestore();
+  });
+  const h = mount({ tab: "skills", skills: [skill("s1", "release-notes")] });
+  const row = () => [...h.root.querySelectorAll<HTMLElement>(".gs-r")].find((element) => element.textContent?.includes("release-notes"));
+  await waitFor(() => row() !== undefined);
+  row()!.querySelector<HTMLButtonElement>('button[aria-label^="Actions for"]')!.click();
+  await waitFor(() => h.document.querySelector('[role="menuitem"]') !== null);
+  [...h.document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent?.trim() === "Disable")!.click();
+  await waitFor(() => row()?.textContent?.includes("Disabled") === true);
+  h.setTab("chat");
+  await waitFor(() => row() === undefined);
+  h.setTab("skills");
+  await waitFor(() => row() !== undefined);
+  await waitFor(() => row()?.textContent?.includes("Disabled") === true);
+  await Bun.sleep(50);
+  expect(row()!.textContent).toContain("Disabled");
 });

@@ -452,3 +452,35 @@ test("every grip is a named separator in the tab order and the page passes axe",
     expect(violations).toEqual([]);
   });
 });
+
+// Without `persist`, Enter and a double click put a column back to its default only within the table's visible width:
+// a default of 800 px in a table of 500 never makes the table wider than it shows.
+test("a column whose default is wider than the table goes back to it only within the table's visible width", async () => {
+  const narrow = await bundleV2Entry("v2-grip-reset-clamp.client.tsx", "dom");
+  const page = await browser.newPage({ viewport: { width: 1000, height: 600 } });
+  page.setDefaultTimeout(2000);
+  const errors = pageErrors(page);
+  try {
+    await page.setContent(
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Griff</title><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+    );
+    await page.addScriptTag({ content: narrow });
+    await page.waitForFunction(() => window.__k2Mounted === true);
+    await settled(page);
+    const grip = page.locator('.k2-cgrip[aria-label="Titel"]');
+    const width = () => page.locator(".k2-table th:nth-child(1)").evaluate((head) => Math.round(head.getBoundingClientRect().width));
+    const visible = await page.locator(".k2-table-scroll").evaluate((scroller) => scroller.clientWidth);
+    await grip.focus();
+    await page.keyboard.press("Home");
+    await page.waitForFunction(() => Math.round(document.querySelector(".k2-table th")!.getBoundingClientRect().width) === 120);
+    await page.keyboard.press("Enter");
+    await settled(page);
+    expect(await width()).toBeLessThanOrEqual(visible);
+    await grip.dblclick();
+    await settled(page);
+    expect(await width()).toBeLessThanOrEqual(visible);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+});
