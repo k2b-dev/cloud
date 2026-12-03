@@ -1,5 +1,6 @@
 import { render } from "solid-js/web";
-import { Bar, Button, Input, Menu, Pane, Path, Text, Workspace } from "../src/v2";
+import { Bar, Button, FilterBar, Input, Menu, Pane, Path, Text, Workspace } from "../src/v2";
+import { defineListQuery, field } from "../src/v2/list-query";
 
 // A head as the Assistant draws it, in the shapes a page has (src/v2/phone-head-actions.browser.test.ts): a chat, whose
 // head holds where it stands, the search, its menu "…" and "Neuer Chat"; a list, whose head holds where it stands, the
@@ -8,13 +9,13 @@ import { Bar, Button, Input, Menu, Pane, Path, Text, Workspace } from "../src/v2
 // main action floats over it); a list whose head marks its main action `floats` but whose workspace has no `primary` ("nofab");
 // a list whose head repeats the workspace's `primary` without `floats` ("twin"), the mistake the layout check names;
 // a list whose head says only how many there are, quietly, beside its search ("quiet"), and the same words as a link
-// ("linked").
+// ("linked"); a folder whose head holds its path and search, with a quiet toolbar of count and order ("folder", Files).
 
 declare global {
   interface Window {
     __k2Mounted?: boolean;
     /** Set before the fixture mounts: the shape of the page. */
-    __k2HeadKind?: "chat" | "list" | "bare" | "detail" | "nofab" | "twin" | "quiet" | "linked";
+    __k2HeadKind?: "chat" | "list" | "bare" | "detail" | "nofab" | "twin" | "quiet" | "linked" | "folder";
     /** What the head's search sent with Enter. */
     __k2Searched?: string;
     /** What the chat's menu opened. */
@@ -24,16 +25,33 @@ declare global {
 
 const kind = window.__k2HeadKind ?? "chat";
 
-render(
-  () => (
-    <Workspace
-      head={
+// the folder's filters, none set: its toolbar is quiet, so it shares the head's block (`data-block="line"`)
+const folderQuery = defineListQuery({
+  key: "folder",
+  fields: {
+    type: field.choice({
+      label: "Art",
+      options: [
+        { value: "directories", label: "Ordner" },
+        { value: "files", label: "Dateien" },
+      ],
+      multiple: false,
+      common: true,
+    }),
+  },
+  sort: { options: { name: { label: "Name" } }, default: { field: "name", direction: "asc" } },
+});
+
+// a list's head stands over the workspace; a folder's over its pane, which holds its toolbar too
+const head = () => (
         <Bar
           start={
             kind === "bare" ? undefined : kind === "quiet" || kind === "linked" ? (
               <Text muted href={kind === "linked" ? "#gruppen" : undefined}>
                 12 Gruppen
               </Text>
+            ) : kind === "folder" ? (
+              <Path label="Ordner" items={[{ label: "Werkstatt", href: "#werkstatt" }, { label: "Küche Lindqvist" }]} />
             ) : (
               <Path label="Gustav" items={[{ label: kind === "chat" ? "Angebot Küche Lindqvist" : "Meine Apps & Automationen" }]} />
             )
@@ -55,7 +73,7 @@ render(
                   items={[{ label: "In diesem Chat", icon: "layout-list", onClick: () => (window.__k2HeadOpened = "context") }]}
                 />
               ) : null}
-              {kind !== "bare" && kind !== "quiet" && kind !== "linked" ? (
+              {kind !== "bare" && kind !== "quiet" && kind !== "linked" && kind !== "folder" ? (
                 <Button variant="primary" icon="plus" floats={kind === "list" || kind === "nofab"}>
                   Neuer Chat
                 </Button>
@@ -63,7 +81,12 @@ render(
             </>
           }
         />
-      }
+);
+
+render(
+  () => (
+    <Workspace
+      head={kind === "folder" ? undefined : head()}
       primary={kind === "list" || kind === "twin" ? { label: "Neuer Chat", icon: "plus" } : undefined}
     >
       {kind === "detail" ? (
@@ -86,7 +109,15 @@ render(
           </Pane>
         </Pane.Split>
       ) : (
-        <Pane label="Inhalt">
+        <Pane
+          label="Inhalt"
+          head={kind === "folder" ? head() : undefined}
+          status={
+            kind === "folder" ? (
+              <FilterBar query={folderQuery} state={folderQuery.reset()} onChange={() => {}} results="13 Einträge · 182 MB" />
+            ) : undefined
+          }
+        >
           <Text>Die erste Zeile des Inhalts.</Text>
         </Pane>
       )}
