@@ -446,6 +446,53 @@ for (const state of Object.keys(pageExpectations))
       }
     }, 60_000);
 
+// a window lower than the open link, so its page scrolls: its head goes with it, and wide its line stays
+for (const [width, height] of [
+  [1440, 560],
+  [390, 640],
+] as const)
+  test(`an open link's head scrolls away with its page at ${width} px, and wide its line stays`, async () => {
+    const { page, context, errors } = await open("freigabe-lang", width, height);
+    try {
+      await page.addScriptTag({ url: "https://files.test/harness/entry.js", type: "module" });
+      await page.waitForFunction(() => typeof window.mountFilesShares === "function");
+      await page.evaluate(() => {
+        const workspace = document.querySelector<HTMLElement>("[data-k2-workspace]")!;
+        window.mountFilesShares(workspace.parentElement!, "freigabe-lang");
+      });
+      const pane = page.locator(".k2-pane[data-detail][data-head-scrolls]");
+      await page.locator(".k2-pane[data-detail][data-head-watched]").waitFor({ state: "attached" });
+      await settled(page);
+      await shoot(page, "freigabe-kopf", width);
+      await pane.locator(":scope > .k2-scroll").evaluate((column) => column.scrollTo(0, column.scrollHeight));
+      await page.locator(".k2-pane[data-detail][data-head-rolled]").waitFor({ state: "attached" });
+      await settled(page);
+      const where = await pane.evaluate((element) => {
+        const column = element.querySelector(":scope > .k2-scroll")!;
+        const name = element.querySelector(".k2-ohead-line-name")!.getBoundingClientRect();
+        return {
+          // the page itself scrolled, and its head went with it, out of the column's sight
+          scrolled: column.scrollTop > 0,
+          gone: element.querySelector(".k2-ohead")!.getBoundingClientRect().bottom <= column.getBoundingClientRect().top + 1,
+          // the line with the name is what stands on top at its name
+          line: Boolean(document.elementFromPoint(name.left + name.width / 2, name.top + name.height / 2)?.closest(".k2-ohead-line")),
+        };
+      });
+      // the phone's bar stays the way back; whether a line comes there belongs to @k2b/ui
+      expect(width === 390 ? { ...where, line: true } : where).toEqual({ scrolled: true, gone: true, line: true });
+      // the revoke stays in reach: scrolled back up, it is there again
+      await pane.locator(":scope > .k2-scroll").evaluate((column) => column.scrollTo(0, 0));
+      await page.getByRole("button", { name: "Widerrufen" }).first().waitFor({ state: "visible" });
+      await pane.locator(":scope > .k2-scroll").evaluate((column) => column.scrollTo(0, column.scrollHeight));
+      await settled(page);
+      await shoot(page, "freigabe-gerollt", width);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
 test("a storage of the sidebar opens its folders, and a folder its own, with the island running", async () => {
   const { page, context, errors } = await open("zuletzt", 1440, 900);
   try {

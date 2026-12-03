@@ -52,6 +52,11 @@ const stateMutex = lazySync((sync) =>
   }),
 );
 
+/** Prepare request locks while startup still owns resource provisioning. */
+export const prepareDraftLeaseLocks = async (): Promise<void> => {
+  await Promise.all([leaseMutex().ready(), stateMutex().ready()]);
+};
+
 const leaseError = (code: DraftLeaseErrorCode, message: string): Result<never> => fail({ code, message, status: 409 });
 
 const withLeaseState = async <T>(draftId: string, operation: () => Promise<Result<T>>): Promise<Result<T>> => {

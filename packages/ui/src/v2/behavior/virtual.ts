@@ -231,9 +231,12 @@ export const useVirtualRows = (options: {
     }
   };
   // The app names what the list shows: the last look stays with the old name, and the list comes back to the new one's.
+  // A key derived from the rows (`list.pages()[0]?.source`, a model object made anew on each live change) is read again
+  // whenever they change: only a new value is a new name, else every change would replay the stored place.
+  const named = createMemo(() => options.restoreKey?.());
   createComputed(
     on(
-      () => options.restoreKey?.(),
+      named,
       (key) => {
         if (!mounted()) return;
         // (`on` with `defer` gives no previous value on its first change, so the list keeps its own)

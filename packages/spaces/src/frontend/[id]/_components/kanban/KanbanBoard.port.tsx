@@ -35,7 +35,7 @@ import { defaultFilter, type FilterState, hasActiveFilters } from "../filter/typ
 import { itemPeople } from "../list/ItemRow";
 import { type ClaimFields, claimTask, isOwnClaim, releaseTask, resolveCompletionClaim, resolveTransferClaim } from "../shared/claim/claim";
 import { confirmCompletion, setItemCompleted } from "../shared/completion";
-import { createMenuEntries } from "../shared/create-menu";
+import { createMenuColumns, createMenuEntries } from "../shared/create-menu";
 import { isInactiveTask } from "../shared/item-activity";
 import { createItemController } from "../sidebar/create-item";
 import {
@@ -1376,13 +1376,17 @@ export default function KanbanBoard(props: Props) {
       defaultColumnId: createProps.columnId,
     });
     const column = () => columnOf(createProps.columnId);
+    const entries = createMemo(() =>
+      createMenuEntries({ kind: "task", templates: props.templates ?? [], columns: true, t, locale: locale(), choose: controller.choose }),
+    );
     return (
       <span class="spaces-kanban-column-create sp-ib" data-spaces-kanban-column-create>
         <Menu
           icon="plus"
           label={column() ? t.createMenuInColumn({ column: column()!.name }) : controller.label()}
           disabled={controller.pending()}
-          items={createMenuEntries({ kind: "task", templates: props.templates ?? [], t, locale: locale(), choose: controller.choose })}
+          items={entries()}
+          columns={createMenuColumns(entries())}
         />
       </span>
     );
