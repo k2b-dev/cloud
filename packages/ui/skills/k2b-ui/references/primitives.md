@@ -442,6 +442,11 @@ asks for no height of its own (a chat column) takes the whole height, and
 what is taller (its history) scrolls inside it, the composer stays in sight.
 No absolute positioning is needed. A fill `Canvas` holds one child, the
 drawing: a second child stands in a row of its own under it and is cut away.
+`sticky` (only without `height`): parts of the drawing may hold on the
+pane's scroll with `position: sticky`, such as the foot of a letter being
+written in a thread (Mail's reply band), which stays at the bottom of the
+view while the text runs below it. The drawing is still cut at its edges
+but is no scroll box of its own, and its column draws no fade at its end.
 
 ### Cover
 

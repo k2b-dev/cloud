@@ -6798,6 +6798,15 @@
      workspace's grip or a head beside it */
   isolation: isolate;
 }
+/* `sticky`: cut the same, but no scroll box of its own, so a sticky part of the drawing holds on the pane's scroll */
+.k2-ui .k2-canvas[data-sticky] {
+  overflow: clip;
+}
+/* the end fade of a column gives way to a sticky drawing: a part held at its bottom would be washed out */
+.k2-ui .k2-split > .k2-pane > .k2-scroll:has(> .k2-canvas[data-sticky]) {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
 .k2-ui .k2-canvas[data-height] {
   height: var(--k2-canvas-h);
 }

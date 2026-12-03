@@ -325,7 +325,10 @@ sender `Row` (avatar, icon buttons in `end`), `Prose`, `Tiles`.
   `title` and `meta` (who, when).
 - The reply: `Composer` from `@k2b/editor/composer` (0.16.0, styles in
   `@k2b/editor/composer.css`) is its frame: `head` to whom, the text as
-  `children`, `tools` and `actions` in the foot. Without `@k2b/editor`, a
+  `children`, `tools` and `actions` in the foot. Mail writes it as a band
+  across the reader (`variant="band"`, in a `Canvas sticky`): no frame, the
+  text larger, the composer grows with its text and its foot stays at the
+  bottom of the view. Without `@k2b/editor`, a
   `Band` with a `Field` and `<Input multiline />`, followed by a `Bar` whose
   `end` holds "Senden" as a default button ("Neue Nachricht" is the `Nav
   primary`).
