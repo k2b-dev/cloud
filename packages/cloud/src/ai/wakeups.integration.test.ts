@@ -112,41 +112,59 @@ suiteFor(
   test.each([
     ["5-1", "5,6,0,1", "2026-11-20T09:00:00.000Z", "2026-11-21T09:00:00.000Z"],
     ["0-7/2", "0", "2026-11-22T09:00:00.000Z", "2026-11-29T09:00:00.000Z"],
-  ])("legacy weekday alarms migrate once and still allow note edits and delivery (%s)", async (legacy, migrated, first, next) => {
+    ["2-7/2", "2,4,6,0", "2026-11-19T09:00:00.000Z", "2026-11-21T09:00:00.000Z"],
+    ["6-7/2", "6,0", "2026-11-21T09:00:00.000Z", "2026-11-22T09:00:00.000Z"],
+  ])(
+    "legacy weekday alarms migrate on later starts and still allow note edits and delivery (%s)",
+    async (legacy, migrated, first, next) => {
+      const own = await chat();
+      const alarm = await aiWakeups.create(
+        own.shortId,
+        { note: "Legacy rhythm", cron: `0 9 * * ${migrated}`, timezone: "UTC" },
+        subject,
+        "en",
+        now,
+      );
+      await sql`UPDATE ai.wakeups SET cron=${`0 9 * * ${legacy}`} WHERE id=${alarm.id}::uuid`;
+      await migrateAiWakeups();
+      expect((await aiWakeups.list(own.shortId, subject, "en")).items[0]).toMatchObject({
+        cron: `0 9 * * ${migrated}`,
+        at: first,
+        revision: alarm.revision,
+      });
+      const edited = await aiWakeups.update(own.shortId, alarm.id, { revision: alarm.revision, note: "New note" }, subject, "en", now);
+      expect(edited).toMatchObject({ note: "New note", cron: `0 9 * * ${migrated}` });
+      // An old replica can save legacy syntax after the first updated replica has started.
+      await sql`UPDATE ai.wakeups SET cron=${`0 9 * * ${legacy}`} WHERE id=${alarm.id}::uuid`;
+      await migrateAiWakeups();
+      expect((await aiWakeups.list(own.shortId, subject, "en")).items[0]).toEqual(edited);
+      await migrateAiWakeups();
+      expect((await aiWakeups.list(own.shortId, subject, "en")).items[0]).toEqual(edited);
+      const occurrence = new Date(first);
+      setSystemTime(occurrence);
+      expect(await tick(occurrence)).toMatchObject({ queued: 1 });
+      expect((await aiWakeups.list(own.shortId, subject, "en")).items[0]).toMatchObject({
+        status: "active",
+        at: next,
+        missedReason: null,
+      });
+      expect(await sql`SELECT 1 FROM ai.queued_messages WHERE id=${aiWakeupOccurrenceId(alarm.id, occurrence)}::uuid`).toHaveLength(1);
+    },
+  );
+
+  test("new Sunday ranges keep their current meaning across later startup migrations", async () => {
     const own = await chat();
     const alarm = await aiWakeups.create(
       own.shortId,
-      { note: "Legacy rhythm", cron: `0 9 * * ${migrated}`, timezone: "UTC" },
+      { note: "Current rhythm", cron: "0 9 * * 2-7/2", timezone: "UTC" },
       subject,
       "en",
       now,
     );
-    await sql`UPDATE ai.wakeups SET cron=${`0 9 * * ${legacy}`} WHERE id=${alarm.id}::uuid`;
-    await sql`DO $$ BEGIN
-      IF to_regclass('ai.migrations') IS NOT NULL THEN
-        DELETE FROM ai.migrations WHERE name='wakeup-cron-ranges-v1';
-      END IF;
-    END $$`.simple();
+    expect(alarm.cron).toBe("0 9 * * 2,4,6");
     await migrateAiWakeups();
-    expect((await aiWakeups.list(own.shortId, subject, "en")).items[0]).toMatchObject({
-      cron: `0 9 * * ${migrated}`,
-      at: first,
-      revision: alarm.revision,
-    });
-    const edited = await aiWakeups.update(own.shortId, alarm.id, { revision: alarm.revision, note: "New note" }, subject, "en", now);
-    expect(edited).toMatchObject({ note: "New note", cron: `0 9 * * ${migrated}` });
-    await migrateAiWakeups();
-    expect((await aiWakeups.list(own.shortId, subject, "en")).items[0]).toEqual(edited);
-    const occurrence = new Date(first);
-    setSystemTime(occurrence);
-    expect(await tick(occurrence)).toMatchObject({ queued: 1 });
-    expect((await aiWakeups.list(own.shortId, subject, "en")).items[0]).toMatchObject({
-      status: "active",
-      at: next,
-      missedReason: null,
-    });
-    expect(await sql`SELECT 1 FROM ai.queued_messages WHERE id=${aiWakeupOccurrenceId(alarm.id, occurrence)}::uuid`).toHaveLength(1);
-    expect(await sql`SELECT 1 FROM ai.migrations WHERE name='wakeup-cron-ranges-v1'`).toHaveLength(1);
+    expect((await aiWakeups.list(own.shortId, subject, "en")).items[0]).toEqual(alarm);
+    expect(alarm.at).toBe("2026-11-19T09:00:00.000Z");
   });
 
   test("a due alarm queues the same send contract once, without consuming the person's draft", async () => {

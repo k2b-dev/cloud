@@ -399,9 +399,15 @@ redacted error and metadata. Correct invalid definitions through their owning
 application. Older Gateway Ops instances continue reading valid schedules and
 ignore the additional problems array during a rolling upgrade.
 
-Before workers start, Core migrates existing Gustav alarm weekday ranges such
-as `5-1` to explicit lists (`5,6,0,1`), preserving their next occurrence and
-legacy step semantics, including the former Sunday-only meaning of `0-7`.
+Before workers start, Core normalizes existing Gustav alarm weekday ranges such
+as `5-1` to explicit lists (`5,6,0,1`) at each startup, preserving their next
+occurrence and legacy step semantics. This includes the former Sunday-only
+meaning of `0-7` and the extra Sunday in stepped ranges such as `2-7/2`.
+The scan filters for stored weekday ranges, so later starts also cover values
+written by older replicas during a rolling upgrade. New alarms store
+Sunday-ended ranges explicitly using the current cron semantics, so a later
+startup does not reinterpret them.
+
 Each application's settings startup normalization also
 rewrites its registered encrypted cron values once and invalidates their cached
 values. New cron settings use the shared validator and reject descending
