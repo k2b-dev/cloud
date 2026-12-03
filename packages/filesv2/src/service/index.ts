@@ -2919,7 +2919,8 @@ export function createFilesService(
     },
     /**
      * The favorites and the recent entries of the start page in one pass: the person, their storages and each storage
-     * are read and checked once for both lists. With `favoritesLimit`, only that many favorites are authorized.
+     * are read and checked once for both lists. With `favoritesLimit`, only that many favorites are sent; every one is
+     * still checked, for their count.
      */
     async startMarks(
       call: UserFilesCall,
@@ -2931,15 +2932,14 @@ export function createFilesService(
       const ids = [...new Set([...favoriteRows, ...recentRows].map((row) => row.base_id))];
       const bindingsById = new Map((await deps.bindings.byIds(ids)).map((binding) => [binding.id, binding]));
       const scope: MarkScope = { state, bases: new Map(), bindings: bindingsById };
-      const found = await markedEntries(actor, favoriteRows, options.favoritesLimit, scope);
-      // Every favorite is checked only when all are shown; otherwise the count is of those in storages the person
-      // still reaches, without reading each file (a file deleted elsewhere is counted until its storage is read).
-      const reachable = favoriteRows.filter((row) => {
-        const binding = bindingsById.get(row.base_id);
-        return binding?.lifecycle === "active" && state.candidates.some((candidate) => sameBinding(binding, candidate));
-      }).length;
-      const favoriteCount = options.favoritesLimit === undefined || found.length < options.favoritesLimit ? found.length : reachable;
-      return { favorites: found, favoriteCount, recent: await markedEntries(actor, recentRows, undefined, scope) };
+      // The count is of the favorites this person may read now, so every one passes the same checks as the list
+      // (at most FAVORITE_LIMIT; each storage is checked once). `favoritesLimit` only shortens what is sent.
+      const found = await markedEntries(actor, favoriteRows, undefined, scope);
+      return {
+        favorites: found.slice(0, options.favoritesLimit),
+        favoriteCount: found.length,
+        recent: await markedEntries(actor, recentRows, undefined, scope),
+      };
     },
     /** Favorites by name; with `limit`, only that many are authorized, for a preview. */
     async favorites(call: UserFilesCall, options: { limit?: number } = {}): Promise<MarkedEntry[]> {

@@ -26,10 +26,18 @@ const OWN_DEEDS = new Set<string>([
 type FullSide = Extract<ActivitySide, { visibility: "full" }>;
 const fullSide = (entry: ActivityEntry): FullSide | null =>
   entry.after.visibility === "full" ? entry.after : entry.before.visibility === "full" ? entry.before : null;
-/** The side of a change that still stands where Files' addresses reach it, or null (moved away, deleted, hidden). */
-const reachableSide = (entry: ActivityEntry) => {
+/**
+ * The side of a change that still stands where Files' addresses reach it, or null (moved away, deleted, hidden). A
+ * change of one's own also counts as a snapshot that names its storage: Activity gives an administrator their own
+ * changes that way. The link and the preview check access when they are used, as every Files address does.
+ */
+const reachableSide = (entry: ActivityEntry, own = false) => {
   const side = fullSide(entry);
-  return side?.source === "current" && side.publicBaseId && typeof side.relativePath === "string" && entry.action !== "item.trash"
+  return side &&
+    (side.source === "current" || own) &&
+    side.publicBaseId &&
+    typeof side.relativePath === "string" &&
+    entry.action !== "item.trash"
     ? { side, baseId: side.publicBaseId, path: side.relativePath }
     : null;
 };
@@ -129,7 +137,7 @@ export function recentRows(marks: readonly MarkedEntry[], own: readonly Activity
   const byId = new Map(bases.map((base) => [base.id, base]));
   for (const entry of own) {
     if (entry.state !== "done" || !OWN_DEEDS.has(entry.action)) continue;
-    const reached = reachableSide(entry);
+    const reached = reachableSide(entry, true);
     const base = reached && byId.get(reached.baseId);
     if (!reached || !base) continue;
     keep({

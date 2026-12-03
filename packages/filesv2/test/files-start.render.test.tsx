@@ -134,6 +134,9 @@ describe("Zuletzt, the start of Files", () => {
     const all = render({ favorites, favoriteCount: 9, allFavorites: true });
     expect(all.match(/class="fz-tile"/g)?.length).toBe(FAVORITES_ROW + 1);
     expect(all).toContain("Weniger anzeigen");
+    // only the first row beside "Alle n anzeigen" may give way on the phone; the list of all never hides a favorite
+    expect(html).toContain("data-first-row");
+    expect(all).not.toContain("data-first-row");
   });
 
   test("what was opened or changed stands by day in the person's zone with what was done; a file opens beside its folder", () => {
@@ -145,6 +148,8 @@ describe("Zuletzt, the start of Files", () => {
       ],
     });
     expect(html).toContain('<span class="fz-what">bearbeitet</span>');
+    // the place leads with its storage's sign, a group here
+    expect(bare(html)).toMatch(/<span class="fz-place"><i class="ti ti-users k2-icon"/);
     // the phone's one line: what, when, the folder
     expect(html).toContain("geöffnet · 10:02 · Küche");
     expect(html).toContain("/api/filesv2/bases/b-werk/preview?path=Projekte%2FK%C3%BCche%2FAnsicht+Front+Eiche.jpg");
@@ -188,6 +193,7 @@ describe("Zuletzt, the start of Files", () => {
     // "Neu" and the trash lead to the person's own storage; the shares carry their count
     expect(html).toContain('href="/app/filesv2?base=b-home"');
     expect(html).toContain('href="/app/filesv2?base=b-home&amp;view=trash"');
+    expect(html).toContain("data-primary");
     expect(html).toContain("Papierkorb");
     expect(bare(html)).toMatch(/Freigaben[\s\S]{0,200}>12</);
     expect(html).toContain("Zuletzt");
@@ -196,6 +202,16 @@ describe("Zuletzt, the start of Files", () => {
     const all = html.match(/href="(\/app\/filesv2\?view=activity)"/)?.[1];
     expect(all).toBe("/app/filesv2?view=activity");
     expect(parseActivityFilters(new URL(all!, "https://files.test").searchParams)).toEqual({});
+  });
+
+  test("without a personal storage there is no 'Neu' and no trash, never another storage in its place", () => {
+    const machine: BaseSummary = { ...base("b-robot", "robot", "users"), owner: { name: "Scanner", kind: "agent" } };
+    for (const bases of [[werkstatt], [machine, werkstatt]]) {
+      const html = render({ bases });
+      expect(html).not.toContain("Papierkorb");
+      expect(html).not.toContain("view=trash");
+      expect(html).not.toContain("data-primary");
+    }
   });
 
   test("a change of someone else becomes one sentence with its thing, linked by its storage's public id", () => {
@@ -263,6 +279,27 @@ describe("Zuletzt, the start of Files", () => {
     expect(recentRows([opened], [older], [vertrieb]).map((item) => item.what)).toEqual(["opened"]);
     // a change in a storage the person no longer reaches has no row
     expect(recentRows([], [edited], [werkstatt])).toEqual([]);
+  });
+
+  test("an administrator's own changes, which Activity gives as snapshots naming their storage, have their rows", async () => {
+    const vertrieb = { ...werkstatt, id: "cloud:groups:vertrieb", name: "vertrieb" };
+    // as the reader projects an administrator's rows: source "snapshot", the storage named by its current binding
+    const side = current("groups/vertrieb/Angebote/a.pdf", { relativePath: "Angebote/a.pdf", directory: false });
+    const adminOwn = entry({
+      action: "file.edit",
+      time: "2026-12-02T10:00:00.000Z",
+      after: { ...side, source: "snapshot" } as typeof side,
+    });
+    const loaded = await loadStart(
+      call,
+      { now: "2026-12-02T15:00:00.000Z", timeZone: "Europe/Berlin", self: "u-admin", allFavorites: false },
+      service({ bases: { items: [vertrieb], issues: [], editor: null }, own: page([adminOwn]) }),
+    );
+    expect(loaded?.recent?.map((item) => [item.base.id, item.entry.path, item.what])).toEqual([
+      ["cloud:groups:vertrieb", "Angebote/a.pdf", "file.edit"],
+    ]);
+    // the changes of others stay current-only: a snapshot is no navigation target for them
+    expect(toNews({ ...adminOwn, actor: { kind: "user", userId: "u-felix", name: "Felix Thal" } })?.target).toBeNull();
   });
 
   test("uploads one after another into one folder are one line with three pictures and the rest counted", () => {

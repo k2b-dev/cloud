@@ -239,6 +239,21 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.fz-row .fz-place {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.fz-row .fz-place > i {
+  flex: none;
+  font-size: 15px;
+  width: auto;
+  height: auto;
+}
+.fz-row .fz-place > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .fz-time {
   justify-self: end;
   color: var(--k2-subtle);
@@ -315,6 +330,10 @@
   .fz-tiles {
     grid-template-columns: 1fr 1fr;
     gap: 8px;
+  }
+  /* the preview beside "Alle n anzeigen" keeps two rows of two, as the mockup; a list of all hides nothing */
+  .fz-tiles[data-first-row] > .fz-tile:nth-child(n + 5) {
+    display: none;
   }
   /* one line under the name says what, when and where: "geöffnet · 10:02 · Küche Lindqvist" */
   .fz-row {

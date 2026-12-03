@@ -214,6 +214,9 @@ const expectations: Record<string, (page: Page) => Promise<void>> = {
   leer: async (page) => {
     await page.getByText("Noch keine Favoriten").filter({ visible: true }).first().waitFor({ state: "visible" });
   },
+  alle: async (page) => {
+    await page.getByText("Weniger anzeigen").filter({ visible: true }).first().waitFor({ state: "visible" });
+  },
   teilfehler: async (page) => {
     await page.getByText("Ansicht Front Eiche.jpg").filter({ visible: true }).first().waitFor({ state: "visible" });
   },
@@ -233,9 +236,15 @@ for (const state of Object.keys(expectations))
         expect({ width, problems: layout.problems }).toEqual({ width, problems: [] });
         // the column of what others changed gives way on a narrow page, and the list keeps its width
         expect(await page.locator(".fz-side").isVisible()).toBe(width >= 1280);
-        // every favorite the page holds is shown, also the one that stands alone in its row on the phone
+        // the first row beside "Alle 9 anzeigen" shows two rows of two on the phone; all favorites show every one,
+        // also the one that stands alone in its row
         const tiles = page.locator(".fz-tile");
-        for (const tile of await tiles.all()) expect(await tile.isVisible()).toBe(true);
+        const shown = await tiles.evaluateAll((all) => all.filter((tile) => (tile as HTMLElement).offsetParent !== null).length);
+        const held = await tiles.count();
+        const firstRow = (await page.locator(".fz-tiles[data-first-row]").count()) > 0;
+        expect(shown).toBe(firstRow && width < 600 ? 4 : held);
+        if (state === "alle") expect({ firstRow, held, shown }).toEqual({ firstRow: false, held: 9, shown: 9 });
+        if (state === "zuletzt") expect(firstRow).toBe(true);
         const list = await page.locator(".fz-page > .fz").first().boundingBox();
         expect(list!.width).toBeGreaterThan(width < 600 ? 340 : 700);
         // nothing reaches past the screen's edge

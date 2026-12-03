@@ -83,6 +83,8 @@ const placeOf = (storage: string, path: string) => {
   const folders = parentOf(path).split("/").filter(Boolean);
   return folders.length ? `${storage} › ${folders.at(-1)}` : storage;
 };
+/** The sign of a storage, the same in the sidebar's tree and before a row's place: a home or a group. */
+const storageIcon = (base: { kind: BaseSummary["kind"] }) => (base.kind === "users" ? "home" : "users");
 /** The folder the thing lies in, or its storage at the top. */
 const folderOf = (storage: string, path: string) => parentOf(path).split("/").filter(Boolean).at(-1) ?? storage;
 
@@ -191,7 +193,7 @@ export default function FilesStart(props: FilesStartProps) {
       return {
         key,
         label: label(base),
-        icon: base.kind === "users" ? "home" : "users",
+        icon: storageIcon(base),
         href: filesUrl(base.id),
         dot: base.status === "existing" ? undefined : "warn",
         ...(base.status !== "existing"
@@ -202,15 +204,23 @@ export default function FilesStart(props: FilesStartProps) {
       };
     });
 
-  // "Neu" and the trash lead to the person's own storage, where the old folder view creates and keeps deleted things
-  const home = () => props.bases.find((base) => base.kind === "users" && base.status === "existing") ?? props.bases[0]!;
-  const create = () => ({ label: t().create, icon: "plus", href: filesUrl(home().id) });
+  // "Neu" and the trash lead to the person's own storage, where the old folder view creates and keeps deleted things;
+  // without one (no home, or a machine's) neither is offered, never another storage in its place
+  const home = () => props.bases.find((base) => base.kind === "users" && !base.owner && base.status === "existing");
+  const create = () => {
+    const own = home();
+    return own ? { label: t().create, icon: "plus", href: filesUrl(own.id) } : undefined;
+  };
+  const trash = () => {
+    const own = home();
+    return own ? [{ label: t().trash, icon: "trash", href: `${filesUrl(own.id)}&view=trash` }] : undefined;
+  };
   const nav = () => (
     <Nav
       title={t().files}
       icon="folders"
       primary={create()}
-      foot={[{ label: t().trash, icon: "trash", href: `${filesUrl(home().id)}&view=trash` }]}
+      foot={trash()}
       groups={[
         {
           items: [
@@ -276,7 +286,10 @@ export default function FilesStart(props: FilesStartProps) {
                                     </span>
                                   </span>
                                 </a>
-                                <span class="fz-place">{placeOf(label(item.base), item.entry.path)}</span>
+                                <span class="fz-place">
+                                  <Icon name={storageIcon(item.base)} />
+                                  <span>{placeOf(label(item.base), item.entry.path)}</span>
+                                </span>
                                 <span class="fz-what">{t().what(item.what)}</span>
                                 <time class="fz-time" datetime={item.time}>
                                   {time(item.time)}
@@ -338,7 +351,8 @@ function Favorites(props: {
         </Show>
       </h2>
       <Show when={props.items.length > 0} fallback={<p class="fz-note">{props.t.noFavorites}</p>}>
-        <ul class="fz-tiles">
+        {/* the row beside "Alle n anzeigen" is a preview: on the phone it shows two rows of two; all favorites show every one */}
+        <ul class="fz-tiles" data-first-row={props.more ? "" : undefined}>
           <For each={props.items}>
             {(item) => {
               const sign = entrySign(item.entry);

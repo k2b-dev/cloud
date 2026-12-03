@@ -133,5 +133,16 @@ export const startStates: Record<string, () => FilesStartProps> = {
   zuletzt: () => props({}),
   leer: () => props({ favorites: [], favoriteCount: 0, recent: [], news: [], shareCount: 0 }),
   // the FreeIPA storage could not be read, and neither could the changes of others
+  // every favorite (`?favorites=all`): nine, so one stands alone in its row on the phone and is shown all the same
+  alle: () =>
+    props({
+      allFavorites: true,
+      favorites: [
+        ...favorites,
+        mark("buero", "Personal/Urlaubsplan 2027.xlsx", "2026-11-26T09:00:00Z"),
+        mark("fotoarchiv", "2026/Werkstatt Fest.jpg", "2026-11-25T09:00:00Z"),
+        mark("home", "Steuer/Belege 2026.pdf", "2026-11-24T09:00:00Z"),
+      ],
+    }),
   teilfehler: () => props({ news: null, issues: [{ area: "freeipa", code: "unavailable" }] }),
 };

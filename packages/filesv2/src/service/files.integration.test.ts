@@ -2440,7 +2440,7 @@ suite("Files service and durable bindings", () => {
       });
       expect(marks?.favorites.map((item) => item.entry.path)).toHaveLength(8);
       expect(marks?.favoriteCount).toBe(8);
-      // a preview of the first row still counts every favorite in a reachable storage
+      // a preview of the first row still counts every favorite
       const row = await service.startMarks(testCall(actor), { favoritesLimit: 3 });
       expect(row.favorites).toHaveLength(3);
       expect(row.favoriteCount).toBe(8);
@@ -2450,6 +2450,31 @@ suite("Files service and durable bindings", () => {
     } finally {
       await meter.close();
     }
+  });
+  test("the favorites count of the start page counts only what the list may show, also beyond its first row", async () => {
+    const actor = await user("alice", "ipa");
+    directory("freeipa", "users/alice");
+    for (let index = 0; index < 6; index++) directory("freeipa", `users/alice/f${index}.txt`, 1001, 2001, "0640", false);
+    const [group] = await sql<{ id: string }[]>`INSERT INTO auth.groups(name,provider,gid_number) VALUES('team','ipa',2002) RETURNING id`;
+    await sql`INSERT INTO auth.user_groups_v2 VALUES(${id(actor)},${group!.id})`;
+    await sql`INSERT INTO auth.ipa_user_effective_groups VALUES(${id(actor)},'team')`;
+    directory("freeipa", "groups/team", 10001, 2002, "2770");
+    directory("freeipa", "groups/team/plan.txt", 999, 2002, "0640", false);
+    const bases = (await service.bases(testCall(actor))).items;
+    const home = bases.find((base) => base.kind === "users")!.id;
+    const team = bases.find((base) => base.kind === "groups")!.id;
+    for (let index = 0; index < 6; index++)
+      await service.setFavorite(testCall(actor), { baseId: home, path: `f${index}.txt`, favorite: true });
+    await service.setFavorite(testCall(actor), { baseId: team, path: "plan.txt", favorite: true });
+    expect((await service.startMarks(testCall(actor), { favoritesLimit: 3 })).favoriteCount).toBe(7);
+    // the group storage is locked by its Unix rights while the membership stays: neither list nor count shows it
+    directory("freeipa", "groups/team", 10001, 999, "0700");
+    const all = await service.startMarks(testCall(actor));
+    expect(all.favorites.map((item) => item.entry.path).sort()).toEqual(["f0.txt", "f1.txt", "f2.txt", "f3.txt", "f4.txt", "f5.txt"]);
+    expect(all.favoriteCount).toBe(6);
+    const preview = await service.startMarks(testCall(actor), { favoritesLimit: 3 });
+    expect(preview.favorites).toHaveLength(3);
+    expect(preview.favoriteCount).toBe(6);
   });
   test("share scopes stop at the first differing folder and shares end with their binding", async () => {
     const actor = await user("alice", "ipa");
