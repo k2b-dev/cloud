@@ -1,3 +1,4 @@
+import { fileHashSql, fileIndexes, fileTables, fileTableTriggers } from "./files";
 import { conditionSql, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, stored, type Table } from "./model";
 import type { Statement } from "./store";
@@ -55,6 +56,7 @@ export const metaTables: string[] = [
   `CREATE TRIGGER grids_audit_no_delete BEFORE DELETE ON grids_audit BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
   schemaGuard(),
   retiredGuard(),
+  ...fileTables,
 ];
 
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
@@ -260,6 +262,16 @@ export function importChecks(t: Table): { name: string; sql: string }[] {
       sql: `SELECT (SELECT count(*) FROM ${T} WHERE state = 'final') IS NOT (SELECT next - 1 FROM ${s}) OR EXISTS (SELECT 1 FROM ${T} r, ${s} g WHERE r.state = 'final' AND r.${seq} IS NOT g.prefix || printf('%0' || g.width || 'd', CAST(substr(r.${seq}, length(g.prefix) + 1) AS INTEGER)) OR CAST(substr(r.${seq}, length(g.prefix) + 1) AS INTEGER) NOT BETWEEN 1 AND g.next - 1) AS n`,
     });
   }
+  if (t.rules.finalise)
+    for (const f of t.fields.filter((f) => f.type === "file")) {
+      const hash = fileHashSql(`r.${q(f.name)}`);
+      out.push(
+        count(
+          `${t.name}.${f.name} file`,
+          `r.state = 'final' AND (${hash}) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM grids_files WHERE sha256 = (${hash}))`,
+        ),
+      );
+    }
   if (t.rules.reversal) out.push(count(`${t.name} reversals`, reversalBad(t, "r")));
   return out;
 }
@@ -409,6 +421,8 @@ export function tableTriggers(t: Table, schema: BaseSchema): { name: string; sql
     );
   }
 
+  out.push(...fileTableTriggers(t));
+
   // Append-only audit with full before/after images, in the same transaction.
   const cols = storedColumns(t);
   const image = (row: "NEW" | "OLD") => `json_object(${cols.map((c) => `${lit(c)}, ${row}.${q(c)}`).join(", ")})`;
@@ -463,6 +477,7 @@ export function storedColumns(t: Table): string[] {
  */
 export function tableIndexes(t: Table): string[] {
   return [
+    ...fileIndexes(t),
     `CREATE INDEX ${q(`grids_${t.name}_updated_at`)} ON ${q(t.name)} (updated_at)`,
     ...t.fields
       .filter((f) => f.type === "reference" && f.table !== t.name)
@@ -504,6 +519,9 @@ export function bootstrap(schema: BaseSchema): Statement[] {
     }
     for (const tr of tableTriggers(t, schema)) s.push({ sql: tr.sql });
   }
-  s.push({ sql: `INSERT INTO grids_meta (key, value) VALUES ('format', '1'), ('schema', ?)`, params: [JSON.stringify(schema)] });
+  s.push({
+    sql: `INSERT INTO grids_meta (key, value) VALUES ('format', '1'), ('files', '1'), ('schema', ?)`,
+    params: [JSON.stringify(schema)],
+  });
   return s;
 }

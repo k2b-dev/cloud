@@ -18,6 +18,7 @@ import {
   tableSupport,
   tableTriggers,
 } from "./ddl";
+import { copyFiles, FILE_CHUNK, FILE_HASH, type FileInput, fileIndexes, fileTables, fileTableTriggers, lockImportedFiles } from "./files";
 import { compute, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, readTime, stored, type Table } from "./model";
 import { parseSchema } from "./schema";
@@ -67,14 +68,17 @@ export class GridsBase {
   static async create(host: Host, name: string, schema: BaseSchema, clock: () => string) {
     const checked = parseSchema(schema);
     const store = await host.create(name);
-    await store.transaction(bootstrap(checked));
+    // A fresh object is not published yet. rsql accepts at most 100 statements per turn;
+    // format/schema are the final marker, so an interrupted bootstrap never opens as a usable base.
+    const statements = bootstrap(checked);
+    for (let at = 0; at < statements.length; at += 100) await store.transaction(statements.slice(at, at + 100));
     return new GridsBase(store, checked, clock);
   }
 
   /** Open an existing base: its schema is read from the file and checked like any schema from outside. */
   static async open(store: BaseStore, clock: () => string) {
     const [row] = await store.query(
-      "SELECT value, (SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name IN ('grids_context_schema', 'grids_context_retired')) = 2 AS guarded, (SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name GLOB 'grids_*_record_id') AS identities, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'retired') AS retired FROM grids_meta WHERE key = 'schema'",
+      "SELECT value, (SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name IN ('grids_context_schema', 'grids_context_retired')) = 2 AS guarded, (SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name GLOB 'grids_*_record_id') AS identities, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'retired') AS retired, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'files' AND value = '1') AS files FROM grids_meta WHERE key = 'schema'",
     );
     if (!row) throw new GridsDbError("not a Grids base", "not_found");
     // A retired generation is a backup now, or a restore that stopped before the switch: the caller looks again.
@@ -87,6 +91,17 @@ export class GridsBase {
       const guards = schema.tables.map((table) => ({ sql: recordIdGuard(table.name, "IF NOT EXISTS ") }));
       // rsql accepts at most 100 statements in one transaction.
       for (let at = 0; at < guards.length; at += 100) await store.transaction(guards.slice(at, at + 100));
+    }
+    if (!row.files) {
+      // Preview files made before attachments get engine-owned tables and guards before use.
+      const statements = [
+        ...fileTables,
+        ...schema.tables.flatMap((t) => [...fileIndexes(t), ...fileTableTriggers(t).map((tr) => tr.sql)]),
+      ].map((sql) => ({ sql: sql.replace(/^CREATE (TABLE|INDEX|TRIGGER) /, "CREATE $1 IF NOT EXISTS ") }));
+      for (let at = 0; at < statements.length; at += 100) await store.transaction(statements.slice(at, at + 100));
+      await store.transaction([
+        { sql: "INSERT INTO grids_meta (key, value) VALUES ('files', '1') ON CONFLICT (key) DO UPDATE SET value = '1'" },
+      ]);
     }
     return new GridsBase(store, schema, clock);
   }
@@ -127,6 +142,35 @@ export class GridsBase {
       { sql: "DELETE FROM grids_meta WHERE key = 'expect'" },
     ]);
     return results.slice(2, -2);
+  }
+
+  /** A bounded block of an unpublished file; services check Write and compute its sha256 before staging. */
+  async stageFileChunk(actor: Actor, input: { sha256: string; n: number; bytes: Uint8Array }) {
+    if (!FILE_HASH.test(input.sha256) || !Number.isSafeInteger(input.n) || input.n < 0 || input.bytes.byteLength > FILE_CHUNK)
+      throw new GridsDbError("invalid file block", "file");
+    await this.write(GRIDS, actor, [
+      {
+        sql: "INSERT INTO grids_file_chunks (sha256, n, data) VALUES (?, ?, unhex(?)) ON CONFLICT (sha256, n) DO NOTHING",
+        params: [input.sha256, input.n, Buffer.from(input.bytes).toString("hex")],
+      },
+    ]);
+  }
+
+  /** Publish metadata only after every block exists. A file's content/metadata stay immutable; new bytes need a new hash. */
+  async publishFile(actor: Actor, input: FileInput) {
+    if (
+      !FILE_HASH.test(input.sha256) ||
+      !Number.isSafeInteger(input.size) ||
+      input.size < 0 ||
+      input.chunks !== Math.max(1, Math.ceil(input.size / FILE_CHUNK))
+    )
+      throw new GridsDbError("invalid file metadata", "file");
+    await this.write(GRIDS, actor, [
+      {
+        sql: `INSERT INTO grids_files (sha256, name, type, size, chunks, created_at, created_by) VALUES (?, ?, ?, ?, ?, ${NOW}, ${ACTOR})`,
+        params: [input.sha256, input.name, input.type, input.size, input.chunks],
+      },
+    ]);
   }
 
   /** Formula fields, list sub-formulas and Summe fields, in field order. */
@@ -681,6 +725,13 @@ export async function rebuildImport(
         copy("grids_migrations", ["version", "at", "actor", "steps", "report"]);
         copy("grids_views", ["id", "table_name", "name", "kind", "config"]);
         copy("grids_audit", ["id", "at", "actor", "table_name", "row_id", "op", "before", "after"]);
+        const hasFiles = src.query("SELECT name FROM sqlite_schema WHERE name IN ('grids_files', 'grids_file_chunks')").all().length;
+        if (hasFiles) {
+          if (!isTable("grids_files") || !isTable("grids_file_chunks"))
+            throw new GridsDbError("file storage is not plain tables", "import");
+          copyFiles(src, out);
+        }
+        out.run("INSERT INTO grids_meta (key, value) VALUES ('files', '1') ON CONFLICT (key) DO UPDATE SET value = '1'");
         for (const t of schema.tables) copy(t.name, storedColumns(t));
         // Values only Grids computes (no exact SQL check) are recomputed and must match.
         for (const t of schema.tables) {
@@ -714,6 +765,7 @@ export async function rebuildImport(
             `INSERT INTO ${q(`grids_sums_${t.name}`)} (id, ${refsums.map((f) => q(f.name)).join(", ")}) SELECT p.id, ${refsums.map((f) => `coalesce((SELECT sum(c.${q(f.of)}) FROM ${q(f.table)} c WHERE c.${q(f.ref)} = p.id), 0)`).join(", ")} FROM ${q(t.name)} p`,
           );
         }
+        lockImportedFiles(out, schema.tables);
         for (const sql of metaTables.filter((s) => s.startsWith("CREATE TRIGGER"))) out.run(sql);
         for (const t of schema.tables) {
           const fts = searchDdl(t);
