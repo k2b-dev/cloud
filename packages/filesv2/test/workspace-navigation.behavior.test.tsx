@@ -475,7 +475,7 @@ describe("Filesv2 progressive navigation", () => {
     expect(dom.root.querySelector(".k2b-app-workspace__main")!.textContent).toContain("This folder is empty");
     expect(apiRequests.map((request) => request.kind)).toEqual(["bases", "bases", "entries", "bases", "entries"]);
   });
-  test("the sidebar tree holds only storage and folders; each storage root's listing opens its trash", async () => {
+  test("the sidebar tree holds only storage and folders; each storage root's listing leads to the trash page of its storage", async () => {
     const dom = createDomTestHarness();
     dom.window.history.replaceState(null, "", initial.source);
     const { Workspace } = modules!;
@@ -516,86 +516,37 @@ describe("Filesv2 progressive navigation", () => {
       expect(tree().querySelector(".ti-trash")).toBeNull();
       expect(tree().querySelector('a[href*="view=trash"]')).toBeNull();
     };
+    // the trash is a page of its own on UI v2: the row loads it, the old workspace never draws it in place
+    const assign = spyOn(dom.window.location, "assign").mockImplementation(() => {});
     const openTrash = async (baseId: string) => {
       const entry = dom.root.querySelector<HTMLElement>(".filesv2-list__row--trash")!;
       expect(entry.textContent).toBe("Trash");
+      const asked = apiRequests.length;
       entry.click();
       await flush();
-      // The entry itself shows the pending navigation.
-      expect(entry.querySelector(".ti-loader-2")).not.toBeNull();
-      apiRequests.at(-1)!.resolve(Response.json(bases));
-      await flush();
-      expect(dom.window.location.search).toBe(`?base=${baseId}&view=trash`);
-      expect(apiRequests.at(-1)!.kind).toBe("trash");
-      expect(apiRequests.at(-1)!.input).toEqual({ param: { baseId }, query: { after: undefined } });
-      apiRequests.at(-1)!.resolve(Response.json({ entries: [], next: null }));
-      await flush();
-      expect(dom.root.querySelector("h1:not(.k2b-app-workspace__head-heading)")?.textContent).toBe("Trash");
-      expect(dom.root.textContent).toContain("The trash is empty.");
-      // The trash belongs to its storage root, which stays the highlighted tree node.
-      expect(selectedNode()).toBe(JSON.stringify([baseId, null, ""]));
+      expect(assign).toHaveBeenLastCalledWith(`/app/filesv2?base=${baseId}&view=trash`);
+      expect(apiRequests.slice(asked).map((request) => request.kind)).not.toContain("trash");
       expectNoTrashInTree();
     };
+    try {
+      expect(tree().textContent).toContain("Documents");
+      expectNoTrashInTree();
+      await openTrash(home.id);
 
-    expect(tree().textContent).toContain("Documents");
-    expectNoTrashInTree();
-    await openTrash(home.id);
-
-    tree().querySelector<HTMLAnchorElement>('a[href="/app/filesv2?base=accounting"]')!.click();
-    await flush();
-    apiRequests.at(-1)!.resolve(Response.json(bases));
-    await flush();
-    expect(apiRequests.at(-1)!.kind).toBe("entries");
-    apiRequests.at(-1)!.resolve(Response.json({ base: group, path: "", items: [], next: null }));
-    await flush();
-    expect(dom.window.location.search).toBe("?base=accounting");
-    expect(selectedNode()).toBe(JSON.stringify([group.id, null, ""]));
-    expectNoTrashInTree();
-    await openTrash(group.id);
-    expect(apiRequests.map((request) => request.kind)).toEqual(["bases", "trash", "bases", "entries", "bases", "trash"]);
-  });
-  test("a listing row stops spinning when a navigation back to the same folder replaces its pending open", async () => {
-    const dom = createDomTestHarness();
-    dom.window.history.replaceState(null, "", initial.source);
-    const { Workspace } = modules!;
-    const base = {
-      id: "home",
-      area: "cloud" as const,
-      kind: "users" as const,
-      name: "Alice",
-      status: "existing" as const,
-      reason: null,
-      indexEnabled: false,
-      versioningEnabled: false,
-    };
-    const bases = { items: [base], issues: [], editor: null };
-    const directory = {
-      base,
-      path: "",
-      items: [{ name: "Documents", path: "Documents", directory: true, size: 0, modified: "2026-09-17T00:00:00Z" }],
-      next: null,
-    };
-    const dispose = render(() => createComponent(Workspace, { initial: { ...initial, bases, selectedId: base.id, directory } }), dom.root);
-    cleanup = () => {
-      dispose();
-      dom.cleanup();
-    };
-    await flush();
-    const trash = () => dom.root.querySelector<HTMLElement>(".filesv2-list__row--trash")!;
-    trash().click();
-    await flush();
-    expect(trash().querySelector(".ti-loader-2")).not.toBeNull();
-    // Before the trash loads, the sidebar root reloads the folder that is already shown.
-    dom.root.querySelector<HTMLAnchorElement>('[role="tree"] a[href="/app/filesv2?base=home"]')!.click();
-    await flush();
-    apiRequests.at(-1)!.resolve(Response.json(bases));
-    await flush();
-    apiRequests.at(-1)!.resolve(Response.json(directory));
-    await flush();
-    expect(dom.window.location.search).toBe("?base=home");
-    expect(apiRequests.map((request) => request.kind)).toEqual(["bases", "bases", "entries"]);
-    expect(trash().querySelector(".ti-loader-2")).toBeNull();
-    expect(trash().querySelector(".ti-trash")).not.toBeNull();
+      tree().querySelector<HTMLAnchorElement>('a[href="/app/filesv2?base=accounting"]')!.click();
+      await flush();
+      apiRequests.at(-1)!.resolve(Response.json(bases));
+      await flush();
+      expect(apiRequests.at(-1)!.kind).toBe("entries");
+      apiRequests.at(-1)!.resolve(Response.json({ base: group, path: "", items: [], next: null }));
+      await flush();
+      expect(dom.window.location.search).toBe("?base=accounting");
+      expect(selectedNode()).toBe(JSON.stringify([group.id, null, ""]));
+      await openTrash(group.id);
+      expect(apiRequests.map((request) => request.kind)).toEqual(["bases", "entries"]);
+    } finally {
+      assign.mockRestore();
+    }
   });
   test("failures of enabled areas show a notice next to working storage; no issues and no storage stay quiet", async () => {
     const dom = createDomTestHarness();
@@ -772,11 +723,13 @@ describe("Filesv2 progressive navigation", () => {
     expect(pending.signal?.aborted).toBe(true);
   });
 
-  test("a shares deep link remains account-scoped after its requested group disappears", async () => {
+  test("a shares link loads the shares page of its own, which belongs to the account and not to a storage", async () => {
     const dom = createDomTestHarness();
     const { Workspace } = modules!;
     const dispose = render(() => createComponent(Workspace, { initial }), dom.root);
+    const assign = spyOn(dom.window.location, "assign").mockImplementation(() => {});
     cleanup = () => {
+      assign.mockRestore();
       dispose();
       dom.cleanup();
     };
@@ -784,13 +737,8 @@ describe("Filesv2 progressive navigation", () => {
     dom.window.history.replaceState(null, "", "/app/filesv2?base=removed-group&view=shares");
     dom.window.dispatchEvent(new dom.window.PopStateEvent("popstate"));
     await flush();
-    apiRequests[0]!.resolve(Response.json(initial.bases));
-    await flush();
-    expect(apiRequests[1]!.kind).toBe("shares");
-    apiRequests[1]!.resolve(Response.json({ items: [], next: null }));
-    await flush();
-    expect(dom.root.querySelector("h1:not(.k2b-app-workspace__head-heading)")?.textContent).toBe("Shares");
-    expect(dom.root.textContent).not.toContain("This directory is missing");
+    expect(assign).toHaveBeenCalledWith("/app/filesv2?base=removed-group&view=shares");
+    expect(apiRequests.map((request) => request.kind)).not.toContain("shares");
   });
 
   test("unchanged root polling refreshes an expanded sidebar's children without fetching collapsed descendants", async () => {

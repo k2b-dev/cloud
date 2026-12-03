@@ -28,6 +28,10 @@ import { createTemplateService } from "./templates";
 const suite = suiteFor("database", "nats");
 /** The statements of the start page's favorites and recent entries (`startMarks`), pinned. */
 const START_MARKS_STATEMENTS = 15;
+/** The statements of one trash page (`trash`), pinned: they do not grow with the entries it lists. */
+const TRASH_PAGE_STATEMENTS = 14;
+/** The statements of one page of the person's shares (`listShares`), pinned: they do not grow with the shares. */
+const SHARE_PAGE_STATEMENTS = 13;
 suite("Files service and durable bindings", () => {
   let processSync: ProcessSync | undefined;
   const nodes = new Map<string, Node>();
@@ -2102,6 +2106,63 @@ suite("Files service and durable bindings", () => {
     await expect(service.move(testCall(actor), { baseId: team, paths: ["shared.txt"], folder: "../../users/alice" })).rejects.toThrow();
     expect(nodes.has("freeipa:groups/team/shared.txt")).toBeTrue();
   });
+  test("a trash page reads with the same statements for two entries and for eight, and names who deleted them", async () => {
+    const actor = await user("alice", "ipa");
+    directory("freeipa", "users/alice");
+    const names = Array.from({ length: 8 }, (_, index) => `t${index}.txt`);
+    for (const name of names) directory("freeipa", `users/alice/${name}`, 1001, 2001, "0640", false);
+    const baseId = (await service.bases(testCall(actor))).items[0]!.id;
+    await service.remove(testCall(actor), { baseId, paths: names.slice(0, 2) });
+    const meter = await meterSql();
+    try {
+      let page: Awaited<ReturnType<typeof service.trash>> | undefined;
+      const few = await meter.during(async () => {
+        page = await service.trash(testCall(actor), { baseId });
+      });
+      expect(page?.entries).toHaveLength(2);
+      await service.remove(testCall(actor), { baseId, paths: names.slice(2) });
+      const many = await meter.during(async () => {
+        page = await service.trash(testCall(actor), { baseId });
+      });
+      expect(page?.entries).toHaveLength(8);
+      // one read of the page and one of the names that deleted it, however many entries it holds
+      expect(many).toEqual(few);
+      expect(many).toHaveLength(TRASH_PAGE_STATEMENTS);
+      const deleters = new Set(page?.entries.map((entry) => entry.deletedBy));
+      expect(deleters.size).toBe(1);
+      expect([...deleters][0]).toBeTruthy();
+    } finally {
+      await meter.close();
+    }
+  });
+  test("a page of the person's shares reads with the same statements for two shares and for eight", async () => {
+    const actor = await user("alice", "ipa");
+    directory("freeipa", "users/alice");
+    const names = Array.from({ length: 8 }, (_, index) => `s${index}.txt`);
+    for (const name of names) directory("freeipa", `users/alice/${name}`, 1001, 2001, "0640", false);
+    const baseId = (await service.bases(testCall(actor))).items[0]!.id;
+    const share = (name: string) =>
+      service.createShare(testCall(actor), { baseId, kind: "download", paths: [name], folder: "", title: name, expiresIn: "7d" });
+    for (const name of names.slice(0, 2)) await share(name);
+    const meter = await meterSql();
+    try {
+      let page: Awaited<ReturnType<typeof service.listShares>> | undefined;
+      const few = await meter.during(async () => {
+        page = await service.listShares(testCall(actor));
+      });
+      expect(page?.items).toHaveLength(2);
+      for (const name of names.slice(2)) await share(name);
+      const many = await meter.during(async () => {
+        page = await service.listShares(testCall(actor));
+      });
+      expect(page?.items).toHaveLength(8);
+      // one read of the page, one of its bindings, one owner lookup per storage
+      expect(many).toEqual(few);
+      expect(many).toHaveLength(SHARE_PAGE_STATEMENTS);
+    } finally {
+      await meter.close();
+    }
+  });
   test("deleting moves entries into trash with a restorable record", async () => {
     const actor = await user("alice", "ipa");
     directory("freeipa", "users/alice");
@@ -2384,12 +2445,40 @@ suite("Files service and durable bindings", () => {
       expect(lease.method).toBe("GET");
       expect(touch).not.toHaveBeenCalled();
       expect(await service.recent(testCall(actor))).toEqual([]);
-      // Without the option a download still counts as opening the file.
+      // Without the option the download link counts as a download.
       await service.downloadById(testCall(actor), entryRefId(baseId, "offer.pdf")!);
       expect(touch).toHaveBeenCalledTimes(1);
+      expect(touch.mock.calls[0]![0].kind).toBe("downloaded");
     } finally {
       touch.mockRestore();
     }
+  });
+  test("only saving a file marks it downloaded; showing or reading it marks it opened", async () => {
+    const actor = await user("alice", "ipa");
+    directory("freeipa", "users/alice");
+    directory("freeipa", "users/alice/offer.pdf", 1001, 2001, "0640", false);
+    const baseId = (await service.bases(testCall(actor))).items[0]!.id;
+    // first only what each lease asks the marks to keep, without writing them
+    const touch = spyOn(recent, "touch").mockResolvedValue();
+    try {
+      // a lease without an intent is the preview, the viewer, `cld filesv2 cat`: opened
+      await service.download(testCall(actor), { baseId, path: "offer.pdf" });
+      await service.download(testCall(actor), { baseId, path: "offer.pdf", intent: "open" });
+      await service.download(testCall(actor), { baseId, path: "offer.pdf", intent: "download" });
+      expect(touch.mock.calls.map(([input]) => input.kind)).toEqual(["opened", "opened", "downloaded"]);
+    } finally {
+      touch.mockRestore();
+    }
+    // then the marks themselves, one lease at a time: the mark keeps what was done last
+    await service.download(testCall(actor), { baseId, path: "offer.pdf", intent: "download" });
+    const kinds = async () => (await service.recent(testCall(actor))).map((item) => `${item.entry.path}:${item.kind}`);
+    for (const deadline = Date.now() + 5_000; (await kinds())[0] !== "offer.pdf:downloaded" && Date.now() < deadline; )
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(await kinds()).toEqual(["offer.pdf:downloaded"]);
+    await service.download(testCall(actor), { baseId, path: "offer.pdf" });
+    for (const deadline = Date.now() + 5_000; (await kinds())[0] !== "offer.pdf:opened" && Date.now() < deadline; )
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(await kinds()).toEqual(["offer.pdf:opened"]);
   });
   test("recent and favorites point at bindings the user can still reach", async () => {
     const actor = await user("alice", "ipa");

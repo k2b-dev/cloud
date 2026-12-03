@@ -505,7 +505,7 @@ export default function Browser(props: {
   const download = mutation.create({
     mutation: async (items: readonly FileEntry[], { abortSignal }) => {
       if (items.length === 1 && !items[0]!.directory) {
-        const lease = await contentLease(baseId(), items[0]!.path, abortSignal, t().downloadFailed);
+        const lease = await contentLease(baseId(), items[0]!.path, abortSignal, t().downloadFailed, "download");
         const link = document.createElement("a");
         link.href = lease.url;
         link.download = items[0]!.name;

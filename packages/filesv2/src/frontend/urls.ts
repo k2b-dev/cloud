@@ -49,8 +49,15 @@ export const showsOverview = (params: URLSearchParams, storageCount: number) =>
 export const showsStart = (params: URLSearchParams) =>
   !["base", "path", "file", "view"].some((key) => params.get(key)) && !searchState(params);
 
-/** The views the old workspace still draws itself; "recent" leads to Activity on the server. */
+/** The views that exist: the old workspace draws activity and edit, v2 pages trash and shares; "recent" leads to Activity on the server. */
 const WORKSPACE_VIEWS = ["activity", "shares", "trash", "edit", "recent"];
+
+/** The v2 page an address shows besides "Zuletzt": the trash (of the storage it names, or the person's own) or their shares. */
+export const v2View = (params: URLSearchParams): "trash" | "shares" | null => {
+  const view = params.get("view");
+  if (view === "shares") return "shares";
+  return view === "trash" && !params.get("path") && !params.get("file") ? "trash" : null;
+};
 
 /**
  * Where an address leads instead of a view that no longer exists: the favorites page to "Zuletzt" with every favorite,
@@ -66,7 +73,7 @@ export function startRedirect(params: URLSearchParams): string | null {
 }
 
 /** An address the old workspace never draws in place: "Zuletzt", or one that leads elsewhere. */
-export const leavesWorkspace = (params: URLSearchParams) => showsStart(params) || startRedirect(params) !== null;
+export const leavesWorkspace = (params: URLSearchParams) => showsStart(params) || v2View(params) !== null || startRedirect(params) !== null;
 
 const WHEN: readonly ActivityWhen[] = ["today", "7", "30", "365"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
