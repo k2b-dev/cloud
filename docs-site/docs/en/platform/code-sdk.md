@@ -457,7 +457,8 @@ other pages of the Cloud. A page's own calls to other services belong in its
 routes on the server. `location.href = …`, `location.assign()` and
 `location.reload()` do not navigate in the frame; use a link, a form or the
 refresh tag. `XMLHttpRequest`, `WebSocket` and `EventSource` stay closed.
-The frame is as tall as its content and follows the Cloud's theme.
+The frame is as tall as its content and follows the Cloud's theme. Loading
+styles does not reload the page or reset its script state.
 
 Limits: 4 requests at a time and 60 per minute, plus hosting's own
 per-visitor limit; 10 Cloud notices per minute about failed navigations.

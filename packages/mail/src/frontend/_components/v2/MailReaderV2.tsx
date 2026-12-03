@@ -339,6 +339,8 @@ export default function MailReaderV2(props: {
           : null,
     ),
   );
+  // The phone's foot opens the reply; while the reply is written its own foot (tools and Send) stands there instead.
+  const footShown = () => c().canWrite() && Boolean(reply()?.shown()) && !reply()?.writing();
   // Newest first, each internal note at the time it was written, as v1's reader with the reply on top.
   // The internal notes as v1's reader keeps them: live updates merged, earlier pages on request, edit and delete.
   const notes = createMailConversationNotes({
@@ -591,8 +593,8 @@ export default function MailReaderV2(props: {
       }
     >
       {/* the thread as the mockup draws it: the summary, the reply, then messages and notes, newest first */}
-      <Canvas label={props.text.messageText}>
-        <div class={c().canWrite() && reply()?.shown() ? "mail-rp thread with-foot" : "mail-rp thread"}>
+      <Canvas label={props.text.messageText} sticky>
+        <div class={footShown() ? "mail-rp thread with-foot" : "mail-rp thread"}>
           {/* the summary in v1's states: its text, being written, failed or limited, with v1's deeds */}
           <Show when={showsConversationSummary(data().conversationSummary) ? data().conversationSummary : null}>
             {(summary) => (
@@ -670,7 +672,7 @@ export default function MailReaderV2(props: {
             </button>
           </Show>
           {/* the phone's foot: the reply opens from here, Later and Archive beside it */}
-          <Show when={c().canWrite() && reply()?.shown()}>
+          <Show when={footShown()}>
             <ReaderFoot label={props.text.reply}>
               <Button icon="arrow-back-up" onClick={answer}>
                 {props.text.reply}

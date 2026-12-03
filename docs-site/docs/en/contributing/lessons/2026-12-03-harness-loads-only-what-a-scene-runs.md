@@ -1,0 +1,6 @@
+### Approval scenes read 9.3 MB of script before their first frame
+
+- **What happened:** Two WebKit tests in `approval-scenes.browser.test.ts` that open the Lightbox from "Maximieren" ran into Bun's 5 s test timeout in CI (#5382). The same tests usually take 2.7 s there (p95 3.1 s, longest pass 4.8 s, 22 runs). The viewer's floating controls (#5358) were suspected, but the tests take as long before that change as after it.
+- **Root cause:** The harness was built as one file. Every lazy import of the components (diagrams, ELK layout, maps, formulas, the PDF viewer) went into it, so each test page fetched and parsed 9.3 MB of script before its first frame. That took about 1.9 s of every test's 5 s in WebKit, and a busy runner pushed the tests with the most steps over the limit.
+- **Error class:** A test page loads code it never runs. Its setup eats the time budget of every test, and the tests with the most steps time out first.
+- **Guard:** The harness is built with `splitting`, as the app's own build is, and its chunks are served next to the entry. A test checks that a scene starts with at most 3 MB of script, which keeps the setup under one second. The whole file runs in 94 s in WebKit instead of 132 s; the two tests take 2.3 to 2.5 s instead of 3.0 to 3.4 s.

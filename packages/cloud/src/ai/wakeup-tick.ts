@@ -15,6 +15,7 @@ import { readAiSettingsState, selectAiModelProfile } from "./settings";
 import type { AiModelProfile } from "./types";
 import { isAiSettingsError } from "./validate";
 import { AI_WAKEUP_MISSED_DAYS, AI_WAKEUP_TICK_BATCH, AiWakeupBudgetCodeSchema } from "./wakeup-contracts";
+import { storedAlarmCron } from "./wakeup-cron-migration";
 import { AI_WAKEUP_FAILURE_LIMIT, AI_WAKEUP_SCHEDULE } from "./wakeup-schedule";
 import { type AiWakeupRow, recordAiWakeupEvent } from "./wakeup-store";
 import { nextAiWakeupAt } from "./wakeup-time";
@@ -154,12 +155,13 @@ export async function tickAiWakeups(
             }
           }
         }
-        const nextAt = row.cron && row.ends_at ? nextAiWakeupAt(row.cron, row.timezone, now, row.ends_at) : null;
+        const cron = storedAlarmCron(row.cron);
+        const nextAt = cron && row.ends_at ? nextAiWakeupAt(cron, row.timezone, now, row.ends_at) : null;
         const status = row.cron ? (nextAt ? "active" : "expired") : reason ? "missed" : "done";
         const missedReason = reason === "queue_full" && row.cron ? row.missed_reason : reason;
         const [updated] = await db<
           AiWakeupRow[]
-        >`UPDATE ai.wakeups SET next_at=${status === "missed" ? scheduledAt : nextAt},status=${status},missed_reason=${missedReason},failure_count=0,retry_at=NULL,last_message_id=${sent || receipt ? id : null}::uuid,revision=revision+1,updated_at=${now}
+        >`UPDATE ai.wakeups SET cron=${cron},next_at=${status === "missed" ? scheduledAt : nextAt},status=${status},missed_reason=${missedReason},failure_count=0,retry_at=NULL,last_message_id=${sent || receipt ? id : null}::uuid,revision=revision+1,updated_at=${now}
           WHERE id=${row.id}::uuid RETURNING *`;
         if (reason && (reason !== "queue_full" || !row.cron) && reason !== row.missed_reason)
           await recordAiWakeupEvent(updated!, "missed", locale, db, now);

@@ -18,7 +18,8 @@ const mockup: Record<number, Record<string, [selector: string, box: string]>> = 
     row: ['[data-k2-part="List"] > [data-k2-part="Row"]', "250,177 432x73"],
     hero: ['[data-k2-part="Pane"]:not([data-detail]) > [data-slot="head"] .mhero', "250,57 432x68"],
     readerHead: ['[data-k2-part="Pane"][data-detail] > [data-slot="head"] .ohead', "683,57 692x136"],
-    brief: ['[data-k2-part="Pane"][data-detail] .brief', "703,207 652x82"],
+    // "Kurz gesagt" as the band of cloud-dev/mail-composer-v4 v2: right under the reader's head, its whole width
+    brief: ['[data-k2-part="Pane"][data-detail] .brief', "683,193 692x100"],
     listGrip: ['[data-k2-part="Pane.Split"] .k2-grip', "677,460 11x20"],
   },
   390: {
@@ -1664,6 +1665,235 @@ describe("Mail on the v2", () => {
       }
     }, 60_000);
   }
+
+  // Composer v4 (cloud-dev/mail-composer-v4 v2): "Kurz gesagt" is a flat band in Gustav's plum across the reader, and
+  // the reply's band stands right under it. `MAIL_V2_SCREENSHOTS=<dir>` keeps light pictures for review.
+  for (const width of [1440, 390] as const)
+    test(`at ${width} px the summary is a flat band in Gustav's plum, the reply right under it`, async () => {
+      const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, width);
+      const shots = process.env.MAIL_V2_SCREENSHOTS;
+      try {
+        const brief = page.locator('[data-k2-part="Canvas"] .brief');
+        await brief.waitFor();
+        await settled(page);
+        if (shots) await page.screenshot({ path: `${shots}/brief-light-${width}.png` });
+        const band = await page.evaluate(() => {
+          const element = document.querySelector<HTMLElement>('[data-k2-part="Canvas"] .brief')!;
+          const box = element.getBoundingClientRect();
+          const thread = element.closest(".mail-rp.thread")!.getBoundingClientRect();
+          const style = getComputedStyle(element);
+          // the AI's colours as the v2 tokens resolve them on this page
+          const probe = document.createElement("span");
+          probe.style.cssText = "color: var(--k2-ai); background: var(--k2-ai-tint)";
+          element.append(probe);
+          const ai = getComputedStyle(probe);
+          const tokens = { ink: ai.color, tint: ai.backgroundColor };
+          probe.remove();
+          const title = element.querySelector(".bh b")!;
+          const reply = document.querySelector('[data-k2-part="Canvas"] .reply');
+          return {
+            tone: element.classList.contains("ai"),
+            left: box.left - thread.left,
+            width: box.width - thread.width,
+            radius: style.borderTopLeftRadius,
+            side: style.borderLeftWidth,
+            under: style.borderBottomWidth,
+            tint: style.backgroundColor === tokens.tint,
+            ink: getComputedStyle(title).color === tokens.ink,
+            // the reply's band begins where the summary's ends
+            // (on the phone the resting reply gives way to the reader's foot)
+            replyUnder:
+              reply && getComputedStyle(reply).display !== "none" ? Math.round(reply.getBoundingClientRect().top - box.bottom) : null,
+          };
+        });
+        expect(band).toEqual({
+          tone: true,
+          left: 0,
+          width: 0,
+          radius: "0px",
+          side: "0px",
+          under: "1px",
+          tint: true,
+          ink: true,
+          replyUnder: width < 768 ? null : 0,
+        });
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+  // Composer v4 (cloud-dev/mail-composer-v4 v2): the reply is a band across the reader with no frame; it grows with
+  // its text, the reader scrolls, and the foot with Send stays at the bottom of the view with only a 1 px line.
+  // `MAIL_V2_SCREENSHOTS=<dir>` keeps light pictures for review.
+  for (const width of [1440, 390] as const)
+    test(`at ${width} px the reply is a band across the reader that grows with its text, its foot at the bottom of the view`, async () => {
+      const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, width);
+      const shots = process.env.MAIL_V2_SCREENSHOTS;
+      try {
+        await answerReplyApi(page);
+        const phone = width < 768;
+        if (phone) {
+          // A phone's keyboard (iOS) shrinks only the visual viewport; this page's stands in for it, so the test can
+          // open a keyboard of a given height (`keyboard(px)`) before the reply's band starts watching it.
+          await page.evaluate(() => {
+            const visual = Object.assign(new EventTarget(), {
+              width: innerWidth,
+              height: innerHeight,
+              offsetTop: 0,
+              offsetLeft: 0,
+              scale: 1,
+            });
+            Object.defineProperty(window, "visualViewport", { configurable: true, get: () => visual });
+            Object.assign(window, {
+              keyboard: (height: number) => {
+                visual.height = innerHeight - height;
+                visual.dispatchEvent(new Event("resize"));
+              },
+            });
+          });
+          await page.getByRole("toolbar", { name: "Antworten" }).getByRole("button", { name: "Antworten" }).click();
+          const editor = page.locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"] [contenteditable="true"]').first();
+          await editor.waitFor();
+          await editor.click();
+          await page.keyboard.type("Guten Tag Herr Brandt,");
+        } else {
+          // at rest the band already holds the room it writes in
+          if (shots) {
+            await page.locator('[data-k2-part="Composer"] .k2-composer-signature').waitFor();
+            await settled(page);
+            await page.screenshot({ path: `${shots}/band-rest-light-${width}.png` });
+          }
+          await openReply(page, "Guten Tag Herr Brandt,");
+        }
+        const composer = '[data-k2-part="Canvas"] [data-k2-part="Composer"]';
+        await page.locator(`${composer} [data-mail-draft-signature]`).getByText("Tischlerei Solberg & Kramer").waitFor();
+        // the phone's foot gives way to the reply's own foot while the reply is written
+        if (phone) await page.getByRole("toolbar", { name: "Antworten" }).waitFor({ state: "hidden" });
+        await settled(page);
+        if (shots) await page.screenshot({ path: `${shots}/band-light-${width}.png` });
+        const band = await page.evaluate((selector) => {
+          const element = document.querySelector(selector)!;
+          const box = element.getBoundingClientRect();
+          const thread = element.closest(".mail-rp.thread")!.getBoundingClientRect();
+          const style = getComputedStyle(element);
+          return {
+            left: box.left - thread.left,
+            width: box.width - thread.width,
+            radius: style.borderTopLeftRadius,
+            side: style.borderLeftWidth,
+            under: style.borderBottomWidth,
+          };
+        }, composer);
+        expect(band).toEqual({ left: 0, width: 0, radius: "0px", side: "0px", under: "1px" });
+
+        // the whole writing room takes a click: the empty room under the text and the band's edge focus the text with
+        // the caret at its end; nothing gets selected and nothing moves
+        for (const where of ["under the text", "at the edge"] as const) {
+          await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+          await settled(page);
+          const spot = await page.evaluate(
+            ({ selector, where }) => {
+              const element = document.querySelector(selector)!;
+              const write = element.querySelector(".k2-composer-write")!.getBoundingClientRect();
+              const signature = element.querySelector("[data-mail-draft-signature]")!.getBoundingClientRect();
+              return { x: where === "at the edge" ? write.left + 6 : write.left + write.width / 2, y: signature.top - 30 };
+            },
+            { selector: composer, where },
+          );
+          const before = await page.locator(composer).boundingBox();
+          await page.mouse.click(spot.x, spot.y);
+          await settled(page);
+          const focus = await page.evaluate((selector) => {
+            const active = document.activeElement;
+            const selection = getSelection();
+            const text = document.querySelector(`${selector} [contenteditable="true"]`)!.textContent ?? "";
+            return {
+              inText: Boolean(active?.closest(selector) && active.getAttribute("contenteditable") === "true"),
+              nothingSelected: selection?.isCollapsed ?? false,
+              atEnd: selection?.anchorNode ? (selection.anchorNode.textContent ?? "").length === selection.anchorOffset : false,
+              text,
+            };
+          }, composer);
+          expect({ where, ...focus }).toEqual({ where, inText: true, nothingSelected: true, atEnd: true, text: "Guten Tag Herr Brandt," });
+          expect(await page.locator(composer).boundingBox()).toEqual(before);
+        }
+
+        // a long text: the band grows, nothing in it scrolls, and the foot stands at the bottom of the view
+        for (let line = 0; line < 30; line++) {
+          await page.keyboard.press("Enter");
+          await page.keyboard.type(`Zeile ${line + 1} der langen Antwort.`);
+        }
+        await settled(page);
+        const long = await page.evaluate((selector) => {
+          const element = document.querySelector(selector)!;
+          const inner = [...element.querySelectorAll<HTMLElement>("*")].filter((node) => {
+            const overflow = getComputedStyle(node).overflowY;
+            return (overflow === "auto" || overflow === "scroll") && node.scrollHeight > node.clientHeight + 1;
+          });
+          let scroller: HTMLElement | null = element.parentElement;
+          while (
+            scroller &&
+            !(["auto", "scroll"].includes(getComputedStyle(scroller).overflowY) && scroller.scrollHeight > scroller.clientHeight)
+          )
+            scroller = scroller.parentElement;
+          const bottom = scroller ? Math.min(scroller.getBoundingClientRect().top + scroller.clientHeight, innerHeight) : innerHeight;
+          const foot = element.querySelector(".k2-composer-foot")!.getBoundingClientRect();
+          const selection = getSelection();
+          const caret = selection && selection.rangeCount > 0 ? selection.getRangeAt(0).getBoundingClientRect() : null;
+          return {
+            innerScroll: inner.length,
+            footAtBottom: Math.abs(foot.bottom - bottom) <= 1,
+            line: getComputedStyle(element.querySelector(".k2-composer-foot")!).borderTopWidth,
+            shadow: getComputedStyle(element.querySelector(".k2-composer-foot")!).boxShadow,
+            caretAboveFoot: caret !== null && caret.bottom <= foot.top + 1,
+            // no mask or fade lies over the foot: none on the band or any element around it
+            masked: (() => {
+              const found: string[] = [];
+              for (let node: HTMLElement | null = element.querySelector(".k2-composer-foot"); node; node = node.parentElement) {
+                const style = getComputedStyle(node);
+                if (style.maskImage !== "none" || style.getPropertyValue("-webkit-mask-image") !== "none") found.push(node.className);
+              }
+              return found;
+            })(),
+            // the band is the field: the text being written has no ring of its own, the caret shows the focus
+            ring: getComputedStyle(document.activeElement!).outlineStyle,
+          };
+        }, composer);
+        expect(long).toEqual({
+          innerScroll: 0,
+          footAtBottom: true,
+          line: "1px",
+          shadow: "none",
+          caretAboveFoot: true,
+          masked: [],
+          ring: "none",
+        });
+        if (shots) await page.screenshot({ path: `${shots}/band-long-light-${width}.png` });
+
+        if (phone) {
+          // the keyboard opens over the lower 300 px: the foot stands right above it, and the next line stays in sight
+          await page.evaluate(() => (window as unknown as { keyboard: (height: number) => void }).keyboard(300));
+          await page.keyboard.press("Enter");
+          await page.keyboard.type("Eine Zeile über der Tastatur.");
+          await settled(page);
+          const raised = await page.evaluate((selector) => {
+            const foot = document.querySelector(`${selector} .k2-composer-foot`)!.getBoundingClientRect();
+            const selection = getSelection();
+            const caret = selection && selection.rangeCount > 0 ? selection.getRangeAt(0).getBoundingClientRect() : null;
+            return {
+              footAboveKeyboard: Math.abs(foot.bottom - (innerHeight - 300)) <= 1,
+              caretAboveFoot: caret !== null && caret.bottom <= foot.top + 1 && caret.top >= 0,
+            };
+          }, composer);
+          expect(raised).toEqual({ footAboveKeyboard: true, caretAboveFoot: true });
+          if (shots) await page.screenshot({ path: `${shots}/band-keyboard-light-${width}.png` });
+        }
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 90_000);
 });
 
 // The live states the mockup has no picture of: each measured on its own, so a double line, a line inside one thing
@@ -1705,6 +1935,8 @@ describe("Mail on the v2 in its live states", () => {
       await page.locator(".k2-composer-signature").getByText("Tischlerei Solberg & Kramer").waitFor();
       const resting = await page.locator('[data-k2-part="Composer"]').boundingBox();
       const restingSignature = await page.locator(".k2-composer-signature").boundingBox();
+      // the words at rest stand on the line the text starts on once the reply is open
+      const restingWords = await page.locator(".k2-composer-start").evaluate((start) => start.getBoundingClientRect().top);
       await page.locator(".k2-composer-start").click();
       await page.locator('[data-k2-part="Canvas"] [contenteditable="true"]').first().waitFor();
       // The seed carries the sender's signature, as the server derives it; the frame shows it once it loaded.
@@ -1712,17 +1944,37 @@ describe("Mail on the v2 in its live states", () => {
       await signature.getByText("Tischlerei Solberg & Kramer").waitFor();
       await settled(page);
       const open = await page.locator('[data-k2-part="Canvas"] [data-k2-part="Composer"]').boundingBox();
-      // The signature looks as it did at rest: the same edge and the same two quiet lines, no block of its own.
+      // The signature stands where it stood at rest: the same edge, the same height of the line it starts on, and the
+      // same two quiet lines, no block of its own. The resting band keeps the open band's six lines to write in.
       const openSignature = await signature.boundingBox();
-      expect({ left: openSignature?.x, height: openSignature?.height }).toEqual({
+      const firstLine = await page
+        .locator('[data-k2-part="Canvas"] .cm-line')
+        .first()
+        .evaluate((line) => line.getBoundingClientRect().top);
+      expect(Math.abs(firstLine - restingWords)).toBeLessThanOrEqual(1);
+      expect({ left: openSignature?.x, top: openSignature?.y, height: openSignature?.height }).toEqual({
         left: restingSignature?.x,
+        top: restingSignature?.y,
         height: restingSignature?.height,
       });
-      // 8 px from the column's edges and 12 px below the summary, like the resting frame. Head and foot keep their
-      // height; the text grows only by the quote of the answered message, which shows what goes along, and one line.
+      // The band across the reader, 12 px below the summary, like the resting one. Head and foot keep their height;
+      // the only room opening adds is the quote of the answered message, under the signature.
       expect({ left: open?.x, top: open?.y, width: open?.width }).toEqual({ left: resting?.x, top: resting?.y, width: resting?.width });
-      const quote = (await page.locator('[data-k2-part="Canvas"] .mail-quote-card').boundingBox())?.height ?? 0;
-      expect((open?.height ?? 0) - (resting?.height ?? 0) - quote).toBeLessThanOrEqual(24);
+      // what the quote adds: from the signature's last line to the quote's, with the room around it
+      const quote = ((await page.locator('[data-k2-part="Canvas"] .mail-quote-card').boundingBox())?.y ?? 0) - (openSignature?.y ?? 0);
+      const quoteBottom = await page
+        .locator('[data-k2-part="Canvas"] .mail-quote-card')
+        .evaluate((card) => card.getBoundingClientRect().bottom + Number.parseFloat(getComputedStyle(card).marginBottom));
+      const added = quoteBottom - ((openSignature?.y ?? 0) + (openSignature?.height ?? 0));
+      expect(quote).toBeGreaterThan(0);
+      expect(Math.abs((open?.height ?? 0) - (resting?.height ?? 0) - added)).toBeLessThanOrEqual(1);
+      const parts = (scope: string) =>
+        page.evaluate((selector) => {
+          const composer = document.querySelector(selector)!;
+          const height = (part: string) => composer.querySelector(part)!.getBoundingClientRect().height;
+          return { head: height(".k2-composer-head"), foot: height(".k2-composer-foot") };
+        }, scope);
+      expect(await parts('[data-k2-part="Canvas"] [data-k2-part="Composer"]')).toEqual({ head: 52, foot: 56 });
       expect(await layoutProblems(page)).toEqual([]);
       expect(await linesInsideMessages(page)).toEqual([]);
     } finally {

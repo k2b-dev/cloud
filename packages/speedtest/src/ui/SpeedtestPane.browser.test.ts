@@ -135,7 +135,7 @@ const open = async (scenario: "run" | "error", width: number) => {
 const geometry = async (page: Awaited<ReturnType<typeof open>>) => {
   await settled(page);
   return page.evaluate(() =>
-    [".spd-gauge", ".spd-figs", ".spd-course", ".spd-term", ".spd-run"].map((selector) => {
+    [".spd-gauge", ".spd-figs", ".spd-course", ".k2-codeline[data-terminal]", ".spd-run"].map((selector) => {
       const rect = document.querySelector(selector)!.getBoundingClientRect();
       return { selector, x: rect.x + scrollX, y: rect.y + scrollY, width: rect.width, height: rect.height };
     }),
@@ -161,8 +161,8 @@ for (const width of [1440, 390])
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       // a command and the terminal break only between words: no path, address or flag is split over two lines
       const split = await page.evaluate(() => {
-        const words = [...document.querySelectorAll<HTMLElement>(".spd-cmd code .spd-w, .spd-term pre .spd-w")];
-        const loose = [...document.querySelectorAll<HTMLElement>(".spd-cmd code, .spd-term pre")].some((element) =>
+        const words = [...document.querySelectorAll<HTMLElement>(".k2-codeline .k2-codeline-word")];
+        const loose = [...document.querySelectorAll<HTMLElement>(".k2-codeline .k2-codeline-line")].some((element) =>
           [...element.childNodes].some((node) => node instanceof Text && node.data.trim() !== ""),
         );
         const broken = words.filter(

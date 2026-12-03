@@ -30,6 +30,13 @@ const query = defineListQuery({
       ],
       common: true,
     }),
+    prio: field.choice({
+      label: "Priorität",
+      options: [
+        { value: "high", label: "Hoch" },
+        { value: "low", label: "Niedrig" },
+      ],
+    }),
   },
   sort: { options: { due: { label: "Fällig" }, title: { label: "Titel" } }, default: { field: "due", direction: "asc" } },
   group: { tag: { label: "Tag" } },
