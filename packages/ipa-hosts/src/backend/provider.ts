@@ -309,6 +309,9 @@ export const hostAddToGroup = async (ipaSession: string, fqdn: string, hostgroup
   if (response.error) {
     return { ok: false, error: response.error.message, status: freeipa.util.mapIpaErrorCode(response.error.code) };
   }
+  const failures = response.result?.failed?.member?.host;
+  const failure = Array.isArray(failures) ? failures.find(([, message]) => message !== "This entry is already a member") : undefined;
+  if (failure) return { ok: false, error: failure[1] || "Failed to add host to group", status: 400 };
 
   await sql`
     INSERT INTO ipa_hosts.host_hostgroups (host_fqdn, hostgroup_cn)
@@ -331,6 +334,9 @@ export const hostRemoveFromGroup = async (ipaSession: string, fqdn: string, host
   if (response.error) {
     return { ok: false, error: response.error.message, status: freeipa.util.mapIpaErrorCode(response.error.code) };
   }
+  const failures = response.result?.failed?.member?.host;
+  const failure = Array.isArray(failures) ? failures.find(([, message]) => message !== "This entry is not a member") : undefined;
+  if (failure) return { ok: false, error: failure[1] || "Failed to remove host from group", status: 400 };
 
   await sql`DELETE FROM ipa_hosts.host_hostgroups WHERE host_fqdn = ${fqdn} AND hostgroup_cn = ${hostgroupCn}`;
   return { ok: true };

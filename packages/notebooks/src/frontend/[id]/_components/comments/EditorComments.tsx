@@ -16,6 +16,7 @@ import {
 import { changesBetween } from "../../../lib/yjs/lazy-collab";
 import { insertLink, toggleInlineMark } from "../editor/editor-actions";
 import { CommentMargin } from "./CommentMargin";
+import { useCommentsToast } from "./comment-controls";
 import { createCommentsStore } from "./comments-store";
 import { createCommentsUi, isOpen } from "./comments-ui";
 import { commentMessages } from "./messages";
@@ -68,6 +69,7 @@ export const createEditorComments = (options: {
 
   const ui = createCommentsUi({
     store,
+    toast: useCommentsToast(),
     canWrite: () => options.canWrite,
     me: options.me,
     t,
@@ -256,6 +258,8 @@ export const createEditorComments = (options: {
     view.focus();
   };
 
+  // k2b-ui gap: the selection toolbar follows #4256. The floating bubble (Bold, Italic, Link, Comment) and its Comment
+  // button stay v1 until the editor menus move to v2 there; the margin and its cards use v2 controls already.
   const toolbar = (scroller: Accessor<HTMLElement | undefined>): JSX.Element => (
     <SelectionToolbar
       label={t().selection}

@@ -17,7 +17,7 @@ export const emergencyIdentitySql = (alias: string): SQLQuery =>
   sql`(${sql(`${alias}.emergency_admin`)} AND ${sql(`${alias}.provider`)}='local' AND ${sql(`${alias}.uid`)}=${EMERGENCY_ADMIN_UID})`;
 
 /** Update ordinary identity fields atomically; only an actual change ends the emergency marker. */
-export const ordinaryAccountIdentity = (identity: { provider: UserProvider; profile: UserProfile; uid?: string }): SQLQuery =>
-  sql`emergency_admin = (users.emergency_admin AND users.provider=${identity.provider} AND users.profile=${identity.profile}
+export const ordinaryAccountIdentity = (identity: { source: "core" | "freeipa"; profile: UserProfile; uid?: string }): SQLQuery =>
+  sql`emergency_admin = (users.emergency_admin AND users.source=${identity.source} AND users.profile=${identity.profile}
       AND ${identity.uid === undefined ? sql`true` : sql`users.uid=${identity.uid}`}),
-    provider=${identity.provider}, profile=${identity.profile}${identity.uid === undefined ? sql`` : sql`, uid=${identity.uid}`}`;
+    source=${identity.source}, profile=${identity.profile}${identity.uid === undefined ? sql`` : sql`, uid=${identity.uid}`}`;

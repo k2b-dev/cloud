@@ -5,6 +5,7 @@ import { freeipa } from "../../server/services";
 import * as settings from "../settings";
 import { preserveTestSettings } from "../settings/settings.test-fixture";
 import * as groups from "./groups";
+import { add as addIpaGroup } from "./groups";
 import { syncFromIpa, syncUser } from "./sync";
 
 // A full sync reconciles every FreeIPA account in the database, so this suite owns its database.
@@ -24,6 +25,7 @@ const config = {
   "freeipa.user_match_mode": "ignore",
   "freeipa.account_transition_policy": "demote_to_local",
   "freeipa.sync_guard.max_user_change_percent": 100,
+  "freeipa.sync_guard.max_group_deletion_percent": 20,
 };
 
 type Entry = { uid: string; mail: string; entry: string | null; locked?: boolean };
@@ -36,6 +38,7 @@ suiteFor(
   preserveTestSettings(Object.keys(config));
   let directory: Entry[] = [];
   let teams: Record<string, string[]> = {};
+  let teamEntries: Record<string, string> = {};
   let rpc: ReturnType<typeof spyOn<typeof freeipa.client, "call">>;
   let ipaSession: ReturnType<typeof spyOn<typeof freeipa.session, "getServiceSession">>;
   const list = (result: unknown) => ({ id: 0, error: null, result: { truncated: false, result } });
@@ -75,6 +78,7 @@ suiteFor(
     setSystemTime(new Date("2026-12-02T12:00:00Z"));
     directory = [];
     teams = {};
+    teamEntries = {};
     for (const [key, value] of Object.entries(config)) await settings.set(key, value);
     ipaSession = spyOn(freeipa.session, "getServiceSession").mockResolvedValue("fictional-session");
     rpc = spyOn(freeipa.client, "call").mockImplementation(async ({ method, args }) => {
@@ -82,9 +86,13 @@ suiteFor(
       if (method === "user_find") return list(directory.map(record));
       if (method === "group_find")
         return list([
-          { cn: ["cloud"], member_user: uids },
+          { cn: ["cloud"], ipauniqueid: ["group-cloud"], member_user: uids },
           { cn: ["people"], member_user: uids },
-          ...Object.entries(teams).map(([cn, members]) => ({ cn: [cn], member_user: members })),
+          ...Object.entries(teams).map(([cn, members]) => ({
+            cn: [cn],
+            member_user: members,
+            ...(teamEntries[cn] ? { ipauniqueid: [teamEntries[cn]] } : {}),
+          })),
         ]);
       if (method === "user_show") {
         const user = directory.find((entry) => entry.uid === args?.[0]);
@@ -99,6 +107,67 @@ suiteFor(
     ipaSession.mockRestore();
     await sql`DELETE FROM auth.users`;
     await sql`DELETE FROM auth.groups WHERE provider = 'ipa'`;
+  });
+
+  test("fills account and group source identities without changing compatibility values", async () => {
+    directory = [{ uid: "ada", mail: "ada@example.test", entry: "entry-ada" }];
+    await syncFromIpa();
+    expect((await sql`SELECT source,provider,external_id,status FROM auth.users WHERE uid='ada'`)[0]).toEqual({
+      source: "freeipa",
+      provider: "ipa",
+      external_id: "ipauniqueid:entry-ada",
+      status: "active",
+    });
+    expect((await sql`SELECT source,provider,external_id,status FROM auth.groups WHERE name='cloud'`)[0]).toEqual({
+      source: "freeipa",
+      provider: "ipa",
+      external_id: "ipauniqueid:group-cloud",
+      status: "active",
+    });
+    await syncFromIpa();
+    expect((await sql`SELECT external_id FROM auth.groups WHERE name='cloud'`)[0]?.external_id).toBe("ipauniqueid:group-cloud");
+  });
+
+  test("group external IDs follow the directory and survive an omitted ID", async () => {
+    directory = [{ uid: "ada", mail: "ada@example.test", entry: "entry-ada" }];
+    teams = { team: ["ada"] };
+    teamEntries = { team: "first-entry" };
+    await syncFromIpa();
+    const [before] = await sql`SELECT id,external_id FROM auth.groups WHERE name='team'`;
+    expect(before?.external_id).toBe("ipauniqueid:first-entry");
+    teamEntries = { team: "replacement-entry" };
+    await syncFromIpa();
+    expect((await sql`SELECT id,external_id FROM auth.groups WHERE name='team'`)[0]).toEqual({
+      id: before?.id,
+      external_id: "ipauniqueid:replacement-entry",
+    });
+    teamEntries = {};
+    await syncFromIpa();
+    expect((await sql`SELECT external_id FROM auth.groups WHERE name='team'`)[0]?.external_id).toBe("ipauniqueid:replacement-entry");
+    rpc.mockResolvedValueOnce({ id: 0, error: null, result: { result: { ipauniqueid: ["added-again"] } } });
+    expect((await addIpaGroup({ ipaSession: "fictional-session", cn: "team" })).ok).toBe(true);
+    expect((await sql`SELECT external_id FROM auth.groups WHERE name='team'`)[0]?.external_id).toBe("ipauniqueid:added-again");
+    rpc.mockResolvedValueOnce({ id: 0, error: null, result: { result: {} } });
+    expect((await addIpaGroup({ ipaSession: "fictional-session", cn: "team" })).ok).toBe(true);
+    expect((await sql`SELECT external_id FROM auth.groups WHERE name='team'`)[0]?.external_id).toBe("ipauniqueid:added-again");
+  });
+
+  test("a directory group rename still reconciles when its external ID stays the same", async () => {
+    await settings.set("freeipa.sync_guard.max_group_deletion_percent", 100);
+    directory = [{ uid: "ada", mail: "ada@example.test", entry: "entry-ada" }];
+    teams = { "old-team": ["ada"] };
+    teamEntries = { "old-team": "stable-team" };
+    await syncFromIpa();
+    teams = { "new-team": ["ada"] };
+    teamEntries = { "new-team": "stable-team" };
+    await syncFromIpa();
+    expect(
+      await sql<
+        { name: string; external_id: string }[]
+      >`SELECT name,external_id FROM auth.groups WHERE external_id='ipauniqueid:stable-team'`,
+    ).toEqual([{ name: "new-team", external_id: "ipauniqueid:stable-team" }]);
+    expect(await sql`SELECT id FROM auth.groups WHERE name='old-team'`).toHaveLength(0);
+    expect(await groupsOf((await account("ada"))!.id)).toEqual(["cloud", "new-team", "people"]);
   });
 
   test("a new directory user with the email of an existing account gets a separate account", async () => {

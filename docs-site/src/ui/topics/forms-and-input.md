@@ -42,7 +42,7 @@ The positions of an offer: each row is one box in field height, quiet vertical l
 
 ## Errors, conflicts and saving
 
-- **At the field:** a server error or "Pflichtfeld." goes into the `error` of its field. It replaces the hint and marks the control.
+- **At the field:** a server error or "Pflichtfeld." goes into the `error` of its field. It replaces the hint and keeps the hint's room, so the buttons under the field stay where they are, and it marks the control.
 - **Required and optional:** `required` keeps the form from being sent empty; it adds no visible mark automatically. A field that may stay empty says "optional", or its unit, in `optional`.
 - **Conflict:** what blocks the whole form, such as a change by someone else, is a `Notice tone="warn"` above the fields with the deed that solves it. The save button is `disabled` while it lasts.
 - **Saving:** `Button busy` while the save runs. The button keeps its width and focus, and a second press does nothing.

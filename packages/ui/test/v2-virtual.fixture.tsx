@@ -10,6 +10,8 @@ export type VirtualScene = {
   lines?: 1 | 2;
   grouped?: boolean;
   groupAction?: boolean;
+  /** The group's action is a menu ("Group N actions") of one entry. */
+  groupMenu?: boolean;
   grid?: boolean;
   selectable?: boolean;
   layout?: "section" | "dialog" | "document" | "split";
@@ -167,8 +169,11 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
         }
       : undefined;
   });
+  // a group's action can change while the list stands, such as when what it leads to changes
+  const [actionWord, setActionWord] = createSignal("Show group");
   onMount(() => {
     window.__virtual = state;
+    Reflect.set(window, "__virtualActionWord", setActionWord);
   });
   const content = () => (
     <>
@@ -185,7 +190,21 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
             paging={paging()}
             group={
               props.mode === "group"
-                ? (row) => ({ key: String(Math.floor(row.index / 10)), label: `Group ${Math.floor(row.index / 10)}` })
+                ? (row) => ({
+                    key: String(Math.floor(row.index / 10)),
+                    label: `Group ${Math.floor(row.index / 10)}`,
+                    action: props.groupMenu
+                      ? {
+                          label: `Group ${Math.floor(row.index / 10)} actions`,
+                          items: [{ label: `${actionWord()} ${Math.floor(row.index / 10)}`, onClick: () => undefined }],
+                        }
+                      : props.groupAction
+                        ? {
+                            label: `${actionWord()} ${Math.floor(row.index / 10)}`,
+                            href: `#${actionWord().toLowerCase().replace(" ", "-")}-${Math.floor(row.index / 10)}`,
+                          }
+                        : undefined,
+                  })
                 : undefined
             }
           >

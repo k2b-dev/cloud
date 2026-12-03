@@ -1,4 +1,5 @@
-import { onMount } from "solid-js";
+import { onCleanup, onMount } from "solid-js";
+import { watchUserSignOut } from "../browser/user-storage";
 import { syncTimezoneCookie } from "./timezone-cookie";
 
 export type TimezoneCookieProps = {
@@ -6,8 +7,14 @@ export type TimezoneCookieProps = {
   reload?: boolean;
 };
 
-/** The timezone cookie for layouts without the shell runtime: `MinimalLayout` and `PwaLayout`. */
+/**
+ * The timezone cookie for layouts without the shell runtime: `MinimalLayout` and `PwaLayout`. Like that runtime, it
+ * also forgets an account's tab data when the account signs out elsewhere.
+ */
 export default function TimezoneCookie(props: TimezoneCookieProps) {
-  onMount(() => syncTimezoneCookie(props.reload !== false));
+  onMount(() => {
+    syncTimezoneCookie(props.reload !== false);
+    onCleanup(watchUserSignOut());
+  });
   return null;
 }

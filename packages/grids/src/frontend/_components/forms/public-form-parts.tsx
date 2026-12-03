@@ -28,6 +28,8 @@ export function PublicFormHead(props: { title: string; description?: string; ima
 export function PublicFormFrame(props: {
   ref: (form: HTMLFormElement) => void;
   ready: boolean;
+  /** The browser keeps no typed text of its own: after a way back it would show an unconfirmed send's answers. */
+  forget: boolean;
   onSubmit: (event: SubmitEvent) => void;
   children: JSX.Element;
 }) {
@@ -36,6 +38,7 @@ export function PublicFormFrame(props: {
       ref={props.ref}
       class="gp-pub-form"
       data-grids-public-form-ready={props.ready ? "true" : "false"}
+      autocomplete={props.forget ? "off" : undefined}
       noValidate
       onSubmit={props.onSubmit}
     >
@@ -135,6 +138,8 @@ export function PublicFormFoot(props: {
   error?: string;
   /** The notice of a send that did not arrive; it stands in the note's place, so the action keeps its own. */
   refusal?: JSX.Element;
+  /** The notice is one line, so its words stand on the line of the action beside it, whatever its deed adds to its height. */
+  refusalLine?: boolean;
   onlyTo: string;
   action: JSX.Element;
 }) {
@@ -151,7 +156,11 @@ export function PublicFormFoot(props: {
           </p>
         }
       >
-        {(refusal) => <div class="gp-pub-refusal">{refusal()}</div>}
+        {(refusal) => (
+          <div class="gp-pub-refusal" data-line={props.refusalLine ? "" : undefined}>
+            <div class="gp-pub-refusal-card">{refusal()}</div>
+          </div>
+        )}
       </Show>
       <span>{props.action}</span>
     </div>
