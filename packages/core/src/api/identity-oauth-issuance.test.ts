@@ -554,7 +554,7 @@ withDatabase("Core OAuth issuance authority database resolution", () => {
   for (const kind of ["authorization_code", "device_code"] as const)
     for (const provider of ["local", "ipa"] as const)
       test.each([null, "passkey", "admin_token"] as const)(
-        `offline access checks reserved session provenance (${kind}, ${provider}, %s)`,
+        `offline access follows reserved account policy (${kind}, ${provider}, %s)`,
         (method) =>
           withFrozenTime(async () => {
             const f = await epochAuthorityFixture();
@@ -579,7 +579,7 @@ withDatabase("Core OAuth issuance authority database resolution", () => {
                 grant = { kind, deviceAuthorizationId: id, nonce };
               }
               // An old process can record this confirmation after the one-time upgrade has run.
-              const allowed = provider === "ipa" || method === "admin_token";
+              const allowed = provider === "ipa";
               expect((await f.issue({ ...grant, familyId: family.id })).status).toBe(allowed ? 200 : 403);
               expect((await sql`SELECT status FROM oauth.refresh_token_families WHERE id=${family.id}::uuid`)[0].status).toBe(
                 allowed ? "active" : "reserved",
@@ -591,6 +591,25 @@ withDatabase("Core OAuth issuance authority database resolution", () => {
             }
           }),
       );
+
+  test.each(["local", "ipa"] as const)("reserved policy applies to short codes and existing refresh families (%s)", (provider) =>
+    withFrozenTime(async () => {
+      const f = await epochAuthorityFixture();
+      try {
+        await sql`UPDATE auth.users SET uid='admin',provider=${provider} WHERE id=${f.userId}::uuid`;
+        expect((await f.issue(await f.code(["openid"]))).status).toBe(provider === "ipa" ? 200 : 403);
+        const family = await f.reserve({ status: "active" });
+        const nonce = crypto.randomUUID();
+        const [token] = await sql<{ id: string }[]>`INSERT INTO oauth.refresh_tokens(family_id,token_prefix,secret_hash,generation,status,
+          expires_at,authority_nonce,authority_reserved_at,authority_scopes,authority_audiences)
+          VALUES (${family.id}::uuid,${crypto.randomUUID().replaceAll("-", "").slice(0, 24)},'unused',1,'issuing',now()+interval '2 minutes',
+            ${nonce}::uuid,now(),ARRAY['openid','offline_access'],ARRAY['cloud',${f.clientId}]) RETURNING id`;
+        expect((await f.issue({ kind: "refresh_token", tokenId: token!.id, nonce })).status).toBe(provider === "ipa" ? 200 : 403);
+      } finally {
+        await f.cleanup();
+      }
+    }),
+  );
 
   test.each(["local", "ipa"] as const)("session-method upgrade ends only reserved local account refresh families (%s)", (provider) =>
     withFrozenTime(async () => {
