@@ -55,6 +55,20 @@ const isJson = (f: Field) => f.type === "list" || (f.type === "person" && !!f.mu
 /** A record's title: its table's first text or running-number field. */
 export const titleField = (t: Table) => t.fields.find((f) => f.type === "text" || f.type === "sequence")?.name;
 
+/**
+ * The most characters of a record's title a list reads: what a resource's title may hold anywhere on the platform
+ * (Cloud's resource references, `CloudResourceReferenceSchema.title`, as Grids' record refs cut it). A text field
+ * holds any length, and one answer is at most `GRIDS_QUERY_BYTES`, so a list of titles never reads one whole.
+ */
+export const TITLE_CHARS = 500;
+
+/** A table's title in SQL, read through `value` from its title field: a text cut to `TITLE_CHARS`, a running number as it is. */
+export const titleSql = (t: Table, value: (field: string) => string): string | undefined => {
+  const name = titleField(t);
+  if (!name) return undefined;
+  return t.fields.find((f) => f.name === name)?.type === "text" ? `substr(${value(name)}, 1, ${TITLE_CHARS})` : value(name);
+};
+
 type Column = { name: string; kind: "number" | "date" | "text" | "choice" | "json" | "id" };
 
 /** The columns a page can read, filter, sort and group by: the record's own and its fields. */
@@ -152,11 +166,11 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
   const titles = t.fields.flatMap((f) => {
     if (f.type !== "reference") return [];
     const target = base.schema.tables.find((x) => x.name === f.table);
-    const title = target && titleField(target);
+    const title = target && titleSql(target, q);
     if (!title) return [];
     const keys = group?.name === f.name ? ` UNION SELECT ${q(f.name)} FROM f` : "";
     return [
-      `'${f.name}', json((SELECT json_group_object(id, ${q(title)}) FROM ${q(f.table)} WHERE id IN (SELECT ${q(f.name)} FROM pg${keys})))`,
+      `'${f.name}', json((SELECT json_group_object(id, ${title}) FROM ${q(f.table)} WHERE id IN (SELECT ${q(f.name)} FROM pg${keys})))`,
     ];
   });
   // rsql's SQLite drops the JSON mark of a value that comes out of a subquery; json(…) sets it again, so the parts nest.

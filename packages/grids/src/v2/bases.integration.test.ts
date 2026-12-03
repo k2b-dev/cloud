@@ -1212,6 +1212,73 @@ describe("Grids v2 base directory", () => {
     expect((await deleteBase(id, anna.caller)).ok).toBe(true);
   });
 
+  baseTest(
+    "records with long titles: the base home and a page that points to them read, each title cut to what a title holds",
+    async () => {
+      const created = await createBase({ name: "Lange Titel" }, anna.caller);
+      if (!created.ok) throw new Error(created.error.message);
+      const id = created.data.id;
+      const must = <T>(result: { ok: true; data: T } | { ok: false; error: { message: string } }): T => {
+        if (!result.ok) throw new Error(result.error.message);
+        return result.data;
+      };
+      let version = must(await addTable(id, { version: created.data.schemaVersion, name: "Notizen" }, anna.caller)).schemaVersion;
+      version = must(await addTable(id, { version, name: "Aufgaben" }, anna.caller)).schemaVersion;
+      version = must(
+        await changeFields(id, "notizen", { version, fields: [{ id: "titel", name: "Titel", type: "text", required: true }] }, anna.caller),
+      ).schemaVersion;
+      must(
+        await changeFields(
+          id,
+          "aufgaben",
+          { version, fields: [{ id: "notiz", name: "Notiz", type: "reference", table: "Notizen" }] },
+          anna.caller,
+        ),
+      );
+      // Five titles of 215 KiB each: whole, the base's latest writes and a page of their references are more than one
+      // answer may hold (1 MiB), as the base GR-UI met in #5463.
+      const long = (n: number) => `Notiz ${n} `.padEnd(215 * 1024, "x");
+      const notes = [];
+      for (const n of [1, 2, 3, 4, 5]) notes.push(must(await createRecord(id, "notizen", { titel: long(n) }, anna.caller)).record);
+      for (const note of notes) must(await createRecord(id, "aufgaben", { notiz: Number(note.id) }, anna.caller));
+      // the five latest writes of the base are the notes again, each with its long title
+      for (const [i, note] of notes.entries())
+        must(
+          await updateRecord(
+            id,
+            "notizen",
+            String(note.id),
+            { revision: Number(note.revision), values: { titel: long(11 + i) } },
+            anna.caller,
+          ),
+        );
+
+      // the base home names its latest writes, each by its title cut to 500 characters
+      const base = must(await getBase(id, anna.caller));
+      expect(base.activity.map((write) => [write.table, write.title?.length, write.title?.slice(0, 8)])).toEqual([
+        ["notizen", 500, "Notiz 15"],
+        ["notizen", 500, "Notiz 14"],
+        ["notizen", 500, "Notiz 13"],
+        ["notizen", 500, "Notiz 12"],
+        ["notizen", 500, "Notiz 11"],
+      ]);
+      // the table page reads, and its references are named by their cut titles
+      const page = must(await recordPage(id, "aufgaben", {}, anna.caller));
+      expect(
+        Object.entries(page.titles.notiz ?? {})
+          .sort(([a], [b]) => Number(a) - Number(b))
+          .map(([, title]) => [title.length, title.slice(0, 8)]),
+      ).toEqual([
+        [500, "Notiz 11"],
+        [500, "Notiz 12"],
+        [500, "Notiz 13"],
+        [500, "Notiz 14"],
+        [500, "Notiz 15"],
+      ]);
+      expect((await deleteBase(id, anna.caller)).ok).toBe(true);
+    },
+  );
+
   baseTest("records over the API: a read-only key queries, an empty record is made, a value of the wrong kind is a 400", async () => {
     const created = await createBase({ name: "Über die API" }, anna.caller);
     if (!created.ok) throw new Error(created.error.message);
