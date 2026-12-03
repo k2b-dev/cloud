@@ -1630,9 +1630,12 @@ const RecordBlock = (props: RecordHeadProps) => {
 };
 
 /**
- * The line of a head that has scrolled away, a picture of the head: its sign, its name, its problem's sign, its quiet
- * line and facts as far as they fit, and the same deeds (copies of them: on the phone their symbols). Hidden from
- * assistive technology, which reads the head; its copies take no stop of the Tab key (pane-head-scroll.ts).
+ * The line of a head that has scrolled away: its sign, its name, its problem's sign, its quiet line and the facts that
+ * fit, which repeat the head and stay hidden from assistive technology, and the same deeds (its own copies of them; on
+ * the phone their symbols), which are there to press and to reach while the line shows. Unseen it is `inert`, from
+ * the server on, so nothing in it is a stop of the Tab key (pane-head-scroll.ts takes `inert` while it shows).
+ * A fact stands here only with a value that can be said twice, a text or a number; a fact with other content stays in
+ * the head alone.
  */
 const RecordHeadLine = (props: RecordHeadProps & { back?: Action }) => {
   // the record's one problem, or a note that is one, as its sign in its tone
@@ -1655,7 +1658,7 @@ const RecordHeadLine = (props: RecordHeadProps & { back?: Action }) => {
     });
   });
   return (
-    <div ref={line} class="k2-ohead-line" aria-hidden="true">
+    <div ref={line} class="k2-ohead-line" inert>
       <Show when={props.back}>
         {(back) => (
           <span class="k2-ohead-line-back">
@@ -1665,19 +1668,21 @@ const RecordHeadLine = (props: RecordHeadProps & { back?: Action }) => {
       </Show>
       <Show when={props.avatar}>{(person) => <Avatar {...person()} decorative />}</Show>
       <Show when={props.mark}>{(mark) => <RecordMark {...mark()} />}</Show>
-      <b class="k2-ohead-line-name">{props.name}</b>
+      <b class="k2-ohead-line-name" aria-hidden="true">
+        {props.name}
+      </b>
       <Show when={trouble()}>
         {(sign) => (
-          <span class="k2-ohead-line-sign" data-tone={sign().tone}>
+          <span class="k2-ohead-line-sign" data-tone={sign().tone} aria-hidden="true">
             <Icon name={sign().icon} />
           </span>
         )}
       </Show>
-      <span class="k2-ohead-line-facts">
+      <span class="k2-ohead-line-facts" aria-hidden="true">
         <Show when={props.meta}>
           <span class="k2-ohead-line-fact k2-ohead-line-meta">{props.meta}</span>
         </Show>
-        <For each={props.facts?.slice(0, 4)}>
+        <For each={props.facts?.slice(0, 4).filter((fact) => typeof fact.value === "string" || typeof fact.value === "number")}>
           {(fact) => (
             <span class="k2-ohead-line-fact">
               <Show when={fact.status} fallback={<span class="k2-ohead-line-label">{fact.label}</span>}>

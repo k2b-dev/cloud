@@ -2,7 +2,7 @@
 // column and scrolls with it; once it has gone, its line stays over the pane's top: the sign, the name, the problem's
 // sign, the facts that fit and the same deeds, and the tabs stick under it. Nothing jumps: the head never changes its
 // height. On the phone the line takes the place of the way back.
-import { Button, Facts, Menu, Nav, Pane, RecordHead, Row, Section, Tabs, Workspace } from "@k2b/ui/v2";
+import { Button, Facts, Menu, Nav, Pane, RecordHead, Row, Section, Tabs, Text, Workspace } from "@k2b/ui/v2";
 
 const lists = { done: "#4f46e5" };
 const stacks = [
@@ -45,9 +45,13 @@ export default function DeliveryRecord() {
               { label: "Stand", value: "Teilweise im Verkauf" },
               { label: "Voraussichtlich", value: "ca. 612,40 €" },
               { label: "Listen", value: "2 von 3 fertig" },
-              { label: "Abgegeben", value: "12.11.2026" },
+              { label: "Vertrag", value: <Text href="#vertrag">VT-2610-00012</Text> },
             ]}
-            problem="1 Nummer nicht zuzuordnen: Sie passt zu keiner Liste dieser Kundin"
+            problem={
+              <>
+                1 Nummer nicht zuzuordnen: Sie passt zu keiner Liste dieser Kundin. <Text href="#klaeren">Klären</Text>
+              </>
+            }
             // in place, not a made element: the line draws its own copy of the deeds
             actions={
               <>

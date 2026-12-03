@@ -51,7 +51,8 @@ const withPage = async (width: number, live: Live, run: (page: Page) => Promise<
           throw new Error(`not live: ${errors.join(" | ")}`, { cause: error });
         });
       // the watcher loads on its own: the pane says its state once it watches
-      await page.waitForFunction(() => document.querySelector(".k2-pane[data-head-scrolls] > .k2-scroll > [data-slot='head']") !== null);
+      // the watch has started: the pane says so once it observes its head
+      await page.waitForFunction(() => document.querySelector(".k2-pane[data-head-scrolls][data-head-watched]") !== null);
     }
     await settled(page);
     await run(page);
@@ -98,7 +99,20 @@ for (const width of [1440, 390]) {
       expect(found.rolled).toBe(false);
       expect(found.opacity).toBe(0);
       expect(found.presses).toBe("none");
-      expect(await page.locator(`${pane} .k2-ohead-line`).getAttribute("aria-hidden")).toBe("true");
+      // unseen and out of reach without any script: inert and hidden, so no Tab stop lands in it
+      expect(
+        await page
+          .locator(`${pane} .k2-ohead-line`)
+          .evaluate((line) => ({ inert: line instanceof HTMLElement && line.inert, shown: getComputedStyle(line).visibility })),
+      ).toEqual({ inert: true, shown: "hidden" });
+      const stops: boolean[] = [];
+      for (let step = 0; step < 12; step++) {
+        await page.keyboard.press("Tab");
+        stops.push(
+          await page.evaluate(() => document.activeElement?.closest(".k2-ohead-line") !== null && document.activeElement !== null),
+        );
+      }
+      expect(stops.filter(Boolean)).toEqual([]);
       // the head is the page's heading, once
       expect(await page.getByRole("heading", { level: 1 }).allTextContents()).toEqual(["Einlieferung EL-2611-00038"]);
     });
@@ -163,22 +177,28 @@ for (const width of [1440, 390]) {
             const room = line.querySelector(".k2-ohead-line-facts")!.getBoundingClientRect();
             return fact.checkVisibility() && box.top >= room.top && box.bottom <= room.bottom;
           }).length,
-          // no copy is a stop of the Tab key
-          stops: [...line.querySelectorAll<HTMLElement>("a[href], button")].filter((control) => control.tabIndex >= 0).length,
+          // shown, its deeds are there to reach; what repeats the head is hidden from assistive technology
+          inert: line.inert,
+          repeats: [".k2-ohead-line-name", ".k2-ohead-line-facts"].map((part) => line.querySelector(part)?.getAttribute("aria-hidden")),
           deeds: shown(".k2-ohead-line-end .k2-btn"),
         };
       }, pane);
       expect(line.name).toBe("Einlieferung EL-2611-00038");
       expect(line.sign).toBe(1);
-      expect(line.stops).toBe(0);
+      expect(line.inert).toBe(false);
+      expect(line.repeats).toEqual(["true", "true"]);
       expect(line.deeds).toBe(2);
+      // the line's first deed takes the focus and stands in sight
+      await page.locator(`${pane} .k2-ohead-line-end .k2-btn`).first().focus();
+      expect(await page.evaluate(() => document.activeElement?.closest(".k2-ohead-line") !== null)).toBe(true);
       if (width < 768) {
         expect(line.back).toBe(1);
         expect(line.facts).toBe(0);
       } else {
         expect(line.back).toBe(0);
-        // the quiet line and the facts that fit, from the first
+        // the quiet line and the facts that fit, from the first; a fact with a link stays in the head alone
         expect(line.facts).toBeGreaterThanOrEqual(3);
+        expect(await page.locator(`${pane} .k2-ohead-line`).getByText("VT-2610-00012").count()).toBe(0);
       }
     });
   });
@@ -198,6 +218,34 @@ for (const width of [1440, 390]) {
       expect(found.row).toBeGreaterThanOrEqual(found.tabs - 0.5);
     });
   });
+
+  test(`${width}: a link in the head under the line, such as in its problem, comes out from under it when it takes the focus`, async () => {
+    await withPage(width, "render", async (page) => {
+      // the head scrolled just past its turn: its last line (the problem) stands under the line
+      const found = await page.evaluate(async (pane) => {
+        const root = document.querySelector<HTMLElement>(pane)!;
+        const scroll = root.querySelector<HTMLElement>(":scope > .k2-scroll")!;
+        const head = scroll.querySelector<HTMLElement>(".k2-ohead")!;
+        const line = root.querySelector<HTMLElement>(".k2-ohead-line")!;
+        const link = head.querySelector<HTMLElement>(".k2-ohead-problem a")!;
+        const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+        // the line covers its height of the column, less what stands above the column (the way back on the phone)
+        scroll.scrollTop = head.offsetHeight - Math.max(0, line.offsetHeight - scroll.offsetTop) + 4;
+        await frame();
+        const before = {
+          rolled: root.hasAttribute("data-head-rolled"),
+          under: link.getBoundingClientRect().top < line.getBoundingClientRect().bottom,
+        };
+        link.focus();
+        await frame();
+        const edge = root.hasAttribute("data-head-rolled") ? line.getBoundingClientRect().bottom : scroll.getBoundingClientRect().top;
+        return { before, top: link.getBoundingClientRect().top, edge, focused: document.activeElement === link };
+      }, pane);
+      expect(found.before).toEqual({ rolled: true, under: true });
+      expect(found.focused).toBe(true);
+      expect(found.top).toBeGreaterThanOrEqual(found.edge - 0.5);
+    });
+  });
 }
 
 test("the line fades in 140 ms; with reduced motion it is there at once", async () => {
@@ -205,11 +253,14 @@ test("the line fades in 140 ms; with reduced motion it is there at once", async 
     1440,
     "render",
     async (page) => {
-      expect(await page.locator(`${pane} .k2-ohead-line`).evaluate((line) => getComputedStyle(line).transitionDuration)).toBe("0.14s");
+      // the fade, and its leaving the reach once it has ended
+      expect(await page.locator(`${pane} .k2-ohead-line`).evaluate((line) => getComputedStyle(line).transitionDuration)).toBe("0.14s, 0s");
     },
     "no-preference",
   );
   await withPage(1440, "render", async (page) => {
+    expect(await page.locator(`${pane} .k2-ohead-line`).evaluate((line) => getComputedStyle(line).transitionDuration)).toBe("0s");
+    await scrollTo(page, 400);
     expect(await page.locator(`${pane} .k2-ohead-line`).evaluate((line) => getComputedStyle(line).transitionDuration)).toBe("0s");
   });
 });

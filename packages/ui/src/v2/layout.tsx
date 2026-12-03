@@ -656,8 +656,10 @@ export type PaneProps = {
    * line, that line fades in over the pane's top (56 px; 44 px on the phone, in the place of the way back): its sign,
    * its name, its problem's sign, its facts as far as they fit (from the first) and the same deeds. The head's `tabs`
    * stick under the line. Nothing changes its height, so nothing moves while it scrolls. The server draws the full head
-   * and the line unseen; the line is only a picture of the head for assistive technology and the Tab key, which find
-   * the head. Not for a pane whose content scrolls itself (a large table): its head stands still.
+   * and the line unseen and out of reach; while it shows, its deeds are there to press and to reach with the Tab key,
+   * and what repeats the head is hidden from assistive technology. A fact repeats in the line only with a text or a
+   * number as its value. Not for a pane whose content scrolls itself (a large table), and not in a phone's sheet
+   * (`phone="sheet"`), whose head stays where its grip is.
    */
   headScrolls?: boolean;
   /**
@@ -787,8 +789,10 @@ export const Pane = (incoming: PaneProps) => {
   ));
   // the head's bar takes the toolbar between its start and its end, and says what it made of it
   const [block, setBlock] = createSignal<string>();
-  // a head that scrolls away draws its line with the pane's way back (`headScrolls`)
+  // a head that scrolls away draws its line with the pane's way back (`headScrolls`); not in a phone's sheet, whose head
+  // is its grip's place and stays
   const scrolls = { back: () => props.back };
+  const scrolling = () => props.headScrolls === true && !(props.detail === true && props.phone === "sheet" && props.back !== undefined);
   const head = resolveChildren(() => {
     let taken = false;
     const claim: HeadBlock = () => {
@@ -806,13 +810,13 @@ export const Pane = (incoming: PaneProps) => {
     };
     return (
       <PaneFloatContext.Provider value={float}>
-        <HeadScrollsContext.Provider value={props.headScrolls ? scrolls : undefined}>
+        <HeadScrollsContext.Provider value={scrolling() ? scrolls : undefined}>
           <HeadBlockContext.Provider value={claim}>{props.head}</HeadBlockContext.Provider>
         </HeadScrollsContext.Provider>
       </PaneFloatContext.Provider>
     );
   });
-  const rolls = () => props.headScrolls === true && Boolean(head());
+  const rolls = () => scrolling() && Boolean(head());
   // The head and its status, above the column or, for a head that scrolls away, first in it. A head with a toolbar in
   // its bar is one block; any other status keeps its own place under the head (the bar that told the block takes it
   // back when it goes).
