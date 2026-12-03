@@ -202,6 +202,88 @@ test("Chat in the panel shows all chats again after Unread, moves the focus with
   }
 }, 30_000);
 
+test('Chat in the panel keeps one deed per head: Info for a chat, "…" for a discussion, and a thread picker that switches', async () => {
+  fixture.backend.reset();
+  const now = fixture.backend.now();
+  const chat = fixture.backend.addChat({ members: [viewer, nora], name: "Werkstatt", count: 2, end: now });
+  const invoice = fixture.backend.addThread(chat, { name: "Rechnung 4471", count: 2, end: now });
+  const pickup = fixture.backend.addThread(chat, { name: "Abholung", count: 1, end: now });
+  const place = fixture.backend.addChat({ members: [viewer, nora], name: "Ausstellung", count: 1, end: now });
+  fixture.backend.setSystem(place, { type: "spaces.space", id: "Space1" });
+  const plinth = fixture.backend.addThread(place, { name: "Sockel", description: "Item", count: 1, end: now });
+  fixture.backend.resourceThread(place, plinth, {
+    ref: { type: "spaces.item", id: "Item01" },
+    title: "Sockel",
+    permission: "read",
+    typeTitle: "Item",
+    icon: "ti ti-package",
+    status: "Open",
+    done: false,
+    href: "/app/spaces/items/Item01",
+  });
+  fixture.backend.followThread(place, plinth, true);
+  const context = await newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+  const page = await context.newPage();
+  page.setDefaultTimeout(8_000);
+  const chatFrame = () => page.frames().find((frame) => frame.url().includes("/app/chat/panel"))!;
+  try {
+    await page.goto(fixture.url + "app/fixture");
+    await page.locator('html[data-fixture-ready="true"]').waitFor();
+    await page.locator("#open-chat").click();
+    const panel = page.frameLocator("[data-cloud-panel-frame]");
+    await panel.locator('html[data-fixture-ready="true"]').waitFor();
+    const head = panel.locator(DETAIL_HEAD);
+    // A chat: its head has Info and no "…"; its deeds stand in the Info.
+    await chatFrame().goto(new URL(`/app/chat/panel/c/${chat}`, fixture.url).href);
+    await panel.locator('html[data-fixture-ready="true"]').waitFor();
+    await shows(head, "Werkstatt").waitFor();
+    expect(await head.getByLabel("Chat info", { exact: true }).count()).toBe(1);
+    expect(await head.getByRole("button", { name: "Chat actions", exact: true }).count()).toBe(0);
+    // The narrow head: the name in a row's size with the picker beside it; all threads show, so no dot.
+    expect(await head.locator('[data-k2-part="RecordHead"][data-compact]').count()).toBe(1);
+    expect(await head.locator('.k2-dot[aria-label="New in another thread"]').count()).toBe(0);
+    // The picker switches the thread: its entries are a choice, chosen from the keyboard as with a pointer.
+    await head.getByRole("button", { name: "All threads", exact: true }).click();
+    await settled(page);
+    await panel.getByRole("menuitemradio", { name: /^Rechnung 4471/ }).press("Enter");
+    await chatFrame().waitForURL(`**/app/chat/panel/c/${chat}/t/${invoice}`);
+    await shows(head, "Rechnung 4471").waitFor();
+    // News in "Abholung" while "Rechnung 4471" shows: a dot at the picker says so
+    fixture.backend.receiveIn(chat, nora, "Abholung um 7", { thread: pickup });
+    await head.locator('.k2-dot[aria-label="New in another thread"]').waitFor();
+    // The members' search waits behind the magnifier of their section.
+    await head.getByLabel("Chat info", { exact: true }).click();
+    const search = panel.getByRole("searchbox", { name: "Search members", exact: true });
+    await panel.getByRole("button", { name: "Search members", exact: true }).waitFor();
+    expect(await search.count()).toBe(0);
+    await panel.getByRole("button", { name: "Search members", exact: true }).click();
+    await search.waitFor();
+    await chatFrame().waitForFunction(() => document.activeElement?.matches('input[type="search"]') === true);
+    // A discussion: its head has "…" only, with following it, its element and the Info.
+    await chatFrame().goto(new URL(`/app/chat/panel/c/${place}`, fixture.url).href);
+    await panel.locator('html[data-fixture-ready="true"]').waitFor();
+    await shows(head, "Ausstellung").waitFor();
+    // the place's menu opens its discussion, a choice as the thread picker's
+    await head.getByRole("button", { name: "All threads", exact: true }).click();
+    await settled(page);
+    await panel.getByRole("menuitemradio", { name: /^Sockel/ }).press("Enter");
+    await chatFrame().waitForURL(`**/app/chat/panel/c/${place}/t/${plinth}`);
+    await shows(head, "Sockel").waitFor();
+    expect(await head.getByLabel("Chat info", { exact: true }).count()).toBe(0);
+    expect(await head.getByRole("button", { name: "You follow", exact: true }).count()).toBe(0);
+    await head.getByRole("button", { name: "Chat actions", exact: true }).click();
+    await settled(page);
+    expect(
+      await panel
+        .getByRole("menu")
+        .locator('[role^="menuitem"]')
+        .evaluateAll((items) => items.map((item) => item.textContent?.trim())),
+    ).toEqual(["You follow", "Open in Item ↗", "Chat info"]);
+  } finally {
+    await context.close();
+  }
+}, 30_000);
+
 for (const width of [1440, 390]) {
   test(`Chat starts in the discussion about the host page's resource and follows its place at ${width}px`, async () => {
     fixture.backend.reset();

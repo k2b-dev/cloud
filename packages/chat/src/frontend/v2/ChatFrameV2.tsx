@@ -77,6 +77,10 @@ export type ChatDetailV2 = {
   wideBack?: boolean;
   /** The part of the chat that shows, as a choice with words (the threads). */
   picker?: { label: string; name: string; items: readonly MenuEntry[] };
+  /** The open part's own deeds (rename, archive a thread), after the picker's choice where the head has no "…". */
+  partDeeds?: readonly MenuEntry[];
+  /** Unread messages in another part of the chat than the one the picker shows. */
+  elsewhereUnread?: boolean;
   buttons?: readonly ChatHeadButton[];
   /** The rest of the deeds behind "…". */
   menu?: readonly MenuEntry[];

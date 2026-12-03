@@ -3685,6 +3685,13 @@ export function ChatWorkspaceView(
         : []),
     ];
   };
+  /** News outside the part that shows: General and every other thread; "all" shows them all. */
+  const unreadElsewhere = (view: ThreadView, threads: ThreadList | null) =>
+    view !== "all" &&
+    threads !== null &&
+    (view === "general" ? 0 : threads.general.unread) +
+      threads.items.reduce((sum, thread) => sum + (thread.id === view ? 0 : thread.unread), 0) >
+      0;
   const chatDetail = (current: Conversation): ChatDetailV2 => {
     const thread = openThread();
     const resource = system() ? (thread?.resource ?? undefined) : undefined;
@@ -3694,39 +3701,42 @@ export function ChatWorkspaceView(
       : current.channel
         ? t().subscribers({ count: current.memberCount })
         : t().members({ count: current.memberCount });
-    const buttons: ChatHeadButton[] = [];
     const away = newAway();
-    if (away)
-      buttons.push({
-        key: "jump",
-        label: t().jumpToNew,
-        icon: away.direction === "above" ? "arrow-up" : "arrow-down",
-        words: true,
-        disabled: busy(),
-        onClick: away.jump,
-      });
-    if (resource?.href)
-      // the discussion's item and following it stay on the phone too, folded into "…" where the head has no room
-      buttons.push({
-        key: "element",
-        label: t().openInType({ title: resource.typeTitle }),
-        icon: "external-link",
-        href: resource.href,
-        words: true,
-        keep: true,
-      });
-    if (system() && thread?.resource && thread.following !== undefined)
-      buttons.push({
-        key: "follow",
-        label: thread.following ? t().followOn : t().followOff,
-        icon: thread.following ? "bell-ringing" : "bell-plus",
-        words: true,
-        pressed: thread.following === true,
-        keep: true,
-        busy: followBusy(),
-        onClick: () => void toggleFollow(current.id, thread.id, !thread.following),
-      });
-    buttons.push({
+    const jump: ChatHeadButton | null = away
+      ? {
+          key: "jump",
+          label: t().jumpToNew,
+          icon: away.direction === "above" ? "arrow-up" : "arrow-down",
+          words: true,
+          disabled: busy(),
+          onClick: away.jump,
+        }
+      : null;
+    // the discussion's item and following it stay on the phone too, folded into "…" where the head has no room
+    const element: ChatHeadButton | null = resource?.href
+      ? {
+          key: "element",
+          label: t().openInType({ title: resource.typeTitle }),
+          icon: "external-link",
+          href: resource.href,
+          words: true,
+          keep: true,
+        }
+      : null;
+    const follow: ChatHeadButton | null =
+      system() && thread?.resource && thread.following !== undefined
+        ? {
+            key: "follow",
+            label: thread.following ? t().followOn : t().followOff,
+            icon: thread.following ? "bell-ringing" : "bell-plus",
+            words: true,
+            pressed: thread.following === true,
+            keep: true,
+            busy: followBusy(),
+            onClick: () => void toggleFollow(current.id, thread.id, !thread.following),
+          }
+        : null;
+    const info: ChatHeadButton = {
       key: "info",
       label: t().chatInfo,
       keep: true,
@@ -3734,20 +3744,41 @@ export function ChatWorkspaceView(
       pressed: panel() === "info",
       href: listHref(routeAddress({ ...route(), chatId: current.id, panel: panel() === "info" ? null : "info" }, basePath)),
       onNavigate: (navigation) => (navigation.url.searchParams.get("panel") === "info" ? openInfo(navigation) : closeInfo(navigation)),
-    });
+    };
     const admin = !system() && current.permission === "admin";
-    const menu: MenuEntry[] = [
-      ...(admin ? [{ label: t().addPeople, icon: "user-plus", onClick: () => void addPeople() }] : []),
-      ...(admin && thread && !thread.archived
+    const threadDeeds: MenuEntry[] =
+      admin && thread && !thread.archived
         ? [
             { label: t().renameThread, icon: "pencil", onClick: () => void renameThread() },
             { label: t().archiveThread, icon: "archive", onClick: () => void archiveThread() },
           ]
-        : []),
+        : [];
+    let buttons = [jump, element, follow, info].filter((button) => button !== null);
+    let menu: MenuEntry[] = [
+      ...(admin ? [{ label: t().addPeople, icon: "user-plus", onClick: () => void addPeople() }] : []),
+      ...threadDeeds,
       ...(current.channel && current.member
         ? [{ label: t().unsubscribe, icon: "bell-off", disabled: unsubscribing(), onClick: () => void unsubscribe() }]
         : []),
     ];
+    // The panel is narrow (approved mockup v5): a chat's head keeps only Info, as its deeds stand in the Info (add
+    // people, unsubscribe, leave) and a thread's in the thread picker; a discussion's head keeps only "…", with
+    // following it, its element and the Info.
+    if (props.embedded) {
+      if (system() && thread) {
+        menu = [follow, element, info]
+          .filter((button) => button !== null)
+          .map((button) =>
+            button === follow
+              ? { label: button.label, icon: button.icon, checked: button.pressed, disabled: button.busy, onClick: button.onClick }
+              : { label: button.label, icon: button.icon, href: button.href, onNavigate: button.onNavigate },
+          );
+        buttons = jump ? [jump] : [];
+      } else {
+        buttons = jump ? [jump, info] : [info];
+        menu = [];
+      }
+    }
     return {
       key: "chat",
       label: current.title,
@@ -3792,6 +3823,10 @@ export function ChatWorkspaceView(
               }),
             }
           : undefined,
+      // the panel's narrow head: a thread's own deeds stand in its picker, after the choice
+      partDeeds: props.embedded && threadDeeds.length ? threadDeeds : undefined,
+      // news in another part of the chat than the one that shows, as a dot at the picker
+      elsewhereUnread: !system() && threaded() && unreadElsewhere(openChat()?.view ?? "all", openChat()?.threads ?? null),
       buttons,
       menu,
       content: conversationView,

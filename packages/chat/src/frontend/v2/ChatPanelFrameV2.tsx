@@ -3,6 +3,7 @@ import {
   Bar,
   Button,
   Canvas,
+  Dot,
   HeadSearch,
   Menu,
   type MenuEntry,
@@ -10,6 +11,7 @@ import {
   Pane,
   RecordHead,
   Row,
+  Text,
   useLocale,
   Workspace,
 } from "@k2b/ui/v2";
@@ -224,14 +226,28 @@ export default function ChatPanelFrameV2(props: ChatPanelFrameV2Props): JSX.Elem
                     start={
                       <>
                         {back(() => detail().back)}
-                        <RecordHead name={detail().head.name} kinds={detail().head.kinds} />
-                        <Show when={detail().picker}>
-                          {(picker) => (
-                            <Menu variant="text" label={picker().label} items={picker().items}>
-                              {picker().name}
-                            </Menu>
-                          )}
-                        </Show>
+                        {/* the narrow head (approved mockup v5): the name in a row's size, the picker right beside it */}
+                        <RecordHead
+                          compact
+                          name={detail().head.name}
+                          kinds={detail().head.kinds}
+                          switcher={
+                            <Show when={detail().picker}>
+                              {(picker) => (
+                                <Menu
+                                  variant="text"
+                                  label={picker().label}
+                                  items={detail().partDeeds ? [...picker().items, "separator", ...detail().partDeeds!] : picker().items}
+                                >
+                                  {picker().name}
+                                  <Show when={detail().elsewhereUnread}>
+                                    <Dot status="app" label={v2().unreadElsewhere} />
+                                  </Show>
+                                </Menu>
+                              )}
+                            </Show>
+                          }
+                        />
                       </>
                     }
                     end={
@@ -265,7 +281,8 @@ export default function ChatPanelFrameV2(props: ChatPanelFrameV2Props): JSX.Elem
                   start={
                     <>
                       {back(() => info().back)}
-                      <RecordHead name={v2().info} kinds={props.detail() ? [props.detail()!.head.name] : undefined} />
+                      {/* the info of a chat names that chat quietly after its own name (approved mockup v5) */}
+                      <RecordHead compact name={v2().info} switcher={<Text type="meta">{props.detail()?.head.name}</Text>} />
                     </>
                   }
                   end={
