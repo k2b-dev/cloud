@@ -239,7 +239,7 @@ describe("v10 approval card in Chromium", () => {
   }, 120_000);
 
   // Known limit: a card narrower than 35 rem stacks two long actions, and the room for one row of actions does not cover
-  // that. At 320 px these states alone grow the card by the second row (28 px or 48 px); at 390 px none does.
+  // that. At 320 px these states alone grow the card by the second row (28 px); at 390 px none does.
   test("at 320 px only the states whose actions stack grow the card; every other live change moves nothing", async () => {
     const grown: string[] = [];
     for (const state of [...approvalStates, "on-single-page", "failed", "unknown", "checking", "pages-unavailable", "refresh-failed"]) {
@@ -262,7 +262,7 @@ describe("v10 approval card in Chromium", () => {
         await h.close();
       }
     }
-    expect(grown).toEqual(["changes", "activation-failed", "pages-unavailable", "refresh-failed"]);
+    expect(grown).toEqual(["activation-failed", "pages-unavailable", "refresh-failed"]);
   }, 120_000);
 
   test("phone loading and a real failed-read retry keep the card and following message in place", async () => {
