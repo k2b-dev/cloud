@@ -5,14 +5,37 @@ import { anna, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fi
 import { compileSql, conditionSql, evaluate } from "./formula";
 import { MemoryHost } from "./memory-store";
 import type { BaseSchema, Field, Formula } from "./model";
-import { parseSchema } from "./schema";
-import { type BaseStore, GridsDbError, type Host, type Result, type Statement } from "./store";
+import { parseSchema, TableRulesSchema } from "./schema";
+import { type BaseStore, GridsDbError, gridsError, type Host, type Result, type Statement } from "./store";
 
 const code = async (p: Promise<unknown>) =>
   p.then(
     () => "ok",
     (e: unknown) => (e instanceof GridsDbError ? e.code : Promise.reject(e)),
   );
+
+test("SQLite and rsql rule errors retain identifiers after the second colon", () => {
+  expect(gridsError("conflict: statement 2: constraint failed: grids:check:rule_positive2:field_amount:row_12 (1811)", 2)).toMatchObject({
+    code: "check",
+    statementIndex: 2,
+    details: { rule: "positive2", field: "amount", row: 12 },
+  });
+  expect(gridsError("grids:locked")).toMatchObject({ code: "locked", details: undefined });
+  expect(gridsError("constraint failed: grids:check:rule_within_cap:fields_amount:fields_cap (1811)")).toMatchObject({
+    code: "check",
+    details: { rule: "within_cap", fields: ["amount", "cap"] },
+  });
+});
+
+test("list error positions retain every digit within the engine list limit", () => {
+  for (const row of [1, 99_999, 100_000, 1_000_000])
+    expect(gridsError(`grids:list_items:row_${row}:field_items`)).toMatchObject({
+      code: "list_items",
+      details: { field: "items", row },
+    });
+  for (const row of ["0", "1000001", "9007199254740993", "9".repeat(400)])
+    expect(gridsError(`grids:list_items:row_${row}:field_items`).details).toEqual({ field: "items" });
+});
 
 describe("rules compile to SQL that Grids writes itself", () => {
   const fields: Field[] = [
@@ -62,6 +85,24 @@ describe("a schema from outside cannot change generated SQL", () => {
   const good = JSON.parse(JSON.stringify(invoicesSchema)) as BaseSchema;
   test("the example schema parses", () => {
     expect(parseSchema(good).tables.map((t) => t.name)).toEqual(["customer", "invoice", "payment"]);
+  });
+  test("rule trees are bounded before recursive decoding, including malformed mixed branches", () => {
+    let deep: unknown = { op: "draft" };
+    for (let i = 0; i < 10_000; i++) deep = { op: "not", arg: deep };
+    for (const when of [deep, { op: "and", cond: { const: "1" }, args: [deep] }, { op: "and", args: Array(65).fill({ op: "draft" }) }]) {
+      const parsed = TableRulesSchema.safeParse({ checks: [{ name: "bounded", when, message: "Bounded." }] });
+      expect(parsed.success).toBe(false);
+      if (!parsed.success) expect(parsed.error.issues[0]!.message).toContain("64 nodes");
+    }
+  });
+  test("draft and reversal rules require finalisation and a reversal negates at least one amount", () => {
+    const table = good.tables.find((t) => t.name === "invoice")!;
+    for (const rules of [
+      { checks: [{ name: "draft_only", when: { op: "draft" }, message: "Draft." }] },
+      { reversal: table.rules.reversal },
+      { ...table.rules, reversal: { ...table.rules.reversal, negate: [] } },
+    ])
+      expect(() => parseSchema({ ...good, tables: good.tables.map((t) => (t === table ? { ...t, rules } : t)) })).toThrow(GridsDbError);
   });
   test("raw SQL rules, text where numbers go into DDL, and odd names are refused", () => {
     const withSql = { ...good, tables: [{ ...good.tables[2], rules: { checks: [{ name: "x", sql: "1=1", message: "x" }] } }] };

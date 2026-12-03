@@ -61,6 +61,7 @@ const HistoryAnswer = z.object({
       at: z.string(),
       by: PersonSchema,
       op: z.enum(["insert", "update", "delete"]),
+      action: z.enum(["trash", "restore", "purge"]).optional(),
       before: RecordSchema.nullable(),
       after: RecordSchema.nullable(),
     }),
@@ -82,20 +83,41 @@ const PageAnswer = z.object({
 });
 const TableParam = z.object({ id: z.string().uuid(), table: name });
 const RecordParam = TableParam.extend({ record: z.string().max(16) });
+const RecordErrorSchema = ErrorResponseSchema.extend({
+  details: z
+    .object({
+      rule: name.optional(),
+      field: name.optional(),
+      fields: z.array(name).min(1).max(64).optional(),
+      row: z.number().int().min(1).max(10_000).optional(),
+    })
+    .optional(),
+});
 const errors = {
-  400: jsonResponse(ErrorResponseSchema, "A rule refused the values, or the query asks for what the table does not have"),
+  400: jsonResponse(
+    RecordErrorSchema,
+    "A rule refused the values, with its configured message and available rule, referenced fields, field or list-row details",
+  ),
   403: jsonResponse(ErrorResponseSchema, "Needs Write"),
   404: jsonResponse(ErrorResponseSchema, "Not found, or Grids v2 is switched off"),
   409: jsonResponse(
-    ErrorResponseSchema.extend({ current: RecordSchema.optional() }),
-    "The record changed (with the record as it is now), the fields changed, or the base is being restored",
+    RecordErrorSchema.extend({ current: RecordSchema.optional() }),
+    "The record or schema changed, the base is being restored, or an immutable final record refused deletion (FINAL_RECORD)",
   ),
 };
 
-/** A refusal that carries the record as it is now answers with it, so a screen can show what changed. */
+/** Preserve current records and structured rule details at the HTTP boundary. */
 const answer = <T>(c: Context<AuthContext>, result: Result<T, RecordRefusal>) =>
-  !result.ok && result.error.current
-    ? c.json({ message: result.error.message, code: result.error.code, current: result.error.current }, 409)
+  !result.ok && (result.error.current || result.error.details)
+    ? c.json(
+        {
+          message: result.error.message,
+          code: result.error.code,
+          ...(result.error.current ? { current: result.error.current } : {}),
+          ...(result.error.details ? { details: result.error.details } : {}),
+        },
+        result.error.status,
+      )
     : respond(c, result);
 
 const caller = (c: Context<AuthContext>) => ({ actor: c.get("actor"), accessSubject: c.get("accessSubject") });
@@ -218,8 +240,8 @@ const v2RecordsApi = new Hono<AuthContext>()
     "/:record",
     describeRoute({
       tags: ["Grids v2:Record"],
-      summary: "Delete a record at the revision the caller saw (Write)",
-      responses: { 200: jsonResponse(z.null(), "Deleted"), ...errors },
+      summary: "Move a draft to trash at the revision the caller saw (Write)",
+      responses: { 200: jsonResponse(z.null(), "Moved to trash"), ...errors },
     }),
     v("param", RecordParam),
     v("query", z.object({ revision: z.coerce.number().int().min(0) })),

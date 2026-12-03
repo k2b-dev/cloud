@@ -25,7 +25,7 @@ const stored: V2TableConfig = {
       steps: [{ kind: "add_field", field: { id: "rabatt", name: "Rabatt" } }],
       backup: true,
     },
-    { version: 6, at: "2026-11-26T09:15:00.000Z", by: anna, steps: [{ kind: "edit_table" }], backup: false },
+    { version: 6, at: "2026-11-26T09:15:00.000Z", by: anna, steps: [{ kind: "edit_rules" }], backup: false },
     { version: 5, at: "2026-11-20T09:15:00.000Z", by: anna, steps: [{ kind: "restore", before: 4 }], backup: false },
   ],
 };
@@ -41,6 +41,7 @@ const preview = (over: Partial<SchemaPreview>): SchemaPreview => ({
   steps: [],
   destructive: true,
   blocked: [],
+  trashed: [],
   conversions: [],
   violations: [],
   duplicates: [],
@@ -57,7 +58,7 @@ describe("fields screen store", () => {
       expect(config.changed.at).toStartWith("heute ");
       expect(config.versions.map((v) => [v.words, v.at, v.backup])).toEqual([
         [["Neues Feld ", "Rabatt", ""], config.changed.at, true],
-        [["Neue Reihenfolge der Felder", "", ""], "26.11.", false],
+        [["Regeln geändert", "", ""], "26.11.", false],
         [["Sicherung von vor Version 4 zurückgeholt", "", ""], "20.11.", false],
       ]);
     } finally {

@@ -1,9 +1,20 @@
 import { ErrorResponseSchema } from "@k2b/cloud/contracts";
-import { type AuthContext, jsonResponse, respond } from "@k2b/cloud/server";
+import { type AuthContext, auth, jsonResponse, respond } from "@k2b/cloud/server";
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
-import { addTable, changeFields, previewFields, removeTable, renameTable, tableConfig } from "../v2/tables";
+import { TableRulesSchema } from "../engine/schema";
+import {
+  addTable,
+  changeFields,
+  changeRules,
+  previewFields,
+  previewRules,
+  removeTable,
+  renameTable,
+  tableConfig,
+  tableRules,
+} from "../v2/tables";
 import v2RecordsApi from "./v2-records";
 import { v } from "./validator";
 
@@ -69,8 +80,20 @@ const FieldsChangeSchema = z
   .object({ version: Version, fields: z.array(FieldSchema).max(500), clearFailing: z.boolean().optional() })
   .strict();
 const TableNameSchema = z.object({ version: Version, name: label, recordName: z.string().trim().max(200).nullish() }).strict();
+const RulesChangeSchema = z.object({ version: Version, rules: TableRulesSchema }).strict();
+const RulesConfigSchema = z.object({ id: z.string(), schemaVersion: z.number(), rules: TableRulesSchema });
 
-const StepKind = z.enum(["add_table", "remove_table", "edit_table", "add_field", "remove_field", "change_type", "edit_field", "restore"]);
+const StepKind = z.enum([
+  "add_table",
+  "remove_table",
+  "edit_table",
+  "edit_rules",
+  "add_field",
+  "remove_field",
+  "change_type",
+  "edit_field",
+  "restore",
+]);
 const TableConfigSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -108,6 +131,7 @@ const PreviewSchema = z.object({
       steps: z.array(z.object({ kind: StepKind, table: z.string(), field: z.string().optional() })),
       destructive: z.boolean(),
       blocked: z.array(z.object({ table: z.string(), field: z.string().optional(), finalised: z.number() })),
+      trashed: z.array(z.object({ table: z.string(), records: z.number() })),
       conversions: z.array(
         z.object({
           table: z.string(),
@@ -236,6 +260,54 @@ const v2TablesApi = new Hono<AuthContext>()
       return respond(
         c,
         await changeFields(id, table, c.req.valid("json"), { actor: c.get("actor"), accessSubject: c.get("accessSubject") }),
+      );
+    },
+  )
+  .get(
+    "/:table/rules",
+    describeRoute({
+      tags: ["Grids v2:Table"],
+      summary: "Read table rules (Read)",
+      responses: { 200: jsonResponse(RulesConfigSchema, "The rules and schema version"), ...errors },
+    }),
+    v("param", TableParam),
+    async (c) => {
+      const { id, table } = c.req.valid("param");
+      return respond(c, await tableRules(id, table, { actor: c.get("actor"), accessSubject: c.get("accessSubject") }));
+    },
+  )
+  .post(
+    "/:table/rules/preview",
+    auth.readOnly,
+    describeRoute({
+      tags: ["Grids v2:Table"],
+      summary: "Preview table rules against stored records (Manage)",
+      responses: { 200: jsonResponse(PreviewSchema.shape.preview.unwrap(), "The schema dry run"), ...errors },
+    }),
+    v("param", TableParam),
+    v("json", RulesChangeSchema),
+    async (c) => {
+      const { id, table } = c.req.valid("param");
+      return respond(
+        c,
+        await previewRules(id, table, c.req.valid("json"), { actor: c.get("actor"), accessSubject: c.get("accessSubject") }),
+      );
+    },
+  )
+  .put(
+    "/:table/rules",
+    describeRoute({
+      tags: ["Grids v2:Table"],
+      summary: "Save table rules as a new schema version (Manage)",
+      responses: { 200: jsonResponse(RulesConfigSchema, "The saved rules and schema version"), ...errors },
+    }),
+    v("param", TableParam),
+    v("json", RulesChangeSchema),
+    async (c) => {
+      const { id, table } = c.req.valid("param");
+      return respond(
+        c,
+        await changeRules(id, table, c.req.valid("json"), { actor: c.get("actor"), accessSubject: c.get("accessSubject") }),
       );
     },
   )

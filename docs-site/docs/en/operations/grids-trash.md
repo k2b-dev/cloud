@@ -1,0 +1,38 @@
+---
+title: Operate Grids v2 trash
+navTitle: Grids trash
+section: Operations
+order: 822
+description: Preserve deleted drafts and bases, and recover interrupted permanent deletion.
+tags: [operations, grids, sqlite, retention]
+updated: 2026-12-03
+---
+
+# Operate Grids v2 trash
+
+With `grids.v2_preview` enabled, deleting a draft or base retains its storage
+and grants. Storage usage does not fall until permanent deletion. Finalized
+individual records require a reversal; a whole base can retain finalized
+records in its trash. The [trash contract](/en/docs/reference/grids-trash)
+defines permissions and the internal services for recovery and purge.
+
+Apply the Grids directory migration before starting code that reads the new
+deletion columns. Earlier v2 preview files receive the SQLite trash guards
+when opened. Installation blocks old writers until the generated guards are
+ready; an interrupted installation resumes on the next open. An ordinary
+open remains one storage read.
+
+Orphan collection and backup cleanup preserve trashed bases. Keep them in
+capacity planning and backups. SQLite exports include record trash and the
+base's attachment chunks; rebuilding an import keeps those records deleted.
+
+Permanent deletion requires the retention/Hold module's startup guard. An
+absent or unreachable guard refuses deletion with `PURGE_GUARD_UNAVAILABLE`;
+there is no permissive default. Base removal commits a purge intent before
+touching storage. A failed removal retains `purgeStartedAt` in the trash:
+restore is then refused, and repeating purge with the same deletion UUID
+finishes cleanup. `PURGE_PENDING` (409) asks for another bounded cleanup turn;
+each turn removes at most 20 storage copies within five seconds.
+Hold mutations must reject a started purge under the same
+base-row lock. Audit metadata and retained backups have their own retention
+contract; record purge alone does not erase their historical contents.
