@@ -2002,14 +2002,6 @@
   padding: 0;
   list-style: none;
 }
-.notebook-empty-templates__row {
-  width: 100%;
-  color: var(--k2b-text-muted);
-}
-.notebook-empty-templates__row:hover,
-.notebook-empty-templates__row:focus-visible {
-  color: inherit;
-}
 
 /* The graph's count in its head (GraphWorkspace.tsx): only where the displays keep their names beside it (from 80rem
    of app area); narrower, the displays take the row and the drawing's own status line keeps the count. */
