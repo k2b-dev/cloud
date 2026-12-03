@@ -3,6 +3,7 @@ import { createServer, type Socket, connect as tcpConnect } from "node:net";
 import * as syncModule from "@k2b/sync";
 import { initializeTestPlatform, natsServers, natsSuite, testSyncNamespace } from "../../../../scripts/fixtures/test-infra";
 import { env } from "../config/env";
+import * as logging from "../services/logging";
 import * as nats from "./nats-connection";
 import { getProcessSync, lazySync, startProcessSync, waitForNats } from "./process-sync";
 
@@ -88,6 +89,77 @@ suite("process Sync lifecycle", () => {
       await runtime.stop();
       drainSpy.mockRestore();
       createSpy.mockRestore();
+    }
+  });
+
+  test("reports a process drain timeout even when no user handler was aborted", async () => {
+    await isolate();
+    const errors: Array<{ message: string; metadata?: Record<string, unknown> }> = [];
+    const report = spyOn(logging, "logger").mockImplementation(() => ({
+      debug() {},
+      info() {},
+      warn() {},
+      error: (message, metadata) => {
+        errors.push({ message, metadata });
+      },
+    }));
+    let runtime: Awaited<ReturnType<typeof startProcessSync>> | undefined;
+    let restoreDrain: (() => void) | undefined;
+    try {
+      runtime = await startProcessSync({ application: "test-app" });
+      const drain = runtime.sync.drain.bind(runtime.sync);
+      const draining = spyOn(runtime.sync, "drain").mockImplementation(async () => ({ ...(await drain()), timedOut: true, aborted: 0 }));
+      restoreDrain = () => draining.mockRestore();
+      await runtime.stop();
+      expect(errors).toContainEqual({
+        message: "Sync drain exceeded its shutdown budget",
+        metadata: { application: "test-app", completed: 0, aborted: 0, timedOut: true },
+      });
+      expect(() => getProcessSync()).toThrow("not available");
+    } finally {
+      try {
+        await runtime?.stop();
+      } finally {
+        restoreDrain?.();
+        report.mockRestore();
+      }
+    }
+  });
+
+  test("reports startup subject-index overflow without logging unrelated handler errors", async () => {
+    await isolate();
+    const error = spyOn(console, "error");
+    const report = spyOn(logging, "logger").mockReturnValue({ debug: () => {}, info: () => {}, warn: () => {}, error });
+    const create = syncModule.createSync;
+    const at = new Date("2026-11-18T12:00:00Z");
+    const createSpy = spyOn(syncModule, "createSync").mockImplementation((input) => {
+      const detail = { phase: "startup_reconcile", code: "SubjectIndexOverflowError", bucket: "KV_runs", total: 100_001, limit: 100_000 };
+      input.observe?.({ at, type: "handler_error", kind: "pump", resource: "catchup", error: "Index overflow", detail });
+      input.observe?.({ at, type: "handler_error", kind: "pump", resource: "catchup", detail: { code: "SubjectIndexOverflowError" } });
+      input.observe?.({ at, type: "handler_error", kind: "pump", resource: "catchup", detail: { phase: "startup_reconcile" } });
+      input.observe?.({ at, type: "handler_error", kind: "pump", resource: "catchup", error: "Other handler failure" });
+      input.observe?.({ at, type: "worker_started", kind: "pump", resource: "catchup", detail });
+      return create(input);
+    });
+    let runtime: Awaited<ReturnType<typeof startProcessSync>> | undefined;
+    try {
+      runtime = await startProcessSync({ application: "test-app" });
+      expect(error).toHaveBeenCalledTimes(3);
+      expect(error).toHaveBeenCalledWith("Index overflow", {
+        application: "test-app",
+        resource: "catchup",
+        kind: "pump",
+        phase: "startup_reconcile",
+        code: "SubjectIndexOverflowError",
+        bucket: "KV_runs",
+        total: 100_001,
+        limit: 100_000,
+      });
+    } finally {
+      await runtime?.stop();
+      createSpy.mockRestore();
+      report.mockRestore();
+      error.mockRestore();
     }
   });
 

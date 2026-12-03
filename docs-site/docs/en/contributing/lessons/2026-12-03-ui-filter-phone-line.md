@@ -1,0 +1,6 @@
+### The phone filter line offered the same filter twice
+
+- **What happened:** With a filter set, the phone's filter line showed the filter count beside the statement it counted, the statements had no ×, the grouping took a third button, the sliders of "Ansicht" could stand beside parts that all had room, and "Zurücksetzen" dropped the saved view the list stood on.
+- **Root cause:** `FilterBar` in `packages/ui/src/v2/filter-bar.tsx` always rendered the phone's count button and let the line scroll instead of measuring whether its statements fit; `ListOrder` had no phone place for the grouping; the cover of "Ansicht" needed the end's gap; `reset` built its state from the view's base without the view.
+- **Error class:** A compact phone layout that shows each way in by its own rule, without one rule for which single way stands when room runs out.
+- **Guard:** `packages/ui/src/v2/filter-phone.browser.test.ts` checks no filter, one filter, several filters at 600, 390 and 320 px (statements or the count, never both, no sideways scrolling), the grouping in "Ansicht", and the saved view after reset and after removing the last filter; `phone-head-actions.browser.test.ts` checks that "Ansicht" stays covered at the tightest widths that still hold every part.

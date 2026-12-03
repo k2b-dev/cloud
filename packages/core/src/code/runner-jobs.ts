@@ -8,7 +8,9 @@ import {
   CodeCheckResultSchema,
   type CodeTestExecution,
   type CodeTestLimits,
+  type CodeTestResult,
   CodeTestResultSchema,
+  checkCodePage,
 } from "@k2b/cloud/code";
 import { notifyChatRun } from "@k2b/cloud/code/chat-run-wake";
 import {
@@ -24,7 +26,11 @@ import { codeAdmissionLock } from "./admission";
 import { CodeJobError } from "./job-errors";
 import { CODE_RUN_HEARTBEAT_MS, CODE_RUN_LEASE_MS } from "./scheduling-contracts";
 import { codeSettings } from "./settings";
+import { findCode } from "./store";
 import type { CodeTestingHost } from "./testing";
+import { CodeVersionError, requireCodeVersionApproval } from "./version-approval";
+
+type SavedVersion = { codeId: string; versionId: string };
 
 /** Only trusted Core code constructs these inputs: SDK/grants and all limits must come from Core, never author JSON. */
 export type CodeRunnerJobInput =
@@ -149,7 +155,7 @@ export async function reconcileCodeJobs() {
   await sql`DELETE FROM code.jobs WHERE id IN(SELECT id FROM code.jobs WHERE deadline_at<clock_timestamp()-interval '15 seconds' ORDER BY deadline_at LIMIT 100 FOR UPDATE SKIP LOCKED)`;
 }
 /** Bounded shared database wait, safe through any Core instance; cancellation fences current runner work. */
-async function submitJob(input: CodeRunnerJobInput, context: CodeContext): Promise<RunnerJobResult> {
+async function submitJob(input: CodeRunnerJobInput, context: CodeContext, version?: SavedVersion): Promise<RunnerJobResult> {
   const person = codePerson(context, true);
   context.signal?.throwIfAborted();
   const encoded = JSON.stringify(input);
@@ -160,12 +166,22 @@ async function submitJob(input: CodeRunnerJobInput, context: CodeContext): Promi
   const workMs = input.kind === "check" ? (input.request.limits?.checkMs ?? CODE_CHECK_LIMITS.checkMs) : input.limits.wallClockMs;
   const [job] = await sql.begin(async (db) => {
     await codeAdmissionLock(db);
+    if (version) {
+      await db`SELECT singleton FROM code.policy WHERE singleton FOR SHARE`;
+      await db`SELECT id FROM code.codes WHERE id=${version.codeId} FOR SHARE`;
+      const code = await findCode(version.codeId, db);
+      if (!code || code.activeVersionId !== version.versionId)
+        throw new CodeVersionError("code_version_unavailable", "Preview requires the active Code version.");
+      await requireCodeVersionApproval(code, version.versionId, db);
+    }
     const [counts] = await db<
       { total: number; own: number }[]
     >`SELECT count(*)::int AS total,count(*) FILTER(WHERE owner_id=${person.id}::uuid)::int AS own FROM code.jobs WHERE state IN('queued','running')`;
     if (counts!.total >= queueMax || counts!.own >= ownerMax) throw new CodeJobError("code_job_busy");
-    return db<{ id: string; deadline_at: Date }[]>`INSERT INTO code.jobs(kind,owner_id,input,input_bytes,output_bytes,deadline_at)
-      VALUES(${input.kind},${person.id}::uuid,${encoded},${Buffer.byteLength(encoded)},${CODE_CHECK_LIMITS.outputBytes},clock_timestamp()+${waitMs + workMs}*interval '1 millisecond') RETURNING id,deadline_at`;
+    return db<
+      { id: string; deadline_at: Date }[]
+    >`INSERT INTO code.jobs(kind,owner_id,input,input_bytes,output_bytes,deadline_at,version_id)
+      VALUES(${input.kind},${person.id}::uuid,${encoded},${Buffer.byteLength(encoded)},${CODE_CHECK_LIMITS.outputBytes},clock_timestamp()+${waitMs + workMs}*interval '1 millisecond',${version?.versionId ?? null}::uuid) RETURNING id,deadline_at`;
   });
   if (!job) throw new CodeJobError("code_job_failed");
   const timeout = AbortSignal.timeout(waitMs + workMs);
@@ -207,7 +223,7 @@ export async function readCodeCheckLimits() {
   };
 }
 /** Production remote checker for C8/C18a/C19. The caller supplies platform-generated SDK/grant metadata. */
-export function createRunnerCodeCheckHost(context: CodeContext): Extract<CodeCheckHost, { check: unknown }> {
+export function createRunnerCodeCheckHost(context: CodeContext, version?: SavedVersion): Extract<CodeCheckHost, { check: unknown }> {
   return {
     check: async (request: CodeCheckRequest, signal?: AbortSignal): Promise<CodeCheckResult> => {
       const effective = {
@@ -215,14 +231,14 @@ export function createRunnerCodeCheckHost(context: CodeContext): Extract<CodeChe
         signal: signal ? AbortSignal.any([signal, ...(context.signal ? [context.signal] : [])]) : context.signal,
       };
       const limits = await readCodeCheckLimits();
-      const result = await submitJob({ kind: "check", request: { ...request, limits } }, effective);
+      const result = await submitJob({ kind: "check", request: { ...request, limits } }, effective, version);
       if (result.kind !== "check") throw new CodeJobError("code_job_failed");
       return CodeCheckResultSchema.parse(result.result);
     },
   };
 }
 /** Production fake-only test host. Every check and execution uses the shared runner pool, never Core's process. */
-export async function createRunnerCodeTestingHost(context: CodeContext): Promise<CodeTestingHost> {
+export async function createRunnerCodeTestingHost(context: CodeContext, version?: SavedVersion): Promise<CodeTestingHost> {
   const limits: CodeTestLimits = {
     requestBytes: CODE_CHECK_LIMITS.requestBytes,
     outputBytes: CODE_CHECK_LIMITS.outputBytes,
@@ -232,15 +248,41 @@ export async function createRunnerCodeTestingHost(context: CodeContext): Promise
     wallClockMs: await codeSettings.get("core.code.wall_clock_ms"),
   };
   return {
-    ...createRunnerCodeCheckHost(context),
+    ...createRunnerCodeCheckHost(context, version),
     limits,
     execute: async (execution, signal) => {
       const result = await submitJob(
         { kind: execution.mode, execution, limits },
         { ...context, signal: signal ? AbortSignal.any([signal, ...(context.signal ? [context.signal] : [])]) : context.signal },
+        version,
       );
       if (result.kind !== "test" && result.kind !== "simulate") throw new CodeJobError("code_job_failed");
-      return CodeTestResultSchema.parse(result.result);
+      return gateCodeTestPages(CodeTestResultSchema.parse(result.result), checkCodePage, signal);
     },
   };
+}
+
+/**
+ * Cloud's quality gate on every page a test run answered with, one page at a time: the author reads its findings
+ * beside the run before submitting the version.
+ */
+export async function gateCodeTestPages(
+  result: CodeTestResult,
+  check: typeof checkCodePage = checkCodePage,
+  signal?: AbortSignal,
+): Promise<CodeTestResult> {
+  const cases = [];
+  for (const item of result.cases) {
+    const runs = [];
+    for (const run of item.runs) {
+      const value = run.value;
+      const page =
+        value && typeof value === "object" && !Array.isArray(value) && value.kind === "html" && typeof value.body === "string"
+          ? { findings: await check(value.body, signal) }
+          : undefined;
+      runs.push(page ? { ...run, page } : run);
+    }
+    cases.push({ ...item, runs });
+  }
+  return { ...result, cases };
 }

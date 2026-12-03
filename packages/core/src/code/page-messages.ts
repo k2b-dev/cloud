@@ -1,6 +1,6 @@
 import { i18n } from "@k2b/stdlib";
 
-/** Words Cloud adds around a Code page. The Code's own texts are never translated. */
+/** Words Cloud adds around a Code page, outside its frame. The Code's own texts are never translated. */
 export const codePageMessages = i18n.define({
   baseLocale: "en",
   messages: {
@@ -9,19 +9,6 @@ export const codePageMessages = i18n.define({
       refreshFailedTitle: "Refresh failed",
       actionFailedTitle: "Action not completed",
       outcomeUnknownTitle: "Outcome unknown",
-      yes: "Yes",
-      asOf: ({ time }: { time: string }) => `As of ${time}`,
-      points: "pts",
-      chartEmpty: "Nothing to show yet.",
-      no: "No",
-      scan: "Scan",
-      scanTitle: "Scan code",
-      closeScanner: "Close scanner",
-      scanInstructions: "Point the camera at the code.",
-      cameraDenied: "Camera access is off. Allow it in the browser settings, or type the code.",
-      cameraMissing: "No camera was found. Type the code instead.",
-      cameraInUse: "The camera is busy or could not start. Close other apps that use it, or type the code.",
-      cameraUnavailable: "The camera could not start. Type the code instead.",
       sending: "Sending…",
       newData: "This page has new data.",
       refresh: "Refresh",
@@ -36,25 +23,22 @@ export const codePageMessages = i18n.define({
       unavailable: "The Code could not answer. Try again later.",
       tooLarge: "The input is too large.",
       answerLost: "The answer was lost. Check whether the step took effect before you send it again.",
+      accessDenied: "This page now shows data you may not read. Ask the person who owns the page for access.",
+      codePage: "Code page",
+      from: ({ title, owner }: { title: string; owner: string }) => `From the Code page “${title}” · ${owner}`,
+      openExternalTitle: "Open another website?",
+      openExternal: ({ host }: { host: string }) => `This page wants to open ${host} in a new tab. Open it only if you trust the site.`,
+      open: "Open",
+      pageAsksTitle: "The Code page asks",
+      unconfirmed: "The page changed what it would send after you answered, so nothing was sent.",
+      ok: "OK",
+      linkRefused: "This link does not lead anywhere Cloud can open.",
     },
     de: {
       newDataTitle: "Neue Daten verfügbar",
       refreshFailedTitle: "Aktualisieren fehlgeschlagen",
       actionFailedTitle: "Aktion nicht abgeschlossen",
       outcomeUnknownTitle: "Ergebnis unklar",
-      yes: "Ja",
-      asOf: ({ time }) => `Stand ${time}`,
-      points: "Pkt.",
-      chartEmpty: "Noch nichts zu zeigen.",
-      no: "Nein",
-      scan: "Scannen",
-      scanTitle: "Code scannen",
-      closeScanner: "Scanner schließen",
-      scanInstructions: "Halte die Kamera auf den Code.",
-      cameraDenied: "Der Kamerazugriff ist aus. Erlaube ihn in den Browser-Einstellungen oder tippe den Code ein.",
-      cameraMissing: "Keine Kamera gefunden. Tippe den Code ein.",
-      cameraInUse: "Die Kamera ist belegt oder startet nicht. Schließe andere Apps, die sie nutzen, oder tippe den Code ein.",
-      cameraUnavailable: "Die Kamera startet nicht. Tippe den Code ein.",
       sending: "Wird gesendet…",
       newData: "Diese Seite hat neue Daten.",
       refresh: "Aktualisieren",
@@ -69,6 +53,16 @@ export const codePageMessages = i18n.define({
       unavailable: "Der Code konnte nicht antworten. Versuche es später erneut.",
       tooLarge: "Die Eingabe ist zu groß.",
       answerLost: "Die Antwort ging verloren. Prüfe, ob der Schritt gewirkt hat, bevor du ihn erneut sendest.",
+      accessDenied: "Diese Seite zeigt jetzt Daten, die du nicht lesen darfst. Bitte die Person, der die Seite gehört, um Zugriff.",
+      codePage: "Code-Seite",
+      from: ({ title, owner }) => `Von der Code-Seite „${title}“ · ${owner}`,
+      openExternalTitle: "Andere Website öffnen?",
+      openExternal: ({ host }) => `Diese Seite möchte ${host} in einem neuen Tab öffnen. Öffne sie nur, wenn du der Website vertraust.`,
+      open: "Öffnen",
+      pageAsksTitle: "Die Code-Seite fragt",
+      unconfirmed: "Die Seite hat nach deiner Antwort geändert, was sie senden würde. Deshalb wurde nichts gesendet.",
+      ok: "OK",
+      linkRefused: "Dieser Link führt nirgendwohin, wo Cloud ihn öffnen kann.",
     },
   },
 });
@@ -91,6 +85,8 @@ export function codePageFailure(t: CodePageMessages, code: string | undefined, f
       return t.tooLarge;
     case "code_answer_lost":
       return t.answerLost;
+    case "code_page_access_denied":
+      return t.accessDenied;
     case "code_request_failed":
     case "code_route_changed":
       return t.unavailable;

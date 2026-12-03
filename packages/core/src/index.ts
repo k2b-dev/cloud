@@ -29,6 +29,7 @@ import { createCodeActivationRoutes } from "./api/code-activation";
 import { createCodeAdminRoutes } from "./api/code-admin";
 import { createCodeAuthoringRoutes } from "./api/code-authoring";
 import { createCodePageRoutes } from "./api/code-pages";
+import { createCodeUsageRoutes } from "./api/code-usage";
 import { createAnonymousGeoRoutes } from "./api/geo-anonymous";
 import identityInvocationRoutes from "./api/identity-invocation";
 import identityMandateRoutes from "./api/identity-mandates";
@@ -40,7 +41,6 @@ import { createCodeHostingRoutes } from "./code/hosting";
 import { codeLiveChannels } from "./code/live";
 import { createCodeBridgeRoutes, createCodeRunnerRoutes } from "./code/runner-routes";
 import { app } from "./config";
-import { coreHelp } from "./help";
 import { buildSearchIndexes as buildOutgoingMailSearchIndexes } from "./migrate/core/outgoing-mail";
 import { createCoreNotificationSender } from "./notifications";
 import { createAdminAppStatusRoutes } from "./pages/admin/apps/status-api";
@@ -55,6 +55,7 @@ const aiNotifications = createAiNotificationService(app.notifications);
 const { api } = createCoreApiRouter({
   codeChatRunner: createChatRunnerRoutes(),
   notifications: notificationSender,
+  accountMails: notificationSender,
   terminalLogins,
   principalSearchTarget: managesAiPrincipalSearchTarget,
 });
@@ -68,6 +69,7 @@ const coreApi = new Hono()
   .route("/code/admin", createCodeAdminRoutes())
   // Before `/code`, whose routes require a signed-in person: a page's label also answers visitors of public pages.
   .route("/code/pages", createCodePageRoutes())
+  .route("/code/usage", createCodeUsageRoutes())
   .route("/code", createCodeActivationRoutes())
   .route("/code/authoring", createCodeAuthoringRoutes())
   .route("/admin/apps", createAdminAppListingRoutes())
@@ -104,7 +106,6 @@ const router = new Hono<AuthContext>()
 const result = await app.start({
   fetch: router.fetch,
   capabilities: aiCapabilities,
-  help: coreHelp,
   openapi: coreApi,
   lifecycle: {
     setup: async () => {

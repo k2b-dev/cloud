@@ -12,7 +12,10 @@
 import { lazySync, sql } from "@k2b/cloud";
 import { migrateWorkflowAi } from "@k2b/cloud/ai/tasks";
 import { logger } from "@k2b/cloud/services";
+import { ensureConcurrentIndexes } from "@k2b/cloud/services/concurrent-index";
+import { addColumns } from "@k2b/cloud/services/migration-ddl";
 import automationLogSchema from "./automation-log-schema.sql" with { type: "text" };
+import { MESSAGE_REPAIR_INDEXES } from "./message-repair-indexes";
 import { migrateAiDailyBudget } from "./migrate-ai-daily-budget";
 import {
   migrateReplyDrafts,
@@ -22,6 +25,7 @@ import {
 } from "./migrate-reply-drafts";
 import baselineSchema from "./schema.sql" with { type: "text" };
 import { MAIL_ACTIVITY_FEED_ACTIONS } from "./service/activity-feed";
+import { migrateAttachmentFiles } from "./service/attachment-file-index";
 import { migrateConversationSummaries } from "./service/conversation-summary-migrate";
 import { migrateRoomAccessEvents, migrateRoomAccessIndexes } from "./service/room-access-events";
 import { MAIL_RULE_RETIREMENT_NAME, MAIL_RULE_RETIREMENT_VERSION, retireMailRules } from "./service/rule-retirement-migrate";
@@ -46,6 +50,34 @@ const LEGACY_SUGGESTIONS_PER_AUTHOR_VERSION = 4;
 
 const MIGRATION_LOCK_KEY = "cloud.mail.migrations";
 const log = logger("mail:migrate");
+
+// Called only by the non-awaited startup build sequence; never inside migrate().
+export const buildMessageRepairIndexes = async (db: SqlClient = sql) => {
+  try {
+    const names = MESSAGE_REPAIR_INDEXES.map((index) => `${index.table.split(".")[0]}.${index.name}`);
+    const [indexes] = await db<{ ready: boolean }[]>`SELECT bool_and(EXISTS (
+      SELECT 1 FROM pg_index WHERE indexrelid = to_regclass(name) AND indisvalid AND indisready AND indislive
+    )) AS ready FROM jsonb_array_elements_text(${names}::jsonb) AS indexes(name)`;
+    if (indexes?.ready) return "ready" as const;
+    // The platform lease serializes builds on this table. Mail's existing lease also
+    // excludes its expression/partial builds on other tables across replicas.
+    const mutex = indexBuildMutex();
+    const lease = await mutex.acquire({ resource: "mail-indexes" });
+    if (!lease) return "busy" as const;
+    // runtime-timer: renews the existing Mail index-build lease until background DDL settles.
+    const renewal = setInterval(() => void mutex.extend(lease).catch(() => false), INDEX_BUILD_LEASE_MS / 3);
+    renewal.unref();
+    try {
+      return await ensureConcurrentIndexes(MESSAGE_REPAIR_INDEXES, { db, log, purpose: "Mail message repair" });
+    } finally {
+      clearInterval(renewal);
+      await mutex.release(lease).catch(() => false);
+    }
+  } catch (error) {
+    log.warn("Mail message repair indexes unavailable; the next start retries", { error: String(error) });
+    return "failed" as const;
+  }
+};
 
 /** Refuse unsupported legacy or newer schemas before any additions replace shared functions. */
 const assertSupportedSchema = (applied: readonly { version: number; name: string }[]): void => {
@@ -140,6 +172,8 @@ const applyAdditions = async (tx: SqlClient): Promise<void> => {
   await tx`ALTER TABLE mail.drafts ADD COLUMN IF NOT EXISTS content_edited_at timestamptz`.simple();
   await tx`ALTER TABLE mail.draft_attachments ADD COLUMN IF NOT EXISTS forwarded_source_message_id uuid`.simple();
   await tx`ALTER TABLE mail.draft_attachments ADD COLUMN IF NOT EXISTS copied_source_message_id uuid`.simple();
+  // A restored copy keeps where its files came from, so the policy that closes a source message still applies to them.
+  await addColumns(tx, "mail.draft_recovery_attachments", { copied_source_message_id: "uuid" });
   await tx`CREATE TABLE IF NOT EXISTS mail.reply_draft_retirements (
     draft_id uuid PRIMARY KEY REFERENCES mail.drafts(id) ON DELETE CASCADE)`.simple();
   await tx`CREATE OR REPLACE FUNCTION mail.touch_draft_attachment_edit() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -327,6 +361,13 @@ const applyAdditions = async (tx: SqlClient): Promise<void> => {
   // leave this null and cannot be mistaken for a quarantine repair receipt.
   await tx`ALTER TABLE mail.draft_document_rests ADD COLUMN IF NOT EXISTS quarantine_revision bigint
     CHECK (quarantine_revision > 0), ADD COLUMN IF NOT EXISTS quarantine_state bytea`.simple();
+  // Device input kept as a recovery copy of an existing draft. Many rests may name the same
+  // draft, so this cannot reuse the unique rest_draft_id, which names a draft the rest created.
+  await tx`ALTER TABLE mail.draft_document_rests ADD COLUMN IF NOT EXISTS kept_draft_id uuid
+    REFERENCES mail.drafts(id) ON DELETE CASCADE`.simple();
+  // F6 erasure and the cascade look rests up by the draft that keeps their copy.
+  await tx`CREATE INDEX IF NOT EXISTS draft_document_rests_kept_draft_idx
+    ON mail.draft_document_rests(kept_draft_id) WHERE kept_draft_id IS NOT NULL`.simple();
 
   await tx.unsafe(automationLogSchema).simple();
   await ensureMailWorkflowEffectOrderSchema(tx);
@@ -866,6 +907,7 @@ export const migrate = async (): Promise<ReplyDraftMigrationResult> => {
         await migrateAiDailyBudget(tx);
         await migrateSourceNames(tx);
         await migrateConversationSummaries(tx);
+        await migrateAttachmentFiles(tx);
         await migrateWorkspacePreferences(tx);
         await migrateWorkflowAi(tx);
       });
@@ -977,6 +1019,15 @@ const activityFeedIndex: BackgroundIndex = {
   ddl: `CREATE INDEX CONCURRENTLY IF NOT EXISTS activity_events_mailbox_feed_idx
     ON mail.activity_events USING btree (mailbox_id, id DESC)
     WHERE (action = ANY (ARRAY[${MAIL_ACTIVITY_FEED_ACTIONS.map((action) => `'${action}'::text`).join(", ")}]))`,
+};
+
+// A drag orders its people by whom the person assigned lately; without it, that read passes every update of the mailbox.
+const actorAssignmentIndex: BackgroundIndex = {
+  name: "mail.activity_events_actor_assignment_idx",
+  table: "mail.activity_events",
+  ddl: `CREATE INDEX CONCURRENTLY IF NOT EXISTS activity_events_actor_assignment_idx
+    ON mail.activity_events USING btree (mailbox_id, actor_id, id DESC)
+    WHERE (action = 'conversation.collaboration_updated'::text)`,
 };
 
 // Work lists show open conversations only; without it, a folder's list reads past every done conversation.
@@ -1126,6 +1177,7 @@ export const buildDraftRemoteIdIndex = (pool: SqlClient = sql) =>
 export const buildProviderMessageIndex = (pool: SqlClient = sql) => buildBackgroundIndex(providerMessageIndex, pool);
 export const buildOpenConversationIndex = (pool: SqlClient = sql) => buildBackgroundIndex(openConversationIndex, pool);
 export const buildActivityFeedIndex = (pool: SqlClient = sql) => buildBackgroundIndex(activityFeedIndex, pool);
+export const buildActorAssignmentIndex = (pool: SqlClient = sql) => buildBackgroundIndex(actorAssignmentIndex, pool);
 
 let runtimeHistoryBuild: Promise<void> | undefined;
 export const buildRuntimeHistoryIndexes = (pool: SqlClient = sql): Promise<void> => {

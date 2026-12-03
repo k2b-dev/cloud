@@ -1,6 +1,8 @@
-import { afterEach, expect, type Mock, mock, test } from "bun:test";
+import { afterEach, expect, type Mock, mock, spyOn, test } from "bun:test";
+import { storeFixHint } from "../frontend/admin/messages";
 import { checkStore, supportedVersion } from "./check";
-import type { QueryOptions } from "./client";
+import { type QueryOptions, StoreQueryError } from "./client";
+import { StoreCheckSchema } from "./contracts";
 import { READ_LIMITS, READ_PROFILES } from "./setup-sql";
 
 const clock = () => new Date("2026-10-17T12:00:00.000Z");
@@ -66,6 +68,42 @@ test("connection mode freezes time and skips all mutating probes", async () => {
     steps: { reach: "ok", auth: "ok", version: "ok", rights: "skipped", profiles: "skipped" },
   });
   expect(queries).toEqual(["SELECT version() AS version"]);
+});
+
+test("a request timeout has its own check code and recovery hint", async () => {
+  const value = await checkStore({
+    ...options,
+    mode: "connection",
+    transport: async () => {
+      throw new StoreQueryError("timeout");
+    },
+  });
+  expect(StoreCheckSchema.parse(value)).toMatchObject({ ok: false, code: "TIMEOUT", steps: { reach: "failed" } });
+  for (const locale of ["en", "de"]) {
+    expect(storeFixHint("TIMEOUT", locale)).not.toBe(storeFixHint("UNREACHABLE", locale));
+    expect(storeFixHint("TIMEOUT", locale)).not.toBe(storeFixHint("unknown", locale));
+  }
+});
+
+test("the overall check deadline also reports a timeout", async () => {
+  const deadline = new AbortController();
+  const realTimeout = AbortSignal.timeout;
+  const timeout = spyOn(AbortSignal, "timeout").mockReturnValueOnce(deadline.signal).mockImplementation(realTimeout);
+  try {
+    expect(
+      await checkStore({
+        ...options,
+        mode: "connection",
+        transport: async (_input, init) => {
+          deadline.abort(new DOMException("private cancellation reason", "TimeoutError"));
+          init.signal?.throwIfAborted();
+          throw new Error("Expected overall deadline");
+        },
+      }),
+    ).toMatchObject({ ok: false, code: "TIMEOUT", steps: { reach: "failed" } });
+  } finally {
+    timeout.mockRestore();
+  }
 });
 test("version failure is the first failure and stops probes", async () => {
   stub("26.8.1");

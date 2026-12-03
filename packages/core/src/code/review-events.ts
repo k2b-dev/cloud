@@ -44,6 +44,14 @@ export async function readableCodePrincipals(input: ResourceReadableInput, conte
 
 /** A private decision is a resource event. Its place reader is checked for every subscription delivery. */
 export const codeReviewEvents = {
+  "code.version.revoked": {
+    version: 1,
+    title: "Code version revoked",
+    description: "Administrator revoked approval.",
+    subject: "code",
+    place: "code",
+    schema: z.object({ codeId: z.string().min(1).max(32), versionId: z.uuid(), number: z.number().int().positive() }).strict(),
+  },
   "code.version.decided": {
     version: 1,
     title: "Code version decided",

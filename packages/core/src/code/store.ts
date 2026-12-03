@@ -136,9 +136,9 @@ export const readCode = async (codeId: string, context: CodeContext) => {
       AND workload_id=${code.activeVersionId} AND policy IS NOT NULL AND state IN ('active','paused')
     LIMIT 1`;
   // A detail snapshot may name the person from this exact manual pause. Never put audit reads on admission or live events.
-  let pausedBy: { name: string } | null = null;
+  let pausedBy: { name: string; isYou: boolean } | null = null;
   if (code.state === "paused" && code.pauseReason === "manual" && code.pausedAt) {
-    const [pause] = await sql<{ name: string | null }[]>`SELECT
+    const [pause] = await sql<{ name: string | null; is_you: boolean }[]>`SELECT e.actor_user_id=${viewer.id}::uuid AS is_you,
       COALESCE(NULLIF(trim(u.display_name),''),NULLIF(trim(concat_ws(' ',u.given_name,u.sn)),'')) AS name
       FROM code.codes c JOIN audit.events e ON e.target_type='code' AND e.target_id=c.id AND e.created_at=c.paused_at
       JOIN auth.users u ON u.id=e.actor_user_id
@@ -147,7 +147,7 @@ export const readCode = async (codeId: string, context: CodeContext) => {
         AND e.created_at>=${code.pausedAt}::timestamptz AND e.created_at<${code.pausedAt}::timestamptz + interval '1 millisecond'
         AND (${viewer.roles.includes("user")} OR e.actor_user_id=${viewer.id}::uuid)
       ORDER BY e.id DESC LIMIT 1`;
-    if (pause?.name) pausedBy = { name: pause.name };
+    if (pause?.name) pausedBy = { name: pause.name, isYou: pause.is_you };
   }
   return { code: { ...code, pausedBy, needsReconfirmation: Boolean(legacy) }, permission };
 };
@@ -209,6 +209,36 @@ export const countOwnCodeRuns = async (input: { since: string }, context: CodeCo
     FROM code.codes c JOIN code.runs r ON r.code_id = c.id
     WHERE c.owner_kind = 'person' AND c.owner_user_id = ${user.id}::uuid AND r.created_at >= ${since}`;
   return { runs: row?.runs ?? 0, failed: row?.failed ?? 0 };
+};
+/**
+ * Runs of one Code per local day for its run chart: one grouped statement over the `runs_code_history` index, at most 30
+ * days, every day of the window present (also without a run). Failed counts cancelled runs too; queued, running and
+ * skipped runs are no result yet and are not counted. Same read authority as `code.run.list`.
+ */
+export const countCodeRunDays = async (input: { codeId: string; days: number; timeZone: string }, context: CodeContext) => {
+  let today: string;
+  try {
+    // The caller's today in that zone, as YYYY-MM-DD; an unknown zone is the caller's mistake.
+    today = new Intl.DateTimeFormat("en-CA", { timeZone: input.timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(
+      new Date(),
+    );
+  } catch {
+    throw new CodeDataError("BAD_INPUT", "Use an IANA time zone such as Europe/Berlin.");
+  }
+  await readCode(input.codeId, context);
+  const days = Math.min(30, Math.max(1, Math.trunc(input.days)));
+  const rows = await sql<{ day: string; succeeded: number; failed: number }[]>`WITH window_days AS (
+      SELECT ${today}::date - g AS day FROM generate_series(0, ${days - 1}::int) AS g
+    )
+    SELECT d.day::text AS day,
+      count(r.id) FILTER (WHERE r.state = 'succeeded')::int AS succeeded,
+      count(r.id) FILTER (WHERE r.state IN ('failed','cancelled'))::int AS failed
+    FROM window_days d
+    LEFT JOIN code.runs r ON r.code_id = ${input.codeId}
+      AND r.created_at >= (d.day::timestamp AT TIME ZONE ${input.timeZone})
+      AND r.created_at < ((d.day + 1)::timestamp AT TIME ZONE ${input.timeZone})
+    GROUP BY d.day ORDER BY d.day`;
+  return { days: rows.map((row) => ({ day: row.day, succeeded: row.succeeded, failed: row.failed })) };
 };
 const setting = async (key: keyof typeof CODE_SETTINGS) => {
   const value = await codeSettings.get(key);

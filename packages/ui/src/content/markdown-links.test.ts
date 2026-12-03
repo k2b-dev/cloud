@@ -77,15 +77,34 @@ describe("Markdown link kinds", () => {
 });
 
 describe("renderMarkdownLink", () => {
-  test("a web link is prose text with an arrow; a mail link has none", () => {
+  test("a web link names its host after its words, on screen and in its accessible name, so its words cannot pass as a Cloud action", () => {
+    expect(renderMarkdownLink({ href: "https://evil.example/login", html: "Rechnung öffnen" })).toBe(
+      `<a href="https://evil.example/login" class="k2b-text-link" data-link="web" aria-label="Rechnung öffnen (evil.example)">Rechnung öffnen<span class="k2b-text-link__host" aria-hidden="true">evil.example</span>${ARROW}</a>`,
+    );
+    // the host as the browser reads it: a port stays, a name in another script shows its punycode, the user part goes
+    expect(renderMarkdownLink({ href: "https://user@bank.example:8443/x", html: "Bank" })).toContain(
+      '<span class="k2b-text-link__host" aria-hidden="true">bank.example:8443</span>',
+    );
+    expect(renderMarkdownLink({ href: "https://bаnk.example/", html: "Bank" })).toContain("xn--");
+    // words that are the address itself say the host already
+    expect(renderMarkdownLink({ href: "https://example.org", html: "https://example.org" })).not.toContain("k2b-text-link__host");
+    // an address a browser resolves to another host names it too
+    expect(renderMarkdownLink({ href: "//evil.example/login", html: "Rechnung" })).toContain('aria-label="Rechnung (evil.example)"');
+    expect(renderMarkdownLink({ href: "/\\evil.example/login", html: "Rechnung" })).toContain('aria-label="Rechnung (evil.example)"');
+    // a Cloud path and a mail link stay as they are
+    expect(renderMarkdownLink({ href: "/apps/mail", html: "Mail" })).not.toContain("k2b-text-link__host");
+    expect(renderMarkdownLink({ href: "mailto:ada@example.test", html: "Ada" })).not.toContain("aria-label");
+  });
+
+  test("a web link is prose text with its host and an arrow; a mail link has neither", () => {
     expect(renderMarkdownLink({ href: "https://example.com", html: "Site" })).toBe(
-      `<a href="https://example.com" class="k2b-text-link" data-link="web">Site${ARROW}</a>`,
+      `<a href="https://example.com" class="k2b-text-link" data-link="web" aria-label="Site (example.com)">Site<span class="k2b-text-link__host" aria-hidden="true">example.com</span>${ARROW}</a>`,
     );
     expect(renderMarkdownLink({ href: "mailto:ada@example.test", html: "Ada", target: "_blank" })).toBe(
       '<a href="mailto:ada@example.test" class="k2b-text-link" data-link="mail" target="_blank" rel="noopener noreferrer">Ada</a>',
     );
     expect(renderMarkdownLink({ href: "https://example.com", html: "Site", rel: "noopener noreferrer" })).toContain(
-      'data-link="web" rel="noopener noreferrer">',
+      'data-link="web" aria-label="Site (example.com)" rel="noopener noreferrer">',
     );
   });
 
@@ -198,7 +217,9 @@ describe("renderSafeMarkdown links", () => {
     expect(html).toContain('data-reference="pdf" aria-label="PDF: Plan.pdf"');
     expect(html).toContain('data-reference="page" aria-label="Seite: Board"');
     expect(html).toContain('data-reference="heading" aria-label="Überschrift: Top"');
-    expect(html).toContain(`<a href="https://example.com" class="k2b-text-link" data-link="web">Site${ARROW}</a>`);
+    expect(html).toContain(
+      `<a href="https://example.com" class="k2b-text-link" data-link="web" aria-label="Site (example.com)">Site<span class="k2b-text-link__host" aria-hidden="true">example.com</span>${ARROW}</a>`,
+    );
     expect(html).toContain('<a href="mailto:ada@example.test" class="k2b-text-link" data-link="mail">ada@example.test</a>');
   });
 

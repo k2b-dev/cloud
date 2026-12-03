@@ -43,7 +43,19 @@ const load = async () => {
   });
   return { page, errors };
 };
-const button = (page: Page) => page.locator(".chat-conversation__composer").getByRole("button", { name: "Insert emoji", exact: true });
+// Emoji wait behind "+" in the conversation composer; the picker opens beside "+".
+const button = (page: Page) => page.locator(".chat-conversation__composer").getByRole("button", { name: "Add to chat", exact: true });
+const choose = async (page: Page, keyboard = false) => {
+  const item = page.getByRole("menuitem", { name: "Insert emoji", exact: true });
+  if (!keyboard) {
+    await button(page).click();
+    return item.click();
+  }
+  await button(page).focus();
+  await page.keyboard.press("Enter");
+  await item.focus();
+  await page.keyboard.press("Enter");
+};
 /**
  * The popover's `toggle` events arrive in a task after the change, and a browser merges a queued one with the next
  * change. The tests therefore wait for each recorded state before they read the list or change it again.
@@ -63,27 +75,23 @@ const opened = async (page: Page) => {
     return {
       toggles: [...(window as unknown as { toggles: string[] }).toggles],
       expanded: anchor.getAttribute("aria-expanded"),
-      // Above the button and aligned with its end, as every later opening places it.
+      // Above "+", as every later opening places it.
       gap: box.top - picker.bottom,
-      end: Math.abs(box.right - picker.right),
     };
   });
 };
 
-test("a click opens the picker the first time without flicker, beside the emoji button, with the focus in its search and back after Escape", async () => {
+test('a click opens the picker from "+" the first time without flicker, above it, with the focus in its search and back after Escape', async () => {
   const { page, errors } = await load();
   try {
-    // A press on the emoji button keeps the focus where it was, such as in the field; Escape returns it there.
-    const before = await page.evaluateHandle(() => document.activeElement);
-    await button(page).click();
+    await choose(page);
     const first = await opened(page);
     expect(first.toggles).toEqual(["open"]);
     expect(first.expanded).toBe("true");
     expect(first.gap).toBeGreaterThanOrEqual(0);
     expect(first.gap).toBeLessThan(16);
-    expect(first.end).toBeLessThan(1);
     await page.keyboard.press("Escape");
-    await page.waitForFunction((element) => document.activeElement === element, before);
+    await toggled(page, "closed");
     expect(await button(page).getAttribute("aria-expanded")).not.toBe("true");
     expect(errors).toEqual([]);
   } finally {
@@ -91,20 +99,17 @@ test("a click opens the picker the first time without flicker, beside the emoji 
   }
 }, 30_000);
 
-test("the keyboard opens the picker the first time and Escape returns the focus to the emoji button", async () => {
+test('the keyboard opens the picker from "+" the first time, Escape closes it, and a second opening lands in the same place', async () => {
   const { page, errors } = await load();
   try {
-    await button(page).focus();
-    await page.keyboard.press("Enter");
+    await choose(page, true);
     const first = await opened(page);
     expect(first.toggles).toEqual(["open"]);
     expect(first.gap).toBeGreaterThanOrEqual(0);
-    expect(first.end).toBeLessThan(1);
     await page.keyboard.press("Escape");
-    await page.waitForFunction((element) => document.activeElement === element, await button(page).elementHandle());
     await toggled(page, "closed");
     // The second opening, with the code loaded, lands in the same place.
-    await page.keyboard.press("Enter");
+    await choose(page, true);
     const second = await opened(page);
     expect(second.toggles).toEqual(["open", "closed", "open"]);
     expect(second.gap).toBeCloseTo(first.gap, 0);

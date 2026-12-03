@@ -41,6 +41,7 @@ import {
   resolveMessageColors,
 } from "./mail-message-presentation";
 import { mailReaderMessages } from "./mail-reader-messages";
+import { mailSecurityFindingPresentation } from "./mail-security-finding";
 import type { MailReadingFormat } from "./mail-user-preferences";
 
 /** How long a reader waits for an opened message's body before it says that it waits for the mailbox. */
@@ -99,25 +100,7 @@ export default function MailMessageCard(props: {
   const locale = useLocale();
   const messages = createMemo(() => mailMessageMessages.resolve([locale()]).t);
   const reader = createMemo(() => mailReaderMessages.resolve([locale()]).t);
-  const findingPresentation = (finding: MailSecurityFinding): { title: string; explanation: string } => {
-    const t = messages();
-    if (finding.code === "admin_deny_policy") {
-      return { title: t.blockedByOrganization, explanation: t.blockedByOrganizationExplanation };
-    }
-    if (finding.code === "authentication_failed") {
-      return { title: t.senderVerificationFailed, explanation: t.senderVerificationFailedExplanation };
-    }
-    if (finding.code === "reply_to_mismatch") {
-      return { title: t.repliesAnotherDomain, explanation: t.repliesAnotherDomainExplanation };
-    }
-    if (finding.code === "misleading_link") {
-      return { title: t.unexpectedLink, explanation: t.unexpectedLinkExplanation };
-    }
-    if (finding.code === "protected_identity_mismatch") {
-      return { title: t.senderNameImpersonated, explanation: t.senderNameImpersonatedExplanation };
-    }
-    return finding;
-  };
+  const findingPresentation = (finding: MailSecurityFinding) => mailSecurityFindingPresentation(finding, messages());
   let messageBody!: HTMLDivElement;
   const [bodyFormatOverride, setBodyFormatOverride] = createSignal<MessageBodyFormat | null>(null);
   const [colorsOverride, setColorsOverride] = createSignal<MessageColors | null>(null);
@@ -562,13 +545,22 @@ export default function MailMessageCard(props: {
                   <Show when={security().linksDisabled}>
                     <p class="mt-1 text-current/80">{messages().linksDisabled}</p>
                   </Show>
-                  <a class="mt-1 inline-block font-medium underline underline-offset-2" href="/app/mail/help/mail-security">
-                    {messages().securityHelp}
-                  </a>
                 </div>
               </div>
             </Show>
             <div ref={messageBody} class="mail-message-body min-w-0 overflow-x-auto text-sm text-primary">
+              <Show when={props.message.hydrationErrorCode === "MIME_TEXT_REPAIR_FAILED"}>
+                <Placeholder
+                  state="error"
+                  variant="compact"
+                  title={messages().textRepairFailed}
+                  action={
+                    <Button variant="secondary" size="sm" loading={refreshing()} onClick={() => void retryFailedBody()}>
+                      {messages().retryBody}
+                    </Button>
+                  }
+                />
+              </Show>
               <Show
                 when={bodyFormat()}
                 keyed

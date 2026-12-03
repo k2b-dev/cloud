@@ -186,7 +186,7 @@ describe("App access through real browser controls and same-origin transport", (
         await settled(page);
         expect(await heights()).toEqual([36, 36, 36]);
         expect(await row(page, "Buchhaltung").getByText("Gruppe · 4 Personen", { exact: true }).count()).toBe(1);
-        expect(await row(page, "Monatsabschluss").getByText("Agent (nur API Key)", { exact: true }).count()).toBe(1);
+        expect(await row(page, "Monatsabschluss").getByText("Agent", { exact: true }).count()).toBe(1);
         expect(await row(page, "Anna Muster").getByText("Person · du", { exact: true }).count()).toBe(1);
         const geometry = await row(page, "Buchhaltung").evaluate((element) => {
           const avatar = element.children[0]!.getBoundingClientRect();
@@ -804,27 +804,34 @@ for (const width of [390, 768, 1440]) {
           await launcher.getByText("No matching apps.", { exact: true }).waitFor();
           expect(await launcher.locator(".launchpad-app").count()).toBe(0);
         }
+        // Escape belongs to the launcher once it is ready: focus is inside it, and no hint or popover in front of it
+        // would take the key first (#3916). Named, so a failure says what held the key.
+        await page.waitForFunction(() => document.querySelector("dialog[open]")?.contains(document.activeElement));
+        expect(await page.evaluate(() => document.querySelector(":popover-open")?.outerHTML.slice(0, 200) ?? null)).toBeNull();
         await page.keyboard.press("Escape");
         await launcher.waitFor({ state: "hidden" });
         await chrome.getByRole("button", { name: "Open global search", exact: true }).click();
-        const search = page.locator(".cloud-global-search");
+        // the global search's v2 dialog
+        const search = page.locator('[data-port="global-search"]');
         await search.waitFor();
         const input = search.getByRole("combobox");
         await input.fill("Invoices");
         if (allowed) await search.getByRole("option").filter({ hasText: "Invoices" }).waitFor();
-        else await search.getByText("No matches. Try another search term.", { exact: true }).waitFor();
+        else await search.getByText("No results. Try another search term.", { exact: true }).waitFor();
         expect(await search.getByRole("option").count()).toBe(allowed ? 1 : 0);
         await input.fill("Open receipts");
         if (allowed) await search.getByRole("option").filter({ hasText: "Open receipts" }).waitFor();
-        else await search.getByText("No matches. Try another search term.", { exact: true }).waitFor();
+        else await search.getByText("No results. Try another search term.", { exact: true }).waitFor();
         expect(await search.getByRole("option").count()).toBe(allowed ? 1 : 0);
         for (const query of ["Geheimarchiv", "Verborgene Belege", "Buchhaltung"]) {
           await input.fill(query);
           if (allowed && query === "Buchhaltung") await search.getByRole("option").filter({ hasText: "Open receipts" }).waitFor();
-          else await search.getByText("No matches. Try another search term.", { exact: true }).waitFor();
+          else await search.getByText("No results. Try another search term.", { exact: true }).waitFor();
           expect(await search.getByRole("option").count()).toBe(allowed && query === "Buchhaltung" ? 1 : 0);
-          expect(await search.textContent()).not.toContain("Geheimarchiv");
-          expect(await search.textContent()).not.toContain("Verborgene Belege");
+          // the dialog says what the person typed ("No results for “…”"); nothing else may name a hidden destination
+          const shown = (await search.textContent())?.replace(`“${query}”`, "");
+          expect(shown).not.toContain("Geheimarchiv");
+          expect(shown).not.toContain("Verborgene Belege");
         }
         expect(await page.locator("html").getAttribute("lang")).toBe("en");
         expect(await page.locator("html").getAttribute("class")).toContain("dark");

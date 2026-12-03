@@ -47,7 +47,7 @@ const rowButtons = (markup: string) =>
 
 test("an automation's entry names its source, can be sent now or removed, and is never edited", () => {
   const markup = html("pending");
-  expect(text(markup)).toContain("Automation „Morgenbriefing“");
+  expect(text(markup)).toContain("Code „Morgenbriefing“");
   expect(markup).toContain('data-kind="automation"');
   expect(rowButtons(markup)).toEqual(["Jetzt senden", "Entfernen"]);
   expect(markup).toContain('class="assistant-queue__slot"');
@@ -70,7 +70,7 @@ test("an entry Cloud could not start yet says that it tries again, apart from on
   expect(text(html("failed"))).toContain("Nicht gesendet");
 });
 
-test("an automation Cloud could not name for this reader stands as Automation behind the text, never as its own name", () => {
+test("a script Cloud could not name for this reader stands as Code behind the text, never as its own name", () => {
   const unnamed: AssistantQueueEntry = {
     ...entries("pending")[0]!,
     origin: { kind: "automation", id: "c_brief1", name: "Automation", named: false },
@@ -92,6 +92,6 @@ test("an automation Cloud could not name for this reader stands as Automation be
       },
     }),
   );
-  expect(text(markup).replace(/\s+/g, " ")).toMatch(/· , Automation\b/);
+  expect(text(markup).replace(/\s+/g, " ")).toMatch(/· , Code\b/);
   expect(text(markup)).not.toContain("„Automation“");
 });

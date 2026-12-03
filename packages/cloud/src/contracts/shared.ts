@@ -42,6 +42,84 @@ export const BaseUserSchema = z.object({
 });
 export type BaseUser = z.infer<typeof BaseUserSchema>;
 
+/** Where an account stands: it signed in, it was created and never signed in, or its validity ran out. */
+export const UserDirectoryStatusSchema = z.enum(["active", "invited", "expired"]);
+export type UserDirectoryStatus = z.infer<typeof UserDirectoryStatusSchema>;
+
+/** A role as the user list names it: administrators, other full accounts, and guests. */
+export const UserDirectoryRoleSchema = z.enum(["admin", "member", "guest"]);
+export type UserDirectoryRole = z.infer<typeof UserDirectoryRoleSchema>;
+
+/** One account of the administration's user list, with what the list shows and filters by. */
+export const UserDirectoryEntrySchema = BaseUserSchema.extend({
+  role: UserDirectoryRoleSchema,
+  status: UserDirectoryStatusSchema,
+  /** The last Cloud sign-in, or null when the account never signed in. */
+  lastLogin: z.string().nullable(),
+  accountExpires: z.string().nullable(),
+  /** Whether the account has at least one passkey. */
+  passkey: z.boolean(),
+  /** Its direct groups by name, personal Linux groups left out; at most `USER_DIRECTORY_GROUPS_MAX`. */
+  groups: z.array(z.object({ id: z.string(), name: z.string() })),
+  /** How many such groups it has in all. */
+  groupCount: z.number().int().nonnegative(),
+});
+export type UserDirectoryEntry = z.infer<typeof UserDirectoryEntrySchema>;
+
+/**
+ * The kinds of the administration's account list: people, agents (service accounts of the kind `agent`, and
+ * `standalone` ones from before agents existed), and API key accounts (service accounts bound to an app resource,
+ * `resource_bound`). Personal keys (`user_delegated`) belong to their person, and code accounts are not listed.
+ */
+export const AccountDirectoryKindSchema = z.enum(["person", "agent", "api-key"]);
+export type AccountDirectoryKind = z.infer<typeof AccountDirectoryKindSchema>;
+
+/** Where an account stands: a person is active, invited or expired; a service account is active or disabled. */
+export const AccountDirectoryStatusSchema = z.enum(["active", "invited", "expired", "disabled"]);
+export type AccountDirectoryStatus = z.infer<typeof AccountDirectoryStatusSchema>;
+
+/** A person on the account list: the user list's entry, and whether another account shares its email address. */
+export const AccountDirectoryPersonSchema = UserDirectoryEntrySchema.extend({
+  kind: z.literal("person"),
+  duplicateMail: z.boolean(),
+});
+export type AccountDirectoryPerson = z.infer<typeof AccountDirectoryPersonSchema>;
+
+/** An agent or an API key account on the account list. */
+export const AccountDirectoryServiceAccountSchema = z.object({
+  kind: z.enum(["agent", "api-key"]),
+  id: z.string(),
+  name: z.string(),
+  /** The app resource an API key account belongs to; null for an agent. */
+  resource: z.object({ appId: z.string(), type: z.string(), id: z.string() }).nullable(),
+  status: z.enum(["active", "disabled"]),
+  avatarHash: z.string().nullable(),
+  /** When one of its API keys was used last, or null when none was used. */
+  lastUsed: z.string().nullable(),
+  createdAt: z.string(),
+});
+
+/**
+ * What matters today on the account list, over all accounts and independent of its filters: sign-ins since the start
+ * of the day, people who never signed in, expired people, active people without a passkey, and the email addresses
+ * more than one account uses.
+ */
+export const AccountDirectorySummarySchema = z.object({
+  signedInToday: z.number().int().nonnegative(),
+  invited: z.number().int().nonnegative(),
+  expired: z.number().int().nonnegative(),
+  withoutPasskey: z.number().int().nonnegative(),
+  sharedAddresses: z.number().int().nonnegative(),
+});
+export type AccountDirectorySummary = z.infer<typeof AccountDirectorySummarySchema>;
+
+/** One account of the administration's account list. */
+export const AccountDirectoryEntrySchema = z.discriminatedUnion("kind", [
+  AccountDirectoryPersonSchema,
+  AccountDirectoryServiceAccountSchema,
+]);
+export type AccountDirectoryEntry = z.infer<typeof AccountDirectoryEntrySchema>;
+
 export const IpaUserDataSchema = z.object({
   uidNumber: z.number().nullable(),
   phone: z.string().nullable(),
@@ -106,8 +184,105 @@ export const BaseGroupSchema = z.object({
 });
 export type BaseGroup = z.infer<typeof BaseGroupSchema>;
 
+/** How many levels the relations view walks out from its focus group, in each direction. */
+export const GroupRelationDepthSchema = z.coerce.number().int().min(1).max(4);
+/**
+ * A budgeted part of the relations view: a column (`u` for groups that contain the focus, `d` for groups it contains,
+ * then the level), or `roots`, the top groups of the list.
+ */
+export const GroupRelationColumnKeySchema = z.string().regex(/^([ud][1-4]|roots)$/);
+
+const GroupRelationListSchema = z.object({
+  /** The first groups of the list, ordered by name. */
+  ids: z.array(z.uuid()),
+  total: z.number().int().nonnegative(),
+});
+
+const GroupRelationCycleSchema = z.object({
+  /** One real cycle through the group, as `[group, …, group]`. */
+  path: z.array(z.uuid()),
+  /** Groups in the same strongly connected component. */
+  size: z.number().int().positive(),
+});
+
+export const GroupRelationsSchema = z.object({
+  /** The group in the middle; `null` when no group contains another. */
+  focus: z.uuid().nullable(),
+  depth: z.number().int().min(1).max(4),
+  managers: z.boolean(),
+  /** Every group that is not a personal Linux group. */
+  groupCount: z.number().int().nonnegative(),
+  /** Groups the response refers to. Never lists members. */
+  nodes: z.array(
+    z.object({
+      id: z.uuid(),
+      name: z.string(),
+      provider: UserProviderSchema,
+      /** Direct user and service-account members. */
+      members: z.number().int().nonnegative(),
+      /** Groups this group contains directly. */
+      contains: z.number().int().nonnegative(),
+      /** Set when the group is part of a membership cycle. */
+      inCycle: z.boolean(),
+    }),
+  ),
+  /** Containing groups by level, nearest first; then contained groups by level, nearest first. */
+  columns: z.array(
+    z.object({
+      key: GroupRelationColumnKeySchema,
+      items: z.array(z.object({ id: z.uuid(), via: z.uuid() })),
+      /** Edges to groups that are already in the picture. `closesCycle` when both ends share a cycle. */
+      backs: z.array(z.object({ from: z.uuid(), to: z.uuid(), closesCycle: z.boolean() })),
+      /** Items and back edges left out by the column budget. */
+      hidden: z.number().int().nonnegative(),
+    }),
+  ),
+  /**
+   * For the list view: groups that contain others and are contained in none, plus one group per cycle without an
+   * outside parent. 10 unless `roots` is expanded; `hidden` counts the rest.
+   */
+  roots: z.object({ ids: z.array(z.uuid()), hidden: z.number().int().nonnegative() }).nullable(),
+  /** Details of the selected group, or of the focus. */
+  selected: z
+    .object({
+      id: z.uuid(),
+      parents: GroupRelationListSchema,
+      children: GroupRelationListSchema,
+      manages: GroupRelationListSchema.nullable(),
+      managedBy: GroupRelationListSchema.nullable(),
+      cycle: GroupRelationCycleSchema.nullable(),
+      managerCycle: GroupRelationCycleSchema.nullable(),
+    })
+    .nullable(),
+  cycles: z.object({
+    count: z.number().int().nonnegative(),
+    /** A group in the first cycle, to jump to. */
+    first: z.uuid().nullable(),
+  }),
+  /** The read of membership edges stopped at its limit. Levels may miss groups. */
+  truncated: z.boolean(),
+  /** `false` when `truncated`: membership cycles were searched only in the edges that were read. */
+  cyclesComplete: z.boolean(),
+  /** `false` when the read of management edges stopped at its own limit. `true` without `managers`. */
+  managerCyclesComplete: z.boolean(),
+});
+export type GroupRelations = z.infer<typeof GroupRelationsSchema>;
+
 export const ServiceAccountKindSchema = z.enum(["user_delegated", "resource_bound", "standalone", "agent", "code"]);
 export type ServiceAccountKind = z.infer<typeof ServiceAccountKindSchema>;
+export { isAgentServiceAccountKind } from "./service-account-kinds";
+
+/** Minimal server-verified identity of the credential presented to Core. */
+export const RequestIdentitySchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("user"), id: z.uuid(), name: z.string() }),
+  z.object({
+    kind: z.literal("service_account"),
+    id: z.uuid(),
+    name: z.string(),
+    serviceAccountKind: ServiceAccountKindSchema,
+  }),
+]);
+export type RequestIdentity = z.infer<typeof RequestIdentitySchema>;
 
 /**
  * The identifier of a Code service account, as its code page shows it: `code-` and 10 characters. Only this exact
@@ -220,7 +395,7 @@ export type MessageResponse = z.infer<typeof MessageResponseSchema>;
 export const SignOutOthersResponseSchema = MessageResponseSchema.extend({ signInAgain: z.boolean() });
 export type SignOutOthersResponse = z.infer<typeof SignOutOthersResponseSchema>;
 
-export type MutationResult<T = void> = { ok: true; data: T } | { ok: false; error: string; status: ServiceError["status"] };
+export type MutationResult<T = void> = { ok: true; data: T } | { ok: false; error: string; status: ServiceError["status"]; code?: string };
 
 export const PermissionLevelSchema = z.enum(["none", "read", "write", "admin"]);
 export type PermissionLevel = z.infer<typeof PermissionLevelSchema>;

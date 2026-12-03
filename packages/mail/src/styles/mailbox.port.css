@@ -1,0 +1,521 @@
+/* PORT (MOCKUP-PORT STANDARD, 29.11.): Mail's v2 mailbox screen (list head and reader), ported from the approved mockup cloud-dev/m-mail-v2 v2
+   (mockup/taste.css + mockup/mail.css: .mhero, .ohead, .facts, .thread, .brief, .msg, .att, .note, .dot). Values
+   map to @k2b/ui v2 tokens where one exists; the rest keep the mockup's number (listed in the PR). It reads tokens only
+   and never names a v2 class. Scope: `.mail-rp`, inside the reader's Canvas (head and thread). */
+
+.mail-rp {
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+.mail-rp :where(h1, p, dl, dd) {
+  margin: 0;
+}
+.mail-rp :where(button) {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.mail-rp :focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* ── the list's figure: how many need the person today, how many wait (the mockup's .mhero, without its spark) ── */
+.mail-rp.mhero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 20px 12px;
+  border-bottom: 1px solid var(--k2-line);
+}
+.mail-rp.mhero .fig {
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 34px;
+  color: var(--k2-app-text);
+}
+.mail-rp.mhero .what {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.mail-rp.mhero .what b {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--k2-text);
+}
+.mail-rp.mhero .what > span {
+  font-size: 12px;
+  color: var(--k2-n500);
+  white-space: nowrap;
+}
+
+/* ── the head: the conversation's name, where it stands, its deeds, and its facts (tinted, as the mockup's .ohead) ── */
+.mail-rp.ohead {
+  background: var(--k2-app-tint);
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--k2-line);
+}
+.mail-rp .orow {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+.mail-rp .oname {
+  flex: 1;
+  min-width: 0;
+}
+.mail-rp .oname h1 {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 24px;
+  color: var(--k2-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mail-rp .ometa {
+  margin-top: 1px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--k2-n600);
+  /* one line: a long name or place ends with "…" instead of pushing the facts down (break-ui) */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mail-rp .hacts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.mail-rp .facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  margin-top: 12px;
+}
+/* a draft's fact keeps to its share of the head: a long name or address ends with "…" (its whole words in the hint),
+   so a wide head keeps its facts inside (break-ui, #4947) */
+.mail-rp .facts > div:has(> dd > .fv) {
+  min-width: 0;
+  max-width: min(16rem, 100%);
+}
+.mail-rp .facts dd:has(> .fv) {
+  min-width: 0;
+}
+.mail-rp .facts dd > .fv {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mail-rp .facts dt {
+  font-size: 12px;
+  line-height: 16px;
+  /* n600, not the mockup's n500: the labels keep 4.5:1 on the tinted head */
+  color: var(--k2-n600);
+}
+.mail-rp .facts dd {
+  margin-top: 2px;
+  min-height: 22px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--k2-text);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+/* ── a state's dot ── */
+.mail-rp .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--k2-n400);
+  display: inline-block;
+  flex: none;
+}
+.mail-rp .dot.ok {
+  background: var(--k2-ok-dot);
+}
+.mail-rp .dot.warn {
+  background: var(--k2-warn-dot);
+}
+
+/* ── the thread: the summary, the reply, the messages and notes, newest first ── */
+.mail-rp.thread {
+  padding: 0 20px 20px;
+}
+/* "Kurz gesagt" is a flat band across the reader (cloud-dev/mail-composer-v4 v2): no card, no round edge, a line under
+   it; Gustav's plum for the AI's words, the note's yellow for a person's, and the tones of trouble for the rest */
+.mail-rp .brief {
+  margin: 0 calc(-1 * var(--k2-edge));
+  padding: 14px var(--k2-edge) 16px;
+  background: var(--k2-blue-tint);
+  border-bottom: 1px solid #d6e2fb;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--k2-n800);
+}
+.mail-rp .brief.ai {
+  background: var(--k2-ai-tint);
+  border-bottom-color: color-mix(in srgb, var(--k2-ai) 16%, var(--k2-surface));
+}
+.mail-rp .brief.ai .bh b,
+.mail-rp .brief.ai .deeds {
+  color: var(--k2-ai);
+}
+.mail-rp .brief.ai .deeds .primary {
+  border-color: var(--k2-ai);
+}
+.mail-rp .brief .bh {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 3px;
+}
+.mail-rp .brief .bh b {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--k2-blue-ink);
+}
+.mail-rp .brief .bm {
+  min-width: 0;
+  font-size: 12px;
+  color: var(--k2-n600);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mail-rp .brief .deeds {
+  margin-left: auto;
+  display: flex;
+  gap: 12px;
+  flex: none;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--k2-blue-ink);
+}
+.mail-rp .brief .deeds .primary {
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--k2-blue);
+  border-radius: 7px;
+  background: var(--k2-surface);
+}
+.mail-rp .brief .deeds :disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+/* a deed whose dialog is on its way: quiet, at its width, the pointer says it waits */
+.mail-rp .brief .deeds [aria-busy="true"] {
+  opacity: 0.6;
+  cursor: progress;
+}
+.mail-rp .brief :is(.next, .sub) {
+  display: block;
+  margin-top: 4px;
+}
+.mail-rp .brief .sub {
+  font-size: 12px;
+  color: var(--k2-n600);
+}
+.mail-rp .brief .sub.bad {
+  color: var(--k2-bad);
+}
+.mail-rp .brief .sub.warn {
+  color: var(--k2-warn-ink);
+}
+.mail-rp .brief.note {
+  background: #fefbf0;
+  border-color: #f3e2b3;
+}
+.mail-rp .brief.note .bh b,
+.mail-rp .brief.note .deeds {
+  color: var(--k2-warn-ink);
+}
+.mail-rp .brief.bad {
+  background: #fef4f4;
+  border-color: #f6d0d0;
+}
+.mail-rp .brief.bad .bh b {
+  color: var(--k2-bad);
+}
+.mail-rp .brief.warn {
+  background: #fefbf0;
+  border-color: #f3e2b3;
+}
+.mail-rp .brief.warn .bh b {
+  color: var(--k2-warn-ink);
+}
+/* the reply is a band of the reader (cloud-dev/mail-composer-v4 v2): it leaves the thread's edge and takes the whole
+   width, right under the summary's band. Its other states (note, scheduled, in a window) keep their place 12 px above
+   and below and 8 px inside the thread's edge; the open band takes that room back and stands where the resting one
+   stood. */
+.mail-rp .reply {
+  margin: 0 calc(-1 * var(--k2-edge));
+}
+.mail-rp .reply .open {
+  padding: 12px calc(var(--k2-edge) + 8px);
+}
+.mail-rp .reply .mail-reply-box-frame[data-presentation="frame"] > :is(.mail-reply-frame, [data-mail-reply-box="pending"]:not(section)) {
+  margin: -12px calc(-1 * (var(--k2-edge) + 8px));
+}
+.mail-rp .msg {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--k2-line-subtle);
+}
+.mail-rp .msg:last-child,
+/* a note's own box separates it from the message above (maintainer, 29.11.) */
+.mail-rp .msg:has(+ .note) {
+  border-bottom: 0;
+}
+.mail-rp .mh {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mail-rp .mh .nm {
+  font-weight: 600;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.mail-rp .mh .addr {
+  min-width: 0;
+  font-size: 12px;
+  color: var(--k2-n500);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* a draft's recipients stand whole: the address wraps (also a long one without spaces), Cc and Bcc have their lines,
+   at the text's edge under the face (sol review, #4947) */
+.mail-rp .msg[data-whole] .mh {
+  align-items: flex-start;
+}
+.mail-rp .msg[data-whole] .mh :is(.nm, .addr) {
+  padding-top: 5px;
+  line-height: 18px;
+}
+.mail-rp .msg[data-whole] .mh .addr {
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+.mail-rp .rcpt {
+  margin: 2px 0 0 38px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--k2-n500);
+  overflow-wrap: anywhere;
+}
+/* a draft's text keeps a reading measure of about 70 characters, however wide its place (#4947) */
+.mail-rp.draft .body {
+  max-width: 33em;
+}
+.mail-rp .mh .t {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--k2-n500);
+  white-space: nowrap;
+}
+.mail-rp .mh .end {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+.mail-rp .mnotes {
+  margin: 8px 0 0 38px;
+}
+.mail-rp .body {
+  margin: 8px 0 0 38px;
+  font-size: 14px;
+  line-height: 21px;
+  color: var(--k2-text);
+}
+.mail-rp .att {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0 0 38px;
+}
+.mail-rp .att .file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--k2-line);
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 16px;
+  color: var(--k2-text);
+  text-decoration: none;
+}
+.mail-rp .att .file > i {
+  font-size: 18px;
+  color: var(--k2-n500);
+}
+/* a file never grows past its column: its name ends with "…" (break-ui) */
+.mail-rp .att .file {
+  max-width: 100%;
+  min-width: 0;
+}
+.mail-rp .att .file > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mail-rp .att .file > i.pdf {
+  color: var(--k2-bad);
+}
+.mail-rp .att .file small {
+  display: block;
+  color: var(--k2-n500);
+  font-size: 11.5px;
+}
+.mail-rp .att .all {
+  height: 40px;
+  padding: 0 6px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--k2-blue-ink);
+}
+.mail-rp .note {
+  margin: 6px 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fefbf0;
+  border: 1px solid #f3e2b3;
+  font-size: 13px;
+  line-height: 19px;
+  white-space: pre-line;
+}
+.mail-rp .note .nh {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  white-space: normal;
+}
+.mail-rp .note .nh b {
+  font-size: 12px;
+  color: var(--k2-warn-ink);
+}
+.mail-rp .note .nh .deeds {
+  margin-left: auto;
+  display: flex;
+  gap: 12px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--k2-warn-ink);
+}
+.mail-rp .note.gone {
+  background: none;
+  color: var(--k2-n500);
+}
+.mail-rp .earlier {
+  margin-top: 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--k2-blue-ink);
+}
+
+/* ── the phone: the head and the thread on the 16 px edge, the text under the face ── */
+/* ── deeds by width: the wide head's deeds, the phone's one row, the phone's foot ── */
+.mail-rp .hacts > :is(.wide, .narrow, .close) {
+  display: contents;
+}
+.mail-rp .hacts > .narrow,
+.mail-rp.rfoot {
+  display: none;
+}
+
+/* ── the phone: one head row (the name, Erledigt, "…"), one row of facts, the thread on the 16 px edge, the text under
+   the face, and the reply from the foot ── */
+@media not all and (min-width: 768px) {
+  .mail-rp.mhero {
+    padding: 12px 16px 10px;
+  }
+  .mail-rp.ohead {
+    padding: 10px 16px 12px;
+  }
+  .mail-rp .orow {
+    gap: 8px;
+  }
+  .mail-rp .oname h1 {
+    font-size: 16px;
+    line-height: 22px;
+  }
+  .mail-rp .hacts > :is(.wide, .close),
+  .mail-rp .facts > .wide,
+  .mail-rp .reply.resting {
+    display: none;
+  }
+  .mail-rp .hacts > .narrow {
+    display: contents;
+  }
+  /* one row of facts, as the mockup's: a long value ends with "…" instead of breaking the row */
+  .mail-rp .facts {
+    flex-wrap: nowrap;
+    gap: 14px;
+    margin-top: 10px;
+  }
+  .mail-rp .facts > div {
+    min-width: 0;
+  }
+  /* the state comes first and stays whole; the facts after it end with "…" (break-ui) */
+  .mail-rp .facts > div:first-child {
+    flex-shrink: 0;
+  }
+  .mail-rp .facts dd {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mail-rp .brief .bh {
+    flex-wrap: wrap;
+  }
+  /* the phone keeps the summary's name and its deeds on one row (mockup v4); where a text comes from gives way, while
+     a failure or the day's limit keeps saying what happened */
+  .mail-rp .brief:is(.ai, .note) .bm {
+    display: none;
+  }
+  .mail-rp.thread {
+    padding: 0 16px;
+  }
+  .mail-rp :is(.body, .att, .mnotes) {
+    margin-left: 0;
+  }
+  /* the foot stands at the bottom of the window while the thread scrolls (the mockup's "Antworten · Später · Archiv");
+     the reader is the page there, and the thread keeps the foot's room below its last entry */
+  .mail-rp.rfoot {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px));
+    background: var(--k2-surface);
+    border-top: 1px solid var(--k2-line);
+  }
+  .mail-rp.thread.with-foot {
+    padding-bottom: 72px;
+  }
+  .mail-rp.rfoot > :first-child {
+    flex: 1;
+  }
+}

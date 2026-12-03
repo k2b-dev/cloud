@@ -72,12 +72,12 @@ interactive examples.
 
 ## Styling
 
-`global.css` includes component styles, IBM Plex fonts, and Tabler icons.
+`global.css` includes component styles, the Onest and Geist Mono fonts, and Tabler icons.
 To choose the assets yourself, replace it with these individual imports:
 
 ```ts
 import "@k2b/ui/styles.css";
-import "@k2b/ui/fonts/plex.css";   // Optional font preset
+import "@k2b/ui/fonts/onest.css";  // Optional font preset, or fonts/plex.css
 import "@k2b/ui/icons/tabler.css"; // Icon preset used by built-in controls
 ```
 
@@ -92,6 +92,53 @@ For a page written in plain HTML, `@k2b/ui/base.css` is a classless
 stylesheet with the same tokens: semantic elements look like the components in
 light and dark, without classes or JavaScript. See the
 [Base stylesheet](https://cloud.k2b.dev/en/ui/surfaces/base-stylesheet) guide.
+
+## v2 (provisional)
+
+`@k2b/ui/v2` is the next generation of the library, built beside v1. It is
+**provisional until the maintainer approves it**: names, props, and styles may
+change in any release until then.
+
+```ts
+import "@k2b/ui/v2.css";
+import { typeRoles } from "@k2b/ui/v2";
+```
+
+- Styles stay inside `.k2-ui`, with classes named `k2-*` and custom
+  properties named `--k2-*`. A page can load `styles.css` (v1, `.k2b-ui`) and
+  `v2.css` side by side.
+- Text uses four roles: meta 12/16, row 13/20, body 14/20, and lead 18/24,
+  with the weights 400, 500, and 600.
+- There is one hairline. Radii belong to controls, marks, and overlays;
+  structure is square.
+- Text starts 20 px from the column edge (16 px below 768 px), or 24 px
+  further in after an icon.
+- For dark mode, put `.k2-ui` inside `.dark`, or add `.dark` or
+  `data-theme="dark"` to the scope. A scope with `data-theme="light"` stays
+  light inside a dark page.
+
+Primitives own spacing, lines, and type. They take no `class`, `style`,
+`size`, or `gap`, and an application adds no layout CSS of its own; free
+drawing belongs in `Canvas`. See
+[UI v2 rules](https://cloud.k2b.dev/en/ui/v2/rules).
+
+What a list has open belongs in the address. Render `Pane detail` only while
+the address names an entry, and give its `back` an `href` to the list without
+that entry, so reload, back, and forward show the same page. On the phone the
+detail is the page and `back` its way to the list. A detail that closes in
+place returns the focus to the row that opened it.
+
+### Agent skill
+
+The package ships the `k2b-ui` agent skill in `skills/k2b-ui`, in the same
+version as the primitives: which primitive to use for what, the rules,
+recipes with code and pictures, the check messages with their fixes, and
+`describeV2`, a short text outline of a rendered screen. Link it into the
+skill folder of your agent, for example:
+
+```bash
+ln -s ../../node_modules/@k2b/ui/skills/k2b-ui .claude/skills/k2b-ui
+```
 
 ## Documentation
 
@@ -109,6 +156,6 @@ on Cloud services, routes, or application state.
 
 AGPL-3.0-or-later. See [LICENSE](./LICENSE).
 
-Bundled IBM Plex fonts use the SIL Open Font License; Tabler Icons and the
+Bundled Onest, Geist Mono and IBM Plex fonts use the SIL Open Font License; Tabler Icons and the
 emoji names and keywords from Emojibase use the MIT license. Their complete
 notices ship in `dist/licenses`.

@@ -25,6 +25,27 @@ Color goes only where it means something.
   main content casts a soft one, and everything else is flat
   ([Layers and shadows](/en/ui/surfaces/elevation)).
 
+## No accent stripe
+
+A box is never set off by a colored line of 2 px or more at its start. A
+thick colored edge on a tinted box reads as decoration and competes with real
+status color.
+
+- **Set a box off by its tint, a dot, or a symbol.** A marked line takes a
+  quiet fill, a note or a diagnosis a neutral tint, and a status a dot or an
+  icon beside its words.
+- **A quote keeps its rule.** A quote is the one box with a rule at its
+  start: thin, neutral, and exactly 2 px, the same in Markdown, editors, and
+  apps.
+- **Focus stays visible without a stripe.** A writing field that opens in
+  place colors its existing 1 px line with the focus color, at the same width,
+  so no text moves.
+
+`bun scripts/check.ts accent-stripes` (UI-31) finds start borders and inset
+stripes of 2 px or more in CSS, `@apply`, and class lists. A real exception,
+such as a text cursor or a marker on a time line, names its reason in a
+comment: `accent-stripes: allow <reason>`.
+
 ## Contrast
 
 Text uses strong contrast: darker secondary text, stronger level steps,
@@ -247,10 +268,14 @@ Drop targets and other control states keep the platform fill.
 | --- | --- | --- |
 | File over a dropzone | `FileDropzone` | `k2b-dropzone` |
 | Item over a drop target | `DropTarget` | `k2b-drop-target` |
+| Item over a tile of a drop overlay | `DropOverlay` | `k2b-drop-overlay` |
 | Files over a page or region | `FileDropTarget` | `k2b-file-drop` |
 | Item over a folder | `FileTree` | `k2b-content-file-tree` |
 | Event over a day while it moves | `Calendar` | `k2b-calendar-month` |
-| Insertion line where a moved row lands | `SortableList` | `k2b-sortable-list` |
+
+`SortableList` uses the same platform blue without a fill on the rows: the
+line where a moved row lands is `--k2b-action-solid`, and the head of the
+column it would land in takes the platform fill.
 
 ### Links
 
@@ -284,6 +309,17 @@ same palette (`PERSON_COLORS`), so build person colors from it instead of a
 second palette. The palette has no plum, which means AI, and no yellow, which
 reads as a text highlight. Two people can share a color, so the name always
 appears next to it.
+
+The eleven hues are dark enough for white initials (at least 4.5:1) and stay
+apart for people with a color-vision deficiency. On the dark surface each hue
+has a lighter step (`PERSON_COLORS_DARK`, `personColorDark(name)`). A mark
+drawn on the page in a person's color, such as a comment bar, a commented
+passage, a dot or a presence swatch, takes `personMarkColor(name)`: a
+`light-dark()` of both hues, so it keeps 3:1 against the surface in either
+theme. Where a contract stores the hex, `personMarkColorOf(hex)` turns a hue of
+the palette into that pair and leaves any other color as it is. Use the mark
+color in CSS only; a fill behind white text, such as initials or a caret's
+label, keeps `personColor`.
 
 ## App color in Cloud
 

@@ -74,6 +74,27 @@ else {
   const notices = () =>
     [...document.querySelectorAll<HTMLElement>("[data-k2b-toast]:not([data-closing])")].map((element) => element.textContent ?? "");
 
+  test.each(["upstream_connection_closed", "upstream_timeout", "gateway_resource_exhausted"])(
+    "%s returns a read failure without holding or retrying",
+    async (code) => {
+      const status = code === "upstream_timeout" ? 504 : 503;
+      const { calls } = page({
+        "GET /api/mail/threads": [
+          () =>
+            new Response(JSON.stringify({ type: "about:blank", title: "Request failed", code, status, appId: "mail" }), {
+              status,
+              headers: { "Content-Type": "application/problem+json" },
+            }),
+        ],
+      });
+      const response = await window.fetch("/api/mail/threads");
+      expect(response.status).toBe(status);
+      expect(await response.json()).toMatchObject({ code });
+      expect(calls).toEqual(["GET /api/mail/threads"]);
+      expect(notices()).toEqual([]);
+    },
+  );
+
   test("a read during maintenance waits quietly, the notice says why, and the read runs again once it is over", async () => {
     const { calls, state, check } = page({ "GET /api/mail/threads": [maintenance, ok] });
     let settled = false;
@@ -85,7 +106,7 @@ else {
     expect(settled).toBe(false);
     expect(notices()).toHaveLength(1);
     expect(notices()[0]).toContain("Wartungsmodus aktiv");
-    expect(notices()[0]).toContain("Deine Eingaben bleiben hier. Speichern und Senden ist nach der Wartung möglich.");
+    expect(notices()[0]).toContain("Speichern ist nach der Wartung möglich.");
 
     // Still on: the read keeps waiting and nothing else is sent.
     await check();
@@ -101,7 +122,7 @@ else {
     // The same toast now says that it is over; the page did not reload.
     expect(notices()).toHaveLength(1);
     expect(notices()[0]).toContain("Wartung beendet");
-    expect(notices()[0]).toContain("Du kannst jetzt wieder speichern und senden.");
+    expect(notices()[0]).toContain("Du kannst jetzt wieder speichern.");
   });
 
   test("an action is blocked with its reason and never sent again on its own", async () => {
@@ -130,7 +151,7 @@ else {
     const read = window.fetch("/api/mail/threads");
     await Bun.sleep(5);
     expect(notices()[0]).toContain("Mail wird gerade aktualisiert");
-    expect(notices()[0]).toContain("Speichern und Senden ist nach der Aktualisierung möglich.");
+    expect(notices()[0]).toContain("Speichern ist nach der Aktualisierung möglich.");
     const removed = await window.fetch("/api/mail/threads/t1", { method: "DELETE" });
     expect(await removed.json()).toMatchObject({
       code: "app_unavailable",

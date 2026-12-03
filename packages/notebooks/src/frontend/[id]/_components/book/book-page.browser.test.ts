@@ -1,0 +1,971 @@
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { LocaleProvider } from "@k2b/ui";
+import { WorkspaceLayout } from "@k2b/ui/v2";
+import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
+import type { Browser, Locator, Page } from "playwright";
+import { createComponent } from "solid-js";
+import { renderToString } from "solid-js/web";
+import { launchBrowser, pageErrors, settled } from "../../../../../../ui/test/browser";
+import { renderNotebookBook } from "../../../../lib/book-renderer";
+import { bookNavigationState } from "../sidebar/sidebar-tree.test-fixture";
+import "../detail/ssr-test-plugin";
+
+// Book as Cloud serves it: the server renders the page with its islands' wrappers (`@k2b/ssr`), the browser mounts
+// each island over its own wrapper, and the workspace attaches. The article is the server's markup throughout.
+const { default: BookPage } = await import("./BookPage");
+
+const ui = `${resolve(import.meta.dir, "../../../../../../ui")}/`;
+const tree = [
+  {
+    id: "note01",
+    title: "Überblick",
+    children: [
+      { id: "note02", title: "Wareneingang", children: [] },
+      { id: "note03", title: "Kühlkette", children: [] },
+    ],
+  },
+];
+const sentence = "Die Schicht prüft jede Lieferung, bucht sie im System und meldet Abweichungen an die Leitung. ";
+/** A dense page of the handbook, drawn by Book's own renderer, with a long section to read through. */
+const OVERVIEW = renderNotebookBook({
+  markdown: [
+    "# Überblick",
+    "So arbeitet das Lager: Ware kommt an Rampe 1 bis 3 an, wird geprüft, eingelagert und für den Versand kommissioniert. Jede Station hat eine eigene Seite mit Ablauf, Ansprechpersonen und Checklisten.",
+    "## Stationen",
+    "- **Wareneingang** – Annahme, Sichtprüfung, Buchung im System\n- **Einlagerung** – Hochregal Gang A bis F, Kühlbereich K1\n- **Kommissionierung** – Pick-by-Scan, zwei Schichten\n- **Versand** – Packplätze 1 bis 6, Abholung 16 Uhr",
+    "## Zeiten",
+    "| Bereich | Frühschicht | Spätschicht |\n| --- | --- | --- |\n| Wareneingang | 6:00–14:00 | 14:00–22:00 |\n| Kommissionierung | 6:00–14:00 | 14:00–22:00 |\n| Versand | 8:00–16:30 | – |",
+    "[Weiter zum Wareneingang](/app/notebooks/book01/notes/note02?mode=book)",
+    "## Ablauf",
+    ...Array.from({ length: 24 }, (_, index) => `Schritt ${index + 1}: ${sentence.repeat(index === 12 ? 30 : 4)}`),
+  ].join("\n\n"),
+  notebookId: "book01",
+  noteId: "note01",
+  locale: "de",
+}).html;
+const ADA = { kind: "user" as const, id: "u-ada", displayName: "Ada Renz", avatarHash: null };
+const LENA = { kind: "user" as const, id: "u-lena", displayName: "Lena Hartwig", avatarHash: null };
+const second = {
+  href: "/app/notebooks/book01/notes/note02?mode=book",
+  html: '<h1 id="wareneingang">Wareneingang</h1><p>Annahme an Rampe 2.</p>',
+  title: "Wareneingang",
+  notebookName: "Handbuch Lager",
+  selectedNoteId: "note02",
+  hasNotes: true,
+  tags: [{ tag: "lager", count: 3 }],
+  canWrite: true,
+  locked: false,
+  historyIncomplete: false,
+  cursor: null,
+  openComments: 2,
+  authors: { createdBy: ADA, lastEditedBy: ADA },
+  updatedAt: "2026-10-15T09:00:00.000Z",
+};
+
+// break-ui samples (`?data=`), invented: the worst notebook, non-Latin text, one letter everywhere, and no notes
+const LONG_TITLE =
+  "Verfahrensanweisung zur Annahme, Prüfung und Einlagerung temperaturgeführter Gefahrstoffe im Außenlager Halle 7 einschließlich Dokumentation der Chargenrückverfolgung und Freigabe durch die Qualitätssicherung".slice(
+    0,
+    200,
+  );
+const ADDRESS = "https://wiki.northwind-industries-holdings.example.com/logistik/wareneingang/annahme-pruefen/checkliste-kuehlware";
+const bookHtml = (markdown: string[]) =>
+  renderNotebookBook({ markdown: markdown.join("\n\n"), notebookId: "book01", noteId: "note01", locale: "de" }).html;
+const worstTitles = [
+  LONG_TITLE,
+  ADDRESS,
+  "Q",
+  "🚚🚚🚚 Touren KW 47 ✅",
+  "倉庫内のフォークリフト安全講習",
+  "تعليمات السلامة للرافعات الشوكية",
+];
+const nonLatinTitles = ["倉庫管理の手順と安全規則", "دليل المستودع", "Hướng dẫn sử dụng máy quét mã vạch", "仓库安全操作规程"];
+type Sample = Partial<Parameters<typeof BookPage>[0]>;
+const SAMPLES: Record<string, Sample> = {
+  // 1,200 pages, titles at the limit, an unbreakable address, emoji, a name past 45 signs, many tags and comments
+  worst: {
+    notebookName: "Qualitätshandbuch Logistikzentrum Nord – Wareneingang, Lager & Versand (Entwurf) 🚚",
+    navigation: bookNavigationState(
+      [
+        {
+          id: "note01",
+          title: LONG_TITLE,
+          children: Array.from({ length: 1200 }, (_, index) => ({
+            id: `w${String(index).padStart(5, "0")}`,
+            title: index < worstTitles.length ? worstTitles[index]! : `Seite ${index + 1}`,
+          })),
+        },
+      ],
+      "note01",
+    ),
+    tags: Array.from({ length: 40 }, (_, index) => ({ tag: `qualitätssicherung-wareneingang-${index}`, count: 10_000 + index })),
+    html: bookHtml([
+      `# ${LONG_TITLE}`,
+      `Die Checkliste liegt unter ${ADDRESS}?version=2026-11-27&abschnitt=kuehlware-annahme-und-pruefung-vor-einlagerung.`,
+      "Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaftsfortbildungsverordnungsentwurf",
+      "🚚🚚🚚 Touren KW 47 ✅ – 倉庫内のフォークリフト安全講習 – تعليمات السلامة للرافعات الشوكية – Hướng dẫn sử dụng máy quét mã vạch",
+      `| ${Array.from({ length: 12 }, (_, index) => `Spalte ${index + 1}`).join(" | ")} |\n| ${Array(12).fill("---").join(" | ")} |\n| ${Array.from({ length: 12 }, () => "Kühlware Halle 7").join(" | ")} |`,
+      `\`\`\`\n${"const annahme = pruefeLieferung(lieferschein, chargennummer, temperaturprotokoll); ".repeat(4)}\n\`\`\``,
+    ]),
+    noteTitle: LONG_TITLE,
+    openComments: 1048,
+    authors: {
+      createdBy: { kind: "user", id: "u-max", displayName: "Maximiliane Konstanze Freifrau von Hohenberg-Schwarzenfels", avatarHash: null },
+      lastEditedBy: {
+        kind: "user",
+        id: "u-max",
+        displayName: "Maximiliane Konstanze Freifrau von Hohenberg-Schwarzenfels",
+        avatarHash: null,
+      },
+    },
+  },
+  // Japanese, Arabic (right to left), Vietnamese and Chinese in the names, the article and the people
+  "non-latin": {
+    notebookName: "倉庫管理の手順と安全規則",
+    navigation: bookNavigationState(
+      [
+        {
+          id: "note01",
+          title: "دليل المستودع",
+          children: nonLatinTitles.map((title, index) => ({ id: `nl${String(index).padStart(4, "0")}`, title })),
+        },
+      ],
+      "note01",
+    ),
+    tags: [{ tag: "倉庫", count: 3 }],
+    html: bookHtml([
+      "# دليل المستودع",
+      "يتم فحص كل شحنة عند الوصول وتسجيلها في النظام، ويتم إبلاغ الإدارة بأي انحرافات قبل التخزين.",
+      "倉庫に届いた荷物はすべて検品し、システムに登録してから保管します。異常があれば責任者に報告します。",
+      "Mỗi lô hàng được kiểm tra khi đến, ghi nhận vào hệ thống và báo cáo sai lệch cho quản lý.",
+    ]),
+    noteTitle: "دليل المستودع",
+    authors: {
+      createdBy: { kind: "user", id: "u-abd", displayName: "عبد الرحمن بن محمد الهاشمي", avatarHash: null },
+      lastEditedBy: { kind: "user", id: "u-ngu", displayName: "Nguyễn Thị Phương Thảo", avatarHash: null },
+    },
+  },
+  // one letter everywhere, one page
+  short: {
+    notebookName: "Q",
+    navigation: bookNavigationState([{ id: "note01", title: "Q" }], "note01"),
+    tags: [],
+    html: bookHtml(["# Q", "A"]),
+    noteTitle: "Q",
+    authors: {
+      createdBy: { kind: "user", id: "u-q", displayName: "Q", avatarHash: null },
+      lastEditedBy: { kind: "user", id: "u-q", displayName: "Q", avatarHash: null },
+    },
+  },
+  // the blocks the mockup draws or names: the info box and its other types, tasks, code and the heading steps
+  blocks: {
+    html: bookHtml([
+      "# Blöcke",
+      ":::info\nLieferungen nach 14 Uhr buchen wir am nächsten Morgen ein.\n:::",
+      ":::info Gut zu wissen\nLieferungen nach 14 Uhr buchen wir am nächsten Morgen ein.\n:::",
+      ...["success", "warning", "danger", "note"].map((type) => `:::${type}\nEin Satz.\n:::`),
+      "## Zwei",
+      "### Drei",
+      "#### Vier",
+      "- [ ] Offen\n- [x] Erledigt\n- [x] Mit Unterpunkten\n  - [ ] Darin offen\n  - [x] Darin erledigt",
+      "1. Anders\n\n- [x] Locker erledigt\n\n  Ein Absatz dazu.\n\n  - [ ] Locker darin offen\n\n- [ ] Locker offen\n\n  Noch ein Absatz.",
+      "1. Anders\n\n- [x] Mit Zitat\n  > - [ ] Im Zitat offen\n\n2. Wieder anders\n\n- [x] Lockeres Zitat\n\n  > - [ ] Im lockeren Zitat offen",
+      ":::info\nEin Satz.\n\n- Punkt\n- [x] Im Kasten erledigt\n- [ ] Im Kasten offen\n:::",
+      `${"Langer Satz ".repeat(5)}mit [Wareneingang und Prüfung](note://note02) ${"und ".repeat(4)}[Ablauf der Kühlkette](note://note03#ablauf) sowie [Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft](note://note02).`,
+      "```ts\nexport const a = 1; // zwei\n```",
+    ]),
+    noteTitle: "Blöcke",
+  },
+  // a notebook without notes
+  empty: {
+    notebookName: "Leer",
+    selectedNoteId: null,
+    navigation: bookNavigationState([], null),
+    tags: [],
+    currentHref: "/app/notebooks/book01?mode=book",
+    html: null,
+    noteTitle: null,
+    authors: null,
+    updatedAt: null,
+  },
+};
+
+/** The page as the server renders it; the cookies say whether a person once hid the sidebar, and who reads in full width. */
+const pageMarkup = (sidebarCollapsed: boolean, fullWidth: boolean, reader: boolean, sample: Sample = {}) =>
+  renderToString(() =>
+    createComponent(LocaleProvider, {
+      locale: "de",
+      get children() {
+        return createComponent(WorkspaceLayout, {
+          sidebarCollapsed,
+          get children() {
+            return createComponent(BookPage, {
+              notebookId: "book01",
+              notebookName: "Handbuch Lager",
+              notebookIcon: null,
+              selectedNoteId: "note01",
+              navigation: bookNavigationState(tree, "note01"),
+              tags: [{ tag: "lager", count: 3 }],
+              currentHref: "/app/notebooks/book01/notes/note01?mode=book",
+              navigationHidden: false,
+              fullWidth,
+              html: OVERVIEW,
+              noteTitle: "Überblick",
+              canWrite: !reader,
+              // a reader of a note with open comments
+              openComments: reader ? 2 : undefined,
+              locked: false,
+              historyIncomplete: false,
+              cursor: null,
+              now: "2026-10-16T17:30:00.000Z",
+              // who wrote the note and who changed it last, four minutes before the server's time
+              authors: { createdBy: ADA, lastEditedBy: LENA },
+              updatedAt: "2026-10-16T17:26:00.000Z",
+              ...sample,
+            });
+          },
+        });
+      },
+    }),
+  );
+
+/**
+ * While a test holds it, the server keeps the text's font back, as on a slow connection: one file, since every held one
+ * takes a connection and the page's script needs one too.
+ */
+let fontsHeld: Promise<void> | undefined;
+let server: ReturnType<typeof Bun.serve>;
+let browser: Browser;
+beforeAll(async () => {
+  const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
+  const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
+  const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
+  const build = await Bun.build({
+    entrypoints: [resolve(import.meta.dir, "book-page.browser-harness.ts")],
+    target: "browser",
+    conditions: ["browser"],
+    format: "esm",
+    plugins: [
+      {
+        name: "solid-book-page-test",
+        setup(builder) {
+          builder.onLoad({ filter: /\.tsx$/ }, async ({ path }) => {
+            const result = await transformAsync(await Bun.file(path).text(), {
+              filename: path,
+              babelrc: false,
+              configFile: false,
+              presets: [typescript, [solid, { generate: "dom", hydratable: false }]],
+            });
+            return { contents: result.code, loader: "js" };
+          });
+        },
+      },
+    ],
+  });
+  if (!build.success) throw new AggregateError(build.logs, "Could not bundle the Book page harness.");
+  const bundle = await build.outputs[0]!.text();
+  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", `${resolve(import.meta.dir, "../../../../../../cloud")}/`)))
+    .default;
+  const sheet = async (entry: string) => {
+    const output = await Bun.build({ entrypoints: [entry], plugins: [tailwind] });
+    if (!output.success) throw new AggregateError(output.logs, `Could not compile ${entry}.`);
+    return output.outputs[0]!.text();
+  };
+  // the shipped page-head order and cascade: Cloud, the app, then v2, and the style `html()` of @k2b/ssr writes
+  const css = [
+    "@layer properties, theme, base, components, utilities;",
+    await sheet(resolve(import.meta.dir, "../../../../styles/app.css")),
+    await sheet(resolve(import.meta.dir, "../../../../../../../styles.css")),
+    await Bun.file(fileURLToPath(import.meta.resolve("@k2b/ui/v2.css"))).text(),
+    "solid-client,solid-island{display:contents}",
+  ].join("\n");
+  server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      const url = new URL(request.url);
+      if (url.pathname === "/harness.js")
+        return new Response(bundle, { headers: { "content-type": "application/javascript; charset=utf-8" } });
+      if (/^\/(fonts\/)?[a-zA-Z0-9._-]+\.(woff2|css)$/.test(url.pathname))
+        return Promise.resolve(url.pathname.includes("onest-latin-400-normal") ? fontsHeld : undefined).then(
+          () => new Response(Bun.file(resolve(ui, "dist", url.pathname.slice(1)))),
+        );
+      // the next note arrives as a snapshot, without a new page
+      if (url.pathname === "/api/notebooks/book01/book" && url.searchParams.get("href")?.includes("/notes/note02"))
+        return Response.json(second);
+      if (url.pathname.startsWith("/api/")) return new Response("Not found", { status: 404 });
+      const cookie = request.headers.get("cookie") ?? "";
+      const collapsed = cookie.includes("book-sidebar=hidden");
+      const fullWidth = decodeURIComponent(cookie).includes('"fullWidth":true');
+      return new Response(
+        `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style></head>` +
+          `<body class="k2b-ui" style="margin:0"><div id="root" class="k2-ui" data-k2-host-navigation style="position:fixed;inset:0;display:flex">${pageMarkup(collapsed, fullWidth, url.searchParams.has("reader"), SAMPLES[url.searchParams.get("data") ?? ""])}</div>` +
+          // what a full page load would lose, and the article the server sent
+          `<script>window.bookPageMarker = "first load"; window.serverArticle = document.getElementById("notebook-book-content");</script>` +
+          `<script type="module" src="/harness.js"></script></body></html>`,
+        { headers: { "content-type": "text/html; charset=utf-8" } },
+      );
+    },
+  });
+  browser = await launchBrowser();
+}, 60_000);
+afterAll(async () => {
+  await browser?.close();
+  server?.stop(true);
+});
+
+type BookWindow = Window & { bookPageMarker?: string; serverArticle?: Element | null; bookReady?: boolean };
+// every page's errors; a view transition that a navigation cuts short is the browser's, not the page's
+const errors: string[][] = [];
+afterEach(() => {
+  expect(
+    errors
+      .splice(0)
+      .flat()
+      .filter((message) => !message.includes("ViewTransition")),
+  ).toEqual([]);
+});
+const ready = async (page: Page) => {
+  await page.waitForFunction(() => (window as BookWindow).bookReady === true);
+  await page.evaluate(() => document.fonts.ready);
+  await settled(page);
+};
+const open = async (
+  width: number,
+  path = "/app/notebooks/book01/notes/note01?mode=book",
+  javaScriptEnabled = true,
+  fullWidth = false,
+  hidden = false,
+) => {
+  const context = await browser.newContext({
+    viewport: { width, height: width < 600 ? 844 : 900 },
+    isMobile: width < 600,
+    hasTouch: width < 1024,
+    javaScriptEnabled,
+  });
+  // the person's full-width preference, as the settings cookie keeps it
+  if (fullWidth)
+    await context.addCookies([
+      { name: "settings-app-notebooks", value: encodeURIComponent(JSON.stringify({ fullWidth: true })), url: server.url.href },
+    ]);
+  // the state an earlier Book saved, when its sidebar could be hidden
+  if (hidden) await context.addCookies([{ name: "book-sidebar", value: "hidden", url: server.url.href }]);
+  const page = await context.newPage();
+  // an error in the page fails the test that opened it
+  errors.push(pageErrors(page));
+  await page.goto(new URL(path, server.url).href);
+  if (javaScriptEnabled) await ready(page);
+  return page;
+};
+const close = (page: Page) => page.context().close();
+const tabs = (page: Page) => page.locator('[data-k2-part="Tabs"] a');
+const main = ".notebook-book-main";
+/** Where the character at `share` of a block's text sits below the top of Book's scroll port: the line being read. */
+const lineAt = (block: Locator, share: number) =>
+  block.evaluate(
+    (element, [port, at]) => {
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      let rest = Math.floor((element.textContent?.length ?? 0) * (at as number));
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const length = node.textContent?.length ?? 0;
+        if (rest < length) {
+          const range = document.createRange();
+          range.setStart(node, rest);
+          range.setEnd(node, rest + 1);
+          return Math.round(range.getBoundingClientRect().top - document.querySelector(port as string)!.getBoundingClientRect().top);
+        }
+        rest -= length;
+      }
+      throw new Error("The block has no text at that share.");
+    },
+    [main, share] as const,
+  );
+/** Where an element sits below the top of Book's scroll port. */
+const offset = (target: Locator) =>
+  target.evaluate(
+    (element, port) => Math.round(element.getBoundingClientRect().top - document.querySelector(port)!.getBoundingClientRect().top),
+    main,
+  );
+
+for (const width of [1440, 390]) {
+  test(`${width}: the frame, the head and the article come from the server and read before any script`, async () => {
+    const page = await open(width, undefined, false);
+    try {
+      await page.locator("#notebook-book-content h1", { hasText: "Überblick" }).waitFor();
+      // the article is plain markup, in no island; the head and the navigation stand in theirs
+      expect(await page.locator("solid-island #notebook-book-content").count()).toBe(0);
+      expect(await page.locator('solid-island[data-file="BookHead.island.tsx"] [data-k2-part="Tabs"]').count()).toBe(1);
+      // a writer's head holds the views, as the note's head does, and the note's people; the notebook is named once, by
+      // the sidebar's switcher (on the phone by the shell's title row), never again in the head
+      const head = page.locator('[data-k2-workspace] [data-slot="head"]');
+      expect(await head.textContent()).not.toContain("Handbuch Lager");
+      // the last change by its face: a writer's views take the row, so the one avatar of the head names the person
+      expect(await head.locator('[data-k2-part="Avatar"]').count()).toBe(1);
+      expect(await head.locator('[data-k2-part="Avatar"]').getAttribute("aria-label")).toBe("Lena Hartwig");
+      expect((await page.locator(main).boundingBox())!.height).toBeGreaterThan(400);
+    } finally {
+      await close(page);
+    }
+  }, 60_000);
+
+  test(`${width}: Book is a clean v2 workspace, the islands keep the server's article, and the next note arrives in place`, async () => {
+    const page = await open(width);
+    try {
+      const outline = await describeV2Page(page, "#root");
+      expect(outline.includes("Problems (") ? outline : "").toBe("");
+      // the pane; the sidebar keeps the v1 reading order (k2b-ui gap: Nav tree)
+      expect((await measureV2Layout(page, { root: '[data-k2-part="Pane"]' })).problems).toEqual([]);
+      expect((await measureV2Layout(page, { root: '[data-k2-workspace] [data-k2-part="Bar"]' })).problems).toEqual([]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+      // a table stands on the text edge: its box (the row lines), its first words and the end of its last column
+      const table = await page.evaluate(() => {
+        const round = (value: number) => Math.round(value * 10) / 10 + 0;
+        const prose = document.querySelector("#notebook-book-content > p")!.getBoundingClientRect();
+        const wrap = document.querySelector("#notebook-book-content .md-table-wrap")!;
+        const row = wrap.querySelector("tbody tr")!;
+        const first = row.firstElementChild!.querySelector(".md-table-cell")!;
+        const last = row.lastElementChild!.querySelector(".md-table-cell")!;
+        return {
+          lines: [round(row.getBoundingClientRect().left - prose.left), round(prose.right - row.getBoundingClientRect().right)],
+          box: [round(wrap.getBoundingClientRect().left - prose.left), round(prose.right - wrap.getBoundingClientRect().right)],
+          words: round(first.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(first).paddingLeft) - prose.left),
+          end: round(prose.right - last.getBoundingClientRect().right + Number.parseFloat(getComputedStyle(last).paddingRight)),
+        };
+      });
+      expect(table).toEqual({ lines: [0, 0], box: [0, 0], words: 0, end: 0 });
+      // short and long notes keep one reading width
+      expect(await page.locator(main).evaluate((port) => getComputedStyle(port).scrollbarGutter)).toBe("stable");
+      expect(await page.evaluate(() => (window as BookWindow).serverArticle === document.getElementById("notebook-book-content"))).toBe(
+        true,
+      );
+      expect(await tabs(page).evaluateAll((links) => links.map((link) => link.textContent?.trim()))).toEqual([
+        "Bearbeiten",
+        "Lesen",
+        "Buch",
+      ]);
+      expect(await tabs(page).first().getAttribute("href")).toBe("/app/notebooks/book01/notes/note01?mode=write");
+
+      await page.getByRole("link", { name: "Weiter zum Wareneingang" }).click();
+      await page.locator("#notebook-book-content h1", { hasText: "Wareneingang" }).waitFor();
+      expect(new URL(page.url()).pathname).toBe("/app/notebooks/book01/notes/note02");
+      expect(await page.evaluate(() => (window as BookWindow).bookPageMarker)).toBe("first load");
+      await page.waitForFunction(
+        () => document.querySelector('[data-k2-part="Tabs"] a')?.getAttribute("href") === "/app/notebooks/book01/notes/note02?mode=write",
+      );
+      // the head names who last changed the note it now shows
+      await page.waitForFunction(
+        () =>
+          document.querySelector('[data-k2-workspace] [data-slot="head"] [data-k2-part="Avatar"]')?.getAttribute("aria-label") ===
+          "Ada Renz",
+      );
+      // the note's open comments: their sign and number, named in words, leading into Read at the first one
+      // k2b-ui gap: a v2 Button with words takes `label` only as its title, not as its name, so the name is the number until
+      // the Button names it in words as its contract says
+      const comments = page.locator('[data-k2-workspace] a[title="2 offene Kommentare"]');
+      expect(await comments.getAttribute("href")).toBe("/app/notebooks/book01/notes/note02?mode=readonly&annotation=first");
+      expect(await comments.textContent()).toContain("2");
+      if (width > 600) await comments.waitFor({ state: "visible" });
+      else {
+        // on the phone a writer's views take the row: the comments wait in the head's "…", one press away, and lead to
+        // the same place; the face of the last change stays beside the view menu
+        await comments.waitFor({ state: "hidden" });
+        const face = (await page.locator('[data-k2-workspace] [data-slot="head"] [data-k2-part="Avatar"]').boundingBox())!;
+        const more = page.locator("[data-nb-book-comments=menu] button");
+        const dots = (await more.boundingBox())!;
+        expect([face.width, face.height]).toEqual([24, 24]);
+        expect(face.x + face.width).toBeLessThanOrEqual(dots.x);
+        expect(dots.x + dots.width).toBeLessThanOrEqual(width);
+        await more.click();
+        const entry = page.locator('[role="menuitem"][href="/app/notebooks/book01/notes/note02?mode=readonly&annotation=first"]');
+        await entry.waitFor();
+        await entry.waitFor({ state: "visible" });
+        await page.keyboard.press("Escape");
+      }
+      // with the comments in it, the head still fits
+      expect((await measureV2Layout(page, { root: '[data-k2-workspace] [data-k2-part="Bar"]' })).problems).toEqual([]);
+      await page.goBack();
+      await page.locator("#notebook-book-content h1", { hasText: "Überblick" }).waitFor();
+      expect(await page.evaluate(() => (window as BookWindow).bookPageMarker)).toBe("first load");
+    } finally {
+      await close(page);
+    }
+  }, 60_000);
+}
+
+for (const width of [1440, 390]) {
+  test(`${width}: a reader stays in Book and reaches the note's open comments from the head`, async () => {
+    const page = await open(width, "/app/notebooks/book01/notes/note01?mode=book&reader=1");
+    try {
+      // no views into the workspace; the head holds the note's people and the comments in the same row
+      expect(await tabs(page).count()).toBe(0);
+      const head = page.locator('[data-k2-workspace] [data-slot="head"]');
+      expect(await head.textContent()).not.toContain("Handbuch Lager");
+      const row = await head.locator('[data-k2-part="Bar"]').first().boundingBox();
+      const named = await head.locator('[data-k2-part="Avatar"]').boundingBox();
+      // the small face of the mockup's line of words, not a record's 32 px identity
+      expect([named!.width, named!.height]).toEqual([24, 24]);
+      const count = await head.locator('a[title="2 offene Kommentare"]').boundingBox();
+      expect(Math.abs(named!.y + named!.height / 2 - (count!.y + count!.height / 2))).toBeLessThanOrEqual(2);
+      expect(count!.y + count!.height).toBeLessThanOrEqual(row!.y + row!.height);
+      // the comments: their sign and number in sight, named in words, also on the phone
+      const comments = page.locator('[data-k2-workspace] a[title="2 offene Kommentare"]');
+      await comments.waitFor({ state: "visible" });
+      expect(await comments.locator(".ti-message-circle").count()).toBe(1);
+      expect((await comments.textContent())?.trim()).toBe("2");
+      expect(await comments.getAttribute("href")).toBe("/app/notebooks/book01/notes/note01?mode=readonly&annotation=first");
+      expect((await measureV2Layout(page, { root: '[data-k2-workspace] [data-k2-part="Bar"]' })).problems).toEqual([]);
+    } finally {
+      await close(page);
+    }
+  }, 60_000);
+}
+
+const breakUi = [
+  ["worst", "/app/notebooks/book01/notes/note01?mode=book&data=worst"],
+  ["worst for a reader", "/app/notebooks/book01/notes/note01?mode=book&data=worst&reader=1"],
+  ["non-Latin", "/app/notebooks/book01/notes/note01?mode=book&data=non-latin"],
+  ["non-Latin for a reader", "/app/notebooks/book01/notes/note01?mode=book&data=non-latin&reader=1"],
+  ["one letter", "/app/notebooks/book01/notes/note01?mode=book&data=short"],
+  ["no notes", "/app/notebooks/book01?mode=book&data=empty"],
+] as const;
+for (const [sample, path] of breakUi)
+  for (const width of [390, 1440])
+    test(`break-ui ${sample} at ${width}: the head and the pane keep the v2 rules, and nothing scrolls sideways`, async () => {
+      const page = await open(width, path);
+      try {
+        // the head and the pane; the sidebar keeps the v1 reading order (k2b-ui gap: Nav tree), and the article stands
+        // in a Canvas, which the measure skips: the reading surface and the page must not scroll sideways instead
+        const head = await measureV2Layout(page, { root: '[data-k2-workspace] [data-k2-part="Bar"]' });
+        const pane = await measureV2Layout(page, { root: '[data-k2-part="Pane"]' });
+        expect([...head.problems, ...pane.problems]).toEqual([]);
+        expect(head.measured.texts + pane.measured.texts).toBeGreaterThan(0);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+        expect(await page.locator(main).evaluate((port) => port.scrollWidth <= port.clientWidth)).toBe(true);
+      } finally {
+        await close(page);
+      }
+    }, 60_000);
+
+for (const width of [1440, 390])
+  test(`${width}: the info boxes have the mockup's measures, headings step down, tasks stand on the text edge, code keeps one type`, async () => {
+    const page = await open(width, "/app/notebooks/book01/notes/note01?mode=book&data=blocks");
+    try {
+      const measured = await page.evaluate(() => {
+        const article = document.getElementById("notebook-book-content")!;
+        const edge = article.querySelector("h1")!.getBoundingClientRect().left;
+        const boxes = [...article.querySelectorAll<HTMLElement>(".k2b-callout")].map((box) => {
+          const style = getComputedStyle(box);
+          const icon = box.querySelector(".k2b-callout__icon")!.getBoundingClientRect();
+          const words = box.querySelector(".k2b-notice-card__body > p")!;
+          return {
+            edge: box.getBoundingClientRect().left - edge,
+            radius: style.borderRadius,
+            padding: style.padding,
+            borders: [style.borderTopWidth, style.borderLeftWidth],
+            margin: [style.marginTop, style.marginBottom],
+            // WebKit computes 1.55 of it as 22.474998 px
+            type: [getComputedStyle(words).fontSize, Math.round(Number.parseFloat(getComputedStyle(words).lineHeight) * 10) / 10],
+            icon: icon.width,
+            gap: Math.round(words.getBoundingClientRect().left - icon.right),
+          };
+        });
+        const grounds = [...article.querySelectorAll<HTMLElement>(".k2b-callout")].map((box) => getComputedStyle(box).backgroundColor);
+        const titled = article.querySelectorAll<HTMLElement>(".k2b-callout")[1]!;
+        const size = (selector: string) => Number.parseFloat(getComputedStyle(article.querySelector(selector)!).fontSize);
+        const probe = article.appendChild(document.createElement("span"));
+        probe.style.color = "var(--k2-n500)";
+        const quiet = getComputedStyle(probe).color;
+        probe.remove();
+        const ownWords = (entry: HTMLElement) =>
+          [...(entry.querySelector(":scope > p:first-child") ?? entry).childNodes].find(
+            (node) => node.nodeType === 3 && node.textContent!.trim(),
+          )!;
+        const boxAt = (index: number) => article.querySelectorAll<HTMLElement>("li")[index]!;
+        return {
+          boxes,
+          tones: new Set(grounds).size,
+          title: getComputedStyle(titled.querySelector(".k2b-notice-card__title")!).color,
+          sign: getComputedStyle(titled.querySelector(".k2b-callout__icon")!).color,
+          headings: ["h1", "h2", "h3", "h4"].map(size),
+          task: [boxAt(0).querySelector("input")!.getBoundingClientRect().left - edge, getComputedStyle(boxAt(0)).listStyleType],
+          // each entry's own words: struck and quiet by its own state, never by the entry above it
+          states: [...article.querySelectorAll<HTMLElement>("li")]
+            .filter((entry) => entry.querySelector(":scope > input, :scope > p:first-child > input"))
+            .map((entry) => {
+              const list = entry.parentElement!;
+              const inherits = list.parentElement!.matches("li") && getComputedStyle(list).display !== "inline-block";
+              return [
+                ownWords(entry).textContent!.trim(),
+                getComputedStyle(entry).textDecorationLine,
+                // every paragraph of its own, too
+                new Set([entry, ...entry.querySelectorAll<HTMLElement>(":scope > p")].map((part) => getComputedStyle(part).color)).size ===
+                  1 && getComputedStyle(entry).color === quiet
+                  ? "quiet"
+                  : "text",
+                inherits,
+              ];
+            }),
+          // the words of a bullet and of a task share one column, also in a box
+          columns: [...article.querySelectorAll<HTMLElement>(".k2b-callout li")].map((entry) => {
+            const own = ownWords(entry);
+            const range = document.createRange();
+            range.setStart(own, own.textContent!.length - own.textContent!.trimStart().length);
+            range.setEnd(own, own.textContent!.length);
+            return Math.round(range.getBoundingClientRect().left - entry.closest(".k2b-notice-card__body")!.getBoundingClientRect().left);
+          }),
+          references: [...article.querySelectorAll<HTMLElement>(".k2b-reference")].map((reference) => {
+            const sign = reference.querySelector(".k2b-reference__icon")!.getBoundingClientRect();
+            const words = document.createRange();
+            words.selectNodeContents(reference);
+            words.setStartAfter(reference.querySelector(".k2b-reference__icon")!);
+            const first = words.getClientRects()[0]!;
+            return {
+              pieces: reference.getClientRects().length,
+              beside: sign.right <= first.left + 0.5 && Math.abs(sign.top + sign.height / 2 - (first.top + first.height / 2)) <= 2,
+              inLine: reference.getBoundingClientRect().right <= reference.closest("p")!.getBoundingClientRect().right + 0.5,
+            };
+          }),
+          code: [...article.querySelectorAll("pre code *")].every(
+            (part) => getComputedStyle(part).fontFamily === getComputedStyle(article.querySelector("pre code")!).fontFamily,
+          ),
+        };
+      });
+      for (const box of measured.boxes)
+        expect(box).toEqual({
+          edge: 0,
+          radius: "10px",
+          padding: "12px 14px",
+          borders: ["0px", "0px"],
+          margin: ["6px", "16px"],
+          type: ["14.5px", 22.5],
+          icon: 18,
+          gap: 10,
+        });
+      expect(measured.boxes).toHaveLength(7);
+      // five types, each with its own ground
+      expect(measured.tones).toBe(5);
+      expect(measured.title).toBe(measured.sign);
+      expect(measured.headings).toEqual([width === 390 ? 26 : 30, 19, 17, 16]);
+      expect(measured.task).toEqual([0, "none"]);
+      const opened = ["none", "text", false];
+      const done = ["line-through", "quiet", false];
+      expect(measured.states).toEqual([
+        ["Offen", ...opened],
+        ["Erledigt", ...done],
+        ["Mit Unterpunkten", ...done],
+        ["Darin offen", ...opened],
+        ["Darin erledigt", ...done],
+        ["Locker erledigt", ...done],
+        ["Locker darin offen", ...opened],
+        ["Locker offen", ...opened],
+        ["Mit Zitat", ...done],
+        ["Im Zitat offen", ...opened],
+        ["Lockeres Zitat", ...done],
+        ["Im lockeren Zitat offen", ...opened],
+        ["Im Kasten erledigt", ...done],
+        ["Im Kasten offen", ...opened],
+      ]);
+      // three entries of the box, one column
+      expect(measured.columns).toHaveLength(3);
+      expect(new Set(measured.columns).size).toBe(1);
+      // A strike is painted, not computed, by the entries around it: what is open paints the same without any strike.
+      // The pictures are compared by their colours: between two of them the browser may round a corner of the checkbox
+      // by one step, while a strike is a line in the ink of the words.
+      const ink = 32;
+      const paint = async (words: string) => {
+        const entry = page.locator("#notebook-book-content li", { hasText: new RegExp(`^\\s*${words}\\s*$`) });
+        const struck = await entry.screenshot();
+        const off = await page.addStyleTag({ content: "#notebook-book-content * { text-decoration-line: none !important; }" });
+        const plain = await entry.screenshot();
+        await off.evaluate((tag) => (tag as Element).remove());
+        const difference = await page.evaluate(
+          async (shots) => {
+            const [first, second] = await Promise.all(
+              shots.map(async (shot) => {
+                const image = new Image();
+                image.src = `data:image/png;base64,${shot}`;
+                await image.decode();
+                const canvas = document.createElement("canvas");
+                canvas.width = image.width;
+                canvas.height = image.height;
+                const context = canvas.getContext("2d")!;
+                context.drawImage(image, 0, 0);
+                return context.getImageData(0, 0, image.width, image.height).data;
+              }),
+            );
+            let most = first!.length === second!.length ? 0 : 255;
+            first!.forEach((value, index) => {
+              most = Math.max(most, Math.abs(value - (second![index] ?? value)));
+            });
+            return most;
+          },
+          [struck.toString("base64"), plain.toString("base64")],
+        );
+        return difference > ink ? "struck" : "plain";
+      };
+      for (const words of ["Darin offen", "Locker darin offen", "Im Zitat offen", "Im lockeren Zitat offen", "Im Kasten offen"])
+        expect([words, await paint(words)]).toEqual([words, "plain"]);
+      for (const words of ["Erledigt", "Darin erledigt", "Im Kasten erledigt"])
+        expect([words, await paint(words)]).toEqual([words, "struck"]);
+      expect(measured.references).toEqual(Array(3).fill({ pieces: 1, beside: true, inLine: true }));
+      expect(measured.code).toBe(true);
+    } finally {
+      await close(page);
+    }
+  }, 60_000);
+
+test("an address with an anchor opens at its heading, and mounting the islands keeps it there", async () => {
+  const page = await open(1440, "/app/notebooks/book01/notes/note01?mode=book#heading-ablauf");
+  try {
+    expect(await page.evaluate((port) => document.querySelector(port)!.scrollTop, main)).toBeGreaterThan(300);
+    // the heading stands at the top of the port, below its own scroll margin
+    const heading = page.locator("#heading-ablauf");
+    const margin = await heading.evaluate((element) => Number.parseFloat(getComputedStyle(element).scrollMarginTop) || 0);
+    expect(Math.abs((await offset(heading)) - margin)).toBeLessThanOrEqual(2);
+  } finally {
+    await close(page);
+  }
+}, 60_000);
+
+for (const [who, query] of [
+  ["a writer", ""],
+  ["a reader", "&reader=1"],
+] as const)
+  test(`390: the shell's menu leads ${who} to the notebook, its chapters and its tags`, async () => {
+    const page = await open(390, `/app/notebooks/book01/notes/note01?mode=book${query}`);
+    // a reader's next note is read-only too, as the server sends it
+    if (query) await page.route("**/api/notebooks/book01/book?*", (route) => route.fulfill({ json: { ...second, canWrite: false } }));
+    try {
+      // the phone's title row opens Cloud's menu, which renders the navigation the sidebar provides: the notebook, its
+      // pages and its tags
+      await page.evaluate(() => window.openShellMenu?.());
+      const menu = page.getByRole("dialog").filter({ hasText: "Überblick" });
+      await menu.waitFor();
+      expect(await menu.textContent()).toContain("Handbuch Lager");
+      expect(await menu.textContent()).toContain("lager");
+      // a chapter opens in place
+      await menu.getByRole("link", { name: "Überblick" }).waitFor({ state: "visible" });
+      await menu.getByRole("link", { name: "Wareneingang" }).click();
+      await page.locator("#notebook-book-content h1", { hasText: "Wareneingang" }).waitFor();
+      expect(new URL(page.url()).pathname).toBe("/app/notebooks/book01/notes/note02");
+      // the rights hold after the move: the head names the new note's person, and only a writer gets the views
+      await page.waitForFunction(
+        () =>
+          document.querySelector('[data-k2-workspace] [data-slot="head"]')?.textContent?.includes("Ada Renz") ||
+          document.querySelector('[data-k2-workspace] [data-slot="head"] [data-k2-part="Avatar"]')?.getAttribute("aria-label") ===
+            "Ada Renz",
+      );
+      expect(await tabs(page).count()).toBe(query ? 0 : 3);
+      const ways = page.locator("[data-k2-workspace] a[href*='mode=write']");
+      expect(await ways.count()).toBe(query ? 0 : 1);
+    } finally {
+      await close(page);
+    }
+  }, 60_000);
+
+test("scrolling keeps the reading position in the entry at most every 150 ms, and finding it reads few styles", async () => {
+  const page = await open(1440);
+  try {
+    await page.evaluate(() => {
+      const counts = { writes: [] as number[], styles: 0 };
+      (window as Window & { counts?: typeof counts }).counts = counts;
+      const replace = history.replaceState.bind(history);
+      history.replaceState = (...args: Parameters<History["replaceState"]>) => {
+        counts.writes.push(performance.now());
+        replace(...args);
+      };
+      const style = window.getComputedStyle.bind(window);
+      window.getComputedStyle = (...args: Parameters<typeof getComputedStyle>) => {
+        counts.styles++;
+        return style(...args);
+      };
+    });
+    // sixty scroll steps, one a frame: about a second of reading
+    await page.locator(main).evaluate(async (port) => {
+      for (let step = 1; step <= 60; step++) {
+        port.scrollTop = step * 20;
+        await new Promise((frame) => requestAnimationFrame(frame));
+      }
+    });
+    await page.waitForFunction(
+      () => (history.state as { notebooksBookScroll?: { top: number } } | null)?.notebooksBookScroll?.top === 1200,
+    );
+    const counts = await page.evaluate(() => (window as Window & { counts?: { writes: number[]; styles: number } }).counts!);
+    // browsers limit history writes (WebKit throws after about 100 in a row); a slow machine takes longer for the sixty
+    // frames and so writes more often, but never closer together
+    expect(counts.writes.length).toBeGreaterThan(0);
+    for (const [index, at] of counts.writes.slice(1).entries()) expect(at - counts.writes[index]!).toBeGreaterThanOrEqual(145);
+    // the position is read once a frame, from the children at the port's edge, not from all of the note's
+    expect(counts.styles).toBeLessThanOrEqual(60 * 4);
+  } finally {
+    await close(page);
+  }
+}, 60_000);
+
+test("a sidebar hidden before Book kept it stands again, and nothing hides it", async () => {
+  // 1023: the widest window below 64 rem still shows the sidebar as a column
+  for (const width of [1440, 1023]) {
+    const page = await open(width, undefined, true, false, true);
+    try {
+      const workspace = page.locator("[data-k2-workspace]");
+      const side = page.locator("[data-k2-workspace] > .k2-ws-side");
+      const stands = async () => {
+        expect(await workspace.getAttribute("data-collapsed")).toBeNull();
+        expect((await side.boundingBox())!.width).toBeGreaterThanOrEqual(200);
+      };
+      await stands();
+      await page.getByRole("button", { name: "Seitenleiste einblenden" }).waitFor({ state: "hidden" });
+      expect(await page.getByRole("button", { name: "Seitenleiste ausblenden" }).count()).toBe(0);
+      expect(await page.evaluate(() => window.navigationCommand?.())).toBe(false);
+      await page.keyboard.press("Control+Alt+KeyS");
+      await settled(page);
+      await stands();
+      // its seam stops at the smallest width
+      const seam = (await page.locator("[data-k2-workspace] > .k2-seam > .k2-grip").boundingBox())!;
+      const x = seam.x + seam.width / 2;
+      const y = seam.y + seam.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x - 120, y, { steps: 8 });
+      await page.mouse.move(4, y, { steps: 4 });
+      await page.mouse.up();
+      await settled(page);
+      await stands();
+    } finally {
+      await close(page);
+    }
+  }
+}, 60_000);
+
+test("a reload returns to where the reader was", async () => {
+  const page = await open(1440);
+  try {
+    await page.locator(main).evaluate((port) => port.scrollTo(0, 1200));
+    // the entry keeps the position once the scroll is reported
+    await page.waitForFunction(
+      () => (history.state as { notebooksBookScroll?: { top: number } } | null)?.notebooksBookScroll?.top === 1200,
+    );
+    await page.reload();
+    await ready(page);
+    expect(await page.locator(main).evaluate((port) => port.scrollTop)).toBe(1200);
+    // also when the fonts arrive only after the position is back, as on a slow connection: the text above rewraps, and
+    // the place stays (WebKit's scroll anchoring moved it to 1195, and the next reload started from there)
+    const fonts = Promise.withResolvers<void>();
+    fontsHeld = fonts.promise;
+    await page.reload({ waitUntil: "commit" });
+    await page.waitForFunction(() => (window as BookWindow).bookReady === true);
+    await page.waitForFunction((port) => document.querySelector(port)?.scrollTop === 1200, main);
+    expect(await page.evaluate(() => document.fonts.status)).toBe("loading");
+    fonts.resolve();
+    await ready(page);
+    expect(await page.locator(main).evaluate((port) => port.scrollTop)).toBe(1200);
+    // and the browser's anchoring is back for what loads later
+    await page.waitForFunction((port) => document.querySelector<HTMLElement>(port)?.style.overflowAnchor === "", main);
+    // a scroll while the font is still away stays where it went, whatever loaded meanwhile: 800 px below, then a focus on
+    // a control out of sight
+    const late = Promise.withResolvers<void>();
+    fontsHeld = late.promise;
+    await page.reload({ waitUntil: "commit" });
+    await page.waitForFunction(() => (window as BookWindow).bookReady === true);
+    await page.waitForFunction((port) => document.querySelector(port)?.scrollTop === 1200, main);
+    // the wait is bounded: after three seconds the anchoring is back although the font still stalls, and what grows
+    // above the reader keeps the line where it is
+    await page.waitForFunction((port) => document.querySelector<HTMLElement>(port)?.style.overflowAnchor === "", main);
+    expect(await page.evaluate(() => document.fonts.status)).toBe("loading");
+    const line = page.locator("#notebook-book-content p", { hasText: "Schritt 6:" });
+    const held = await offset(line);
+    await page.evaluate(() => {
+      const above = document.createElement("div");
+      above.style.height = "300px";
+      document.querySelector("#notebook-book-content h2")!.before(above);
+    });
+    await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    expect(Math.abs((await offset(line)) - held)).toBeLessThanOrEqual(1);
+    const control = page.locator("#notebook-book-content button");
+    await page.evaluate((port) => {
+      const scroller = document.querySelector<HTMLElement>(port)!;
+      const article = document.getElementById("notebook-book-content")!;
+      const below = document.createElement("div");
+      below.style.height = "800px";
+      article.append(below);
+      const edge = scroller.getBoundingClientRect().bottom;
+      const step = [...article.querySelectorAll("p")].find((paragraph) => paragraph.getBoundingClientRect().top > edge + 100)!;
+      const button = document.createElement("button");
+      button.textContent = "Außer Sicht";
+      step.before(button);
+      button.focus();
+    }, main);
+    await page.waitForFunction((port) => (document.querySelector(port)?.scrollTop ?? 0) > 1501, main);
+    // the scroll is reported (not `settled`, which waits for the font)
+    await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    const reached = await page.locator(main).evaluate((port) => port.scrollTop);
+    const before = await offset(control);
+    expect(await page.evaluate(() => document.fonts.status)).toBe("loading");
+    late.resolve();
+    await ready(page);
+    // the port keeps the control where the focus put it (the anchoring is back, so a line may move by its own height)
+    expect(Math.abs((await offset(control)) - before)).toBeLessThanOrEqual(30);
+    expect(await page.locator(main).evaluate((port) => port.scrollTop)).toBeGreaterThan(1200);
+    expect(Math.abs((await page.locator(main).evaluate((port) => port.scrollTop)) - reached)).toBeLessThanOrEqual(30);
+  } finally {
+    fontsHeld = undefined;
+    await close(page);
+  }
+}, 60_000);
+
+test("the text being read stays in place when the sidebar's seam moves", async () => {
+  // in full width the column bounds the article, so a wider sidebar rewraps it
+  const page = await open(1024, undefined, true, true);
+  try {
+    const article = page.locator("#notebook-book-content");
+    // the reader is near the end of a long step, where a rewrap moves the text furthest; the browser's own scroll
+    // anchoring keeps only the step's top in place
+    const step = article.locator("p", { hasText: "Schritt 13:" });
+    await step.evaluate((element, port) => {
+      const scroller = document.querySelector(port)!;
+      scroller.scrollTop += element.getBoundingClientRect().top - scroller.getBoundingClientRect().top + element.clientHeight * 0.85;
+    }, main);
+    await settled(page);
+    // a live change replaces the article's blocks with the same text, and the reader does not scroll after it
+    await page.evaluate((port) => {
+      const scroller = document.querySelector(port)!;
+      const top = scroller.scrollTop;
+      const content = document.getElementById("notebook-book-content")!;
+      content.innerHTML = content.innerHTML;
+      window.dispatchEvent(new CustomEvent("notebooks:book-content"));
+      scroller.scrollTo(scroller.scrollLeft, top);
+    }, main);
+    await settled(page);
+    const line = await step.evaluate((element) => Number.parseFloat(getComputedStyle(element).lineHeight));
+    const reading = await lineAt(step, 0.85);
+    const wide = (await article.boundingBox())!.width;
+
+    const seam = (await page.locator("[data-k2-workspace] > .k2-seam > .k2-grip").boundingBox())!;
+    const x = seam.x + seam.width / 2;
+    const y = seam.y + seam.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 80, y, { steps: 8 });
+    await page.mouse.up();
+    await settled(page);
+    expect((await article.boundingBox())!.width).toBeLessThan(wide - 60);
+    // the line being read stays at the top, give or take the line the rewrap moved it into
+    expect(Math.abs((await lineAt(step, 0.85)) - reading)).toBeLessThanOrEqual(line);
+  } finally {
+    await close(page);
+  }
+}, 60_000);
+
+test("the reading order in the sidebar opens a note in place", async () => {
+  const page = await open(1440);
+  try {
+    await page.locator('[role="tree"]').getByRole("link", { name: "Wareneingang" }).click();
+    await page.locator("#notebook-book-content h1", { hasText: "Wareneingang" }).waitFor();
+    expect(await page.evaluate(() => (window as BookWindow).bookPageMarker)).toBe("first load");
+    expect(await page.locator('[role="tree"] [aria-current="page"]').textContent()).toContain("Wareneingang");
+  } finally {
+    await close(page);
+  }
+}, 60_000);

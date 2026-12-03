@@ -36,7 +36,6 @@ Financial serializers use the public stdlib implementation. Grids owns
 permissions, frozen inputs, numbering, approval and export claims. Invoice PDFs
 are rendered by Gotenberg; Grids does not run post-render XSD or embedded-XML
 verification. An `unchecked` validation status is not a compliance certificate.
-Use `grids-financial-formats` Help for supported inputs and format limits.
 
 ## Create or edit templates
 
@@ -217,9 +216,7 @@ returns an empty URL. Common symbols: `code128`, `qrcode`, `datamatrix`, `pdf417
 `azteccode`, `ean13`, `ean8`, `upca`, `upce`, `itf14`, `gs1datamatrix`, `sscc18`,
 `isbn`, `issn`, `ismn`, `code39`, `code93`, `interleaved2of5`, `micropdf417`,
 `microqrcode`, `maxicode`, `dotcode`. Symbols enforce their own input constraints
-(for example EAN digit/checksum requirements). The in-app **Documents & PDFs →
-Barcodes and QR codes** help lists additional supported BWIP symbol IDs. Read that
-help for a less common symbol rather than guessing an alias.
+(for example EAN digit/checksum requirements).
 
 ## Numbers, filenames, and business defaults
 
@@ -590,8 +587,7 @@ Limits fail explicitly rather than silently truncating an export.
 - Disabled/deleted template: existing authorized downloads and link management
   remain available; generation is a separate permission/lifecycle decision.
 
-For detailed UI help, load **Documents & PDFs**, **Workflows**, **Evidence exports**,
-and **Retention and preservation** through the Cloud help tools. This reference
+This reference
 covers operational inputs; it does not certify tax, bank, or legal compliance.
 
 ## Document content streams

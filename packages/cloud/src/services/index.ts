@@ -25,6 +25,7 @@ export {
   stopRuntimeResources,
   superviseRuntimeTask,
 } from "./runtime-lifecycle";
+export { isScheduleConfigurationError } from "./schedule-configuration";
 export { backgroundWork } from "./runtime-quiesce";
 export type { RuntimeTaskFailure, RuntimeTaskTracker } from "./runtime-lifecycle";
 export type {
@@ -219,6 +220,7 @@ export type {
   SyncOpsRoutes,
   SyncOpsRoutesDependencies,
   SyncScheduleView,
+  SyncScheduleProblemView,
 } from "./sync-ops";
 
 export { latestTopicCursor } from "./topic-cursor";

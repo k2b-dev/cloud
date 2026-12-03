@@ -66,6 +66,11 @@ export type FileEntry = {
   size: number;
   modified: string;
   actions?: { write: boolean; move: boolean; share: boolean };
+  /**
+   * Listing facts, where a listing asks for them (`facts`): who last changed the content, where the history shows it to
+   * this reader, and how many of the reader's own active download links share the entry.
+   */
+  facts?: { author: { userId: string; name: string } | null; links: number };
 };
 /** Present when an administrator configured Collabora; the browser then offers editing and new documents. */
 export type EditorInfo = { documentFormat: DocumentFormat };
@@ -88,6 +93,8 @@ export type MarkedEntry = {
   base: { id: string; name: string; kind: BaseKind; area: Area; owner?: MachineOwner };
   entry: FileEntry;
   markedAt: string;
+  /** Recent entries: whether the person last opened or downloaded it. */
+  kind?: "opened" | "downloaded";
 };
 export const FavoriteInputSchema = z.object({ path: z.string().min(1).max(4096), favorite: z.boolean() });
 /** A file ID: a stable `n:<baseId>:<fileId>` ref, an inline `filesv2.entry` ref, or a persisted `p:<sha256>` one. */
@@ -171,6 +178,8 @@ export type TrashEntry = {
   name: string;
   directory: boolean;
   deletedAt: string | null;
+  /** The display name of the person who deleted it, where Files recorded the deletion and knows their name. */
+  deletedBy?: string;
   state?: "pending" | "trashed" | "restoring";
   error?: string;
 };
@@ -210,6 +219,11 @@ export type ShareView = {
   base: { id: string; name: string; kind?: BaseKind; owner?: MachineOwner };
   scope: string;
   items: string[];
+  /**
+   * What the link shares as it was recorded when it was made, base-relative, with its kind; absent for links made before
+   * kinds were recorded. A thing may have changed since; its current state comes from reading it.
+   */
+  targets?: { path: string; directory: boolean }[];
   createdBy: string;
   createdByKind?: "standalone" | "agent";
   createdAt: string;
@@ -229,7 +243,8 @@ export const SharePageQuerySchema = z
     path: z.string().max(4096).optional(),
   })
   .refine((input) => (input.baseId === undefined) === (input.path === undefined), "Expected both baseId and path");
-export const PublicBrowseQuerySchema = z.object({ path: z.string().max(4096).default(""), after: z.string().max(8192).optional() });
+/** A public share's folder page; its `after` is the sealed continuation the previous page returned (`cursor-seal.ts`). */
+export const PublicBrowseQuerySchema = z.object({ path: z.string().max(4096).default(""), after: z.string().max(16384).optional() });
 export const PublicUploadInputSchema = z.object({
   idempotencyKey: z.string().uuid(),
   name: z.string().min(1).max(255),
@@ -238,6 +253,8 @@ export const PublicUploadInputSchema = z.object({
 export type PublicShare = {
   kind: "download" | "inbox";
   title: string;
+  /** The display name of the person who shared the link, for the visitor's "Notiz von …"; null when unknown. */
+  sharedBy: string | null;
   expiresAt: string | null;
   items: { path: string; name: string; directory: boolean; size: number }[];
   note: string | null;
@@ -312,7 +329,16 @@ export const BrowseQuerySchema = BrowseOptionsSchema.extend({
   path: z.string().max(4096).default(""),
   after: z.string().max(16384).optional(),
 });
+/** The folder listing of the browser: `facts=1` gives each entry its listing facts (one more read per page). */
+export const FolderQuerySchema = BrowseQuerySchema.extend({
+  facts: z.enum(["1"]).optional().describe("1: each entry carries its listing facts (last content author, own active download links)."),
+});
 export const DownloadInputSchema = z.object({ path: z.string().min(1).max(4096) });
+/**
+ * A single-file lease. `intent` says why it is asked for: `open` to show the file (a preview, the browser's viewer,
+ * reading it), `download` to save it. The person's recent entries remember which; it changes nothing else.
+ */
+export const DownloadLeaseInputSchema = DownloadInputSchema.extend({ intent: z.enum(["open", "download"]).default("open") });
 export const SEARCH_SORTS = ["relevance", "name", "modified", "size"] as const;
 export type SearchSort = (typeof SEARCH_SORTS)[number];
 /** Filegate rejects queries with more than eight words. */
@@ -363,7 +389,8 @@ export function checkSearch(value: SearchRuleInput, ctx: z.RefinementCtx) {
   if (value.modifiedAfter && value.modifiedBefore && Date.parse(value.modifiedAfter) >= Date.parse(value.modifiedBefore))
     ctx.addIssue({ code: "custom", message: "modifiedAfter must be before modifiedBefore", path: ["modifiedAfter"] });
 }
-export const SearchQuerySchema = BrowseQuerySchema.extend({
+/** The fields of a search, before its cross-field checks; the browser's search adds its own to them. */
+const SearchQueryFields = BrowseQuerySchema.extend({
   q: z
     .string()
     .trim()
@@ -378,10 +405,13 @@ export const SearchQuerySchema = BrowseQuerySchema.extend({
   in: z.enum(["path", "name"]).default("path"),
   /** Defaults to relevance with a query and to name without one; relevance ignores order and folder grouping. */
   sort: z.enum(SEARCH_SORTS).optional(),
-})
-  .extend(SearchFiltersSchema.shape)
-  .superRefine(checkSearch);
+}).extend(SearchFiltersSchema.shape);
+export const SearchQuerySchema = SearchQueryFields.superRefine(checkSearch);
 export type SearchQuery = z.infer<typeof SearchQuerySchema>;
+/** The browser's search below a folder: `facts=1` gives each hit its listing facts, as the folder listing does. */
+export const FolderSearchQuerySchema = SearchQueryFields.extend({
+  facts: z.enum(["1"]).optional().describe("1: each hit carries its listing facts (last content author, own active download links)."),
+}).superRefine(checkSearch);
 export const searchSort = (input: { q?: string; sort?: SearchSort }): SearchSort => input.sort ?? (input.q ? "relevance" : "name");
 export const AdminQuerySchema = z.object({
   view: z.enum(["overview", "directories", "archive", "settings", "shares", "templates"]).optional(),

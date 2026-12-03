@@ -1,0 +1,253 @@
+import { ErrorResponseSchema } from "@k2b/cloud/contracts";
+import { type AuthContext, auth, jsonResponse, respond } from "@k2b/cloud/server";
+import type { Result } from "@k2b/stdlib";
+import type { Context } from "hono";
+import { Hono } from "hono";
+import { describeRoute } from "hono-openapi";
+import { z } from "zod";
+import {
+  createRecord,
+  deleteRecord,
+  getRecord,
+  nextRecordNumber,
+  type RecordRefusal,
+  recordHistory,
+  recordPage,
+  reverseRecord,
+  updateRecord,
+} from "../v2/records";
+import { v } from "./validator";
+
+const name = z.string().regex(/^[a-z][a-z0-9_]{0,62}$/);
+const scalar = z.union([z.string().max(10_000), z.number(), z.boolean(), z.null()]);
+const FilterSchema = z.union([
+  z.object({ field: name, in: z.array(scalar).min(1).max(200) }).strict(),
+  z.object({ field: name, contains: z.string().min(1).max(200) }).strict(),
+  z
+    .object({
+      field: name,
+      min: z.union([z.number(), z.string().max(40)]).optional(),
+      max: z.union([z.number(), z.string().max(40)]).optional(),
+    })
+    .strict(),
+]);
+const PageQuerySchema = z
+  .object({
+    filters: z.array(FilterSchema).max(20).optional(),
+    search: z.string().min(1).max(200).optional(),
+    sort: z
+      .object({ field: name, direction: z.enum(["asc", "desc"]) })
+      .strict()
+      .optional(),
+    group: name.optional(),
+    offset: z.number().int().min(0).max(100_000).optional(),
+    limit: z.number().int().min(1).max(1000).optional(),
+  })
+  .strict();
+const Values = z.record(name, z.unknown());
+const RecordSchema = z.record(z.string(), z.unknown());
+const PersonSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  kind: z.enum(["user", "code", "service_account", "group"]),
+  avatarHash: z.string().optional(),
+});
+const RecordAnswer = z.object({ record: RecordSchema, people: z.record(z.string(), PersonSchema) });
+const WrittenAnswer = z.object({ record: RecordSchema });
+const HistoryAnswer = z.object({
+  entries: z.array(
+    z.object({
+      id: z.number(),
+      at: z.string(),
+      by: PersonSchema,
+      op: z.enum(["insert", "update", "delete"]),
+      before: RecordSchema.nullable(),
+      after: RecordSchema.nullable(),
+    }),
+  ),
+  next: z.number().nullable(),
+});
+const Revision = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+const UpdateOptions = z
+  .object({ finalize: z.boolean().optional(), expectNumber: z.string().min(1).max(64).optional() })
+  .strict()
+  .refine((value) => value.expectNumber === undefined || value.finalize === true, "expectNumber requires finalize.");
+const PageAnswer = z.object({
+  rows: z.array(RecordSchema),
+  total: z.number(),
+  matching: z.number(),
+  groups: z.array(z.object({ key: z.unknown(), count: z.number(), sums: z.record(z.string(), z.number()) })),
+  titles: z.record(z.string(), z.record(z.string(), z.string())),
+  people: z.record(z.string(), PersonSchema),
+});
+const TableParam = z.object({ id: z.string().uuid(), table: name });
+const RecordParam = TableParam.extend({ record: z.string().max(16) });
+const RecordErrorSchema = ErrorResponseSchema.extend({
+  details: z
+    .object({
+      rule: name.optional(),
+      field: name.optional(),
+      fields: z.array(name).min(1).max(64).optional(),
+      row: z.number().int().min(1).max(10_000).optional(),
+    })
+    .optional(),
+});
+const errors = {
+  400: jsonResponse(
+    RecordErrorSchema,
+    "A rule refused the values, with its configured message and available rule, referenced fields, field or list-row details",
+  ),
+  403: jsonResponse(ErrorResponseSchema, "Needs Write"),
+  404: jsonResponse(ErrorResponseSchema, "Not found, or Grids v2 is switched off"),
+  409: jsonResponse(
+    RecordErrorSchema.extend({ current: RecordSchema.optional() }),
+    "The record changed (with the record as it is now), the fields changed, or the base is being restored",
+  ),
+};
+
+/** Preserve current records and structured rule details at the HTTP boundary. */
+const answer = <T>(c: Context<AuthContext>, result: Result<T, RecordRefusal>) =>
+  !result.ok && (result.error.current || result.error.details)
+    ? c.json(
+        {
+          message: result.error.message,
+          code: result.error.code,
+          ...(result.error.current ? { current: result.error.current } : {}),
+          ...(result.error.details ? { details: result.error.details } : {}),
+        },
+        result.error.status,
+      )
+    : respond(c, result);
+
+const caller = (c: Context<AuthContext>) => ({ actor: c.get("actor"), accessSubject: c.get("accessSubject") });
+
+/**
+ * Records of a Grids v2 table, mounted at `/api/grids/v2/bases/:id/tables/:table/records` behind the bases router's
+ * switch. Reading needs Read, changing records Write; a change names the revision it was made from.
+ */
+const v2RecordsApi = new Hono<AuthContext>()
+  .get(
+    "/next-number",
+    describeRoute({
+      tags: ["Grids v2:Record"],
+      summary: "Preview the next finalisation number without reserving it (Write)",
+      responses: { 200: jsonResponse(z.object({ number: z.string() }), "The next number"), ...errors },
+    }),
+    v("param", TableParam),
+    async (c) => {
+      const { id, table } = c.req.valid("param");
+      return answer(c, await nextRecordNumber(id, table, caller(c)));
+    },
+  )
+  .get(
+    "/:record/history",
+    describeRoute({
+      tags: ["Grids v2:Record"],
+      summary: "Read one page of a record's stored history, also after deletion (Read)",
+      responses: {
+        200: jsonResponse(HistoryAnswer, "History, oldest first; next is the exclusive cursor for the following page"),
+        ...errors,
+      },
+    }),
+    v("param", RecordParam),
+    v(
+      "query",
+      z
+        .object({
+          after: z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+          limit: z.coerce.number().int().min(1).max(1000).optional(),
+        })
+        .strict(),
+    ),
+    async (c) => {
+      const { id, table, record } = c.req.valid("param");
+      return answer(c, await recordHistory(id, table, record, c.req.valid("query"), caller(c)));
+    },
+  )
+  .post(
+    "/:record/reversal",
+    describeRoute({
+      tags: ["Grids v2:Record"],
+      summary: "Create a reversal draft of a finalised record (Write)",
+      responses: { 200: jsonResponse(WrittenAnswer, "The new reversal draft"), ...errors },
+    }),
+    v("param", RecordParam),
+    v("json", z.object({ revision: Revision, values: Values.optional() }).strict()),
+    async (c) => {
+      const { id, table, record } = c.req.valid("param");
+      return answer(c, await reverseRecord(id, table, record, c.req.valid("json"), caller(c)));
+    },
+  )
+  .post(
+    "/query",
+    // A query reads: a read-only credential may send it like a GET.
+    auth.readOnly,
+    describeRoute({
+      tags: ["Grids v2:Record"],
+      summary: "A page of records: filtered, ordered, grouped, with each group's count and sums",
+      responses: { 200: jsonResponse(PageAnswer, "The page"), ...errors },
+    }),
+    v("param", TableParam),
+    v("json", PageQuerySchema),
+    async (c) => {
+      const { id, table } = c.req.valid("param");
+      return answer(c, await recordPage(id, table, c.req.valid("json"), caller(c)));
+    },
+  )
+  .post(
+    "/",
+    describeRoute({
+      tags: ["Grids v2:Record"],
+      summary: "Create a record (Write)",
+      responses: { 200: jsonResponse(WrittenAnswer, "The new record"), ...errors },
+    }),
+    v("param", TableParam),
+    v("json", z.object({ values: Values }).strict()),
+    async (c) => {
+      const { id, table } = c.req.valid("param");
+      return answer(c, await createRecord(id, table, c.req.valid("json").values, caller(c)));
+    },
+  )
+  .get(
+    "/:record",
+    describeRoute({
+      tags: ["Grids v2:Record"],
+      summary: "Read one record",
+      responses: { 200: jsonResponse(RecordAnswer, "The record"), ...errors },
+    }),
+    v("param", RecordParam),
+    async (c) => {
+      const { id, table, record } = c.req.valid("param");
+      return answer(c, await getRecord(id, table, record, caller(c)));
+    },
+  )
+  .patch(
+    "/:record",
+    describeRoute({
+      tags: ["Grids v2:Record"],
+      summary: "Change fields and optionally finalise at the revision the caller saw (Write)",
+      responses: { 200: jsonResponse(WrittenAnswer, "The record after the change"), ...errors },
+    }),
+    v("param", RecordParam),
+    v("json", z.object({ revision: Revision, values: Values, options: UpdateOptions.optional() }).strict()),
+    async (c) => {
+      const { id, table, record } = c.req.valid("param");
+      return answer(c, await updateRecord(id, table, record, c.req.valid("json"), caller(c)));
+    },
+  )
+  .delete(
+    "/:record",
+    describeRoute({
+      tags: ["Grids v2:Record"],
+      summary: "Delete a record at the revision the caller saw (Write)",
+      responses: { 200: jsonResponse(z.null(), "Deleted"), ...errors },
+    }),
+    v("param", RecordParam),
+    v("query", z.object({ revision: z.coerce.number().int().min(0) })),
+    async (c) => {
+      const { id, table, record } = c.req.valid("param");
+      return answer(c, await deleteRecord(id, table, record, c.req.valid("query"), caller(c)));
+    },
+  );
+
+export default v2RecordsApi;

@@ -4,9 +4,10 @@ import { CodeInternetOriginSchema } from "../contracts/code-internet";
 import { CodeRouteSchema } from "../contracts/code-routes";
 import { CodeAutomationTitleSchema, CodeOnceScheduleSchema } from "../contracts/code-version";
 import { MANDATE_POLICY_MAX_IDENTIFIERS } from "../services/mandates/policy";
-import { normalizeCronSchedule } from "../shared/cron-schedule";
+import { DescendingCronWeekdayRangeError, normalizeCronSchedule } from "../shared/cron-schedule";
 import { CODE_BOUND_CHAT_ID } from "./bound-chat";
 import type { CodeCheckDiagnostic, CodeCheckRequest, CodePermission, CodeVersionManifest } from "./checker-contract";
+import { resolveLocal } from "./checker-imports";
 import { codeCheckerMessages } from "./checker-messages";
 import type { CodeSdkOperation } from "./types";
 
@@ -540,61 +541,7 @@ export function analyzeCode(request: CodeCheckRequest): CodeAnalysis {
   /** Routes that are not public, with the middleware registered before them that matches their path. */
   const privateRoutes: { node: ts.Node; path: string; handler: ts.Expression | undefined; middleware: ts.Expression[] }[] = [];
   const validMiddlewarePath = (path: string) => path.length <= 200 && /^\/(?:[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*\/?)?$/.test(path);
-  /** The SDK block a JSX tag names, such as `Form` or `Field.Select`, also under an import alias; null otherwise. */
   const sdkFile = root + "sdk.d.ts";
-  function sdkTag(tag: ts.JsxTagNameExpression): string | null {
-    const exported = (name: ts.Identifier) => {
-      let symbol = checker.getSymbolAtLocation(name);
-      if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
-      return symbol?.declarations?.some((declaration) => declaration.getSourceFile().fileName === sdkFile) ? symbol.name : null;
-    };
-    if (ts.isIdentifier(tag)) return exported(tag);
-    if (ts.isPropertyAccessExpression(tag) && ts.isIdentifier(tag.expression)) {
-      const owner = exported(tag.expression);
-      return owner ? `${owner}.${tag.name.text}` : null;
-    }
-    return null;
-  }
-  /** Blocks whose children are parts, with the parts they take. A Map, so no tag name reaches inherited properties. */
-  const blockParts = new Map<string, { allows: (child: string) => boolean; names: string }>([
-    ["Form", { allows: (child) => child.startsWith("Field."), names: t.field_parts }],
-    ["Field.Select", { allows: (child) => child === "Option", names: "<Option>" }],
-    ["Stats", { allows: (child) => child === "Stat", names: "<Stat>" }],
-    ["Table", { allows: (child) => child === "Column", names: "<Column>" }],
-    ["Detail", { allows: (child) => child === "Item", names: "<Item>" }],
-  ]);
-  const partOwners = new Map([
-    ["Option", "Field.Select"],
-    ["Stat", "Stats"],
-    ["Column", "Table"],
-    ["Item", "Detail"],
-  ]);
-  const partBlock = (tag: string) => (tag.startsWith("Field.") ? "Form" : partOwners.get(tag));
-  /** The block whose children hold this element: the enclosing element, or the element of a `children={…}` prop. */
-  function parentBlock(node: ts.Node): string | null {
-    for (let current = node.parent; current; current = current.parent) {
-      if (ts.isJsxElement(current)) return sdkTag(current.openingElement.tagName);
-      if (ts.isJsxAttribute(current)) return current.name.getText() === "children" ? sdkTag(current.parent.parent.tagName) : null;
-    }
-    return null;
-  }
-  /**
-   * Parts sit inside their block and blocks with parts hold nothing else; JSX types cannot say which element a child
-   * is. A part kept in a variable is checked when Core builds the page.
-   */
-  function checkPageChild(node: ts.JsxElement | ts.JsxSelfClosingElement) {
-    const tag = sdkTag(ts.isJsxElement(node) ? node.openingElement.tagName : node.tagName);
-    if (!tag) return;
-    const parentTag = parentBlock(node);
-    const owner = partBlock(tag);
-    const block = parentTag ? blockParts.get(parentTag) : undefined;
-    if (block && !block.allows(tag))
-      report(node, "code_page_child", t.page_child({ parent: parentTag ?? "", allowed: block.names, child: tag }));
-    else if (owner && parentTag && parentTag !== owner) report(node, "code_page_child", t.page_child2({ child: tag, parent: owner }));
-    if (ts.isJsxElement(node) && blockParts.has(tag))
-      for (const child of node.children)
-        if (ts.isJsxText(child) && child.text.trim()) report(child, "code_page_child", t.page_child3({ tag: tag }));
-  }
   const pageEvidence = new Map<ts.Node, boolean | undefined>();
   /** Display metadata only: follow local calls, never execute code or count an unused nested function. */
   function returnsPage(handler: ts.Expression, seen = new Set<ts.Node>()): boolean | undefined {
@@ -605,16 +552,16 @@ export function analyzeCode(request: CodeCheckRequest): CodeAnalysis {
     let found = false;
     const walk = (node: ts.Node) => {
       if (found || (node !== fn && ts.isFunctionLike(node))) return;
-      if (ts.isCallExpression(node)) {
+      // A page is what the SDK's html tag makes, also under an import alias.
+      if (ts.isTaggedTemplateExpression(node)) {
         const declaration = checker.getResolvedSignature(node)?.declaration;
-        if (
-          declaration?.getSourceFile().fileName === sdkFile &&
-          (("name" in declaration && declaration.name?.getText() === "page") ||
-            (ts.isPropertySignature(declaration.parent) && declaration.parent.name.getText() === "page"))
-        ) {
+        if (declaration?.getSourceFile().fileName === sdkFile && "name" in declaration && declaration.name?.getText() === "html") {
           found = true;
           return;
         }
+      }
+      if (ts.isCallExpression(node)) {
+        const declaration = checker.getResolvedSignature(node)?.declaration;
         // A callback passed to a call can supply its response (Promise.then, local forwarding helpers).
         // Unused function declarations are still skipped by the ordinary walk.
         const calls = [
@@ -646,7 +593,7 @@ export function analyzeCode(request: CodeCheckRequest): CodeAnalysis {
             : ts.isPropertySignature(declaration.parent)
               ? declaration.parent.name.getText()
               : null;
-        return name === "json" || name === "text" || name === "redirect";
+        return name === "json" || name === "text" || name === "redirect" || name === "file";
       }
       return returnsPage(expression.expression, new Set(seen)) === false;
     };
@@ -676,7 +623,6 @@ export function analyzeCode(request: CodeCheckRequest): CodeAnalysis {
         report(node, "code_removed_api", t.removed_api);
     }
     if (ts.isExpression(node)) checkNamespaceUse(node);
-    if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) checkPageChild(node);
     if (ts.isIdentifier(node) && node.text === "__codeSdk") report(node, "code_reserved_sdk", t.reserved_sdk);
     if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
       const spec = node.moduleSpecifier;
@@ -696,7 +642,7 @@ export function analyzeCode(request: CodeCheckRequest): CodeAnalysis {
           ts.isNamedImports(node.importClause.namedBindings)
         ) {
           for (const binding of node.importClause.namedBindings.elements)
-            if (!binding.isTypeOnly && (binding.propertyName ?? binding.name).text === "db") {
+            if (!binding.isTypeOnly && ["db", "kv"].includes((binding.propertyName ?? binding.name).text)) {
               if (request.sdk.manifest.mode === "code_run") report(binding, "code_db_temporary", t.db_temporary);
               else if (collecting) result.database = true;
             }
@@ -796,7 +742,10 @@ export function analyzeCode(request: CodeCheckRequest): CodeAnalysis {
           httpCall(node, name);
         }
         const app = appType.aliasSymbol?.name === "CodeApp" || appType.getSymbol()?.name === "CodeApp";
-        const database = declarationOwner && ts.isTypeAliasDeclaration(declarationOwner) && declarationOwner.name.text === "CodeDatabase";
+        const database =
+          declarationOwner &&
+          ts.isTypeAliasDeclaration(declarationOwner) &&
+          ["CodeDatabase", "CodeKv"].includes(declarationOwner.name.text);
         if (database) {
           if (collecting) result.database = true;
         } else if (http) {
@@ -886,6 +835,8 @@ export function analyzeCode(request: CodeCheckRequest): CodeAnalysis {
             // Public exposure and the layout must be explicit literals, never a computed flag or spread.
             let isPublic = false;
             let plain = false;
+            let ownerData = false;
+            let scripts = false;
             let validOptions = !opts;
             if (opts && ts.isObjectLiteralExpression(opts)) {
               const seen = new Set<string>();
@@ -899,6 +850,15 @@ export function analyzeCode(request: CodeCheckRequest): CodeAnalysis {
                   isPublic = value.kind === ts.SyntaxKind.TrueKeyword;
                   return true;
                 }
+                if (name === "audience" && ts.isStringLiteral(value) && value.text === "owner-data") {
+                  ownerData = true;
+                  return true;
+                }
+                // A page's own scripts need the page_scripts policy row; only the literal true asks for it.
+                if (name === "scripts" && value.kind === ts.SyntaxKind.TrueKeyword) {
+                  scripts = true;
+                  return true;
+                }
                 if (name !== "layout" || !ts.isStringLiteral(value) || value.text !== "plain") return false;
                 plain = true;
                 return true;
@@ -909,6 +869,8 @@ export function analyzeCode(request: CodeCheckRequest): CodeAnalysis {
               path: paths?.length === 1 ? paths[0] : null,
               public: isPublic,
               ...(plain ? { layout: "plain" } : {}),
+              ...(ownerData ? { audience: "owner-data" } : {}),
+              ...(scripts ? { scripts: true } : {}),
             });
             if (!route.success || !validOptions || !ts.isExpressionStatement(node.parent) || !ts.isSourceFile(node.parent.parent))
               report(node, "code_static_route", t.static_route);
@@ -1020,8 +982,10 @@ export function analyzeCode(request: CodeCheckRequest): CodeAnalysis {
             else {
               try {
                 if (!once?.success) normalizeCronSchedule({ cron: cron![0]!, timezone: timeZone?.[0] ?? "UTC" });
-              } catch {
-                report(node, "code_invalid_cron", t.invalid_cron);
+              } catch (error) {
+                if (error instanceof DescendingCronWeekdayRangeError)
+                  report(node, "code_descending_weekday_range", t.descending_weekday_range({ range: error.range }));
+                else report(node, "code_invalid_cron", t.invalid_cron);
               }
               if (entryNames.has(name)) report(node, "code_duplicate_schedule", t.duplicate_schedule);
               entryNames.add(name);
@@ -1047,10 +1011,16 @@ export function analyzeCode(request: CodeCheckRequest): CodeAnalysis {
             declaration.parent.name.text === "CodeNext"
           ) &&
           !http &&
+          // The page helpers only build HTML text; they call nothing.
+          !(
+            declaration &&
+            ts.isFunctionDeclaration(declaration) &&
+            ["html", "raw", "inlineJson", "datevCsv"].includes(declaration.name?.text ?? "")
+          ) &&
           !(
             declarationOwner &&
             ts.isTypeAliasDeclaration(declarationOwner) &&
-            ["CodeContext", "CodeRequest", "CodeHttpResult", "CodePageComponent", "CodeLogger", "CodeLogStep"].includes(
+            ["CodeContext", "CodeRequest", "CodeHttpResult", "CodeLogger", "CodeLogStep", "CodeDatevCsv"].includes(
               declarationOwner.name.text,
             )
           )
@@ -1222,15 +1192,6 @@ function attributeEntrypoints(
     const found = current && names.get(current);
     if (found) permissions[index]!.entrypoints = [...found].sort();
   }
-}
-
-/** Resolve only supplied project files. No directories, packages, absolute paths or traversal outside the project. */
-export function resolveLocal(specifier: string, containing: string, files: Record<string, string>): string | undefined {
-  if (!specifier.startsWith("./") && !specifier.startsWith("../")) return undefined;
-  const base = posix.normalize(posix.join(posix.dirname(containing), specifier));
-  if (base.startsWith("../") || base.startsWith("/")) return undefined;
-  const candidates = [base, `${base}.ts`, `${base}.tsx`, base.replace(/\.js$/, ".ts"), `${base}/index.ts`];
-  return candidates.find((name) => Object.hasOwn(files, name));
 }
 
 /** Preserve ESM evaluation dependencies, including empty and inline-type imports/exports.

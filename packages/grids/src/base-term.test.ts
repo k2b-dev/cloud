@@ -69,11 +69,8 @@ describe("Grids base terminology", () => {
     expect(problems).toEqual([]);
   });
 
-  test("English help uses sentence case outside code, heading starts and table-cell starts", () => {
-    const paths = [
-      "../../../docs-site/apps-content/en/grids.md",
-      ...new Glob("{help/documents/en,cli-references,skills}/**/*.md").scanSync(import.meta.dir),
-    ];
+  test("English guidance uses sentence case outside code, heading starts and table-cell starts", () => {
+    const paths = ["../../../docs-site/apps-content/en/grids.md", ...new Glob("{cli-references,skills}/**/*.md").scanSync(import.meta.dir)];
     const problems: string[] = [];
     for (const path of paths) {
       const markdown = readFileSync(resolve(import.meta.dir, path), "utf8")

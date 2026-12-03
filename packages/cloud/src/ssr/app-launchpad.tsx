@@ -14,6 +14,8 @@ declare global {
     __cloudAppLaunchpad?: AppLaunchpadContext;
     cloud?: {
       openAppLaunchpad?: () => void;
+      /** The global search, as the phone bar's search button opens it (set while that button is on the page). */
+      openGlobalSearch?: () => void;
     };
   }
 }
@@ -28,7 +30,7 @@ const readEmbeddedContext = (): AppLaunchpadContext | undefined => {
           userId: data.profile.userId,
           name: data.profile.name,
           theme: data.theme,
-          ...(data.profile.appHref === "/me/app" ? { appHref: data.profile.appHref } : {}),
+          ...(data.profile.appHref === "/me/security" ? { appHref: data.profile.appHref } : {}),
         }
       : undefined,
     legalLinks: data.legalLinks,
@@ -135,7 +137,7 @@ export function AppLaunchpadButton(props: AppLaunchpadContext & { variant: "rail
   return (
     <button
       type="button"
-      class="flex w-full items-center gap-3 px-4 py-2 text-sm transition-colors hover:bg-white/30 dark:hover:bg-white/10 text-zinc-700 dark:text-zinc-300"
+      class="flex w-full items-center gap-3 px-4 py-2 text-sm transition-colors hover:bg-white/30 dark:hover:bg-white/10 not-dark:text-zinc-700 dark:text-zinc-300"
       onClick={open}
       aria-busy={action.busy() ? "true" : undefined}
     >

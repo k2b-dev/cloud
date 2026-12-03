@@ -6,7 +6,12 @@ import { isTestFile, listFiles, parseSource } from "./files";
 import type { Finding, Rule } from "./rule";
 
 const forbiddenSharedStylesheets = new Set(["theme-modern.css", "utilities-detail.css"]);
+/** Stylesheets that are their own entry, never imported by global.css: Core's v2.css for v2 pages without the shell. */
+const separateSharedEntries = new Set(["v2-page.css"]);
 const canonicalSharedStylesheetImports: readonly string[] = [
+  // Shared with the v2-only entry (v2-page.css), so a v2 page looks the same under both sheets.
+  "v2-app-ink.css",
+  "minimal-layout.css",
   "tokens.css",
   "utilities-buttons.css",
   "utilities-layout.css",
@@ -19,10 +24,14 @@ const canonicalSharedStylesheetImports: readonly string[] = [
   "effects.css",
   "approvals.css",
   "blocks.css",
+  "blocks.port.css",
+  "blocks-panels.port.css",
   "code-page.css",
+  "code-project.port.css",
   "feat-code.css",
   "input.css",
   "resource-search.css",
+  "search-dialog.port.css",
   "file-chooser.css",
   "profile-picture.css",
   "panel.css",
@@ -96,7 +105,7 @@ const focusShadowMisuses = (source: string): { line: number; owner: string }[] =
 
 const checkEmbeddableUiStyles = (packagesRoot: string, report: Report) => {
   const uiStylesheet = join(packagesRoot, "ui", "src", "styles", "index.css");
-  const uiFontPreset = join(packagesRoot, "ui", "src", "fonts", "plex.css");
+  const uiFontPresets = ["plex.css", "onest.css"].map((file) => join(packagesRoot, "ui", "src", "fonts", file));
   if (!existsSync(uiStylesheet)) {
     report(uiStylesheet, "missing @k2b/ui stylesheet entrypoint");
     return;
@@ -118,9 +127,11 @@ const checkEmbeddableUiStyles = (packagesRoot: string, report: Report) => {
     if (!prelude.includes(".k2b-ui")) report(uiStylesheet, `selector must stay below .k2b-ui: ${prelude}`);
   }
 
-  if (!existsSync(uiFontPreset)) {
-    report(uiFontPreset, "missing optional IBM Plex preset");
-  } else {
+  for (const uiFontPreset of uiFontPresets) {
+    if (!existsSync(uiFontPreset)) {
+      report(uiFontPreset, "missing optional font preset");
+      continue;
+    }
     const fontSource = withoutCssComments(readFileSync(uiFontPreset, "utf8"));
     for (const prelude of selectorPreludes(fontSource)) {
       if (prelude.startsWith("@")) continue;
@@ -192,7 +203,7 @@ export const rule: Rule = {
     for (const file of sharedStylesheets) {
       if (file === globalStylesheet) continue;
       const name = relative(sharedStylesRoot, file);
-      if (!forbiddenSharedStylesheets.has(name) && !canonicalSharedStylesheetImports.includes(name)) {
+      if (!forbiddenSharedStylesheets.has(name) && !separateSharedEntries.has(name) && !canonicalSharedStylesheetImports.includes(name)) {
         report(file, "shared stylesheet must be added to the canonical import order");
       }
     }
@@ -225,20 +236,41 @@ export const rule: Rule = {
         customPropertyReferences.set(property, new Set([...(customPropertyReferences.get(property) ?? []), file]));
       }
     }
+    // A screen ported from its mockup keeps its CSS in `<screen>.port.css` (beside it or under styles/) and maps its
+    // values to the v2 tokens there. Only those readings are collected from it: a v2 token it names must exist, and its
+    // own custom properties (a colour the screen sets at runtime) stay the screen's business.
+    const portStylesheets = packageNames.flatMap((name) => listFiles(join(packagesRoot, name, "src"), /\.port\.css$/)).sort();
+    for (const file of portStylesheets) {
+      const source = withoutCssComments(readFileSync(file, "utf8"));
+      for (const match of source.matchAll(/var\(\s*(--k2-[A-Za-z0-9_-]+)/g)) {
+        const property = match[1]!;
+        customPropertyReferences.set(property, new Set([...(customPropertyReferences.get(property) ?? []), file]));
+      }
+    }
 
     // Cloud imports the UI package stylesheet. Its defaults are valid owners,
     // while Cloud and application styles may override those theme tokens.
-    const uiCustomProperties = new Set(
-      readCssFiles(uiStylesRoot).flatMap((file) =>
-        [...withoutCssComments(readFileSync(file, "utf8")).matchAll(/(--[A-Za-z0-9_-]+)\s*:/g)].map((match) => match[1]!),
-      ),
-    );
+    const declaredIn = (files: string[]) =>
+      new Set(
+        files.flatMap((file) =>
+          [...withoutCssComments(readFileSync(file, "utf8")).matchAll(/(--[A-Za-z0-9_-]+)\s*:/g)].map((match) => match[1]!),
+        ),
+      );
+    const uiCustomProperties = declaredIn(readCssFiles(uiStylesRoot));
+    // @k2b/ui v2 keeps its tokens beside its primitives (`src/v2/v2.css`). Cloud's shared stylesheets read them, to hand
+    // a v2 page its app colour, and so does a screen ported from its mockup in its `*.port.css`; an app's app.css builds
+    // v2 with the primitives and reads no v2 token itself.
+    const uiV2CustomProperties = declaredIn(readCssFiles(join(packagesRoot, "ui", "src", "v2")));
+    const shared = new Set(sharedStylesheets);
 
     // The UI workspace controller owns these at runtime: it writes the saved and resized widths inline on each
     // workspace. Applications may each give their own workspace a different starting width below that.
     const uiRuntimeProperties = new Set(["--k2b-workspace-sidebar-width"]);
+    // A v2 token's default lives in v2.css; Cloud's shared stylesheets set it for a scope of their own, such as the
+    // panel's 16 px text edge or the edge of v2 blocks in a capability view, as they override the v1 theme tokens.
     for (const [property, owners] of customPropertyOwners) {
-      if (owners.size < 2 || uiCustomProperties.has(property) || uiRuntimeProperties.has(property)) continue;
+      if (owners.size < 2 || uiCustomProperties.has(property) || uiV2CustomProperties.has(property) || uiRuntimeProperties.has(property))
+        continue;
       report(
         [...owners][0]!,
         `${property} has multiple owner files: ${[...owners].map((file) => relative(workspaceRoot, file)).join(", ")}`,
@@ -259,6 +291,7 @@ export const rule: Rule = {
       "--mail-tag", // MailConversationRow.tsx: the color of each tag chip
       "--mail-peer-color", // MailComposer.tsx: the caret colour of a person writing along in a shared draft
       "--mail-list-share", // MailListHandle.tsx: the person's list share in percent, rendered as a style rule
+      "--gs-list-w", // global-search.port.tsx: the result list's dragged width, from the k2b-search-layout cookie
       "--mail-upload-progress", // MailComposerAttachments.tsx: how far an upload got, as the fill of its bar
       "--cloud-panel-width-set", // Layout.tsx and browser/panel-slot.ts: the panel width the reader saved
       "--assistant-waiting-accent", // AssistantWaitingStrip.tsx: the accent of the app that asks
@@ -270,8 +303,20 @@ export const rule: Rule = {
       "--ai-code-live-lines", // ai/chat/code-steps.tsx: the lines a Code file Gustav still writes will show once written
       "--cloud-search-end", // blocks/search-toggle.tsx: how far an opened table search may reach from the head's end
       "--cloud-blocks-image-ratio", // blocks/BlockTree.tsx: the place an Image block declares with its ratio
+      "--cloud-blocks-color", // blocks/BlockKinds.tsx: the data colour of a list row, a place, or the app that answers
     ]);
     for (const [property, consumers] of customPropertyReferences) {
+      if (property.startsWith("--k2-")) {
+        for (const consumer of consumers)
+          if (!shared.has(consumer) && !consumer.endsWith(".port.css"))
+            report(
+              consumer,
+              `${property} is a @k2b/ui v2 token; only Cloud's shared stylesheets and a ported screen's *.port.css read it, an app uses the v2 primitives`,
+            );
+        if (!uiV2CustomProperties.has(property) && !customPropertyOwners.has(property))
+          report([...consumers][0]!, `${property} is referenced but has no CSS or documented runtime owner`);
+        continue;
+      }
       if (customPropertyOwners.has(property) || uiCustomProperties.has(property)) continue;
       if (runtimePropertyPrefixes.some((prefix) => property.startsWith(prefix))) continue;
       if (componentRuntimeProperties.has(property)) continue;

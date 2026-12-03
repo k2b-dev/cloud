@@ -1,0 +1,97 @@
+import { installPageSwap } from "@k2b/ssr/nav";
+import { LocaleProvider } from "@k2b/ui";
+import { render } from "solid-js/web";
+import { EMPTY_BASE, FIXTURE_NOW, FIXTURE_TIME_ZONE, SWITCHER, WERKSTATT_ACCESS, WERKSTATT_BASE } from "./_fixtures/bases";
+import { fixtureFieldsStore } from "./_fixtures/fields-store";
+import { FORMULA_EXAMPLES, PEOPLE, TABLE_CONFIGS, WERKSTATT } from "./_fixtures/werkstatt";
+import BaseHome from "./bases/BaseHome";
+import BaseSettings from "./bases/BaseSettings";
+import FirstStart from "./bases/FirstStart";
+import ConfigPending from "./config/ConfigPending";
+import FieldsScreen from "./config/FieldsScreen";
+import { apiFieldsStore } from "./config/fields-store";
+import { v2Messages } from "./messages";
+import { BASE_SETTINGS_TABS, GRIDS_V2_BASE } from "./paths";
+import RecordScreen, { type RecordScreenProps } from "./record/RecordScreen";
+import TableScreen, { type TableScreenProps } from "./table/TableScreen";
+
+/**
+ * The Grids v2 screens for a browser test, rendered for the page's address as the server renders them, from the
+ * fixtures of the base "Werkstatt". Each screen adds its address here. The base pages read the stored bases of
+ * `_fixtures/bases.ts`; `?as=read` shows them to a reader.
+ */
+const host = document.getElementById("root");
+if (!host) throw new Error("Missing harness root");
+const params = new URLSearchParams(location.search);
+const [baseId, tableId, area, configTab] = location.pathname.slice(GRIDS_V2_BASE.length + 1).split("/");
+const stored = [WERKSTATT_BASE, EMPTY_BASE].find((base) => base.id === baseId);
+const base = stored && params.get("as") === "read" ? { ...stored, permission: "read" as const } : stored;
+const settingsTab = tableId === "einstellungen" ? BASE_SETTINGS_TABS.find((tab) => tab === (area ?? "allgemein")) : undefined;
+const config = baseId === WERKSTATT.id ? TABLE_CONFIGS[tableId ?? ""] : undefined;
+// The table and record pages read a real engine in the test (_fixtures/werkstatt-engine.ts): it serves their props.
+const records = baseId === WERKSTATT.id && tableId !== undefined && tableId !== "einstellungen" && area !== "konfiguration";
+// the table and record pages move between each other as in Cloud, with the shell's page swap installed
+if (records) installPageSwap();
+const view = records
+  ? await fetch(`/__grids-view${location.pathname}${location.search}`).then((response) => (response.ok ? response.json() : undefined))
+  : undefined;
+
+render(
+  () => (
+    <LocaleProvider locale="de">
+      {view && area === undefined ? (
+        <TableScreen base={WERKSTATT} {...(view as Omit<TableScreenProps, "base">)} />
+      ) : view ? (
+        <RecordScreen base={WERKSTATT} timeZone="Europe/Berlin" {...(view as Omit<RecordScreenProps, "base" | "timeZone">)} />
+      ) : !baseId ? (
+        <FirstStart />
+      ) : base && !tableId ? (
+        <BaseHome
+          liveCursor={params.has("live") ? "0" : undefined}
+          base={base}
+          bases={SWITCHER}
+          members={4}
+          now={FIXTURE_NOW}
+          timeZone={FIXTURE_TIME_ZONE}
+          create={params.get("new") === "table"}
+        />
+      ) : base && settingsTab ? (
+        <BaseSettings
+          liveCursor={params.has("live") ? "0" : undefined}
+          base={base}
+          bases={SWITCHER}
+          tab={settingsTab}
+          entries={WERKSTATT_ACCESS}
+        />
+      ) : area === "konfiguration" && config && configTab === "regeln" ? (
+        <ConfigPending base={WERKSTATT} config={config} tab="regeln" />
+      ) : area === "konfiguration" && config ? (
+        <FieldsScreen
+          liveCursor={params.has("live") ? "0" : undefined}
+          base={WERKSTATT}
+          config={config}
+          field={params.get("field") ?? undefined}
+          store={
+            params.has("live")
+              ? apiFieldsStore(
+                  WERKSTATT.id,
+                  config.id,
+                  () => v2Messages.resolve(["de"]).t,
+                  () => "de",
+                )
+              : fixtureFieldsStore(
+                  config,
+                  { ...PEOPLE.anna },
+                  () => v2Messages.resolve(["de"]).t,
+                  () => "de",
+                )
+          }
+          examples={FORMULA_EXAMPLES}
+        />
+      ) : (
+        <p>unknown harness address</p>
+      )}
+    </LocaleProvider>
+  ),
+  host,
+);

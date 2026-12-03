@@ -1,6 +1,11 @@
 @import "tailwindcss";
 @import "@k2b/ui/styles.css";
+/* @k2b/ui v2 (provisional) beside v1: its own `.k2-ui` scope and `k2-` namespace, so neither touches the other. */
+@import "@k2b/ui/v2.css";
 @plugin "@tailwindcss/typography";
+
+@import "./v2-app-ink.css";
+@import "./minimal-layout.css";
 
 /* global.css carries the Cloud shell, integration surfaces, and shared app
    utilities. Portable UI primitives live in @k2b/ui. This stylesheet is
@@ -11,7 +16,7 @@
 @custom-variant dark (&:where(.dark, .dark *));
 @custom-variant light (html:not(.dark) &);
 
-/* IBM Plex font-face rules are emitted as `/public/fonts.css` during the core
+/* Onest and Geist Mono font-face rules are emitted as `/public/fonts.css` during the core
    build. Keeping them out of global.css avoids Bun inlining the font binaries
    as base64 into the render-blocking stylesheet. */
 /* Tabler icon font rules are emitted as `/public/tabler-icons.css` during the
@@ -30,10 +35,14 @@
 @import "./effects.css";
 @import "./approvals.css";
 @import "./blocks.css";
+@import "./blocks.port.css";
+@import "./blocks-panels.port.css";
 @import "./code-page.css";
+@import "./code-project.port.css";
 @import "./feat-code.css";
 @import "./input.css";
 @import "./resource-search.css";
+@import "./search-dialog.port.css";
 @import "./file-chooser.css";
 @import "./profile-picture.css";
 @import "./panel.css";
@@ -44,7 +53,7 @@
   --color-selection-bg: rgb(147 197 253 / 0.45);
   --color-selection-fg: rgb(15 23 42);
 
-  /* Type system — IBM Plex family.
+  /* Type system — Onest and Geist Mono.
      - Sans: default body / UI text (readable, neutral, slight personality)
      - Mono: code, IDs, technical values (matches sans proportions)
      - Condensed: badges, tags, dense labels where Sans is too wide
@@ -52,9 +61,9 @@
      Tailwind 4 derives `font-sans` / `font-mono` / `font-condensed`
      utilities from these tokens. CSS consumers can also reference them
      via `var(--font-sans)` etc. (e.g. CodeMirror theme overrides). */
-  --font-sans: "IBM Plex Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --font-condensed: "IBM Plex Sans Condensed", "IBM Plex Sans", system-ui, sans-serif;
+  --font-sans: "Onest", "Onest Fallback", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-condensed: "IBM Plex Sans Condensed", "Onest", "Onest Fallback", system-ui, sans-serif;
 }
 
 .cloud-app-canvas {
@@ -164,14 +173,14 @@ pre:not(.font-sans) {
   font-family: var(--font-mono);
 }
 
-/* stdlib charts: make the SVG fill its wrapping element.
-   stdlib emits `<svg viewBox="0 0 W H">` without `width`/`height`
+/* @k2b/ui charts: make the SVG fill its wrapping element.
+   The chart core emits `<svg viewBox="0 0 W H">` without `width`/`height`
    attributes, which would otherwise fall back to the browser's
    replaced-element default (300×150) and either overflow tiny
    containers or sit dwarfed inside wider ones. `display: block`
    stops the inline-baseline gap; `width/height: 100%` lets the
    container's CSS box drive the SVG size, and the `<Chart>`
-   wrapper passes the measured pixel dimensions back to stdlib so
+   wrapper passes the measured pixel dimensions back to the core so
    the viewBox matches — no aspect distortion, no letterboxing. */
 .stdlib-chart {
   display: block;
@@ -192,9 +201,9 @@ pre:not(.font-sans) {
   --stdlib-chart-c8: #ef4444;
 }
 
-/* stdlib charts — dark-mode overrides.
+/* @k2b/ui charts — dark-mode overrides.
 
-   stdlib's embedded <style> hardcodes a light-mode `color: #1f2937`
+   The chart core's embedded <style> hardcodes a light-mode `color: #1f2937`
    on .stdlib-chart and `stroke: white` on slice/point/outlier
    separators. The hardcoded color leaves axis labels / tick text
    unreadable on a dark background, and white slice strokes look
@@ -202,13 +211,13 @@ pre:not(.font-sans) {
    with higher specificity (parent `.dark` selector beats the
    embedded one-class rule).
 
-   Why specificity matters: stdlib's <style> lives INSIDE the SVG,
+   Why specificity matters: the core's <style> lives INSIDE the SVG,
    so its rules are part of the document. Both rule sets have one
    class selector each (`.stdlib-chart`), and the embedded one is
    parsed AFTER global.css — without raising specificity here, the
    embedded rule would win and dark mode would stay broken. The
    `.dark` parent on `<html>` (set by the platform's theme toggle)
-   bumps these rules to two classes, beating stdlib's one-class
+   bumps these rules to two classes, beating the core's one-class
    embedded defaults cleanly. */
 .dark .stdlib-chart {
   color: rgb(228 228 231); /* zinc-200 — readable on zinc-950 */
@@ -222,17 +231,17 @@ pre:not(.font-sans) {
   stroke: rgb(9 9 11);
 }
 
-/* stdlib charts — scientific data-viz refinement.
+/* @k2b/ui charts — scientific data-viz refinement.
 
-   stdlib already renders the structure (gridlines, axes, ticks, flat
+   The chart core already renders the structure (gridlines, axes, ticks, flat
    fills); the only thing missing for a precise "measurement" look is
    the typography. Numeric axis ticks + bar values read as monospaced,
    tabular figures so columns of numbers line up the way they do in a
    plotting tool. Two-class selectors (`.stdlib-chart .stdlib-chart-…`)
-   beat stdlib's one-class embedded <style> the same way the dark-mode
-   overrides above do. font-family is otherwise unset by stdlib, so the
+   beat the core's one-class embedded <style> the same way the dark-mode
+   overrides above do. font-family is otherwise unset by the core, so the
    chart would inherit the app sans — we pin the numeric labels to the
-   platform mono stack (IBM Plex Mono via `/public/fonts.css`). */
+   platform mono stack (Geist Mono via `/public/fonts.css`). */
 .stdlib-chart .stdlib-chart-tick-label,
 .stdlib-chart .stdlib-chart-bar-value,
 .stdlib-chart .stdlib-chart-axis-label {
@@ -331,6 +340,16 @@ solid-island {
   display: contents;
 }
 
+/* The profile button's avatar stands in its row but not in its name: its initials are drawn from
+   `--profile-initials`, so they are no words on the button (ProfilePreferences.tsx). */
+.layout-profile-preferences__avatar {
+  --profile-initials: "";
+  display: contents;
+}
+.layout-profile-preferences__avatar > .k2b-avatar::after {
+  content: var(--profile-initials);
+}
+
 /* Cloud has three shell modes. Phones, below md, get the header and no rail.
    From md, signed-in people get the 56 px rail instead of the header: up to
    1023 px the rail sits in a rounded container beside the app as a rounded
@@ -412,6 +431,45 @@ solid-island {
   /* Dark: a faint top edge keeps the card apart from the dark gradient. */
   .dark .cloud-app-canvas[data-layout-authenticated] .layout-content-main {
     border-top-color: var(--k2b-border);
+  }
+  /* A page without its card (`Layout surface={false}`, the start page): its content stands on the gradient, its
+     tiles are the cards. */
+  .cloud-app-canvas[data-layout-authenticated][data-layout-plain] .layout-content-main {
+    border-top-color: transparent;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  /* The room of the phone bar's search, panel and app menu at its end: three 2 rem buttons, their gaps and the bar's
+     edge. Set on the canvas, so the bar and the content below it read the same width. */
+  .cloud-app-canvas[data-layout-authenticated] {
+    --cloud-phone-bar-controls: 7.5rem;
+  }
+  /* An open v2 detail brings its way back (the part `Back`, such as "‹ Posteingang"); it takes the title's place in
+     the phone bar. The bar keeps only its controls and stands over the card's first row, where the way back is; the
+     card starts at the top. The chain is Layout's own order: the bar, the page trail's data, the row of the way up,
+     the content. The `:has()` asks from the bar, not from the shell (css-has-scope). A banner between the bar and the
+     content breaks the chain: the bar and the way back then keep their own rows. The bar stays inside the canvas's
+     safe area, like the card. Apps change nothing. */
+  .cloud-app-canvas[data-layout-authenticated]
+    .layout-header:has(+ [data-k2b-page-trail] + .layout-page-head + .layout-content-main [data-k2-part="Back"]) {
+    position: absolute;
+    top: env(safe-area-inset-top, 0px);
+    right: env(safe-area-inset-right, 0px);
+    z-index: 1;
+    & :is(.layout-header-title, .layout-header-title-menu) {
+      display: none;
+    }
+  }
+  /* The way back is as high as the bar's row, and its name ends before the bar's controls. */
+  .cloud-app-canvas[data-layout-authenticated]
+    .layout-header
+    + [data-k2b-page-trail]
+    + .layout-page-head
+    + .layout-content-main
+    [data-k2-part="Back"] {
+    height: 2.875rem;
+    padding-right: var(--cloud-phone-bar-controls);
   }
 }
 
@@ -507,7 +565,16 @@ solid-island {
   opacity: 0.7;
 }
 
+/* The page's menu "…" in the phone bar: there only where the page has one (Layout marks it on its shell). As strong
+   as the dropdown's own display (`.k2b-ui .k2b-dropdown`), and after it. */
+.k2b-ui .layout-header-page-menu {
+  display: none;
+}
+
 @media not all and (min-width: 48rem) {
+  .layout-shell-content[data-page-menu] .layout-header .layout-header-page-menu {
+    display: flex;
+  }
   /* Layout marks a page with workspace navigation on its shell. */
   .layout-shell-content[data-workspace-navigation] .layout-header-title {
     display: none;
@@ -736,6 +803,10 @@ solid-island {
       display: inline-flex;
       flex: none;
     }
+    /* the search's caps are drawn from `data-key`, so they are no words on its button (GlobalSearchTrigger.tsx) */
+    & .rail-item-keys .k2b-kbd__key::before {
+      content: attr(data-key);
+    }
     & [data-cloud-rail-apps] > [role="separator"] {
       background: transparent !important;
     }
@@ -751,7 +822,7 @@ solid-island {
       flex: 1;
       min-width: 0;
     }
-    & :is(.layout-profile-preferences__link, .layout-profile-preferences__dropdown-trigger) > .k2b-avatar[data-size] {
+    & :is(.layout-profile-preferences__link, .layout-profile-preferences__dropdown-trigger) > .layout-profile-preferences__avatar > .k2b-avatar[data-size] {
       flex: none;
       width: 1.25rem;
       height: 1.25rem;
@@ -917,6 +988,8 @@ solid-island {
 .cloud-mobile-menu .k2b-dialog__close { width: 2.75rem; height: 2.75rem; flex-shrink: 0; }
 
 .cloud-mobile-menu .k2b-panel-dialog__body { padding: .75rem 1rem 1rem; }
+/* "Search everywhere" leads the sheet while the page's own search holds the phone bar's search button. */
+.cloud-mobile-menu__search { width: 100%; margin-bottom: .75rem; }
 .cloud-mobile-apps { display: flex; flex-direction: column; gap: 1rem; }
 .cloud-mobile-apps .launchpad-tools { display: flex; align-items: center; gap: .5rem; }
 .cloud-mobile-apps .launchpad-tools > :first-child { flex: 1; min-width: 0; }

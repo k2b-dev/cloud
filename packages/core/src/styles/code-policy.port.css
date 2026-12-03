@@ -1,0 +1,484 @@
+/* MOCKUP PORT (30.11.): Administration › Code › Richtlinie and Gruppen from the approved mockup cloud-dev/code-admin v13
+   (`#policy`, `#policy-save`, `#group`; mock `.sec`, `.presets`, `.prow`, `.choice`, `.grp`, `.fixed`, `.unsaved`,
+   `.ctx`, `.hist`, `.bar`, `.lrow`), ported nearly 1:1. Values map to @k2b/ui v2 tokens where one exists; the rest keep
+   the mockup's number: 320 px context column, 4 preset columns, 28 px choice segments, 14 px row padding, 620 px
+   sentence measure. It reads tokens only and never names a v2 class. Scope: `.cpo` inside the screen's Canvas. */
+
+.cpo {
+  --cpo-app: var(--k2-app, var(--k2-blue));
+  --cpo-tint2: color-mix(in srgb, var(--cpo-app) 10%, var(--k2-surface));
+  --cpo-n700: color-mix(in srgb, var(--k2-n600) 50%, var(--k2-n800));
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+  height: 100%;
+  display: flex;
+  min-height: 0;
+}
+.cpo :where(h1, h2, h3, p, dl, dd, ul) {
+  margin: 0;
+  padding: 0;
+}
+.cpo :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+.cpo :focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: var(--k2-r-mark);
+}
+.cpo i.ti {
+  font-style: normal;
+  line-height: 1;
+}
+.cpo-muted {
+  color: var(--k2-n500);
+}
+.cpo-link {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* ── the page: the policy scrolls in its column, the recent changes stand beside it (mock `.cols`, `.ctx`) ── */
+.cpo-main {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+.cpo-ctx {
+  width: 320px;
+  flex: none;
+  border-left: 1px solid var(--k2-line);
+  overflow: auto;
+}
+.cpo-sec {
+  padding: 20px 24px;
+  border-bottom: 1px solid var(--k2-line);
+}
+.cpo-sec:last-of-type {
+  border-bottom: 0;
+}
+.cpo-ctx .cpo-sec {
+  padding: 18px 20px;
+}
+.cpo-sec h2 {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  margin: 0 0 4px;
+  color: var(--k2-n950);
+}
+.cpo-lead {
+  color: var(--k2-n600);
+  max-width: 720px;
+}
+.cpo-sec > .cpo-lead + * {
+  margin-top: 14px;
+}
+.cpo-note {
+  margin-top: 10px;
+  color: var(--k2-n500);
+}
+.cpo-notices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px 24px 0;
+}
+.cpo-notices:empty {
+  display: none;
+}
+
+/* ── presets: four options side by side, the one in force with a filled point (mock `.presets`) ── */
+.cpo-presets {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border: 1px solid var(--k2-line-control);
+  border-radius: var(--k2-r-control);
+  overflow: hidden;
+  margin-top: 12px;
+}
+.cpo-presets > label {
+  padding: 12px 14px;
+  border-right: 1px solid var(--k2-line);
+  display: flex;
+  gap: 10px;
+  cursor: pointer;
+}
+.cpo-presets > label:last-child {
+  border-right: 0;
+}
+.cpo-presets > label:has(input:disabled) {
+  cursor: default;
+}
+.cpo-presets input {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin: 1px 0 0;
+  border-radius: 50%;
+  border: 1.5px solid var(--k2-n300);
+  flex: none;
+  background: var(--k2-surface);
+}
+.cpo-presets input:checked {
+  border: 5px solid var(--k2-blue);
+}
+.cpo-presets input:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+}
+.cpo-t1 {
+  font-weight: 600;
+  color: var(--k2-n950);
+}
+.cpo-t2 {
+  color: var(--k2-n600);
+  font-size: 12px;
+  line-height: 16px;
+  margin-top: 2px;
+}
+.cpo-presets :is(.cpo-t1, .cpo-t2) {
+  display: block;
+}
+
+/* ── buttons of the port: Discard, Save, add a group (mock `.btn`, `.btn.primary`, `.btn.icon.quiet`) ── */
+.cpo-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--k2-line-control);
+  border-radius: var(--k2-r-control);
+  background: var(--k2-surface);
+  color: var(--k2-text);
+  font: inherit;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.cpo-btn[data-primary] {
+  background: var(--k2-blue);
+  border-color: var(--k2-blue);
+  color: var(--k2-white, #fff);
+}
+.cpo-btn[data-quiet] {
+  width: 32px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--k2-n600);
+}
+.cpo-btn[data-quiet]:hover {
+  background: var(--k2-n100);
+}
+.cpo-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.cpo-btn[aria-busy="true"] {
+  cursor: progress;
+}
+
+/* ── one row of the policy: its name, how many Code use it, what follows from it, and its value (mock `.prow`) ── */
+.cpo-prow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 24px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--k2-line-subtle);
+  align-items: start;
+}
+.cpo-prow:last-child {
+  border-bottom: 0;
+}
+.cpo-lbl {
+  font-weight: 600;
+  color: var(--k2-n950);
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.cpo-use {
+  font-weight: 400;
+  color: var(--k2-n500);
+  font-size: 12px;
+}
+.cpo-cons {
+  color: var(--cpo-n700);
+  max-width: 620px;
+  margin-top: 2px;
+}
+.cpo-was {
+  font-size: 12px;
+  line-height: 16px;
+  margin-top: 4px;
+  text-align: right;
+  color: var(--k2-n500);
+}
+.cpo-grp {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  color: var(--k2-n600);
+  font-size: 12px;
+  line-height: 16px;
+  align-items: center;
+}
+
+/* ── the three values of a row side by side, the chosen one raised; "Nie" in its colour (mock `.choice`) ── */
+.cpo-choice {
+  display: inline-flex;
+  background: var(--k2-n100);
+  border-radius: var(--k2-r-control);
+  padding: 2px;
+  gap: 2px;
+  flex: none;
+  border: 0;
+  margin: 0;
+  min-width: 0;
+}
+.cpo-choice label {
+  position: relative;
+  height: 28px;
+  padding: 0 11px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 6px;
+  color: var(--k2-n600);
+  white-space: nowrap;
+  font-weight: 500;
+  cursor: pointer;
+}
+.cpo-choice input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  cursor: inherit;
+}
+.cpo-choice label:has(input:checked) {
+  background: var(--k2-surface);
+  color: var(--k2-n950);
+  box-shadow: 0 0 0 1px var(--k2-line);
+}
+.cpo-choice label[data-never]:has(input:checked) {
+  color: var(--k2-bad);
+}
+.cpo-choice label[data-changed]:has(input:checked) {
+  box-shadow: 0 0 0 1.5px var(--k2-blue);
+}
+.cpo-choice label:has(input:focus-visible) {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 1px;
+}
+.cpo-choice:disabled label {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* ── reading and changing: folded under one line that says how they stand (mock "Lesen und Ändern") ── */
+.cpo-fold > summary {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  cursor: pointer;
+  list-style: none;
+}
+.cpo-fold > summary::-webkit-details-marker {
+  display: none;
+}
+.cpo-fold > summary h2 {
+  margin: 0;
+}
+.cpo-fold > summary .cpo-end {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--k2-n500);
+}
+.cpo-fold[open] .cpo-show,
+.cpo-fold:not([open]) .cpo-hide {
+  display: none;
+}
+.cpo-fold[open] .cpo-chev {
+  transform: rotate(180deg);
+}
+.cpo-fold > p {
+  margin-top: 4px;
+}
+.cpo-fixed {
+  color: var(--k2-n800);
+}
+
+/* ── an unsaved change: how many, what it pauses, Discard and Save at the column's foot (mock `.unsaved`) ── */
+.cpo-spacer {
+  flex: 1;
+}
+.cpo-unsaved {
+  position: sticky;
+  bottom: 0;
+  background: var(--k2-surface);
+  border-top: 1px solid var(--k2-line);
+  padding: 12px 24px;
+  display: flex;
+  gap: 16px;
+  align-items: center;
+}
+.cpo-unsaved .cpo-w {
+  flex: 1;
+  min-width: 0;
+}
+.cpo-unsaved b {
+  font-weight: 600;
+}
+.cpo-unsaved .cpo-m {
+  color: var(--k2-n600);
+  margin-top: 2px;
+}
+
+/* ── recent changes: who changed which row from what to what (mock `.hist`) ── */
+.cpo-ctx h2 {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.cpo-hist {
+  display: flex;
+  gap: 10px;
+  padding: 8px 0;
+  align-items: flex-start;
+}
+.cpo-hist .cpo-b {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cpo-hist .cpo-w {
+  color: var(--k2-n500);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* ── groups: the list with its bar, the open group's rows beside it (mock `.bar`, `.lrow`) ── */
+.cpo-list {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  overflow: auto;
+}
+.cpo-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 16px 8px 24px;
+  border-bottom: 1px solid var(--k2-line);
+}
+.cpo-stmt {
+  font-weight: 500;
+  color: var(--k2-text);
+  flex: 1;
+  min-width: 0;
+}
+.cpo-lrow {
+  display: flex;
+  gap: 12px;
+  padding: 12px 16px 12px 24px;
+  border-bottom: 1px solid var(--k2-line-subtle);
+  align-items: flex-start;
+}
+.cpo-lrow:last-child {
+  border-bottom: 0;
+}
+a.cpo-lrow:hover {
+  background: var(--k2-n50);
+}
+.cpo-lrow[aria-current="page"] {
+  background: var(--cpo-tint2);
+}
+.cpo-lrow .cpo-body {
+  flex: 1;
+  min-width: 0;
+}
+.cpo-lrow .cpo-t1 {
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cpo-lrow .cpo-t2 {
+  font-size: inherit;
+  line-height: inherit;
+}
+.cpo-empty {
+  padding: 56px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: 520px;
+  color: var(--k2-n600);
+}
+
+@container (max-width: 1080px) {
+  .cpo-ctx {
+    display: none;
+  }
+}
+@container (max-width: 600px) {
+  .cpo-presets {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cpo-presets > label:nth-child(2) {
+    border-right: 0;
+  }
+  .cpo-presets > label:nth-child(-n + 2) {
+    border-bottom: 1px solid var(--k2-line);
+  }
+  .cpo-prow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cpo-choice {
+    justify-self: start;
+    max-width: 100%;
+  }
+  /* a group's four values stay on one line on the phone: narrower segments, never a value alone on a second line */
+  .cpo-choice label {
+    padding: 0 8px;
+  }
+  .cpo-was {
+    text-align: left;
+  }
+}
+@container (max-width: 640px) {
+  .cpo-sec,
+  .cpo-notices {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .cpo-bar,
+  .cpo-lrow {
+    padding-left: 16px;
+  }
+  .cpo-unsaved {
+    padding: 12px 16px;
+    flex-wrap: wrap;
+  }
+  /* the sentence takes the whole line; Discard and Save stand under it, Save at the end (the mockup squeezed the
+     sentence beside both buttons into a column of single words) */
+  .cpo-unsaved .cpo-w {
+    flex-basis: 100%;
+  }
+  .cpo-unsaved [data-primary] {
+    margin-left: auto;
+  }
+}

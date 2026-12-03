@@ -1,5 +1,6 @@
 import { sql } from "@k2b/cloud";
 import { requireConfirmedBrowserSignIn, toPgTextArray } from "@k2b/cloud/services";
+import { reservedEmergencyIdentitySql } from "@k2b/cloud/services/accounts/identity";
 import type { OAuthClient, OAuthScope } from "@/contracts";
 import * as clients from "./clients";
 import { rejectBrowserSignIn } from "./sign-in";
@@ -76,11 +77,13 @@ export const create = async (params: {
       ${lasting ? params.browserSignIn?.sid : null}::uuid,
       CASE WHEN ${lasting} THEN now() ELSE NULL END
     FROM oauth.clients client
+    JOIN auth.users u ON u.id=${userId}::uuid
     WHERE client.client_id = ${clientId}
+      AND NOT ${reservedEmergencyIdentitySql("u")}
     RETURNING code
   `;
 
-  if (!row) throw new Error("OAuth client no longer exists");
+  if (!row) return rejectBrowserSignIn("FORBIDDEN");
   return row.code;
 };
 
@@ -169,6 +172,20 @@ export const consume = async (params: {
     nonce: row.nonce,
     authorityGrant: { kind: "authorization_code", code, nonce: authorityNonce },
   };
+};
+
+/**
+ * End the codes of a client that have not issued tokens yet, of one person or of everyone, whether or not they were
+ * already exchanged: a disconnect also stops the sign-ins that are still on their way. Runs in the caller's transaction.
+ */
+export const expireUnissued = async (params: { db: typeof sql; clientId: string; userId: string | null }): Promise<void> => {
+  await params.db`
+    UPDATE oauth.codes
+    SET expires_at = LEAST(expires_at, 'epoch'::timestamptz)
+    WHERE client_id = ${params.clientId}
+      AND (${params.userId}::uuid IS NULL OR user_id = ${params.userId}::uuid)
+      AND authority_issued_at IS NULL
+  `;
 };
 
 /**

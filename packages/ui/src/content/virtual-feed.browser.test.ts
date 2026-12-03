@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { browserName, launchBrowser } from "../../test/browser";
+import { browserName, launchBrowser, settled } from "../../test/browser";
 
 // Keeping the reading position is a layout result: rows measure in a real engine, and the probe reads every row's
 // place at the end of each frame, after the feed's measure-and-correct pass and right before paint.
@@ -157,6 +157,7 @@ const list = () =>
             setItems(all.slice(first, next));
           })
       : undefined,
+    stickySeparators: options.sticky,
     // A day separator every fifth entry, so that several show at once.
     separator: options.separators
       ? (item, previous) =>
@@ -508,6 +509,7 @@ const open = async (
     future?: number;
     locale?: string;
     separators?: boolean;
+    sticky?: boolean;
     marker?: string;
     cached?: boolean;
     measureMount?: boolean;
@@ -585,6 +587,25 @@ describe(`VirtualFeed in ${browserName}`, () => {
     expect(await page.locator(".k2b-virtual-feed__end").count()).toBe(0);
     await close(page);
   }, 30_000);
+
+  test("a feed shorter than its viewport stands at its end and repeats no separator at the top", async () => {
+    const page = await open({ count: 3, separators: true, sticky: true });
+    await settled(page);
+    const found = await page.evaluate(() => {
+      const viewport = feed.viewport().getBoundingClientRect();
+      const items = [...document.querySelectorAll(".k2b-virtual-feed__item")].map((item) => item.getBoundingClientRect());
+      return {
+        above: items[0]!.top - viewport.top,
+        below: viewport.bottom - items.at(-1)!.bottom,
+        sticky: document.querySelectorAll(".k2b-virtual-feed__sticky .k2b-virtual-feed__separator").length,
+      };
+    });
+    // the free room stands above the items, none below them; the first separator stands in its row only
+    expect(found.above).toBeGreaterThan(100);
+    expect(Math.abs(found.below)).toBeLessThanOrEqual(1);
+    expect(found.sticky).toBe(0);
+    await close(page);
+  });
 
   test("the frame probe sees a shift made in the same task as the change it watches", async () => {
     const page = await open();

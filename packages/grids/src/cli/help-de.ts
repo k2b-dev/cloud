@@ -21,8 +21,7 @@ export const GRIDS_CLI_HELP_DE: Readonly<Record<string, string>> = {
   "Add a comment to a record": "Einen Kommentar zu einem Datensatz hinzufügen",
   "Allow live or deleted records": "Aktive oder gelöschte Datensätze zulassen",
   "Allowed sources: all, none, or direct,form,workflow": "Erlaubte Quellen: all, none oder direct,form,workflow",
-  "Also show grants of resource-bound service accounts in text output.":
-    "Freigaben ressourcengebundener Dienstkonten zusätzlich in der Textausgabe anzeigen.",
+  "Also show grants of API keys in text output.": "Zugriff von API Keys zusätzlich in der Textausgabe anzeigen.",
   "Already destroyed bytes cannot be recovered.": "Bereits vernichtete Bytes können nicht wiederhergestellt werden.",
   "Anyone with the link, including anonymous users": "Alle mit dem Link, auch anonyme Personen",
   "App name": "Name der App",
@@ -381,8 +380,8 @@ export const GRIDS_CLI_HELP_DE: Readonly<Record<string, string>> = {
     'Übergib ein teilweises Create-JSON-Objekt, zum Beispiel {"name":"New label"}, {"enabled":false} oder {"config":{"kind":"bulk","input":"items"}}. Führe `cld grids workflows reference` aus, um die Formen von config zu sehen.',
   "Pass a table and draft body, or also pass a saved template to use its source/html/header/footer/page CSS defaults before applying overrides.":
     "Übergib eine Tabelle und einen Entwurfs-Body oder zusätzlich eine gespeicherte Vorlage, um deren Standardwerte für source/html/header/footer/Seiten-CSS zu verwenden, bevor Überschreibungen angewendet werden.",
-  "Pass field public IDs or {data,inlineCreates?,idempotencyKey?}. Reuse the exact body and key after an uncertain result. --record edits an existing record through the Form and requires --yes, version and idempotencyKey in the body; inlineUpdates use each child's recordId, version and data.":
-    "Übergib öffentliche Feld-IDs oder {data,inlineCreates?,idempotencyKey?}. Verwende nach einem unsicheren Ergebnis exakt denselben Body und Schlüssel erneut. --record bearbeitet einen bestehenden Datensatz über das Formular und erfordert --yes sowie version und idempotencyKey im Body; inlineUpdates verwenden recordId, version und data des jeweiligen Kinddatensatzes.",
+  "Pass field public IDs or {data,inlineCreates?,idempotencyKey?}. Required checkbox inputs must be true. Reuse the exact body and key after an uncertain result. --record edits an existing record through the Form and requires --yes, version and idempotencyKey in the body; inlineUpdates use each child's recordId, version and data.":
+    "Übergib öffentliche Feld-IDs oder {data,inlineCreates?,idempotencyKey?}. Erforderliche Checkbox-Eingaben müssen true sein. Verwende nach einem unsicheren Ergebnis exakt denselben Body und Schlüssel erneut. --record bearbeitet einen bestehenden Datensatz über das Formular und erfordert --yes sowie version und idempotencyKey im Body; inlineUpdates verwenden recordId, version und data des jeweiligen Kinddatensatzes.",
   'Pass one JSON object: scanner {"name":"Scan","config":{"kind":"scanner","inputSources":{"item":{"kind":"scan","value":"record","resolve":{"by":"scanCode"}}}},"enabled":true}; bulk {"name":"Bulk","config":{"kind":"bulk","input":"items"}}; correction {"name":"Create correction","config":{"kind":"record","input":"original","profile":"correctionDraft","intent":"correction"}}; cancellation uses the same Record profile with "intent":"cancellation"; fixed customApp {"name":"Refresh","config":{"kind":"customApp","inputMode":"fixed","inputBindings":{"range":"30d"}}}; prompt customApp {"name":"Run","config":{"kind":"customApp","inputMode":"prompt"}}. Run `cld grids workflows reference` for all shapes.':
     'Übergib ein JSON-Objekt: scanner {"name":"Scan","config":{"kind":"scanner","inputSources":{"item":{"kind":"scan","value":"record","resolve":{"by":"scanCode"}}}},"enabled":true}; bulk {"name":"Bulk","config":{"kind":"bulk","input":"items"}}; correction {"name":"Create correction","config":{"kind":"record","input":"original","profile":"correctionDraft","intent":"correction"}}; cancellation verwendet dasselbe Record-Profil mit "intent":"cancellation"; fixed customApp {"name":"Refresh","config":{"kind":"customApp","inputMode":"fixed","inputBindings":{"range":"30d"}}}; prompt customApp {"name":"Run","config":{"kind":"customApp","inputMode":"prompt"}}. Führe `cld grids workflows reference` aus, um alle Formen zu sehen.',
   'Pass {"items":[...]} with at most 100 items. Each item has its own idempotencyKey, externalRef, values, optional ifVersion, and optional audit. Items commit independently and run in order.':
@@ -409,8 +408,8 @@ export const GRIDS_CLI_HELP_DE: Readonly<Record<string, string>> = {
   "Published App public ID from its URL; no base access required":
     "Öffentliche ID der veröffentlichten App aus ihrer URL; kein Zugriff auf die Base erforderlich",
   "Published Combined table public id": "Öffentliche ID der veröffentlichten kombinierten Tabelle",
-  "Raw Grids access is granted on a base. Published Grids Apps have their own read access, including standalone and agent account grants.":
-    "Direkter Grids-Zugriff wird auf einer Base gewährt. Veröffentlichte Grids Apps haben einen eigenen Lesezugriff, auch für eigenständige Dienstkonten und Agentenkonten.",
+  "Raw Grids access is granted on a base. Published Grids Apps have their own read access, including grants to agents.":
+    "Direkter Grids-Zugriff wird auf einer Base gewährt. Veröffentlichte Grids Apps haben einen eigenen Lesezugriff, auch für Agenten.",
   "Read an evidence export status, hashes and coverage": "Status, Hashes und Abdeckung eines Nachweisexports lesen",
   "Read and interact with published Grids Apps": "Veröffentlichte Grids Apps lesen und mit ihnen interagieren",
   "Read and manage comments in published Apps": "Kommentare in veröffentlichten Apps lesen und verwalten",

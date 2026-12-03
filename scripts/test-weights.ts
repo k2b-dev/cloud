@@ -16,6 +16,27 @@ export const parseSuiteTimes = (log: string): Map<string, number> => {
   return times;
 };
 
+/**
+ * Suites a shard's time budget cut, with how long each had run when it was cut: a lower bound of its time. The runner
+ * logs a suite's start (`=== name ===`) and the cut (`Time budget exhausted during name;`), each with its timestamp.
+ */
+export const parseCutSuites = (log: string): Map<string, number> => {
+  const started = new Map<string, number>();
+  const cut = new Map<string, number>();
+  const stamped = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z) (.*)$/;
+  for (const line of log.split(/\r?\n/)) {
+    const match = stamped.exec(line);
+    if (!match) continue;
+    const at = Date.parse(match[1]!);
+    const start = /^=== (.+) ===$/.exec(match[2]!);
+    if (start) started.set(start[1]!, at);
+    const stop = /Time budget exhausted during (.+?);/.exec(match[2]!);
+    const from = stop ? started.get(stop[1]!) : undefined;
+    if (stop && from !== undefined) cut.set(stop[1]!, Math.max(cut.get(stop[1]!) ?? 0, (at - from) / 1000));
+  }
+  return cut;
+};
+
 const github = (args: string[]): string => {
   const result = Bun.spawnSync(["gh-agent", "api", ...args], { stdout: "pipe", stderr: "pipe" });
   if (result.exitCode !== 0) throw new Error(`gh-agent api failed: ${result.stderr.toString().trim() || "could not fetch workflow data"}`);
@@ -31,6 +52,7 @@ export const collectJobTimes = (
   selectedModes: readonly (keyof TestWeights)[] = modes,
 ) => {
   const times = { browser: new Map<string, number>(), unit: new Map<string, number>(), integration: new Map<string, number>() };
+  const cut = { browser: new Map<string, number>(), unit: new Map<string, number>(), integration: new Map<string, number>() };
   for (const job of jobs) {
     if (typeof job !== "object" || job === null || !("name" in job) || typeof job.name !== "string") {
       throw new Error("malformed job response");
@@ -48,19 +70,32 @@ export const collectJobTimes = (
     if (!("id" in job) || typeof job.id !== "number" || !Number.isSafeInteger(job.id) || job.id <= 0) {
       throw new Error(`${job.name}: invalid job id`);
     }
-    for (const [name, seconds] of parseSuiteTimes(readLog(job.id))) {
+    const log = readLog(job.id);
+    for (const [name, seconds] of parseSuiteTimes(log)) {
       times[mode].set(name, Math.max(times[mode].get(name) ?? 0, seconds));
     }
+    for (const [name, seconds] of parseCutSuites(log)) {
+      cut[mode].set(name, Math.max(cut[mode].get(name) ?? 0, seconds));
+    }
   }
-  return times;
+  return { ...times, cut };
 };
 
-/** Replace measured suites with this window's maxima; keep the unexecuted tail and prune deleted suites. */
-export const refreshSuiteWeights = (suites: TestSuite[], previous: Record<string, number>, times: Map<string, number>) =>
+/**
+ * Replace measured suites with this window's maxima; keep the unexecuted tail and prune deleted suites. A suite the
+ * budget cut has no complete time, but it ran at least as long as it was cut after: its weight never stays below that
+ * (#4594: a stale weight kept planning a grown suite into a full shard, which cut it again).
+ */
+export const refreshSuiteWeights = (
+  suites: TestSuite[],
+  previous: Record<string, number>,
+  times: Map<string, number>,
+  cut: Map<string, number> = new Map(),
+) =>
   Object.fromEntries(
     suites
-      .filter((suite) => times.has(suite.name) || previous[suite.name] !== undefined)
-      .map((suite) => [suite.name, times.get(suite.name) ?? previous[suite.name]!] as const)
+      .filter((suite) => times.has(suite.name) || previous[suite.name] !== undefined || cut.has(suite.name))
+      .map((suite) => [suite.name, times.get(suite.name) ?? Math.max(previous[suite.name] ?? 0, cut.get(suite.name) ?? 0)] as const)
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
       .map(([name, seconds]) => [name, Math.round(seconds * 10) / 10] as const),
   );
@@ -72,9 +107,14 @@ export const jobMode = (name: string): keyof TestWeights | undefined => {
 };
 
 /** A shard cannot split a suite, even when more runners are available. */
-export const recommendShardCount = (suites: TestSuite[], table: Record<string, number>, targetMinutes = 15): number | undefined => {
-  if (suites.some((suite) => suiteWeight(suite.name, table) > targetMinutes * 60)) return undefined;
-  for (let total = 1; total <= suites.length; total += 1) {
+export const recommendShardCount = (
+  suites: TestSuite[],
+  table: Record<string, number>,
+  targetMinutes = 15,
+  minimum = 1,
+): number | undefined => {
+  if (suites.length === 0 || suites.some((suite) => suiteWeight(suite.name, table) > targetMinutes * 60)) return undefined;
+  for (let total = minimum; total <= Math.max(minimum, suites.length); total += 1) {
     if (planShards(suites, total, table).every((shard) => shard.seconds <= targetMinutes * 60)) return total;
   }
   return undefined;
@@ -91,7 +131,8 @@ Usage: bun scripts/test-weights.ts --run <id> [<id>...] [--mode browser|unit|int
 Include slow and failed runs, not only green runs. Requires gh-agent authentication.
 Writes scripts/test-weights.json with the maximum seconds per suite in the selected runs, retaining
 previous measurements when the selected runs have no complete observation. Only
-completed suites count; an interrupted suite's runtime is a lower bound.
+completed suites count; a suite the time budget cut keeps at least the time it had
+run when it was cut.
 Plans the current checkout, excluding Grids from integration, and prints the
 smallest shard count at or below 11 minutes for WebKit, 15 for unit/integration.
 The WebKit target reserves 2 minutes for warm-up and a measured 1.61x slowdown
@@ -117,6 +158,7 @@ within the unchanged 20-minute execution budget (contributing/testing.md).`);
   if (runs.length === 0) throw new Error("provide --run <id> [<id>...]; use --help for usage");
 
   const times = { browser: new Map<string, number>(), unit: new Map<string, number>(), integration: new Map<string, number>() };
+  const cut = { browser: new Map<string, number>(), unit: new Map<string, number>(), integration: new Map<string, number>() };
   for (const id of runs) {
     // @json yields one JSON object per line, including when --paginate fetches several pages.
     const jobs = github([
@@ -142,6 +184,9 @@ within the unchanged 20-minute execution budget (contributing/testing.md).`);
       for (const [name, seconds] of observed[mode]) {
         times[mode].set(name, Math.max(times[mode].get(name) ?? 0, seconds));
       }
+      for (const [name, seconds] of observed.cut[mode]) {
+        cut[mode].set(name, Math.max(cut[mode].get(name) ?? 0, seconds));
+      }
     }
   }
   for (const mode of selectedModes) {
@@ -154,7 +199,7 @@ within the unchanged 20-minute execution budget (contributing/testing.md).`);
       browser: mode === "browser",
       exclude: mode === "integration" ? "grids" : undefined,
     });
-    weights[mode] = refreshSuiteWeights(suites, weights[mode], times[mode]);
+    weights[mode] = refreshSuiteWeights(suites, weights[mode], times[mode], cut[mode]);
     console.log(`\n${mode}: predicted slowest shard`);
     if (suites.length === 0) {
       console.log("  No suites selected in the current checkout.");

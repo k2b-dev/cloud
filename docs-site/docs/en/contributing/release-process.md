@@ -47,16 +47,29 @@ covers the usual forms of release-please's commit grammar, not every one; the
 `release-body` job below parses with release-please itself. After fixing the
 text, re-run the failed `check` job to check it again.
 
-The `check` job reads the body as written, but the squash merge writes it
-wrapped at about 72 columns, and wrapped text can parse differently. A line
-that now starts with a word directly followed by an opening parenthesis,
-such as `` `color-mix( ``, can make release-please drop the whole commit
-without a warning. A line that now starts with a word and a colon reads as a
-second commit ([#1592](https://github.com/k2b-dev/cloud/issues/1592)).
-Before a release pull request merges, parse every squash commit since the
-last release with `parseConventionalCommits` from the release-please version
-that `main.yml` pins. Restore a dropped `feat` or `fix` with an override pull
-request, as for an advisory merge below.
+The squash merge writes the body wrapped: each line longer than 72 columns
+outside a fenced code block breaks at whitespace, and the wrapped lines lose
+their indentation. Wrapped text can parse differently. A line that now starts
+with a word directly followed by an opening parenthesis, such as
+`` `color-mix( ``, makes release-please drop the whole commit without a
+warning. A line that now starts with a word and a colon reads as an extra
+entry. So the `check` job also writes the squash message as the merge will
+and parses it with `parseConventionalCommits` from the release-please version
+that `main.yml` pins ([#1592](https://github.com/k2b-dev/cloud/issues/1592)).
+It fails when release-please drops a part of it, does not read the title's
+entry, or reads an extra entry that reaches the changelog (`feat`, `fix`,
+`perf`, `revert`) or is breaking. An extra entry of a hidden type, such as a
+wrapped `https: //…` link, passes. The error names the line of the wrapped
+message; reflow that sentence, for example by moving the code span. With a
+`BEGIN_COMMIT_OVERRIDE` block, the job parses the block instead, as
+release-please does. Run it locally with
+`bun scripts/check-release-pr-body.ts --message <n>`.
+
+Commits that reach `main` without a pull request, such as an advisory
+merge, get no such check. Before a release pull request merges, parse every
+squash commit since the last release with the pinned
+`parseConventionalCommits`. Restore a dropped `feat` or `fix` with an
+override pull request, as for an advisory merge below.
 
 A change to a runtime contract (configuration, routes, permissions, data
 format, deployment) needs a `feat` or `feat!` title and a note on the matching
@@ -87,26 +100,30 @@ release-please runs on every push to `main`:
    `.release-please-manifest.json`.
 2. Merging the release PR creates the tag. The Cloud component tags
    `cloud-vX.Y.Z`; the npm packages tag `npm-cloud-vX.Y.Z`, `npm-ui-vX.Y.Z`,
-   and `npm-ssr-vX.Y.Z` as separate components with their own version lines.
+   `npm-ssr-vX.Y.Z`, `npm-editor-vX.Y.Z`, and `npm-stdlib-vX.Y.Z` as separate
+   components with their own version lines.
 3. No workflow starts from these tags. The `main.yml` run that created them
    continues: its `images` job builds every image of the release set once
    (one per application from `scripts/workspace.ts` plus `cloud-website`,
    `cloud-pwa-auth`, and `cloud-notes`; `bun scripts/workspace.ts images` lists them) for
    `linux/amd64` only, attests its build provenance, and tags its image index
-   `sha-<12>`, plus `vX.Y.Z` for a Cloud release. `main.yml` then calls
+   `sha-<12>`, plus `vX.Y.Z` for a Cloud release. A failed attestation is
+   tried again after 60 and 180 seconds, so a short transparency-log outage
+   does not fail the run; after the third failure the run fails. `main.yml` then calls
    `release.yml`. For a Cloud release, it reuses these images instead of
    building them again, builds the CLI binaries, and attaches the binaries
    and `release.json` to the `cloud-vX.Y.Z` GitHub release.
-4. For each new `npm-cloud-v*`, `npm-ui-v*`, `npm-ssr-v*`, or `npm-editor-v*`
-   tag, `release.yml` publishes `@k2b/cloud`, `@k2b/ui`, `@k2b/ssr`, or
-   `@k2b/editor` with npm provenance. A prerelease version such as `0.8.0-rc.1` publishes under the
+4. For each new `npm-cloud-v*`, `npm-ui-v*`, `npm-ssr-v*`, `npm-editor-v*`,
+   or `npm-stdlib-v*` tag, `release.yml` publishes `@k2b/cloud`, `@k2b/ui`,
+   `@k2b/ssr`, `@k2b/editor`, or `@k2b/stdlib` with npm provenance. A prerelease version such as `0.8.0-rc.1` publishes under the
    `next` dist-tag; a stable version publishes under `latest`. `@k2b/cloud`
-   pins exact `@k2b/ui`, `@k2b/ssr`, and `@k2b/editor` versions, so it publishes only after
-   all three are installable from npm. When the same release publishes any of
+   pins exact `@k2b/ui`, `@k2b/ssr`, `@k2b/editor`, and `@k2b/stdlib` versions, so it publishes only after
+   all four are installable from npm. When the same release publishes any of
    them, the workflow waits up to 20 minutes in total; otherwise the pinned
    version must already be on npm, or `@k2b/cloud` stays unpublished and the
-   release fails. `@k2b/editor` pins an exact `@k2b/ui` version and waits for
-   it the same way.
+   release fails. `@k2b/ui` pins an exact `@k2b/stdlib` version, and
+   `@k2b/editor` pins exact `@k2b/ui` and `@k2b/stdlib` versions; both wait
+   for their pins the same way.
 
 The release PR runs the `packed` check with `--release`, including in the
 merge queue, to test already published sibling pins from npm and versions
@@ -126,6 +143,21 @@ The `release-body` job checks the release PR and its merge queue run. It parses
 the live PR body with the release-please version and dependency tree pinned by
 the action in `main.yml`. It fails when a bumped component is missing, has a
 different version, or has swallowed another release section into its notes.
+
+When the release notes exceed 65,536 characters, release-please writes them to
+`release-notes.md` on the `release-please--branches--main--release-notes`
+branch and replaces the body with "This release is too large to preview in the
+pull request body" and a link to that file. On merge, release-please reads the
+release data from the linked file, so the `release-body` job does the same.
+Keep that branch until the release is created: release-please overwrites it
+on every refresh, and without it the merged release PR creates no releases. To
+fix release notes in this case, edit the file on that branch, not the body;
+`--body <file>` checks an edited copy of the file.
+
+Some source files hold the version of another component, such as the stdlib
+version in Grids' document stamps. Name each in that component's
+`extra-files` in `release-please-config.json` with an `x-release-please-version`
+marker, so the release PR updates it together with the package version.
 
 When this guard fails on an open release PR, the cause is already in a commit
 on `main`. The maintainer must edit the release PR body as described below,
@@ -147,7 +179,8 @@ UI version did not have.
 
 Each package publishes through an npm Trusted Publisher for `k2b-dev/cloud`
 with the workflow file `main.yml`. Configure it for a new package, such as
-`@k2b/editor`, before its first release. `release.yml` runs the publish, but it is a
+`@k2b/editor`, or for a package that moves into this repository, such as
+`@k2b/stdlib`, before its first release from here. `release.yml` runs the publish, but it is a
 reusable workflow, and npm checks the workflow that calls it.
 
 release-please updates exact pins between workspace packages but leaves peer
@@ -155,7 +188,9 @@ ranges alone. `@k2b/ui` pins `@k2b/ssr` as a development dependency, so every
 `@k2b/ssr` release also cuts a `@k2b/ui` patch release. `@k2b/ui` also
 declares `@k2b/ssr` as a peer range, so a release PR that moves `@k2b/ssr`
 outside it fails the `dependencies` check. Widen the range in a normal pull
-request on `main` first; the release PR then picks it up.
+request on `main` first; the release PR then picks it up. `@k2b/ui`,
+`@k2b/editor`, and `@k2b/cloud` pin `@k2b/stdlib` as a dependency, so every
+`@k2b/stdlib` release also cuts patch releases of all three.
 
 The image builds take their base images, the Dockerfile frontend, BuildKit, and
 the SBOM generator from the public mirror `ghcr.io/k2b-dev/mirror` at the

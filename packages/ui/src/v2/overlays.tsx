@@ -1,0 +1,412 @@
+import { createEffect, createSignal, type JSX, onCleanup, onMount, children as resolveChildren, Show } from "solid-js";
+import { isServer, render } from "solid-js/web";
+import { useUiMessages } from "../intl/messages";
+import { createQuestion, type Question, quietFocus, useDialog } from "./behavior/overlays";
+import { OverPage } from "./columns-context";
+import { Icon, Mark, type MarkProps } from "./marks";
+import { safeProps } from "./safe-props";
+import { SectionLevel } from "./section-level";
+
+// The overlays of v2: the behaviour (focus, Escape, placement, keys, the sheet on the phone) comes from the behaviour
+// layer on the ui-sdk core (`./behavior/overlays`); these components give it the one shape of v2 (`v2.css`, section
+// "Overlays"). No ui-sdk type crosses this module's exports.
+
+// ── Dialog ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+export type DialogProps = {
+  /** The heading in the head of the dialog, which also names it for assistive technology. */
+  title: string;
+  /**
+   * The sign of the thing the dialog is about, such as the base being exported: a 32 px `Mark` before the title. Leave it
+   * out for a dialog about nothing in particular.
+   */
+  mark?: Pick<MarkProps, "icon" | "color">;
+  /** One quiet line of facts under the title, such as "werkstatt.sqlite · 24 MB". */
+  meta?: string;
+  /** Whether the dialog shows; the screen keeps this state, such as a signal set by the button that opens it. */
+  open: boolean;
+  /** Called with `false` when Escape, the close button, a press outside or a swipe closes the dialog. */
+  onOpenChange: (open: boolean) => void;
+  /** The buttons at the foot, the main one last. */
+  foot: JSX.Element;
+  /** Fields, a notice, text: the content scrolls when it is higher than the dialog. */
+  children: JSX.Element;
+  /**
+   * `false`: a press outside, a swipe on the phone's sheet and Android's back gesture do not close it, so nothing in
+   * it is lost by a stray touch (a secret shown once); Escape, the close button and the buttons of the foot still do.
+   * `true` by default.
+   */
+  dismissible?: boolean;
+  /**
+   * A dialog that holds a list, a table or settings in sections, such as all chats of a project: 720 px wide instead
+   * of 480, within the window. On the phone it is the same sheet.
+   */
+  wide?: boolean;
+  /**
+   * A dialog that is a whole task in columns, such as choosing files: the places, a folder and the file in focus beside
+   * them. 1120 × 720 px within the window, and it keeps that size while its columns change, so
+   * nothing in it moves when a folder opens or a preview loads. The content lays itself out and fills the dialog; each
+   * column scrolls on its own. On the phone the sheet takes the window's height.
+   */
+  stage?: boolean;
+  /**
+   * One quiet line at the start of the foot, beside its buttons: what the choice holds or why the main action waits,
+   * such as "3 Dateien · 1,5 von 25 MB". Screen readers hear it when it changes.
+   */
+  status?: JSX.Element;
+};
+
+/** What takes the focus first in a dialog: a field, a link or a button in its content, else an action of its foot. */
+const focusable =
+  'input:not([type="hidden"]):not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
+
+/** The phone of v2: every width below 768 px, the one query of v2.css for the phone layout. */
+const phoneQuery = "not all and (min-width: 768px)";
+
+/**
+ * Whether the window is the v2 phone; false on the server, where a dialog or panel is closed anyway. In the browser it
+ * is known from the start, so a dialog or a popover's panel on the phone is a sheet from its first render on (and core
+ * prepares the sheet early). Internal: `Dialog` and `Popover`.
+ */
+export const usePhone = () => {
+  const [phone, setPhone] = createSignal(!isServer && matchMedia(phoneQuery).matches);
+  onMount(() => {
+    const media = matchMedia(phoneQuery);
+    const update = () => setPhone(media.matches);
+    update();
+    media.addEventListener("change", update);
+    onCleanup(() => media.removeEventListener("change", update));
+  });
+  return phone;
+};
+
+/**
+ * The one dialog: 480 px in the middle of the window (720 px `wide`); on the phone (below 768 px, where v2 lays out the phone) a sheet
+ * from the bottom, which a swipe down closes. Head, content and foot are parts of one thing, so only spacing separates
+ * them (rule 9). While the content scrolls, a hairline shows at the edge behind which more content lies. Focus stays
+ * inside, Escape and the close button close it, focus returns to what opened it.
+ */
+const DialogRoot = (incoming: DialogProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
+  const t = useUiMessages();
+  const phone = usePhone();
+  const dialog = useDialog(() => ({
+    open: props.open,
+    onOpenChange: props.onOpenChange,
+    presentation: phone() ? "sheet" : "dialog",
+    // core's `dismissible: false` refuses Escape too; Escape still closes, everything else that is refused stays
+    dismissible: props.dismissible !== false,
+    onDismissAttempt: (reason) => {
+      if (props.dismissible === false && reason === "escape-key") props.onOpenChange(false);
+    },
+  }));
+  let body: HTMLElement | undefined;
+  let foot: HTMLDivElement | undefined;
+  // On the phone's sheet a text field would bring up the keyboard over the sheet at once: there the first control that
+  // is no text field takes the focus, else the first action of the foot.
+  const typed = (element: HTMLElement) =>
+    element.matches(
+      "textarea, input:not([type]), input:is([type='text'], [type='search'], [type='email'], [type='url'], [type='tel'], [type='password'], [type='number'])",
+    );
+  const first = (part: HTMLElement | undefined) =>
+    [...(part?.querySelectorAll<HTMLElement>(focusable) ?? [])].find((element) => !phone() || !typed(element));
+  const firstFocus = () => {
+    const target = first(body) ?? first(foot) ?? null;
+    // the first focus shows no ring unless a key opened the dialog; a text field keeps its own (the caret's place)
+    if (target && !typed(target)) quietFocus(target);
+    return target;
+  };
+  const [more, setMore] = createSignal<"above" | "below" | "both">();
+  const measure = (body: HTMLElement) => {
+    // a stage never scrolls as a whole: its columns scroll on their own, and its head and foot carry their lines anyway
+    if (props.stage) return setMore(undefined);
+    const above = body.scrollTop > 0;
+    const below = body.scrollTop + body.clientHeight < body.scrollHeight - 1;
+    setMore(above && below ? "both" : above ? "above" : below ? "below" : undefined);
+  };
+  // The content's box keeps its height while its parts grow inside it (it scrolls), so the parts are watched too, and
+  // parts that come later as well. Nothing is watched while the dialog is closed.
+  let watching: { sizes: ResizeObserver; parts: MutationObserver } | undefined;
+  const stop = () => {
+    watching?.sizes.disconnect();
+    watching?.parts.disconnect();
+    watching = undefined;
+  };
+  onCleanup(stop);
+  createEffect(() => {
+    if (!props.open) stop();
+  });
+  const watch = (element: HTMLElement) => {
+    body = element;
+    stop();
+    const sizes = new ResizeObserver(() => measure(element));
+    const observeAll = () => {
+      sizes.disconnect();
+      sizes.observe(element);
+      for (const part of element.children) sizes.observe(part);
+    };
+    const parts = new MutationObserver(() => {
+      observeAll();
+      measure(element);
+    });
+    observeAll();
+    parts.observe(element, { childList: true });
+    watching = { sizes, parts };
+    queueMicrotask(() => measure(element));
+  };
+  return (
+    <dialog.Popup
+      class="k2-dialog"
+      data-k2-part="Dialog"
+      data-wide={props.wide ? "" : undefined}
+      data-stage={props.stage ? "" : undefined}
+      data-more={more()}
+      backdrop={{ class: "k2-backdrop" }}
+      // the first field takes the focus, not the close button; without one the first action of the foot
+      initialFocus={firstFocus}
+    >
+      {/* on the phone's sheet: the grip that says it can be swiped down (the swipe itself is core's) */}
+      <div class="k2-dialog-grip" aria-hidden="true" />
+      <div class="k2-slot" data-slot="head">
+        <div class="k2-bar">
+          <div class="k2-bar-start" data-sign={props.mark || props.meta ? "" : undefined}>
+            <Show when={props.mark}>{(mark) => <Mark icon={mark().icon} color={mark().color} />}</Show>
+            <Show when={props.meta} fallback={<dialog.Title class="k2-dialog-title">{props.title}</dialog.Title>}>
+              <div class="k2-dialog-name">
+                <dialog.Title class="k2-dialog-title">{props.title}</dialog.Title>
+                <p class="k2-dialog-meta">{props.meta}</p>
+              </div>
+            </Show>
+          </div>
+          <div class="k2-bar-end">
+            {/* it stays on the phone, where other buttons of a head give way: the sheet's one visible way out */}
+            <dialog.Close class="k2-btn" data-variant="ghost" data-icon-only="" data-keep="" aria-label={t().close} title={t().close}>
+              <Icon name="x" />
+            </dialog.Close>
+          </div>
+        </div>
+      </div>
+      <div class="k2-dialog-body" ref={watch} onScroll={(event) => measure(event.currentTarget)}>
+        {/* over the page: a pane or a split in it asks the workspace behind it for no room */}
+        <OverPage>
+          {/* the dialog's title is the h2, so its sections head themselves one level below */}
+          <SectionLevel.Provider value={3}>{props.children}</SectionLevel.Provider>
+        </OverPage>
+      </div>
+      <div class="k2-slot" data-slot="foot" ref={foot}>
+        <div class="k2-bar">
+          <DialogStatus>{props.status}</DialogStatus>
+          <div class="k2-bar-end">{props.foot}</div>
+        </div>
+      </div>
+    </dialog.Popup>
+  );
+};
+
+/**
+ * The dialog's status in its foot, made once and only inside the open dialog: a `Show` that read the slot again would
+ * make it again, and one made beside the popup would be made on the server while the dialog is closed (without its
+ * nodes, which a hydrating browser then looks for) and would outlive the dialog's closing.
+ */
+const DialogStatus = (props: { children: JSX.Element }) => {
+  const status = resolveChildren(() => props.children);
+  return (
+    // rendered also when empty, so the first change of its words is announced
+    <Show when={status() !== undefined}>
+      <div class="k2-bar-start k2-dialog-status" role="status">
+        {status()}
+      </div>
+    </Show>
+  );
+};
+
+// ── SearchDialog ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+export type SearchDialogProps = {
+  /** The name of the dialog for assistive technology, such as "Suche"; the dialog has no head of its own. */
+  label: string;
+  /** Whether the dialog shows; the screen keeps this state. */
+  open: boolean;
+  /** Called with `false` when Escape or a press outside closes the dialog. */
+  onOpenChange: (open: boolean) => void;
+  /**
+   * What the search is made of: its input, its results and their preview. The content lays itself out and takes the
+   * whole frame; it keeps its own Escape (`event.preventDefault()`) for a step back before the dialog closes.
+   */
+  children: JSX.Element;
+};
+
+/**
+ * The frame of a search over everything, such as the global search of an application: 1160 px wide and 740 px high
+ * near the top of the window (less in a smaller window), with no head, foot or close button of its own; on the phone
+ * (below 768 px) it fills the screen. Focus moves to its first text field and stays inside, Escape and a press outside
+ * close it, focus returns to what was focused before. An Escape that the content takes (`preventDefault`) leaves it
+ * open, so a step inside it, such as a preview on the phone, can go back first.
+ */
+export const SearchDialog = (props: SearchDialogProps) => {
+  const dialog = useDialog(() => ({ open: props.open, onOpenChange: props.onOpenChange, presentation: "dialog" }));
+  let frame: HTMLElement | undefined;
+  const firstField = () => frame?.querySelector<HTMLElement>("input:not([type='hidden']):not([disabled]), textarea") ?? null;
+  return (
+    <dialog.Popup
+      ref={(element: HTMLElement) => {
+        frame = element;
+      }}
+      class="k2-search-dialog"
+      data-k2-part="SearchDialog"
+      aria-label={props.label}
+      backdrop={{ class: "k2-backdrop" }}
+      initialFocus={firstField}
+    >
+      <OverPage>{props.children}</OverPage>
+    </dialog.Popup>
+  );
+};
+
+// ── Dialog.confirm ───────────────────────────────────────────────────────────────────────────────────────────────
+
+export type ConfirmOptions = {
+  /** The question, such as "Auftrag verwerfen?". */
+  title: string;
+  /** What agreeing does, if the question alone does not say it. */
+  description?: string;
+  /** The words of the agreeing button, such as "Verwerfen". */
+  confirm: string;
+  /** The words of the other button; "Abbrechen" by default. */
+  cancel?: string;
+  /**
+   * Agreeing destroys something that cannot be taken back, such as "Endgültig löschen": the agreeing button is red, as
+   * a destroying entry of a menu is (`MenuItem danger`). Focus still starts on the other button.
+   */
+  danger?: boolean;
+};
+
+/**
+ * Where an overlay with its own host mounts: inside the focused element's nearest open auto or hint popover, within
+ * the current native modal when there is one; otherwise inside that modal, or at the end of the page. DOM nesting keeps a native
+ * auto popover's draft open when the person presses the new overlay's buttons; the modal boundary keeps it interactive.
+ * Temporary manual popovers (menus) are not parents: the menu closes as its action starts. Overlays render in place
+ * and enter the top layer above their parent.
+ */
+export const overlayParent = (): Element => {
+  const modal = [...document.querySelectorAll("dialog[open]")]
+    .filter((dialog) => {
+      try {
+        return dialog.matches(":modal");
+      } catch {
+        // an engine without `:modal` has no inert outside either
+        return false;
+      }
+    })
+    .at(-1);
+  const popover =
+    typeof HTMLElement.prototype.showPopover === "function"
+      ? document.activeElement?.closest('[popover]:popover-open:not([popover="manual" i])')
+      : undefined;
+  return popover && (!modal || modal.contains(popover)) ? popover : (modal ?? document.body);
+};
+
+/**
+ * Asks before something happens that cannot be taken back, and resolves `true` when the person agrees:
+ * `if (await Dialog.confirm({ title: "Auftrag verwerfen?", confirm: "Verwerfen" })) discard()`. An alert dialog in
+ * the shape of `Dialog`, without a close button: Escape and the other button answer no, focus starts on the other
+ * button, a press outside does nothing, and it is never a sheet. The first `Workspace` on the page answers, also for
+ * code in another island; without one, the question brings its own dialog to the end of the page until it is
+ * answered. A question whose dialog leaves the page while it asks is answered no.
+ */
+export const confirm = (options: ConfirmOptions): Promise<boolean> => {
+  const parent = overlayParent();
+  // A Workspace outside the invoking popover or native modal cannot preserve its nesting; ask inside that parent.
+  const page = parent === document.body ? pageAnswer() : undefined;
+  if (page) return page(options);
+  // no Workspace answers: a dialog of its own, in a v2 scope of its own, for as long as the question is open
+  const question = createQuestion<ConfirmOptions>();
+  const host = document.createElement("div");
+  host.className = "k2-ui";
+  host.style.display = "contents";
+  parent.append(host);
+  const stop = render(() => <ConfirmSurface question={question} />, host);
+  return question.ask(options).finally(() => {
+    stop();
+    host.remove();
+  });
+};
+
+type Ask = (options: ConfirmOptions) => Promise<boolean>;
+
+/**
+ * The Workspace that answers is found through the page, not through a module: every island bundles its own copy of
+ * `@k2b/ui`, so a list in this module would not see a Workspace another island renders. Each mounted Workspace puts
+ * its `ask` on its element under this key; its element and attributes stay what the server sent.
+ */
+const hostKey = Symbol.for("k2b.ui.v2.confirm");
+
+const pageAnswer = (): Ask | undefined => {
+  for (const host of document.querySelectorAll("[data-k2-workspace]")) {
+    const ask: unknown = Reflect.get(host, hostKey);
+    if (typeof ask === "function") return (options) => Promise.resolve(Reflect.apply(ask, undefined, [options])).then(Boolean);
+  }
+  return undefined;
+};
+
+/**
+ * The alert dialog that answers `confirm` (internal; every `Workspace` renders it with its element as the host). Only
+ * the first Workspace on the page is asked, so one question opens one dialog. It shows nothing until it asks, on the
+ * server too, so it never changes what the server sent.
+ */
+export const ConfirmDialog = (props: { host: () => HTMLElement | undefined }) => {
+  const question = createQuestion<ConfirmOptions>();
+  onMount(() => {
+    const host = props.host();
+    if (!host) return;
+    Reflect.set(host, hostKey, question.ask);
+    onCleanup(() => {
+      Reflect.deleteProperty(host, hostKey);
+    });
+  });
+  return <ConfirmSurface question={question} />;
+};
+
+const ConfirmSurface = (props: { question: Question<ConfirmOptions> }) => {
+  const t = useUiMessages();
+  const parts = props.question.useDialog();
+  return (
+    <parts.Popup class="k2-dialog" data-k2-part="Dialog" data-alert="" backdrop={{ class: "k2-backdrop" }}>
+      <div class="k2-slot" data-slot="head">
+        <div class="k2-bar">
+          <div class="k2-bar-start">
+            <parts.Title class="k2-dialog-title">{parts.payload()?.title}</parts.Title>
+          </div>
+        </div>
+      </div>
+      <Show when={parts.payload()?.description}>
+        {(description) => (
+          <div class="k2-dialog-body">
+            <parts.Description class="k2-text">{description()}</parts.Description>
+          </div>
+        )}
+      </Show>
+      <div class="k2-slot" data-slot="foot">
+        <div class="k2-bar">
+          <div class="k2-bar-end">
+            <parts.Close class="k2-btn" data-k2-part="Button">
+              <span class="k2-btn-label">{parts.payload()?.cancel ?? t().cancel}</span>
+            </parts.Close>
+            <parts.Close
+              class="k2-btn"
+              data-k2-part="Button"
+              data-variant="primary"
+              data-danger={parts.payload()?.danger ? "" : undefined}
+              value="confirm"
+            >
+              <span class="k2-btn-label">{parts.payload()?.confirm}</span>
+            </parts.Close>
+          </div>
+        </div>
+      </div>
+    </parts.Popup>
+  );
+};
+
+export const Dialog = /* @__PURE__ */ Object.assign(DialogRoot, { confirm });

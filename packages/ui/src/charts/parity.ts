@@ -884,7 +884,7 @@ export const chartParity: readonly ChartParityRow[] = [
     feature: "Venue",
     proof: {
       file: "packages/venue/src/frontend/_components/venue-workspace/feedback-chart-tooltips.test.ts",
-      test: "ratings per day name the day and count the ratings as a whole number",
+      test: "with the counts of the days the rating tooltip also says how many ratings came, as a whole number",
     },
     spec: line,
   },
@@ -900,13 +900,13 @@ export const chartParity: readonly ChartParityRow[] = [
   {
     id: "core-usage",
     feature: "Core AI usage",
-    proof: { file: "packages/core/src/pages/admin/settings/_components/AiUsageCharts.tsx", test: "AiUsageCharts", kind: "demo" },
+    proof: { file: "packages/core/src/pages/admin/ai/insight-chart.tsx", test: "TimeChart", kind: "demo" },
     spec: line,
   },
   {
     id: "core-quota",
     feature: "Core AI quota",
-    proof: { file: "packages/core/src/pages/admin/settings/_components/AiQuotaCharts.tsx", test: "AiQuotaCharts", kind: "demo" },
+    proof: { file: "packages/core/src/pages/admin/ai/insight-chart.tsx", test: "BarChart", kind: "demo" },
     spec: bar,
   },
   {

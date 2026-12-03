@@ -1,5 +1,5 @@
 import type { DateContext } from "@k2b/stdlib";
-import { Button, ButtonLink, toast, useLocale } from "@k2b/ui";
+import { Button, toast, useLocale } from "@k2b/ui";
 import { createSignal, type JSX, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { errorMessage, useChatMessages } from "./chat-dialog";
 import { untilLabel } from "./chat-format";
@@ -7,8 +7,6 @@ import { type DeviceNotice, deviceNoticeCookie } from "./device-notice";
 
 /** Remembers "Not now" on this device only; another device asks again. */
 export const NOTIFICATION_ASK_KEY = "chat:notifications-ask-dismissed";
-/** The Help topic that explains notifications, including the Home Screen on iPhone. */
-export const NOTIFICATION_HELP_HREF = "/help/apps/chat/chat-notifications";
 /** Quiet time can end on its own; the line checks again at least this often while the list is open. */
 const RECHECK_MS = 5 * 60_000;
 
@@ -26,13 +24,16 @@ const dismissed = () => {
  * place. The server draws the one this device found last, and the browser checks it again; a new line waits for the
  * next visit, so it never moves the chats.
  */
-export default function ChatDeviceNotice(props: {
+export type ChatDeviceNoticeProps = {
   /** The line as the workspace holds it, starting with what the server drew; shared by every copy of the sidebar. */
   notice: DeviceNotice;
   onNotice: (notice: DeviceNotice) => void;
   dateConfig: DateContext;
   now: () => Date;
-}): JSX.Element {
+};
+
+/** The line's state and deeds, shared by the v1 line and Chat's v2 notice. */
+export function createDeviceNotice(props: ChatDeviceNoticeProps) {
   const t = useChatMessages();
   const locale = useLocale();
   const notice = () => props.notice;
@@ -111,7 +112,11 @@ export default function ChatDeviceNotice(props: {
     if (state.reason === "quietHours") return until ? t().quietHoursUntil({ time: until }) : t().doNotDisturb;
     return until ? t().doNotDisturbUntil({ time: until }) : t().doNotDisturb;
   };
+  return { t, notice, busy, quiet, quietLine, enable, notNow, endQuiet };
+}
 
+export default function ChatDeviceNotice(props: ChatDeviceNoticeProps): JSX.Element {
+  const { t, notice, busy, quiet, quietLine, enable, notNow, endQuiet } = createDeviceNotice(props);
   return (
     <Switch>
       <Match when={quiet()}>
@@ -149,11 +154,6 @@ export default function ChatDeviceNotice(props: {
           <i class="ti ti-device-mobile" aria-hidden="true" />
           <div class="chat-device-notice__body">
             <span class="chat-device-notice__text">{t().iphoneHint}</span>
-            <div class="chat-device-notice__actions">
-              <ButtonLink href={NOTIFICATION_HELP_HREF} variant="text" size="xs">
-                {t().howItWorks}
-              </ButtonLink>
-            </div>
           </div>
         </div>
       </Match>

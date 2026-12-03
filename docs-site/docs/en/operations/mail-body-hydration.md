@@ -5,7 +5,7 @@ section: Operations
 order: 1196
 description: Distinguish body queue wait, provider contention, and delayed message discovery.
 tags: [mail, operations, synchronization]
-updated: 2026-11-21
+updated: 2026-12-03
 ---
 
 # Diagnose delayed Mail content
@@ -53,6 +53,60 @@ Mail streams each message source from the server into the same parser and
 takes the same turns, priorities, and five attempts. Two JMAP messages with
 identical sources stay two messages: Mail may store the source once, but it
 never merges them into one message as it can for two IMAP copies.
+
+## Text missing from a complete message
+
+`multipart/alternative` mail can contain HTML with an empty or absent plain-text
+alternative. Mail derives readable text from that HTML for the CLI and search.
+A single stored HTML part does not prove that the MIME boundary was misread.
+
+Older messages can have an exact stored source and HTML but no readable text,
+while already marked `complete`. Reading a message repairs that text, its
+plain-text part, and its body search index from the exact source. A conversation
+read repairs at most one such message per request. The source stays unchanged.
+Opened messages need no provider connection or separate command. A repaired
+message with no text, such as an empty HTML part, is recorded as empty and is
+not repaired again on every read.
+
+This text repair preserves the message's `complete` status, conversation work
+state, snooze, revision, activity, receipts, HTML and attachments. It does not
+repeat message merging or attachment extraction. Request cancellation also
+cancels a repair waiting for processing memory.
+
+After updating Mail, an administrator should repair unopened messages for
+search, previews and agents with the existing maintenance command:
+
+```bash
+cld mail repair hydration --mailbox Mail01 --wait
+```
+
+The first start builds two small candidate indexes in the background without
+blocking startup or message writes. Construction reads the existing messages
+once and may increase database I/O. Until both indexes are valid, the operations
+page and repair command can take longer. Later checks and repair pages use
+these indexes instead of examining every complete message's text.
+
+The repair command scans a finite snapshot by message ID in pages of 500,
+processes one source at a time under the shared memory budget, and reports `textRepaired` and
+`textFailed` in the command result. It also retains its existing retry behavior
+for incomplete message hydration. No provider connection is needed for complete
+messages with stored sources.
+
+If parsing or text conversion fails during repair, the message retains its
+source, HTML and `complete` status. `hydrationErrorCode` reports
+`MIME_TEXT_REPAIR_FAILED`; the message stays in its timeline and is not retried
+through the provider scheduler. In Mail, the text error offers **Try again**.
+In the CLI, retry that message:
+
+```bash
+cld mail cat Messg1 --mailbox Mail01 --retry
+```
+
+An explicit retry uses the stored source when available, even if the provider
+copy is gone. Reader retries share the mailbox's rate limit. `cat` distinguishes
+a failed body from a message with no text; a failed text read exits with status
+1 and prints the retry command. Ordinary reads do not repeatedly parse a source
+that already failed.
 
 ## Separate discovery from body delay
 

@@ -15,7 +15,7 @@ export type Props = {
   operation: "edit" | "delete";
   onSaved: () => Promise<void> | undefined;
 };
-export function MessageMutationDialog(props: Props & { close: () => void; setDismissHandler: (handler: () => void) => void }): JSX.Element {
+export function createMessageMutation(props: Props & { close: () => void }) {
   const t = useChatMessages();
   const [body, setBody] = createSignal(props.body);
   const [busy, setBusy] = createSignal(false);
@@ -23,9 +23,6 @@ export function MessageMutationDialog(props: Props & { close: () => void; setDis
   const [blocked, setBlocked] = createSignal(false);
   // Freeze an attempt after dispatch: a lost answer must retry the same payload and key.
   let attempt: { clientId: string; revision: number; body: string } | undefined;
-  props.setDismissHandler(() => {
-    if (!busy()) props.close();
-  });
   const save = async () => {
     if (busy() || blocked()) return;
     setBusy(true);
@@ -60,6 +57,14 @@ export function MessageMutationDialog(props: Props & { close: () => void; setDis
       setBusy(false);
     }
   };
+  return { t, body, setBody, busy, error, blocked, save, sent: () => attempt !== undefined };
+}
+
+export function MessageMutationDialog(props: Props & { close: () => void; setDismissHandler: (handler: () => void) => void }): JSX.Element {
+  const { t, body, setBody, busy, error, blocked, save, sent } = createMessageMutation(props);
+  props.setDismissHandler(() => {
+    if (!busy()) props.close();
+  });
   return (
     <div class="chat-dialog">
       <form
@@ -77,7 +82,7 @@ export function MessageMutationDialog(props: Props & { close: () => void; setDis
             markdown
             value={body()}
             onValueChange={setBody}
-            disabled={busy() || blocked() || !!attempt}
+            disabled={busy() || blocked() || sent()}
           />
         </Show>
         <Show when={error()}>

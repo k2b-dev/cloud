@@ -176,9 +176,14 @@ const portableSections = [
         "drag-and-drop",
         "Drag and drop",
         "ti ti-drag-drop-2",
-        "Drag rows, tasks, and paragraphs onto targets, with hold-then-drag on touch and a keyboard path.",
+        "Drag rows, tasks, and paragraphs onto targets or a drop overlay, with hold-then-drag on touch and a keyboard path.",
       ),
-      page("sortable-list", "SortableList", "ti ti-grip-vertical", "Reorder rows by a grip, by dragging or with the arrow keys."),
+      page(
+        "sortable-list",
+        "SortableList",
+        "ti ti-grip-vertical",
+        "Reorder rows and move cards between board columns, by pointer, touch, or keyboard.",
+      ),
       page("filters", "Filters", "ti ti-filter", "Section-aware single and multi-select filtering."),
       page("segmented-control", "SegmentedControl", "ti ti-layout-grid", "A controlled radio-group toolbar with roving focus."),
       page("tabs", "Tabs", "ti ti-folders", "Accessible controlled peer views with compositional or data-driven items."),
@@ -333,7 +338,12 @@ const portableSections = [
         "ti ti-bell",
         "Scoped transient feedback with updates, actions, and dismissal, plus screen-reader announcements.",
       ),
-      page("moved-hint", "MovedHint", "ti ti-arrow-move-right", "A one-time anchored hint to a familiar path’s new place."),
+      page(
+        "moved-hint",
+        "MovedHint",
+        "ti ti-arrow-move-right",
+        "A one-time anchored hint, kept for existing apps; new screens redirect a moved path instead.",
+      ),
       page("tooltip", "Tooltip", "ti ti-message", "Concise accessible hints with viewport-aware positioning."),
       page(
         "hover-card",
@@ -551,6 +561,9 @@ export const hiddenUiCatalogExports = {
  * inferred from arbitrary prose mentions.
  */
 export const documentedOnlyUiCatalogExports = {
+  CALENDAR_TIME_MAX_LANES: "Documented Calendar time-grid lane budget on the Calendar page (/en/ui/content/calendar).",
+  MONTH_MAX_LANES: "Documented Calendar month lane budget on the Calendar page (/en/ui/content/calendar).",
+  planCalendarSnapshot: "Documented server-side Calendar snapshot planner on the Calendar page (/en/ui/content/calendar).",
   resolvePeriod: "Server-side PeriodPicker resolution to inclusive days; documented on the PeriodPicker page (/en/ui/input/period-picker).",
   periodInstants: "Query bounds [from, to) for a resolved period in a time zone; documented on the PeriodPicker page.",
   parsePeriodValue: "Validation of stored or URL period values; documented on the PeriodPicker page.",
@@ -567,6 +580,10 @@ export const documentedOnlyUiCatalogExports = {
   flowDirection: "Documented FlowAmount direction rule (in, out, none) on the Money page (/en/ui/content/money).",
   personColor: "Documented person color for avatars, cursors and comments in Colors and selection (/en/ui/surfaces/color).",
   PERSON_COLORS: "Documented person color palette in Colors and selection (/en/ui/surfaces/color).",
+  PERSON_COLORS_DARK: "Documented dark-theme steps of the person colors in Colors and selection (/en/ui/surfaces/color).",
+  personColorDark: "Documented person color for the dark theme in Colors and selection (/en/ui/surfaces/color).",
+  personMarkColor: "Documented light-dark person color for marks on the page in Colors and selection (/en/ui/surfaces/color).",
+  personMarkColorOf: "Documented mark color of a stored person hex in Colors and selection (/en/ui/surfaces/color).",
   MapAttribution: "Linked credits for OpenMapTiles maps; documented with the host tile and glyph setup on the MapView page.",
   mapAttribution: "Plain attribution data for custom map credits; documented on the MapView page.",
   mapStyle: "OpenMapTiles style builder requiring host tile and glyph templates; documented on the MapView page.",

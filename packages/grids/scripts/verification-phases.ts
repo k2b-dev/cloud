@@ -18,7 +18,8 @@ export const verificationPhases = async (root: string): Promise<VerificationPhas
   const machineAuthority = grids("src/api/workflow-machine-authority.integration.test.ts");
   const workflowConcurrency = grids("src/service/workflow-concurrency.integration.test.ts");
   const sync = grids("src/service/record-events.integration.test.ts", "src/service/record-event-retry.integration.test.ts");
-  const ownSync = grids("src/service/evidence-exports.integration.test.ts");
+  const ownSync = grids("src/service/evidence-exports.integration.test.ts", "src/service/workflow-schedule-cleanup.integration.test.ts");
+  const transfers = grids("src/v2/transfers.integration.test.ts");
   const bundleChecks = grids("src/frontend/_components/dialogs/AuditPolicyDialog.bundle.test.ts");
   const pdf = grids("src/service/document-query-pdf.integration.test.ts");
   const crashes = grids("src/service/document-workflow-crash.integration.test.ts");
@@ -31,6 +32,7 @@ export const verificationPhases = async (root: string): Promise<VerificationPhas
     ...machineAuthority,
     ...sync,
     ...ownSync,
+    ...transfers,
     ...bundleChecks,
     ...pdf,
     ...crashes,
@@ -71,6 +73,8 @@ export const verificationPhases = async (root: string): Promise<VerificationPhas
     },
     { name: "sync", files: sync, flags: [] },
     { name: "evidence-exports", files: ownSync, flags: ["--timeout", "30000"] },
+    // Transfer tests bind and drain their own Sync; the standard preload must not own that process.
+    { name: "transfers", files: transfers, flags: ["--timeout", "30000"] },
     // Keep browser bundling isolated from process-global test plugins.
     { name: "browser-bundle", files: bundleChecks, flags: [] },
     { name: "pdf", files: pdf, flags: [], pdftotext: true },

@@ -81,6 +81,7 @@ export const accountsMessages = i18n.define({
       requests: "Requests",
       user: "User",
       users: "Users",
+      accountList: "Accounts",
       serviceAccounts: "API keys",
       agents: "Agents",
       agentsSummary: ({ count }: { count: number }) =>
@@ -97,6 +98,7 @@ export const accountsMessages = i18n.define({
       agentPictureFailed: "The picture could not be saved.",
       notifications: "Notifications",
       auditLog: "Audit log",
+      activity: "Activity",
       deletedAccounts: "Deleted accounts",
       reminderHistory: "Reminder history",
       admin: "Admin",
@@ -105,7 +107,6 @@ export const accountsMessages = i18n.define({
       group: "Group",
       userBoundServiceAccount: "Personal",
       resourceBoundServiceAccount: "API key",
-      standaloneServiceAccount: "Agent (API key only)",
       agentServiceAccount: "Agent",
       all: "All",
       active: "Active",
@@ -156,6 +157,7 @@ export const accountsMessages = i18n.define({
       close: "Close",
       copy: "Copy",
       copied: "Copied",
+      copyFailed: "Copy not possible – select the text and copy it yourself",
       create: "Create",
       creating: "Creating…",
       add: "Add",
@@ -332,18 +334,6 @@ export const accountsMessages = i18n.define({
       canManageHere: "You can manage members and managers here.",
       ipaDisabledMutations: "FreeIPA is currently disabled. This group remains visible, but directory-backed changes are unavailable.",
       matching: "matching",
-      memberCount: ({ count, matching }: { count: number; matching: boolean }) =>
-        matching
-          ? i18n.plural(count, "en", { one: "1 matching member", other: `${count} matching members` })
-          : i18n.plural(count, "en", { one: "1 member", other: `${count} members` }),
-      managerCount: ({ count, matching }: { count: number; matching: boolean }) =>
-        matching
-          ? i18n.plural(count, "en", { one: "1 matching manager", other: `${count} matching managers` })
-          : i18n.plural(count, "en", { one: "1 manager", other: `${count} managers` }),
-      parentGroupCount: ({ count, matching }: { count: number; matching: boolean }) =>
-        matching
-          ? i18n.plural(count, "en", { one: "1 matching parent group", other: `${count} matching parent groups` })
-          : i18n.plural(count, "en", { one: "1 parent group", other: `${count} parent groups` }),
       detail: "Detail",
       membershipDirectness: "Membership",
       indirect: "Indirect",
@@ -534,7 +524,7 @@ export const accountsMessages = i18n.define({
       replaceKeyLater: "Later",
       replaceKeyFailed: "The new API key could not be created.",
       replaceKeyUncertain: "The answer was lost, so the new API key may exist. Close this dialog and check the list before trying again.",
-      replaceKeyCreated: "New API key created. Copy it now.",
+      replaceKeyCreated: "New key created",
       legacyLimitedKeyHint:
         "Created before keys acted as their account. It keeps its limit; to replace it, create a new key and revoke this one.",
       noGroupMemberships: "This user is not a member of a group.",
@@ -904,7 +894,6 @@ export const accountsMessages = i18n.define({
       accessLevel: "Access level",
       userBound: "Personal",
       resourceBound: "API key",
-      standalone: "Agent (API key only)",
       agent: "Agent",
       pending: "Pending",
       error: "Error",
@@ -1009,6 +998,7 @@ export const accountsMessages = i18n.define({
       requests: "Anfragen",
       user: "Benutzer",
       users: "Benutzer",
+      accountList: "Konten",
       serviceAccounts: "API Keys",
       agents: "Agenten",
       agentsSummary: ({ count }) =>
@@ -1025,6 +1015,7 @@ export const accountsMessages = i18n.define({
       agentPictureFailed: "Das Bild konnte nicht gespeichert werden.",
       notifications: "Benachrichtigungen",
       auditLog: "Audit-Protokoll",
+      activity: "Aktivität",
       deletedAccounts: "Gelöschte Konten",
       reminderHistory: "Erinnerungsverlauf",
       admin: "Administration",
@@ -1033,7 +1024,6 @@ export const accountsMessages = i18n.define({
       group: "Gruppe",
       userBoundServiceAccount: "Persönlich",
       resourceBoundServiceAccount: "API Key",
-      standaloneServiceAccount: "Agent (nur API Key)",
       agentServiceAccount: "Agent",
       all: "Alle",
       active: "Aktiv",
@@ -1084,6 +1074,7 @@ export const accountsMessages = i18n.define({
       close: "Schließen",
       copy: "Kopieren",
       copied: "Kopiert",
+      copyFailed: "Kopieren nicht möglich – Text markieren und selbst kopieren",
       create: "Erstellen",
       creating: "Wird erstellt…",
       add: "Hinzufügen",
@@ -1261,18 +1252,6 @@ export const accountsMessages = i18n.define({
       ipaDisabledMutations:
         "FreeIPA ist derzeit deaktiviert. Die Gruppe bleibt sichtbar, Änderungen im Verzeichnis sind jedoch nicht verfügbar.",
       matching: "passende",
-      memberCount: ({ count, matching }) =>
-        matching
-          ? i18n.plural(count, "de", { one: "1 passendes Mitglied", other: `${count} passende Mitglieder` })
-          : i18n.plural(count, "de", { one: "1 Mitglied", other: `${count} Mitglieder` }),
-      managerCount: ({ count, matching }) =>
-        matching
-          ? i18n.plural(count, "de", { one: "1 passende verantwortliche Person", other: `${count} passende verantwortliche Personen` })
-          : i18n.plural(count, "de", { one: "1 verantwortliche Person", other: `${count} verantwortliche Personen` }),
-      parentGroupCount: ({ count, matching }) =>
-        matching
-          ? i18n.plural(count, "de", { one: "1 passende übergeordnete Gruppe", other: `${count} passende übergeordnete Gruppen` })
-          : i18n.plural(count, "de", { one: "1 übergeordnete Gruppe", other: `${count} übergeordnete Gruppen` }),
       detail: "Detail",
       membershipDirectness: "Mitgliedschaft",
       indirect: "Indirekt",
@@ -1469,7 +1448,7 @@ export const accountsMessages = i18n.define({
       replaceKeyFailed: "Der neue API Key konnte nicht erstellt werden.",
       replaceKeyUncertain:
         "Die Antwort ging verloren, der neue API Key kann also schon existieren. Schließe den Dialog und prüfe die Liste, bevor du es erneut versuchst.",
-      replaceKeyCreated: "Neuer API Key erstellt. Kopiere ihn jetzt.",
+      replaceKeyCreated: "Neuer Key erstellt",
       legacyLimitedKeyHint:
         "Erstellt, bevor Schlüssel wie ihr Konto handelten. Er behält seine Grenze; zum Ersetzen erstelle einen neuen Schlüssel und widerrufe diesen.",
       noGroupMemberships: "Dieser Benutzer ist kein Mitglied einer Gruppe.",
@@ -1843,7 +1822,6 @@ export const accountsMessages = i18n.define({
       accessLevel: "Zugriffsstufe",
       userBound: "Persönlich",
       resourceBound: "API Key",
-      standalone: "Agent (nur API Key)",
       agent: "Agent",
       pending: "Ausstehend",
       error: "Fehler",

@@ -3,8 +3,8 @@ title: Cloud glossary
 navTitle: Glossary
 section: Reference
 order: 1245
-description: Use one English and one German term for each Cloud product concept in Help and interface text.
-tags: [glossary, terminology, writing, help, english, german]
+description: Use one English and one German term for each Cloud product concept in interface text.
+tags: [glossary, terminology, writing, english, german]
 updated: 2026-11-05
 ---
 
@@ -13,33 +13,9 @@ updated: 2026-11-05
 Use the term in this glossary for each product concept. Do not use the listed
 synonyms. One term has one meaning in English and in German.
 
-The glossary covers words that people read in Cloud: Help articles, labels,
+The glossary covers words that people read in Cloud: labels,
 messages, and notifications. The developer vocabulary is in
 [Vocabulary and statuses](/en/docs/reference/vocabulary-and-statuses).
-
-[Write app help](/en/docs/build/write-app-help) explains how to apply it.
-The `help-writing` repository check reads the tables on this page and reports
-each listed synonym in the built-in Help articles.
-
-## How the check matches a term
-
-- A term matches whole words. A hyphenated word, such as `double-click`, does
-  not match `click`.
-- `*` at the end of a term also matches longer words: `Berechtigung*` matches
-  `Berechtigungen`.
-- A term that starts with a lowercase letter also matches it with a capital
-  first letter anywhere, so `admin` matches `Admin area`. A term that starts
-  with an uppercase letter matches only that spelling, so `Rechte` does not
-  match `rechte Spalte`.
-- The check reads a paragraph as a whole, so a term or a code span can wrap
-  across source lines.
-- Code, bold interface labels, and link targets are not checked. Quote an
-  interface label exactly as the interface shows it, even if it uses a listed
-  synonym.
-
-A dash means that the check has no synonym for that column. Some meanings
-cannot be checked automatically; the **Meaning** column then says when to use
-the term.
 
 ## Access and identity
 
@@ -56,7 +32,7 @@ the term.
 | API key | API Key | A secret that an integration uses instead of a password. | `API token`, `API tokens` | `API-Token*`, `API-Key*`, `API-Schlüssel*` |
 
 The API and the CLI keep the technical name `service_account` for agents and
-service accounts, such as `cld … --service-account`. Help and interface text
+service accounts, such as `cld … --service-account`. Interface text
 use the terms above.
 
 ## Sharing and work
@@ -94,7 +70,7 @@ use the terms above.
 ## Known interface conflicts
 
 The interface still uses some terms against this glossary. These are the main
-conflicts. Help quotes these labels exactly until the interface changes, and
+conflicts. Product text quotes these labels exactly until the interface changes, and
 new interface text follows the glossary.
 
 - Access tabs and columns in several apps say **Permissions**,

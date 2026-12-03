@@ -1,7 +1,8 @@
 {
-  ".": "0.83.0",
-  "packages/cloud": "0.75.0",
-  "packages/ui": "0.63.0",
-  "packages/ssr": "0.23.0",
-  "packages/editor": "0.13.0"
+  ".": "0.87.0",
+  "packages/cloud": "0.79.0",
+  "packages/ui": "0.67.0",
+  "packages/ssr": "0.24.0",
+  "packages/editor": "0.16.0",
+  "packages/stdlib": "0.37.0"
 }

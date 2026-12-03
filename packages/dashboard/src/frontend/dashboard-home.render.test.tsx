@@ -28,6 +28,7 @@ const widget = (key: string, title: string, sizes: DashboardCatalogWidget["sizes
 });
 const props = (board: { id: string; key: string; size: "small" | "medium" | "large" }[]) => ({
   greeting: "Hallo, Mara",
+  timeZone: "UTC",
   today: "Samstag, 10. Oktober",
   apps: [],
   legalLinks: [],
@@ -59,34 +60,102 @@ test("the page renders every widget of the board at its final size and loading, 
       { id: "quotes/quote", key: "quotes/quote", size: "small" },
     ]),
   );
-  const tiles = [...html.matchAll(/<div[^>]*class="dashboard-tile"[^>]*>/g)].map((match) => [
-    match[0].match(/data-id="([^"]+)"/)?.[1],
-    match[0].match(/data-key="([^"]+)"/)?.[1],
+  const tiles = [...html.matchAll(/<div[^>]*data-k2-board-tile="([^"]+)"[^>]*>/g)].map((match) => [
+    match[1],
     match[0].match(/data-size="([^"]+)"/)?.[1],
-    match[0].match(/data-state="([^"]+)"/)?.[1],
   ]);
   expect(tiles).toEqual([
-    ["spaces/today", "spaces/today", "large", "loading"],
-    ["weather/current", "weather/current", "small", "loading"],
-    ["quotes/quote", "quotes/quote", "small", "loading"],
+    ["spaces/today", "large"],
+    ["weather/current", "small"],
+    ["quotes/quote", "small"],
   ]);
-  // Each frame fills the cell its size reserves, with its declared title until the app answers.
-  expect(html.match(/data-size="fill"/g)).toHaveLength(3);
+  // Each tile has its declared title until the app answers, and holds its rows' place: no spinner, no v1 parts.
   expect(html).toContain("Heute");
-  expect(html).toContain("Wird geladen …");
-  // The slow notice and the edit hint already have their lines, so neither moves anything when it appears.
-  expect(html).toContain("spaces braucht länger als sonst.");
-  expect(html).toMatch(/class="dashboard-edit-hint" aria-hidden="true"/);
+  expect(html.match(/data-k2-part="Loading"/g)).toHaveLength(3);
+  expect(html).not.toContain("k2b-");
+  // The slow notice already has its line, empty until an app is slow, so its words move nothing.
+  expect(html).not.toContain("braucht länger als sonst");
   expect(html).toContain("Samstag, 10. Oktober");
-  // The edit controls exist only in the edit mode.
-  expect(html).not.toContain("dashboard-tile__remove");
-  expect(html).not.toContain("dashboard-add-tile");
-  expect(html).toContain("Bearbeiten");
+  // The tools of an arranged board exist only while it is arranged.
+  expect(html).not.toContain("k2-board-tools");
+  // the way into arranging stands in the foot line, not in the head
+  expect(html).toContain("Dashboard anpassen");
 });
 
 test("an empty board offers to add a widget instead of a blank page", () => {
   const html = render(props([]));
-  expect(html).not.toContain('class="dashboard-tile"');
-  expect(html).toContain("Dein Dashboard ist leer.");
+  expect(html).not.toContain("data-k2-board-tile");
+  expect(html).toContain("Dein Start ist noch leer");
   expect(html).toContain("Widget hinzufügen");
+});
+
+test("widgets the server render has show at once, and the page renders the same from their JSON", () => {
+  const input = {
+    ...props([
+      { id: "spaces/today", key: "spaces/today", size: "large" },
+      { id: "weather/current", key: "weather/current", size: "small" },
+    ]),
+    answered: {
+      "spaces/today": {
+        type: "widget" as const,
+        id: "spaces/today",
+        key: "spaces/today",
+        status: "ok" as const,
+        widget: { title: "Heute", blocks: [{ kind: "status" as const, tone: "ok" as const, title: "3 Aufgaben fällig" }] },
+        ms: 18,
+      },
+    },
+  };
+  const html = render(input);
+  // the answered tile shows its answer, only the other one holds its place
+  expect(html.match(/data-k2-part="Loading"/g)).toHaveLength(1);
+  expect(html).toContain("3 Aufgaben fällig");
+  // the island gets the same props as JSON: its first render is the server's markup
+  expect(render(JSON.parse(JSON.stringify(input)))).toBe(html);
+});
+
+test("a capability widget renders its bound view through WidgetBlockTree in SSR and hydration props", () => {
+  const input = {
+    ...props([{ id: "spaces/today", key: "spaces/today", size: "large" }]),
+    answered: {
+      "spaces/today": {
+        type: "widget" as const,
+        id: "spaces/today",
+        key: "spaces/today",
+        status: "ok" as const,
+        ms: 1,
+        widget: {
+          title: "Today",
+          headline: "Three tasks due",
+          view: { version: 1 as const, blocks: [{ kind: "Text" as const, text: "A capability answer" }] },
+          blocks: [{ kind: "status" as const, tone: "info" as const, title: "Reload the page" }],
+        },
+      },
+    },
+  };
+  const html = render(input);
+  expect(html).toContain('data-host="widget"');
+  expect(html).toContain("A capability answer");
+  expect(html).toContain("Three tasks due");
+  // the blocks are for a page opened before views: this page draws the view alone
+  expect(html).not.toContain("Reload the page");
+  expect(render(JSON.parse(JSON.stringify(input)))).toBe(html);
+  // an answer that names its tile stands in the head, with its note above the view and its link behind the title
+  const answer = input.answered["spaces/today"];
+  const own = { ...answer, widget: { ...answer.widget, title: "Studio", meta: "2 of 9", href: "/app/spaces/studio" } };
+  const ownInput = { ...input, answered: { "spaces/today": own } };
+  const named = render(ownInput);
+  for (const text of ["Studio", "2 of 9", "/app/spaces/studio"]) expect(named).toContain(text);
+  expect(named.indexOf("2 of 9")).toBeLessThan(named.indexOf("A capability answer"));
+  // the state stays first: a view that opens with a Status has the note under it
+  const status = { kind: "Status" as const, items: [{ tone: "warning" as const, text: "Two apps need attention" }] };
+  const stateInput = {
+    ...input,
+    answered: {
+      "spaces/today": { ...own, widget: { ...own.widget, view: { version: 1 as const, blocks: [status, ...own.widget.view.blocks] } } },
+    },
+  };
+  const state = render(stateInput);
+  expect(state.indexOf("Two apps need attention")).toBeLessThan(state.indexOf("2 of 9"));
+  expect(state.indexOf("2 of 9")).toBeLessThan(state.indexOf("A capability answer"));
 });

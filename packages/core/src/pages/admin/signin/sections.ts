@@ -1,4 +1,4 @@
-import type { RegistryFormSection } from "../_area/RegistryForm.island";
+import type { RegistryFormSection } from "../_area/RegistryForm";
 import { settingsMessages } from "../settings/_components/messages";
 import { settingsDocumentationHref } from "../settings/documentation";
 import { signinText } from "./area";
@@ -96,7 +96,7 @@ export const freeipaSections = (locale: string, base?: string): RegistryFormSect
     {
       title: s.groupMapping,
       description: s.groupMappingDescription,
-      keys: ["freeipa.groups.base_ipa_realm", "freeipa.groups.base_sync", "freeipa.groups.admin", "freeipa.groups.excluded"],
+      keys: ["freeipa.groups.base_ipa_realm", "freeipa.groups.base_sync", "freeipa.admin_groups", "freeipa.groups.excluded"],
       link: guide(base, "freeipa.groups", s.documentation),
     },
     {

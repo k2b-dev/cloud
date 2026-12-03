@@ -1,0 +1,201 @@
+/**
+ * Menu behaviour beyond `useMenu`: submenus, check items and the context menu. Arrows, typeahead, opening a submenu
+ * to the side (hover with its safe triangle, ArrowRight, ArrowLeft back), right-click, long press, Shift+F10, Escape,
+ * focus return and placement at the pointer are core's. Each level is one core instance; a submenu's instance names
+ * its parent, so its trigger is an item of the parent menu. No ui-sdk type crosses this module's exports.
+ */
+
+import { Link } from "@k2b/ssr/nav";
+import type { SlotName } from "@ui-sdk/core";
+import { menu as menuPrimitive } from "@ui-sdk/core/menu";
+import { menuCheckable, menuContextTrigger } from "@ui-sdk/core/renderer";
+import { onCleanup, splitProps } from "solid-js";
+import { type Handle, keyed, type Props, part, popupComponent, type SlotComponent, slotComponent, usePrimitive } from "./adapter";
+import { bindSlot } from "./bind";
+import { useCoreBehaviorMessages } from "./core-messages";
+import { holdSheetOpen, type OverlayOptions } from "./overlays";
+
+export type MenuLevelParts = {
+  /** Opens the menu. In a submenu it is an item of the parent menu. */
+  Trigger: SlotComponent;
+  /** The menu with its items; renders only while open. Takes `Placement` props. */
+  Popup: SlotComponent;
+  /** One action: `value` names it, `label` feeds typeahead, `onSelect` runs it (a Promise keeps the menu open). */
+  Item: SlotComponent;
+  /** An item that is a link (`href`); core follows it and closes the menu. */
+  LinkItem: SlotComponent;
+  /**
+   * An item that is a link opened in place: `href` and `onNavigate`, rendered as `@k2b/ssr/nav`'s `Link`, so a plain
+   * click (or Enter) calls `onNavigate` as a tab or a row does, and a modified click opens a new tab.
+   */
+  NavLinkItem: SlotComponent;
+  /** An item that toggles: `value`, `label`, `checked`, `onCheckedChange`. */
+  CheckboxItem: SlotComponent;
+  /** One choice among its items: `name` (also what its `GroupLabel` names), `value`, `onValueChange`. */
+  RadioGroup: SlotComponent;
+  /** An item of a radio group: `group` (the group's name), `value`, `label`, `closeOnSelect`. */
+  RadioItem: SlotComponent;
+  /** Entries that belong together, labelled by a `GroupLabel` with the same `group` as this `id`. */
+  Group: SlotComponent;
+  /** The heading of a group or radio group: `group` is the group's `id` or the radio group's `name`. */
+  GroupLabel: SlotComponent;
+  Separator: SlotComponent;
+  /**
+   * Makes an element that is already on the page the menu's context area: a right-click or a long press opens the
+   * menu at the pointer, Shift+F10 and the context menu key at the element. Core attaches its own listeners, so the
+   * area needs no wrapper element. Returns the function that lets go of it.
+   */
+  bindContext: (element: HTMLElement) => () => void;
+  /** A submenu of this level. Call it in a component under this level's popup. */
+  useSubmenu: () => MenuLevelParts;
+  /**
+   * Receives the choices made in the radio group named `group`, in this menu or its submenus. Core reports every
+   * choice to the menu as a whole, also one whose group it does not hold at that moment, where the group's own
+   * `onValueChange` is never called and the value stays in core's own memory (#4361); so a choice always arrives
+   * here. Returns the function that lets go.
+   */
+  onChoice: (group: string, choose: (value: string) => void) => () => void;
+  /** Closes the whole menu, as choosing an entry does; for a panel that picks something. */
+  close: () => void;
+  /**
+   * Opens or closes the menu from a press of its button without moving the focus: the entries stay where the focus
+   * is not, for a menu that leaves the focus in an editor (`Menu keepFocus`). Core's own press opens with the focus on
+   * the first entry.
+   */
+  toggleQuietly: (event: Event) => void;
+};
+
+/** The receivers of a menu's choices, by the name of their radio group; one for a menu and its submenus. */
+type Choices = Map<string, (value: string) => void>;
+
+type MenuHandle = Handle<typeof menuPrimitive>;
+
+/**
+ * A slot a feature adds (`checkbox-item`, `radio-group`, `radio-item`): it is not in the primitive's own schema, so
+ * its props are named here instead of looked up (k2b-ui gap #4112). `key` gives the props that key the part.
+ */
+const featurePart =
+  (handle: MenuHandle, slot: string, names: readonly string[], key: (own: Props) => Props): SlotComponent =>
+  (props) => {
+    const [own, element] = splitProps(props, names);
+    const slotProps = () => {
+      const given = Object.fromEntries(names.map((name) => [name, own[name]]).filter(([, value]) => value !== undefined));
+      return { ...given, ...key(own) };
+    };
+    return part(handle, slot as SlotName<typeof menuPrimitive>, slotProps, element, "div");
+  };
+
+let contextAreas = 0;
+
+/**
+ * Core lets a mouse drag a sheet from anything but its controls, and an entry of a menu (a `div` with a menu role) is no
+ * control to it: a press on an entry started a drag. Caught while the sheet fades in (reduced motion), that drag put
+ * the sheet halfway down, the release landed beside it, and the click closed the menu without choosing (#5312). A
+ * mouse's press on an entry so drags nothing; a touch still swipes the sheet away from anywhere (core's touch path).
+ */
+const entriesHoldStill = (element: HTMLElement) => {
+  const doc = element.ownerDocument;
+  // the press ends where its release lands, also beside the sheet, or where the browser takes it away
+  const ends = ["pointerup", "pointercancel", "lostpointercapture"] as const;
+  const free = () => {
+    element.removeAttribute("data-drawer-no-drag");
+    for (const type of ends) doc.removeEventListener(type, free, true);
+  };
+  const press = (event: PointerEvent) => {
+    free();
+    const entry = event.pointerType !== "touch" && event.target instanceof Element && event.target.closest('[role^="menuitem"]');
+    if (!entry) return;
+    element.setAttribute("data-drawer-no-drag", "");
+    for (const type of ends) doc.addEventListener(type, free, true);
+  };
+  element.addEventListener("pointerdown", press, { capture: true });
+  // a menu that closes while pressed (a key, a deed elsewhere) holds nothing
+  const closing = new MutationObserver(() => {
+    if (element.hasAttribute("data-closed") || element.hidden) free();
+  });
+  closing.observe(element, { attributes: true, attributeFilter: ["data-closed", "hidden"] });
+  onCleanup(() => {
+    element.removeEventListener("pointerdown", press, { capture: true });
+    closing.disconnect();
+    free();
+  });
+};
+
+const levelParts = (handle: MenuHandle, choices: Choices): MenuLevelParts => {
+  handle.instance.use(menuCheckable);
+  const Content = popupComponent(handle, "content");
+  return {
+    Trigger: slotComponent(handle, "trigger", "button"),
+    Popup: (props) => (
+      <Content
+        {...props}
+        ref={(element: HTMLElement) => {
+          holdSheetOpen(element);
+          entriesHoldStill(element);
+          props.ref?.(element);
+        }}
+      />
+    ),
+    Item: slotComponent(handle, "item", "div"),
+    LinkItem: slotComponent(handle, "item", "a"),
+    NavLinkItem: slotComponent(handle, "item", Link),
+    CheckboxItem: featurePart(
+      handle,
+      "checkbox-item",
+      ["value", "label", "checked", "disabled", "onCheckedChange", "closeOnSelect"],
+      (own) => keyed(handle, String(own.value)),
+    ),
+    // a radio group's key is its name, and an item's key holds its group, since two groups may share values
+    RadioGroup: featurePart(handle, "radio-group", ["name", "value", "onValueChange"], (own) => ({ id: own.name })),
+    RadioItem: featurePart(handle, "radio-item", ["group", "value", "label", "disabled", "closeOnSelect"], (own) => ({
+      id: `${String(own.group)}-${String(own.value)}`,
+    })),
+    Group: slotComponent(handle, "group", "div"),
+    GroupLabel: slotComponent(handle, "group-label", "div"),
+    Separator: slotComponent(handle, "separator", "div"),
+    bindContext: (element) => {
+      handle.instance.use(menuContextTrigger);
+      contextAreas += 1;
+      return bindSlot(handle, "context-trigger", { id: `k2-context-${contextAreas}` }, element);
+    },
+    useSubmenu: () =>
+      levelParts(
+        usePrimitive(menuPrimitive, () => ({ parent: handle.api })),
+        choices,
+      ),
+    onChoice: (group, choose) => {
+      choices.set(group, choose);
+      return () => {
+        if (choices.get(group) === choose) choices.delete(group);
+      };
+    },
+    close: () => handle.api.action(undefined),
+    toggleQuietly: (event) => {
+      if (handle.api.isOpen()) handle.api.hide({ reason: "trigger-press", event, focus: false });
+      // opened as by hovering: core's popup then places no focus of its own either (a touch would focus the menu)
+      else handle.api.show({ focus: "none", event, by: "hover", reason: "trigger-press" });
+    },
+  };
+};
+
+/** A menu with submenus, check items and an optional context area. */
+export function useMenuLevels(
+  options: () => OverlayOptions & {
+    /** `sheet`: from the bottom of the screen, a submenu shows in its parent's place; `popover` by default. */
+    presentation?: "popover" | "sheet";
+    /** `false`: a press beside the menu reaches what it hits (and closes the menu); core's `"pointer"` by default. */
+    modal?: boolean;
+  } = () => ({}),
+): MenuLevelParts {
+  // A pending item announces that it is waiting; core's own text is English only.
+  const t = useCoreBehaviorMessages();
+  const choices: Choices = new Map();
+  // every choice of the menu and its submenus, with the name of its group (core's details carry it)
+  const onValueChange = (value: string, details: { group?: unknown }) => {
+    if (typeof details.group === "string") choices.get(details.group)?.(value);
+  };
+  return levelParts(
+    usePrimitive(menuPrimitive, () => ({ ...options(), pendingAnnouncement: t().loading, onValueChange })),
+    choices,
+  );
+}

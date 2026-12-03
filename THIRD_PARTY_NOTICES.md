@@ -15,7 +15,8 @@ materials.
   Attribution: [IP Geolocation by DB-IP](https://db-ip.com).
   Converted from gzip only; otherwise unmodified.
 
-- IBM Plex fonts are provided under the SIL Open Font License 1.1.
+- IBM Plex, Onest and Geist Mono fonts are provided under the SIL Open Font
+  License 1.1.
 - Tabler Icons are used for UI iconography. The package metadata for
   `@tabler/icons-webfont` may omit the `license` field in some published
   versions; the upstream project describes the icon set as MIT-licensed.

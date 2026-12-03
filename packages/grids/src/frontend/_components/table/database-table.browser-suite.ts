@@ -45,7 +45,7 @@ beforeAll(async () => {
       if (url.pathname.startsWith("/_ssr/")) return new Response(Bun.file(join(root, url.pathname)));
       if (url.pathname.startsWith("/ui/")) return new Response(Bun.file(join(ui, url.pathname.slice(4))));
       return new Response(
-        `<!doctype html><html lang="de"><head><meta charset="utf-8"><link rel="stylesheet" href="/ui/plex.css"><style>${css}</style>` +
+        `<!doctype html><html lang="de"><head><meta charset="utf-8"><link rel="stylesheet" href="/ui/onest.css"><style>${css}</style>` +
           '<style>solid-island{display:contents}</style></head><body class="k2b-ui" style="margin:0"><main style="display:flex;flex-direction:column;height:100dvh">' +
           renderToString(() => createComponent(WorkspaceFixture, { path: url.pathname })) +
           "</main><script type=\"module\">document.querySelectorAll('solid-island').forEach(e=>import('/_ssr/'+e.dataset.id+'.js'))</script></body></html>",
@@ -100,8 +100,9 @@ describe("Grids table beside Detail", () => {
         expect(shape.right).toBeCloseTo(shape.panelLeft - shape.inset, 1);
         for (const radius of shape.radii) expect(radius).toBeCloseTo(shape.radius, 1);
         for (const [column, expected] of [
-          [4, "12400,00 EUR"],
-          [5, "2026-11-14"],
+          // an amount and a date in the reader's language; a formula date with a chosen ISO format stays ISO
+          [4, "12.400,00\u00a0€"],
+          [5, "14.11.2026"],
           [12, "2026-12-01"],
         ] as const) {
           const value = await page.locator(`tbody tr:first-child td:nth-child(${column})`).evaluate((cell) => {

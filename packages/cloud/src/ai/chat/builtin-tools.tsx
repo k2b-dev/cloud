@@ -14,8 +14,6 @@ const SPECIALIZED_TOOL_NAMES = new Set([
   "load_tools",
   "load_skill",
   "list_apps",
-  "search_help",
-  "read_help",
   "search_project",
   "read_project_knowledge",
   "list_files",
@@ -45,7 +43,7 @@ const useMessages = () => {
 
 function DetailSurface(props: { children: JSX.Element }) {
   return (
-    <div class="w-full min-w-0 rounded-md bg-zinc-100/70 p-1 text-xs [box-shadow:var(--ui-control-recess)] dark:bg-zinc-950/70">
+    <div class="w-full min-w-0 rounded-md not-dark:bg-zinc-100/70 p-1 text-xs [box-shadow:var(--ui-control-recess)] dark:bg-zinc-950/70">
       {props.children}
     </div>
   );
@@ -208,52 +206,6 @@ function LoadSkillView(props: { block: ToolBlock }) {
   );
 }
 
-function SearchHelpView(props: { block: ToolBlock }) {
-  const args = () => (isRecord(props.block.args) ? props.block.args : {});
-  const result = () => (isRecord(props.block.result) ? props.block.result : {});
-  const documents = () => records(result().documents);
-  const t = useMessages();
-  const query = () => text(args().query) || t().help;
-  return (
-    <CompletedActivity
-      block={props.block}
-      label={t().searchHelp({ query: query() })}
-      description={t().found({ count: documents().length })}
-    >
-      <ResultList>
-        <Show when={documents().length > 0} fallback={<EmptyRow>{t().noHelp}</EmptyRow>}>
-          <For each={documents()}>
-            {(document) => (
-              <ResultRow
-                icon="ti-help-circle"
-                title={text(document.title) || text(document.documentId)}
-                description={text(document.description)}
-                meta={text(document.appName) || text(document.appId)}
-              />
-            )}
-          </For>
-        </Show>
-      </ResultList>
-    </CompletedActivity>
-  );
-}
-
-function ReadHelpView(props: { block: ToolBlock }) {
-  const result = () => (isRecord(props.block.result) ? props.block.result : {});
-  const document = (): Record<string, unknown> | null => {
-    const value = result().document;
-    return isRecord(value) ? value : null;
-  };
-  const t = useMessages();
-  return (
-    <CompletedActivity
-      block={props.block}
-      label={document() ? t().readHelpArticle({ title: text(document()!.title) }) : t().readHelp}
-      description={document() ? text(document()!.appName) || text(document()!.appId) : t().articleNotFound}
-    />
-  );
-}
-
 function SearchProjectView(props: { block: ToolBlock }) {
   const args = () => (isRecord(props.block.args) ? props.block.args : {});
   const result = () => (isRecord(props.block.result) ? props.block.result : {});
@@ -400,10 +352,10 @@ function LocalBashView(props: { block: ToolBlock }) {
   return (
     <CompletedActivity block={props.block} label="Local Bash">
       <div class="flex w-full min-w-0 flex-col gap-2">
-        <pre class="max-h-40 w-full min-w-0 overflow-auto whitespace-pre-wrap rounded-md bg-zinc-100 p-2 font-mono text-[11px] leading-4 text-primary [box-shadow:var(--ui-control-recess)] dark:bg-zinc-950/70">
+        <pre class="max-h-40 w-full min-w-0 overflow-auto whitespace-pre-wrap rounded-md not-dark:bg-zinc-100 p-2 font-mono text-[11px] leading-4 text-primary [box-shadow:var(--ui-control-recess)] dark:bg-zinc-950/70">
           {text(args().command)}
         </pre>
-        <pre class="max-h-64 w-full min-w-0 overflow-auto whitespace-pre-wrap rounded-md bg-zinc-100 p-2 font-mono text-[11px] leading-4 text-primary [box-shadow:var(--ui-control-recess)] dark:bg-zinc-950/70">
+        <pre class="max-h-64 w-full min-w-0 overflow-auto whitespace-pre-wrap rounded-md not-dark:bg-zinc-100 p-2 font-mono text-[11px] leading-4 text-primary [box-shadow:var(--ui-control-recess)] dark:bg-zinc-950/70">
           {formatToolDetailText(props.block.name, props.block.result)}
         </pre>
       </div>
@@ -440,10 +392,6 @@ export function SpecializedBuiltinToolBlock(props: { block: ToolBlock }) {
       return <LoadSkillView block={props.block} />;
     case "list_apps":
       return <ListAppsView block={props.block} />;
-    case "search_help":
-      return <SearchHelpView block={props.block} />;
-    case "read_help":
-      return <ReadHelpView block={props.block} />;
     case "search_project":
       return <SearchProjectView block={props.block} />;
     case "read_project_knowledge":

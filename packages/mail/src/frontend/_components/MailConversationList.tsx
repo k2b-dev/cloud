@@ -99,7 +99,7 @@ export default function MailConversationList(props: {
   /** Who is responsible for a row, in a mailbox where more than one person can be. */
   assignees?: (userIds: readonly string[]) => MailRowAssignee[];
   /** Conversations done today and how many still need action; drives the done line and "All done." */
-  doneToday?: { done: number; automated: number; open: number; logHref: string } | null;
+  doneToday?: { done: number; automated: number; open: number | null; logHref: string } | null;
   /** The done conversations this work list leaves out, named at its end, and where "Show done" leads. */
   hiddenDone?: { count: number | null; more: boolean; href: string } | null;
   /** Assigned to me: "Your turn" above "Waiting for reply", each with its count for the whole view. */
@@ -202,6 +202,11 @@ export default function MailConversationList(props: {
   /** A new message is a row of its own: an empty list with one open still shows the list, not the empty state. */
   const empty = () => props.items.length === 0;
   const allDone = () => empty() && !searchActive() && (props.doneToday?.done ?? 0) > 0;
+  /** The share done today; an open count still pending leaves the ring an empty, unnamed track in its place. */
+  const doneShare = (done: { done: number; open: number | null }) =>
+    done.open === null ? 0 : (done.done / Math.max(1, done.done + done.open)) * 100;
+  const doneRingLabel = (done: { done: number; open: number | null }) =>
+    done.open === null ? undefined : messages().doneRing({ done: done.done, total: done.done + done.open });
   /** Where each of Assigned to me's groups starts; the service lists every row that needs action first. */
   const assignedStarts = createMemo(() => {
     const starts = new Map<number, keyof MailAssignedGroups>();
@@ -274,16 +279,55 @@ export default function MailConversationList(props: {
       }
       width = next;
       remember();
+      hold();
     });
+    // Rows added or removed above the place someone works on (a new mail on top) leave that row where it was: the
+    // focused row, else the first visible one. Browsers with CSS scroll anchoring already hold it, so `moved` is 0
+    // there; WebKit has none. At the very top nothing is held, so a new mail shows up there.
+    let held: { row: HTMLElement; top: number } | null = null;
+    const hold = () => {
+      const view = scroller.getBoundingClientRect();
+      const focused = document.activeElement?.closest<HTMLElement>(".mail-list-entry");
+      const visible = (row: HTMLElement) => {
+        const box = row.getBoundingClientRect();
+        return box.bottom > view.top && box.top < view.bottom;
+      };
+      const row =
+        scroller.scrollTop <= 0
+          ? null
+          : focused && scroller.contains(focused) && visible(focused)
+            ? focused
+            : Array.from(scroller.querySelectorAll<HTMLElement>(".mail-list-entry")).find(
+                (entry) => entry.getBoundingClientRect().top >= view.top,
+              );
+      held = row ? { row, top: row.getBoundingClientRect().top - view.top } : null;
+    };
+    const rowsChanged = (records: MutationRecord[]) => {
+      const isRow = (node: Node) =>
+        node instanceof HTMLElement && (node.classList.contains("mail-list-entry") || node.querySelector(".mail-list-entry") !== null);
+      if (!records.some((record) => [...record.addedNodes, ...record.removedNodes].some(isRow))) return;
+      if (held?.row.isConnected) {
+        const moved = held.row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - held.top;
+        if (Math.abs(moved) >= 1) scroller.scrollTop += moved;
+      }
+      hold();
+    };
+    const rows = new MutationObserver(rowsChanged);
     const scrolled = () => {
       if (column.getBoundingClientRect().width === width) remember();
+      hold();
     };
     observer.observe(column);
+    rows.observe(scroller, { childList: true, subtree: true });
     scroller.addEventListener("scroll", scrolled, { passive: true });
+    scroller.addEventListener("focusin", hold);
     remember();
+    hold();
     onCleanup(() => {
       observer.disconnect();
+      rows.disconnect();
       scroller.removeEventListener("scroll", scrolled);
+      scroller.removeEventListener("focusin", hold);
     });
   });
 
@@ -470,11 +514,7 @@ export default function MailConversationList(props: {
               <Show when={!searchActive() && props.doneToday && props.doneToday.done > 0 ? props.doneToday : null}>
                 {(done) => (
                   <p class="mail-done-line" data-mail-done-line>
-                    <ProgressRing
-                      value={(done().done / Math.max(1, done().done + done().open)) * 100}
-                      tone="accent"
-                      label={messages().doneRing({ done: done().done, total: done().done + done().open })}
-                    />
+                    <ProgressRing value={doneShare(done())} tone="accent" label={doneRingLabel(done())} />
                     <b>{messages().doneToday({ count: done().done })}</b>
                     <Show when={done().automated > 0}>
                       <span>· {messages().doneAutomated({ count: done().automated })}</span>

@@ -60,7 +60,9 @@ and POST `/setup-sql` returns the script. Setup uses POST to keep the password
 and its verifier out of proxy URL logs. A failed PUT returns HTTP 422 with
 `STORE_CHECK_FAILED` and the sanitized check result.
 
-For `UNREACHABLE`, check network, TLS and address. For `AUTH_FAILED`, check the
+For `TIMEOUT`, ClickHouse did not answer within the request limit. Check its log
+and available resources, then run `check` again. For `UNREACHABLE`, check
+network, TLS and address. For `AUTH_FAILED`, check the
 service credentials. For `VERSION_TOO_OLD`, upgrade to ClickHouse 26.9 or newer.
 For `MISSING_RIGHT:<right>` or `PROFILE_MISSING:<profile>`, re-run the setup
 script as ClickHouse admin. `TOO_MANY_RIGHTS` requires a dedicated service user

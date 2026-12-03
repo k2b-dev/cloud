@@ -1,6 +1,7 @@
 import { fromJSON } from "seroval";
 import { type Component, getOwner, type Owner } from "solid-js";
 import { createComponent, ErrorBoundary, render } from "solid-js/web";
+import { PROPS_COMMENT } from "./props-comment";
 import { captureTypedFields, composingIn, focusTypedField, restoreTypedFields } from "./typed-fields";
 
 /** Props received by a configured island error fallback component. */
@@ -37,6 +38,8 @@ type IslandRegistry = {
   /** The dispose function of each mounted wrapper. */
   mounted: WeakMap<HTMLElement, () => void>;
   roots?: WeakMap<Owner, HTMLElement>;
+  /** Each wrapper's serialized props, taken from its props comment; shared so every runtime copy can mount it again. */
+  props?: WeakMap<HTMLElement, string>;
   /** Internal navigation listeners called after each wrapper mounted, also when it renders nothing. */
   listeners?: Set<() => void>;
 };
@@ -56,6 +59,38 @@ export const islandOf = (owner: Owner): HTMLElement | undefined => {
   }
 };
 
+/**
+ * The wrapper's serialized props. The server writes them as the comment `<!--ssr-props:{…}-->`, the wrapper's first
+ * child; it leaves the markup before each render, and the text last read stays readable for Try again and a mount
+ * after disposal.
+ */
+const propsText = (element: HTMLElement): string | undefined => {
+  const islands = registry();
+  islands.props ??= new WeakMap();
+  // The first props comment before the first element: whitespace or another comment in front of it (hand-written or
+  // reformatted markup) does not hide it. By node type: a minimal DOM may define no Comment global.
+  for (let node = element.firstChild; node && node.nodeType !== node.ELEMENT_NODE; node = node.nextSibling) {
+    if (node.nodeType === node.COMMENT_NODE && node.nodeValue?.startsWith(PROPS_COMMENT)) {
+      islands.props.set(element, node.nodeValue.slice(PROPS_COMMENT.length));
+      node.remove();
+      break;
+    }
+  }
+  return islands.props.get(element);
+};
+
+/** Internal navigation API: the props an island mounted with, as serialized text. */
+export const mountedProps = (element: HTMLElement): string | undefined => registry().props?.get(element);
+
+/** Internal navigation API: the props of server markup that has not mounted, without taking its comment. */
+export const serverProps = (element: HTMLElement): string | undefined => {
+  for (let node = element.firstChild; node && node.nodeType !== node.ELEMENT_NODE; node = node.nextSibling)
+    if (node.nodeType === node.COMMENT_NODE && node.nodeValue?.startsWith(PROPS_COMMENT)) return node.nodeValue.slice(PROPS_COMMENT.length);
+};
+
+const MISSING_PROPS =
+  "[@k2b/ssr] Island props comment missing (<!--ssr-props:…-->): does a proxy or optimizer strip HTML comments from the page?";
+
 const mountElement = <Props extends object>(
   element: HTMLElement,
   Component: Component<Props>,
@@ -70,6 +105,8 @@ const mountElement = <Props extends object>(
   }
   const start = (): void => {
     try {
+      // Taken first, so the props comment is no node of the markup that focus and typed text are carried from.
+      propsText(element);
       // The browser renders the island again over its server markup. Focus taken before that (a keyboard user, or a
       // test that is faster than the island's script) moves to the same element of the new markup instead of the body,
       // and text typed into a server field moves to the same field (typed-fields.ts).
@@ -99,8 +136,11 @@ const mountElement = <Props extends object>(
             });
           },
           get children() {
-            // Props are data: JSON.parse and Seroval fromJSON never evaluate them.
-            return createComponent(Component, fromJSON<Props>(JSON.parse(element.dataset.props ?? "")));
+            // Props are data: JSON.parse and Seroval fromJSON never evaluate them. Read again here: reset() reruns only this.
+            const text = propsText(element);
+            // The transform writes a props comment for every wrapper, also for no props: a missing one was removed.
+            if (text === undefined) throw new Error(MISSING_PROPS);
+            return createComponent(Component, fromJSON<Props>(JSON.parse(text)));
           },
         });
       }, element);
@@ -146,6 +186,10 @@ export const mountIslands = (root: ParentNode): void => {
   }
 };
 
+/** Internal navigation API: whether a loaded entry registered the component of this wrapper. */
+export const registered = (element: HTMLElement): boolean =>
+  registry().components.has(`${element.localName}[data-id="${element.dataset.id}"]`);
+
 /** Internal navigation API: call listener after each wrapper mounts, until the returned function stops it. */
 export const onIslandMount = (listener: () => void): (() => void) => {
   const shared = registry();
@@ -164,13 +208,14 @@ export const islandsPending = (root: ParentNode): boolean => {
 /**
  * Internal navigation API: notify then dispose mounted wrappers in document order, including root itself.
  * Call while wrappers are still in the document so ssr:island-dispose reaches window listeners before Solid cleanups.
+ * `announce: false` leaves the event out: the page stays, so what other islands opened stays open.
  */
-export const disposeIslands = (root: ParentNode): void => {
+export const disposeIslands = (root: ParentNode, announce = true): void => {
   const { mounted } = registry();
   for (const element of wrappers(root)) {
     const dispose = mounted.get(element);
     if (!dispose) continue;
-    element.dispatchEvent(new CustomEvent("ssr:island-dispose", { bubbles: true, detail: { id: element.dataset.id } }));
+    if (announce) element.dispatchEvent(new CustomEvent("ssr:island-dispose", { bubbles: true, detail: { id: element.dataset.id } }));
     try {
       dispose();
     } catch (error) {

@@ -5,7 +5,7 @@ section: Frontend
 order: 885
 description: Place an editor, a toolbar, a bubble menu, and a slash menu on one shared editor state with @k2b/editor.
 tags: [editor, markdown, toolbar, slash-menu]
-updated: 2026-10-30
+updated: 2026-12-03
 ---
 
 # Write with the editor package
@@ -118,6 +118,76 @@ grid, the popup and its keys work the same way; pass `isEnabled` on actions
 that would break a table row. Formula and column suggestions come from
 `tableFormulaCompletionSource` and `tableColumnCompletionSource` in
 `@k2b/editor/markdown`.
+
+## Place it in a v2 screen
+
+Inside a `.k2-ui` scope the toolbar follows UI v2 by itself: it is as high as a
+v2 bar (40 px), its buttons have the v2 hit area (28 px) and icon size (16 px),
+and the glyph of its first button stands on the v2 text edge (20 px, 16 px on a
+phone). The same holds for the toolbar of `MarkdownEditor` from `@k2b/ui`.
+Put the editor in a `Canvas` and use `variant="embedded"` on
+`MarkdownEditor`, so it draws no frame beside the lines of the pane. Give the
+text column of `<Editor>` the edge with `padding-inline: var(--k2-edge)`.
+
+This needs the v2 stylesheet of `@k2b/ui` (`@k2b/ui/v2.css`), which Cloud's
+stylesheet loads. Inside `.k2-ui` the toolbar's height, padding and button size
+come from v2, so a host's classes on the toolbar cannot change them.
+
+The bubble menu, the slash menu, and the toolbar's menus still open with the
+v1 look, because they open outside the v2 scope.
+
+## Load the editor only to edit
+
+A form that shows Markdown, such as a skill's instructions in a settings
+dialog, often stays unchanged. `MarkdownField` from `@k2b/editor/field` shows
+the text formatted and loads the editor only when a person starts to edit. Its
+entry imports only `Prose` from `@k2b/ui/v2` and the field's own words, so the
+page carries almost nothing of the editor until then. A bundle test pins this.
+
+```tsx
+import { MarkdownField } from "@k2b/editor/field";
+import "@k2b/editor/field.css";
+
+<MarkdownField label="Instructions" value={instructions()} onChange={setInstructions} rows={8} />;
+```
+
+- **Reading.** The first picture, also the server's, is the Markdown as
+  `Prose` in a frame as high as the editor will be. The text reads as text
+  for assistive technology. The formatting bar stands there already, dimmed,
+  with the field's edit button ("Click to edit", named "Edit Instructions").
+- **Starting to edit.** A click in the text (also on a link, which then does
+  not open), or <kbd>Tab</kbd> to the edit button and then <kbd>Enter</kbd>,
+  <kbd>Space</kbd>, or any typed key, starts editing in the same place. While
+  the editor's code loads, the Markdown stands in a plain textarea of the same
+  height, type, and scroll position, and the bar says "Loading editor …". It is a field like any
+  other: typing, composition, `maxLength`, and a new `value` from the host
+  work as usual, and `onChange` reports each change, so a form counts it. The
+  editor takes its place with its text and selection once its code is there
+  and no composition runs, scrolled as the text was. A click puts the caret
+  at the words clicked when they stand only once in the Markdown; otherwise at
+  the end of the text. The editor takes the focus only if the textarea had it.
+- **No jump.** The frame, the bar (40 px), and the text area (`rows` lines of
+  22 px) keep their height in every state. The editor writes in the type of
+  `Prose`, and every block stays where it was read.
+- **A failed load.** The bar says "Not loaded" with "Try again"; the text
+  stays in the textarea, where the person can go on writing. On a phone, the dimmed formats leave the bar to these words.
+  The retry loads the code again.
+
+The editor's code loads once per page and serves every field on it. It starts
+loading when the pointer or the focus comes to a field, so the textarea is
+seldom seen; the page's first load does not carry it. The field
+is controlled: a new `value` from the host, such as after "Discard", reaches
+an open editor, and the editor does not report it back. `disabled` shows the
+text only: the editor does not load, and an open editor takes no more input.
+`placeholder` is what an empty field says, and `maxLength` limits the text
+(100,000 characters by default), also while the editor loads. The field reads its words in the locale of the surrounding
+`LocaleProvider`, in English and German.
+
+The field needs the v2 stylesheet of `@k2b/ui` (`@k2b/ui/v2.css`), its text
+editor styles (`@k2b/ui/styles.css`), the Tabler icons
+(`@k2b/ui/icons/tabler.css`), and `@k2b/editor/field.css`. A Cloud page has
+all but the last; an application imports `@k2b/editor/field.css` in its own
+stylesheet, as Mail does with `@k2b/editor/composer.css`.
 
 ## Dictate into the note
 

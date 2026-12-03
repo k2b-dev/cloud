@@ -96,7 +96,6 @@ export const SavedQueryDataSchema = z
     name: z.string().min(1).max(120),
     sql: z.string().max(16 * 1024),
     params: SqlParamsSchema,
-    pinned: z.boolean(),
     revision: z.number().int().positive(),
     createdBy: z.string().nullable(),
     updatedBy: z.string().nullable(),
@@ -108,7 +107,6 @@ export const SavedQueryListInputSchema = z.object({ baseId: BaseSelectorSchema, 
 export const SavedQueryListDataSchema = z.array(SavedQueryDataSchema).max(100);
 export const SavedQuerySaveInputSchema = SqlRunInputSchema.omit({ baseId: true })
   .extend({
-    pinned: z.boolean().optional().describe("Show this query on the overview, at most four per base."),
     queryId: z.string().min(1).max(36).optional().describe("Saved query ID for an update; omit to create."),
     expectedRevision: z.number().int().positive().optional().describe("Current revision, required when queryId is supplied."),
     name: z.string().trim().min(1).max(120).describe("Name unique within the base."),
@@ -204,3 +202,13 @@ export const IngestWriteDataSchema = z.strictObject({
   events: z.number().int().nonnegative(),
   states: z.number().int().nonnegative(),
 });
+
+// P1: the same reads with the base as target, so Code reads a base through the target Cloud checks for its visitors (G1).
+export const SqlRunPagedInputSchema = SqlRunInputSchema.extend({
+  cursor: CursorSchema.describe("Opaque cursor from the previous page of the same SQL. Use ORDER BY so pages stay stable."),
+}).strict();
+export const BaseSqlRunInputSchema = SqlRunPagedInputSchema.omit({ baseId: true }).strict();
+export const BaseSavedQueryListInputSchema = SavedQueryListInputSchema.omit({ baseId: true }).strict();
+export const BaseAlertListInputSchema = AlertListInputSchema.omit({ baseId: true }).strict();
+export const BaseAlertReadInputSchema = AlertReadInputSchema.omit({ baseId: true }).strict();
+export const BaseSourceListInputSchema = SourceListInputSchema.omit({ baseId: true }).strict();

@@ -1,6 +1,6 @@
 {
   "name": "@k2b/cloud-cli",
-  "version": "0.83.0",
+  "version": "0.87.0",
   "private": true,
   "type": "module",
   "module": "src/index.ts",
@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "@k2b/cloud": "workspace:*",
-    "@k2b/stdlib": "catalog:",
+    "@k2b/stdlib": "workspace:*",
     "hono": "catalog:"
   },
   "devDependencies": {

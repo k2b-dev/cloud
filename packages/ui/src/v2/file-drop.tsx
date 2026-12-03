@@ -1,0 +1,255 @@
+import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { useFilePick } from "./behavior/files";
+import { useFileDropMessages } from "./file-drop-messages";
+import { Icon } from "./icon";
+import { safeProps } from "./safe-props";
+
+// File drops live here, not with the controls: a page without them loads none of their code.
+
+/** Whether a drag carries files from outside the page, rather than text or an element dragged within it. */
+const carriesFiles = (event: DragEvent) => [...(event.dataTransfer?.types ?? [])].includes("Files");
+
+/**
+ * The ways a drag of files ends besides a drop on the place: it leaves the window, the drag ends elsewhere (`dragend`),
+ * Escape, the page goes out of sight, a drop anywhere. `end` runs for each; the returned function lets go.
+ */
+const watchDragEnd = (end: () => void) => {
+  const away = (event: DragEvent) => {
+    // leaving the window: no element to go to, and the pointer at or beyond its edge (Safari names no relatedTarget)
+    if (event.relatedTarget !== null) return;
+    const { clientX: x, clientY: y } = event;
+    if (x <= 0 || y <= 0 || x >= window.innerWidth || y >= window.innerHeight) end();
+  };
+  const escape = (event: KeyboardEvent) => {
+    if (event.key === "Escape") end();
+  };
+  const hidden = () => {
+    if (document.visibilityState === "hidden") end();
+  };
+  window.addEventListener("dragleave", away, true);
+  window.addEventListener("dragend", end, true);
+  window.addEventListener("drop", end, true);
+  window.addEventListener("keydown", escape, true);
+  window.addEventListener("blur", end);
+  document.addEventListener("visibilitychange", hidden);
+  return () => {
+    window.removeEventListener("dragleave", away, true);
+    window.removeEventListener("dragend", end, true);
+    window.removeEventListener("drop", end, true);
+    window.removeEventListener("keydown", escape, true);
+    window.removeEventListener("blur", end);
+    document.removeEventListener("visibilitychange", hidden);
+  };
+};
+
+/** Whether `file` is of a kind `accept` names, as an input's `accept`: ".pdf", "image/*", "application/pdf". */
+const accepts = (file: File, accept: string | undefined) => {
+  if (!accept?.trim()) return true;
+  const name = file.name.toLowerCase();
+  const type = file.type.toLowerCase();
+  return accept.split(",").some((rule) => {
+    const wanted = rule.trim().toLowerCase();
+    if (!wanted) return false;
+    if (wanted.startsWith(".")) return name.endsWith(wanted);
+    if (wanted.endsWith("/*")) return type.startsWith(wanted.slice(0, -1));
+    return type === wanted;
+  });
+};
+
+export type FileDropProps = {
+  /** Called with the files a person dropped or picked that pass `accept` and `maxSize`. */
+  onFiles: (files: File[]) => void;
+  /** Called with the files `accept` or `maxSize` ruled out, to say why. */
+  onReject?: (files: File[]) => void;
+  /** The kinds of file it takes, as an input's `accept` ("image/*,.pdf"); every kind without it. */
+  accept?: string;
+  /** The largest file it takes, in bytes. */
+  maxSize?: number;
+  /** One file at a time; several by default. */
+  single?: boolean;
+  /** A quiet note after the way to pick, such as "bis 50 MB je Datei". */
+  hint?: string;
+  disabled?: boolean;
+};
+
+/**
+ * A place to drop files or pick them, such as in a dialog that attaches files (approved Notebooks proposal of 03.12.):
+ * a thin dashed edge on the column's text edges, "Drag files here" and a quiet "or Choose files · hint". While files
+ * are dragged over it, its edge is whole in the app's colour over its tint and it says "Release to attach"; a drag that
+ * leaves the window, ends elsewhere, Escape or a hidden page ends that. On a touch screen, where nothing is dragged, its
+ * one button is framed, above the hint. Pasted files arrive too while the focus is in it.
+ */
+export const FileDrop = (incoming: FileDropProps) => {
+  const props = safeProps(incoming);
+  const t = useFileDropMessages();
+  const pick = useFilePick(() => ({
+    onValueChange: (files) => {
+      if (files.length) props.onFiles(files);
+    },
+    onReject: (files) => props.onReject?.(files),
+    accept: props.accept,
+    maxSize: props.maxSize,
+    multiple: !props.single,
+    disabled: props.disabled,
+  }));
+  // over: the elements the drag entered and has not left, so crossing a child never flickers
+  const [over, setOver] = createSignal(false);
+  const entered = new Set<EventTarget>();
+  const reset = () => {
+    entered.clear();
+    setOver(false);
+  };
+  onMount(() => onCleanup(watchDragEnd(reset)));
+  return (
+    <pick.Root class="k2-file-drop" data-k2-part="FileDrop">
+      <pick.Dropzone
+        class="k2-file-drop-zone"
+        data-over={over() ? "" : undefined}
+        onDragEnter={(event: DragEvent) => {
+          if (props.disabled || !carriesFiles(event) || !event.target) return;
+          entered.add(event.target);
+          setOver(true);
+        }}
+        onDragLeave={(event: DragEvent) => {
+          if (event.target) entered.delete(event.target);
+          if (!entered.size) setOver(false);
+        }}
+      >
+        <Icon name={over() ? "download" : "cloud-upload"} />
+        <span class="k2-file-drop-words">{over() ? t().release : t().drag}</span>
+        <span class="k2-file-drop-note">
+          <span class="k2-file-drop-or">{t().or}</span>
+          {/* one button: a link in the note where files are dragged, framed on a touch screen (v2.css) */}
+          <pick.Trigger class="k2-btn" data-k2-part="Button">
+            <Icon name="paperclip" />
+            <span class="k2-btn-label">{t().choose}</span>
+          </pick.Trigger>
+          <Show when={props.hint}>
+            {(hint) => (
+              <>
+                <span class="k2-file-drop-dot" aria-hidden="true">
+                  ·
+                </span>
+                <span class="k2-file-drop-hint">{hint()}</span>
+              </>
+            )}
+          </Show>
+        </span>
+      </pick.Dropzone>
+      <pick.Input />
+    </pick.Root>
+  );
+};
+
+export type FileDropTargetProps = {
+  /** What a drop does, such as "Zum Einfügen an der Cursorstelle loslassen": it shows while files are dragged in. */
+  label: string;
+  /** Called with the dropped files that pass `accept`. */
+  onFiles: (files: File[]) => void;
+  /** Called with the dropped files `accept` ruled out, also when it took some of the others. */
+  onReject?: (files: File[]) => void;
+  accept?: string;
+  disabled?: boolean;
+};
+
+type Target = { zone: HTMLElement; active: () => boolean; take: (files: File[]) => void };
+/** The page's targets that are in place, so a drop goes to one of them: the innermost that may take it. */
+const targets = new Set<Target>();
+/** Which target a drop went to, decided once per drop (every target listens to it): none when a FileDrop took it. */
+const decided = new WeakMap<Event, Target | null>();
+
+/** The place a target covers: its nearest positioned part, where its zone stands; the page without one. */
+const placeOf = (zone: HTMLElement): HTMLElement => {
+  for (let part = zone.parentElement; part; part = part.parentElement) if (getComputedStyle(part).position !== "static") return part;
+  return document.body;
+};
+
+const decide = (event: DragEvent): Target | null => {
+  const known = decided.get(event);
+  if (known !== undefined) return known;
+  // a FileDrop took it at its place, before the page heard it
+  if (event.defaultPrevented) {
+    decided.set(event, null);
+    return null;
+  }
+  const into = event.target instanceof Node ? event.target : document.body;
+  const able = [...targets].filter((target) => target.active());
+  const holding = able.filter((target) => placeOf(target.zone).contains(into));
+  const innermost = (holding.length ? holding : able).reduce<Target | null>(
+    (inner, target) => (!inner || placeOf(inner.zone).contains(placeOf(target.zone)) ? target : inner),
+    null,
+  );
+  decided.set(event, innermost);
+  return innermost;
+};
+
+/**
+ * The whole page as a place to drop files, such as a note that takes files at the caret: while files are dragged over
+ * the window, its place (the nearest positioned part, a `Pane`) shows a dashed edge in the app's colour over a light
+ * tint with `label` in a pill in its middle; a drop anywhere hands the files over. A target that is disabled, inert,
+ * in a hidden place or behind a modal dialog (also a native one) takes nothing and shows nothing; of two that may take a drop, the
+ * innermost place takes it. A drop that a `FileDrop` took goes to no target. A drag that leaves the window, ends
+ * elsewhere, Escape or a hidden page ends the edge.
+ */
+export const FileDropTarget = (incoming: FileDropTargetProps) => {
+  const props = safeProps(incoming);
+  const [dragging, setDragging] = createSignal(false);
+  let zone: HTMLSpanElement | undefined;
+  // it may take files: in place and on, not inert, its place in sight (a hidden panel's target is not), and not behind a
+  // native modal dialog (whose background is inert without an attribute): then only targets inside that dialog take
+  const active = () => {
+    if (!zone?.isConnected || props.disabled || zone.closest("[inert]")) return false;
+    const place = placeOf(zone);
+    if (place !== document.body && typeof place.checkVisibility === "function" && !place.checkVisibility()) return false;
+    const modal = document.querySelector("dialog:modal");
+    return !modal || modal.contains(zone);
+  };
+  onMount(() => {
+    const own = zone!;
+    const entry: Target = {
+      zone: own,
+      active,
+      take: (files: File[]) => {
+        const taken = files.filter((file) => accepts(file, props.accept));
+        const rejected = files.filter((file) => !taken.includes(file));
+        if (taken.length) props.onFiles(taken);
+        if (rejected.length) props.onReject?.(rejected);
+      },
+    };
+    targets.add(entry);
+    const enter = (event: DragEvent) => {
+      if (carriesFiles(event)) setDragging(active());
+    };
+    // the drop goes to the innermost place that may take it; a drop a FileDrop took (it prevents the default) to none
+    const drop = (event: DragEvent) => {
+      setDragging(false);
+      if (!carriesFiles(event)) return;
+      const to = decide(event);
+      // this page takes files: never let the browser open one and leave it
+      event.preventDefault();
+      if (to === entry) entry.take([...(event.dataTransfer?.files ?? [])]);
+    };
+    const over = (event: DragEvent) => {
+      if (carriesFiles(event)) event.preventDefault();
+    };
+    document.addEventListener("dragenter", enter);
+    document.addEventListener("dragover", over);
+    document.addEventListener("drop", drop);
+    const ends = watchDragEnd(() => setDragging(false));
+    onCleanup(() => {
+      targets.delete(entry);
+      document.removeEventListener("dragenter", enter);
+      document.removeEventListener("dragover", over);
+      document.removeEventListener("drop", drop);
+      ends();
+    });
+  });
+  return (
+    <span ref={zone} class="k2-file-target" data-k2-part="FileDropTarget" data-dragging={dragging() ? "" : undefined}>
+      <span class="k2-file-target-pill">
+        <Icon name="download" />
+        {props.label}
+      </span>
+    </span>
+  );
+};

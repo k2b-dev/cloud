@@ -84,10 +84,17 @@ const attachCalendar = async (params: {
     const attached = await sql.begin(async (tx): Promise<Result<void>> => {
       const access = await requireDraftAccess(params.context, params.mailboxId, params.draftId, "write", tx);
       if (!access.ok) return access;
-      const writable = await requireDraftContentWrite({ db: tx, context: params.context, draftId: params.draftId });
-      if (!writable.ok) return writable;
-      const [draft] = await tx<{ state: string }[]>`SELECT state FROM mail.drafts WHERE id = ${params.draftId}::uuid FOR UPDATE`;
+      const [draft] = await tx<
+        { state: string }[]
+      >`SELECT state FROM mail.drafts WHERE id = ${params.draftId}::uuid AND mailbox_id = ${params.mailboxId}::uuid FOR UPDATE`;
       if (draft?.state !== "draft") return fail(err.conflict("Draft can no longer accept attachments"));
+      const writable = await requireDraftContentWrite({
+        db: tx,
+        context: params.context,
+        mailboxId: params.mailboxId,
+        draftId: params.draftId,
+      });
+      if (!writable.ok) return writable;
       const rows = await withShortIdDb(
         tx,
         "draftAttachment",
@@ -461,8 +468,16 @@ export const createResponseDraft = async (params: {
   if (!identity.ok) return identity;
   const savedDestination = params.spaceId ? null : await loadDestinationContext(params);
   if (savedDestination && !savedDestination.ok) return savedDestination;
-  const destination = params.spaceId ?? savedDestination?.data.selectedSpaceId;
-  if (!destination) return fail(err.badInput("Choose a destination Space first"));
+  let destination = params.spaceId ?? savedDestination?.data.selectedSpaceId;
+  if (!destination) {
+    const preview = await previewCalendarInvitation(
+      { mailboxId: loaded.data.publicMailboxId, messageId: loaded.data.publicMessageId, calendar: loaded.data.calendar },
+      params.request,
+    );
+    if (!preview.ok) return integrationFailure(preview);
+    destination = preview.data.existing?.spaceId;
+  }
+  if (!destination) return fail(err.badInput("Choose a destination Space or set the mailbox calendar default before responding"));
   const imported = await importCalendarInvitation(
     {
       mailboxId: loaded.data.publicMailboxId,

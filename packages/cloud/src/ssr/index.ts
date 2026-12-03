@@ -10,6 +10,7 @@ export {
   AdminAreaSaveStatusHead,
 } from "./AdminArea";
 export { default as AdminLayout } from "./AdminLayout";
+export { type AdminNavigationSection, adminNavigation } from "./admin-navigation-v2";
 export {
   hasDedicatedRuntimeRoute,
   type PanelProvider,
@@ -24,7 +25,6 @@ export type { CodePageData, CodePageTab } from "./code-page/data";
 export { type LoadCodePageOptions, loadCodePage } from "./code-page/load";
 export { hintOpen, markHintSeen } from "./hints";
 export { default as Layout } from "./Layout";
-export { LayoutHelpPanel, type LayoutHelpPanelProps } from "./LayoutHelpPanel.server";
 export {
   default as MinimalLayout,
   type MinimalLayoutPreferencePosition,

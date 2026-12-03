@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
+import { bindView, validateBlocks } from "@k2b/cloud/blocks";
 import {
   assertCapabilityReview,
   assertDiscussionContainersPage,
@@ -20,7 +21,7 @@ import {
   type User,
 } from "@k2b/cloud/contracts";
 import { resolveCapabilityResourceReader } from "@k2b/cloud/contracts/capabilities";
-import { audit } from "@k2b/cloud/services";
+import { audit, coreSettings } from "@k2b/cloud/services";
 import { ok } from "@k2b/stdlib";
 import {
   decodeNotebookCapabilityCursor,
@@ -206,6 +207,11 @@ const note = {
   updatedAt: createdAt,
   lockedAt: null,
 };
+
+// The note preview names its change date in the installation's zone; the unit tests read no settings store.
+beforeEach(() => {
+  trackedSpy(spyOn(coreSettings, "get")).mockResolvedValue("Europe/Berlin");
+});
 
 afterEach(() => {
   setSystemTime();
@@ -727,6 +733,7 @@ describe("notebooks capabilities", () => {
       "notebook.list",
       "notebook.read",
       "notebook.search",
+      "recent",
       "tag.list",
       "tag.notes",
       "template.list",
@@ -926,6 +933,21 @@ describe("notebooks capabilities", () => {
     expect(result.data.summary).toBe("Read note “Knowledge index”.");
     expect(result.data.data).not.toHaveProperty("yjsSnapshot");
     expect(NoteDetailDataSchema.safeParse(result.data.data).success).toBeTrue();
+    // The person's preview reads the whole note, not the model's window, and keeps the data block out.
+    const view = bindView(result.data.view, result.data.data);
+    validateBlocks(view.blocks, "preview", { appId: "notebooks", appPrefixes: ["/app/notebooks"], envelope: result.data });
+    expect(view.blocks).toEqual([
+      {
+        kind: "Detail",
+        title: "Note",
+        items: [
+          { label: "Notebook", value: notebook.name },
+          { label: "Modified", value: expect.any(String) },
+          { label: "Tags", value: "#docs" },
+        ],
+      },
+      { kind: "Text", format: "markdown", text: "#docs\n\n@facts" },
+    ]);
   });
 
   test("confines resource accounts and caps writes by scope", async () => {

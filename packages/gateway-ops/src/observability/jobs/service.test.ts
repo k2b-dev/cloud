@@ -15,6 +15,7 @@ const schedule = (overrides: Partial<SyncScheduleRow> = {}): SyncScheduleRow => 
   appName: "Gateway Ops",
   misfire: "latest",
   lastError: null,
+  configurationError: null,
   lastRunId: null,
   lastCompletedAt: null,
   runNumber: 4,
@@ -198,7 +199,8 @@ describe("partial scheduler availability", () => {
         { appId: "grids", appName: "Grids", appIcon: "", status: "unavailable", error: "Connection refused", health: null },
         { appId: "gateway-ops", appName: "Gateway Ops", appIcon: "", status: "ok", error: null, health: null },
       ],
-      schedules: [schedule()],
+      schedules: [{ ...schedule(), nextRunAt: new Date(3).toISOString() }],
+      invalidSchedules: [],
       resources: [],
       deadLetters: [],
       truncatedStores: [],
@@ -211,4 +213,10 @@ describe("partial scheduler availability", () => {
       overview.mockRestore();
     }
   });
+});
+
+test("invalid stored schedules keep their error without an invented epoch next run", () => {
+  expect(buildBackgroundJobRows([schedule({ nextRunAt: null, configurationError: "Invalid time zone: Mars/Olympus" })], [])).toMatchObject([
+    { nextRunAt: null, state: "unavailable", lastError: "Invalid time zone: Mars/Olympus" },
+  ]);
 });

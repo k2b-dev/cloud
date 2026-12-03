@@ -38,7 +38,7 @@ const CodeSchema = z.object({
   activeVersionId: z.string().nullable(),
   activatedAt: z.string().nullable().optional(),
   activatedBy: z.object({ name: z.string() }).nullable().optional(),
-  pausedBy: z.object({ name: z.string() }).nullable().optional(),
+  pausedBy: z.object({ name: z.string(), isYou: z.boolean().optional() }).nullable().optional(),
   pausedAt: z.string().nullable().optional(),
   needsReconfirmation: z.boolean().optional(),
   pauseReason: z.string().nullable(),
@@ -61,7 +61,18 @@ const VersionSchema = z.object({
 });
 const VersionReceiptSchema = z.object({
   version: VersionSchema,
-  status: z.enum(["submitted", "pending", "approved", "changes_requested", "rejected", "withdrawn", "superseded", "expired", "cancelled"]),
+  status: z.enum([
+    "submitted",
+    "pending",
+    "approved",
+    "changes_requested",
+    "rejected",
+    "revoked",
+    "withdrawn",
+    "superseded",
+    "expired",
+    "cancelled",
+  ]),
   decision: z
     .object({
       approved: z.boolean(),
@@ -138,6 +149,11 @@ export const EventDeliverySchema = z.object({
   attempts: z.number(),
   createdAt: z.string(),
 });
+/** Core's `code.run.days`: one entry per local day, oldest first. */
+export const RunDaysSchema = z.object({
+  days: z.array(z.object({ day: z.string(), succeeded: z.number().int(), failed: z.number().int() })),
+});
+export type CodePageRunDay = z.infer<typeof RunDaysSchema>["days"][number];
 export const RunListSchema = z.object({
   items: z.array(RunSchema),
   nextCursor: z.string().nullable(),
@@ -468,6 +484,8 @@ export type CodePageReady = {
   versionSelected?: boolean;
   /** Only on the code tab, which only editors reach. */
   sourceTab?: CodeSourceTabInitial | null;
+  /** Only on the runs tab: runs per local day for its chart, oldest first; null when Core could not count them. */
+  runDays?: CodePageRunDay[] | null;
 };
 /** `loading`: a host that fetches the page in the browser shows its placeholder in the shape of the page. */
 export type CodePageState = { kind: "none" } | { kind: "no-access" } | { kind: "error" } | { kind: "loading" } | CodePageReady;

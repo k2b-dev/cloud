@@ -14,7 +14,7 @@
   "dependencies": {
     "@k2b/cloud": "workspace:*",
     "@k2b/ssr": "workspace:*",
-    "@k2b/stdlib": "catalog:",
+    "@k2b/stdlib": "workspace:*",
     "@k2b/sync": "catalog:",
     "@k2b/ui": "workspace:*",
     "hono": "catalog:",
@@ -24,6 +24,8 @@
   },
   "devDependencies": {
     "@types/bun": "catalog:",
+    "bun-plugin-tailwind": "catalog:",
+    "playwright": "catalog:",
     "typescript": "catalog:"
   },
   "license": "AGPL-3.0-or-later"

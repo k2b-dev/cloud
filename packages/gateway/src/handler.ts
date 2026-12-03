@@ -5,13 +5,14 @@ import { publishRequestTelemetry } from "@k2b/cloud/services";
 import { type DomainSnapshot, decideHost } from "./app-domains";
 import type { Availability } from "./availability";
 import type { ClientAddress } from "./client-address";
+import { defaultFraming } from "./framing";
 import { bypassesMaintenance, bypassLinkAnswer, splitBypassParam, takeBypassCookie } from "./maintenance-bypass";
 import { boundTemplateCardinality, derivePathTemplate } from "./path-template";
 import { type ProxyAvailability, type ProxyStats, proxyRequest } from "./proxy";
 import { checkPublicRate, publicResponseHeaders, rejectPublicOrigin, stripPublicHeaders } from "./public-protections";
 import { isDomainCheckPath, isInternalPath } from "./request-boundary";
 import { matchRoute, type RouteTable } from "./trie";
-import { appUnavailableAnswer, maintenanceAnswer, statusAnswer } from "./unavailable-answer";
+import { appUnavailableAnswer, maintenanceAnswer, requestFailedAnswer, statusAnswer } from "./unavailable-answer";
 import { tryUpgradeWebSocket } from "./ws-proxy";
 
 type GatewayServer = {
@@ -76,8 +77,21 @@ const bypassLink = (
   return response;
 };
 
-/** One authority decision owns every path, including storage, probes and sockets. */
-export const createGatewayHandler =
+/**
+ * One authority decision owns every path, including storage, probes and sockets. Every answer, proxied or the
+ * gateway's own, leaves here, so this is where an HTML answer without a framing policy of its own gets the default.
+ */
+export const createGatewayHandler = (dependencies: GatewayDependencies) => {
+  const handle = decide(dependencies);
+  return async (req: Request, server: GatewayServer, client: ClientAddress | null): Promise<Response | undefined> => {
+    const response = await handle(req, server, client);
+    // A 304 replaces the stored headers of the cached page; a default here would replace that page's own policy.
+    if (response && response.status !== 304) defaultFraming(response.headers);
+    return response;
+  };
+};
+
+const decide =
   (dependencies: GatewayDependencies) =>
   async (req: Request, server: GatewayServer, client: ClientAddress | null): Promise<Response | undefined> => {
     stripPublicHeaders(req.headers);
@@ -173,10 +187,16 @@ export const createGatewayHandler =
       }
       const publicAvailability: ProxyAvailability | undefined = availability && {
         vanishedOwner: () => null,
+        isLive: availability.isLive,
         upstreamFailed: availability.upstreamFailed,
         upstreamAnswered: availability.upstreamAnswered,
         answer: (req, appId, reason) => {
           const response = appUnavailableAnswer(req, availability, appId, { reason, cloudHost: false });
+          publicResponseHeaders(response.headers);
+          return response;
+        },
+        requestFailed: (req, appId, status, code) => {
+          const response = requestFailedAnswer(req, appId, status, code, availability);
           publicResponseHeaders(response.headers);
           return response;
         },
@@ -216,9 +236,11 @@ export const createGatewayHandler =
     }
     const cloudAvailability: ProxyAvailability | undefined = availability && {
       vanishedOwner: availability.vanishedOwner,
+      isLive: availability.isLive,
       upstreamFailed: availability.upstreamFailed,
       upstreamAnswered: availability.upstreamAnswered,
       answer: (req, appId, reason) => appUnavailableAnswer(req, availability, appId, { reason, cloudHost: true }),
+      requestFailed: (req, appId, status, code) => requestFailedAnswer(req, appId, status, code, availability, { cloudHost: true }),
     };
     if (/^https?:\/\/[^/]+\/public\/storage(?:\/|[?#]|$)/.test(req.url)) return dependencies.storage(req, client?.address ?? "unknown");
     if (websocket) {

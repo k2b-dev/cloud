@@ -825,23 +825,48 @@ const createDraftFromContent = async (
 ): Promise<MailDraft> => {
   const response = await ctx.fetch(apiPath(`/mailboxes/${mailboxId}/drafts`), jsonRequest("POST", content));
   if (response.status === 409) {
-    const failure = z.object({ code: z.literal("DRAFT_REPLY_BOX_OCCUPIED"), draftId: z.string(), message: z.string() }).safeParse(
-      await response
-        .clone()
-        .json()
-        .catch(() => null),
-    );
-    if (failure.success) {
-      const hint = `cld mail draft intent ${failure.data.draftId} --intent ${content.intent ?? "reply"} --revision <current-revision>`;
-      throw new Error(
-        `${response.status} ${failure.data.message} ${localizeCloudCliText(ctx.options.locale, {
-          en: `Switch its mode with ${hint}.`,
-          de: `Modus wechseln: ${hint}.`,
-        })}`,
+    const failure = z
+      .object({
+        code: z.literal("DRAFT_REPLY_BOX_OCCUPIED"),
+        draftId: z.string(),
+        message: z.string(),
+        revision: z.number().int().optional(),
+        nextStep: z.enum(["update", "intent"]).optional(),
+      })
+      .safeParse(
+        await response
+          .clone()
+          .json()
+          .catch(() => null),
       );
+    if (failure.success) {
+      const { draftId, revision, nextStep } = failure.data;
+      // Mail names the one step that can succeed; a scheduled or sending draft has none.
+      const advice =
+        revision === undefined || nextStep === undefined
+          ? ""
+          : nextStep === "update"
+            ? localizeCloudCliText(ctx.options.locale, {
+                en: ` Write your content into it with cld mail draft update ${draftId} --revision ${revision}.`,
+                de: ` Inhalt eintragen: cld mail draft update ${draftId} --revision ${revision}.`,
+              })
+            : localizeCloudCliText(ctx.options.locale, {
+                en: ` Switch its mode with cld mail draft intent ${draftId} --intent ${content.intent ?? "reply"} --revision ${revision}.`,
+                de: ` Modus wechseln: cld mail draft intent ${draftId} --intent ${content.intent ?? "reply"} --revision ${revision}.`,
+              });
+      throw new Error(`${response.status} ${failure.data.message}${advice}`);
     }
   }
-  return ctx.readJson<MailDraft>(response);
+  const draft = await ctx.readJson<MailDraft | null>(response);
+  // Never report success for an answer that names no draft.
+  if (!draft || typeof draft.id !== "string" || draft.id.length === 0)
+    throw new Error(
+      `${response.status} ${localizeCloudCliText(ctx.options.locale, {
+        en: "Mail answered without a draft ID; no draft can be confirmed. Check cld mail draft list.",
+        de: "Mail hat ohne Entwurfs-ID geantwortet; kein Entwurf ist bestätigt. Prüfe cld mail draft list.",
+      })}`,
+    );
+  return draft;
 };
 
 const createDraft = async (ctx: CloudCliContext, mailboxId: string, flags: Parameters<typeof readDraftContent>[0]): Promise<MailDraft> =>
@@ -1983,15 +2008,21 @@ const everydayCommands = (t: Translate) => {
     command("cat", {
       summary: t({ en: "Print one message with its headers and text", de: "Eine Nachricht mit Kopfzeilen und Text ausgeben" }),
       args: { message: arg.required({ description: t({ en: "Message ID", de: "Nachrichten-ID" }) }) },
-      flags: mailboxOption,
+      flags: {
+        ...mailboxOption,
+        retry: flag.boolean({ description: t({ en: "Retry loading this message's body", de: "Den Nachrichteninhalt erneut laden" }) }),
+      },
       examples: ["cld mail cat Messg1", "cld mail cat Messg1 --json"],
       run: async ({ ctx, args, flags }) => {
         const mailbox = await resolveMailbox(ctx, flags.mailbox, t);
-        const message = await readApi<MessageDetail>(
-          ctx,
-          `/mailboxes/${mailbox.id}/messages/${requireMailResourceId(args.message, "Message id")}`,
-        );
-        if (printStructured(ctx, withMessagePermalink(ctx, message))) return;
+        const path = `/mailboxes/${mailbox.id}/messages/${requireMailResourceId(args.message, "Message id")}`;
+        if (flags.retry) await readApi(ctx, `${path}/body-request`, jsonRequest("POST", { retry: true }));
+        const message = await readApi<MessageDetail>(ctx, path);
+        if (printStructured(ctx, withMessagePermalink(ctx, message)))
+          return (message.hydrationStatus === "failed" || message.hydrationErrorCode === "MIME_TEXT_REPAIR_FAILED") &&
+            !message.plainText?.trim()
+            ? 1
+            : undefined;
         ctx.print(`${t({ en: "Subject", de: "Betreff" })}: ${message.subject}`);
         ctx.print(`${t({ en: "From", de: "Von" })}: ${message.from.map((address) => address.address).join(", ")}`);
         ctx.print(`${t({ en: "To", de: "An" })}: ${message.to.map((address) => address.address).join(", ")}`);
@@ -2000,7 +2031,17 @@ const everydayCommands = (t: Translate) => {
           for (const finding of message.security.findings) ctx.print(`- ${finding.title}: ${finding.explanation}`);
         }
         ctx.print("");
-        ctx.print(message.plainText ?? t({ en: "[Body not loaded yet]", de: "[Text noch nicht geladen]" }));
+        if (message.plainText?.trim()) ctx.print(message.plainText);
+        else if (message.hydrationStatus === "failed" || message.hydrationErrorCode === "MIME_TEXT_REPAIR_FAILED") {
+          ctx.print(t({ en: "[Body could not be loaded]", de: "[Text konnte nicht geladen werden]" }));
+          ctx.print(`${t({ en: "Retry", de: "Erneut versuchen" })}: cld mail cat ${args.message} --mailbox ${mailbox.id} --retry`);
+          return 1;
+        } else
+          ctx.print(
+            ["complete", "body"].includes(message.hydrationStatus)
+              ? t({ en: "[No text body]", de: "[Kein Textinhalt]" })
+              : t({ en: "[Body not loaded yet]", de: "[Text noch nicht geladen]" }),
+          );
       },
     }),
     command("conversation summary write", {
@@ -2098,8 +2139,8 @@ const everydayCommands = (t: Translate) => {
         }),
         assignee: flag.stringList({
           description: t({
-            en: "Eligible user or service-account UUID, exact name, or me; repeatable or comma-separated; replaces all assignees",
-            de: "Berechtigte Benutzer- oder Dienstkonto-UUID, exakter Name oder me; wiederholbar oder kommagetrennt; ersetzt alle Zuständigen",
+            en: "Eligible UUID or exact name of a user, agent, or service account, or me; repeatable or comma-separated; replaces all assignees",
+            de: "Berechtigte UUID oder exakter Name einer Person, eines Agenten oder Dienstkontos, oder me; wiederholbar oder kommagetrennt; ersetzt alle Zuständigen",
           }),
         }),
         unassign: flag.boolean({ description: t({ en: "Clear all assignees", de: "Alle Zuweisungen aufheben" }) }),
@@ -2186,8 +2227,8 @@ const everydayCommands = (t: Translate) => {
         to: flag.string({
           valueLabel: "user",
           description: t({
-            en: "Comma-separated user or service-account UUIDs, exact names, me, or none",
-            de: "Kommagetrennte Benutzer- oder Dienstkonto-UUIDs, exakte Namen, me oder none",
+            en: "Comma-separated UUIDs or exact names of users, agents, or service accounts, me, or none",
+            de: "Kommagetrennte UUIDs oder exakte Namen von Personen, Agenten oder Dienstkonten, me oder none",
           }),
         }),
         onlyIfUnassigned: flag.boolean({
@@ -2202,8 +2243,8 @@ const everydayCommands = (t: Translate) => {
         remove: flag.string({
           valueLabel: "users",
           description: t({
-            en: "Remove comma-separated user or service-account UUIDs, exact names, or me",
-            de: "Kommagetrennte Benutzer- oder Dienstkonto-UUIDs, exakte Namen oder me entfernen",
+            en: "Remove comma-separated UUIDs or exact names of users, agents, or service accounts, or me",
+            de: "Kommagetrennte UUIDs oder exakte Namen von Personen, Agenten oder Dienstkonten oder me entfernen",
           }),
         }),
       },
@@ -4983,6 +5024,7 @@ const specialistCommands = {
       args: { messageId: arg.required({ description: "Message content id" }) },
       flags: {
         ...mailboxFlag,
+        space: flag.string({ description: "Destination Space id; defaults to the mailbox calendar setting or linked event" }),
         status: flag.enum(["accepted", "tentative", "declined"], { required: true, description: "Participation decision" }),
         idempotencyKey: flag.string({ name: "idempotency-key", description: "Stable retry key" }),
       },
@@ -4991,7 +5033,11 @@ const specialistCommands = {
         const draft = await readApi<MailDraft>(
           ctx,
           `/mailboxes/${mailbox.id}/messages/${requireMailResourceId(args.messageId, "Message id")}/calendar-invitation/respond`,
-          jsonRequest("POST", { participationStatus: flags.status, idempotencyKey: flags.idempotencyKey ?? crypto.randomUUID() }),
+          jsonRequest("POST", {
+            participationStatus: flags.status,
+            idempotencyKey: flags.idempotencyKey ?? crypto.randomUUID(),
+            spaceId: flags.space,
+          }),
         );
         if (!printStructured(ctx, withCloudResourcePermalink(ctx, "mail.draft", draft)))
           ctx.print(`Created response draft ${draft.id}. ${cloudResourceUrl(ctx, { type: "mail.draft", id: draft.id })}`);
@@ -6893,14 +6939,31 @@ const specialistCommands = {
       run: async ({ ctx, args, flags }) => {
         if (flags.revision === undefined) throw new Error("Missing expected draft revision.");
         const mailbox = await resolveMailbox(ctx, flags.mailbox);
-        const draft = await readApi<MailDraft>(
-          ctx,
-          `/mailboxes/${mailbox.id}/drafts/${requireMailResourceId(args.draftId, "Draft id")}`,
+        const draftId = requireMailResourceId(args.draftId, "Draft id");
+        const response = await ctx.fetch(
+          apiPath(`/mailboxes/${mailbox.id}/drafts/${draftId}`),
           jsonRequest("PUT", {
             expectedRevision: flags.revision,
             draft: await readDraftEditableContent(flags, ctx.options.locale),
           }),
         );
+        if (response.status === 409) {
+          // Every refused update keeps the submitted content as a recovery copy and names the current revision.
+          const refused = z.object({ message: z.string(), revision: z.number().int() }).safeParse(
+            await response
+              .clone()
+              .json()
+              .catch(() => null),
+          );
+          if (refused.success)
+            throw new Error(
+              `409 ${refused.data.message} ${localizeCloudCliText(ctx.options.locale, {
+                en: `Current revision: ${refused.data.revision}. Your content is kept as a recovery copy (cld mail draft recovery list ${draftId}).`,
+                de: `Aktuelle Revision: ${refused.data.revision}. Dein Inhalt liegt als Wiederherstellungskopie vor (cld mail draft recovery list ${draftId}).`,
+              })}`,
+            );
+        }
+        const draft = await ctx.readJson<MailDraft>(response);
         if (printStructured(ctx, withCloudResourcePermalink(ctx, "mail.draft", draft))) return;
         ctx.print(`Updated draft ${draft.id} to revision ${draft.revision}.`);
         printFormattingWarnings(ctx, draft.formattingWarnings);

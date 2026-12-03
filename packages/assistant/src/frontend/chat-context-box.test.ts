@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { AssistantChatResult } from "../chat-context";
-import { fileResult, minutesAgo, SIDEBAR_NOW, sidebarSnapshot, source } from "./AssistantChatSidebar.fixture";
-import { buildContextBoxModel, CONTEXT_BOX_ROW_LIMIT, contextBoxPending, contextBoxWhen } from "./chat-context-box";
+import { fileResult, minutesAgo, SIDEBAR_NOW, sidebarSnapshot, source, upload } from "./AssistantChatSidebar.fixture";
+import { buildContextBoxModel, CONTEXT_BOX_ROW_LIMIT, contextBoxFiles, contextBoxPending, contextBoxWhen } from "./chat-context-box";
 
 const copy = {
   results: "Ergebnisse",
@@ -136,5 +136,30 @@ describe("box model", () => {
     });
     expect(contextBoxPending(held, live)).toBe(2);
     expect(contextBoxPending(held, held)).toBe(0);
+  });
+
+  test("the column's files leave out what stands under Results: newest first, three, then all of them by count", () => {
+    const delivered = sidebarSnapshot().results[0]!.file!;
+    const snapshot = sidebarSnapshot({
+      files: [
+        upload("/alt.csv", minutesAgo(300)),
+        upload("/neu.pdf", minutesAgo(1), "application/pdf", 96_000),
+        upload("/mitte.csv", minutesAgo(60)),
+        upload("/frueh.csv", minutesAgo(200)),
+        { ...upload(delivered.path, minutesAgo(20), delivered.mediaType, delivered.size), origin: "assistant" },
+      ],
+      fileCount: 5,
+    });
+    const files = contextBoxFiles(snapshot, (bytes) => `${bytes} B`);
+    expect(files.count).toBe(4);
+    expect(files.more).toBe(true);
+    expect(files.rows.map((row) => row.title)).toEqual(["neu.pdf", "mitte.csv", "frueh.csv"]);
+    expect(files.rows[0]).toMatchObject({
+      icon: "ti ti-file-type-pdf",
+      trailing: "96000 B",
+      origin: "user",
+      open: { kind: "file", path: "/neu.pdf" },
+      hover: { kind: "download", path: "/neu.pdf" },
+    });
   });
 });

@@ -103,7 +103,7 @@ type BaseChartInput = Exclude<ChartInput, BalanceFlowInput>;
 
 /**
  * Plain-data chart options become the options of the shared
- * renderer (`@k2b/ui` Chart and `stdlib.charts`) and a data table with the same rows the chart marks. Pure, so the
+ * renderer (`@k2b/ui` Chart and `@k2b/ui/charts/core`) and a data table with the same rows the chart marks. Pure, so the
  * schema, the browser, and the CLI read a chart the same way.
  */
 
@@ -195,7 +195,7 @@ export const checkChartLabels = () => labels.check();
 /** Logical drawing size of the shared renderer; CSS fits it to the block. */
 const WIDTH = 480;
 const HEIGHT = 280;
-/** Tick labels are 11px IBM Plex Mono, about 6.7px per character. */
+/** Tick labels are 11px Geist Mono, about 6.6px per character. */
 export const CHAR = 6.7;
 /**
  * Text keeps its pixel size while the drawing stretches to the chat column. The drawing is never measured or redrawn,

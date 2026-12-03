@@ -60,7 +60,9 @@ const codeVersionSubmissionInput = {
   "manifest.entrypoints[].route.public": "Ob die Route anonyme Besucher ohne Benutzer annimmt.",
   "manifest.entrypoints[].route.page":
     "Ob der Checker einen erreichbaren ctx.page-Aufruf für diese Route gefunden hat; bei älteren Versionen fehlt die Angabe.",
+  "manifest.entrypoints[].route.scripts": "Ob diese Route JavaScript in ihrer isolierten HTML-Seite ausführen darf.",
   "manifest.entrypoints[].route.layout": "Seiten dieser Route erscheinen ohne das Cloud-Layout; ohne Angabe erscheinen sie darin.",
+  "manifest.entrypoints[].route.audience": "Überspringt die Leseprüfung für Besucher.",
   "manifest.entrypoints[].event": "Geprüfte Ereignisregistrierung für den Ort, dem dieser Code gehört.",
   "manifest.entrypoints[].event.type": "Vollständige Ereignis-ID aus dem Capability-Katalog.",
   "manifest.entrypoints[].event.version": "Deklarierte Formatversion des Ereignisses.",
@@ -375,6 +377,15 @@ export const coreCapabilityPresentation: CapabilityPresentationCatalog = {
             "Listet die Automationen der laufenden Version mit Zeitplan, nächstem und letztem Lauf und nennt, welchen entfernten Zugriff eine Automation braucht.",
           input: { codeId: "Code-ID." },
         },
+        "code.run.days": {
+          title: "Code-Läufe je Tag zählen",
+          description: "Zählt erfolgreiche und fehlgeschlagene Läufe eines lesbaren Codes je Tag, höchstens 30 Tage bis heute.",
+          input: {
+            codeId: "Code-ID.",
+            days: "Anzahl der Tage bis einschließlich heute, höchstens 30.",
+            timeZone: "IANA-Zeitzone, in der die Tage gezählt werden, etwa Europe/Berlin.",
+          },
+        },
         "code.run.count": {
           title: "Eigene Code-Läufe zählen",
           description: "Zählt Läufe und fehlgeschlagene Läufe deines persönlichen Codes seit einem Zeitpunkt der letzten 7 Tage.",
@@ -404,7 +415,7 @@ export const coreCapabilityPresentation: CapabilityPresentationCatalog = {
         "entities.search": {
           title: "Empfänger für Zugriffsrechte suchen",
           description:
-            "Sucht sichtbare Benutzer, Gruppen und Dienstkonten für Berechtigungen. Öffentliche und angemeldete Benutzer sind explizite Empfänger und keine Suchergebnisse. Persönliche Linux-Gruppen sind ausgenommen; berechtige stattdessen die Person.",
+            "Sucht sichtbare Benutzer, Gruppen, Agenten und Dienstkonten für Berechtigungen. Öffentliche und angemeldete Benutzer sind explizite Empfänger und keine Suchergebnisse. Persönliche Linux-Gruppen sind ausgenommen; berechtige stattdessen die Person.",
           input: {
             query: "Name oder Kontokennung; leer werden sichtbare Empfänger aufgelistet.",
             types: "Gewünschte Empfängertypen; ohne Angabe werden alle sichtbaren Typen berücksichtigt.",
@@ -618,6 +629,12 @@ export const coreCapabilityPresentation: CapabilityPresentationCatalog = {
           description: "Lehnt die genaue Version und ihren Vergleich über dieselbe Plattform-Anfrage ab.",
           input: codeVersionDecisionInput,
         },
+        "code.version.revoke": {
+          title: "Freigabe einer Code-Version widerrufen",
+          description:
+            "Widerruft die Admin-Freigabe endgültig und bricht die Arbeit dieser Version ab. Ist sie aktiv, wird Code pausiert und ihre Seiten sind nicht mehr erreichbar.",
+          input: { versionId: "UUID der von einem Admin freigegebenen Version." },
+        },
         "code.version.request_changes": {
           title: "Änderungen an Code-Version anfordern",
           description: "Fordert mit einer Nachricht Änderungen an genau dieser Version an. Sie bleibt ausgeschaltet.",
@@ -652,7 +669,7 @@ export const coreCapabilityPresentation: CapabilityPresentationCatalog = {
         "ai.chat.create": {
           title: "Neuen Chat erstellen",
           description:
-            "Erstellt einen leeren persönlichen Chat, optional in einem lesbaren Projekt. Derselbe Schlüssel liefert den ursprünglichen Chat. Eingeschränkte Zugänge, Dienstkonten und Chat-Ketten dürfen keine Chats erstellen.",
+            "Erstellt einen leeren persönlichen Chat, optional in einem lesbaren Projekt. Derselbe Schlüssel liefert den ursprünglichen Chat. Eingeschränkte Zugänge, Agenten, Dienstkonten und Chat-Ketten dürfen keine Chats erstellen.",
           input: {
             title: "Titel des neuen persönlichen Chats mit 1 bis 200 Zeichen.",
             project: "Optionales Projekt für den neuen Chat; aktueller Lesezugriff ist nötig.",

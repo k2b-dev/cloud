@@ -16,8 +16,7 @@ Cloud supplies shared identity, access, navigation, operations, and other
 platform building blocks.
 
 This catalog answers three questions: what an application is for, which
-resources it owns, and which Cloud building blocks it uses. Open **Help** inside
-a running application for detailed usage instructions.
+resources it owns, and which Cloud building blocks it uses.
 
 ## Work
 
@@ -35,7 +34,6 @@ a running application for detailed usage instructions.
 
 | Application | Use it for |
 | --- | --- |
-| [FAQ](/en/apps/faq) | Publishing frequently asked questions and public help content |
 | [Quotes](/en/apps/quotes) | Showing a cached quote in Cloud surfaces and dashboards |
 | [Tools](/en/apps/tools) | Small utilities for recurring day-to-day tasks |
 | [Venues](/en/apps/venue) | Opening hours, staffing shifts, public status pages, and feedback |
@@ -47,7 +45,6 @@ a running application for detailed usage instructions.
 | --- | --- |
 | [Accounts](/en/apps/accounts) | Account requests, users, groups, and access administration |
 | [API Docs](/en/apps/api-docs) | Browsing the OpenAPI contracts published by Cloud applications |
-| [Capabilities](/en/apps/capabilities) | Inspecting and running the Queries and Actions available to an account |
 | [Core](/en/apps/core) | Shared authentication, search, administration, and platform surfaces |
 | [Dashboard](/en/apps/dashboard) | A personal home assembled from application widgets |
 | [OAuth](/en/apps/oauth) | OAuth and OIDC clients, redirects, scopes, and secrets |
@@ -77,7 +74,6 @@ These apps run separately and connect to your Cloud installations.
 | --- | --- |
 | What does this application provide? | This Apps catalog |
 | What do I need to deploy these applications? | [Deployment requirements](/en/docs/operations/deployment-requirements) |
-| How do I use the product UI? | Help inside the running application |
 | How do I build or extend a Cloud application? | [Developer documentation](/en/docs) |
 | Which shared components can I use? | [UI catalog](/en/ui) |
 | What can my installed CLI do? | `cld help` and `cld <module> help` |

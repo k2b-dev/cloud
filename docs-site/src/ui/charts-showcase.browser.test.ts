@@ -89,8 +89,12 @@ const islands = (page: Page) =>
                     .map((declaration) => declaration.replace(/\d+\.\d+/g, (number) => String(Number(Number(number).toFixed(3)))))
                     .sort()
                     .join(";")
-                : // stdlib numbers sparkline gradients per process, so a server that rendered earlier pages counts on.
-                  attribute.value.replace(/stdlib-spark-grad-\d+/g, "stdlib-spark-grad");
+                : // The chart core numbers sparkline gradients per process, so a server that rendered earlier pages counts on.
+                  // A chart's own definitions take the id of its instance (generated, as above), and so do the
+                  // references to them.
+                  attribute.value
+                    .replace(/stdlib-spark-grad-\d+/g, "stdlib-spark-grad")
+                    .replace(/k2b-chart-tooltip-[\w-]+?-drawing/g, "k2b-chart-tooltip-ID-drawing");
           return `${attribute.name}="${value}"`;
         })
         .sort()

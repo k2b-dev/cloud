@@ -2,7 +2,6 @@ import type { Sync } from "@k2b/sync";
 import type { AppAccessRule } from "./app-access";
 import type { AppInstallable } from "./installable";
 import type { PlatformPermission } from "./outgoing-mail";
-import type { AppRegistryHelpSummary } from "./registry";
 import type { Role } from "./shared";
 import type { DashboardWidgetPresentation, DashboardWidgetSize, WidgetSettingsDeclaration } from "./widgets";
 
@@ -66,8 +65,7 @@ export type AppAdminNavigationGroup = {
   /**
    * Contribute links to a platform admin area instead of a separate group. The admin sidebar shows the area as one
    * entry; the owner renders the area's columns itself. `"ai"` is the AI area, `"observability"` the Observability area.
-   * `"people"` places the page of an app that manages accounts and groups under Operations; its link may lead to that
-   * app's own page outside `/admin`.
+   * `"people"` is accepted and shows nothing: Core's own section Sign-in leads to people and groups.
    */
   section?: AppAdminArea;
   /** Stable key used only to localize this presentation group. */
@@ -184,7 +182,7 @@ export type AppMeta = {
   /**
    * Legal/info pages this app owns. Aggregated app-wide and rendered in
    * login footer, app Footer, and the rail "more" dropdown. Each app
-   * contributes its own (e.g. settings → terms/privacy/imprint, faq → FAQ).
+   * contributes its own (e.g. Core → terms/privacy/imprint, an app → public information).
    */
   legalLinks?: LegalLink[];
   /** Static search destinations, visible when the app is in the user's navigation catalog. */
@@ -259,7 +257,6 @@ export type WidgetEndpoint = {
 };
 
 export type RuntimeAppMeta = AppMeta & {
-  help?: AppRegistryHelpSummary;
   searchTags?: string[];
   searchHelp?: string;
   searchTagHelp?: AppSearchTagHelpEntry[];

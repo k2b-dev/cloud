@@ -50,7 +50,7 @@ const choiceOf = (option: PrincipalOption): PrincipalChoice => ({
       ? "ti ti-user"
       : option.type === "group"
         ? "ti ti-users-group"
-        : option.accountKind === "agent"
+        : option.accountKind === "agent" || option.accountKind === "standalone"
           ? "ti ti-robot"
           : "ti ti-key",
 });
@@ -58,6 +58,8 @@ const choiceOf = (option: PrincipalOption): PrincipalChoice => ({
 export default function PrincipalInput(props: {
   name?: string;
   label: string;
+  /** The enclosing public Field owns the visible question; the control keeps this accessible name. */
+  labelHidden?: boolean;
   description?: string;
   required?: boolean;
   error?: () => string | undefined;
@@ -146,7 +148,8 @@ export default function PrincipalInput(props: {
   return props.multi ? (
     <MultiSelectInput
       name={props.name}
-      label={props.label}
+      label={props.labelHidden ? undefined : props.label}
+      aria-label={props.labelHidden ? props.label : undefined}
       description={props.description}
       required={props.required}
       error={props.error}
@@ -165,7 +168,8 @@ export default function PrincipalInput(props: {
   ) : (
     <Select
       name={props.name}
-      label={props.label}
+      label={props.labelHidden ? undefined : props.label}
+      aria-label={props.labelHidden ? props.label : undefined}
       description={props.description}
       required={props.required}
       error={props.error}

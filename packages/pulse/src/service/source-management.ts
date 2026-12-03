@@ -2,16 +2,35 @@ import { sql } from "@k2b/cloud";
 import type { RequestActor, ServiceAccount, ServiceAccountCredential, User } from "@k2b/cloud/contracts";
 import { err, fail, ok, type PermissionLevel, type Result } from "@k2b/cloud/server";
 import { encryptSecret, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
-import type { PulseSource, PulseSourceScrape, SourceKind } from "../contracts";
+import { SQL } from "bun";
+import { ATTENTION_SOURCES, type PulseSource, type PulseSourceScrape, type SourceFigures, type SourceKind } from "../contracts";
 import { withShortId } from "../lib/short-id";
 import { SourceConfigSchema } from "../metric-filters";
 import { type AccessScope, requireBaseAccess, requireBaseActive, type UserScope } from "./access-control";
 import { recordBaseActivity } from "./base-activity";
 import { checkScrapeTarget } from "./scrape-target";
-import { sourceCounts } from "./source-counts";
+import { SOURCE_HOURS_MAX_SOURCES, sourceCounts } from "./source-counts";
 import { tryMirrorSource } from "./source-mirror";
+import { EMPTY_SOURCE_REJECTIONS, sourceRejectionSummaries } from "./source-rejections";
 import { SourceExpectationSchema } from "./source-staleness";
 import { iso, isoNullable } from "./telemetry-values";
+
+/**
+ * A source update or removal locks the source FOR UPDATE and waits for running ingest writes (KEY SHARE). New ingest
+ * lockers do not queue behind it, so under sustained ingest it gets the ingest transactions' lock budget, then a
+ * retryable error instead of an open-ended wait.
+ */
+const changeSource = <T>(run: (tx: typeof sql) => Promise<Result<T>>): Promise<Result<T>> =>
+  sql
+    .begin(async (tx) => {
+      await tx`SET LOCAL lock_timeout='30s'`.simple();
+      return run(tx);
+    })
+    .catch((error: unknown) => {
+      if (error instanceof SQL.PostgresError && error.errno === "55P03")
+        return fail(err.unavailable("The Pulse source is busy receiving data. Retry the change in a moment."));
+      throw error;
+    });
 
 export const PULSE_APP_ID = "pulse";
 export const PULSE_SOURCE_RESOURCE_TYPE = "pulse_source";
@@ -119,6 +138,12 @@ const mapSource = (row: SourceRow, now = new Date()): PulseSource => ({
   updatedAt: iso(row.updated_at),
 });
 
+/** Read responses carry the flushed refusal summary; write responses omit it rather than report zero. */
+const withRejections = (source: PulseSource, rejections: Map<string, NonNullable<PulseSource["status"]["rejected"]>>): PulseSource => ({
+  ...source,
+  status: { ...source.status, rejected: rejections.get(source.id) ?? EMPTY_SOURCE_REJECTIONS },
+});
+
 const mapSourceScrape = (row: SourceScrapeRow): PulseSourceScrape => ({
   id: row.id,
   sourceId: row.source_id,
@@ -185,26 +210,121 @@ export const listSources = async (
     FROM pulse.sources
     WHERE NOT deleted AND base_id = ${baseId}::uuid
       AND (${pattern}::text IS NULL OR name ILIKE ${pattern} ESCAPE '\\')
+    -- a stable order for paging: the scraper writes a source's state on every fetch, so the state never orders pages;
+    -- the sources that need attention are named in the figures above the list
     ORDER BY created_at DESC, id ASC
     LIMIT ${limit}
     OFFSET ${offset}
   `;
   const now = params.now ?? new Date();
-  const counts = await sourceCounts(baseId, now, params.signal);
+  // a page of the list also draws each source's input per hour, in one aggregate for the page
+  const counts = await sourceCounts(baseId, now, params.signal, rows.length <= SOURCE_HOURS_MAX_SOURCES ? rows.map((row) => row.id) : []);
+  const rejections = await sourceRejectionSummaries(
+    rows.map((row) => row.id),
+    now,
+  );
   return ok(
     rows.map((row) => ({
-      ...mapSource(row, now),
+      ...withRejections(mapSource(row, now), rejections),
       seriesCount: counts.get(row.id)?.seriesCount ?? 0,
       todayCount: counts.get(row.id)?.todayCount ?? (counts.has("") ? 0 : null),
+      ...(counts.get(row.id)?.hourly ? { hourly: counts.get(row.id)?.hourly } : {}),
     })),
   );
+};
+
+/** How many sources a base has, for the count on its tab: one count, without the store figures a list reads. */
+export const countSources = async (baseId: string, user: AccessScope): Promise<Result<number>> => {
+  const access = await requireBaseAccess(baseId, user, "read");
+  if (!access.ok) return fail(access.error);
+  const [row] = await sql<
+    { count: number }[]
+  >`SELECT count(*)::int AS count FROM pulse.sources WHERE NOT deleted AND base_id = ${baseId}::uuid`;
+  return ok(row?.count ?? 0);
+};
+
+/**
+ * The figures of all of a base's sources, while a list shows one page of them: how many, how many run, which fail
+ * (the first three by name, the newest failure first), their series and the values they delivered today. One aggregate
+ * over the sources and the base's cached count of today's values (null while the store cannot answer).
+ */
+export const sourceFigures = async (
+  baseId: string,
+  user: AccessScope,
+  now = new Date(),
+  signal?: AbortSignal,
+): Promise<Result<SourceFigures>> => {
+  const access = await requireBaseAccess(baseId, user, "read");
+  if (!access.ok) return fail(access.error);
+  const [totals, attention, counts] = await Promise.all([
+    sql<{ total: number; active: number; failing: number; stale: number; waiting: number; newest: Date | null; ids: string[] }[]>`
+      SELECT count(s.id)::int AS total,
+        count(s.id) FILTER (WHERE s.enabled)::int AS active,
+        count(s.id) FILTER (WHERE s.enabled AND s.last_error IS NOT NULL)::int AS failing,
+        count(s.id) FILTER (WHERE s.enabled AND s.last_error IS NULL AND s.stale_since IS NOT NULL)::int AS stale,
+        max(COALESCE(s.last_data_at, s.last_seen_at)) AS newest,
+        count(s.id) FILTER (
+          WHERE s.enabled AND s.last_error IS NULL AND s.last_data_at IS NULL AND s.last_seen_at IS NULL
+        )::int AS waiting,
+        COALESCE(array_agg(s.id::text) FILTER (WHERE s.id IS NOT NULL), '{}') AS ids
+      FROM pulse.bases b
+      LEFT JOIN pulse.sources s ON s.base_id = b.id AND NOT s.deleted
+      WHERE b.id = ${baseId}::uuid
+      GROUP BY b.id`,
+    // the sources that need attention: failing ones first (newest failure first), then the ones overdue
+    sql<
+      {
+        id: string;
+        name: string;
+        kind: SourceKind;
+        last_error: string | null;
+        last_error_at: Date | null;
+        stale_since: Date | null;
+        last_data: Date | null;
+        expect_every_seconds: number | null;
+        expect_daily_by: string | null;
+      }[]
+    >`
+      SELECT short_id AS id, name, kind, last_error, last_error_at, stale_since,
+        COALESCE(last_data_at, last_seen_at) AS last_data, expect_every_seconds, expect_daily_by
+      FROM pulse.sources
+      WHERE NOT deleted AND enabled AND base_id = ${baseId}::uuid AND (last_error IS NOT NULL OR stale_since IS NOT NULL)
+      ORDER BY (last_error IS NULL), COALESCE(last_error_at, stale_since) DESC NULLS LAST, name
+      LIMIT ${ATTENTION_SOURCES}`,
+    // the base's cached aggregate, the same one the page's list reads in this request
+    sourceCounts(baseId, now, signal),
+  ]);
+  const ids = totals[0]?.ids ?? [];
+  const known = counts.has("");
+  return ok({
+    total: totals[0]?.total ?? 0,
+    active: totals[0]?.active ?? 0,
+    failingCount: totals[0]?.failing ?? 0,
+    staleCount: totals[0]?.stale ?? 0,
+    waiting: totals[0]?.waiting ?? 0,
+    attention: attention.map((source) => ({
+      id: source.id,
+      name: source.name,
+      kind: source.kind,
+      state: source.last_error ? ("error" as const) : ("stale" as const),
+      since: isoNullable(source.last_error ? source.last_error_at : source.stale_since),
+      error: source.last_error,
+      lastDataAt: isoNullable(source.last_data),
+      expectEverySeconds: source.expect_every_seconds,
+      expectDailyBy: source.expect_daily_by,
+    })),
+    newestAt: isoNullable(totals[0]?.newest ?? null),
+    readAt: now.toISOString(),
+    today: known ? ids.reduce((sum, id) => sum + (counts.get(id)?.todayCount ?? 0), 0) : null,
+  });
 };
 
 export const getSource = async (sourceId: string, user: AccessScope, now = new Date()): Promise<Result<PulseSource>> => {
   const [row] = await sql<SourceRow[]>`SELECT * FROM pulse.sources WHERE NOT deleted AND id = ${sourceId}::uuid`;
   if (!row) return fail(err.notFound("Source"));
   const access = await requireBaseAccess(row.base_id, user, "read");
-  return access.ok ? ok(mapSource(row, now)) : fail(access.error);
+  if (!access.ok) return fail(access.error);
+  return ok(withRejections(mapSource(row, now), await sourceRejectionSummaries([row.id], now)));
 };
 
 export const listSourceScrapes = async (params: {
@@ -325,9 +445,11 @@ export const removeSource = async (params: {
 }): Promise<Result<void>> => {
   const access = await requireBaseAccess(params.baseId, params.user, "write");
   if (!access.ok) return fail(access.error);
-  const result = await sql.begin(async (tx): Promise<Result<number>> => {
+  const result = await changeSource(async (tx): Promise<Result<number>> => {
     const active = await requireBaseActive(params.baseId, tx);
     if (!active.ok) return active;
+    // Ingest holds KEY SHARE while it writes; removal waits for those writes as updates do.
+    await tx`SELECT 1 FROM pulse.sources WHERE id=${params.sourceId}::uuid AND base_id=${params.baseId}::uuid FOR UPDATE`;
     await tx`
       DELETE FROM auth.service_accounts account
       USING pulse.sources source
@@ -427,7 +549,7 @@ export const updateSource = async (params: UpdateSourceParams): Promise<Result<P
   }
   const access = await requireBaseAccess(params.baseId, params.user, "write");
   if (!access.ok) return fail(access.error);
-  const result = await sql.begin(async (db) => {
+  const result = await changeSource(async (db) => {
     const active = await requireBaseActive(params.baseId, db);
     if (!active.ok) return fail(active.error);
     const [existing] = await db<SourceRow[]>`

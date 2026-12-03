@@ -9,7 +9,7 @@ import { codeCheckerMessages } from "./checker-messages";
 import { codeSdkHash } from "./sdk-hash";
 
 /** Trusted executable paths provided by the runner image. isolate is mandatory and fails closed: no unsandboxed fallback.
- * compiler is the native tsgo binary (not its Node launcher); worker is code-check-worker.ts with its compiler libraries. */
+ * compiler is the native tsgo binary (not its Node launcher); worker ships with its adjacent analysis module and compiler libraries. */
 export type CodeCheckHost =
   | { isolate: string; compiler: string; worker: string; bun: string }
   | {
@@ -160,7 +160,6 @@ export async function checkCode(request: CodeCheckRequest, host: CodeCheckHost, 
       });
       return diagnostics.length ? { ok: false, diagnostics } : failure("code_typecheck_failed", t.typecheck_failed, request.entry);
     }
-    await writeFile(requestPath, JSON.stringify({ ...request, limits, entrypoints: analysis.entrypoints }), { mode: 0o600 });
     const built = await run([host.bun, "--no-env-file", host.worker, "bundle", requestPath]);
     if (built.exit !== 0) throw new Error(built.stderr.includes("code_bundle_limit") ? "code_bundle_limit" : "code_bundle_failed");
     const { bundle, modules }: { bundle: string; modules: string[] } = JSON.parse(built.stdout);

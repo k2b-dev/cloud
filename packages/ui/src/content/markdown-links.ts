@@ -148,10 +148,36 @@ const textAttribute = (text: string): string =>
 const isMailHref = (href: string) => /^(?:mailto|tel):/i.test(href.trim());
 
 /**
+ * The host a web link leads to, as the browser reads it (a port stays, a name in another script is punycode): of an
+ * absolute address, or of a relative one a browser resolves to another host (`//host`, `/\host`). Else null.
+ */
+const webHost = (href: string): string | null => {
+  try {
+    const url = new URL(href.trim(), REFERENCE_BASE);
+    if (!/^https?:$/.test(url.protocol) || url.origin === new URL(REFERENCE_BASE).origin) return null;
+    return url.host || null;
+  } catch {
+    return null;
+  }
+};
+
+/** Whether a link's words are its address already, such as an autolink "https://example.org" or "www.example.org". */
+const wordsNameHost = (text: string, host: string) => {
+  const words = text.trim();
+  if (/\s/.test(words) || !words) return false;
+  try {
+    return new URL(/^[a-z][a-z\d+.-]*:\/\//i.test(words) ? words : `https://${words}`).host === host;
+  } catch {
+    return false;
+  }
+};
+
+/**
  * One link of rendered Markdown. A reference to content of the host renders as a calm pill: a neutral fill, the
  * text in the prose colour, and an icon whose colour names the type. Its accessible name starts with the type, as
  * in "PDF: Brand-2026.pdf". A heading in another document shows that document first ("Notes › Heading"). A web
- * link stays prose text with a thin underline in the link accent and a small ↗; a mail link has no arrow. A link
+ * link stays prose text with a thin underline in the link accent, its host and a small ↗ (its host also in its
+ * accessible name, unless its words are the address); a mail link has no arrow. A link
  * around an image is the image: a plain anchor that the image's own text names.
  */
 export const renderMarkdownLink = (input: MarkdownLinkInput): string => {
@@ -164,7 +190,17 @@ export const renderMarkdownLink = (input: MarkdownLinkInput): string => {
   if (!reference) {
     const mail = isMailHref(input.href);
     const arrow = mail ? "" : '<i class="k2b-text-link__external ti ti-arrow-up-right" aria-hidden="true"></i>';
-    return `<a href="${href}" class="k2b-text-link" data-link="${mail ? "mail" : "web"}"${titleAttribute}${targetAttributes}>${input.html}${arrow}</a>`;
+    // A web link's words may come from a model or another person: it names its host after them, on screen and in its
+    // accessible name, so "Rechnung öffnen" cannot pass as one of Cloud's own actions. Words that are the address say it.
+    const text = (input.text ?? htmlText(input.html)).trim();
+    const host = mail ? null : webHost(input.href);
+    const named = host && !wordsNameHost(text, host) ? host : null;
+    const label = named
+      ? ` aria-label="${input.text === undefined ? textAttribute(text) : escapeHtml(text)}${escapeHtml(` (${named})`)}"`
+      : "";
+    // seen, not read: the link's name already ends with the host
+    const shown = named ? `<span class="k2b-text-link__host" aria-hidden="true">${escapeHtml(named)}</span>` : "";
+    return `<a href="${href}" class="k2b-text-link" data-link="${mail ? "mail" : "web"}"${label}${titleAttribute}${targetAttributes}>${input.html}${shown}${arrow}</a>`;
   }
   const text = (input.text ?? htmlText(input.html)).trim();
   const type = markdownReferenceType(reference, text);

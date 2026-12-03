@@ -18,16 +18,28 @@ export async function startConversationPanelFixture() {
   const root = mkdtempSync(resolve(tmpdir(), "conversation-panel-"));
   registerSsrTestPlugin({ dev: true, rootDir: root });
 
-  const [{ defineApp }, { Layout, PanelLayout }, { default: ChatWorkspace }, { default: AssistantWorkspace }, settings, help, consent] =
-    await Promise.all([
-      import("@k2b/cloud"),
-      import("@k2b/cloud/ssr"),
-      import("./ChatWorkspace.island"),
-      import("../../../assistant/src/frontend/AssistantWorkspace.island"),
-      import("@k2b/cloud/server/middleware/settings"),
-      import("@k2b/cloud/ssr/help"),
-      import("@k2b/cloud/services/panel-context-consent"),
-    ]);
+  const [
+    { defineApp },
+    { Layout, PanelLayout },
+    { default: ChatWorkspace },
+    { default: ChatWorkspaceV2 },
+    { default: AssistantWorkspace },
+    { default: AssistantPanel },
+    settings,
+
+    consent,
+  ] = await Promise.all([
+    import("@k2b/cloud"),
+    import("@k2b/cloud/ssr"),
+    import("./ChatWorkspace.island"),
+    // The panel's Chat runs on v2, as `page.tsx` renders it.
+    import("./ChatWorkspaceV2.island"),
+    import("../../../assistant/src/frontend/AssistantWorkspace.island"),
+    // The Assistant's panel has an island of its own; the page's is v2.
+    import("../../../assistant/src/frontend/AssistantPanel.island"),
+    import("@k2b/cloud/server/middleware/settings"),
+    import("@k2b/cloud/services/panel-context-consent"),
+  ]);
   // This fixture builds the embedding client below; the backend only serves data, CSS and fonts.
   const backend = await startChatHarness({ client: false });
   const assistant = assistantPanelFixture();
@@ -46,7 +58,6 @@ export async function startConversationPanelFixture() {
   const spies = [
     stubRailSnapshot(),
     spyOn(settings, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
-    spyOn(help, "preloadLayoutHelp").mockResolvedValue(null),
     spyOn(consent.panelContextConsent, "get").mockImplementation(async (_user, provider) => ({
       allowed: provider === "chat" ? chatContextAllowed : contextAllowed,
       revision: 1,
@@ -164,14 +175,14 @@ export async function startConversationPanelFixture() {
                   innerHTML={JSON.stringify(assistant.snapshot(url)).replace(/</g, "\\u003c")}
                 />
                 <div id="assistant-workspace" class="flex min-h-0 flex-1 flex-col">
-                  {createComponent(AssistantWorkspace, assistant.snapshot(url))}
+                  {createComponent(assistant.snapshot(url).embedded ? AssistantPanel : AssistantWorkspace, assistant.snapshot(url))}
                 </div>
               </>
             ) : chatPage ? (
               <>
                 <script id="chat-props" type="application/json" innerHTML={JSON.stringify(snapshot).replace(/</g, "\\u003c")} />
                 <div id="workspace" class="flex min-h-0 flex-1 flex-col">
-                  {createComponent(ChatWorkspace, snapshot)}
+                  {createComponent(embedded ? ChatWorkspaceV2 : ChatWorkspace, snapshot)}
                 </div>
               </>
             ) : (
@@ -187,7 +198,7 @@ export async function startConversationPanelFixture() {
             );
           return () =>
             embedded || url.pathname.startsWith("/app/second/panel") ? (
-              <PanelLayout c={c} title={chatPage ? "Chat" : "Second provider"}>
+              <PanelLayout c={c} ui={chatPage ? "v2" : undefined} title={chatPage ? "Chat" : "Second provider"}>
                 {content()}
               </PanelLayout>
             ) : (
@@ -195,6 +206,8 @@ export async function startConversationPanelFixture() {
                 c={c}
                 title={chatPage ? "Chat" : "Synthetic project"}
                 fullPage
+                // Gustav's page is v2, as `page.tsx` renders it: its content is the v2 scope.
+                ui={assistantPage ? "v2" : undefined}
                 context={board ? { scope: { type: "inventory.collection", id: board } } : undefined}
               >
                 {content()}
@@ -221,7 +234,9 @@ import { LocaleProvider } from "@k2b/ui";
 import { openPanel } from "@k2b/cloud/browser/panel";
 import ShellRuntime from "@k2b/cloud/ssr/ShellRuntime.island";
 import ChatWorkspace from "./ChatWorkspace.island";
+import ChatWorkspaceV2 from "./ChatWorkspaceV2.island";
 import AssistantWorkspace from "../../../assistant/src/frontend/AssistantWorkspace.island";
+import AssistantPanel from "../../../assistant/src/frontend/AssistantPanel.island";
 const embedded = document.querySelector("[data-cloud-panel-page]");
 const runtime = document.createElement("div");
 document.body.append(runtime);
@@ -234,13 +249,15 @@ if (props) {
 const root = document.getElementById("workspace");
 root.replaceChildren();
 render(() => createComponent(LocaleProvider, { locale: "en", get children() {
-  return createComponent(ChatWorkspace, JSON.parse(props.textContent));
+  const snapshot = JSON.parse(props.textContent);
+  return createComponent(snapshot.embedded ? ChatWorkspaceV2 : ChatWorkspace, snapshot);
 }}), root);
 }
 const assistantProps = document.getElementById("assistant-props");
 if (assistantProps) {
  const root = document.getElementById("assistant-workspace"); root.replaceChildren();
- render(() => createComponent(AssistantWorkspace, JSON.parse(assistantProps.textContent)), root);
+ const assistantIslandProps = JSON.parse(assistantProps.textContent);
+ render(() => createComponent(assistantIslandProps.embedded ? AssistantPanel : AssistantWorkspace, assistantIslandProps), root);
 }
 document.documentElement.dataset.fixtureReady = "true";
 `,
@@ -289,7 +306,10 @@ document.documentElement.dataset.fixtureReady = "true";
           .text();
         return new Response(
           html
-            .replace("</head>", '<link rel="stylesheet" href="/fonts.css"><link rel="stylesheet" href="/styles.css"></head>')
+            .replace(
+              "</head>",
+              '<link rel="stylesheet" href="/fonts.css"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/v2.css"></head>',
+            )
             .replace(
               "</body>",
               `<script type="module" src="${outputUrl(script)}"></script>${html.includes("data-cloud-panel-page") ? `<script type="module" src="${outputUrl(panelScript)}?provider=${url.pathname.startsWith("/app/assistant") ? "assistant" : "chat"}"></script>` : ""}</body>`,

@@ -5,7 +5,7 @@ section: Reference
 order: 1276
 description: Display account categories, manage Linux identities, and pair or remove a person's Cloud app devices through supported APIs.
 tags: [accounts, api, linux]
-updated: 2026-11-11
+updated: 2026-12-03
 ---
 
 # Account administration API
@@ -29,6 +29,82 @@ a FreeIPA lock mirrored by synchronization. Neither replaces authentication,
 expiry checks or resource authorization. Authorization reads the durable policy without relying on the
 settings cache; invalid stored policy fails closed.
 
+## Administrator authority and account sources
+
+Core stores administrator authority on each person account. Guests keep the
+stored field but do not receive the administrator role. Agents, service accounts
+and applications cannot become administrators. A person's API key continues to
+act with that person's current role and its credential scopes.
+
+Core owns the field for Core accounts and for sources whose **May determine
+administrators** switch is off. When the switch is on, the source owns it and
+manual changes return `ADMIN_SOURCE_MANAGED`. Turning the switch off preserves
+every account field, including when the source is unavailable.
+
+Administrators change FreeIPA's switch under **Sign-in & security › FreeIPA ›
+Administrators**. Turning it on names the accounts that gain and lose the
+right and asks again with the current list when it changed before the answer
+arrived. The same block lists administrators that Cloud keeps although FreeIPA
+withdrew them, and warns when no administrator is left.
+
+These administrator-only Core endpoints supply the source state:
+
+| Endpoint under `/api/admin/core/settings` | Result or input |
+| --- | --- |
+| `GET /account-sources` | `sources[{id,maySetAdmin}]`, `protectedReports[{id,source,uid,displayName,observedAt}]`, `noneLeft`, `hasPermanentUsableAdmin`, `upgradePending` |
+| `GET /account-sources/:source/preview` | `{granted:[id],revoked:[id]}` for taking source ownership |
+| `PUT /account-sources/:source` | `{enabled,confirmed?:{granted:[id],revoked:[id]}}`; success is `204` |
+
+Turning a switch on requires the exact preview in `confirmed`. If that list
+changed, `409 ADMIN_PREVIEW_CHANGED` requires a new preview and confirmation.
+The change is atomic: `409 LAST_ADMIN` preserves both the switch and all account
+fields. Both switch directions require a direct human browser sign-in from the
+last ten minutes. App sessions, API keys, agents and service accounts cannot
+change source ownership. `403 REAUTHENTICATE` asks for a fresh sign-in;
+`409 ADMIN_UPGRADE_PENDING` asks the person to wait until six minutes after the
+upgrade. Core itself has no source-ownership switch.
+
+While FreeIPA owns administrator authority, changing `freeipa.admin_groups`
+requires the same browser proof, recent sign-in and upgrade wait. Preview a
+proposed mapping with repeated `adminGroups` query values on
+`GET /account-sources/freeipa/preview`, then pass that exact `{granted,revoked}`
+list as `confirmedAdmins` with the ordinary settings bulk `PUT`. Bulk resets
+use the default mapping's preview. A plain settings `DELETE` cannot confirm a
+mapping reset while source ownership is on. Empty mapping lists return `400`
+regardless of ownership. Preview and list responses are never cached.
+
+Changing or resetting `freeipa.groups.base_sync` or
+`freeipa.groups.base_ipa_realm` returns `409 ADMIN_REMOVE_FIRST` when removing a
+configured scope group affects any usable administrator. Remove that account's
+administrator authority through its owner first, even if another administrator
+or scope path remains. The refusal includes `affectedAccounts` with each
+account's `id`, `uid` and nullable `displayName`; no setting in the save changes.
+
+Core settings writes use the protected bulk
+`PUT /api/admin/core/settings` with an `updates` object. The environment repair
+route refuses `PUT /api/admin/core/settings/env/core/:key` with
+`400 CORE_SETTINGS_REQUIRED`; internal settings operations also refuse
+sign-in and administrator mapping keys with that code.
+
+Both refusals return this JSON body:
+
+```json
+{
+  "code": "CORE_SETTINGS_REQUIRED",
+  "message": "Use PUT /api/admin/core/settings with an updates object for Core settings."
+}
+```
+
+For other application-owned settings, the internal generic settings route
+keeps its existing `400` response,
+`{ "message": "This setting must be changed through its application API" }`.
+Write those settings through their owning application's API.
+
+`cld admin accounts sources list` reads the same state; JSON output includes
+the individual protected reports and warnings. It does not change ownership.
+For rollout timing and recovery, see
+[Administrator upgrade](/en/docs/operations/account-admin-upgrade).
+
 ## Linux identity API
 
 ### Read identities from an application
@@ -41,6 +117,7 @@ their route policies, credential scopes and resource permissions.
 | --- | --- |
 | `self(actor)` | Current user and `{ localLinuxEnabled, freeipaEnabled }` availability |
 | `groups(actor, { after? })` | A page of the caller's effective groups, including nested membership |
+| `groupMemberCounts(actor, groupIds)` | `[{ groupId, members }]` for at most 50 groups: people in each group, members of nested groups of the same provider counted once. Expired accounts do not count. Only groups the caller belongs to are counted; any other group is left out. Counts only, no names. More than 50 IDs fail with `too_many_groups`, an ID that is not a UUID with `invalid_group_id` |
 | `inventory(actor, { kind, provider, after?, id?, name? })` | Administrator-only page of known users or groups |
 
 Users contain `{ id, provider, username, profile, posix }`. `posix` is either
@@ -152,6 +229,15 @@ editing that JSON setting directly. Allocation and the current configuration
 are checked inside each database transaction. No partial account or group
 allocation is published when a check fails.
 
+## Update FreeIPA group relationships
+
+FreeIPA group member and manager changes follow the directory result.
+Repeating an addition for an existing relationship or a removal for an absent
+one returns success and brings Cloud's membership list into agreement.
+When the directory rejects an entry, the request returns HTTP 400 and leaves
+that relationship unchanged in Cloud. A rejection of the whole request keeps
+its own status.
+
 ## Create and prepare POSIX groups
 
 The Accounts group API supports both local and FreeIPA groups:
@@ -175,6 +261,37 @@ remains available for assigning a GID to an existing local group.
 
 See [Assign Linux identities](/en/docs/operations/linux-identities) for setup,
 name requirements and CLI examples.
+
+## List accounts
+
+The account list of Accounts (`/app/accounts/users`) holds people, agents
+(service accounts of the kind `agent`, and `standalone` ones from before
+agents existed) and API key accounts (service accounts bound to an app
+resource, `resource_bound`). Personal keys (`user_delegated`) belong to their
+person and code accounts never appear. An agent row opens the agent's page; an
+API key account has no page of its own and opens its keys on the API key page.
+The list page, `GET /api/accounts/accounts` and
+`accountsAppService.account.directory(config)` read the same address and run
+the same query: one count and one page. Each entry carries its `kind`
+(`person`, `agent` or `api-key`).
+
+| Parameter | Values |
+| --- | --- |
+| `kind` | `person`, `agent` (`agent` and `standalone`), `api-key` (`resource_bound`); absent means all three |
+| `status` | `active`, `invited`, `expired` (people), `disabled` (service accounts) |
+| `duplicate` | `yes` or `no`: people whose email address, trimmed and in any case, another account shares |
+| `role`, `member-of`, `login`, `passkey`, `provider` | as on `GET /api/accounts/users`; each narrows the list to people |
+| `sort` | `name`, `login` (a person's last sign-in, a service account's last API key use) or `mail`, each `.asc` or `.desc` |
+
+`GET /api/accounts/users` stays the list of people with the people's fields;
+it takes `duplicate` and the `mail` sort too and refuses a `kind` other than
+`person`. Both routes and the service require the `admin` role; the service
+checks it itself and answers `403` otherwise. A value the list cannot hold is
+refused with `400`.
+
+The former addresses `/app/accounts/agents` and `/app/accounts/duplicate-emails`
+redirect permanently to the views **Agents** and **Duplicate email** of the
+list, with their page kept.
 
 ## Remove devices from the Cloud app
 

@@ -32,7 +32,7 @@ const providers: ReadonlyArray<{
   {
     appId: "grids",
     definitions: gridsCapabilities,
-    types: ["base", "document", "record", "table", "view", "workflow-run"],
+    types: ["base", "document", "record", "table", "v2_base", "view", "workflow-run"],
     searches: ["base.search"],
   },
   {
@@ -63,7 +63,7 @@ const providers: ReadonlyArray<{
   {
     appId: "pulse",
     definitions: pulseCapabilities,
-    types: ["base", "dashboard", "source"],
+    types: ["base", "source"],
     searches: ["base.search"],
   },
   {
@@ -92,7 +92,6 @@ const consumers = [
   ["Core HTTP catalog and dispatcher", "packages/cloud/src/api/capabilities.test.ts"],
   ["browser and server clients", "packages/cloud/src/capabilities/client.test.ts"],
   ["generic CLI", "packages/cloud/src/cli/capabilities.test.ts"],
-  ["Capabilities app", "packages/capabilities/src/invocation.test.ts"],
   ["Universal Search", "packages/cloud/src/api/search.test.ts"],
   ["MCP", "packages/cloud/src/api/mcp.test.ts"],
   ["Assistant discovery and approval", "packages/cloud/src/ai/capabilities.test.ts"],
@@ -192,10 +191,6 @@ describe("Capability v2 provider conformance", () => {
       "pulse.base.clear_data",
       "pulse.base.create",
       "pulse.base.delete",
-      "pulse.dashboard.delete",
-      "pulse.dashboard.publish",
-      "pulse.dashboard.save",
-      "pulse.dashboard.unpublish",
       "pulse.ingest.write",
       "pulse.saved_query.delete",
       "pulse.saved_query.save",

@@ -37,7 +37,7 @@ browsers through `launchBrowser()` from `packages/ui/test/browser.ts`, so the
 gate also runs it in WebKit. A change in the transform,
 build, mount runtime, or adapters reaches every application: also run the
 `@k2b/ui` tests and build the production bundle of at least one application
-(`APP_ID=faq bun run packages/cloud/scripts/build.ts`).
+(`APP_ID=tools bun run packages/cloud/scripts/build.ts`).
 
 ## Key invariants
 
@@ -71,6 +71,21 @@ build, mount runtime, or adapters reaches every application: also run the
 - `@k2b/ssr/nav` stays opt-in. It swaps server-rendered pages into a declared
   content column, without route matching and without client loaders. Any
   failure of a swap ends in one document load, never in a half-swapped page.
+  An early request (`src/nav-prefetch.ts`) is the click's own request,
+  started at the press; never a cache filled on hover or focus, which would
+  show a page without the server's check at the click. A state change
+  (write, form submission, bfcache return) makes it stale until the commit,
+  and so does a `Nav-Generation` header that differs from the host's
+  generation cookie (or is missing); the swap then fetches again. With a
+  generation cookie, every swap commit compares header and cookie and loads
+  the document on a mismatch, so no retry or traversal can bypass it.
+  A soft refresh (`refreshCurrentPath()` in scope) updates the column in
+  place. `data-key` gives records their identity; state and typed text never
+  cross it. A dry run checks every node the refresh would remove, replace or
+  render again and defers the whole refresh (`ssr:nav-refresh-deferred`)
+  when unsaved work would be lost or its record is ambiguous; an island
+  holding work is never rendered again. A deferral retries by itself. Islands that render again leave without
+  `ssr:island-dispose`, which would close every `@k2b/ui` dialog.
 
 ## Build pipeline
 
@@ -87,7 +102,13 @@ build, mount runtime, or adapters reaches every application: also run the
    `src/mount.ts` runtime (plus the optional `errorFallback` module) and calls
    `mount(C, selector, Fallback?)`.
 4. Checks the successful build's metafile for nested island/client imports
-   and throws before any cleanup if it finds them.
+   and throws before any cleanup if it finds them. It also warns, once per
+   build and without failing it, about an `import()` of a package's re-export
+   module (no output bytes of its own, more than one re-exported module) that
+   the graph imports statically too: Bun then keeps every re-export of that
+   barrel, and code splitting ties the modules behind it to each static
+   importer's entry (#3504). Third-party builds must keep working, so only the
+   repository rule `no-barrel-dynamic-import` makes this an error.
 5. Removes obsolete generated JavaScript and source maps after a successful
    build.
 6. In production only, runs `dedupeSharedChunkExports()`, a workaround for
@@ -114,17 +135,25 @@ default; `devSourcemap` opts into `"inline"` or `"none"`.
 `transform()` in `src/transform.ts` runs one Babel pass:
 
 - the SSR-only wrapper plugin collects `.island` and `.client` default
-  imports, wraps their JSX usages in `<solid-island>` or `<solid-client>`,
-  injects `data-id`, `data-props`, and dev-only `data-file`, keeps SSR
-  children for islands, emits empty wrappers for clients, and imports
-  `toJSON` from `seroval` as `__seroval_toJSON` and writes
-  `JSON.stringify(__seroval_toJSON(props))`;
+  imports, wraps their JSX usages by the import's own name (a variable that
+  holds the component is not seen, so its usage renders unwrapped) in `<solid-island>` or `<solid-client>`,
+  injects `data-id` and dev-only `data-file`, writes the props as the
+  wrapper's first child comment `<!--ssr-props:…-->` (`src/props-comment.ts`)
+  through Solid's `ssr`, keeps SSR children for islands after it, emits only
+  that comment for clients, and imports `toJSON` from `seroval` as
+  `__seroval_toJSON` and writes `JSON.stringify(__seroval_toJSON(props))`
+  with every `<` as `\u003c` and `>` as `\u003e`, so the text can hold no
+  `-->`, `--!>` or `<!--`. Never move props into an attribute, which escapes
+  every quote as `&quot;` (#4485), or into an element such as a JSON
+  script, which changes `:empty`, `:first-child` and `+` before mounting
+  and breaks the transparent island CSS of `@k2b/ui` v2;
 - `@babel/preset-typescript` strips types and `babel-preset-solid` compiles
   with `generate: "ssr"` or `"dom"` and `hydratable: false`, so islands
   re-render in the browser instead of hydrating.
 
 Test `transform()` directly in both modes when changing it, including the
-`__seroval_toJSON` alias and the wrapper attributes.
+`__seroval_toJSON` alias, the wrapper attributes, the props comment's size
+against Seroval's JSON, and props that try to end the comment.
 
 ## Mount runtime
 
@@ -143,7 +172,9 @@ An `<input>` takes the value, a `<textarea>` keeps text the island set itself
 and appends what the person added to the server's text, an emptied field
 stays empty; one `InputEvent` with `inputType: "insertReplacementText"`, and
 `change` at once without focus or on leaving the focused field, which also
-gets its selection back. Missing or malformed `data-props` throws there. One
+gets its selection back. The props comment leaves the wrapper before each
+render, before focus and typed text are taken; the text last read stays in the
+shared registry. Missing or malformed props throw inside the boundary. One
 failing element never stops the loop. The default fallback is plain DOM
 (`role="alert"`, `data-ssr-error`, a **Try again** button calling `reset()`).
 Each caught error dispatches a bubbling, cancelable `ssr:island-error` event
@@ -170,7 +201,8 @@ not stop later wrappers.
 Solid disposal runs component and fallback `onCleanup` and effect cleanups and
 empties the wrapper, including while an error fallback is displayed. The outer
 catch path stores a DOM-only disposer; a successful **Try again** replaces it
-with the new Solid disposer. Disposed wrappers can mount again from `data-props`.
+with the new Solid disposer. Disposed wrappers mount again from the props read
+last; a new props comment placed as first child replaces them.
 
 The loader's opening tag always exposes `data-ssr-assets`: the unversioned
 `ssrPath` in development, the versioned asset path in production. A non-empty

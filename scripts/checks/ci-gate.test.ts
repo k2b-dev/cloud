@@ -2,21 +2,25 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { z } from "zod";
 import { workspaceRoot } from "../workspace";
-import { gateStep, rule, workflowSchema } from "./ci-gate";
+import { gateStep, rule, stopCommand, stopCondition, stopJobId, stoppedJobs, workflowSchema } from "./ci-gate";
 
 // The gate step runs jq, as it does on the runner; name the missing tool instead of failing every case.
 if (!Bun.which("jq")) throw new Error("scripts/checks/ci-gate.test.ts needs jq on PATH to run the gate step from ci.yml");
 
-const workflow = workflowSchema.parse(Bun.YAML.parse(await readFile(join(workspaceRoot, ".github", "workflows", "ci.yml"), "utf8")));
+const sourceText = await readFile(join(workspaceRoot, ".github", "workflows", "ci.yml"), "utf8");
+const source = Bun.YAML.parse(sourceText);
+const workflow = workflowSchema.parse(source);
 const step = gateStep(workflow);
 const jobs = workflow.jobs.gate?.needs ?? [];
 const pathFiltered = step?.env?.MAY_SKIP?.split(" ") ?? [];
+const draftFailure = { code: 1, stderr: "Draft: light checks only - the full gate runs after ready for review" };
 
 /** Runs the gate step of ci.yml with this RESULTS value, like the runner does. */
-const runGate = async (results: string) => {
+const runGate = async (results: string, isDraft = false) => {
   const child = Bun.spawn(["bash", "-c", step?.run ?? "exit 2"], {
-    env: { PATH: process.env.PATH, ...step?.env, RESULTS: results },
+    env: { PATH: process.env.PATH, ...step?.env, RESULTS: results, IS_DRAFT: String(isDraft) },
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -25,8 +29,84 @@ const runGate = async (results: string) => {
 };
 
 /** Runs the gate step with these job results; every unnamed job succeeded. */
-const gate = (results: Record<string, string | undefined>) =>
-  runGate(JSON.stringify(Object.fromEntries(jobs.map((id) => [id, { result: results[id] ?? "success", outputs: {} }]))));
+const gate = (results: Record<string, string | undefined>, isDraft = false) =>
+  runGate(JSON.stringify(Object.fromEntries(jobs.map((id) => [id, { result: results[id] ?? "success", outputs: {} }]))), isDraft);
+
+// These workflow expressions use the same comparisons and boolean operators as JavaScript.
+const evaluateCondition = (expression: string, eventName: string, draft?: boolean, changed = true): boolean =>
+  new Function("github", "needs", `return (${expression})`)(
+    { event_name: eventName, event: { pull_request: draft === undefined ? undefined : { draft } } },
+    {
+      changes: {
+        outputs: Object.fromEntries(
+          [...pathFiltered, "cloud", "release", "releasebody", "runner"].map((id) => [
+            id,
+            changed ? "true" : id === "bundles" ? "" : "false",
+          ]),
+        ),
+      },
+    },
+  ) === true;
+
+test("ready_for_review runs CI and PR concurrency never cancels merge groups", () => {
+  const trigger = z
+    .object({
+      on: z.object({ pull_request: z.object({ types: z.array(z.string()) }), merge_group: z.null(), workflow_dispatch: z.null() }),
+      concurrency: z.object({ group: z.string(), "cancel-in-progress": z.string() }),
+    })
+    .parse(source);
+  expect(trigger.on.pull_request.types).toEqual(["opened", "synchronize", "reopened", "ready_for_review"]);
+  expect(trigger.concurrency).toEqual({
+    group: "ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}",
+    "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
+  });
+});
+
+test("draft events run only the light jobs; ready PRs, merge groups, and dispatch retain full CI", async () => {
+  for (const [eventName, draft] of [
+    ["pull_request", true],
+    ["pull_request", false],
+    ["merge_group", undefined],
+    ["merge_group", true],
+    ["workflow_dispatch", undefined],
+  ] as const) {
+    const isDraft = evaluateCondition(step?.env?.IS_DRAFT?.slice(3, -2) ?? "false", eventName, draft);
+    expect(isDraft).toBe(eventName === "pull_request" && draft === true);
+    for (const changed of [true, false]) {
+      // A stop job depends on another job's result, not on the event; its own test covers it.
+      const selected = Object.entries(workflow.jobs)
+        .filter(([id]) => !stoppedJobs.map(stopJobId).includes(id))
+        .filter(
+          ([id, job]) =>
+            id === "gate" || job.if === undefined || (typeof job.if === "string" && evaluateCondition(job.if, eventName, draft, changed)),
+        )
+        .map(([id]) => id);
+      expect(selected).toEqual(
+        isDraft
+          ? ["changes", "setup", "check", "gate"]
+          : changed
+            ? [...jobs, "gate"]
+            : ["changes", "mirror", "setup", "check", "unit", "integration", "gate"],
+      );
+      expect(await gate(Object.fromEntries(jobs.filter((id) => !selected.includes(id)).map((id) => [id, "skipped"])), isDraft)).toEqual(
+        isDraft ? draftFailure : { code: 0, stderr: "" },
+      );
+    }
+  }
+});
+
+test("a successful light run leaves a red required gate that cannot authorize the PR after it becomes ready", async () => {
+  const skipped = Object.fromEntries(jobs.filter((id) => !["changes", "setup", "check"].includes(id)).map((id) => [id, "skipped"]));
+  expect(workflow.jobs.gate?.if).toBe("always()");
+  expect(workflow.jobs.check?.if).toBeUndefined();
+  expect(await gate(skipped, true)).toEqual(draftFailure);
+  // Even success in every job must not publish a successful draft gate for the head SHA.
+  expect(await gate({}, true)).toEqual(draftFailure);
+  expect(await gate(skipped)).toEqual({
+    code: 1,
+    stderr: "Jobs that did not pass: mirror (skipped), unit (skipped), integration (skipped)",
+  });
+});
 
 test("the gate passes when every job succeeded or a path-filtered job was skipped", async () => {
   expect(await gate({})).toEqual({ code: 0, stderr: "" });
@@ -74,8 +154,99 @@ test("a .github file that a ci.yml step runs is a shared input, so changing it r
   expect([...files].filter((file) => !new RegExp(shared).test(file))).toEqual([]);
 });
 
+test("a failed merge group stops its run; a pull request and a passing merge group run every job", () => {
+  const stops = (eventName: string, failed: boolean) =>
+    new Function("failure", "github", `return (${stopCondition})`)(() => failed, { event_name: eventName }) === true;
+  expect(stops("merge_group", true)).toBeTrue();
+  expect(stops("merge_group", false)).toBeFalse();
+  expect(stops("pull_request", true)).toBeFalse();
+  expect(stops("workflow_dispatch", true)).toBeFalse();
+  expect(stoppedJobs).toEqual(["check", "docs"]);
+  for (const target of stoppedJobs) {
+    const job = workflow.jobs[stopJobId(target)];
+    expect(job?.needs).toEqual([target]);
+    expect(job?.if).toBe(stopCondition);
+    expect(job?.steps.map((step) => [step.uses, step.run])).toEqual([[undefined, stopCommand]]);
+    // The gate never waits for a stop job, so a green run reports as soon as its jobs end.
+    expect(jobs).not.toContain(stopJobId(target));
+  }
+});
+
+test("only the stop jobs may write actions; every other job keeps a read-only token for actions", () => {
+  const writers = Object.entries(workflow.jobs)
+    .filter(([, job]) => (job.permissions ?? workflow.permissions)?.actions === "write")
+    .map(([id]) => id);
+  expect(writers).toEqual(stoppedJobs.map(stopJobId));
+  expect(workflow.permissions).toEqual({ contents: "read" });
+});
+
 test("ci.yml passes the rule", async () => {
   expect(await rule.run({ workspaceRoot, fix: false, flags: new Set() })).toEqual([]);
+});
+
+test("the rule rejects widening skip allowances or dropping draft guards", async () => {
+  const root = await mkdtemp(join(tmpdir(), "cloud-ci-drafts-"));
+  try {
+    await mkdir(join(root, ".github", "workflows"), { recursive: true });
+    for (const [before, after, message] of [
+      ["MAY_SKIP: webkit", "MAY_SKIP: unit webkit", "MAY_SKIP lists unit, which it must not"],
+      [
+        "needs.changes.outputs.webkit == 'true')",
+        "needs.changes.outputs.webkit == 'true' && github.event_name != 'merge_group')",
+        "webkit must use only the full-CI condition and an optional path filter",
+      ],
+      [
+        "needs.changes.outputs.webkit == 'true')",
+        "needs.changes.outputs.webkit == 'true') && (github.event_name != 'merge_group')",
+        "webkit must use only the full-CI condition and an optional path filter",
+      ],
+      [
+        "  mirror:\n    if: github.event_name != 'pull_request' || github.event.pull_request.draft != true",
+        "  mirror:",
+        "mirror must use only the full-CI condition and an optional path filter",
+      ],
+      [
+        "IS_DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true }}",
+        "IS_DRAFT: ${{ github.event.pull_request.draft == true }}",
+        "the gate step must restrict IS_DRAFT to an actual draft pull_request event",
+      ],
+      ["  stop-after-docs:\n", "  stop-docs-later:\n", "stop-after-docs must stop a failed merge group run after docs"],
+      [`if: ${stopCondition}`, "if: failure()", `stop-after-check must run only with \`if: ${stopCondition}\``],
+      ["    needs: check\n", "    needs: [check, setup]\n", "stop-after-check must need only check"],
+      [
+        "    steps:\n      - env:\n          GH_TOKEN",
+        "    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n      - env:\n          GH_TOKEN",
+        `stop-after-check must run one step, \`${stopCommand}\` with GH_TOKEN, and check out nothing`,
+      ],
+      [
+        "    permissions:\n      actions: write\n",
+        "    permissions:\n      actions: write\n      contents: read\n",
+        "stop-after-check must have only `actions: write`",
+      ],
+      [
+        "permissions:\n  contents: read\n\n",
+        "permissions:\n  contents: read\n  actions: write\n\n",
+        "ci.yml may grant `actions: write` only to its stop jobs, not to the workflow",
+      ],
+      [
+        "      pull-requests: read\n",
+        "      pull-requests: read\n      actions: write\n",
+        "check may not have `actions: write`; only the stop jobs may",
+      ],
+      [
+        "    needs: [changes, mirror, setup, check,",
+        "    needs: [changes, mirror, setup, check, stop-after-check,",
+        "jobs.gate.needs lists stop-after-check, which it must not",
+      ],
+    ]) {
+      expect(sourceText).toContain(before);
+      await writeFile(join(root, ".github", "workflows", "ci.yml"), sourceText.replace(before, after));
+      const findings = await rule.run({ workspaceRoot: root, fix: false, flags: new Set() });
+      expect(findings.map((finding) => finding.message)).toContain(message);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test("reports a gate that misses a job, allows a skip that is not a path filter, or hides a cascading skip", async () => {
@@ -102,15 +273,48 @@ test("reports a gate that misses a job, allows a skip that is not a path filter,
     expect(findings.map((finding) => finding.message)).toEqual([
       "jobs.gate must run with `if: always()`",
       "the gate step must set RESULTS to `${{ toJSON(needs) }}`",
+      "the gate step must restrict IS_DRAFT to an actual draft pull_request event",
       "jobs.gate.needs is missing ui",
       "check may be skipped only by a path filter: its `if:` must read needs.changes.outputs and it must need changes",
       "lint may be skipped only by a path filter: its `if:` must read needs.changes.outputs and it must need changes",
+      "lint must use only the full-CI condition and an optional path filter",
+      "docs must use only the full-CI condition and an optional path filter",
+      "ui must use only the full-CI condition and an optional path filter",
+      "site must use only the full-CI condition and an optional path filter",
+      "check must run for draft PRs too, without a job condition",
       "MAY_SKIP lists check, which it must not",
       "MAY_SKIP lists lint, which it must not",
       "MAY_SKIP lists setup, which it must not",
       "site needs ui, which may be skipped; a cascading skip would hide in the gate",
+      "stop-after-check must stop a failed merge group run after check",
+      "stop-after-docs must stop a failed merge group run after docs",
     ]);
   } finally {
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Gotenberg jobs keep rotating debug logs and inspect their exact container only on failure", () => {
+  const diagnosticJob = z.object({
+    services: z.object({ gotenberg: z.object({ env: z.object({ LOG_LEVEL: z.string() }), options: z.string() }) }),
+    steps: z.array(
+      z.object({
+        name: z.string().optional(),
+        if: z.string().optional(),
+        "continue-on-error": z.boolean().optional(),
+        "timeout-minutes": z.number().optional(),
+        run: z.string().optional(),
+      }),
+    ),
+  });
+  const jobs = z.object({ jobs: z.object({ integration: diagnosticJob, grids: diagnosticJob }) }).parse(source).jobs;
+  for (const job of [jobs.integration, jobs.grids]) {
+    expect(job.services.gotenberg.env.LOG_LEVEL).toBe("debug");
+    expect(job.services.gotenberg.options).toBe("--log-opt max-size=1m --log-opt max-file=2");
+    const step = job.steps.find((step) => step.name === "Print Gotenberg container state on failure");
+    expect(step).toMatchObject({ if: "failure()", "continue-on-error": true, "timeout-minutes": 1 });
+    expect(step?.run).toBe(
+      "docker inspect --format '{{.State.Status}} oom={{.State.OOMKilled}} exit={{.State.ExitCode}} restarts={{.RestartCount}}' ${{ job.services.gotenberg.id }}",
+    );
   }
 });

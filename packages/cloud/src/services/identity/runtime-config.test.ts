@@ -107,19 +107,19 @@ test("OAuth JWKS uses Core's internal endpoint, honors the deprecated override a
 test("identity invalidation replaces an in-flight settings read without recaching its older result", async () => {
   setSystemTime(new Date("2026-11-12T12:00:00Z"));
   invalidateIdentityRuntimeConfig();
-  const older = Promise.withResolvers<string[]>();
+  const older = Promise.withResolvers<string>();
   const read = spyOn(settings, "get");
-  read.mockResolvedValueOnce("https://cloud.example").mockReturnValueOnce(older.promise);
+  read.mockReturnValueOnce(older.promise);
   try {
     const stale = getIdentityRuntimeConfig();
     invalidateIdentityRuntimeConfig();
-    read.mockResolvedValueOnce("https://cloud.example").mockResolvedValueOnce(["current"]);
-    expect((await getIdentityRuntimeConfig()).groupsAdmin).toEqual(["current"]);
-    older.resolve(["previous"]);
-    expect((await stale).groupsAdmin).toEqual(["previous"]);
-    expect((await getIdentityRuntimeConfig()).groupsAdmin).toEqual(["current"]);
+    read.mockResolvedValueOnce("https://current.example");
+    expect((await getIdentityRuntimeConfig()).issuer).toEqual("https://current.example");
+    older.resolve("https://previous.example");
+    expect((await stale).issuer).toEqual("https://previous.example");
+    expect((await getIdentityRuntimeConfig()).issuer).toEqual("https://current.example");
   } finally {
-    older.resolve([]);
+    older.resolve("https://previous.example");
     read.mockRestore();
     invalidateIdentityRuntimeConfig();
     setSystemTime();

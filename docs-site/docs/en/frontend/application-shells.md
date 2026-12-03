@@ -91,7 +91,7 @@ detail after reload. See
 child, possibly through a Solid island wrapper.
 Keep geometry IDs stable. Do not add another grid or resize handle.
 
-From 768 px, signed-in layouts expose Help and Search through the app bar.
+From 768 px, signed-in layouts expose the panel and Search through the app bar.
 Their header controls exist only on phones.
 
 ## Offer a page beside other apps
@@ -213,6 +213,55 @@ const navigation = createNavigation({
   onAction: action => { if (action === "new") openEditor(); },
 });
 <WorkspaceNavigationProvider label="Inventory" navigation={navigation} />
+```
+
+With `entries={40}` the page carries only the first 40 rows and the way to the
+open one for a menu opened before the island runs, and the browser writes no
+snapshot at all: the live island answers the menu itself.
+
+A page on `@k2b/ui/v2` puts its sidebar away on phones. Render
+`V2WorkspaceNavigation` once inside the application island with the same groups
+and foot as its v2 `Nav`; the phone bar's title becomes the menu and lists them:
+
+```tsx
+import { V2WorkspaceNavigation } from "@k2b/cloud/ssr/islands";
+
+<V2WorkspaceNavigation label="Inventory" groups={groups()} />
+<Workspace sidebar={<Nav title="Inventory" icon="box" groups={groups()} />} …>
+```
+
+A group with a name becomes a section, a `nested` entry stands under the entry
+before it, always open and without a toggle, and `current`, `count` and
+`dot` carry over. A folding entry (`items`) folds in the menu too, open while
+it holds the open entry. An entry's `menu` becomes its row's menu, and the
+deeds of a group's "…" (`action` with `items`) follow the group's entries; a
+group's single icon button and a submenu stay in the sidebar. A tap opens an
+entry the way the sidebar does: in place through its `onNavigate`, otherwise
+as a page; an entry without a link runs its `onClick`.
+
+When the page works inside one container that the person can switch, such as
+a base or a notebook, pass `switcher` as well: an accessor of the same
+`AppWorkspaceSidebarSwitcherProps` that
+[Layout and navigation](/en/docs/frontend/layout-and-navigation) describes. The phone menu
+then shows that switcher above the entries and calls its `onLoad` when it is
+first reached.
+
+A long navigation stays light. The page carries the first 40 entries and the
+way to the open one, for a menu opened before the island runs; the island
+gives the menu every entry once it runs, and builds them only when the menu
+first opens. Outside an island the menu keeps those 40 entries, so render
+`V2WorkspaceNavigation` inside the application island.
+
+A page with its own menu "…" in its head passes the same label and entries as
+`menu`, and marks that head menu `hosted`. On a phone the bar then shows the
+"…" beside its search, from the server's first frame on, and the head lets its
+own go, so the head keeps its room for its views. On a wide screen the "…"
+stays in the head. Before the island runs, the bar's menu opens its links; its
+actions wait for the island.
+
+```tsx
+<V2WorkspaceNavigation label="Projekt Nord" groups={groups()} menu={{ label: "More actions", items: spaceMenu() }} />
+<Workspace head={<Bar start={<Tabs …/>} end={<Menu label="More actions" hosted items={spaceMenu()} />} />} …>
 ```
 
 Keep permission filtering, labels, counts, URLs, and actions application-owned.

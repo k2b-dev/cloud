@@ -10,6 +10,8 @@ describe("compression boundaries", () => {
   for (const path of [
     "/service-accounts",
     "/service-accounts/__new_route__",
+    "/accounts",
+    "/accounts/__new_route__",
     "/users",
     "/users/__new_route__",
     "/audit",
@@ -39,8 +41,8 @@ describe("compression boundaries", () => {
     "/agents/__new_route__",
     "/groups/group",
     "/groups/group/__new_route__",
-    "/service-accounts",
-    "/service-accounts/__new_route__",
+    "/api-keys",
+    "/api-keys/__new_route__",
     "/users",
     "/users/user",
     "/users/__new_route__",
@@ -63,6 +65,17 @@ describe("compression boundaries", () => {
       expect(response.headers.get("Cache-Control") ?? "").toContain("no-transform");
     });
   }
+  test("the old API key list paths move permanently to the account list, with search and kind", async () => {
+    for (const [from, to] of [
+      ["/service-accounts", "/app/accounts/users"],
+      ["/service-accounts?kind=agent&search=bot", "/app/accounts/users?kind=agent&q=bot"],
+      ["/service-accounts/extra", "/app/accounts/users"],
+    ] as const) {
+      const response = await pages.request(from);
+      expect(response.status).toBe(301);
+      expect(response.headers.get("Location")).toBe(to);
+    }
+  });
   for (const path of ["/groups"]) {
     test(`pages ${path} stays eligible for compression`, async () => {
       const response = await pages.request(path);

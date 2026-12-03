@@ -91,10 +91,16 @@ const navigation = createNavigation({
 ```
 
 Items use stable, unique `id` values, a `label`, and either `href`, an `action`
-key, or `children`. Optional fields are `icon`, `iconLabel`, `badge` (string or
+key, or `children`. Optional fields are `icon`, `iconLabel`, `spokenLabel`, `badge` (string or
 number), `description`, `status`, `unread`, `active`, `context`, `disabled`, `color`, secondary
 `actions`, and `inlineActions`. Everything in the item tree is serializable;
 functions remain in the controller.
+
+`spokenLabel` is the row's whole name for screen readers where its words alone
+do not say what it is, such as "Gruppen, Code 3" for a row "Gruppen" of the
+area Code while another "Gruppen" stands in the same menu. It starts with the
+row's words and replaces the words and the badge as the row's name, so it names
+the badge itself. The row still shows only its `label`.
 
 `icon` is decorative unless `iconLabel` names it. Set `iconLabel` only when the
 icon carries meaning the label does not, such as a home icon on the note that
@@ -150,6 +156,8 @@ row, where its link keeps modified clicks and new tabs. Keep longer lists in
 A group without its own action toggles its children when selected and shows a
 chevron. Set `defaultExpanded: false` to start a group collapsed; omitted groups
 start expanded. Later toggles belong to the renderer and do not change the model.
+Set `disclosure: false` on an item whose children always show, such as a mailbox
+and its folders: the row gets no toggle, so its link keeps the whole row.
 
 When disclosure must outlive one renderer, for example in a menu that mounts a
 new `Navigation` each time it opens, the owner keeps it: set `expanded` on the

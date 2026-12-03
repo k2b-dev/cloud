@@ -82,6 +82,22 @@ export type DataTableColumn<T> = {
   priority?: 1 | 2 | 3;
 };
 
+const isPlainObject = (value: unknown): value is Record<string, unknown> => {
+  if (typeof value !== "object" || value === null) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+};
+
+/** Equal plain data (objects, arrays, dates, primitives); anything else is equal only as the same value. */
+const sameData = (a: unknown, b: unknown): boolean => {
+  if (Object.is(a, b)) return true;
+  if (a instanceof Date && b instanceof Date) return a.getTime() === b.getTime();
+  if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((item, index) => sameData(item, b[index]));
+  if (!isPlainObject(a) || !isPlainObject(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key) && sameData(a[key], b[key]));
+};
+
 export type DataTableSort = { key: string; direction: "asc" | "desc" };
 
 export type DataTableRenderCell<T> = (ctx: {
@@ -284,6 +300,8 @@ function DataTableRoot<T>(props: DataTableProps<T>) {
   const rowCount = createMemo(() => props.rows.length);
   const loadingRows = () => Math.min(50, Math.max(1, Math.trunc(Number.isNaN(props.loadingRows) ? 5 : (props.loadingRows ?? 5))));
   const rowId = (row: T) => props.getRowId?.(row);
+  /** A row's identity: its id where the table has one, else the row object. */
+  const rowKey = (row: T): unknown => rowId(row) ?? row;
   const isInteractive = () => !!props.selection || !!props.onRowClick || !!props.onRowDoubleClick;
   const shouldHoverRows = () => props.hoverRows ?? isInteractive();
   const labelledBy = () => props.ariaLabelledBy ?? (panel?.hasHeading() ? panel.headingId : undefined);
@@ -390,11 +408,12 @@ function DataTableRoot<T>(props: DataTableProps<T>) {
   const headerColumns = createMemo(() => (detailsPriority() ? [...props.columns, null] : props.columns));
   const hiddenColumns = () => props.columns.filter((col) => priorityAttr(col));
   const columnCount = () => props.columns.length + (detailsPriority() ? 1 : 0);
-  const [openDetails, setOpenDetails] = createSignal<ReadonlySet<T>>(new Set());
-  const toggleDetails = (row: T) =>
+  // Keyed by row id where there is one, so a details line stays open when the rows arrive as new objects.
+  const [openDetails, setOpenDetails] = createSignal<ReadonlySet<unknown>>(new Set());
+  const toggleDetails = (key: unknown) =>
     setOpenDetails((open) => {
       const next = new Set(open);
-      if (!next.delete(row)) next.add(row);
+      if (!next.delete(key)) next.add(key);
       return next;
     });
   /** A bar column fills its track at `max`, or else at its largest value. */
@@ -572,12 +591,14 @@ function DataTableRoot<T>(props: DataTableProps<T>) {
     props.renderCell ? props.renderCell({ row, col, value, render: (v) => renderTypedValue(col, v) }) : renderTypedValue(col, value);
 
   /** `last` marks the final row of its body when details rows follow every row, so the frame keeps the only edge. */
-  const renderRow = (row: T, last: () => boolean) => {
-    const id = () => rowId(row);
+  const renderRow = (row: Accessor<T>, last: () => boolean) => {
+    const id = () => rowId(row());
     const isSelected = () =>
       props.selection ? props.selection.selected().has(id() ?? "") : props.selectedRowId && id() === props.selectedRowId;
     const detailsId = `k2b-data-table-${createUniqueId()}-details`;
-    const open = () => openDetails().has(row);
+    const open = () => openDetails().has(rowKey(row()));
+    // Cells render from the row's content: a refresh with an equal new object keeps their elements and the focus in them.
+    const content = createMemo(row, row(), { equals: sameData });
     return (
       <>
         <tr
@@ -585,7 +606,7 @@ function DataTableRoot<T>(props: DataTableProps<T>) {
             const key = id();
             if (key !== undefined) props.selection?.register(key, element);
           }}
-          class={`k2b-data-table__row ${rowClass(row)}`}
+          class={`k2b-data-table__row ${rowClass(row())}`}
           data-hover={shouldHoverRows() ? "true" : undefined}
           data-clickable={shouldHoverRows() && isInteractive() ? "true" : undefined}
           data-selected={isSelected() ? "true" : undefined}
@@ -597,14 +618,14 @@ function DataTableRoot<T>(props: DataTableProps<T>) {
             const key = id();
             if (key !== undefined) props.selection?.markFocused(key);
           }}
-          onClick={(event) => onRowClick(event, row)}
-          onDblClick={(event) => onRowDoubleClick(event, row)}
-          onContextMenu={() => props.onRowContextMenu?.(row)}
-          onKeyDown={(e) => onRowKeyDown(e, row)}
+          onClick={(event) => onRowClick(event, row())}
+          onDblClick={(event) => onRowDoubleClick(event, row())}
+          onContextMenu={() => props.onRowContextMenu?.(row())}
+          onKeyDown={(e) => onRowKeyDown(e, row())}
         >
           <For each={props.columns}>
             {(col, index) => {
-              const value = () => valueOf(row, col);
+              const value = () => valueOf(content(), col);
               return (
                 <td
                   class={`${col.cellClass ?? ""} ${col.class ?? ""}`}
@@ -616,7 +637,7 @@ function DataTableRoot<T>(props: DataTableProps<T>) {
                   data-highlighted={columnHighlighted(index())}
                   onMouseEnter={() => setHoveredColumnIfEnabled(index())}
                 >
-                  <div class={cellContentClass()}>{cellContent(row, col, value())}</div>
+                  <div class={cellContentClass()}>{cellContent(content(), col, value())}</div>
                 </td>
               );
             }}
@@ -629,7 +650,7 @@ function DataTableRoot<T>(props: DataTableProps<T>) {
                 aria-expanded={open()}
                 aria-controls={detailsId}
                 aria-label={dataTableMessages().showDetails}
-                onClick={() => toggleDetails(row)}
+                onClick={() => toggleDetails(rowKey(row()))}
               >
                 <i class={`ti ${open() ? "ti-chevron-up" : "ti-chevron-down"}`} aria-hidden="true" />
               </button>
@@ -645,7 +666,7 @@ function DataTableRoot<T>(props: DataTableProps<T>) {
                   {(col) => (
                     <div data-priority={priorityAttr(col)}>
                       <dt>{detailLabel(col)}</dt>
-                      <dd>{cellContent(row, col, valueOf(row, col))}</dd>
+                      <dd>{cellContent(content(), col, valueOf(content(), col))}</dd>
                     </div>
                   )}
                 </For>
@@ -654,6 +675,23 @@ function DataTableRoot<T>(props: DataTableProps<T>) {
           </tr>
         </Show>
       </>
+    );
+  };
+
+  /**
+   * Rows keyed by `getRowId` where the table has it: a row whose id stays keeps its element, its focus and its open
+   * details when the rows arrive as new objects, and its cells follow the current object in place.
+   */
+  const renderRows = (rows: () => readonly T[]) => {
+    // Read the rows once per change: a caller may pass `rows={x().slice(…)}`, and every row reads the list.
+    const list = createMemo(rows);
+    return (
+      <For each={list().map(rowKey)}>
+        {(_, index) => {
+          const row = createMemo<T>((previous) => list()[index()] ?? previous, list()[index()]!);
+          return renderRow(row, () => index() === list().length - 1);
+        }}
+      </For>
     );
   };
 
@@ -805,7 +843,7 @@ function DataTableRoot<T>(props: DataTableProps<T>) {
                 when={groups()}
                 fallback={
                   <tbody>
-                    <For each={props.rows}>{(row, index) => renderRow(row, () => index() === props.rows.length - 1)}</For>
+                    {renderRows(() => props.rows)}
                     <Show when={props.fillHeight}>
                       <tr aria-hidden="true">
                         <td class="k2b-data-table__fill" colspan={columnCount()} />
@@ -816,21 +854,28 @@ function DataTableRoot<T>(props: DataTableProps<T>) {
               >
                 {(list) => (
                   <>
-                    <For each={list()}>
-                      {(group) => (
-                        <tbody class="k2b-data-table__group">
-                          <tr class="k2b-data-table__group-row">
-                            <th scope="rowgroup" colspan={columnCount()}>
-                              {group.label || "—"}
-                              <span class="k2b-data-table__group-count">
-                                <span aria-hidden="true">{group.rows.length}</span>
-                                <span class="k2b-sr-only">, {dataTableMessages().rowCount({ count: group.rows.length })}</span>
-                              </span>
-                            </th>
-                          </tr>
-                          <For each={group.rows}>{(row, index) => renderRow(row, () => index() === group.rows.length - 1)}</For>
-                        </tbody>
-                      )}
+                    {/* Groups keep their element by key as rows keep theirs by id. */}
+                    <For each={list().map((group) => group.key)}>
+                      {(_, groupIndex) => {
+                        const group = createMemo<ReturnType<typeof list>[number]>(
+                          (previous) => list()[groupIndex()] ?? previous,
+                          list()[groupIndex()]!,
+                        );
+                        return (
+                          <tbody class="k2b-data-table__group">
+                            <tr class="k2b-data-table__group-row">
+                              <th scope="rowgroup" colspan={columnCount()}>
+                                {group().label || "—"}
+                                <span class="k2b-data-table__group-count">
+                                  <span aria-hidden="true">{group().rows.length}</span>
+                                  <span class="k2b-sr-only">, {dataTableMessages().rowCount({ count: group().rows.length })}</span>
+                                </span>
+                              </th>
+                            </tr>
+                            {renderRows(() => group().rows)}
+                          </tbody>
+                        );
+                      }}
                     </For>
                     <Show when={props.fillHeight}>
                       <tbody aria-hidden="true">
