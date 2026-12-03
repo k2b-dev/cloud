@@ -10,7 +10,6 @@ import {
   Notice,
   Pane,
   RecordHead,
-  Row,
   Text,
   useLocale,
   Workspace,
@@ -18,7 +17,6 @@ import {
 import { type Accessor, createEffect, For, type JSX, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { chatMessages } from "../../messages";
 import type { ChatDetailV2, ChatFrameV2Props } from "./ChatFrameV2";
-import { CHAT_COLOR } from "./ChatListV2";
 import { type ChatHeadButton, HeadButtons } from "./chat-head-buttons";
 import { chatV2Messages } from "./chat-v2-messages";
 
@@ -30,8 +28,6 @@ export type ChatPanelFrameV2Props = Pick<ChatFrameV2Props, "newChat" | "search" 
   view: { label: string; items: readonly MenuEntry[] };
   /** Mentions and replies to the reader, with their count. */
   forYou: Action & { count?: number };
-  /** The discussion about the host page's place, first in the list. */
-  here: Accessor<{ title: string; line: string; href: string; onNavigate: Action["onNavigate"] } | null>;
 };
 
 /** A deed of the open chat's head: the panel is narrow, so it is an icon with its name as the hint. */
@@ -201,16 +197,6 @@ export default function ChatPanelFrameV2(props: ChatPanelFrameV2Props): JSX.Elem
               </Notice>
             )}
           </For>
-          <Show when={props.here()}>
-            {(here) => (
-              <Row
-                mark={{ icon: "map-pin", color: CHAT_COLOR }}
-                lines={[here().title, `${v2().thisPage} · ${here().line}`]}
-                href={here().href}
-                onNavigate={here().onNavigate}
-              />
-            )}
-          </Show>
           {props.list.content}
         </Pane>
         <Show when={props.detail() && !props.info() ? props.detail()?.key : undefined} keyed>

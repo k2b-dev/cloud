@@ -59,7 +59,12 @@ export type ChatListModel = {
   paging?: VirtualPaging;
   /** Where the list keeps its scroll for a reload or Back: one per list (all, unread, archive). */
   restoreKey: string;
+  /** A row before the chats in the same form, such as the panel's "This page": the place of the host page. */
+  lead?: { title: string; line: string; href: string; onNavigate: OnNavigate };
 };
+
+/** The key of the list's `lead`, which no chat ID can be. */
+const LEAD = " lead";
 
 /** What a row shows of its unread state: the count, a dot for a chat marked unread without new messages, or nothing. */
 const unreadMark = (row: Conversation): number | true | undefined =>
@@ -133,10 +138,20 @@ export function ChatRowV2(props: { row: Conversation; context: ChatRowsContext }
 export default function ChatListV2(props: { list: Accessor<ChatListModel>; context: ChatRowsContext }): JSX.Element {
   // Rows stay by their ID while the live list replaces their data, so a row keeps its focus, its open menu and its
   // place when its count or last message changes: the list holds the IDs, and each drawn row reads its chat by its ID.
-  const ids = createMemo(() => props.list().rows.map((row) => row.id), undefined, { equals: sameKeys });
+  const ids = createMemo(() => [...(props.list().lead ? [LEAD] : []), ...props.list().rows.map((row) => row.id)], undefined, {
+    equals: sameKeys,
+  });
   const byId = createMemo(() => new Map(props.list().rows.map((row) => [row.id, row])));
   return (
-    <Show when={ids().length > 0} fallback={<Show when={props.list().empty}>{(empty) => <Row lines={[empty()]} />}</Show>}>
+    <Show
+      when={ids().some((id) => id !== LEAD)}
+      fallback={
+        <>
+          <Show when={props.list().lead}>{(lead) => <LeadRow lead={lead()} />}</Show>
+          <Show when={props.list().empty}>{(empty) => <Row lines={[empty()]} />}</Show>
+        </>
+      }
+    >
       <VirtualList
         label={props.context.label}
         items={ids()}
@@ -146,6 +161,7 @@ export default function ChatListV2(props: { list: Accessor<ChatListModel>; conte
         paging={props.list().paging}
       >
         {(id) => {
+          if (id === LEAD) return <Show when={props.list().lead}>{(lead) => <LeadRow lead={lead()} />}</Show>;
           const row = createMemo<Conversation>((previous) => byId().get(id) ?? previous, byId().get(id)!);
           return <ChatRowV2 row={row()} context={props.context} />;
         }}
@@ -153,6 +169,16 @@ export default function ChatListV2(props: { list: Accessor<ChatListModel>; conte
     </Show>
   );
 }
+
+/** The list's first row in the chats' form: the place's sign, its name, and what it says (the panel's "This page"). */
+const LeadRow = (props: { lead: NonNullable<ChatListModel["lead"]> }) => (
+  <Row
+    mark={{ icon: "map-pin", color: CHAT_COLOR }}
+    lines={[props.lead.title, props.lead.line]}
+    href={props.lead.href}
+    onNavigate={props.lead.onNavigate}
+  />
+);
 
 const sameKeys = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((key, index) => key === b[index]);
 

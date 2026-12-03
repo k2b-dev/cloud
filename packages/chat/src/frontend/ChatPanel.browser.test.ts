@@ -356,7 +356,12 @@ for (const width of [1440, 390]) {
       expect(await panel.getByRole("link", { name: "For you", exact: true }).count()).toBe(1);
       const back = panel.locator(`a[href="/app/chat/panel/c/${shelf}"]:visible`);
       await back.waitFor();
-      expect(await panel.locator('[data-k2-part="Row"]', { hasText: "This page" }).count()).toBe(1);
+      // "This page" is the list's first row, in the chats' form (the list's slot, its lead's size)
+      expect(
+        await panel
+          .locator('[data-k2-part="VirtualList"] > .k2-virtual-item:first-of-type [data-k2-part="Row"]', { hasText: "This page" })
+          .count(),
+      ).toBe(1);
       if (process.env.PANEL_SCREENSHOTS)
         await page.screenshot({
           path: resolve(process.env.PANEL_SCREENSHOTS, `chat-resource-list-light-${width}.png`),

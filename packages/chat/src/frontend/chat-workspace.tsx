@@ -3540,9 +3540,22 @@ export function ChatWorkspaceView(
    * The one list (Valentin, v8): no headings and no lines between kinds. The pinned chats on top, then the chats and
    * channels in the server's order (last activity), then the discussions about places.
    */
+  /** In the panel: the place of the host page as the list's first row ("This page"), and how its discussion opens. */
+  const panelLead = () => {
+    const target = props.embedded ? resourceChat() : null;
+    if (!target) return undefined;
+    const row = resourceChatExists(target) ? rows().find((entry) => entry.id === target.id) : undefined;
+    const line = row?.lastMessage ? lastMessageLine(row, props.viewerId, locale()) : v2t().noDiscussionYet;
+    return {
+      title: target.title,
+      line: `${v2t().thisPage} · ${line}`,
+      href: listHref(resourceChatPath(target, basePath)),
+      onNavigate: openResourceChat,
+    };
+  };
   const v2List = (): ChatListModel => {
     const restoreKey = `chat-list:${archived() ? "archive" : filter()}`;
-    if (archived()) return { rows: listRows(), empty: t().archiveEmpty, paging: listPaging, restoreKey };
+    if (archived()) return { rows: listRows(), empty: t().archiveEmpty, paging: listPaging, restoreKey, lead: panelLead() };
     const rest = listRows().filter((row) => row.pinnedRank === null && row.kind !== "system");
     // In the panel the discussion about the host page's place stands first, as "This page"; the list leaves it out.
     const here = props.embedded ? resourceChat()?.id : undefined;
@@ -3551,6 +3564,7 @@ export function ChatWorkspaceView(
       empty: hasMore() || listLoading() ? undefined : filter() === "unread" ? t().noUnreadChats : t().noneYet,
       paging: listPaging,
       restoreKey,
+      lead: panelLead(),
     };
   };
   const v2Notices = (): ChatListNotice[] => {
@@ -4059,18 +4073,6 @@ export function ChatWorkspaceView(
   };
   const PanelFrame = V2?.ChatPanelFrameV2;
   if (V2 && props.embedded && PanelFrame) {
-    /** The place of the host page as the first row of the panel's list, and how its discussion opens. */
-    const panelHere = () => {
-      const target = resourceChat();
-      if (!target) return null;
-      const row = resourceChatExists(target) ? rows().find((entry) => entry.id === target.id) : undefined;
-      return {
-        title: target.title,
-        line: row?.lastMessage ? lastMessageLine(row, props.viewerId, locale()) : V2.chatV2Messages.resolve([locale()]).t.noDiscussionYet,
-        href: listHref(resourceChatPath(target, basePath)),
-        onNavigate: openResourceChat,
-      };
-    };
     const v2ListContent = () => (
       <Show
         when={!searchQuery().trim()}
@@ -4102,7 +4104,6 @@ export function ChatWorkspaceView(
           onNavigate: showForYou,
           count: forYouUnread() || undefined,
         }}
-        here={panelHere}
         newChat={{ label: t().newChat, icon: "message-plus", onClick: () => void newChat() }}
         search={{
           get value() {
