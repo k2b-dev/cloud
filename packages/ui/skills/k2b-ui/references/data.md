@@ -91,10 +91,11 @@ hand-made busy signal beside a raw `fetch`/`$post`, and a query without
     when the fields still say what was sent.
   - Put what follows a success in `onSuccess`: code behind
     `await mutate()` does not run after a retry.
-- Only a success closes an editor or clears a draft, in `onSuccess` or at
-  the end of the mutation function. `dropped`, `aborted` and `superseded` keep the input.
+- Only a success closes an editor or clears a draft, in `onSuccess`,
+  which does not run after its page left. `dropped`, `aborted` and `superseded` keep the input.
 - A row's deed that runs on its own (delete, revoke, download) gets one
-  mutation per row id, kept in a map by id and created once per id.
+  mutation per row id, created with `mutation.keyed((id) => …)` in the
+  list's component (created once per id, under the list's owner).
   A list re-renders its rows when their objects change; a mutation made
   in the row's render would start over and forget the running call.
   Rows run in parallel as before.
