@@ -4,7 +4,8 @@ import { ssr } from "../../../config";
 import { gridsLive } from "../../../service/live";
 import type { BaseCaller } from "../../../v2/access";
 import { getBase } from "../../../v2/bases";
-import { tableConfig } from "../../../v2/tables";
+import { nextRecordNumber } from "../../../v2/records";
+import { tableConfig, tableRules } from "../../../v2/tables";
 import { DISPLAY_CONFIGS, DISPLAY_SETTINGS, PREVIEW_RECORDS } from "../_fixtures/display";
 import { WERKSTATT } from "../_fixtures/werkstatt";
 import { frameBase } from "../bases/frame-base";
@@ -15,11 +16,12 @@ import ConfigPending from "./ConfigPending.island";
 import DisplayScreen from "./DisplayScreen.island";
 import FieldsScreen from "./FieldsScreen.island";
 import { tableConfigOf } from "./fields-store";
+import RulesScreen from "./RulesScreen.island";
 
 /**
- * A table's configuration in Grids v2: the tab "Felder" with its editor and the schema change dialog, and the other
- * tabs' frame until their screens land (Regeln in slice 7, Darstellung in slice 8). The base and the table come from
- * the engine; reading needs Read on the base, changing its fields needs Manage.
+ * A table's configuration in Grids v2: the tab "Felder" with its editor and the schema change dialog, the tab "Regeln"
+ * with its checks and finalising, and the frame of "Darstellung" until its screen lands (slice 8). The base and the
+ * table come from the engine; reading needs Read on the base, changing fields or rules needs Manage.
  */
 export default ssr<AuthContext>(async (c) => {
   const locale = getLocale(c);
@@ -46,6 +48,24 @@ export default ssr<AuthContext>(async (c) => {
   const { t } = v2Messages.resolve([locale]);
   const frame = frameBase(base.data, basesMessages.resolve([locale]).t.tables);
   const config = tableConfigOf(table.data, t, locale);
+  if (known === "regeln") {
+    const tableId = c.req.param("tableId") ?? "";
+    const rules = await tableRules(baseId, tableId, caller);
+    if (!rules.ok) return ssr.error(c, rules.error.status);
+    // the number the next finalised record takes; only a person who may write reads it
+    const next = rules.data.rules.finalise ? await nextRecordNumber(baseId, tableId, caller) : undefined;
+    return () => (
+      <Layout c={c} fullWidth ui="v2" title={t.configTitle({ table: config.name })}>
+        <RulesScreen
+          liveCursor={liveCursor}
+          base={frame}
+          config={{ ...config, schemaVersion: rules.data.schemaVersion }}
+          rules={rules.data.rules}
+          nextNumber={next?.ok ? next.data.number : null}
+        />
+      </Layout>
+    );
+  }
   return () => (
     <Layout c={c} fullWidth ui="v2" title={t.configTitle({ table: config.name })}>
       {known === "felder" ? (

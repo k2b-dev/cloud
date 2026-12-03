@@ -1,0 +1,136 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import type { Page } from "playwright";
+import { launchHookMs, settled } from "../../../../../ui/test/browser";
+import { serveWerkstatt, werkstattEngine } from "../_fixtures/werkstatt-engine";
+import {
+  axeViolations,
+  buildV2Browser,
+  expectClean,
+  openV2,
+  phone,
+  shoot,
+  startV2Browser,
+  stopV2Browser,
+  v2BuildMs,
+  wide,
+} from "../v2.browser-fixture";
+
+// The tab "Regeln" of a table's configuration (mockup cloud-dev/grids-v2-neu v20, part 4 C) on a real engine: the
+// table's checks as sentences, a new check with its dry run against the stored records, deleting a check, and the
+// finalising settings saved as a new schema version.
+
+beforeAll(buildV2Browser, v2BuildMs);
+beforeAll(() => startV2Browser(process.env.GRIDS_V2_SHOTS), launchHookMs);
+afterAll(stopV2Browser);
+
+type Calls = { method: string; path: string; body: unknown }[];
+const RULES = "/app/grids/v2/werkstatt/rechnungen/konfiguration/regeln";
+const pick = async (tab: Page, combobox: string, option: string) => {
+  await tab.getByRole("combobox", { name: combobox, exact: true }).click();
+  await tab.getByRole("option", { name: option, exact: true }).click();
+};
+
+describe("Regeln", () => {
+  test("a table's checks read as sentences; a new check runs against the stored records before it is added", async () => {
+    const own = await werkstattEngine();
+    const calls: Calls = [];
+    const { context, tab, errors } = await openV2(wide, RULES, (tab) => serveWerkstatt(tab, own.engine, calls));
+    try {
+      // the invoices' check: drafts pass, a finalised invoice's Brutto is Netto plus USt
+      await tab.getByText("Brutto ist Netto plus USt.").waitFor();
+      await tab.getByText("nicht finalisiert oder Brutto = Netto + USt", { exact: true }).waitFor();
+      await tab.getByText("Alle 214 Rechnungen erfüllen die Regel.").first().waitFor();
+      await settled(tab);
+      await shoot(tab, "rules-light-1440");
+      await expectClean(tab);
+      expect(await axeViolations(tab)).toEqual([]);
+
+      // a check every invoice breaks: the dry run counts them and the check cannot be added
+      await tab.getByRole("button", { name: "Regel", exact: true }).click();
+      await pick(tab, "Regel: Feld", "Bestellnummer");
+      await pick(tab, "Regel: Vergleich", "ist nicht leer");
+      await tab.getByRole("textbox", { name: "Meldung" }).fill("Jede Rechnung braucht eine Bestellnummer.");
+      await tab.getByText("214 Rechnungen erfüllen die Regel noch nicht.").waitFor();
+      expect(await tab.getByRole("button", { name: "Regel anlegen" }).isDisabled()).toBe(true);
+      await settled(tab);
+      await shoot(tab, "rules-edit-failing-light-1440");
+
+      // only if a Bestellnummer is given, it is not "?": every invoice meets it, and it is added
+      await tab.getByRole("button", { name: "Nur wenn …" }).click();
+      await pick(tab, "Wenn: Feld", "Bestellnummer");
+      await pick(tab, "Wenn: Vergleich", "ist nicht leer");
+      await pick(tab, "dann: Feld", "Bestellnummer");
+      await pick(tab, "dann: Vergleich", "ist nicht");
+      await tab.getByRole("textbox", { name: "dann: Ein Wert" }).fill("?");
+      await tab.getByRole("textbox", { name: "Meldung" }).fill("Eine Bestellnummer ist mehr als ein Fragezeichen.");
+      await tab.getByText("Alle 214 Rechnungen erfüllen die Regel.").nth(1).waitFor();
+      await tab.getByRole("button", { name: "Regel anlegen" }).click();
+      await tab.getByText("Wenn Bestellnummer ist nicht leer, dann Bestellnummer ist nicht „?“", { exact: true }).waitFor();
+      const checks = own.engine.schema.tables.find((t) => t.name === "rechnungen")!.rules.checks!;
+      expect(checks.at(-1)).toEqual({
+        name: "regel_1",
+        message: "Eine Bestellnummer ist mehr als ein Fragezeichen.",
+        when: {
+          op: "or",
+          args: [
+            { op: "not", arg: { op: "not", arg: { op: "empty", ref: "bestellnummer" } } },
+            { op: "ne", args: [{ ref: "bestellnummer" }, { text: "?" }] },
+          ],
+        },
+      });
+      // the engine holds the invoices to it now
+      expect(calls.filter((call) => call.method === "PUT")).toHaveLength(1);
+
+      // deleting it asks first, then saves the rules without it
+      await tab.getByRole("button", { name: "Aktionen für „Eine Bestellnummer ist mehr als ein Fragezeichen.“" }).click();
+      await tab.getByRole("menuitem", { name: "Löschen" }).click();
+      await tab
+        .getByRole("alertdialog", { name: "Regel „Eine Bestellnummer ist mehr als ein Fragezeichen.“ löschen?" })
+        .getByRole("button", { name: "Löschen" })
+        .click();
+      await tab.getByText("Eine Bestellnummer ist mehr als ein Fragezeichen.").waitFor({ state: "detached" });
+      expect(own.engine.schema.tables.find((t) => t.name === "rechnungen")!.rules.checks).toHaveLength(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 90_000);
+
+  test("finalising: its number and what it requires are saved together as a new schema version", async () => {
+    const own = await werkstattEngine();
+    const next = await own.engine.nextNumber("rechnungen");
+    const { context, tab, errors } = await openV2(wide, RULES, (tab) => serveWerkstatt(tab, own.engine));
+    try {
+      await tab.getByText(`Als Nächstes kommt ${next}.`, { exact: false }).waitFor();
+      expect(await tab.getByRole("checkbox", { name: "Finalisieren erlauben" }).isChecked()).toBe(true);
+      // Brutto is no longer required to finalise
+      await tab.getByRole("button", { name: "Brutto entfernen" }).click();
+      const bar = tab.getByRole("region", { name: "Ungespeicherte Änderungen" });
+      await bar.waitFor();
+      await settled(tab);
+      await shoot(tab, "rules-finalise-light-1440");
+      await bar.getByRole("button", { name: "Speichern" }).click();
+      await bar.waitFor({ state: "hidden" });
+      expect(own.engine.schema.tables.find((t) => t.name === "rechnungen")!.rules.finalise).toEqual({
+        sequenceField: "nr",
+        requires: ["ust"],
+      });
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("on the phone the tab is one sentence: tables are set up on a computer", async () => {
+    const own = await werkstattEngine();
+    const { context, tab, errors } = await openV2(phone, RULES, (tab) => serveWerkstatt(tab, own.engine));
+    try {
+      await tab.getByText("Tabellen richtest du am Computer ein.").waitFor();
+      await settled(tab);
+      await shoot(tab, "rules-phone-light-390");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+});

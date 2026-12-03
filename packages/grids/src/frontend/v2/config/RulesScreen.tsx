@@ -1,0 +1,533 @@
+import { refreshCurrentPath } from "@k2b/ssr/nav";
+import { Button, Canvas, Check, createDraft, Dialog, Input, Menu, Pane, Select, TagsInput, UnsavedBar, useLocale } from "@k2b/ui/v2";
+import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
+import type { TableRules } from "../../../engine/model";
+import DesktopOnly from "../_frame/DesktopOnly.port";
+import GridsV2Frame from "../_frame/GridsV2Frame";
+import { v2Messages } from "../messages";
+import type { Base, Field, TableConfig } from "../model";
+import { v2Paths } from "../paths";
+import { recordsMessages } from "../records-messages";
+import ConfigHead from "./ConfigHead";
+import { rulesApi } from "./rules-api";
+import { rulesMessages } from "./rules-messages";
+import {
+  type Clause,
+  type ClauseOp,
+  complete,
+  draftOf,
+  freeRuleName,
+  numberField,
+  opsOf,
+  type RuleDraft,
+  type RuleWords,
+  ruleCondition,
+  ruleFields,
+  sentence,
+} from "./rules-model";
+import SetRow from "./SetRow";
+
+export type RulesScreenProps = {
+  base: Base;
+  config: TableConfig;
+  rules: TableRules;
+  /** The number the next finalised record takes; null where the table does not finalise or the viewer may not write. */
+  nextNumber: string | null;
+  liveCursor?: string;
+};
+
+/** What the finalising part of the tab holds until it is saved. */
+type FinaliseValues = { finalise: TableRules["finalise"] | null; reversal: TableRules["reversal"] | null };
+
+/** The kind of value a field holds, so a rule compares a field only with a field of the same kind. */
+const kindOf = (field: Field | undefined) =>
+  field === undefined ? "" : numberField(field) ? "number" : field.type === "date" ? "date" : "text";
+
+/**
+ * The tab "Regeln" of a table's configuration, ported from cloud-dev/grids-v2-neu v20 (part 4 C): the table's checks,
+ * each as its message, its sentence and that every stored record meets it; a check is added or changed in place ("Wenn
+ * A, dann B" or one clause, and its message), with a dry run against the stored records before it is saved. Below,
+ * finalising: whether records are finalised, the running number they take, the fields they need, and what a reversal
+ * turns. Every save is a new schema version, at the version the tab shows; changing rules needs Manage.
+ */
+export default function RulesScreen(props: RulesScreenProps) {
+  const locale = useLocale();
+  const t = () => rulesMessages.resolve([locale()]).t;
+  const tv = () => v2Messages.resolve([locale()]).t;
+  const [version, setVersion] = createSignal(props.config.schemaVersion);
+  const [rules, setRules] = createSignal<TableRules>(props.rules);
+  const [problem, setProblem] = createSignal<string>();
+  const fields = () => props.config.fields;
+  const field = (name: string) => fields().find((entry) => entry.id === name);
+  const number = (value: number) => value.toLocaleString(locale());
+  const words = (): RuleWords => ({
+    empty: t().empty,
+    filled: t().filled,
+    is: t().is,
+    isNot: t().isNot,
+    and: t().and,
+    or: t().or,
+    not: t().not,
+    draft: t().draft,
+    when: t().when,
+    then: t().then,
+    locale: locale(),
+  });
+  const checks = () => rules().checks ?? [];
+
+  /** Saves the rules at the version the tab shows; the tab then shows what the base stored. */
+  const save = async (next: TableRules) => {
+    const saved = await rulesApi.save(props.base.id, props.config.id, version(), next);
+    if (!saved.ok) {
+      setProblem(t()[saved.reason]);
+      return false;
+    }
+    setProblem(undefined);
+    setVersion(saved.version);
+    setRules(saved.rules);
+    return true;
+  };
+
+  // ── a check in the making: added or changed in place, with a dry run against the stored records
+  const [editing, setEditing] = createSignal<{ name: string; draft: RuleDraft; isNew: boolean }>();
+  const [dryRun, setDryRun] = createSignal<{ failing: number; ids: number[] } | "checking" | undefined>();
+  const [saving, setSaving] = createSignal(false);
+  const withRule = (open: { name: string; draft: RuleDraft }): TableRules => {
+    const rule = { name: open.name, when: ruleCondition(open.draft, fields()), message: open.draft.message.trim() };
+    const known = checks().some((check) => check.name === open.name);
+    return { ...rules(), checks: known ? checks().map((check) => (check.name === open.name ? rule : check)) : [...checks(), rule] };
+  };
+  const ready = () => {
+    const open = editing();
+    return open !== undefined && complete(open.draft.then) && (open.draft.when === undefined || complete(open.draft.when));
+  };
+  // the dry run follows the clauses (a message changes no record's answer)
+  const clauses = () => {
+    const open = editing();
+    return open && ready() ? JSON.stringify([open.draft.when, open.draft.then]) : undefined;
+  };
+  createEffect(
+    on(clauses, (key) => {
+      setDryRun(undefined);
+      const open = editing();
+      if (!key || !open) return;
+      setDryRun("checking");
+      const abort = new AbortController();
+      const timer = setTimeout(() => {
+        void rulesApi
+          .preview(props.base.id, props.config.id, version(), withRule(open), abort.signal)
+          .then((answer) => {
+            if (answer.ok) setDryRun({ failing: answer.failing, ids: answer.ids });
+            else {
+              setDryRun(undefined);
+              setProblem(t()[answer.reason]);
+            }
+          })
+          .catch(() => undefined);
+      }, 250);
+      onCleanup(() => {
+        clearTimeout(timer);
+        abort.abort();
+      });
+    }),
+  );
+  const startNew = () => {
+    setProblem(undefined);
+    setEditing({
+      name: freeRuleName(checks().map((check) => check.name)),
+      draft: { then: { field: ruleFields(fields())[0]?.id ?? "", op: "filled" }, message: "" },
+      isNew: true,
+    });
+  };
+  const startEdit = (name: string) => {
+    const check = checks().find((entry) => entry.name === name);
+    const shape = check && draftOf(check.when);
+    if (check && shape) setEditing({ name, draft: { ...shape, message: check.message }, isNew: false });
+  };
+  const setDraft = (patch: Partial<RuleDraft>) => setEditing((open) => open && { ...open, draft: { ...open.draft, ...patch } });
+  const commit = async () => {
+    const open = editing();
+    if (!open || !ready() || !open.draft.message.trim()) return;
+    setSaving(true);
+    const saved = await save(withRule(open));
+    setSaving(false);
+    if (saved) setEditing(undefined);
+  };
+  const remove = async (name: string, message: string) => {
+    if (!(await Dialog.confirm({ title: t().removeQuestion({ message }), description: t().removeDetail, confirm: t().remove }))) return;
+    await save({ ...rules(), checks: checks().filter((check) => check.name !== name) });
+  };
+
+  // ── finalising: one draft until "Speichern"
+  const draft = createDraft<FinaliseValues>({ finalise: props.rules.finalise ?? null, reversal: props.rules.reversal ?? null });
+  const finalise = () => draft.value().finalise;
+  const reversal = () => draft.value().reversal;
+  const sequences = () => fields().filter((entry) => entry.type === "sequence");
+  const requirable = () => fields().filter((entry) => !["sequence", "formula", "sum", "list"].includes(entry.type));
+  const negatable = () => fields().filter((entry) => entry.type === "integer" || entry.type === "decimal" || entry.type === "money");
+  const rowColumns = () =>
+    fields().flatMap((entry) =>
+      entry.type === "list"
+        ? entry.columns
+            .filter((column) => column.type === "integer" || column.type === "decimal" || column.type === "money")
+            .map((column) => ({ value: `${entry.id}:${column.id}`, label: `${entry.name} › ${column.name}` }))
+        : [],
+    );
+  const canReverse = () => field("reverses_id")?.type === "reference" && rowColumns().length > 0;
+  const namesOf = (ids: readonly string[]) => ids.map((id) => field(id)?.name ?? id);
+  const idsOf = (names: readonly string[], from: readonly Field[]) =>
+    names.flatMap((name) => from.filter((entry) => entry.name === name).map((entry) => entry.id));
+  const setReversal = (negate: string[], invert?: string) => {
+    const [list = "", column = ""] = (
+      invert ?? (reversal() ? `${reversal()!.invert.list}:${reversal()!.invert.column}` : (rowColumns()[0]?.value ?? ""))
+    ).split(":");
+    draft.set("reversal", negate.length ? { negate, invert: { list, column } } : null);
+  };
+  const saveFinalise = async (): Promise<false> => {
+    const sent = draft.value();
+    const next: TableRules = { ...rules() };
+    if (sent.finalise) next.finalise = sent.finalise;
+    else delete next.finalise;
+    if (sent.reversal && sent.finalise) next.reversal = sent.reversal;
+    else delete next.reversal;
+    if (await save(next)) draft.saved({ finalise: rules().finalise ?? null, reversal: rules().reversal ?? null }, sent);
+    return false;
+  };
+
+  const title = () => tv().configTitle({ table: props.config.name });
+  const id = (part: string) => `gr-${props.config.id}-${part}`;
+  const busy = () => editing() !== undefined || draft.dirty();
+
+  /** One clause: a field, how it compares, and a typed value or another field of the same kind. */
+  const ClauseRow = (row: { label: string; clause: Clause; onChange: (clause: Clause) => void }) => {
+    const chosen = () => field(row.clause.field);
+    const comparing = () => !["empty", "filled"].includes(row.clause.op);
+    const others = () => ruleFields(fields()).filter((entry) => entry.id !== row.clause.field && kindOf(entry) === kindOf(chosen()));
+    const opLabel = (op: ClauseOp) =>
+      ({ empty: t().empty, filled: t().filled, eq: t().is, ne: t().isNot, lt: t().lt, lte: t().lte, gt: t().gt, gte: t().gte })[op];
+    return (
+      <div class="gr-clause">
+        <span class="gr-word">{row.label}</span>
+        <span class="gr-sel">
+          <Select
+            label={`${row.label}: ${t().field}`}
+            options={ruleFields(fields()).map((entry) => ({ value: entry.id, label: entry.name }))}
+            value={row.clause.field}
+            onChange={(name) => {
+              const ops = opsOf(field(name));
+              row.onChange({ field: name, op: ops.includes(row.clause.op) ? row.clause.op : "filled" });
+            }}
+          />
+        </span>
+        <span class="gr-sel gr-op">
+          <Select
+            label={`${row.label}: ${t().compare}`}
+            options={opsOf(chosen()).map((op) => ({ value: op, label: opLabel(op) }))}
+            value={row.clause.op}
+            onChange={(op) => row.onChange({ ...row.clause, op: op as ClauseOp })}
+          />
+        </span>
+        <Show when={comparing()}>
+          <span class="gr-sel">
+            <Select
+              label={`${row.label}: ${t().value}`}
+              options={[{ value: "", label: t().typedValue }, ...others().map((entry) => ({ value: entry.id, label: entry.name }))]}
+              value={row.clause.other ?? ""}
+              onChange={(other) => row.onChange({ field: row.clause.field, op: row.clause.op, ...(other ? { other } : { value: "" }) })}
+            />
+          </span>
+          <Show when={row.clause.other === undefined}>
+            <Show
+              when={chosen()?.type === "select" && chosen()}
+              fallback={
+                <span class="gr-sel gr-val">
+                  <Input
+                    label={`${row.label}: ${t().typedValue}`}
+                    value={
+                      numberField(chosen())
+                        ? (row.clause.value ?? "").replace(".", (1.5).toLocaleString(locale()).charAt(1))
+                        : (row.clause.value ?? "")
+                    }
+                    inputMode={numberField(chosen()) ? "decimal" : undefined}
+                    onInput={(text) => {
+                      // a number is kept with a point, as the engine reads its constants
+                      const value = numberField(chosen()) ? text.trim().replace(/\s/g, "").replace(",", ".") : text;
+                      row.onChange({ ...row.clause, value: numberField(chosen()) && !/^-?\d*(\.\d*)?$/.test(value) ? "" : value });
+                    }}
+                  />
+                </span>
+              }
+            >
+              {(choice) => (
+                <span class="gr-sel gr-val">
+                  <Select
+                    label={`${row.label}: ${t().value}`}
+                    options={(choice() as Extract<Field, { type: "select" }>).options}
+                    value={row.clause.value ?? ""}
+                    onChange={(value) => row.onChange({ ...row.clause, value })}
+                  />
+                </span>
+              )}
+            </Show>
+          </Show>
+        </Show>
+      </div>
+    );
+  };
+
+  return (
+    <GridsV2Frame
+      base={props.base}
+      current={props.config.id}
+      live={
+        props.liveCursor === undefined
+          ? undefined
+          : {
+              cursor: props.liveCursor,
+              schemaChanges: true,
+              // the tab shows the base's rules again; a check in the making or unsaved settings keep it waiting
+              refresh: async () => {
+                if (!busy()) await refreshCurrentPath();
+              },
+            }
+      }
+    >
+      <Pane label={title()} scrollKey="grids-config-regeln">
+        <Canvas label={title()}>
+          {/* a table is set up on a computer: on the phone one sentence stands in place of the editor */}
+          <DesktopOnly hint={recordsMessages.resolve([locale()]).t.configOnDesktop}>
+            <div class="gv-cfg">
+              <ConfigHead
+                locale={locale()}
+                base={props.base}
+                table={{ ...props.config, schemaVersion: version(), rules: checks().length, fields: props.config.fields.length }}
+                tab="regeln"
+                actions={
+                  <Show when={editing() === undefined}>
+                    <Button icon="plus" onClick={startNew}>
+                      {t().addRule}
+                    </Button>
+                  </Show>
+                }
+              />
+              <div class="gs-tset gr-tset">
+                <div class="gs-content">
+                  <Show when={problem()}>
+                    <p class="gr-problem" role="alert">
+                      <i class="ti ti-alert-circle" aria-hidden="true" />
+                      {problem()}
+                    </p>
+                  </Show>
+                  <section class="gr-sec" aria-labelledby={id("checks")}>
+                    <div class="gr-shead">
+                      <h2 id={id("checks")}>
+                        {t().checks} <em>{number(checks().length)}</em>
+                      </h2>
+                    </div>
+                    <div class="gr-body">
+                      <Show when={checks().length === 0 && editing() === undefined}>
+                        <p class="gr-none">{t().noRules}</p>
+                      </Show>
+                      <ul class="gr-list">
+                        <For each={checks()}>
+                          {(check) => (
+                            <Show when={editing()?.name !== check.name}>
+                              <li class="gr-rule">
+                                <span class="gv-mark gv-m24" aria-hidden="true">
+                                  <i class="ti ti-checkbox" />
+                                </span>
+                                <div class="gr-main">
+                                  <b>{check.message}</b>
+                                  <span class="gr-meta">
+                                    <code>{sentence(check.when, fields(), words())}</code>
+                                  </span>
+                                  <Show when={!draftOf(check.when)}>
+                                    <span class="gr-meta">{t().notHere}</span>
+                                  </Show>
+                                </div>
+                                <div class="gr-end">
+                                  {/* the base refuses a record that breaks a check: every stored record meets each of them */}
+                                  <span class="gr-tiny">
+                                    {t().allMeet({ count: number(props.config.records), table: props.config.name })}
+                                  </span>
+                                  <Menu
+                                    label={t().ruleActions({ message: check.message })}
+                                    items={[
+                                      ...(draftOf(check.when)
+                                        ? [{ label: t().edit, icon: "pencil", onClick: () => startEdit(check.name) }]
+                                        : []),
+                                      { label: t().remove, icon: "trash", onClick: () => void remove(check.name, check.message) },
+                                    ]}
+                                  />
+                                </div>
+                              </li>
+                            </Show>
+                          )}
+                        </For>
+                      </ul>
+                      <Show when={editing()}>
+                        {(open) => (
+                          <div class="gr-edit" role="group" aria-label={open().isNew ? t().createRule : t().saveRule}>
+                            <Show
+                              when={open().draft.when}
+                              fallback={
+                                <div class="gr-clause">
+                                  <Button
+                                    variant="ghost"
+                                    icon="plus"
+                                    onClick={() => setDraft({ when: { field: ruleFields(fields())[0]?.id ?? "", op: "empty" } })}
+                                  >
+                                    {t().onlyWhen}
+                                  </Button>
+                                </div>
+                              }
+                            >
+                              {(when) => (
+                                <div class="gr-when-row">
+                                  <ClauseRow label={t().when} clause={when()} onChange={(clause) => setDraft({ when: clause })} />
+                                  <Button variant="ghost" icon="x" label={t().dropWhen} onClick={() => setDraft({ when: undefined })} />
+                                </div>
+                              )}
+                            </Show>
+                            <ClauseRow
+                              label={open().draft.when ? t().then : t().rule}
+                              clause={open().draft.then}
+                              onChange={(clause) => setDraft({ then: clause })}
+                            />
+                            <div class="gr-clause">
+                              <span class="gr-word">{t().message}</span>
+                              <span class="gr-grow">
+                                <Input
+                                  label={t().message}
+                                  placeholder={t().messageHint}
+                                  value={open().draft.message}
+                                  onInput={(message) => setDraft({ message })}
+                                />
+                              </span>
+                            </div>
+                            {/* the dry run's answer, then the deeds (mockup: "2 Rechnungen erfüllen … Zeigen · Abbrechen · Regel anlegen") */}
+                            <div class="gr-foot">
+                              <span class="gr-run" aria-live="polite">
+                                <Show
+                                  when={typeof dryRun() === "object" ? (dryRun() as { failing: number; ids: number[] }) : undefined}
+                                  fallback={<Show when={dryRun() === "checking"}>{t().checking}</Show>}
+                                >
+                                  {(run) => (
+                                    <Show
+                                      when={run().failing > 0}
+                                      fallback={
+                                        <span class="gr-ok">
+                                          <i class="ti ti-circle-check" aria-hidden="true" />
+                                          {t().allMeet({ count: number(props.config.records), table: props.config.name })}
+                                        </span>
+                                      }
+                                    >
+                                      <span class="gr-bad">
+                                        <i class="ti ti-alert-triangle" aria-hidden="true" />
+                                        {t().someFail({ count: number(run().failing), table: props.config.name })}{" "}
+                                        <Show when={run().ids[0]}>
+                                          {(first) => (
+                                            <a href={v2Paths.record(props.base.id, props.config.id, String(first()))}>{t().show}</a>
+                                          )}
+                                        </Show>
+                                      </span>
+                                    </Show>
+                                  )}
+                                </Show>
+                              </span>
+                              <span class="gr-sp" />
+                              <Button onClick={() => setEditing(undefined)}>{t().cancel}</Button>
+                              <Button
+                                variant="primary"
+                                busy={saving()}
+                                disabled={
+                                  !ready() ||
+                                  !open().draft.message.trim() ||
+                                  typeof dryRun() !== "object" ||
+                                  (dryRun() as { failing: number }).failing > 0
+                                }
+                                onClick={() => void commit()}
+                              >
+                                {open().isNew ? t().createRule : t().saveRule}
+                              </Button>
+                            </div>
+                          </div>
+                        )}
+                      </Show>
+                    </div>
+                  </section>
+                  <section class="gr-sec" aria-labelledby={id("finalise")}>
+                    <div class="gr-shead">
+                      <h2 id={id("finalise")}>{t().finalise}</h2>
+                      <p class="gr-desc">{t().finaliseIntro}</p>
+                    </div>
+                    <div class="gr-body">
+                      <SetRow label={t().allowFinalise} hint={sequences().length ? undefined : t().noSequence}>
+                        <Check
+                          label={t().allowFinalise}
+                          labelHidden
+                          checked={finalise() !== null}
+                          disabled={!sequences().length}
+                          onChange={(on) => draft.set("finalise", on ? { sequenceField: sequences()[0]!.id, requires: [] } : null)}
+                        />
+                      </SetRow>
+                      <Show when={finalise()}>
+                        {(on) => (
+                          <>
+                            <SetRow label={t().number} hint={t().numberHint}>
+                              <Select
+                                label={t().number}
+                                options={sequences().map((entry) => ({ value: entry.id, label: entry.name }))}
+                                value={on().sequenceField}
+                                onChange={(sequenceField) => draft.set("finalise", { ...on(), sequenceField })}
+                              />
+                              <Show when={props.nextNumber && on().sequenceField === props.rules.finalise?.sequenceField}>
+                                <span class="gr-next">{t().nextNumber({ number: props.nextNumber ?? "" })}</span>
+                              </Show>
+                            </SetRow>
+                            <SetRow label={t().requires}>
+                              <TagsInput
+                                label={t().requires}
+                                value={namesOf(on().requires ?? [])}
+                                suggestions={requirable().map((entry) => entry.name)}
+                                placeholder={t().pickField}
+                                onChange={(names) => draft.set("finalise", { ...on(), requires: idsOf(names, requirable()) })}
+                              />
+                            </SetRow>
+                            <SetRow label={t().reversal} hint={canReverse() ? t().reversalHint : t().noReversalField}>
+                              <TagsInput
+                                label={t().reversal}
+                                value={namesOf(reversal()?.negate ?? [])}
+                                suggestions={negatable().map((entry) => entry.name)}
+                                placeholder={t().pickField}
+                                disabled={!canReverse()}
+                                onChange={(names) => setReversal(idsOf(names, negatable()))}
+                              />
+                            </SetRow>
+                            <Show when={canReverse() && reversal()}>
+                              {(turned) => (
+                                <SetRow label={t().reversalRows} hint={t().reversalRowsHint}>
+                                  <Select
+                                    label={t().reversalRows}
+                                    options={rowColumns()}
+                                    value={`${turned().invert.list}:${turned().invert.column}`}
+                                    onChange={(invert) => setReversal(turned().negate, invert)}
+                                  />
+                                </SetRow>
+                              )}
+                            </Show>
+                          </>
+                        )}
+                      </Show>
+                    </div>
+                  </section>
+                </div>
+              </div>
+            </div>
+          </DesktopOnly>
+        </Canvas>
+        <UnsavedBar draft={draft} onSave={saveFinalise} />
+      </Pane>
+    </GridsV2Frame>
+  );
+}
