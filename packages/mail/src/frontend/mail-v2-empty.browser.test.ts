@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors } from "../../../ui/test/browser";
 import { MAIL_V2_NOW } from "./mail-v2.browser-clock";
+import { mailV2Page, waitForMailV2 } from "./mail-v2-ready.test-fixture";
 
 // Mail's empty list in the browser: the list column holds one spot illustration of the place at 160 × 120, never
 // stretched, with its title and sentence; on the phone the new message stays the floating button's alone (one main
@@ -21,10 +22,10 @@ afterAll(async () => {
 });
 
 const open = async (query: string, viewport: { width: number; height: number }) => {
-  const page = await browser.newPage({ viewport });
+  const page = await mailV2Page(browser, server, { viewport });
   const errors = pageErrors(page);
   await page.goto(`${server.url}${MAIL_V2_PATH}${query}`);
-  await page.waitForFunction(() => document.documentElement.dataset.mailV2Ready === "true", undefined, { timeout: 30_000 });
+  await waitForMailV2(page);
   return { page, errors };
 };
 /** The empty state of the list column: its picture's motif and box, the title, and the box of the list column. */

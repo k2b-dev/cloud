@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors } from "../../../ui/test/browser";
 import { MAIL_V2_NOW } from "./mail-v2.browser-clock";
+import { mailV2Page, waitForMailV2 } from "./mail-v2-ready.test-fixture";
 
 // Drafts and the Outbox of Mail's v2: their own entries in rows, with v1's deeds from each row's menu. A draft
 // is deleted after the question, with the revision its row showed; a send is cancelled after the person chose what
@@ -38,11 +39,11 @@ afterAll(async () => {
 });
 
 const open = async (query: string) => {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const page = await mailV2Page(browser, server, { viewport: { width: 1440, height: 900 } });
   const errors = pageErrors(page);
   await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
   await page.goto(`${server.url}${MAIL_V2_PATH}${query}`);
-  await page.waitForFunction(() => document.documentElement.dataset.mailV2Ready === "true", undefined, { timeout: 30_000 });
+  await waitForMailV2(page);
   return { page, errors };
 };
 const rows = (page: Page) => page.locator('[data-k2-part="List"] > [data-k2-part="Row"]');
