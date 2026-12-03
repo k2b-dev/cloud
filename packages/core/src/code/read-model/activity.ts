@@ -123,8 +123,12 @@ export async function loadCodeActivityReadModel(
     for (const entry of manifest.data.entrypoints) {
       context.signal?.throwIfAborted();
       if (entry.kind !== "schedule") continue;
-      if (entry.at) addPlanned(new Date(entry.at));
-      else if (entry.cron) visitCronDaySlots({ cron: entry.cron, timezone: entry.timeZone ?? timeZone }, data.from, data.to, addPlanned);
+      try {
+        if (entry.at) addPlanned(new Date(entry.at));
+        else if (entry.cron) visitCronDaySlots({ cron: entry.cron, timezone: entry.timeZone ?? timeZone }, data.from, data.to, addPlanned);
+      } catch {
+        // A retained manifest can use retired cron syntax. Keep the activity and other entrypoints readable.
+      }
     }
   }
   const future: Mark[] =
