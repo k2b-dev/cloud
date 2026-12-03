@@ -18,6 +18,8 @@ import { CUSTOMERS, INVOICES } from "./rechnungen";
  */
 
 export const BASE = "werkstatt";
+/** The largest file the fixture's base takes: 1 MiB, standing in for the admin setting `grids.max_file_size_mb`. */
+export const FIXTURE_FILE_LIMIT = 1024 * 1024;
 
 export const werkstattSchema: BaseSchema = {
   version: 1,
@@ -243,6 +245,8 @@ export async function serveWerkstatt(
     onView?.(path);
     // `?live=1`: the page follows the base, as Cloud's pages do with the cursor their server read took
     const live = url.searchParams.has("live") ? { liveCursor: "0" } : {};
+    // `?as=read`: the page as a reader of the base sees it
+    if (props && url.searchParams.get("as") === "read") props.table = { ...props.table, canWrite: false };
     return props ? route.fulfill({ json: { ...props, ...live } }) : route.fulfill({ status: 404, json: { message: "Not found" } });
   });
   await tab.route("**/api/grids/v2/bases/werkstatt/tables/**", async (route) => {
@@ -257,6 +261,9 @@ export async function serveWerkstatt(
         const file = form.get("file");
         if (!(file instanceof File)) return route.fulfill({ status: 400, json: { message: "no file" } });
         const bytes = new Uint8Array(await file.arrayBuffer());
+        // the test's stand-in for `grids.max_file_size_mb`
+        if (bytes.byteLength > FIXTURE_FILE_LIMIT)
+          return route.fulfill({ status: 413, json: { code: "FILE_TOO_LARGE", message: "A file has at most 1 MB." } });
         calls.push({ method: "POST", path: url.pathname, body: { field: form.get("field"), name: file.name, size: bytes.byteLength } });
         const stored = await storeFile(
           engine,

@@ -668,20 +668,31 @@ export default function RecordScreen(props: RecordScreenProps) {
       <dd data-gv-field={name}>
         <Show when={fileName(value())}>
           {(file) => (
-            <Show
-              when={stored()}
-              fallback={
-                <span class="gv-fchip">
-                  <i class="ti ti-file" aria-hidden="true" />
+            // the file and its "×" stand together, also where the line wraps
+            <span class="gv-fpick">
+              <Show
+                when={stored()}
+                fallback={
+                  <span class="gv-fchip">
+                    <i class="ti ti-file" aria-hidden="true" />
+                    {file()}
+                  </span>
+                }
+              >
+                <a class="gv-fchip" href={recordsApi.download(props.base.id, props.table.id, String(row()?.id), name)} download={file()}>
+                  <i class="ti ti-file-download" aria-hidden="true" />
                   {file()}
-                </span>
-              }
-            >
-              <a class="gv-fchip" href={recordsApi.download(props.base.id, props.table.id, String(row()?.id), name)} download={file()}>
-                <i class="ti ti-file-download" aria-hidden="true" />
-                {file()}
-              </a>
-            </Show>
+                </a>
+              </Show>
+              <Show when={!locked()}>
+                <Button
+                  variant="ghost"
+                  icon="x"
+                  label={t().removeFile({ field: labelOf(cell.field) })}
+                  onClick={() => draft.set(name, null)}
+                />
+              </Show>
+            </span>
           )}
         </Show>
         <Show
@@ -695,9 +706,6 @@ export default function RecordScreen(props: RecordScreenProps) {
           <Button variant="ghost" icon="upload" busy={upload.loading()} onClick={() => void choose()}>
             {fileName(value()) ? t().replaceFile : t().addFile}
           </Button>
-          <Show when={fileName(value())}>
-            <Button variant="ghost" icon="x" label={t().removeFile({ field: labelOf(cell.field) })} onClick={() => draft.set(name, null)} />
-          </Show>
         </Show>
       </dd>
     );

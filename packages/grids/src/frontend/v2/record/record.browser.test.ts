@@ -418,6 +418,73 @@ describe("Datensatz", () => {
     }
   }, 60_000);
 
+  test("a file field: empty, with its file, as a reader, and a file that is too large", async () => {
+    // the picture's bytes only reach the fixture's base in Chromium (see the test above)
+    if (browserName !== "chromium") return;
+    const own = await werkstattEngine();
+    const record = own.ids.get("re-mia")!;
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await open(mia(own.ids), view, own.engine);
+      try {
+        const field = tab.locator('[data-gv-field="pdf"]');
+        await field.scrollIntoViewIfNeeded();
+        await settled(tab);
+        await shoot(tab, `file-empty-light-${view.name}`);
+        // too large: the problem stands at the field, nothing is set
+        const [large] = await Promise.all([
+          tab.waitForEvent("filechooser"),
+          field.getByRole("button", { name: "Datei hinzufügen" }).click(),
+        ]);
+        await large.setFiles({ name: "scan.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(1024 * 1024 + 1) });
+        await tab.locator("#gv-e-pdf").getByText("Die Datei ist größer, als diese Cloud annimmt.").waitFor();
+        expect(await bar(tab).count()).toBe(0);
+        await settled(tab);
+        await shoot(tab, `file-too-large-light-${view.name}`);
+      } finally {
+        await context.close();
+      }
+      expect(errors).toEqual([]);
+    }
+    // then a file, stored with the record
+    {
+      const { context, tab, errors } = await open(mia(own.ids), wide, own.engine);
+      try {
+        const field = tab.locator('[data-gv-field="pdf"]');
+        const [chooser] = await Promise.all([
+          tab.waitForEvent("filechooser"),
+          field.getByRole("button", { name: "Datei hinzufügen" }).click(),
+        ]);
+        await chooser.setFiles({ name: "rechnung-mia.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7 Mia") });
+        await bar(tab).getByRole("button", { name: "Speichern" }).click();
+        await bar(tab).waitFor({ state: "detached" });
+      } finally {
+        await context.close();
+      }
+      expect(errors).toEqual([]);
+    }
+    expect(typeof (await own.engine.get("rechnungen", record))?.pdf).toBe("string");
+    for (const view of [wide, phone])
+      for (const [as, name] of [
+        ["", "stored"],
+        ["?as=read", "reader"],
+      ] as const) {
+        const { context, tab, errors } = await open(`${mia(own.ids)}${as}`, view, own.engine);
+        try {
+          const field = tab.locator('[data-gv-field="pdf"]');
+          await field.getByRole("link", { name: "rechnung-mia.pdf" }).waitFor();
+          const buttons = await field.getByRole("button").allInnerTexts();
+          expect(buttons.map((text) => text.trim()).filter(Boolean)).toEqual(as ? [] : ["Ersetzen"]);
+          expect(await field.getByRole("button", { name: "Datei aus PDF entfernen" }).count()).toBe(as ? 0 : 1);
+          await field.scrollIntoViewIfNeeded();
+          await settled(tab);
+          await shoot(tab, `file-${name}-light-${view.name}`);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }
+  }, 120_000);
+
   test("on the phone the rows are a list; a row opens to edit and Fertig applies it", async () => {
     const { context, tab, errors } = await open(mia(), phone);
     try {
