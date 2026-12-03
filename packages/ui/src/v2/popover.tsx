@@ -46,16 +46,15 @@ const Panel = (incoming: PopoverPanelProps) => {
   // a panel that drops away on the phone keeps its open state here (or its caller's), so it can close when the window
   // turns there
   const [opened, setOpened] = createSignal(false);
-  useDropAway({
-    drop: () => props.drop,
+  useDropAway(
+    () => props.drop,
     phone,
-    open: () => (props.open !== undefined ? props.open : opened()),
-    close: () => {
+    () => props.open ?? opened(),
+    () => {
       setOpened(false);
       props.onOpenChange?.(false);
     },
-    trigger: () => trigger,
-  });
+  );
   const popover = usePopover(() => ({
     presentation: phone() ? "sheet" : "popover",
     ...(props.open !== undefined ? { open: props.open } : props.drop ? { open: opened() } : {}),
