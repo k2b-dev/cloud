@@ -49,7 +49,7 @@ export default function ViewScreen(props: ViewScreenProps) {
   const locale = useLocale();
   const t = () => viewMessages.resolve([locale()]).t;
   const toast = useToast();
-  const list = createMemo(() => tableListQuery(props.table, locale()));
+  const list = createMemo(() => tableListQuery(props.table, locale(), { groups: false }));
   const [state, setState] = createSignal<TableListState>(list().parse(props.query).state);
   const [tiles, setTiles] = createSignal(props.tiles?.records ?? []);
   const [matching, setMatching] = createSignal(props.tiles?.matching ?? 0);

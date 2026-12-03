@@ -119,6 +119,9 @@ const cursorParam = (text: string | null): PageCursor | undefined => {
   }
 };
 
+/** Whether a view's query narrows the records (anything beside its order). */
+const filters = (query: string | undefined) => [...new URLSearchParams(query ?? "").keys()].some((name) => name !== "sort");
+
 /** The days of the week that holds `day`, Monday first, as `YYYY-MM-DD`. */
 const weekOf = (day: string) => {
   const date = new Date(`${day}T12:00:00Z`);
@@ -139,10 +142,16 @@ export async function viewScreen<E extends AuthContext>(c: Context<E>, opened: O
   const locale = getLocale(c);
   const { t } = viewMessages.resolve([locale]);
   const params = new URL(c.req.url).searchParams;
-  const query = pageQueryOf(opened.table, opened.state);
-  const summaries: ViewSummary[] = opened.views.length
-    ? opened.views.map((view) => ({ id: view.id, name: view.name, kind: view.kind }))
-    : [{ id: "", name: t.wholeTable, kind: "table" }];
+  // tiles and calendars show no groups
+  const query = { ...pageQueryOf(opened.table, opened.state), group: undefined };
+  /** The views as tabs: a view without filters counts the whole table, the open one what it shows. */
+  const summaries = (counts: { total: number; open?: number }): ViewSummary[] =>
+    opened.views.length
+      ? opened.views.map((view) => {
+          const count = view.id === opened.view?.id ? counts.open : filters(view.config.query) ? undefined : counts.total;
+          return { id: view.id, name: view.name, kind: view.kind, ...(count === undefined ? {} : { count }) };
+        })
+      : [{ id: "", name: t.wholeTable, kind: "table", count: counts.total }];
   const context = (page: { titles: RecordsContext["titles"] }, named: Map<string, { name: string }>): RecordsContext => ({
     baseId: opened.base.id,
     table: opened.table,
@@ -155,7 +164,6 @@ export async function viewScreen<E extends AuthContext>(c: Context<E>, opened: O
     base: opened.frame,
     table: opened.table,
     display: opened.display,
-    views: summaries,
     view: opened.view?.id ?? "",
     viewQuery: opened.viewQuery,
     query: opened.list.serialize(opened.state).toString(),
@@ -178,7 +186,7 @@ export async function viewScreen<E extends AuthContext>(c: Context<E>, opened: O
     };
     return () => (
       <Layout c={c} fullWidth ui="v2" title={opened.table.label}>
-        <ViewScreen {...common} kind="tiles" tiles={tiles} />
+        <ViewScreen {...common} views={summaries({ total: page.total, open: page.matching })} kind="tiles" tiles={tiles} />
       </Layout>
     );
   }
@@ -207,7 +215,7 @@ export async function viewScreen<E extends AuthContext>(c: Context<E>, opened: O
   });
   return () => (
     <Layout c={c} fullWidth ui="v2" title={opened.table.label}>
-      <ViewScreen {...common} kind="calendar" calendar={{ week: week.start, now, timeZone, entries }} />
+      <ViewScreen {...common} views={summaries({ total: page.total })} kind="calendar" calendar={{ week: week.start, now, timeZone, entries }} />
     </Layout>
   );
 }

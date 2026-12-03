@@ -25,6 +25,8 @@ export type RecordsContext = {
 /** The colours a choice gives calendar entries, by the option's place: the choice's first option the first colour. */
 export const CHOICE_COLORS = ["#2563eb", "#008f4c", "#d97706", "#7c3aed", "#dc2626", "#0891b2", "#db2777", "#65a30d", "#71717a"];
 const NO_CHOICE = "#71717a";
+/** Quiet tones a picture stands in with until its file shows (the mockup's plain areas "stand for photos"). */
+const PICTURE_TONES = ["#64748b", "#78716c", "#334155", "#57534e", "#475569", "#44403c"];
 
 const fieldOf = (t: Table, name: string | null) => (name ? t.fields.find((f) => f.name === name) : undefined);
 
@@ -90,7 +92,7 @@ export function tileOf(row: Row, ctx: RecordsContext): TileRecord {
   const [meta, start, end] = shown;
   const foot = (entry?: { f: Field; text: string }) =>
     // a count at nothing reads red, as "0 Stück" in the mockup
-    entry?.text ? { text: entry.text, ...(entry.f.type === "integer" && Number(row[entry.f.name]) <= 0 ? { tone: "bad" as const } : {}) } : undefined;
+    entry?.text ? { text: entry.text, ...((entry.f.type === "integer" || entry.f.type === "decimal") && Number(row[entry.f.name]) <= 0 ? { tone: "bad" as const } : {}) } : undefined;
   const picture = fieldOf(ctx.table, tiles.picture);
   const choice = fieldOf(ctx.table, tiles.choice);
   const chosen = choice ? valueText(choice, row[choice.name], ctx) : "";
@@ -101,7 +103,7 @@ export function tileOf(row: Row, ctx: RecordsContext): TileRecord {
     ...(meta?.text ? { meta: { text: meta.text, ...(meta.f.type === "text" || meta.f.type === "sequence" ? { mono: true } : {}) } } : {}),
     foot: [foot(start), foot(end)],
     // the file's address waits for the base's file helper (lane GR-UI); until then a record with a picture shows its sign
-    picture: picture && row[picture.name] ? { color: "var(--n75)", icon: "photo" } : null,
+    picture: picture && row[picture.name] ? { color: PICTURE_TONES[Number(row.id) % PICTURE_TONES.length]!, icon: "photo" } : null,
     ...(chosen ? { choice: { label: chosen, tone: "neutral" as const } } : {}),
   };
 }

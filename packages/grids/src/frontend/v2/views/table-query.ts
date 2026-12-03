@@ -58,8 +58,11 @@ const filterOf = (f: Field, t: (typeof words)["resolve"] extends (...args: never
 export type TableListQuery = ListQuery<Record<string, ListQueryField>, string, string>;
 export type TableListState = ListQueryState<Record<string, ListQueryField>, string, string>;
 
-/** The list query of a table, in its fields' order; labels in `locale`. */
-export function tableListQuery(table: Table, locale: string): TableListQuery {
+/**
+ * The list query of a table, in its fields' order; labels in `locale`. `groups: false` for tiles and calendars,
+ * which show no groups (grouped tiles come with slice 11).
+ */
+export function tableListQuery(table: Table, locale: string, opts: { groups?: boolean } = {}): TableListQuery {
   const { t } = words.resolve([locale]);
   const usable = table.fields.filter((f) => !TAKEN.has(paramOf(f.name)));
   const fields: Record<string, ListQueryField> = {};
@@ -72,7 +75,7 @@ export function tableListQuery(table: Table, locale: string): TableListQuery {
   sort["created-at"] = { label: t.created, directions: ["desc", "asc"] };
   sort["updated-at"] = { label: t.changed, directions: ["desc", "asc"] };
   const group: Record<string, { label: string }> = {};
-  for (const f of usable) if (groupable(f)) group[paramOf(f.name)] = { label: f.label || f.name };
+  if (opts.groups !== false) for (const f of usable) if (groupable(f)) group[paramOf(f.name)] = { label: f.label || f.name };
   return defineListQuery({
     key: `grids.v2.${table.name}`,
     fields,

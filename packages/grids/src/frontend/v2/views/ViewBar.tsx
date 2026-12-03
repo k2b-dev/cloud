@@ -41,25 +41,28 @@ export default function ViewBar(props: ViewBarProps) {
   return (
     <Bar
       start={
-        <Tabs
-          label={t().views}
-          items={[
-            ...props.views.map((view) => ({
+        <>
+          <Tabs
+            label={t().views}
+            items={props.views.map((view) => ({
               label: view.name,
               icon: view.kind === "tiles" ? "layout-grid" : view.kind,
               count: view.count,
               href: props.paths.view(view.id),
               current: view.id === props.view,
-            })),
-            ...(props.paths.newView === undefined
-              ? []
-              : [
-                  typeof props.paths.newView === "string"
-                    ? { label: t().newView, icon: "plus", href: props.paths.newView }
-                    : { label: t().newView, icon: "plus", onClick: props.paths.newView },
-                ]),
-          ]}
-        />
+            }))}
+          />
+          <Show when={props.paths.newView}>
+            {(make) => {
+              const value = make();
+              return typeof value === "string" ? (
+                <Button variant="ghost" icon="plus" label={t().newView} href={value} />
+              ) : (
+                <Button variant="ghost" icon="plus" label={t().newView} onClick={value} />
+              );
+            }}
+          </Show>
+        </>
       }
       end={
         <>

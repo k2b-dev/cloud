@@ -13,6 +13,18 @@ import TilesScreen from "../tiles/TilesScreen";
 import ExportDialog from "../transfer/ExportDialog";
 import ImportDialog from "../transfer/ImportDialog";
 import ViewBar from "../views/ViewBar";
+import ViewScreen from "../views/ViewScreen";
+import { entryOf, type RecordsContext, tileOf } from "../views/view-records";
+import {
+  APPOINTMENT_ROWS,
+  APPOINTMENTS,
+  APPOINTMENTS_DISPLAY,
+  FITTERS,
+  PART_ROWS,
+  PART_ROWS_WORST,
+  PARTS,
+  PARTS_DISPLAY,
+} from "../_fixtures/views";
 import type { ViewKind } from "../views/view-kind";
 import HarnessFrame from "./HarnessFrame";
 
@@ -185,7 +197,64 @@ if (variant === "worst") {
   });
 }
 
+/**
+ * A real table's view as the server hands it to `ViewScreen`: engine rows through the views' own mapping, the views of
+ * the table as tabs, "Lagerort ist Regal B" in the address of the tiles.
+ */
+const realContext = (table: typeof PARTS, display: typeof PARTS_DISPLAY): RecordsContext => ({
+  baseId: WERKSTATT.id,
+  table,
+  display,
+  locale: "de",
+  titles: {},
+  people: FITTERS,
+});
+const RealTilesPage = () => {
+  const rows = variant === "worst" ? PART_ROWS_WORST : PART_ROWS;
+  return (
+    <ViewScreen
+      base={WERKSTATT}
+      table={PARTS}
+      display={PARTS_DISPLAY}
+      views={[
+        { id: "1", name: "Katalog", kind: "tiles", count: 642 },
+        { id: "2", name: "Liste", kind: "table", count: 642 },
+      ]}
+      view="1"
+      viewQuery="lagerort=Regal+B&sort=name.asc"
+      query="lagerort=Regal+B&sort=name.asc"
+      kind="tiles"
+      writable
+      tiles={{ records: rows.map((row) => tileOf(row, realContext(PARTS, PARTS_DISPLAY))), matching: rows.length, total: 642, size: 48 }}
+    />
+  );
+};
+const RealCalendarPage = () => (
+  <ViewScreen
+    base={WERKSTATT}
+    table={APPOINTMENTS}
+    display={APPOINTMENTS_DISPLAY}
+    views={[
+      { id: "1", name: "Woche", kind: "calendar", count: 8 },
+      { id: "2", name: "Alle", kind: "table", count: 56 },
+    ]}
+    view="1"
+    viewQuery=""
+    query=""
+    kind="calendar"
+    writable
+    calendar={{
+      week: "2026-11-30",
+      now: "2026-11-30T09:18:00.000Z",
+      timeZone: "Europe/Berlin",
+      entries: (variant === "empty" ? [] : APPOINTMENT_ROWS).flatMap((row) => entryOf(row, realContext(APPOINTMENTS, APPOINTMENTS_DISPLAY)) ?? []),
+    }}
+  />
+);
+
 const screens: Record<string, () => JSX.Element> = {
+  "view-tiles": () => <RealTilesPage />,
+  "view-calendar": () => <RealCalendarPage />,
   darstellung: () => (
     <DisplayScreen base={WERKSTATT} config={displayConfig} settings={displaySettings} preview={displayPreview} views={2} onChange={keep} />
   ),
