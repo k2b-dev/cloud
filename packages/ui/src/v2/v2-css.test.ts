@@ -332,8 +332,12 @@ test("the floating bars take their colours only where the browser has @scope, C 
   });
   expect(inScope).toEqual([
     "var(--k2-n800)",
-    "(color: color(from red srgb r g b)) color(from color-mix(in srgb, var(--k2-bar-dark) 99.9%, var(--k2-n800)) srgb r g b / 1)",
+    "(color: oklch(from red l c h / sign(h))) and (color: color(from red srgb-linear r g b)) color(from color-mix(in srgb, var(--k2-bar-dark) 99.9%, var(--k2-n800)) srgb r g b / 1)",
   ]);
+  // the query asks for every part the app colour's surface is reckoned with, so a browser without one keeps C instead
+  // of an invalid, transparent surface under white words (Chromium 119 to 137 has relative colours but not `sign()`)
+  const used = ["oklch(from", "srgb-linear", "sign("];
+  for (const part of used) expect(inScope[1]!.split(") color(")[0]).toContain(part);
   // the app's colour is never taken outside `@supports` within the scope
   let outside = 0;
   root.walkDecls(/^--k2-bar-/, (declaration) => {

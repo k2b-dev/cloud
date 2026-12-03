@@ -9677,12 +9677,13 @@
     --k2-bar-edge: var(--k2-n800);
     --k2-bar-hover: color-mix(in srgb, var(--k2-bar-ink) 14%, var(--k2-bar-bg));
   }
-  /* The app's colour under white ink. A yellow, ochre or brown colour (OKLCH hue 55° to 115°, with some chroma) turns
+  /* The app's colour under white ink. A yellow, ochre or brown colour (OKLCH hue between 55° and 115°, chroma above 0.03) turns
      dark only into olive, so it gives way to C's neutral surface: its alpha is 0 here, and the mix with n800 below keeps
      n800 alone where the colour is transparent (premultiplied) and the colour alone where it is whole. Any other colour
      is darkened in linear light, its hue kept, until its luminance (WCAG) is 0.17 at most: white then reads at 4.77:1
-     or more. */
-  @supports (color: color(from red srgb r g b)) {
+     or more. The query asks for every part the colours use (relative OKLCH and linear sRGB, `sign()`): a browser that
+     has relative colours but not `sign()` would make the surface invalid, transparent under white words, and keeps C. */
+  @supports (color: oklch(from red l c h / sign(h))) and (color: color(from red srgb-linear r g b)) {
     :scope:is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar) {
       /* shadow-tokens: allow a colour reckoned from the app colour's channels, not a shadow */
       --k2-bar-tone: oklch(

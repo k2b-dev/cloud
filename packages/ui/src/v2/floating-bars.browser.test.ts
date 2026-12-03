@@ -73,9 +73,17 @@ const apps = [
   "#c9a227",
   "#cc7722",
   "#8b5e34",
+  // the edges of the yellow band (hue between 55° and 115°, chroma above 0.03), their neighbours, and a grey there
+  "oklch(0.6 0.15 54)",
+  "oklch(0.6 0.15 55)",
+  "oklch(0.6 0.15 56)",
+  "oklch(0.6 0.15 114)",
+  "oklch(0.6 0.15 115)",
+  "oklch(0.6 0.15 116)",
+  "oklch(0.6 0.02 90)",
 ];
 /** Yellow, ochre and brown: their bar is C's neutral surface (n800), as dark as needed without turning olive. */
-const neutral = new Set(["#eab308", "#ca8a04", "#c9a227", "#cc7722", "#8b5e34"]);
+const neutral = new Set(["#eab308", "#ca8a04", "#c9a227", "#cc7722", "#8b5e34", "oklch(0.6 0.15 56)", "oklch(0.6 0.15 114)"]);
 
 for (const width of [1440, 390])
   for (const theme of ["light", "dark"] as const)
@@ -276,6 +284,43 @@ for (const theme of ["light", "dark"] as const)
         unscoped,
       );
   }, 60_000);
+
+// A browser with relative colours but without `sign()` (Chromium 119 to 137) passes no query of the app colour's block:
+// read here as a sheet whose query asks for a function no browser knows. Its bars keep C, with their light ink.
+const withoutSign = css.replace(
+  "@supports (color: oklch(from red l c h / sign(h)))",
+  "@supports (color: oklch(from red l c h / nosuch(h)))",
+);
+test("1440 light: a browser that cannot reckon the app colour's surface keeps C's neutral bar with its light words", async () => {
+  expect(withoutSign).not.toBe(css);
+  for (const app of ["#008f4c", "#eab308"])
+    await open(
+      1440,
+      "light",
+      app,
+      async (page) => {
+        const n800 = await page.evaluate(() => {
+          const probe = document.createElement("span");
+          probe.style.background = "var(--k2-n800)";
+          document.querySelector(".k2-ui")!.append(probe);
+          const value = getComputedStyle(probe).backgroundColor;
+          probe.remove();
+          return value;
+        });
+        for (const one of await read(page)) {
+          expect({ app, bar: one.bar, ground: one.look[0] }).toEqual({ app, bar: one.bar, ground: n800 });
+          expect({ app, bar: one.bar, words: one.words >= 4.5, marks: one.marks >= 3, filled: (one.filled ?? 9) >= 4.5 }).toEqual({
+            app,
+            bar: one.bar,
+            words: true,
+            marks: true,
+            filled: true,
+          });
+        }
+      },
+      withoutSign,
+    );
+}, 60_000);
 
 test("1440: a save bar behind an island wrapper keeps its colours on its own buttons, in the shipped sheet", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 700 } });
