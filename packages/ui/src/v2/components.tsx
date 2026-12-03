@@ -1516,6 +1516,8 @@ export type RecordFact = {
   status?: Status;
   /** A quiet word after the value, such as "vor 8 Tagen" after a date. */
   hint?: string;
+  /** Drops away on the phone, as a table's column does (rule 7): a fact the app keeps elsewhere there, such as in its "…". */
+  drop?: boolean;
 };
 
 export type RecordNote = {
@@ -1612,7 +1614,8 @@ export const RecordHead = (props: RecordHeadProps) => (useContext(InBarStart) ? 
 
 /**
  * A record's own head: the tinted block of a pane's head. In a pane whose head scrolls away (`Pane headScrolls`) its
- * line stands over the pane's top as well, and its tabs stand after the block, where they can stick under that line.
+ * line stands over the pane's top as well (on the phone only its deeds, at the way back's end), and its tabs stand
+ * after the block, where they can stick under that line.
  */
 const RecordBlock = (props: RecordHeadProps) => {
   const scrolls = useContext(HeadScrollsContext);
@@ -1734,7 +1737,7 @@ const RecordHeadBlock = (props: RecordHeadProps & { tabsAfter: boolean }) => {
         <dl class="k2-ohead-facts">
           <For each={props.facts?.slice(0, 4)}>
             {(fact) => (
-              <div class="k2-ohead-fact">
+              <div class="k2-ohead-fact" data-drop={fact.drop ? "" : undefined}>
                 <dt>{fact.label}</dt>
                 <dd>
                   <Show when={fact.status}>{(status) => <Dot status={status()} />}</Show>
