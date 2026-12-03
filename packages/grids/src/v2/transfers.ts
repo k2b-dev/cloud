@@ -144,8 +144,6 @@ export async function createTransfer(input: TransferInput, caller: BaseCaller): 
   }
   if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) return fail(err.unavailable("The base has no finite storage budget."));
   const reservation = Math.max(TRANSFER_CHUNK_BYTES, input.kind === "import" ? input.bytes : maxBytes);
-  if (reservation > TRANSFER_OWNER_SLOTS * bytes)
-    return fail({ code: "TOO_LARGE", message: "The source quota exceeds the transfer storage budget.", status: 413 });
   const sameRequest = (existing: TransferRow) =>
     existing.kind === input.kind &&
     (input.kind === "export"
@@ -162,6 +160,8 @@ export async function createTransfer(input: TransferInput, caller: BaseCaller): 
     if (existing) {
       return sameRequest(existing) ? ok(existing) : fail(err.conflict("This request key belongs to another transfer."));
     }
+    if (reservation > TRANSFER_OWNER_SLOTS * bytes)
+      return fail({ code: "TOO_LARGE", message: "The source quota exceeds the transfer storage budget.", status: 413 });
     const [usage] = await tx<{ open: number; bytes: string }[]>`SELECT
       count(*) FILTER(WHERE status IN ('uploading','queued','running'))::int AS open,
       coalesce(sum(reserved_bytes),0)::text AS bytes FROM grids.v2_transfers
