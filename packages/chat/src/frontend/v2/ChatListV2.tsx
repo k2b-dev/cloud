@@ -53,7 +53,7 @@ export type ChatRowsContext = {
 /** The one list of chats: its rows in order, the words without any, and the ways to more of them. */
 export type ChatListModel = {
   rows: readonly Conversation[];
-  /** Shown in place of the rows when there are none. */
+  /** Shown in place of the rows when there are none and its paging has no more to load. */
   empty?: string;
   /** The way to more rows at its end, one continuation for the chats' pages and then the discussions'; made once. */
   paging?: VirtualPaging;
@@ -142,9 +142,15 @@ export default function ChatListV2(props: { list: Accessor<ChatListModel>; conte
     equals: sameKeys,
   });
   const byId = createMemo(() => new Map(props.list().rows.map((row) => [row.id, row])));
+  // With no rows yet the list and its end stay, so the next source loads or says that it failed; "none" shows only
+  // once every source is read to its end.
+  const exhausted = () => {
+    const paging = props.list().paging;
+    return !paging || (!paging.hasMore() && !paging.loadingMore());
+  };
   return (
     <Show
-      when={ids().some((id) => id !== LEAD)}
+      when={ids().some((id) => id !== LEAD) || !exhausted()}
       fallback={
         <>
           <Show when={props.list().lead}>{(lead) => <LeadRow lead={lead()} />}</Show>

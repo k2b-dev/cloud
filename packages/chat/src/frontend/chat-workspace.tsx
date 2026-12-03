@@ -3526,16 +3526,20 @@ export function ChatWorkspaceView(
    * then the discussions about places. Made once, so the list keeps its paging state across live changes.
    */
   const systemHasMore = () => Object.values(systemList.page()?.cursors ?? {}).some(Boolean);
+  // Until the discussions answered, or after they failed, it is not known that there are none: the list keeps its end,
+  // with placeholders while they load and its retry when they failed. Only that retry loads them again.
+  const systemOpenEnd = () => !archived() && (systemHasMore() || systemList.status() !== "ready");
   const listPaging = {
-    hasMore: () => hasMore() || (!archived() && systemHasMore()),
+    hasMore: () => hasMore() || systemOpenEnd(),
     loadingMore: () => listLoading() || listPending() || systemList.status() === "loading",
     error: () => {
-      const message = listError();
+      const message = listError() ?? (!archived() && systemList.status() === "failed" ? t().systemChatsFailed : null);
       return message ? new Error(message) : null;
     },
     loadMore: async () => {
       if (hasMore()) await more();
-      else if (!archived() && systemHasMore()) await systemList.load(true);
+      else if (systemOpenEnd() && systemList.status() !== "loading")
+        await systemList.load(systemList.status() === "failed" ? systemList.more() : true);
     },
   };
   /**
@@ -3563,7 +3567,7 @@ export function ChatWorkspaceView(
     const here = props.embedded ? resourceChat()?.id : undefined;
     return {
       rows: [...pinnedRows(), ...rest, ...systemRows()].filter((row) => row.id !== here),
-      empty: hasMore() || listLoading() ? undefined : filter() === "unread" ? t().noUnreadChats : t().noneYet,
+      empty: filter() === "unread" ? t().noUnreadChats : t().noneYet,
       paging: listPaging,
       restoreKey,
       lead: panelLead(),

@@ -506,11 +506,22 @@ for (const width of [1440, 390]) {
       await header.getByRole("link", { name: "All chats", exact: true }).click();
       await otherRow.click();
       await shows(header, "Project planning").waitFor();
+      // The panel looks the place up first; only its answer decides whether the panel follows, so the check waits for
+      // that answer and what it started, not merely for a quiet page.
+      const located = page.waitForResponse(
+        (response) =>
+          response.request().method() === "GET" &&
+          response.url().includes("/system-chats/for-resource?") &&
+          new URL(response.url()).searchParams.get("id") === "Shelf-7",
+      );
       await move("Shelf-7", shared.seq + 2);
+      await located;
       await settled(page);
       expect(new URL(chatFrame().url()).pathname).toBe(`/app/chat/panel/c/${other}`);
       await header.getByRole("link", { name: "All chats", exact: true }).click();
-      await panel.locator(`a[href="/app/chat/panel/c/${shelf}"]:visible`).waitFor();
+      // "This page" now leads to the new place's discussion
+      await panel.locator('[data-k2-part="Row"]', { hasText: "This page" }).locator(`a[href="/app/chat/panel/c/${shelf}"]`).waitFor();
+      expect(new URL(chatFrame().url()).pathname).not.toBe(`/app/chat/panel/c/${shelf}`);
       // A place without a discussion leaves no way back to a stale one.
       await move("Unknown-1", shared.seq + 3);
       await panel.locator('[data-k2-part="Row"]', { hasText: "This page" }).waitFor({ state: "detached" });
