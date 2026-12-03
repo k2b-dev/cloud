@@ -695,6 +695,39 @@ describe("Grids v2 transfers", () => {
       }
     });
 
+  transferTest(
+    "three ENOSPC deliveries fail visibly and retain the storage error",
+    async () => {
+      const source = await fixture();
+      const imported = await beginImport(await source.base.store.exportFile());
+      const open = scratchFs.open;
+      let deliveries = 0;
+      const writes = spyOn(scratchFs, "open").mockImplementation(async (path, flags, mode) => {
+        const handle = await open(path, flags, mode);
+        if (flags === "r+")
+          spyOn(handle, "writeFile").mockImplementation(async () => {
+            deliveries++;
+            throw Object.assign(new Error("Scratch is full"), { code: "ENOSPC" });
+          });
+        return handle;
+      });
+      try {
+        await startV2Transfers();
+        const deadline = AbortSignal.timeout(30_000);
+        while ((await loadTransfer(imported.id))?.status !== "failed") {
+          deadline.throwIfAborted();
+          await Bun.sleep(20);
+        }
+        expect(deliveries).toBe(3);
+        expect(await loadTransfer(imported.id)).toMatchObject({ status: "failed", error: "unavailable", attempt: 1 });
+      } finally {
+        await stopV2Transfers();
+        writes.mockRestore();
+      }
+    },
+    60_000,
+  );
+
   transferTest("scratch sweep failure does not block worker startup", async () => {
     const sweep = spyOn(scratch, "sweepTransferFiles").mockRejectedValue(new Error("Scratch unavailable"));
     try {
@@ -762,10 +795,33 @@ describe("Grids v2 transfers", () => {
     expect(Number(retried?.reserved_bytes)).toBe(Math.max(TRANSFER_CHUNK_BYTES, Number(retried?.max_bytes)));
   });
 
+  transferTest("retry returns 413 when a lowered budget cannot fit its reservation", async () => {
+    const source = await fixture();
+    const made = await createTransfer({ kind: "export", key: testUuid(), baseId: source.id }, caller);
+    if (!made.ok) throw new Error(made.error.message);
+    await runTransfer(made.data.id, 1, context());
+    await sql`UPDATE grids.v2_transfers SET status='failed' WHERE id=${made.data.id}::uuid`;
+    const before = await loadTransfer(made.data.id);
+    await writeKey("grids.v2_base_bytes", TRANSFER_CHUNK_BYTES);
+    await invalidateSettingsCache(["grids.v2_base_bytes"]);
+    try {
+      const denied = await retryTransfer(made.data.id, caller);
+      expect(!denied.ok && denied.error).toMatchObject({ code: "TOO_LARGE", status: 413 });
+      expect(await loadTransfer(made.data.id)).toMatchObject({
+        status: "failed",
+        reserved_bytes: before?.reserved_bytes,
+        attempt: before?.attempt,
+      });
+    } finally {
+      await writeKey("grids.v2_base_bytes", 1024 ** 3);
+      await invalidateSettingsCache(["grids.v2_base_bytes"]);
+    }
+  });
+
   transferTest("an oversized rebuilt search index leaves a visible failure with retained input and retry", async () => {
     const source = await fixture();
     await source.base.insert({ id: `account:${anna.id}` }, "sale", {
-      title: Array.from({ length: 10_000 }, (_, i) => `word${i.toString().padStart(5, "0")}`).join(" "),
+      title: Array.from({ length: 10_000 }, (_, i) => `word${i}`).join(" "),
       lines: [],
     });
     const compact = Database.deserialize(await source.base.store.exportFile());

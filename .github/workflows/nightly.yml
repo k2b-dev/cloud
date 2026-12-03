@@ -69,7 +69,7 @@ jobs:
           --health-cmd "valkey-cli ping"
           --health-interval 5s --health-timeout 5s --health-retries 10
       rsql:
-        image: &rsql-image ghcr.io/k2b-dev/rsql:1.2.1
+        image: &rsql-image ghcr.io/k2b-dev/rsql:1.3.0
         env:
           RSQL_LISTEN: 0.0.0.0:8080
           RSQL_API_TOKEN: cloud-code-test-token
@@ -114,7 +114,7 @@ jobs:
       - run: |
           set -euo pipefail
           # The Files Filegate suites, the Notebooks shared-log suite and the Assistant artifact suite start their own containers from these images.
-          "$GITHUB_WORKSPACE/.github/pull-images.sh" nats:2.14.3-alpine ghcr.io/k2b-dev/filegate:7.1.0 debian:13-slim postgres:17-alpine ghcr.io/k2b-dev/rsql:1.2.1 dxflrs/garage:v2.3.0 stalwartlabs/stalwart:v1.0.0
+          "$GITHUB_WORKSPACE/.github/pull-images.sh" nats:2.14.3-alpine ghcr.io/k2b-dev/filegate:7.1.0 debian:13-slim postgres:17-alpine ghcr.io/k2b-dev/rsql:1.3.0 dxflrs/garage:v2.3.0 stalwartlabs/stalwart:v1.0.0
           docker run --detach --name nightly-nats --publish 127.0.0.1:4222:4222 --volume "$GITHUB_WORKSPACE/.github/nats-ci.conf:/etc/nats.conf:ro" nats:2.14.3-alpine --config /etc/nats.conf
           docker run --detach --name nightly-stalwart --publish 127.0.0.1:8080:8080 --env STALWART_RECOVERY_ADMIN=admin:cloud_jmap_test stalwartlabs/stalwart:v1.0.0
           docker compose -f compose.test-s3.yml up -d --wait
@@ -212,6 +212,35 @@ jobs:
           if-no-files-found: ignore
       - if: always()
         run: docker rm --force grids-postgres grids-nats
+
+  virtual-list:
+    name: Virtual list scroll budget (${{ matrix.browser }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    env:
+      TEST_BROWSER: ${{ matrix.browser }}
+      TEST_BROWSER_ENDPOINT: ${{ matrix.browser == 'webkit' && 'ws://127.0.0.1:3333/' || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - if: matrix.browser == 'webkit'
+        run: .github/start-playwright.sh
+      - uses: ./.github/actions/install
+      - if: matrix.browser == 'chromium'
+        run: ./packages/ui/node_modules/.bin/playwright install chromium
+      - run: bun run --cwd packages/ui build
+      - name: Measure 2,000 real frames per mode and width
+        run: bun test ./packages/ui/test/virtual-list-benchmark.test-fixture.ts
+      - if: always() && matrix.browser == 'webkit'
+        run: |
+          docker logs playwright 2>&1 | tail -50
+          docker rm --force playwright
 
   nats-cluster:
     runs-on: ubuntu-24.04

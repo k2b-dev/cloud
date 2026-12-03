@@ -247,19 +247,49 @@ const AuditRow = z.object({
   after: z.string().nullable(),
 });
 
+/** How a page of a record's history is read: from the oldest on (`after`), or from the newest back (`before`). */
+export type HistoryQuery = { order?: "oldest" | "newest"; after?: number; before?: number; limit?: number };
+
+/**
+ * A page of a record's history from the newest back, before an exclusive cursor: the record page's "Alle" lists the
+ * latest writes first. One read of the base by its audit index on table, record and id, bounded as the engine's pages.
+ */
+const newestAudit = (base: GridsBase, table: string, record: number, query: { before?: number; limit?: number }) => {
+  const limit = query.limit ?? 100;
+  if (
+    (query.before !== undefined && (!Number.isSafeInteger(query.before) || query.before < 1)) ||
+    !Number.isSafeInteger(limit) ||
+    limit < 1 ||
+    limit > 1000
+  )
+    throw new GridsDbError("invalid history page", "range");
+  const cursor = query.before === undefined ? "" : " AND id < ?";
+  return base.store.query(`SELECT * FROM grids_audit WHERE table_name = ? AND row_id = ?${cursor} ORDER BY id DESC LIMIT ?`, [
+    table,
+    record,
+    ...(query.before === undefined ? [] : [query.before]),
+    limit,
+  ]);
+};
+
 /** History stays readable after deletion. Read on the base is required; one name lookup covers the whole page. */
 export const recordHistory = async (
   baseId: string,
   table: string,
   record: string,
-  query: { after?: number; limit?: number },
+  query: HistoryQuery,
   caller: BaseCaller,
 ): Promise<Result<RecordHistory, RecordRefusal>> => {
   if (!RECORD_ID.test(record)) return fail(err.notFound("Record"));
+  // each order has its own cursor: `after` reads on from the oldest, `before` back from the newest
+  if (query.order === "newest" ? query.after !== undefined : query.before !== undefined)
+    return fail(err.badInput("after belongs to the oldest first, before to the newest first."));
   const opened = await open(baseId, table, caller, "read");
   if (!opened.ok) return opened;
   try {
-    const rows = z.array(AuditRow).parse(await opened.data.base.audit(table, Number(record), query));
+    const { base } = opened.data;
+    const read = query.order === "newest" ? newestAudit(base, table, Number(record), query) : base.audit(table, Number(record), query);
+    const rows = z.array(AuditRow).parse(await read);
     const names = await people(rows.map((row) => row.actor));
     const snapshot = (value: string | null) => (value === null ? null : Snapshot.parse(JSON.parse(value)));
     return ok({
@@ -361,16 +391,32 @@ export const restoreRecord = async (
   input: { revision: number },
   caller: BaseCaller,
 ): Promise<Result<V2Written, RecordRefusal>> => {
-  if (!RECORD_ID.test(record)) return fail(err.notFound("Record"));
-  const opened = await open(baseId, table, caller, "write");
-  if (!opened.ok) return opened;
-  try {
-    await opened.data.base.restore({ id: actorIdOf(caller.actor) }, table, Number(record), { expectRevision: input.revision });
-    notifyChanges(baseId);
-    return ok({ record: (await opened.data.base.get(table, Number(record)))! });
-  } catch (error) {
-    return refused(error, opened.data.table);
-  }
+  if (!z.uuid().safeParse(baseId).success || !RECORD_ID.test(record)) return fail(err.notFound("Record"));
+  // Restore and purge intent serialize on the same base lock, including the rsql restore.
+  return sql.begin(async (tx) => {
+    const [directory] = await tx`SELECT generation,object FROM grids.v2_bases WHERE id = ${baseId}::uuid AND deleted_at IS NULL FOR UPDATE`;
+    if (!directory) return fail(err.notFound("Base"));
+    const permission = await basePermission(baseId, caller, tx);
+    if (permission === "none") return fail(err.notFound("Base"));
+    if (!hasPermission(permission, "write")) return fail(err.forbidden("Restoring a record needs Write."));
+    const opened = await openEngine(baseId, directory!.object ?? baseId);
+    if (!opened.ok) return opened;
+    const t = tableOf(opened.data, table);
+    if (!t) return fail(err.notFound("Table"));
+    const [purging] = await tx`SELECT 1 FROM grids.v2_record_purges
+      WHERE base_id=${baseId}::uuid AND generation=${directory.generation}
+        AND table_name=${table} AND row_id=${record}::bigint AND revision=${input.revision}
+        AND completed_at IS NULL`;
+    if (purging)
+      return fail({ code: "RECORD_PURGING", message: "Removal from the trash has started. Retry that removal to finish it.", status: 409 });
+    try {
+      await opened.data.restore({ id: actorIdOf(caller.actor) }, table, Number(record), { expectRevision: input.revision });
+      notifyChanges(baseId);
+      return ok({ record: (await opened.data.get(table, Number(record)))! });
+    } catch (error) {
+      return refused(error, t);
+    }
+  });
 };
 
 export const purgeRecord = async (
@@ -382,14 +428,19 @@ export const purgeRecord = async (
 ): Promise<Result<void, RecordRefusal>> => {
   if (!z.uuid().safeParse(baseId).success || !RECORD_ID.test(record)) return fail(err.notFound("Record"));
   let targetTable: Table | undefined;
-  const result = await sql
-    .begin(async (tx): Promise<Result<void, RecordRefusal>> => {
+  try {
+    const prepared = await sql.begin(async (tx): Promise<Result<void, RecordRefusal>> => {
       if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx))) return fail(err.forbidden("This needs Manage."));
-      const [directory] = await tx`SELECT id FROM grids.v2_bases WHERE id = ${baseId}::uuid AND deleted_at IS NULL FOR UPDATE`;
+      const [directory] =
+        await tx`SELECT generation,object FROM grids.v2_bases WHERE id = ${baseId}::uuid AND deleted_at IS NULL FOR UPDATE`;
       const permission = directory ? await basePermission(baseId, caller, tx) : "none";
       if (permission === "none") return fail(err.notFound("Base"));
-      if (!hasPermission(permission, "admin")) return fail(err.forbidden("Permanently deleting a record needs Manage."));
-      const opened = await openEngine(baseId);
+      if (!hasPermission(permission, "admin")) return fail(err.forbidden("Removing a record from the trash needs Manage."));
+      const [intent] = await tx`SELECT deletion_id FROM grids.v2_record_purges
+        WHERE base_id=${baseId}::uuid AND generation=${directory!.generation}
+          AND table_name=${table} AND row_id=${record}::bigint AND revision=${input.revision}`;
+      if (intent) return ok(); // Continue this committed authorization; do not create a second audit.
+      const opened = await openEngine(baseId, directory!.object ?? baseId);
       if (!opened.ok) return opened;
       const t = tableOf(opened.data, table);
       if (!t) return fail(err.notFound("Table"));
@@ -412,6 +463,9 @@ export const purgeRecord = async (
         caller,
       );
       if (!allowed.ok) return allowed;
+      await tx`INSERT INTO grids.v2_record_purges (base_id,generation,table_name,row_id,revision,deletion_id,started_by)
+        VALUES (${baseId}::uuid,${directory!.generation},${table},${record}::bigint,${input.revision},
+          ${saved.deletion.deletionId}::uuid,${actorIdOf(caller.actor)})`;
       await audit.record(
         {
           action: "grids.v2_record.purge",
@@ -422,13 +476,58 @@ export const purgeRecord = async (
         },
         tx,
       );
-      await opened.data.purge({ id: actorIdOf(caller.actor) }, table, Number(record), { expectRevision: input.revision });
       return ok();
-    })
-    .catch((error: unknown) => {
-      if (!targetTable) throw error;
-      return refused(error, targetTable);
     });
-  if (result.ok) notifyChanges(baseId);
-  return result;
+    if (!prepared.ok) return prepared;
+    // Intent and audit are durable before SQLite changes. The lock prevents restore, generation switches and concurrent retries.
+    const result = await sql.begin(async (tx): Promise<Result<void, RecordRefusal>> => {
+      const [directory] = await tx`SELECT generation,object FROM grids.v2_bases WHERE id=${baseId}::uuid AND deleted_at IS NULL FOR UPDATE`;
+      const permission = directory ? await basePermission(baseId, caller, tx) : "none";
+      if (permission === "none") return fail(err.notFound("Base"));
+      if (!hasPermission(permission, "admin")) return fail(err.forbidden("Removing a record from the trash needs Manage."));
+      const [intent] = await tx`SELECT deletion_id,completed_at FROM grids.v2_record_purges
+        WHERE base_id=${baseId}::uuid AND generation=${directory!.generation}
+          AND table_name=${table} AND row_id=${record}::bigint AND revision=${input.revision}`;
+      if (!intent) return fail({ code: "RECORD_CHANGED", message: "The base changed meanwhile.", status: 409 });
+      if (intent.completed_at) return ok();
+      const opened = await openEngine(baseId, directory!.object ?? baseId);
+      if (!opened.ok) return opened;
+      targetTable = tableOf(opened.data, table);
+      // Only identity is needed here. Completion also works if a post-SQLite crash was followed by table removal.
+      const [saved] = await opened.data.store.query(
+        "SELECT revision,deletion_id,deleted_at,deleted_by FROM grids_trash WHERE table_name=? AND row_id=?",
+        [table, Number(record)],
+      );
+      if (saved) {
+        if (!targetTable) return fail(err.notFound("Table"));
+        if (Number(saved.revision) !== input.revision || saved.deletion_id !== intent.deletion_id)
+          return fail({ code: "RECORD_CHANGED", message: "The trash entry changed meanwhile.", status: 409 });
+        // A durable intent is idempotency, not continuing authority to bypass a later Hold.
+        const allowed = await checkPurge(
+          {
+            kind: "record",
+            baseId,
+            table,
+            tableId: await activeTableIdentity(opened.data.store, table),
+            recordId: Number(record),
+            revision: input.revision,
+            deletion: { deletionId: String(saved.deletion_id), deletedAt: String(saved.deleted_at), deletedBy: String(saved.deleted_by) },
+          },
+          tx,
+          caller,
+        );
+        if (!allowed.ok) return allowed;
+        await opened.data.purge({ id: actorIdOf(caller.actor) }, table, Number(record), { expectRevision: input.revision });
+      } // No tombstone: a previous attempt committed in SQLite before its PG completion failed.
+      await tx`UPDATE grids.v2_record_purges SET completed_at=now()
+        WHERE base_id=${baseId}::uuid AND generation=${directory!.generation}
+          AND table_name=${table} AND row_id=${record}::bigint AND revision=${input.revision}`;
+      return ok();
+    });
+    if (result.ok) notifyChanges(baseId);
+    return result;
+  } catch (error) {
+    if (!targetTable) throw error;
+    return refused(error, targetTable);
+  }
 };

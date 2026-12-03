@@ -319,7 +319,7 @@ test("the floating bars take their colours only where the browser has @scope, C 
   const plain = declarations(`.k2-ui :is(${list})`);
   expect([plain.get("--k2-bar-bg"), plain.get("--k2-bar-ink")]).toEqual(["var(--k2-surface)", "var(--k2-text)"]);
   // in the bars' scope, without relative colours: the light bar is variant C's neutral one, with its own safe ink;
-  // with them: the app's colour and the ink chosen by its luminance
+  // with them: the app's colour darkened under white ink, or n800 for yellow, ochre and brown
   const inScope: string[] = [];
   root.walkAtRules("scope", (scope) => {
     if (!scope.params.startsWith(`(.k2-ui :is(${list}))`)) return;
@@ -330,10 +330,17 @@ test("the floating bars take their colours only where the browser has @scope, C 
       rule.walkDecls("--k2-bar-bg", (declaration) => void inScope.push(`${supports}${declaration.value}`));
     });
   });
-  expect(inScope).toEqual(["var(--k2-n800)", "(color: color(from red srgb r g b)) var(--k2-app, var(--k2-blue))"]);
-  // the app's colour is never set outside `@supports` within the scope
+  expect(inScope).toEqual([
+    "var(--k2-n800)",
+    "(color: oklch(from red l c h / sign(h))) and (color: color(from red srgb-linear r g b)) color(from color-mix(in srgb, var(--k2-bar-dark) 99.9%, var(--k2-n800)) srgb r g b / 1)",
+  ]);
+  // the query asks for every part the app colour's surface is reckoned with, so a browser without one keeps C instead
+  // of an invalid, transparent surface under white words (Chromium 119 to 137 has relative colours but not `sign()`)
+  const used = ["oklch(from", "srgb-linear", "sign("];
+  for (const part of used) expect(inScope[1]!.split(") color(")[0]).toContain(part);
+  // the app's colour is never taken outside `@supports` within the scope
   let outside = 0;
-  root.walkDecls("--k2-bar-bg", (declaration) => {
+  root.walkDecls(/^--k2-bar-/, (declaration) => {
     const parent = declaration.parent?.parent;
     if (declaration.value.includes("--k2-app") && !(parent?.type === "atrule" && (parent as postcss.AtRule).name === "supports"))
       outside += 1;

@@ -5,7 +5,7 @@ import { anna, frozenClock } from "./engine.test-fixture";
 import type { Table } from "./model";
 import { applySchema, continueAuditAfter, RESTORE_HEAD_SQL, recordRestore } from "./schema-change";
 import type { Host } from "./store";
-import { activeTableIdentity, auditTableIdentity, tableLifetimes } from "./table-lifetimes";
+import { activeTableIdentity, auditTableIdentity, beginTableLifetime, tableLifetimes } from "./table-lifetimes";
 
 export function tableLifetimesSuite(host: Host) {
   describe(`table incarnations on ${host.kind}`, () => {
@@ -54,10 +54,16 @@ export function tableLifetimesSuite(host: Host) {
       const backup = await base.store.duplicate("identity_copy");
       expect(await activeTableIdentity((await GridsBase.open(backup, frozenClock())).store, "entry")).toBe(identity);
       await change(base, []);
+      await base.store.transaction([
+        {
+          sql: "INSERT INTO grids_meta (key, value) VALUES ('snapshot_at', '2000-01-01T00:00:00.000Z'), ('snapshot_of', 'forged-destination')",
+        },
+      ]);
       const imported = await importBase(host, `identity_import${serial++}`, await base.store.exportFile(), frozenClock(), {
         bytes: 64 * 1024 * 1024,
       });
       expect(await tableLifetimes(imported.store)).toEqual(await tableLifetimes(base.store));
+      expect(await imported.store.query("SELECT key FROM grids_meta WHERE key IN ('snapshot_at', 'snapshot_of')")).toEqual([]);
     });
 
     test("restoring an earlier incarnation preserves it and leaves the replaced generation attributable", async () => {
@@ -130,18 +136,32 @@ export function tableLifetimesSuite(host: Host) {
       await base.insert(anna, "entry", { title: "Attributed" });
       const original = await base.store.exportFile();
       const variants = [
-        "DROP TABLE grids_table_lifetimes",
-        "DELETE FROM grids_table_lifetimes",
-        "UPDATE grids_table_lifetimes SET first_audit_id = 2",
-        "INSERT INTO grids_table_lifetimes SELECT '00000000-0000-4000-8000-000000000001', name, first_audit_id, 1 FROM grids_table_lifetimes",
+        ["DROP TABLE grids_table_lifetimes"],
+        ["DELETE FROM grids_table_lifetimes"],
+        ["UPDATE grids_table_lifetimes SET first_audit_id = 2"],
+        [
+          "INSERT INTO grids_table_lifetimes SELECT '00000000-0000-4000-8000-000000000001', name, first_audit_id, 1 FROM grids_table_lifetimes",
+        ],
+        [
+          "UPDATE grids_table_lifetimes SET last_audit_id = 999999",
+          "INSERT INTO grids_table_lifetimes SELECT '00000000-0000-4000-8000-000000000001', name, 1000000, NULL FROM grids_table_lifetimes",
+        ],
+        [
+          "UPDATE grids_meta SET value = 'partial' WHERE key = 'table_lifetimes'",
+          "UPDATE grids_table_lifetimes SET first_audit_id = 1000000",
+        ],
+        [
+          `UPDATE grids_meta SET value = '${JSON.stringify({ ...base.schema, tables: [] })}' WHERE key = 'schema'`,
+          "UPDATE grids_table_lifetimes SET last_audit_id = 999999",
+        ],
       ];
-      for (const sql of variants) {
+      for (const statements of variants) {
         const db = Database.deserialize(original);
         let file: Uint8Array;
         try {
           db.run("DROP TRIGGER grids_table_lifetimes_no_delete");
           db.run("DROP TRIGGER grids_table_lifetimes_close");
-          db.run(sql);
+          for (const sql of statements) db.run(sql);
           file = db.serialize();
         } finally {
           db.close();
@@ -150,6 +170,31 @@ export function tableLifetimesSuite(host: Host) {
           code: "import",
         });
       }
+    });
+
+    test("interrupted catalog installation fences old writers and resumes without replacing identities", async () => {
+      const base = await fresh();
+      await base.store.transaction([
+        { sql: "DROP TABLE grids_table_lifetimes" },
+        { sql: "DELETE FROM grids_meta WHERE key = 'table_lifetimes'" },
+      ]);
+      const transaction = base.store.transaction.bind(base.store);
+      const interrupted = spyOn(base.store, "transaction").mockImplementation(async (statements) => {
+        if (statements.some((statement) => statement.sql.includes("DELETE FROM grids_meta WHERE key = 'identity_install'")))
+          throw new Error("catalog installation interrupted");
+        return transaction(statements);
+      });
+      try {
+        await expect(GridsBase.open(base.store, frozenClock())).rejects.toThrow("catalog installation interrupted");
+      } finally {
+        interrupted.mockRestore();
+      }
+      await expect(base.insert(anna, "entry", { title: "While incomplete" })).rejects.toMatchObject({ code: "unavailable" });
+      const resumed = await GridsBase.open(base.store, frozenClock());
+      const identity = await activeTableIdentity(resumed.store, "entry");
+      await resumed.insert(anna, "entry", { title: "After recovery" });
+      expect((await tableLifetimes(resumed.store)).complete).toBe(false);
+      expect(await activeTableIdentity((await GridsBase.open(base.store, frozenClock())).store, "entry")).toBe(identity);
     });
 
     test("legacy provenance stays unknown while new writes have a stable incarnation", async () => {
@@ -205,6 +250,7 @@ export function tableLifetimesSuite(host: Host) {
     test("caller SQL cannot rewrite incarnations and metadata deletion cannot erase the catalog", async () => {
       const base = await fresh();
       const identity = await activeTableIdentity(base.store, "entry");
+      await expect(base.store.transaction([beginTableLifetime("entry", "1")])).rejects.toMatchObject({ code: "unique" });
       await expect(base.tx(anna, [{ sql: "DELETE FROM grids_table_lifetimes" }])).rejects.toMatchObject({ code: "statement" });
       await expect(base.store.transaction([{ sql: "DELETE FROM grids_table_lifetimes" }])).rejects.toMatchObject({
         code: "table_identity",

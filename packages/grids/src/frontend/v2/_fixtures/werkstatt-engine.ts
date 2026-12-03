@@ -1,11 +1,14 @@
 import type { Page as Tab } from "playwright";
 import { GridsBase, type Row } from "../../../engine/base";
 import { MemoryHost } from "../../../engine/memory-store";
-import type { BaseSchema } from "../../../engine/model";
+import type { BaseSchema, TableRules } from "../../../engine/model";
 import { type PageQuery, tablePage } from "../../../engine/page";
+import { applySchema, previewSchema } from "../../../engine/schema-change";
 import { GridsDbError } from "../../../engine/store";
 import type { V2Person } from "../../../v2/people";
-import { readRecord } from "../../../v2/record-views";
+import { personIds, readRecord } from "../../../v2/record-views";
+import { fieldsOfTable } from "../../../v2/schema-map";
+import type { TableConfig } from "../model";
 import { viewTable } from "../record-values";
 import { pageQueryOf, tableQuery } from "../table/query";
 import { CUSTOMERS, INVOICES } from "./rechnungen";
@@ -30,7 +33,17 @@ export const werkstattSchema: BaseSchema = {
         { name: "e_mail", label: "E-Mail", type: "text", maxLength: 320 },
         { name: "stammkunde", label: "Stammkunde", type: "boolean" },
       ],
-      rules: { search: ["name"] },
+      rules: {
+        search: ["name"],
+        // a rule that names no field: its refusal stands in the record's head
+        checks: [
+          {
+            name: "name_kein_zeichen",
+            when: { op: "ne", args: [{ ref: "name" }, { text: "?" }] },
+            message: "Ein Name ist mehr als ein Fragezeichen.",
+          },
+        ],
+      },
     },
     {
       name: "rechnungen",
@@ -74,9 +87,12 @@ export const werkstattSchema: BaseSchema = {
           formula: { op: "sub", args: [{ ref: "brutto" }, { ref: "bezahlt" }] },
         },
         { name: "pdf", label: "PDF", type: "file" },
+        // the invoice a reversal cancels; set by the reversal
+        { name: "reverses_id", label: "Storno zu", type: "reference", table: "rechnungen" },
       ],
       rules: {
         finalise: { sequenceField: "nr", requires: ["ust", "brutto"] },
+        reversal: { negate: ["ust", "brutto"], invert: { list: "positionen", column: "menge" } },
         checks: [
           {
             name: "brutto",
@@ -186,36 +202,99 @@ export async function recordProps(engine: GridsBase, path: string) {
   const t = engine.schema.tables.find((x) => x.name === name);
   if (!t) return undefined;
   const table = viewTable(t, engine.schema.tables, engine.schema.version, true);
-  if (record === "neu") return { table, record: null, titles: {}, people: PEOPLE, neighbours: {}, history: [], changes: 0 };
+  if (record === "neu") return { table, record: null, titles: {}, people: PEOPLE, history: [], changes: 0 };
   const read = /^\d+$/.test(record) ? await readRecord(engine, t, Number(record)) : null;
-  return read ? { table, ...read, people: PEOPLE } : undefined;
+  // as the server reads them: the names of the people the record and its history name, no others
+  const named =
+    read &&
+    personIds(
+      t,
+      [read.record],
+      read.history.map((change) => change.by),
+    );
+  return read && named
+    ? { table, ...read, people: Object.fromEntries([...named].flatMap((id) => (PEOPLE[id] ? [[id, PEOPLE[id]]] : []))) }
+    : undefined;
+}
+
+/** The props of the tab "Regeln" of a table's configuration, as `frontend/v2/config/page.tsx` renders them. */
+export async function rulesProps(engine: GridsBase, path: string) {
+  const name = path.split("/")[5] ?? "";
+  const t = engine.schema.tables.find((x) => x.name === name);
+  if (!t) return undefined;
+  const [count] = await engine.store.query(`SELECT count(*) AS n FROM "${name}"`);
+  const config: TableConfig = {
+    id: t.name,
+    name: t.label ?? t.name,
+    recordName: t.record ?? t.label ?? t.name,
+    schemaVersion: engine.schema.version,
+    changed: { at: "26.11.", by: "Anna Roth" },
+    records: Number(count?.n ?? 0),
+    ...(t.rules.finalise
+      ? { finalised: Number((await engine.store.query(`SELECT count(*) AS n FROM "${name}" WHERE state = 'final'`))[0]?.n ?? 0) }
+      : {}),
+    size: 3_400_000,
+    rules: t.rules.checks?.length ?? 0,
+    fields: fieldsOfTable(engine.schema, t.name),
+    versions: [],
+  };
+  return { config, rules: t.rules, nextNumber: t.rules.finalise ? await engine.nextNumber(t.name) : null };
+}
+
+/** The rules API of a table, by the engine: a dry run, and the save as a new schema version (as `v2/tables.ts`). */
+export async function rulesAnswer(engine: GridsBase, method: string, table: string, preview: boolean, body: unknown) {
+  const { version, rules } = body as { version: number; rules: TableRules };
+  // as `v2/tables.ts`: a version the base has moved past is a conflict
+  if (version !== engine.schema.version) return { status: 409, json: { code: "CONFLICT", message: "changed" } };
+  const next: BaseSchema = { ...engine.schema, tables: engine.schema.tables.map((t) => (t.name === table ? { ...t, rules } : t)) };
+  try {
+    if (method === "POST" && preview) return { status: 200, json: await previewSchema(engine, next) };
+    if (method === "PUT") {
+      await applySchema(engine, anna, next, { expectVersion: version, backupName: "rules" });
+      const t = engine.schema.tables.find((x) => x.name === table)!;
+      return { status: 200, json: { id: table, schemaVersion: engine.schema.version, rules: t.rules } };
+    }
+  } catch (error) {
+    if (error instanceof GridsDbError) return { status: 400, json: { code: error.code.toUpperCase(), message: error.message } };
+    throw error;
+  }
+  return { status: 404, json: { message: "Not found" } };
 }
 
 /** What a request of the records API changes or answers, by the engine (the Read/Write checks are the service's). */
-async function answer(engine: GridsBase, method: string, path: string, search: URLSearchParams, body: unknown) {
-  const [table = "", , record] = path.split("/").slice(7);
+async function answer(engine: GridsBase, method: string, path: string, search: URLSearchParams, body: unknown, writer = anna) {
+  const [table = "", , record, deed] = path.split("/").slice(7);
   const values = (body as { values?: Row })?.values ?? {};
   try {
     if (method === "POST" && record === "query")
       return { status: 200, json: { ...(await tablePage(engine, table, body as PageQuery)), people: PEOPLE } };
-    if (method === "POST") {
-      const id = await engine.insert(anna, table, values);
+    if (method === "POST" && deed === undefined) {
+      const id = await engine.insert(writer, table, values);
       return { status: 200, json: { record: await engine.get(table, id) } };
     }
+    if (method === "GET" && record === "next-number") return { status: 200, json: { number: await engine.nextNumber(table) } };
     const revision = Number((body as { revision?: number })?.revision ?? search.get("revision"));
+    if (method === "POST" && deed === "reversal") {
+      const id = await engine.reverse(writer, table, Number(record), values, { expectRevision: revision });
+      return { status: 200, json: { record: await engine.get(table, id) } };
+    }
     if (method === "PATCH") {
-      await engine.update(anna, table, Number(record), values, { expectRevision: revision });
+      const options = (body as { options?: { finalize?: boolean; expectNumber?: string } })?.options ?? {};
+      await engine.update(writer, table, Number(record), values, { ...options, expectRevision: revision });
       return { status: 200, json: { record: await engine.get(table, Number(record)) } };
     }
     if (method === "DELETE") {
-      await engine.delete(anna, table, Number(record), { expectRevision: revision });
+      await engine.delete(writer, table, Number(record), { expectRevision: revision });
       return { status: 200, json: null };
     }
   } catch (error) {
     if (error instanceof GridsDbError)
       return {
-        status: error.code === "changed" ? 409 : 400,
-        json: { code: error.code === "changed" ? "RECORD_CHANGED" : error.code.toUpperCase(), message: error.message },
+        status: error.code === "changed" || error.code === "number_changed" ? 409 : 400,
+        json: {
+          code: error.code === "changed" ? "RECORD_CHANGED" : error.code === "number_changed" ? "NUMBER_CHANGED" : error.code.toUpperCase(),
+          message: error.message,
+        },
       };
     throw error;
   }
@@ -234,11 +313,17 @@ export async function serveWerkstatt(
   hold?: () => Promise<void>,
   /** Hears every address whose page props the harness reads. */
   onView?: (path: string) => void,
+  /** Who writes: Anna, who made every record, unless a test writes as someone the record does not name yet. */
+  writer = anna,
 ) {
   await tab.route("**/__grids-view/**", async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname.slice("/__grids-view".length);
-    const props = path.split("/").length > 6 ? await recordProps(engine, path) : await tableProps(engine, path, url.search);
+    const props = path.includes("/konfiguration/regeln")
+      ? await rulesProps(engine, path)
+      : path.split("/").length > 6
+        ? await recordProps(engine, path)
+        : await tableProps(engine, path, url.search);
     onView?.(path);
     // `?live=1`: the page follows the base, as Cloud's pages do with the cursor their server read took
     const live = url.searchParams.has("live") ? { liveCursor: "0" } : {};
@@ -248,9 +333,17 @@ export async function serveWerkstatt(
     const request = route.request();
     const url = new URL(request.url());
     const body = request.postData() ? JSON.parse(request.postData()!) : null;
-    if (request.method() !== "POST" || !url.pathname.endsWith("/query")) calls.push({ method: request.method(), path: url.pathname, body });
-    if (request.method() !== "POST" || !url.pathname.endsWith("/query")) await hold?.();
-    const { status, json } = await answer(engine, request.method(), url.pathname, url.searchParams, body);
+    const [table = "", kind, deed] = url.pathname.split("/").slice(7);
+    if (kind === "rules") {
+      calls.push({ method: request.method(), path: url.pathname, body });
+      const { status, json } = await rulesAnswer(engine, request.method(), table, deed === "preview", body);
+      return route.fulfill({ status, json });
+    }
+    // the writes: a page of records and the next number are reads
+    const write = request.method() !== "GET" && !(request.method() === "POST" && url.pathname.endsWith("/query"));
+    if (write) calls.push({ method: request.method(), path: url.pathname, body });
+    if (write) await hold?.();
+    const { status, json } = await answer(engine, request.method(), url.pathname, url.searchParams, body, writer);
     return route.fulfill({ status, json });
   });
 }

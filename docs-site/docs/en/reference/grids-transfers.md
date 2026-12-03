@@ -175,11 +175,6 @@ file into RSQL. Cancellation kills and reaps the rebuild subprocess before
 deleting its input, output and SQLite sidecars; retry starts again from the
 Postgres chunks.
 
-The rebuilt database, including search indexes and derived tables, has the
-same byte budget as the input. If rebuilding exceeds it, validation fails
-with `import_too_large` before installation. The private output has no
-rollback journal; a failed output is discarded and a retry rebuilds it.
-
 Provide a writable disk-backed temporary directory with space for the input,
 rebuilt output and SQLite sorting files. A memory-backed temporary
 directory counts these files against container memory. At startup and each
@@ -193,7 +188,8 @@ threshold exceeds the rebuild deadline and protects fresh files on a shared
 volume. Symlinks and other files remain untouched. A quick restart leaves
 fresh leftovers for a later recovery tick, without requiring container recreation.
 Sweep failures are logged and do not block startup or job recovery. A cleanup
-failure is logged without replacing the transfer result; later sweeps retry it. Prefer container-local scratch storage.
+failure is logged without replacing the transfer result; its files become eligible
+for the sweep after the next process start. Prefer container-local scratch storage.
 The subprocess shares the
 container's memory limit with the application. Memory still
 depends on the largest row, schema and SQLite work, so measure representative
@@ -203,6 +199,11 @@ data before increasing the base budget. Reproduce the measured memory peak with
 the sum of parent and rebuild-subprocess RSS, sampled every 10 ms on Linux,
 plus elapsed time and main-thread sampler ticks. Postgres also needs space
 for each owner's two-base artifact budget.
+
+The rebuilt database, including search indexes and derived tables, has the
+same byte budget as the input. If rebuilding exceeds it, validation fails
+with `import_too_large` before installation. The private output has no
+rollback journal; a failed output is discarded and a retry rebuilds it.
 
 Private import targets remain protected from orphan collection during upload,
 queued or running jobs, and failed or cancelled retries, until two minutes

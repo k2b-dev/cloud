@@ -10,7 +10,8 @@ import type {} from "../../test/v2-floating-bars.client";
 import { readFloatingBars } from "./testing";
 
 // The floating bars share one look (approved mockup cloud-dev/selection-bar v8, decision of 02.12.): light in the
-// app's colour, dark in n600 with n50; every word, symbol and key reads on the surface for any app colour; and each
+// app's colour under white ink (rule bar-white-ink of 03.12.), dark in n600 with n50; every word, symbol and key reads
+// on the surface for any app colour; and each
 // bar is concentric, its radius that of the button in its corner plus the room around it. Read from computed styles
 // and painted colours, never from numbers in this test, so the rule cannot break quietly when a height or room changes.
 
@@ -48,8 +49,8 @@ const open = async (width: number, theme: "light" | "dark", app: string, run: (p
 };
 
 // a blue, Mail's teal, Notebooks' yellow, the warm amber the maintainer named, a green, a violet, a red, a cyan, and
-// colours near the turn between white and black ink: a lightness instead of the luminance chose wrong (#009900), and a
-// mix of both inks stood grey right at the turn (#0079c9 and its neighbours)
+// colours that once stood near the turn between white and black ink (#009900, #0079c9 and its neighbours); Grids' green,
+// Spaces' olive, a mustard, an ochre and a brown
 const apps = [
   "#2563eb",
   "#0f766e",
@@ -67,7 +68,22 @@ const apps = [
   "#0079c9",
   "#007acb",
   "#0078c7",
+  "#008f4c",
+  "#4d7c0f",
+  "#c9a227",
+  "#cc7722",
+  "#8b5e34",
+  // the edges of the yellow band (hue between 55° and 115°, chroma above 0.03), their neighbours, and a grey there
+  "oklch(0.6 0.15 54)",
+  "oklch(0.6 0.15 55)",
+  "oklch(0.6 0.15 56)",
+  "oklch(0.6 0.15 114)",
+  "oklch(0.6 0.15 115)",
+  "oklch(0.6 0.15 116)",
+  "oklch(0.6 0.02 90)",
 ];
+/** Yellow, ochre and brown: their bar is C's neutral surface (n800), as dark as needed without turning olive. */
+const neutral = new Set(["#eab308", "#ca8a04", "#c9a227", "#cc7722", "#8b5e34", "oklch(0.6 0.15 56)", "oklch(0.6 0.15 114)"]);
 
 for (const width of [1440, 390])
   for (const theme of ["light", "dark"] as const)
@@ -104,6 +120,62 @@ for (const width of [1440, 390])
           }
         });
     }, 60_000);
+
+test("1440 light: the bars' words, count, dot and text buttons are white on the app's colour darkened to 4.5:1, or on C for yellow, ochre and brown", async () => {
+  for (const app of apps)
+    await open(1440, "light", app, async (page) => {
+      const painted = await page.evaluate((app) => {
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 1;
+        const context = canvas.getContext("2d", { willReadFrequently: true })!;
+        const rgb = (color: string) => {
+          context.clearRect(0, 0, 1, 1);
+          context.fillStyle = "#ffffff";
+          context.fillRect(0, 0, 1, 1);
+          context.fillStyle = color;
+          context.fillRect(0, 0, 1, 1);
+          return [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+        };
+        const luminance = (color: string) => {
+          const [r, g, b] = rgb(color).map((value) => {
+            const c = value / 255;
+            return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+          });
+          return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+        };
+        const bar = document.querySelector<HTMLElement>(".k2-scroll > .k2-unsaved")!;
+        const surface = getComputedStyle(bar).backgroundColor;
+        const probe = document.createElement("span");
+        probe.style.color = "var(--k2-n800)";
+        document.body.append(probe);
+        const n800 = getComputedStyle(probe).color;
+        probe.remove();
+        const filled = document.querySelector<HTMLElement>(
+          ".k2-selbar .k2-btn[data-variant='primary'], .k2-actionbar .k2-btn[data-variant='primary']",
+        )!;
+        const whites = [
+          getComputedStyle(bar.querySelector(".k2-unsaved-text")!).color,
+          getComputedStyle(bar.querySelector(".k2-dot")!).backgroundColor,
+          getComputedStyle(document.querySelector(".k2-selbar-count")!).color,
+          getComputedStyle(document.querySelector(".k2-selbar .k2-btn:not([data-variant='primary']) .k2-btn-label")!).color,
+          getComputedStyle(filled).backgroundColor,
+        ].map((color) => rgb(color).join(","));
+        return {
+          whites: [...new Set(whites)],
+          surface: rgb(surface).join(","),
+          n800: rgb(n800).join(","),
+          filledWords: rgb(getComputedStyle(filled).color).join(","),
+          white: Math.round((1.05 / (luminance(surface) + 0.05)) * 100) / 100,
+          // a colour white already reads on keeps its own tone
+          kept: luminance(app) <= 0.17 ? rgb(surface).every((value, index) => Math.abs(value - rgb(app)[index]!) <= 1) : null,
+        };
+      }, app);
+      expect({ app, whites: painted.whites }).toEqual({ app, whites: ["255,255,255"] });
+      expect({ app, white: painted.white >= 4.5, filled: painted.filledWords }).toEqual({ app, white: true, filled: painted.surface });
+      expect({ app, neutral: painted.surface === painted.n800 }).toEqual({ app, neutral: neutral.has(app) });
+      if (!neutral.has(app) && painted.kept !== null) expect({ app, kept: painted.kept }).toEqual({ app, kept: true });
+    });
+}, 60_000);
 
 for (const theme of ["light", "dark"] as const)
   test(`1440 ${theme}: a button in a popover from an app's floating toolbar keeps the popover's colours, also hovered`, async () => {
@@ -213,6 +285,43 @@ for (const theme of ["light", "dark"] as const)
       );
   }, 60_000);
 
+// A browser with relative colours but without `sign()` (Chromium 119 to 137) passes no query of the app colour's block:
+// read here as a sheet whose query asks for a function no browser knows. Its bars keep C, with their light ink.
+const withoutSign = css.replace(
+  "@supports (color: oklch(from red l c h / sign(h)))",
+  "@supports (color: oklch(from red l c h / nosuch(h)))",
+);
+test("1440 light: a browser that cannot reckon the app colour's surface keeps C's neutral bar with its light words", async () => {
+  expect(withoutSign).not.toBe(css);
+  for (const app of ["#008f4c", "#eab308"])
+    await open(
+      1440,
+      "light",
+      app,
+      async (page) => {
+        const n800 = await page.evaluate(() => {
+          const probe = document.createElement("span");
+          probe.style.background = "var(--k2-n800)";
+          document.querySelector(".k2-ui")!.append(probe);
+          const value = getComputedStyle(probe).backgroundColor;
+          probe.remove();
+          return value;
+        });
+        for (const one of await read(page)) {
+          expect({ app, bar: one.bar, ground: one.look[0] }).toEqual({ app, bar: one.bar, ground: n800 });
+          expect({ app, bar: one.bar, words: one.words >= 4.5, marks: one.marks >= 3, filled: (one.filled ?? 9) >= 4.5 }).toEqual({
+            app,
+            bar: one.bar,
+            words: true,
+            marks: true,
+            filled: true,
+          });
+        }
+      },
+      withoutSign,
+    );
+}, 60_000);
+
 test("1440: a save bar behind an island wrapper keeps its colours on its own buttons, in the shipped sheet", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 700 } });
   try {
@@ -231,8 +340,18 @@ test("1440: a save bar behind an island wrapper keeps its colours on its own but
         return computed;
       };
       const [ghost, primary] = [...bar.querySelectorAll<HTMLElement>(".k2-btn")];
+      // as painted: the app's teal, which white already reads on, stays itself to the last step of a channel
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 1;
+      const context = canvas.getContext("2d", { willReadFrequently: true })!;
+      const rgb = (color: string) => {
+        context.fillStyle = color;
+        context.fillRect(0, 0, 1, 1);
+        return [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+      };
+      const teal = rgb("#0f766e");
       return {
-        app: getComputedStyle(bar).backgroundColor === probe("#0f766e", "backgroundColor"),
+        app: rgb(getComputedStyle(bar).backgroundColor).every((value, index) => Math.abs(value - teal[index]!) <= 1),
         ghost: getComputedStyle(ghost!).color === probe("var(--k2-bar-ink)", "color"),
         primary: getComputedStyle(primary!).backgroundColor === probe("var(--k2-bar-ink)", "backgroundColor"),
       };

@@ -55,9 +55,9 @@ Earlier preview files have no authoritative historical attribution. Opening
 one installs the catalog behind a write fence and assigns identities for
 future writes. Its provenance remains `complete: false`; the engine does not
 guess which removed table owned an old image. Verified import preserves this
-state and rejects overlapping ranges, missing catalogs with declared
-provenance, uncovered history declared complete, and active tables that do
-not match the schema.
+state and rejects overlapping ranges, ranges beyond the next audit ID,
+missing catalogs with declared provenance, uncovered history declared
+complete, and active tables that do not match the schema.
 
 ## Inspect a purge scope
 
@@ -83,12 +83,19 @@ Its pages default to 100 objects and allow at most 1000. Each object exposes
 all recorded table incarnations, including removed tables and their audit
 images. Files conservatively belong to all tables in that object. The
 original object's creation time comes from the directory; new copies and
-imports receive their own creation stamp. Older copies with no stamp return
-`createdAt: null`.
+imports receive their own creation stamp, bound to that object's name. A
+copied source stamp cannot establish a destination's age. A missing or
+mismatched binding returns `createdAt: null`; import discards source stamps
+before installation.
 
 The guard must consume the scope while its transaction holds the lock; it
-must not save the reader for later use. Missing provenance, unknown creation
-time, or a failed inventory read cannot authorize destruction. This inventory
+must not save the reader for later use. One deadline spans all object pages
+and their table readers: the existing 30-second storage budget, or the shared
+five-second budget for backup cleanup. An incomplete catalog can omit earlier
+incarnations and images; its entries do not establish that omitted contents
+are absent. `complete` describes provenance, not completion of paging: consume
+all pages through `next: null`. Missing provenance, unknown creation time,
+or a failed inventory read cannot authorize destruction. This inventory
 is the input to retention decisions; it does not itself erase audit images
 or implement retention jobs. The [trash contract](./grids-trash.md) describes
 permissions, guard installation and retry behavior.

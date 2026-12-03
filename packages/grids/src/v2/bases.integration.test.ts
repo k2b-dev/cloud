@@ -294,10 +294,11 @@ describe("Grids v2 base directory", () => {
     expect(await host.copies(id)).toEqual([kept!]);
 
     // Trashing the base preserves every known copy, including more than a page of them.
-    for (let n = 0; n < 205; n++)
-      await sql`INSERT INTO rsql.namespaces(app_id, object_id, namespace, server_url)
-        SELECT 'grids', ${`${id}:backup:lost-${String(n).padStart(3, "0")}`}, ${`lost_${id.slice(0, 8)}_${n}`}, server_url
-        FROM rsql.namespaces WHERE app_id = 'grids' AND object_id = ${id}`;
+    await sql`INSERT INTO rsql.namespaces(app_id, object_id, namespace, server_url)
+      SELECT 'grids', ${`${id}:backup:lost-`} || lpad(fixture.n::text, 3, '0'),
+        ${`lost_${id.slice(0, 8)}_`} || fixture.n::text, source.server_url
+      FROM rsql.namespaces source CROSS JOIN generate_series(0, 204) AS fixture(n)
+      WHERE source.app_id = 'grids' AND source.object_id = ${id}`;
     expect((await host.copies(id)).length).toBe(206);
     expect((await deleteBase(id, anna.caller)).ok).toBe(true);
     expect((await host.copies(id)).length).toBe(206);

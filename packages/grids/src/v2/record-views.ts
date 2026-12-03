@@ -31,8 +31,6 @@ export type V2RecordView = {
   /** Titles of the records the record's references point to, by field. */
   titles: Record<string, string>;
   people: Record<string, V2Person>;
-  /** The records above and below in the table's first order (newest first). */
-  neighbours: { previous?: number; next?: number };
   /** The latest writes of the record, newest first, and how many there are in all. */
   history: V2RecordChange[];
   changes: number;
@@ -74,11 +72,11 @@ const frame = (open: { base: V2Base; engine: GridsBase; table: Table }) => ({
 });
 
 /** What a record's page shows from the base alone: everything but the names of the people. */
-export type RecordRead = Pick<V2RecordView, "titles" | "neighbours" | "history" | "changes"> & { record: Row };
+export type RecordRead = Pick<V2RecordView, "titles" | "history" | "changes"> & { record: Row };
 
 /**
  * A record with what its page shows beside its values, in two reads of the base: the record, then in one statement
- * the titles its references point to, its neighbours, its latest writes from the audit (by its index on table and
+ * the titles its references point to, its latest writes from the audit (by its index on table and
  * record) and their count. Null when the table has no such record.
  */
 export async function readRecord(engine: GridsBase, t: Table, id: number): Promise<RecordRead | null> {
@@ -94,21 +92,18 @@ export async function readRecord(engine: GridsBase, t: Table, id: number): Promi
     t.fields.flatMap((f) => {
       if (f.type !== "reference" || typeof row[f.name] !== "number") return [];
       const target = engine.schema.tables.find((x) => x.name === f.table);
-      const title = target && titleField(target);
+      // the original a reversal cancels is named by its number, also where a text field comes first
+      const title = f.name === "reverses_id" && target?.rules.finalise ? target.rules.finalise.sequenceField : target && titleField(target);
       return title ? [`'${f.name}', (SELECT ${q(title)} FROM ${q(f.table)} WHERE id = ${bind(row[f.name] as number)})`] : [];
     });
   const table = t.name;
   const sql = `SELECT json_object(
-    'previous', (SELECT min(id) FROM ${q(table)} WHERE id > ${bind(id)}),
-    'next', (SELECT max(id) FROM ${q(table)} WHERE id < ${bind(id)}),
     'history', json((SELECT json_group_array(json_object('at', at, 'by', actor, 'op', op)) FROM (SELECT at, actor, op FROM grids_audit WHERE table_name = ${bind(table)} AND row_id = ${bind(id)} ORDER BY id DESC LIMIT ${bind(HISTORY)}))),
     'changes', (SELECT count(*) FROM grids_audit WHERE table_name = ${bind(table)} AND row_id = ${bind(id)}),
     'titles', json_object(${titles().join(", ")})
   ) AS view`;
   const [raw] = (await engine.store.query(sql, params)).map((r) => r.view);
   const view = JSON.parse(String(raw)) as {
-    previous: number | null;
-    next: number | null;
     history: V2RecordChange[];
     changes: number;
     titles: Record<string, string | null>;
@@ -116,7 +111,6 @@ export async function readRecord(engine: GridsBase, t: Table, id: number): Promi
   return {
     record: row,
     titles: Object.fromEntries(Object.entries(view.titles).filter((entry): entry is [string, string] => typeof entry[1] === "string")),
-    neighbours: { ...(view.previous ? { previous: view.previous } : {}), ...(view.next ? { next: view.next } : {}) },
     history: view.history,
     changes: Number(view.changes),
   };
@@ -168,7 +162,7 @@ export const recordView = async (
   const open = await opened(baseId, table, caller);
   if (!open.ok) return open;
   const { engine, table: t } = open.data;
-  if (record === null) return ok({ ...frame(open.data), record: null, titles: {}, people: {}, neighbours: {}, history: [], changes: 0 });
+  if (record === null) return ok({ ...frame(open.data), record: null, titles: {}, people: {}, history: [], changes: 0 });
   try {
     const read = await readRecord(engine, t, Number(record));
     if (!read) return fail(err.notFound("Record"));

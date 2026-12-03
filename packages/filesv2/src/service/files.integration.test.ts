@@ -745,6 +745,8 @@ suite("Files service and durable bindings", () => {
   beforeAll(async () => {
     await assertPrivateDatabase();
     processSync = await startProcessSync({ application: "filesv2" });
+    // Provision the lazy mutation lock in setup, before a request can spend its 5 s budget creating a NATS stream (#5411).
+    await withRootLock("cloud", async () => {});
     await sql`CREATE SCHEMA IF NOT EXISTS auth`.simple();
     await sql`DO $$ BEGIN CREATE TYPE auth.permission_level AS ENUM ('none','read','write','admin'); EXCEPTION WHEN duplicate_object THEN NULL; END $$`.simple();
     await sql`CREATE TABLE IF NOT EXISTS auth.access(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, group_id uuid, service_account_id uuid, authenticated_only boolean NOT NULL DEFAULT false, permission auth.permission_level NOT NULL, created_at timestamptz NOT NULL DEFAULT now())`.simple();
@@ -763,7 +765,7 @@ suite("Files service and durable bindings", () => {
     await sql`CREATE TABLE IF NOT EXISTS auth.group_groups_v2(parent_group_id uuid,child_group_id uuid)`.simple();
     await sql`CREATE TABLE IF NOT EXISTS auth.ipa_user_effective_groups(user_id uuid,group_name text)`.simple();
     await sql`CREATE TABLE IF NOT EXISTS settings.entries(key text PRIMARY KEY,value text)`.simple();
-  });
+  }, 30_000);
   afterAll(async () => {
     await processSync?.stop();
   });
@@ -816,6 +818,11 @@ suite("Files service and durable bindings", () => {
       directory(root, "users", 0, 0, "0755");
       directory(root, "groups", 0, 0, "0755");
     }
+  });
+  test("the mutation lock is ready before request tests run", async () => {
+    expect(
+      (await getProcessSync().resources()).find((resource) => resource.kind === "mutex" && resource.id === "filesv2:operations")?.state,
+    ).toBe("ready");
   });
   test("external IPA home is detected without index/provisioning and direct lease checks current Unix rights", async () => {
     const actor = await user("alice", "ipa");
@@ -2693,7 +2700,8 @@ suite("Files service and durable bindings", () => {
       expect(row.favorites).toHaveLength(3);
       expect(row.favoriteCount).toBeNull();
       // the statements do not grow with the entries: one read of the bindings per list, each storage checked once
-      expect(many).toEqual(few);
+      // Favorites and recent marks are read in parallel; pin multiplicity, not their arrival order.
+      expect(many.toSorted()).toEqual(few.toSorted());
       expect(many).toHaveLength(START_MARKS_STATEMENTS);
     } finally {
       await meter.close();

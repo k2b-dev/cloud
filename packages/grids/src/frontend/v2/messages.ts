@@ -188,7 +188,7 @@ export const v2Messages = i18n.define({
       deleteRecord: "Delete",
       deleteQuestion: ({ name }: { name: string }) => `Delete ${name}?`,
       deleteDetail:
-        "It goes to the trash. It can be restored until an administrator permanently deletes it after checking holds and retention.",
+        "It goes to the trash and can be restored until an administrator removes it. History keeps the previous values until they are erased separately after the retention period, hold checks and administrator confirmation.",
       deleted: ({ name }: { name: string }) => `${name} deleted`,
       noneForFilters: ({ table }: { table: string }) => `No ${table} for these filters`,
       fewerFilters: "With fewer filters you find more.",
@@ -376,7 +376,7 @@ export const v2Messages = i18n.define({
       deleteRecord: "Löschen",
       deleteQuestion: ({ name }: { name: string }) => `${name} löschen?`,
       deleteDetail:
-        "Der Datensatz kommt in den Papierkorb. Er lässt sich zurückholen, bis ein Administrator ihn nach Prüfung von Aufbewahrung und Sperren endgültig löscht.",
+        "Der Datensatz kommt in den Papierkorb und lässt sich zurückholen, bis ein Administrator ihn daraus entfernt. Die Historie behält frühere Werte bis zur gesonderten Löschung nach Fristablauf, Sperrprüfung und Admin-Bestätigung.",
       deleted: ({ name }: { name: string }) => `${name} gelöscht`,
       noneForFilters: ({ table }: { table: string }) => `Keine ${table} für diese Filter`,
       fewerFilters: "Mit weniger Filtern findest du mehr.",

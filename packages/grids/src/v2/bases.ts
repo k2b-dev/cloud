@@ -117,6 +117,11 @@ const PAGE_MAX = 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const host = new PlatformHost(async () => Number(await app.settings.get("grids.v2_base_bytes")));
+/** One deadline spans every object page and all later table reads in the guard's inventory. */
+const contentsWithin =
+  (id: string, createdAt: string, signal = AbortSignal.timeout(GRIDS_RSQL_BUDGETS.statementMs)) =>
+  (page?: TrashPageInput) =>
+    host.contents(id, createdAt, page, signal);
 
 /**
  * The directory's current generation, for a caller already checked or internal delivery.
@@ -466,9 +471,8 @@ export const deleteBase = async (id: string, caller: BaseCaller): Promise<Result
       await unretire(store);
       await store.transaction([{ sql: "DELETE FROM grids_meta WHERE key = ?", params: ["trashed"] }]);
       const base = await GridsBase.open(store, clock);
-      await base.writeOwn({ id: actorIdOf(caller.actor) }, [
-        { sql: "INSERT INTO grids_meta (key, value) VALUES ('trashed', ?)", params: [deletionId] },
-      ]);
+      await preDrainChanges(id, store);
+      await base.markTrashed({ id: actorIdOf(caller.actor) }, deletionId);
       drained = { store, batch: await drainChanges(tx, id, store) };
       await tx`UPDATE grids.v2_bases SET deletion_id = ${deletionId}::uuid, deleted_at = now(), deleted_by = ${actorIdOf(caller.actor)}, updated_at = now() WHERE id = ${id}::uuid`;
       await revokeBaseExports(id, tx);
@@ -565,7 +569,7 @@ export const purgeBase = async (id: string, input: { deletionId: string }, calle
           kind: "base",
           baseId: id,
           deletion: trashBase(row, "admin").deletion,
-          contents: (page) => host.contents(id, row.created_at.toISOString(), page),
+          contents: contentsWithin(id, row.created_at.toISOString()),
         },
         tx,
         caller,
@@ -634,24 +638,37 @@ export const cleanBaseBackups = (id: string, paused?: () => Promise<void>, calle
         { created_at: Date }[]
       >`SELECT created_at FROM grids.v2_bases WHERE id = ${id}::uuid AND deleted_at IS NULL FOR UPDATE SKIP LOCKED`;
       if (row) {
+        const signal = AbortSignal.timeout(CLEANUP_MS);
         const allowed = await checkPurge(
           {
             kind: "base",
             baseId: id,
             operation: "backup_cleanup",
-            contents: (page) => host.contents(id, row.created_at.toISOString(), page),
+            contents: contentsWithin(id, row.created_at.toISOString(), signal),
           },
           tx,
           caller,
         );
-        if (allowed.ok) await host.cleanBackups(id, () => placementOf(id, true), { signal: AbortSignal.timeout(CLEANUP_MS), paused });
+        if (allowed.ok) await host.cleanBackups(id, () => placementOf(id, true), { signal, paused });
       }
     })
     .catch(() => undefined);
 
-/** A base's engine, for a caller already checked (a change checks under its own locks). */
-export const openEngine = async (id: string): Promise<Result<GridsBase>> => {
+/** Already authorized. A lock holder passes its directory object to avoid a second pool connection or stale placement. */
+export const openEngine = async (id: string, lockedObject?: string): Promise<Result<GridsBase>> => {
   try {
+    if (lockedObject !== undefined) {
+      const store = await host.open(lockedObject);
+      try {
+        return ok(await GridsBase.open(store, clock));
+      } catch (error) {
+        if (!(error instanceof GridsDbError) || (error.code !== "moved" && error.code !== "trashed")) throw error;
+        // The caller holds the active directory row; recover an uncommitted restore/delete fence without relocking it.
+        await unretire(store);
+        await store.transaction([{ sql: "DELETE FROM grids_meta WHERE key = ?", params: ["trashed"] }]);
+        return ok(await GridsBase.open(store, clock));
+      }
+    }
     return ok(await engineOf(id));
   } catch (error) {
     if (error instanceof GridsDbError && error.code === "restoring")
@@ -705,12 +722,15 @@ export const restoreBackup = async (
       const permission = row ? await basePermission(id, caller, tx) : "none";
       if (!row || permission === "none") return fail(err.notFound("Base"));
       if (!hasPermission(permission, "admin")) return fail(err.forbidden("This needs Manage."));
+      const [purging] = await tx`SELECT 1 FROM grids.v2_record_purges
+        WHERE base_id=${id}::uuid AND generation=${row.generation} AND completed_at IS NULL LIMIT 1`;
+      if (purging) return fail(err.conflict("A record deletion is in progress. Retry it before restoring a backup."));
       const allowed = await checkPurge(
         {
           kind: "base",
           baseId: id,
           operation: "backup_restore",
-          contents: (page) => host.contents(id, row.created_at.toISOString(), page),
+          contents: contentsWithin(id, row.created_at.toISOString()),
         },
         tx,
         caller,

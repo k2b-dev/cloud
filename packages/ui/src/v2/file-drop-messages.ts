@@ -10,12 +10,14 @@ const fileDropMessages = i18n.define({
       release: "Release to attach",
       or: "or",
       choose: "Choose files",
+      failed: "The files could not be loaded.",
     },
     de: {
       drag: "Dateien hierher ziehen",
       release: "Zum Anhängen loslassen",
       or: "oder",
       choose: "Dateien auswählen",
+      failed: "Die Dateien konnten nicht geladen werden.",
     },
   },
 });

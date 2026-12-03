@@ -441,7 +441,9 @@ deletion. It returns `{ "entries": [...], "next": 42 }`, oldest first, with
 each entry's ID, timestamp, actor (`by`), operation and stored `before`/`after`
 snapshots. Snapshots retain the column values as stored at that time, including
 removed fields; list and multiple-person columns contain their stored JSON
-text. Pass `after=42` for the next page. `limit` defaults to 100 and permits
+text. Pass `after=42` for the next page. With `order=newest`, the entries come
+newest first: pass `before=42` for the next page, and `after` is refused there
+(HTTP 400), as `before` is without it. `limit` defaults to 100 and permits
 1–1000; `next: null` marks the end. A full final page may supply a cursor whose
 following page is empty. A request exceeding the base's response-size budget
 returns HTTP 413; retry with a smaller limit.
@@ -463,6 +465,10 @@ historical ID returns `record_id`, including after a preview file is reopened.
 
 The [Grids v2 trash contract](/en/docs/reference/grids-trash) describes the
 preview's draft-only record trash, base recovery and guarded permanent deletion.
+Removing a record from trash leaves its previous values readable in history.
+Audit-image erasure is a separate retention step: it requires the configured
+period, hold checks and administrator confirmation; expiration alone erases
+nothing. Referenced files remain with those retained images.
 
 For Assistant discovery, `grids.gql.context` keeps the `fields` catalog compact. Request `kind: "list-columns"` with the parent `tableId` and `fieldId` to read an object list's column IDs, scalar settings, required flags and calculations. Follow the returned cursor; `data.list` contains its effective minimum and maximum row counts. Results use the same table permissions and byte budget as other context pages. An individual column that exceeds the result budget returns `BAD_INPUT`, not a silently truncated configuration. An optional `fieldId` also filters `kind: "fields"` to one field.
 

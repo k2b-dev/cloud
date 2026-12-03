@@ -73,6 +73,65 @@ const look = (page: Page) =>
     };
   });
 
+/** The phone's filter button as it shows: its words, whether they stand whole, its symbol, and how often the line shows
+    the sliders of "Ansicht". */
+const phoneFilter = (page: Page) =>
+  page.evaluate(() => {
+    const shown = (element: Element) => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden";
+    const button = [...document.querySelectorAll<HTMLElement>(".k2-fbar > .k2-btn")].find(shown)!;
+    const symbols = [...document.querySelectorAll<HTMLElement>(".k2-fbar .k2-icon[data-name]")].filter(shown);
+    return {
+      words: button.textContent?.replace(/\s+/g, " ").trim(),
+      whole: button.scrollHeight <= button.clientHeight + 1 && button.scrollWidth <= button.clientWidth + 1,
+      icon: button.querySelector<HTMLElement>(".k2-icon")?.dataset.name,
+      sliders: symbols.filter((symbol) => symbol.dataset.name === "adjustments-horizontal").length,
+    };
+  });
+
+test("at 390 px a filter set stands as its statement with '+ Filter'; without room its count opens them, with the funnel", async () => {
+  await withPage("?tag=a", 390, async (page) => {
+    expect(await page.locator(".k2-fbar > .k2-btn").filter({ visible: true }).count()).toBe(0);
+    expect(await page.locator(".k2-fbar-add .k2-icon").first().getAttribute("data-name")).toBe("plus");
+  });
+  await withPage("?status=done&tag=a&prio=high", 320, async (page) => {
+    const phone = await phoneFilter(page);
+    expect([phone.words, phone.icon]).toEqual(["Filter3", "filter"]);
+    expect(phone.sliders).toBeLessThanOrEqual(1);
+  });
+});
+
+for (const width of [1440, 390])
+  test(`at ${width} px a bar with nothing to filter keeps the head's place, unseen and out of reach, also with a filter set`, async () => {
+    // the head's area without its line, and where its path stands
+    const head = (page: Page) =>
+      page.evaluate(() => {
+        const bar = document.querySelector<HTMLElement>('[data-slot="head"] > .k2-bar')!;
+        return {
+          bottom: bar.getBoundingClientRect().top + bar.clientHeight,
+          path: bar.querySelector(".k2-path")?.getBoundingClientRect().top,
+        };
+      });
+    // the same address with and without `off`: the head stands the same
+    for (const search of ["", "?tag=a"]) {
+      let shown: Awaited<ReturnType<typeof head>> | undefined;
+      await withPage(search, width, async (page) => {
+        shown = await head(page);
+      });
+      const off = search ? `${search}&_off` : "?_off";
+      await withPage(off, width, async (page) => {
+        expect(`${off} ${JSON.stringify(await head(page))}`).toBe(`${off} ${JSON.stringify(shown)}`);
+        // unseen and out of reach: no control shows, and none takes the focus
+        expect(await page.locator(".k2-fbar :is(button, a, input)").filter({ visible: true }).count()).toBe(0);
+        expect(
+          await page
+            .locator(".k2-fbar")
+            .evaluate((bar) => bar instanceof HTMLElement && bar.inert && getComputedStyle(bar).visibility === "hidden"),
+        ).toBe(true);
+        expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+      });
+    }
+  });
+
 test("at 390 px a full filter tail hides overflow in its first frame and keeps the head still", async () => {
   const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
   const errors = pageErrors(page);
@@ -141,11 +200,15 @@ for (const width of [1440, 390])
         // one row (48 or 52 px and its line), never the two rows of a set filter
         expect(found.head!.height).toBeLessThan(60);
       } else {
-        // the phone's row has no room beside the start: "Filter · 41 offen · …" takes the line under it, from the
-        // text edge (phone mockup, coordinator 29.11.)
+        // the phone's row has no room beside the start: "41 offen · …" takes the line under it, and the filter's symbol
+        // stands at that line's end (Valentin 03.12.)
         expect(found.filter!.top).toBeGreaterThanOrEqual(found.end!.top + found.end!.height);
-        expect(found.filter!.left - found.head!.left).toBe(16);
+        expect(found.head!.right - found.filter!.right).toBe(16);
         expect(found.head!.height).toBeLessThan(100);
+        // there it is the funnel's symbol (named "Filter"), and the sliders of "Ansicht" stand at most once (03.12.)
+        const phone = await phoneFilter(page);
+        expect(phone).toEqual({ words: "", whole: true, icon: "filter", sliders: phone.sliders });
+        expect(phone.sliders).toBeLessThanOrEqual(1);
       }
       const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
       expect(layout.problems).toEqual([]);
