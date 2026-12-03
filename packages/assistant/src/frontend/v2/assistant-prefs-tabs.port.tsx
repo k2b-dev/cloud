@@ -1,5 +1,4 @@
 import type { AiApprovalPreferenceView, AiMemory, AiMemoryKind, AiPeopleModels, AiUserPrefs } from "@k2b/cloud/ai";
-import { coreClient } from "@k2b/cloud/clients/core";
 import { LocaleProvider, useLocale } from "@k2b/ui";
 import { Button, confirm, Dialog, Facts, Field, Input, overlayParent, Select, useToast } from "@k2b/ui/v2";
 import { createResource, createSignal, For, type JSX, Show } from "solid-js";
@@ -10,7 +9,8 @@ import { useAssistantCopy, useAssistantText } from "../ui-copy";
 /**
  * The tabs of Gustav's settings beside Personalization, on v2: Chat, System prompt, Approvals and API access, each a
  * section with its words on the left as the approved mockup draws Personalization (screen 4, `.sec`). Also the
- * personalization list's state and its dialogs. Styles: `styles/project.port.css` (`.gs-*`) and `styles/prefs.port.css`.
+ * personalization list's state and its dialogs. A port (MOCKUP-PORT standard): the page places each tab in its Canvas.
+ * Styles: `styles/project.port.css` (`.gs-*`) and `styles/prefs.port.css`.
  */
 
 // Kept in sync with the server limits; browser code does not import server-only constants.
@@ -21,18 +21,10 @@ export type OpenAiApiAccess = { baseUrl: string; models: AiPeopleModels["options
 /** What Gustav's settings page shows first: the person's settings and, when it is on, the OpenAI-compatible API. */
 export type AssistantPrefsSeed = { prefs: AiUserPrefs; access: OpenAiApiAccess | null };
 
-const failureOf = async (response: Pick<Response, "json">, fallback: string) => {
-  const body: unknown = await response.json().catch(() => null);
-  const message: unknown = body && typeof body === "object" ? Reflect.get(body, "message") : null;
-  return new Error(typeof message === "string" ? message : fallback);
-};
-
 /** The tab shows where to connect; keys stay in the profile, so there is one place to review and revoke them. */
 export const loadOpenAiApiAccess = async (): Promise<OpenAiApiAccess | null> => {
-  const response = await coreClient.ai.status.$get();
-  if (!response.ok) return null;
-  const status = await response.json();
-  if (!status.openaiApi.enabled) return null;
+  const status = await assistantApi.getAiStatus();
+  if (!status?.openaiApi.enabled) return null;
   return { baseUrl: `${globalThis.location.origin}/api/ai/openai/v1`, models: status.options };
 };
 
@@ -89,7 +81,7 @@ export function ChatTab(props: { suggest: boolean; onSuggestChange: (next: boole
       "After an answer, the empty field shows what you might write next. Tab takes it over; nothing is sent. It costs hardly any budget.",
     );
   return (
-    <div class="gs">
+    <div class="gs" data-port="">
       <Section id="gs-composer" title={text("Composer")} description={text("How the composer helps you write your next message.")} wide>
         <ul class="gs-rows">
           <li class="gs-r">
@@ -118,7 +110,7 @@ export function SystemPromptTab() {
   const text = useAssistantText();
   const [prompt, { refetch }] = createResource(() => assistantApi.getSystemPromptPreview());
   return (
-    <div class="gs">
+    <div class="gs" data-port="">
       <Section
         id="gs-prompt"
         title={text("Effective instructions")}
@@ -149,25 +141,18 @@ export function SystemPromptTab() {
   );
 }
 
-const loadApprovalPreferences = async (): Promise<AiApprovalPreferenceView[]> => {
-  const response = await coreClient.ai["approval-preferences"].$get({ query: {} });
-  if (!response.ok) throw await failureOf(response, "Failed to load remembered approvals");
-  return (await response.json()).approvals;
-};
-
 /** What Gustav may do without asking again; revoking one applies at once. */
 export function ApprovalsTab() {
   const text = useAssistantText();
   const copy = useAssistantCopy();
   const toast = useToast();
-  const [approvals, { refetch }] = createResource(loadApprovalPreferences);
+  const [approvals, { refetch }] = createResource(() => assistantApi.listApprovalPreferences());
   const [revokingId, setRevokingId] = createSignal<string | null>(null);
   const revoke = async (approval: AiApprovalPreferenceView) => {
     if (revokingId()) return;
     setRevokingId(approval.id);
     try {
-      const response = await coreClient.ai["approval-preferences"][":preferenceId"].$delete({ param: { preferenceId: approval.id } });
-      if (!response.ok) throw await failureOf(response, "Failed to revoke approval");
+      await assistantApi.revokeApprovalPreference(approval.id);
       await refetch();
       toast(copy().approvalAgain({ title: approval.title }), { status: "ok" });
     } catch {
@@ -177,7 +162,7 @@ export function ApprovalsTab() {
     }
   };
   return (
-    <div class="gs">
+    <div class="gs" data-port="">
       <Section
         id="gs-approvals"
         title={text("Remembered approvals")}
@@ -239,7 +224,7 @@ export function ApprovalsTab() {
 export function ApiAccessTab(props: { access: OpenAiApiAccess }) {
   const text = useAssistantText();
   return (
-    <div class="gs">
+    <div class="gs" data-port="">
       <Section
         id="gs-connection"
         title={text("Connection")}

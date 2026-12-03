@@ -4,7 +4,7 @@ import { createSignal } from "solid-js";
 import { delegateEvents, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../ui/test/dom";
 import type { AssistantPrefsTab } from "../assistant-navigation";
-import type { OpenAiApiAccess } from "./assistant-prefs-tabs";
+import type { OpenAiApiAccess } from "./assistant-prefs-tabs.port";
 
 // Gustav's settings page on v2: Personalization saves only what changed, its search keeps the field and the rows while
 // it reads, Chat's switch applies at once and turns back on a failure, Approvals revoke in place, API access shows only

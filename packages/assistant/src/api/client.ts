@@ -22,6 +22,7 @@ import type {
   AiSkillsRoutes,
   AiUserPrefs,
 } from "@k2b/cloud/ai";
+import { coreClient } from "@k2b/cloud/clients/core";
 import { AuthenticatedPrincipalSchema } from "@k2b/cloud/contracts";
 import type { AssistantSidebarPreview } from "../sidebar-preview";
 
@@ -72,6 +73,21 @@ const readFailure = async (response: Pick<Response, "json">, fallback: string) =
 
 /** Typed conversation-management facade used by the Assistant UI. */
 export const assistantApi = {
+  /** What Gustav may do without asking again (Core's remembered approvals). */
+  listApprovalPreferences: async () => {
+    const response = await coreClient.ai["approval-preferences"].$get({ query: {} });
+    if (!response.ok) throw new Error(await readError(response, "Failed to load remembered approvals"));
+    return (await response.json()).approvals;
+  },
+  revokeApprovalPreference: async (preferenceId: string): Promise<void> => {
+    const response = await coreClient.ai["approval-preferences"][":preferenceId"].$delete({ param: { preferenceId } });
+    if (!response.ok) throw new Error(await readError(response, "Failed to revoke approval"));
+  },
+  /** Core's AI status: the models the person may use and whether the OpenAI-compatible API is on; null when unread. */
+  getAiStatus: async () => {
+    const response = await coreClient.ai.status.$get();
+    return response.ok ? response.json() : null;
+  },
   listChatFiles: async (conversationId: string, signal?: AbortSignal) => {
     const response = await client.conversations[":conversationId"].files.$get(
       { param: { conversationId }, query: {} },

@@ -142,7 +142,7 @@ describe("Assistant frontend contracts", () => {
   test("frames structured memories as personalization", async () => {
     const [page, tabs, activity, client] = await Promise.all([
       read("./v2/AssistantPrefsV2.tsx"),
-      read("./v2/assistant-prefs-tabs.tsx"),
+      read("./v2/assistant-prefs-tabs.port.tsx"),
       read("./AssistantMemoryLearningActivity.tsx"),
       read("../api/client.ts"),
     ]);

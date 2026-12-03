@@ -19,7 +19,7 @@ import {
   createPersonalization,
   loadOpenAiApiAccess,
   SystemPromptTab,
-} from "./assistant-prefs-tabs";
+} from "./assistant-prefs-tabs.port";
 import { assistantV2Messages } from "./assistant-v2-messages";
 
 /**
@@ -27,7 +27,7 @@ import { assistantV2Messages } from "./assistant-v2-messages";
  * "Gustav-Einstellungen": `.ohead` with its facts and tabs, `.sec` sections with their words on the left). The
  * address names the tab (`?prefs=<tab>`), so reload and Back keep it. Personalization is ported: its two switches save
  * with Cloud's `UnsavedBar`, its memories are rows with their deeds in a menu, the learning activity one press away.
- * Chat, System prompt, Approvals and API access are sections of the same form (`assistant-prefs-tabs.tsx`); Skills
+ * Chat, System prompt, Approvals and API access are sections of the same form (`assistant-prefs-tabs.port.tsx`); Skills
  * keep their v1 list and editor under the same head until their own port. Unsaved switches ask before another
  * tab opens. Styles: `styles/project.port.css` (head `.gp-*`, sections `.gs-*`) and `styles/prefs.port.css`.
  */
