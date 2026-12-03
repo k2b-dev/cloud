@@ -370,9 +370,11 @@ describe("Gruppen in the Cloud shell", () => {
         .getByRole("option", { name: /Hannah Stein/ })
         .first()
         .click();
+      // listen before the press: the group is made at once, so its first member request can come before any later wait
+      const filling = tab.waitForRequest((wanted) => wanted.url().endsWith(`/api/admin/core/groups/${made}/members`));
       await dialog.getByRole("button", { name: "Gruppe anlegen" }).click();
       // while the group is made and filled, nothing in the dialog can change what is being sent
-      await tab.waitForRequest((wanted) => wanted.url().endsWith(`/api/admin/core/groups/${made}/members`));
+      await filling;
       const name = dialog.getByRole("textbox", { name: "Gruppe" });
       expect(await name.isDisabled()).toBe(true);
       expect(await dialog.getByRole("textbox", { name: /Wofür/ }).isDisabled()).toBe(true);
