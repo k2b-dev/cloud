@@ -2,7 +2,7 @@ import type { SQL } from "bun";
 import { sql } from "../runtime/clients";
 import { appendAiWakeupEvent } from "./store";
 import type { AiWakeup, AiWakeupEvent, AiWakeupNoteSource } from "./wakeup-contracts";
-import { migrateAiWakeupCronRanges } from "./wakeup-cron-migration";
+import { migrateAiWakeupCronRanges, storedAlarmCron } from "./wakeup-cron-migration";
 import { describeAiWakeupRhythm } from "./wakeup-time";
 
 export type AiWakeupRow = {
@@ -25,7 +25,7 @@ export type AiWakeupRow = {
 export const publicAiWakeup = (row: AiWakeupRow, locale: string): AiWakeup => ({
   id: row.id,
   at: row.next_at?.toISOString() ?? null,
-  cron: row.cron,
+  cron: storedAlarmCron(row.cron),
   timezone: row.timezone,
   endsAt: row.ends_at?.toISOString() ?? null,
   note: row.note,
@@ -34,7 +34,7 @@ export const publicAiWakeup = (row: AiWakeupRow, locale: string): AiWakeup => ({
   status: row.status,
   missedReason: row.missed_reason,
   revision: Number(row.revision),
-  rhythm: describeAiWakeupRhythm(row.cron, locale),
+  rhythm: describeAiWakeupRhythm(storedAlarmCron(row.cron), locale),
 });
 
 export async function migrateAiWakeups() {

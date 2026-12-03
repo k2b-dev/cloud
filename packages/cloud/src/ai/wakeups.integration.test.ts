@@ -152,6 +152,37 @@ suiteFor(
     },
   );
 
+  test("note edits preserve a legacy Sunday alarm written after startup migration", async () => {
+    const own = await chat();
+    const alarm = await aiWakeups.create(own.shortId, { note: "Sunday alarm", cron: "0 9 * * 0", timezone: "UTC" }, subject, "en", now);
+    await migrateAiWakeups();
+    await sql`UPDATE ai.wakeups SET cron='0 9 * * 0-7' WHERE id=${alarm.id}::uuid`;
+    const listed = (await aiWakeups.list(own.shortId, subject, "en")).items[0];
+    const edited = await aiWakeups.update(own.shortId, alarm.id, { revision: alarm.revision, note: "Changed note" }, subject, "en", now);
+    expect(edited).toMatchObject({ cron: "0 9 * * 0", at: "2026-11-22T09:00:00.000Z", note: "Changed note" });
+    expect(listed).toMatchObject({ cron: "0 9 * * 0", rhythm: "Sundays 09:00" });
+    expect((await sql`SELECT cron FROM ai.wakeups WHERE id=${alarm.id}::uuid`)[0].cron).toBe("0 9 * * 0");
+  });
+
+  test("tick preserves a legacy Sunday alarm written after startup migration", async () => {
+    const own = await chat();
+    const alarm = await aiWakeups.create(own.shortId, { note: "Sunday alarm", cron: "0 9 * * 0", timezone: "UTC" }, subject, "en", now);
+    await migrateAiWakeups();
+    await sql`UPDATE ai.wakeups SET cron='0 9 * * 0-7' WHERE id=${alarm.id}::uuid`;
+    const occurrence = new Date("2026-11-22T09:00:00.000Z");
+    setSystemTime(occurrence);
+    expect(await tick(occurrence)).toMatchObject({ queued: 1 });
+    expect((await aiWakeups.list(own.shortId, subject, "en")).items[0]).toMatchObject({
+      cron: "0 9 * * 0",
+      rhythm: "Sundays 09:00",
+      at: "2026-11-29T09:00:00.000Z",
+      status: "active",
+      missedReason: null,
+    });
+    expect((await sql`SELECT cron FROM ai.wakeups WHERE id=${alarm.id}::uuid`)[0].cron).toBe("0 9 * * 0");
+    expect(await sql`SELECT 1 FROM ai.queued_messages WHERE id=${aiWakeupOccurrenceId(alarm.id, occurrence)}::uuid`).toHaveLength(1);
+  });
+
   test("new Sunday ranges keep their current meaning across later startup migrations", async () => {
     const own = await chat();
     const alarm = await aiWakeups.create(

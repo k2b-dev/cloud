@@ -404,7 +404,9 @@ as `5-1` to explicit lists (`5,6,0,1`) at each startup, preserving their next
 occurrence and legacy step semantics. This includes the former Sunday-only
 meaning of `0-7` and the extra Sunday in stepped ranges such as `2-7/2`.
 The scan filters for stored weekday ranges, so later starts also cover values
-written by older replicas during a rolling upgrade. New alarms store
+written by older replicas during a rolling upgrade. Edits, ticks and API
+reads also normalize those legacy values before using them, covering writes
+that arrive after the startup scan. New alarms store
 Sunday-ended ranges explicitly using the current cron semantics, so a later
 startup does not reinterpret them.
 
