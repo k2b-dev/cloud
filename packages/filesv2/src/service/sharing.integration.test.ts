@@ -14,6 +14,7 @@ import { shares, shareTokenHash } from "../data/shares";
 import { migrateSharing } from "../data/sharing-migration";
 import { sameUploadExecution, sameUploadOptions, uploads } from "../data/uploads";
 import { migrate } from "../migrate";
+import { sealCursor } from "./cursor-seal";
 import { FilesError } from "./errors";
 import { connectFilegate } from "./filegate-facade";
 import { createSharingService, type SharingAccess } from "./sharing";
@@ -527,6 +528,11 @@ suite("share authority, public privacy and durable inbox budgets", () => {
     await service.publicInboxCommit(token(first), opened.id);
     expect((await service.publicShare(token(first), "inbox")).uploadedNames).toEqual(["received.txt"]);
     expect((await service.publicShare(token(second), "inbox")).uploadedNames).toEqual([]);
+    // a continuation names no upload: it is sealed for its inbox, and an upload's ID or another inbox's cursor does not open
+    const own = sealCursor({ after: opened.id }, JSON.stringify(["inbox", first.id]));
+    expect((await service.publicShare(token(first), "inbox", { after: own })).uploadedNames).toEqual([]);
+    for (const after of [opened.id, sealCursor({ after: opened.id }, JSON.stringify(["inbox", second.id]))])
+      await expect(service.publicShare(token(first), "inbox", { after })).rejects.toMatchObject({ code: "cursor_invalid" });
   });
   test("shared folder pages filter unreadable children and reject paths outside the selection", async () => {
     const share = await create({ kind: "download", paths: ["Docs"] });

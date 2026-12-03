@@ -1,11 +1,17 @@
-import { afterEach, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, expect, mock, test } from "bun:test";
 import { assertDiscussionContainersPage } from "@k2b/cloud/capabilities/testing";
 import { type CapabilityExecutionContext, DiscussionContainersDataSchema, DiscussionContainersInputSchema } from "@k2b/cloud/contracts";
 
+import { stubConnections } from "../../../scripts/fixtures/platform";
 import { testActor } from "../test/files-call";
+
+// continuations are sealed with a key of the platform's secret
+const secret = stubConnections();
+afterAll(() => secret.mockRestore());
 
 const calls: unknown[] = [];
 let denied = false;
+let bases = [{ id: "a" }, { id: "b" }];
 
 const context: CapabilityExecutionContext = {
   actor: testActor,
@@ -36,7 +42,7 @@ mock.module("./service", () => ({
   filesService: {
     baseNames: async () => {
       if (denied) throw new FilesError("forbidden", 403);
-      return [{ id: "a" }, { id: "b" }];
+      return bases;
     },
     discussionFolderPage: async (call: unknown, input: { baseId: string; after?: string }) => {
       expect(call).toBe(context);
@@ -54,6 +60,7 @@ const { discussionQueries } = await import("./discussion-capabilities");
 const query = discussionQueries["folder.containers"];
 afterEach(() => {
   denied = false;
+  bases = [{ id: "a" }, { id: "b" }];
   calls.length = 0;
 });
 
@@ -89,4 +96,22 @@ test("caller permission denial remains a visible failure under the incoming iden
   denied = true;
   await expect(query.run(DiscussionContainersInputSchema.parse({}), context)).rejects.toMatchObject({ code: "forbidden", status: 403 });
   expect(calls).toEqual([context]);
+});
+
+test("a continuation opens only for its reader, unchanged, while its storage is still theirs", async () => {
+  const first = await query.run(DiscussionContainersInputSchema.parse({ limit: 1 }), context);
+  if (!first.ok) throw new Error(first.error.message);
+  const next = first.data.data.next!;
+  expect((await query.run(DiscussionContainersInputSchema.parse({ limit: 1, cursor: next }), context)).ok).toBe(true);
+  // one bit of it changed
+  const sealed = Buffer.from(next.slice("c1.".length), "base64url");
+  sealed[sealed.length - 1]! ^= 1;
+  const changed = `c1.${sealed.toString("base64url")}`;
+  expect((await query.run(DiscussionContainersInputSchema.parse({ limit: 1, cursor: changed }), context)).ok).toBe(false);
+  // another reader
+  const other = { ...context, accessSubject: { type: "user" as const, userId: "someone-else" } };
+  expect((await query.run(DiscussionContainersInputSchema.parse({ limit: 1, cursor: next }), other)).ok).toBe(false);
+  // the storage it continues is no longer the reader's
+  bases = [{ id: "b" }];
+  expect((await query.run(DiscussionContainersInputSchema.parse({ limit: 1, cursor: next }), context)).ok).toBe(false);
 });

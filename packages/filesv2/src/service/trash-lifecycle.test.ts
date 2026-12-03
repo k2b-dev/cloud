@@ -352,6 +352,28 @@ describe("recoverable trash lifecycle", () => {
     f.denied.add("home/alice/report.txt");
     await expect(f.service.restoreTrash(testCall(actor), { baseId: base.id, id })).rejects.toMatchObject({ code: "permission_denied" });
   });
+  test("restoring an entry the person may not read answers as a missing one, before its state is weighed, also on resumption", async () => {
+    const f = fixture();
+    const removed = await f.service.remove(testCall(actor), { baseId: base.id, paths: ["report.txt"] });
+    const id = removed.entries[0]!.id;
+    const row = [...f.rows.values()][0]!;
+    const trashed = `home/alice/${row.trashed}`;
+    // unreadable now, and changed since it was deleted: whether it may be read is asked first
+    f.denied.add(trashed);
+    f.nodes.set(trashed, { ...node(trashed), size: 99 });
+    await expect(f.service.restoreTrash(testCall(actor), { baseId: base.id, id })).rejects.toMatchObject({
+      code: "not_found",
+      status: 404,
+    });
+    // a restore that stopped half-way resumes through the same rule
+    row.state = "restoring";
+    row.restore_path = "report.txt";
+    await expect(f.service.restoreTrash(testCall(actor), { baseId: base.id, id })).rejects.toMatchObject({
+      code: "not_found",
+      status: 404,
+    });
+    expect(f.calls.filter((call) => call === "move")).toHaveLength(1);
+  });
   test("journal snapshots with a Filegate 6.1 node id still recover when Filegate 7 omits the id", async () => {
     const f = fixture();
     f.setFailFinish(true);

@@ -1018,8 +1018,8 @@ managed-root preconditions, retained upload results, and sorting/filtering befor
 pagination. Follow the [Filegate upgrade procedure](/en/docs/operations/deployment-requirements#upgrade-filegate-to-710)
 before updating Files.
 
-Listing, search, trash and shared-folder cursors are sealed and bound to the
-listing they continue and to its reader. After the update that seals them, a
+Listing, search, trash, discussion-folder, shared-folder and inbox-name cursors
+are sealed and bound to the listing they continue and to its reader. After the update that seals them, a
 cursor from before the update answers `cursor_invalid` (409; `invalid_cursor`
 for the trash) once, and clients start again from the first page. Reading a file
 or folder that FreeIPA Unix permissions do not let the caller read answers

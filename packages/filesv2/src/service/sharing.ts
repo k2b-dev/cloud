@@ -606,9 +606,17 @@ export function createSharingService<T extends SharingAccess>(deps: SharingDepen
       };
       if (kind === "inbox") {
         if (row.show_upload_names) {
-          const page = await uploads.names(row.id, input.after);
+          // the names' continuation is sealed for this inbox (`cursor-seal.ts`): it names no upload
+          const listing = JSON.stringify(["inbox", row.id]);
+          let after: string | undefined;
+          if (input.after) {
+            const cursor = z.object({ after: z.string().max(512) }).safeParse(openCursor(input.after, listing));
+            if (!cursor.success) throw new FilesError("cursor_invalid", 409);
+            after = cursor.data.after;
+          }
+          const page = await uploads.names(row.id, after);
           result.uploadedNames = page.items;
-          result.next = page.next;
+          result.next = page.next ? sealCursor({ after: page.next }, listing) : null;
         }
       } else if (path) {
         if (!contains(row, path)) throw new FilesError("not_found", 404);

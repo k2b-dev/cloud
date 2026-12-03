@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
 import { bindView, validateBlocks } from "@k2b/cloud/blocks";
 import { capabilityCallFromTool, capabilityToolInputSchema, normalizeCapabilityCall } from "@k2b/cloud/capabilities/server";
 import { assertResourceOpenLink, assertResourceView, compileCapabilityManifest } from "@k2b/cloud/capabilities/testing";
@@ -20,6 +20,7 @@ import {
 } from "@k2b/cloud/contracts";
 import * as cloudServices from "@k2b/cloud/services";
 import { FilegateError } from "@k2b/filegate";
+import { stubConnections } from "../../../scripts/fixtures/platform";
 import { errorMessage } from "./api/messages";
 import type { DirectoryResult, FileEntry } from "./contracts";
 import { capabilityCall } from "./files-call";
@@ -1647,6 +1648,12 @@ test("every Query people see says in English and German what it did once it fini
 });
 
 describe("Files discussions contract", () => {
+  // continuations are sealed with a key of the platform's secret
+  let secret: ReturnType<typeof stubConnections> | undefined;
+  beforeAll(() => {
+    secret = stubConnections();
+  });
+  afterAll(() => secret?.mockRestore());
   test("the catalog declares a compatible role without recursive types or activity", async () => {
     const { compileCapabilityManifest } = await import("@k2b/cloud/capabilities/testing");
     const manifest = compileCapabilityManifest("filesv2", filesCapabilities);
