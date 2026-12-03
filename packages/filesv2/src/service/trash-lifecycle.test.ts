@@ -1,12 +1,18 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import type { RequestActor } from "@k2b/cloud/server";
 import { FilegateError, type Node, type TransferState } from "@k2b/filegate";
+import { stubConnections } from "../../../../scripts/fixtures/platform";
 import { testCall } from "../../test/files-call";
 import type { BaseSummary } from "../contracts";
 import type { TrashRow, trash } from "../data/trash";
 import { normalizeSelection, runFileBatch } from "./batches";
+import { sealCursor } from "./cursor-seal";
 import { FilesError } from "./errors";
 import { createTrashLifecycle, type TrashAuthority, type TrashLocation } from "./trash-lifecycle";
+
+// trash continuations are sealed with a key of the platform's secret
+const secret = stubConnections();
+afterAll(() => secret.mockRestore());
 
 const actor: Extract<RequestActor, { kind: "user" }> = {
   kind: "user",
@@ -441,12 +447,19 @@ describe("recoverable trash lifecycle", () => {
     expect(row.state).toBe("restored");
     expect(row.error_code).toBeNull();
   });
-  test("encoded filesystem cursors allow the full Filegate cursor length", async () => {
+  test("sealed filesystem cursors allow the full Filegate cursor length, and only for the trash they were sealed for", async () => {
     const f = fixture();
     f.nodes.set("home/alice/trash", node("home/alice/trash", true));
-    const after = Buffer.from(JSON.stringify({ phase: "filesystem", after: "a".repeat(8192) })).toString("base64url");
+    const after = sealCursor({ phase: "filesystem", after: "a".repeat(8192) }, "trash:00000000-0000-4000-8000-000000000002");
     expect(after.length).toBeGreaterThan(8192);
+    expect(after.length).toBeLessThanOrEqual(16384);
     await expect(f.service.trash(testCall(actor), { baseId: base.id, after })).resolves.toMatchObject({ entries: [], next: null });
+    // a cursor of another storage's trash, and one written by hand, do not open
+    for (const other of [
+      sealCursor({ phase: "filesystem" }, "trash:00000000-0000-4000-8000-000000000003"),
+      Buffer.from(JSON.stringify({ phase: "filesystem" })).toString("base64url"),
+    ])
+      await expect(f.service.trash(testCall(actor), { baseId: base.id, after: other })).rejects.toMatchObject({ code: "invalid_cursor" });
     await expect(f.service.trash(testCall(actor), { baseId: base.id, after: "a".repeat(16385) })).rejects.toMatchObject({
       code: "invalid_cursor",
     });

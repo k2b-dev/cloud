@@ -765,8 +765,10 @@ outside the base or in its trash. If the base is one of the actor's but cannot
 be used, for example because of a binding conflict, every ID in it answers like
 any path there: 403 with the reason. Storage outages and network failures stay
 `unavailable` (503), so a short Filegate outage never looks like a deleted
-file. After resolution, the path checks answer as for any path, for example
-403 when FreeIPA Unix permissions deny the file. `/app/filesv2/ref/<id>` opens
+file. After resolution, the path checks answer as for any path: a file or
+folder that FreeIPA Unix permissions do not let the caller read answers
+`not_found` (404), like a missing one, and a folder on the way that may not be
+passed answers 403. `/app/filesv2/ref/<id>` opens
 the entry wherever it is now. **Copy Cloud reference** puts that link on the
 clipboard as plain text for stable refs; for path refs the text is a link to
 the folder with the entry selected.
@@ -1209,8 +1211,9 @@ state, shared lists, logs, and public shares. No storage URL construction is
 needed. Grids documents retain their own authenticated download links.
 
 A new lease request checks current storage membership and FreeIPA Unix
-permissions. A 403 is denied access; a 404 is a missing reference/file or a
-base no longer visible to the caller; `not_file` (400) rejects directories.
+permissions. A 403 is denied access to the base or to a folder on the way; a 404
+is a missing reference/file, a file the caller may not read, or a base no longer
+visible to the caller; `not_file` (400) rejects directories.
 `identity_changed` (409) requires refreshing access/identity state.
 Storage failure must remain an error rather than an empty list. After expiry
 or a failed transfer, discard the URL and request a fresh lease through the

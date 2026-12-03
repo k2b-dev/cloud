@@ -609,7 +609,13 @@ export function createFilesService(
         await checkUnix(root, joinPath(item.path, relative.split("/").slice(0, -1).join("/")), state.unix, 1, budget);
       throw error;
     }
-    if (item.area === "freeipa") await checkUnix(root, target, state.unix, node.directory ? 5 : 4, budget);
+    if (item.area === "freeipa")
+      await checkUnix(root, target, state.unix, node.directory ? 5 : 4, budget).catch((error: unknown) => {
+        // The stat above already passed every folder on the way, so the person may see what this folder holds; an
+        // entry there they may not read answers as a missing one does, as the listings leave it out.
+        if (relative && error instanceof FilesError && error.code === "forbidden") throw new FilesError("not_found", 404);
+        throw error;
+      });
     if (directory !== undefined && node.directory !== directory) throw new FilesError(directory ? "not_directory" : "not_file", 400);
     return { root, inspection, target, relative, state, node, info };
   }

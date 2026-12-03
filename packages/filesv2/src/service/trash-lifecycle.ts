@@ -6,6 +6,7 @@ import { rootLockWait, withRootLock } from "../data/operations";
 import { type TrashRow, trash } from "../data/trash";
 import { journalAction, type UserFilesCall } from "./activity";
 import { operationError, runFileBatch } from "./batches";
+import { openCursor, sealCursor } from "./cursor-seal";
 import { FilesError } from "./errors";
 import { fileEntry } from "./file-entry";
 import type { FilesRoot } from "./filegate-facade";
@@ -38,15 +39,14 @@ const Cursor = z.discriminatedUnion("phase", [
   z.object({ phase: z.literal("records"), date: z.string().datetime(), id: z.string().uuid() }),
   z.object({ phase: z.literal("filesystem"), after: z.string().max(8192).optional() }),
 ]);
-const encode = (value: z.infer<typeof Cursor>) => Buffer.from(JSON.stringify(value)).toString("base64url");
-function decode(value?: string): z.infer<typeof Cursor> | undefined {
+/** A trash page's continuation, sealed for the trash of one storage (`cursor-seal.ts`). */
+const encode = (value: z.infer<typeof Cursor>, bindingId: string) => sealCursor(value, `trash:${bindingId}`);
+function decode(value: string | undefined, bindingId: string): z.infer<typeof Cursor> | undefined {
   if (!value) return undefined;
   if (value.length > 16384) throw new FilesError("invalid_cursor");
-  try {
-    return Cursor.parse(JSON.parse(Buffer.from(value, "base64url").toString()));
-  } catch {
-    throw new FilesError("invalid_cursor");
-  }
+  const cursor = Cursor.safeParse(openCursor(value, `trash:${bindingId}`));
+  if (!cursor.success) throw new FilesError("invalid_cursor");
+  return cursor.data;
 }
 async function stat(root: Pick<FilesRoot, "stat">, path: string): Promise<Node | null> {
   try {
@@ -207,13 +207,13 @@ export function createTrashLifecycle(
     ): Promise<{ base: BaseSummary; entries: TrashEntry[]; next: string | null }> {
       const actor = call.actor;
       const current = await authorize(actor, input.baseId, "", "read");
-      const cursor = decode(input.after);
+      const cursor = decode(input.after, current.bindingId);
       const entries: TrashEntry[] = [];
       /** Who deleted each listed entry, by entry ID; their names are looked up once for the page. */
       const deleters = new Map<string, string>();
       if (cursor?.phase !== "filesystem") {
         const rows = await store.list(current.bindingId, cursor?.phase === "records" ? cursor : undefined, PAGE_SIZE + 1);
-        if (rows.length === 0) return this.trash(call, { ...input, after: encode({ phase: "filesystem" }) });
+        if (rows.length === 0) return this.trash(call, { ...input, after: encode({ phase: "filesystem" }, current.bindingId) });
         for (const listed of rows.slice(0, PAGE_SIZE)) {
           let row = listed;
           if (row.root !== current.rootName || (row.server_url !== null && row.server_url !== current.serverUrl)) continue;
@@ -267,8 +267,8 @@ export function createTrashLifecycle(
           }),
           next:
             rows.length > PAGE_SIZE && last
-              ? encode({ phase: "records", date: last.cursor_date ?? last.deleted_at.toISOString(), id: last.id })
-              : encode({ phase: "filesystem" }),
+              ? encode({ phase: "records", date: last.cursor_date ?? last.deleted_at.toISOString(), id: last.id }, current.bindingId)
+              : encode({ phase: "filesystem" }, current.bindingId),
         };
       }
       const trashPath = joinPath(current.basePath, "trash");
@@ -294,7 +294,7 @@ export function createTrashLifecycle(
           state: "trashed",
         });
       }
-      return { base: current.base, entries, next: page.next ? encode({ phase: "filesystem", after: page.next }) : null };
+      return { base: current.base, entries, next: page.next ? encode({ phase: "filesystem", after: page.next }, current.bindingId) : null };
     },
     /**
      * One recoverable entry, for an approval review that must name what it restores. It applies the listing's
