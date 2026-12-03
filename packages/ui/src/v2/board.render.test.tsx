@@ -34,6 +34,19 @@ test("the server renders every tile in its order and size, with head, link and c
   expect(html).not.toContain("k2-board-tools");
 });
 
+test("a source that only repeats the tile's name is left out, in the head and in its name", () => {
+  const html = markup({
+    tiles: [
+      { id: "weather", title: "Wetter", source: "Wetter", icon: "cloud", size: "medium" },
+      { id: "notes", title: "Weather ", source: "weather", icon: "cloud", size: "medium" },
+      { id: "today", title: "Heute", source: "Spaces", icon: "calendar", size: "large" },
+    ],
+  });
+  expect(html.match(/k2-board-source/g)).toHaveLength(1);
+  expect(html).toContain('aria-label="Wetter"');
+  expect(html).toContain('aria-label="Heute, Spaces"');
+});
+
 test("arranged on the server: the tools are there from the first paint", () => {
   const html = markup({ arrange: { onOrder: () => {}, onSize: () => {}, onRemove: () => {} } });
   expect(html).toContain("data-arranged");
