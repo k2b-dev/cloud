@@ -329,7 +329,9 @@ export const BrowseQuerySchema = BrowseOptionsSchema.extend({
   after: z.string().max(16384).optional(),
 });
 /** The folder listing of the browser: `facts=1` gives each entry its listing facts (one more read per page). */
-export const FolderQuerySchema = BrowseQuerySchema.extend({ facts: z.enum(["1"]).optional() });
+export const FolderQuerySchema = BrowseQuerySchema.extend({
+  facts: z.enum(["1"]).optional().describe("1: each entry carries its listing facts (last content author, own active download links)."),
+});
 export const DownloadInputSchema = z.object({ path: z.string().min(1).max(4096) });
 /**
  * A single-file lease. `intent` says why it is asked for: `open` to show the file (a preview, the browser's viewer,
