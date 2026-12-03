@@ -80,7 +80,7 @@ function refused(error: unknown, table: Table): Result<never, RecordRefusal> {
       // Rule refusals keep their code (required, check, unique, locked, query, search, …) for the screen to word.
       return fail({
         code: error.code.toUpperCase(),
-        message: table.rules.checks?.find((rule) => rule.name === error.details?.rule)?.message ?? error.message,
+        message: table.rules.checks?.find((rule) => rule.name === error.details?.rule)?.message || error.message,
         status: 400,
         ...(error.details ? { details: error.details } : {}),
       });
