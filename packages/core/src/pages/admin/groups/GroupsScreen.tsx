@@ -178,7 +178,7 @@ export default function GroupsScreen(props: GroupsScreenProps) {
                   label={t().groups}
                   items={entries()}
                   rowKey={(entry) => entry.id}
-                  restoreKey="admin-groups"
+                  restoreKey={`admin-groups:${list.pages()[0]?.source ?? search()}`}
                   marked
                   // two lines beside an open group
                   lines={props.open ? 2 : 1}
@@ -196,18 +196,17 @@ export default function GroupsScreen(props: GroupsScreenProps) {
                       : undefined
                   }
                   paging={list}
-                >
-                  {(entry, index) => (
+                  row={(entry, index) => (
                     <GroupRow
                       ctx={ctx()}
-                      entry={entry}
+                      entry={entry()}
                       opens={admin()}
-                      href={groupsHref(search(), entry.id)}
-                      current={props.open?.id === entry.id}
-                      last={lastOf(index)}
+                      href={groupsHref(search(), entry().id)}
+                      current={props.open?.id === entry().id}
+                      last={lastOf(index())}
                     />
                   )}
-                </VirtualList>
+                />
               </Show>
             </div>
           </Canvas>

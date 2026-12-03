@@ -76,6 +76,8 @@ export type MailReplyFrameParts = {
   top: JSX.Element;
   /** The text with its attachments, signature and quote, as one scrolling surface. */
   body: JSX.Element;
+  /** Puts the caret at the end of the text and focuses it: a click into the empty room of the writing surface. */
+  focusEnd: () => void;
   /** Where a shared draft says why Send waits, right above the bar. */
   hint: JSX.Element;
   tools: {

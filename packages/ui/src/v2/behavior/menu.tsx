@@ -57,6 +57,12 @@ export type MenuLevelParts = {
   onChoice: (group: string, choose: (value: string) => void) => () => void;
   /** Closes the whole menu, as choosing an entry does; for a panel that picks something. */
   close: () => void;
+  /**
+   * Opens or closes the menu from a press of its button without moving the focus: the entries stay where the focus
+   * is not, for a menu that leaves the focus in an editor (`Menu keepFocus`). Core's own press opens with the focus on
+   * the first entry.
+   */
+  toggleQuietly: (event: Event) => void;
 };
 
 /** The receivers of a menu's choices, by the name of their radio group; one for a menu and its submenus. */
@@ -164,6 +170,11 @@ const levelParts = (handle: MenuHandle, choices: Choices): MenuLevelParts => {
       };
     },
     close: () => handle.api.action(undefined),
+    toggleQuietly: (event) => {
+      if (handle.api.isOpen()) handle.api.hide({ reason: "trigger-press", event, focus: false });
+      // opened as by hovering: core's popup then places no focus of its own either (a touch would focus the menu)
+      else handle.api.show({ focus: "none", event, by: "hover", reason: "trigger-press" });
+    },
   };
 };
 
@@ -172,6 +183,8 @@ export function useMenuLevels(
   options: () => OverlayOptions & {
     /** `sheet`: from the bottom of the screen, a submenu shows in its parent's place; `popover` by default. */
     presentation?: "popover" | "sheet";
+    /** `false`: a press beside the menu reaches what it hits (and closes the menu); core's `"pointer"` by default. */
+    modal?: boolean;
   } = () => ({}),
 ): MenuLevelParts {
   // A pending item announces that it is waiting; core's own text is English only.

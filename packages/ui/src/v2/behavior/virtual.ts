@@ -1,8 +1,9 @@
 import type { InfiniteQueryResult } from "@k2b/stdlib/solid";
 import { createVirtualizer, type VirtualItem } from "@ui-sdk/core";
-import { batch, createComputed, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js";
+import { batch, createComputed, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js";
 import { announce } from "../announce";
 import { heights } from "../tokens";
+import { layerOrigin } from "./layer-origin";
 
 /** The app owns query pages and rows; UI consumes only its continuation state. */
 export type VirtualPaging = Pick<InfiniteQueryResult<unknown>, "hasMore" | "loadingMore" | "error" | "loadMore">;
@@ -113,8 +114,45 @@ export const VIRTUAL_PREFETCH_PX = 600;
 export const virtualTailHeight = (rowHeight: number, failed: boolean) => (failed ? heights.status : 3 * rowHeight);
 
 export type VirtualOptions = {
-  /** Stable within the URL; stores offset and loaded count, never domain data, for reload/back. */
+  /**
+   * Names what the list shows, and the list keeps its place (offset and loaded count, never domain data) under it for
+   * reload and Back. Derive it from everything that changes the rows, such as the route, a folder's ID or a filter: two
+   * lists, or two states of one list, with the same key share one place. When it changes, the list keeps its last look
+   * under the old key and comes back to the place under the new one. Session storage keeps the latest 50 places.
+   */
   restoreKey: string;
+};
+
+/** Session storage of the places: one entry per `restoreKey`, and the keys from the oldest to the latest. */
+const PLACES = "k2-virtual";
+/**
+ * A place is of use while what it belongs to can come back with Back and Forward, and browsers keep a tab's history to
+ * 50 entries.
+ */
+const KEPT_PLACES = 50;
+type Place = { offset: number; count: number };
+const isPlace = (value: unknown): value is Place =>
+  typeof value === "object" &&
+  value !== null &&
+  "offset" in value &&
+  "count" in value &&
+  typeof value.offset === "number" &&
+  Number.isFinite(value.offset) &&
+  value.offset >= 0 &&
+  typeof value.count === "number" &&
+  Number.isSafeInteger(value.count) &&
+  value.count >= 0;
+const placeOf = (key: string): Place | undefined => {
+  const stored: unknown = JSON.parse(sessionStorage.getItem(`${PLACES}:${key}`) ?? "null");
+  return isPlace(stored) ? { offset: stored.offset, count: stored.count } : undefined;
+};
+const keepPlace = (key: string, place: Place) => {
+  sessionStorage.setItem(`${PLACES}:${key}`, JSON.stringify(place));
+  const stored: unknown = JSON.parse(sessionStorage.getItem(PLACES) ?? "[]");
+  const order = Array.isArray(stored) ? stored.filter((entry): entry is string => typeof entry === "string" && entry !== key) : [];
+  order.push(key);
+  for (const old of order.splice(0, Math.max(0, order.length - KEPT_PLACES))) sessionStorage.removeItem(`${PLACES}:${old}`);
+  sessionStorage.setItem(PLACES, JSON.stringify(order));
 };
 
 /** Solid adapter for ui-sdk's one virtualizer; adds restoration, sticky heads and fixed-distance paging. */
@@ -180,8 +218,40 @@ export const useVirtualRows = (options: {
   let scroller: HTMLElement | undefined;
   let core: ReturnType<typeof createVirtualizer> | undefined;
   let frame = 0;
-  let storageKey: string | undefined;
-  let saved: { offset: number; count: number } | undefined;
+  /** The list's last look: its offset and how many rows it held, and the `restoreKey` it was shown under. */
+  let saved: Place | undefined;
+  let shownKey: string | undefined;
+  /** Keeps the list's last look under `key`. */
+  const keepUnder = (key: string | undefined) => {
+    if (!key || !saved || restore()) return;
+    try {
+      keepPlace(key, saved);
+    } catch {
+      /* Storage is optional. */
+    }
+  };
+  // The app names what the list shows: the last look stays with the old name, and the list comes back to the new one's.
+  createComputed(
+    on(
+      () => options.restoreKey?.(),
+      (key) => {
+        if (!mounted()) return;
+        // (`on` with `defer` gives no previous value on its first change, so the list keeps its own)
+        keepUnder(shownKey);
+        shownKey = key;
+        saved = undefined;
+        let place: Place | undefined;
+        try {
+          place = key ? placeOf(key) : undefined;
+        } catch {
+          /* An unavailable snapshot keeps the list where it is. */
+        }
+        // the old name's restore, if one still runs, is over
+        setRestore(place);
+      },
+      { defer: true },
+    ),
+  );
   let recycling = false;
   let recycleVersion = 0;
   let retainedFocus: HTMLElement | undefined;
@@ -253,14 +323,9 @@ export const useVirtualRows = (options: {
   const schedule = () => {
     if (!frame) frame = requestAnimationFrame(read);
   };
-  const save = () => {
-    if (!storageKey || !saved || restore()) return;
-    try {
-      sessionStorage.setItem(storageKey, JSON.stringify(saved));
-    } catch {
-      /* Storage is optional. */
-    }
-  };
+  // under the key its last look was shown under: a new key and the list's end can come in one batch, and the cleanup
+  // then already reads the new key
+  const save = () => keepUnder(shownKey);
   onMount(() => {
     // An initially empty Table has no root yet. Its later client-only rows must start bounded,
     // rather than constructing the whole dataset before the new root can connect.
@@ -334,24 +399,12 @@ export const useVirtualRows = (options: {
         connect(chooseScroller());
         place();
       };
-      const key = options.restoreKey?.();
+      const key = untrack(() => options.restoreKey?.());
+      shownKey = key;
       if (key) {
-        storageKey = `k2-virtual:${location.pathname}${location.search}:${key}`;
         try {
-          const value: unknown = JSON.parse(sessionStorage.getItem(storageKey) ?? "null");
-          if (
-            value &&
-            typeof value === "object" &&
-            "offset" in value &&
-            "count" in value &&
-            typeof value.offset === "number" &&
-            Number.isFinite(value.offset) &&
-            value.offset >= 0 &&
-            typeof value.count === "number" &&
-            Number.isSafeInteger(value.count) &&
-            value.count >= 0
-          )
-            setRestore({ offset: value.offset, count: value.count });
+          const place = placeOf(key);
+          if (place) setRestore(place);
         } catch {
           /* An unavailable snapshot starts at the server's first page. */
         }
@@ -373,23 +426,32 @@ export const useVirtualRows = (options: {
       });
       // Observe ancestors too: opening a contextual panel can change the owning scrollport without changing row height.
       for (let element: HTMLElement | null = root; element; element = element.parentElement) observer.observe(element);
+      /**
+       * The list's row that focus belongs to: the row holding it, or the row whose popup at the page's end (its context
+       * menu, `PageLayer`) holds it.
+       */
+      const owner = (target: EventTarget | null) => {
+        let element = target instanceof Element ? target : undefined;
+        while (element && !root.contains(element)) element = layerOrigin(element);
+        const row = element?.closest<HTMLElement>("[data-virtual-index]");
+        return row && root.contains(row) ? row : undefined;
+      };
       const focusIn = (event: FocusEvent) => {
-        if (!(event.target instanceof Element)) return;
-        const row = event.target.closest<HTMLElement>("[data-virtual-index]");
-        if (row && root.contains(row)) {
-          const index = Number(row.dataset.virtualIndex);
-          setFocus({ index, key: options.key?.(index) });
-        }
+        const row = owner(event.target);
+        if (!row) return;
+        const index = Number(row.dataset.virtualIndex);
+        setFocus({ index, key: options.key?.(index) });
       };
       const focusOut = (event: FocusEvent) => {
-        if (recycling || (event.relatedTarget instanceof Node && root.contains(event.relatedTarget))) return;
+        if (recycling || owner(event.relatedTarget)) return;
         // A keyed move can blur a still-mounted control. Let its owner restore it before dropping the focus pin.
         queueMicrotask(() => {
-          if (!root.contains(document.activeElement)) setFocus(undefined);
+          if (!owner(document.activeElement)) setFocus(undefined);
         });
       };
-      root.addEventListener("focusin", focusIn);
-      root.addEventListener("focusout", focusOut);
+      // on the document: the focus in a row's popup at the page's end is outside the list
+      document.addEventListener("focusin", focusIn);
+      document.addEventListener("focusout", focusOut);
       onCleanup(() => {
         recycleVersion++;
         retainedFocus = undefined;
@@ -407,8 +469,8 @@ export const useVirtualRows = (options: {
         window.removeEventListener("pagehide", save);
         window.removeEventListener("resize", measure);
         document.removeEventListener("click", save, true);
-        root.removeEventListener("focusin", focusIn);
-        root.removeEventListener("focusout", focusOut);
+        document.removeEventListener("focusin", focusIn);
+        document.removeEventListener("focusout", focusOut);
         core = undefined;
         scroller = undefined;
       });

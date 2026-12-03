@@ -1624,7 +1624,7 @@ const RecordBlock = (props: RecordHeadProps) => {
   return (
     <>
       <Show when={scrolls}>{(scrolls) => <RecordHeadLine {...props} problem={problem()} back={scrolls().back()} />}</Show>
-      <RecordHeadBlock {...props} problem={problem()} tabs={tabs()} tabsAfter={scrolls !== undefined} />
+      <RecordHeadBlock {...props} made={{ problem, tabs }} tabsAfter={scrolls !== undefined} />
       <Show when={scrolls && tabs()}>
         <div class="k2-ohead-tabs" data-sticks="">
           {tabs()}
@@ -1708,10 +1708,12 @@ const RecordHeadLine = (props: RecordHeadProps & { back?: Action }) => {
 };
 
 /**
- * The tinted block itself; with `tabsAfter` its tabs stand after it (a head that scrolls away). Its `problem` and
- * `tabs` come made once from `RecordBlock`.
+ * The tinted block itself; with `tabsAfter` its tabs stand after it (a head that scrolls away). Its problem and its
+ * tabs come made once from `RecordBlock` (`made`), which the line reads as well.
  */
-const RecordHeadBlock = (props: RecordHeadProps & { tabsAfter: boolean }) => {
+const RecordHeadBlock = (
+  props: Omit<RecordHeadProps, "problem" | "tabs"> & { made: { problem: () => JSX.Element; tabs: () => JSX.Element }; tabsAfter: boolean },
+) => {
   // its own deeds, made once (#5378)
   const actions = resolveChildren(() => props.actions);
   return (
@@ -1748,10 +1750,10 @@ const RecordHeadBlock = (props: RecordHeadProps & { tabsAfter: boolean }) => {
           </For>
         </dl>
       </Show>
-      <Show when={props.problem}>
+      <Show when={props.made.problem()}>
         <p class="k2-ohead-problem">
           <Icon name="alert-triangle" />
-          <span>{props.problem}</span>
+          <span>{props.made.problem()}</span>
         </p>
       </Show>
       <Show when={props.note}>
@@ -1766,8 +1768,8 @@ const RecordHeadBlock = (props: RecordHeadProps & { tabsAfter: boolean }) => {
           </div>
         )}
       </Show>
-      <Show when={props.tabs && !props.tabsAfter}>
-        <div class="k2-ohead-tabs">{props.tabs}</div>
+      <Show when={props.made.tabs() && !props.tabsAfter}>
+        <div class="k2-ohead-tabs">{props.made.tabs()}</div>
       </Show>
     </header>
   );

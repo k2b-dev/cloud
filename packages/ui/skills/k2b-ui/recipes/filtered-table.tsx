@@ -146,9 +146,10 @@ export default function FilteredOrders(props: Props) {
 }
 
 // The states Fibel's Example offers beside the default; the recipe test renders each one as well. `editor` opens the
-// editor of the status filter the way a person does, by pressing its statement.
+// editor of the status filter the way a person does, by pressing its statement. It is the only filter there: on the
+// phone several statements without room give way to the filter count, and one statement stays and shortens.
 export const states = {
   empty: () => <FilteredOrders rows={[]} address="status=done&amount=5000.." />,
   loading: () => <FilteredOrders loading />,
-  editor: { render: () => <FilteredOrders />, press: "Filter Status ist Offen oder In Arbeit bearbeiten" },
+  editor: { render: () => <FilteredOrders address="status=open,work" />, press: "Filter Status ist Offen oder In Arbeit bearbeiten" },
 };
