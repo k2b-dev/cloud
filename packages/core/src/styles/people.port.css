@@ -519,9 +519,16 @@ div.pl-line .pl-words > b {
   border-color: var(--k2-app-text);
   font-weight: 500;
 }
-.pl-grp:not([data-details]) > .pl-ctx,
-.pl-grp[data-details] > .pl-gmem {
+.pl-grp:not([data-details]) > .pl-ctx {
   display: none;
+}
+/* While the details show, the members keep their rows and lose only their height and their sight: a list that windows
+   its rows draws them when it shows again, inside a resize observer's delivery, and in the pane's flow that would grow
+   what stands above it within that delivery (WebKit: "ResizeObserver loop completed with undelivered notifications"). */
+.pl-grp[data-details] > .pl-gmem {
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
 }
 /* the head stays while the members scroll under it, under the parts' tabs; its name stands in the tab beside the
    details */
@@ -553,9 +560,13 @@ div.pl-line .pl-words > b {
   .pl-gtabs {
     display: none;
   }
-  .pl-grp:not([data-details]) > .pl-ctx,
-  .pl-grp[data-details] > .pl-gmem {
+  .pl-grp:not([data-details]) > .pl-ctx {
     display: block;
+  }
+  .pl-grp[data-details] > .pl-gmem {
+    height: auto;
+    overflow: visible;
+    visibility: visible;
   }
   .pl-grp > .pl-ctx {
     border-left: 1px solid var(--k2-line);
