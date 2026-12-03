@@ -109,7 +109,7 @@ const open = async (view: View, state: State, posts: string[] = []) => {
   const errors = pageErrors(tab);
   const document = (body: string) =>
     `<!doctype html><html lang="de" class="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Anhang herunterladen</title>` +
-    `<link rel="stylesheet" href="${origin}/ui/plex.css"><link rel="stylesheet" href="${origin}/ui/tabler.css"><style>${css}</style></head>` +
+    `<link rel="stylesheet" href="${origin}/ui/onest.css"><link rel="stylesheet" href="${origin}/ui/tabler.css"><style>${css}</style></head>` +
     `<body class="k2b-ui k2-ui" style="${rendered.style}">${body}</body></html>`;
   await tab.route(`${origin}/**`, async (route) => {
     const url = new URL(route.request().url());

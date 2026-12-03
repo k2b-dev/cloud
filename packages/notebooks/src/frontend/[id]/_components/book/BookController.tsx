@@ -358,7 +358,7 @@ export default function BookController(props: Props) {
         detail.cover(workspace.invalidate());
       }
     };
-    // Hiding or showing the sidebar rewraps the article; the same text stays at the top.
+    // A new width (a moved grip, a narrower window) rewraps the article; the same text stays at the top.
     const stopFollowing = article && scrollContainer ? followBookReadingPosition(article, scrollContainer) : () => {};
     // before the first snapshot every island still shows what the page arrived with, so there is nothing to send
     onCleanup(

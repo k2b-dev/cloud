@@ -170,16 +170,14 @@ for (const view of [wide, phone]) {
     try {
       await chip(tab, "👍").waitFor();
       const font = await group(tab).evaluate(async (element) => {
-        await document.fonts.load('13px "IBM Plex Sans"');
+        await document.fonts.load('13px "Onest"');
         return {
           family: getComputedStyle(element).fontFamily,
-          loaded: document.fonts.check('13px "IBM Plex Sans"'),
-          faces: [...document.fonts]
-            .filter((face) => face.family.includes("IBM Plex Sans") && face.status === "loaded")
-            .map((face) => face.weight),
+          loaded: document.fonts.check('13px "Onest"'),
+          faces: [...document.fonts].filter((face) => face.family.includes("Onest") && face.status === "loaded").map((face) => face.weight),
         };
       });
-      expect(font.family).toContain("IBM Plex Sans");
+      expect(font.family).toContain("Onest");
       expect(font.loaded).toBe(true);
       expect(font.faces).toContain("400");
       if (process.env.SPACES_REACTIONS_SHOTS) {

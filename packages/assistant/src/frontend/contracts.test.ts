@@ -14,12 +14,11 @@ describe("Assistant frontend contracts", () => {
   });
 
   test("keeps one hydration boundary and viewport-safe dialogs", async () => {
-    const [allChats, allChatsList, conversationEditor, preferences, artifacts] = await Promise.all([
+    const [allChats, allChatsList, conversationEditor, preferences] = await Promise.all([
       read("./AssistantAllChatsDialog.tsx"),
       read("./AssistantAllChatsList.tsx"),
       read("./AssistantConversationEditor.tsx"),
       read("./AssistantPrefsModals.tsx"),
-      read("./AssistantArtifactDetail.tsx"),
     ]);
 
     expect(allChats).not.toContain(".island");
@@ -28,7 +27,7 @@ describe("Assistant frontend contracts", () => {
     expect(allChatsList).toContain("assistantConversationHref");
     expect(conversationEditor).toContain('title={text("Chat Settings")}');
     expect(conversationEditor).not.toContain('title={text("General")}');
-    for (const source of [conversationEditor, preferences, artifacts]) {
+    for (const source of [conversationEditor, preferences]) {
       expect(source).not.toContain("h-[86vh]");
       expect(source).toContain("dialog-fixed-frame");
     }

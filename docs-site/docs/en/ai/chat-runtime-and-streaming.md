@@ -741,6 +741,9 @@ the local client tools against their declared output schema. Invalid output
 returns HTTP 400 naming the tool and first issue; the action remains pending.
 The route limits the JSON body to two fully escaped 512 KiB Bash streams plus
 a 64 KiB envelope. Other client tools keep their existing result contract.
+Local output schemas, including `CloudAiLocalBashOutputSchema`, are available
+from `@k2b/cloud/ai/browser` for clients validating saved results without
+loading the server runtime.
 
 Action responses are idempotent. Retrying the same response is safe and
 re-enqueues its continuation; a conflicting response for an already resolved

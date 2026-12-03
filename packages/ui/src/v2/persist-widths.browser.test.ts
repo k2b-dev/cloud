@@ -42,7 +42,7 @@ const open = async (attached: boolean, virtual = false) => {
     const sent = render(cookie, virtual);
     await route.fulfill({
       contentType: "text/html",
-      body: `<!doctype html><html><head>${sent.script}<link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui"><div id="root">${sent.html}</div><script>window.__widthsSnapshot=${JSON.stringify(sent.snapshot)}</script></body></html>`,
+      body: `<!doctype html><html><head>${sent.script}<link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui"><div id="root">${sent.html}</div><script>window.__widthsSnapshot=${JSON.stringify(sent.snapshot)}</script></body></html>`,
     });
   });
   const load = async () => {

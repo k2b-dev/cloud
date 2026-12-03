@@ -101,10 +101,10 @@ const ui = resolve(import.meta.dir, "../../../ui/dist");
 // the list rows, shaped with the fallback font after a late face arrives, until something restyles them.
 const fontPreloads = ["400", "500", "600"]
   .map((weight) => {
-    const file = new RegExp(`url\\(\\./fonts/(ibm-plex-sans-latin-${weight}-normal-[0-9a-f]+\\.woff2)\\)`).exec(
-      readFileSync(join(ui, "plex.css"), "utf8"),
+    const file = new RegExp(`url\\(\\./fonts/(onest-latin-${weight}-normal-[0-9a-f]+\\.woff2)\\)`).exec(
+      readFileSync(join(ui, "onest.css"), "utf8"),
     )?.[1];
-    if (!file) throw new Error(`The @k2b/ui Plex preset has no Latin IBM Plex Sans ${weight} face`);
+    if (!file) throw new Error(`The @k2b/ui Plex preset has no Latin Onest ${weight} face`);
     return `<link rel="preload" href="/ui/fonts/${file}" as="font" type="font/woff2" crossorigin>`;
   })
   .join("");
@@ -187,7 +187,7 @@ const pageHtml = (url: URL, cookieHeader: string | null = null) => {
     }),
   );
   // As in Cloud, the page owns the one workspace controller (its body marker), so workspaces do not install their own.
-  return `<!doctype html><html lang="${locale}" class="${theme}" style="--app-accent:#0f766e"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${fontPreloads}<link rel="stylesheet" href="/ui/plex.css"><link rel="stylesheet" href="/ui/tabler.css"><link rel="stylesheet" href="/mail-shell.css"><style>solid-client,solid-island{display:contents}</style><style>/* Like the Cloud shell on phones: the primary action is the round button beside the bottom bar, out of the head row. */@media not all and (min-width:48rem){.k2b-app-workspace__head-primary{position:fixed;z-index:11;right:12px;bottom:12px}}</style></head><body class="k2b-ui app-accent-scope" data-theme="${theme}" data-k2b-app-workspace-controller="global" style="margin:0;${appAccentStyle("#0f766e")}">${shell(url, html)}<script src="/mail-shell-controller.js"></script>${url.searchParams.has("navigation") ? '<button id="mailbox-navigation-test" style="position:fixed;bottom:12px;left:12px;z-index:12">Open mailbox navigation</button><script src="/mail-shell-navigation.js"></script>' : ""}<script type="module">
+  return `<!doctype html><html lang="${locale}" class="${theme}" style="--app-accent:#0f766e"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${fontPreloads}<link rel="stylesheet" href="/ui/onest.css"><link rel="stylesheet" href="/ui/tabler.css"><link rel="stylesheet" href="/mail-shell.css"><style>solid-client,solid-island{display:contents}</style><style>/* Like the Cloud shell on phones: the primary action is the round button beside the bottom bar, out of the head row. */@media not all and (min-width:48rem){.k2b-app-workspace__head-primary{position:fixed;z-index:11;right:12px;bottom:12px}}</style></head><body class="k2b-ui app-accent-scope" data-theme="${theme}" data-k2b-app-workspace-controller="global" style="margin:0;${appAccentStyle("#0f766e")}">${shell(url, html)}<script src="/mail-shell-controller.js"></script>${url.searchParams.has("navigation") ? '<button id="mailbox-navigation-test" style="position:fixed;bottom:12px;left:12px;z-index:12">Open mailbox navigation</button><script src="/mail-shell-navigation.js"></script>' : ""}<script type="module">
     import { measureGeometry, measurements, measureStrip, tabsSelector } from "/mail-shell-metrics.js";
     const geometry=()=>measureGeometry(measurements);
     const strip=()=>measureStrip(tabsSelector);
@@ -2562,7 +2562,7 @@ export const defineMailShellTests = (part: MailShellPart, screenshots: string | 
             const page = await open(`${boxPath}`, width, height, "reduce", async (page) => {
               await page.route(/\.woff2(\?|$)/, async (route) => {
                 // The text font late, the icon font later: the Events tab's icon then widens after the head settled.
-                await new Promise((done) => setTimeout(done, route.request().url().includes("ibm-plex") ? 300 : 700));
+                await new Promise((done) => setTimeout(done, route.request().url().includes("onest-") ? 300 : 700));
                 await route.continue();
               });
             });

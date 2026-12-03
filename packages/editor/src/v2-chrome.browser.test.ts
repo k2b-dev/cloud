@@ -29,11 +29,11 @@ beforeAll(async () => {
   // the fonts of the page as data, so icons and type draw without a server for font files
   const ui = resolve(import.meta.dir, "../../ui/node_modules");
   const plex = [400, 500, 600]
-    .map((weight) => resolve(ui, `@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-${weight}-normal.woff2`))
+    .map((weight) => resolve(ui, `@fontsource/onest/files/onest-latin-${weight}-normal.woff2`))
     .filter((path) => existsSync(path))
     .map(
       (path, index) =>
-        `@font-face{font-family:"IBM Plex Sans";font-weight:${[400, 500, 600][index]};font-display:block;src:url(data:font/woff2;base64,${readFileSync(path).toString("base64")}) format("woff2")}`,
+        `@font-face{font-family:"Onest";font-weight:${[400, 500, 600][index]};font-display:block;src:url(data:font/woff2;base64,${readFileSync(path).toString("base64")}) format("woff2")}`,
     )
     .join("");
   // the icon font's own stylesheet, as Cloud's page links it, with its font as data

@@ -78,6 +78,8 @@ domTest("the attach dialog's dropzone chooses through the shared chooser and upl
   } finally {
     window.removeEventListener(EDITOR_INSERT_ATTACHMENT_EVENT, onInsert);
     fetchSpy.mockRestore();
+    // the v2 dialog leaves with its closing timers
+    await dom.settlePopupTimers();
     dom.cleanup();
   }
 });

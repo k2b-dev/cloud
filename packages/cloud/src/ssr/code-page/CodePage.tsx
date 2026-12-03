@@ -419,6 +419,9 @@ function ReadyPage(props: {
       return t().headActivated({ version: active.number, date: props.text.short(code.activatedAt), name: code.activatedBy?.name ?? null });
     return t().headVersion({ version: active.number, name: active.createdBy?.name ?? null, date: props.text.short(active.createdAt) });
   };
+  // A version, its date and its author have any length, so the line stays one line. A sentence that explains a pause or
+  // a withdrawal wraps: cut, it would hide its reason on a phone.
+  const versionLine = () => !revoked() && !(paused() && pageState().code.pauseReason === "manual" && !!pageState().code.pausedAt);
   const waitingAction = () => !!pageState().waiting && ["submitted", "approved"].some((status) => status === pageState().waiting!.status);
   const replacementReady = () => revoked() && waitingAction() && switchOnReady(pageState());
   const needsNewVersion = () => revoked() && !replacementReady();
@@ -450,7 +453,11 @@ function ReadyPage(props: {
               </span>
             </span>
           </h1>
-          <p class="cloud-code__meta">
+          <p
+            class="cloud-code__meta"
+            data-one-line={versionLine() ? "" : undefined}
+            title={versionLine() ? `${place(props.data, props.text)} · ${meta()}` : undefined}
+          >
             {place(props.data, props.text)} · {meta()}
           </p>
         </div>

@@ -187,6 +187,8 @@ const LOCAL_CLIENT_TOOL_IDS = ["local_bash", ...AI_LOCAL_TOOL_NAMES.filter((name
 const inEmptyFolders = async <T>(run: () => Promise<T>): Promise<T> => {
   const folder = await realpath(await mkdtemp(join(tmpdir(), "assistant-cli-")));
   const cwd = process.cwd();
+  const previousState = process.env.XDG_STATE_HOME;
+  process.env.XDG_STATE_HOME = folder;
   const home = spyOn(os, "homedir").mockReturnValue(folder);
   process.chdir(folder);
   try {
@@ -194,6 +196,8 @@ const inEmptyFolders = async <T>(run: () => Promise<T>): Promise<T> => {
   } finally {
     process.chdir(cwd);
     home.mockRestore();
+    if (previousState === undefined) delete process.env.XDG_STATE_HOME;
+    else process.env.XDG_STATE_HOME = previousState;
     await rm(folder, { recursive: true, force: true });
   }
 };
