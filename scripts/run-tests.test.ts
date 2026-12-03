@@ -541,7 +541,8 @@ for (const mode of ["unit", "webkit", "integration"] as const) {
       // WebKit's measured p95 slowdown is 1.61x; reserve its full 2-minute warm-up:
       // 11 min * 1.61 + 2 min < the unchanged 20-minute execution budget (#1998).
       const targetMinutes = mode === "webkit" ? options.maxMinutes! * 0.55 : 15;
-      expect(shard.reduce((sum, suite) => sum + suiteWeight(suite.name, weights), 0)).toBeLessThanOrEqual(targetMinutes * 60);
+      const rank = unmeasuredRank(mode === "integration");
+      expect(shard.reduce((sum, suite) => sum + suiteWeight(suite.name, weights, rank), 0)).toBeLessThanOrEqual(targetMinutes * 60);
     }
     if (mode === "unit") {
       // One suite as large as the target fills a shard alone and leaves no room for a slow night: @k2b/ui rest was
