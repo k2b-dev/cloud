@@ -150,14 +150,23 @@ describe("Grids v2 table rules", () => {
     expect(must(await tableRules(id, "entries", manager)).schemaVersion).toBe(2);
     expect(must(await changeRules(id, "entries", change, manager))).toEqual({ id: "entries", schemaVersion: 3, rules: positive });
     expect(must(await getRecord(id, "entries", String(record.id), reader)).record).toEqual(record);
-    expect(status(await createRecord(id, "entries", { amount: -1 }, writer))).toBe(400);
-    expect(status(await updateRecord(id, "entries", String(record.id), { revision: 0, values: { amount: -1 } }, writer))).toBe(400);
+    for (const result of [
+      await createRecord(id, "entries", { amount: -1 }, writer),
+      await updateRecord(id, "entries", String(record.id), { revision: 0, values: { amount: -1 } }, writer),
+    ]) {
+      expect(result.ok ? result : result.error).toMatchObject({
+        code: "CHECK",
+        status: 400,
+        message: "Amount must be positive.",
+        details: { rule: "positive" },
+      });
+    }
     const engine = must(await openEngine(id));
     await expect(engine.insert({ id: "account:fixture" }, "entries", { amount: -1 })).rejects.toMatchObject({ code: "check" });
     await expect(
       engine.tx({ id: "account:fixture" }, [{ sql: "UPDATE entries SET amount = -1 WHERE id = ?", params: [Number(record.id)] }]),
     ).rejects.toMatchObject({ code: "check" });
-    expect((await schemaVersions(engine))[0]!.steps).toContainEqual({ kind: "edit_table", table: "entries" });
+    expect((await schemaVersions(engine))[0]!.steps).toEqual([{ kind: "edit_rules", table: "entries" }]);
     expect(status(await changeRules(id, "entries", change, manager))).toBe(409);
     expect(status(await previewRules(id, "entries", change, manager))).toBe(409);
   });
@@ -176,6 +185,39 @@ describe("Grids v2 table rules", () => {
     expect(must(await tableRules(id, "entries", manager))).toEqual({ id: "entries", schemaVersion: 2, rules: {} });
     expect(await before.audit("entries", Number(record.id))).toEqual(history);
     expect(must(await getRecord(id, "entries", String(record.id), reader)).record).toEqual(record);
+  });
+
+  rulesTest("numbered legacy drafts appear in the rule preview, while record refusals retain field and row details", async () => {
+    const id = await base();
+    const table: Table = {
+      ...entries,
+      fields: [
+        { name: "title", type: "text", required: true },
+        { name: "number", type: "sequence", prefix: "N-", width: 4 },
+        { name: "items", type: "list", maxItems: 3, fields: [{ name: "name", type: "text", required: true }] },
+      ],
+    };
+    await applySchema(
+      must(await openEngine(id)),
+      { id: "account:fixture" },
+      { version: 2, tables: [table] },
+      {
+        expectVersion: 2,
+        backupName: "v3",
+      },
+    );
+    const missing = await createRecord(id, "entries", {}, writer);
+    expect(missing.ok ? missing : missing.error).toMatchObject({ code: "REQUIRED", details: { field: "title" } });
+    const badRow = await createRecord(id, "entries", { title: "Invalid list", items: [{ name: "First" }, {}] }, writer);
+    expect(badRow.ok ? badRow : badRow.error).toMatchObject({ code: "LIST_ITEMS", details: { field: "items", row: 2 } });
+    const record = must(await createRecord(id, "entries", { title: "Legacy", number: "N-0042" }, writer)).record;
+    const change = { version: 3, rules: { finalise: { sequenceField: "number" } } };
+    expect(must(await previewRules(id, "entries", change, manager)).violations).toEqual([
+      { table: "entries", rows: 1, ids: [Number(record.id)] },
+    ]);
+    const saved = await changeRules(id, "entries", change, manager);
+    expect(saved.ok ? saved : saved.error).toMatchObject({ status: 409, code: "SCHEMA_SCHEMA_ROWS" });
+    expect(must(await tableRules(id, "entries", manager)).schemaVersion).toBe(3);
   });
 
   rulesTest("reading and previewing rules each cost one warm Postgres permission statement", async () => {
@@ -235,6 +277,17 @@ describe("Grids v2 table rules", () => {
             const saved = await call("PUT", "", change, writeHeaders);
             expect(saved.status).toBe(200);
             expect(z.object({ schemaVersion: z.number() }).parse(await saved.json()).schemaVersion).toBe(3);
+            const rejected = await router.request(`/api/grids/v2/bases/${id}/tables/entries/records`, {
+              method: "POST",
+              headers: { ...writeHeaders, "content-type": "application/json", "x-forwarded-for": uniqueCallerAddress() },
+              body: JSON.stringify({ values: { amount: -1 } }),
+            });
+            expect(rejected.status).toBe(400);
+            expect(await rejected.json()).toMatchObject({
+              code: "CHECK",
+              message: "Amount must be positive.",
+              details: { rule: "positive" },
+            });
             await writeKey("grids.v2_preview", false);
             await invalidateSettingsCache(["grids.v2_preview"]);
             try {

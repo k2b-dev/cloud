@@ -100,6 +100,19 @@ export function schemaChangeSuite(host: Host) {
       expect((await base.get("entry", id))!.number).toBe("N-0001");
     });
 
+    test("enabling finalisation reports existing number values with the same IDs the commit refuses", async () => {
+      const base = await empty();
+      await apply(base, withTables(base.schema.version, ledger));
+      const id = await base.insert(anna, "entry", { number: "N-0042" });
+      await base.insert(anna, "entry", { amount: 1 });
+      const before = await base.get("entry", id);
+      const next = withTables(base.schema.version, { ...ledger, rules: { finalise: { sequenceField: "number" } } });
+      expect((await previewSchema(base, next)).violations).toEqual([{ table: "entry", rows: 1, ids: [id] }]);
+      expect(await code(apply(base, next))).toBe("schema_rows");
+      expect(await base.get("entry", id)).toEqual(before);
+      expect(base.schema.version).toBe(2);
+    });
+
     test("new finalisation requirements reject existing final records and number-field changes preserve the sequence", async () => {
       const base = await empty();
       const finalisable: Table = { ...ledger, rules: { finalise: { sequenceField: "number" } } };

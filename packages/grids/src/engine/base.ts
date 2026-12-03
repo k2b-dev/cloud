@@ -334,12 +334,12 @@ export function computeRow(t: Table, input: Row): Row {
   for (const f of t.fields) {
     if (f.type === "list") {
       const items = row[f.name] ?? [];
-      if (!Array.isArray(items)) throw new GridsDbError(`${f.name} is not a list`, `list_${f.name}`);
-      row[f.name] = items.map((item: Row) => {
+      if (!Array.isArray(items)) throw new GridsDbError(`${f.name} is not a list`, `list_${f.name}`, undefined, { field: f.name });
+      row[f.name] = items.map((item: Row, index) => {
         try {
           return computeItem(f.fields, item);
         } catch (e) {
-          throw new GridsDbError(`${f.name}: ${(e as Error).message}`, `list_${f.name}`);
+          throw new GridsDbError(`${f.name}: ${(e as Error).message}`, `list_${f.name}`, undefined, { field: f.name, row: index + 1 });
         }
       });
     } else if (f.type === "sum") {
@@ -370,9 +370,9 @@ function checkFields(t: Table, row: Row) {
 /** A value of the field's kind; numbers are scaled integers, so anything a JavaScript number cannot hold exactly goes. */
 function checkValue(f: Field, v: unknown) {
   if (v === null || v === undefined) return;
-  if (!fitsShape(f, v)) throw new GridsDbError(`${f.name} does not take a value of this kind`, "value");
+  if (!fitsShape(f, v)) throw new GridsDbError(`${f.name} does not take a value of this kind`, "value", undefined, { field: f.name });
   if (["integer", "decimal", "money", "reference"].includes(f.type) && !Number.isSafeInteger(v))
-    throw new GridsDbError(`${f.name} is not a whole number in range`, "range");
+    throw new GridsDbError(`${f.name} is not a whole number in range`, "range", undefined, { field: f.name });
 }
 
 const jsonField = (f: Field | undefined) => !!f && (f.type === "list" || (f.type === "person" && !!f.multiple));

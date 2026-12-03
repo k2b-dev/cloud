@@ -6,13 +6,22 @@ import { compileSql, conditionSql, evaluate } from "./formula";
 import { MemoryHost } from "./memory-store";
 import type { BaseSchema, Field, Formula } from "./model";
 import { parseSchema, TableRulesSchema } from "./schema";
-import { type BaseStore, GridsDbError, type Host, type Result, type Statement } from "./store";
+import { type BaseStore, GridsDbError, gridsError, type Host, type Result, type Statement } from "./store";
 
 const code = async (p: Promise<unknown>) =>
   p.then(
     () => "ok",
     (e: unknown) => (e instanceof GridsDbError ? e.code : Promise.reject(e)),
   );
+
+test("SQLite and rsql rule errors retain identifiers after the second colon", () => {
+  expect(gridsError("conflict: statement 2: constraint failed: grids:check:rule_positive2:field_amount:row_12 (1811)", 2)).toMatchObject({
+    code: "check",
+    statementIndex: 2,
+    details: { rule: "positive2", field: "amount", row: 12 },
+  });
+  expect(gridsError("grids:locked")).toMatchObject({ code: "locked", details: undefined });
+});
 
 describe("rules compile to SQL that Grids writes itself", () => {
   const fields: Field[] = [

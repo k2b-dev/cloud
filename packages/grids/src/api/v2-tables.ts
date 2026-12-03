@@ -83,7 +83,17 @@ const TableNameSchema = z.object({ version: Version, name: label, recordName: z.
 const RulesChangeSchema = z.object({ version: Version, rules: TableRulesSchema }).strict();
 const RulesConfigSchema = z.object({ id: z.string(), schemaVersion: z.number(), rules: TableRulesSchema });
 
-const StepKind = z.enum(["add_table", "remove_table", "edit_table", "add_field", "remove_field", "change_type", "edit_field", "restore"]);
+const StepKind = z.enum([
+  "add_table",
+  "remove_table",
+  "edit_table",
+  "edit_rules",
+  "add_field",
+  "remove_field",
+  "change_type",
+  "edit_field",
+  "restore",
+]);
 const TableConfigSchema = z.object({
   id: z.string(),
   name: z.string(),
