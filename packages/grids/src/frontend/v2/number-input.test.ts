@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { type Field, scaleOf } from "../../engine/model";
 import { parseNumberInput, scaledText } from "./number-input";
+import { numberText, unitsOf } from "./record-values";
 
 // Cell input normalisation (bauplan "Exact numbers", rule d): what a person types becomes the scaled integer Grids
 // stores, exactly at the field's places, or a refusal with its reason; never a silent rounding.
@@ -45,5 +47,23 @@ describe("parseNumberInput", () => {
     expect(scaledText(2500, 3)).toBe("2.500");
     expect(scaledText(-1, 2)).toBe("-0.01");
     expect(scaledText(12, 0)).toBe("12");
+  });
+
+  test("every value reads back as the page writes it, with its unit or currency", () => {
+    const fields: Field[] = [
+      { name: "gewicht", type: "decimal", scale: 3, unit: "kg" },
+      { name: "satz", type: "decimal", scale: 2, unit: "%" },
+      { name: "preis", type: "money", currency: "CHF" },
+      { name: "betrag", type: "money", currency: "EUR", scale: 4 },
+      { name: "usd", type: "money", currency: "USD" },
+      { name: "menge", type: "integer" },
+    ];
+    for (const locale of ["de", "de-CH", "en", "fr"])
+      for (const field of fields)
+        for (const value of [0, 1, -1250, 123_456_789, 7_000_000_000]) {
+          const shown = numberText(field, value, locale);
+          const read = parseNumberInput(shown, locale, scaleOf(field), unitsOf(field, locale));
+          expect([locale, field.name, shown, read]).toEqual([locale, field.name, shown, { ok: true, value }]);
+        }
   });
 });

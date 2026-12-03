@@ -165,6 +165,15 @@
   gap: 8px;
   min-width: 0;
 }
+/* a problem of a field stands under its value, in the value's column, and names what to do */
+.gv-fl dd.gv-ferr {
+  grid-column: 2;
+  margin-top: -6px;
+  padding: 0 0 7px;
+  gap: 5px;
+  font: var(--k2-t-meta);
+  color: var(--k2-bad);
+}
 .gv-fl dd.gv-blk {
   display: block;
 }

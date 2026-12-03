@@ -23,6 +23,8 @@ export type TableScreenProps = {
   page: V2RecordPage;
   /** The day the page was read (`YYYY-MM-DD`): days of its year stand without their year. */
   today: string;
+  /** The viewer's time zone, for moments. */
+  timeZone: string;
   /** The live cursor taken before the server read; without one the page does not follow the base. */
   liveCursor?: string;
 };
@@ -48,6 +50,7 @@ export default function TableScreen(props: TableScreenProps) {
   const [selected, setSelected] = createSignal<ReadonlySet<number>>(new Set());
   const records = queries.createInfinite<TableListState, LoadedPage, number>({
     source: state,
+    // next pages by offset until the keyset cursor (`after`) of lane GR-VIEWS is on main in engine/page.ts
     loadPage: async (source, { cursor, abortSignal }): Promise<LoadedPage> => {
       const offset = cursor ?? 0;
       const page = await recordsApi.page(props.base.id, props.table.id, pageQueryOf(props.table, source, offset), abortSignal);
@@ -67,6 +70,7 @@ export default function TableScreen(props: TableScreenProps) {
     rows: t().rowCount,
     deletedPerson: t().deletedPerson,
     deletedGroup: t().deletedGroup,
+    timeZone: props.timeZone,
     // every page names the records and people of its own rows
     titles: pages().reduce<Record<string, Record<string, string>>>((all, page) => {
       for (const [field, titles] of Object.entries(page.titles)) all[field] = { ...all[field], ...titles };
@@ -82,11 +86,9 @@ export default function TableScreen(props: TableScreenProps) {
   };
   const base = () => listQuery().parse(new URLSearchParams()).state;
 
-  // the filters, the order and the grouping live in the address: a change loads the first page for it
-  const change = (next: TableListState) => {
-    history.pushState(null, "", href(next));
-    apply(next);
-  };
+  // the filters, the order and the grouping live in the address (FilterBar and ListOrder write it): a change loads the
+  // first page for it
+  const change = (next: TableListState) => apply(next);
   const apply = (next: TableListState) => {
     setSelected(new Set<number>());
     setState(next);
@@ -128,7 +130,10 @@ export default function TableScreen(props: TableScreenProps) {
       base={props.base}
       current={props.table.id}
       live={
-        props.liveCursor === undefined ? undefined : { cursor: props.liveCursor, records: props.table.id, refresh: () => records.refresh() }
+        // invalidate settles only with a new snapshot, so the live client acknowledges what the page shows
+        props.liveCursor === undefined
+          ? undefined
+          : { cursor: props.liveCursor, records: props.table.id, refresh: () => records.invalidate() }
       }
       primary={props.table.canWrite ? { label: props.table.recordName, icon: "plus", href: newRecord() } : undefined}
       head={
@@ -242,6 +247,7 @@ export default function TableScreen(props: TableScreenProps) {
                       href={href({ ...state(), filters: {} })}
                       onClick={(event) => {
                         event.preventDefault();
+                        history.pushState(null, "", href({ ...state(), filters: {} }));
                         change({ ...state(), filters: {} });
                       }}
                     >

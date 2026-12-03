@@ -103,13 +103,17 @@ describe("Datensatz", () => {
       // a row that cannot be computed yet is no part of the sum
       expect(await words(record)).toContain("Netto\n223,56 €");
       await shoot(tab, "record-a-light-1440");
+      // the problem stands at its place and the focus goes there; the bar keeps "Speichern", nothing is sent
       await bar(tab).getByRole("button", { name: "Speichern" }).click();
-      await bar(tab).getByText("Zeile 4: Bezeichnung fehlt.").waitFor();
+      await tab.waitForFunction(() => document.activeElement?.closest('[data-gv-field="positionen"]') !== null);
+      expect(await tab.locator(".gv-perr").innerText()).toContain("Zeile 4: Bezeichnung fehlt.");
+      expect(await bar(tab).getByRole("button", { name: "Erneut versuchen" }).count()).toBe(0);
+      expect(await tab.locator(".gv-rec-err").count()).toBe(0);
       expect(calls).toEqual([]);
       await cell(tab, "Bezeichnung", 4).fill("Schlauch 28 Zoll");
       await cell(tab, "Menge", 4).fill("1");
       await cell(tab, "Menge", 4).press("Tab");
-      await bar(tab).getByRole("button", { name: "Erneut versuchen" }).click();
+      await bar(tab).getByRole("button", { name: "Speichern" }).click();
       await bar(tab).waitFor({ state: "detached" });
       expect(calls).toHaveLength(1);
       expect(calls[0]).toMatchObject({ method: "PATCH", body: { revision: 0 } });
@@ -181,29 +185,66 @@ describe("Datensatz", () => {
     }
   }, 60_000);
 
-  test("a new record: a refusal of the base stands under the head with the way to its field; saving opens the record", async () => {
+  test("a new record: a missing value stands at its field, the bar keeps Speichern; saving opens the record without asking", async () => {
     const own = await werkstattEngine();
     const calls: Calls = [];
     const { context, tab, errors } = await open(`${TABLE}/neu`, wide, own.engine, calls);
+    const dialogs: string[] = [];
+    tab.on("dialog", (dialog) => {
+      dialogs.push(dialog.message());
+      void dialog.dismiss();
+    });
     try {
       expect(await tab.getByRole("heading", { level: 1 }).innerText()).toBe("Neu: Rechnung");
       await tab.locator("#gv-f-datum").fill("01.12.2026");
       await tab.locator("#gv-f-datum").press("Tab");
       await bar(tab).getByRole("button", { name: "Speichern" }).click();
-      const problem = tab.locator(".gv-rec-err");
+      const problem = tab.locator("#gv-e-kunde");
       await problem.waitFor();
-      expect(await problem.innerText()).toContain("Nicht gespeichert. Kunde fehlt noch.");
+      expect(await problem.innerText()).toContain("Kunde fehlt noch.");
+      expect(await tab.locator(".gv-rec-err").count()).toBe(0);
+      expect(await bar(tab).getByRole("button", { name: "Erneut versuchen" }).count()).toBe(0);
+      await tab.waitForFunction(() => document.activeElement?.closest('[data-gv-field="kunde"]') !== null);
       await shoot(tab, "record-c-light-1440");
-      await problem.getByRole("button", { name: "Zu Kunde" }).click();
       await tab.keyboard.press("Enter");
       await tab.getByRole("searchbox", { name: "Kunde" }).fill("Haus");
       await tab.getByRole("option", { name: "Haus Bergmann" }).click();
-      await bar(tab).getByRole("button", { name: "Erneut versuchen" }).click();
+      await bar(tab).getByRole("button", { name: "Speichern" }).click();
       await tab.waitForURL(/\/rechnungen\/\d+$/);
       await tab.getByRole("heading", { level: 1, name: "Haus Bergmann" }).waitFor();
-      // the missing customer was named before anything was sent
+      // the missing customer was named before anything was sent; leaving after the save asked nothing
       expect(calls.map((call) => call.method)).toEqual(["POST"]);
       expect(calls[0]!.body).toEqual({ values: { kunde: 3, datum: "2026-12-01" } });
+      expect(dialogs).toEqual([]);
+      expect(await tab.getByRole("dialog").count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a number being typed is an unsaved change at once; Verwerfen clears it", async () => {
+    const { context, tab, errors } = await open(mia());
+    try {
+      await cell(tab, "Menge", 2).fill("4");
+      await bar(tab).getByText("1 Änderung").waitFor();
+      await tab.getByRole("textbox", { name: "Bestellnummer" }).focus();
+      await bar(tab).getByRole("button", { name: "Verwerfen" }).click();
+      await bar(tab).waitFor({ state: "detached" });
+      expect(await cell(tab, "Menge", 2).inputValue()).toBe("3,000");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a finalised record shows its values without controls to change them", async () => {
+    const { context, tab, errors } = await open(`${TABLE}/${werkstatt.ids.get("re-00214")}`);
+    try {
+      await tab.getByRole("heading", { level: 1, name: "RE-2026-00211" }).waitFor();
+      expect(await tab.locator(".gv-grid input").count()).toBe(0);
+      expect(await tab.getByRole("button", { name: "Zeile", exact: true }).count()).toBe(0);
+      expect(await tab.locator(".gv-rec input:not([disabled])").count()).toBe(0);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
