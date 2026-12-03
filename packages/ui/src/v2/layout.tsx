@@ -83,6 +83,9 @@ const SeamGrip = (props: { grip: SeamGrip }) => {
     get rest() {
       return props.grip.rest;
     },
+    get onReset() {
+      return props.grip.onReset;
+    },
     direction: () => props.grip.direction(),
     measure: (element) => props.grip.measure(element),
     // read where it is used: a sidebar that becomes collapsible keeps its grip
