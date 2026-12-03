@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { applyChange, GridsBase } from "./base";
+import { applyChange, GridsBase, importBase } from "./base";
 import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
 import type { BaseSchema, Field, Table } from "./model";
 import { applySchema, continueAuditAfter, previewSchema, retire, schemaVersions, unretire } from "./schema-change";
@@ -318,6 +318,16 @@ export function schemaChangeSuite(host: Host) {
       await continueAuditAfter(base.store, 100);
       await apply(base, withTables(base.schema.version, withFields(table, [{ name: "value", type: "integer" }])));
       expect((await base.store.query("SELECT id FROM grids_audit ORDER BY id")).map((row) => row.id)).toEqual([1, 2, 51, 101, 102, 103]);
+    });
+
+    test("record reservations survive lower restore floors and an exported file", async () => {
+      const base = await empty();
+      await apply(base, withTables(base.schema.version, customers));
+      await continueAuditAfter(base.store, 50, 100);
+      await continueAuditAfter(base.store, 50, 0);
+      const imported = await importBase(host, `sc${n++}`, await base.store.exportFile(), frozenClock(), { bytes: 64 * 1024 * 1024 });
+      expect(await imported.insert(anna, "customer", { name: "New identity" })).toBe(101);
+      expect(await imported.audit("customer", 1)).toEqual([]);
     });
 
     test("audit changes continue above a restore floor when the direct conversion writes first", async () => {

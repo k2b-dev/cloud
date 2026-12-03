@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { GridsBase } from "./base";
 import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
 import type { BaseSchema } from "./model";
+import { applySchema } from "./schema-change";
 import { type BaseStore, GridsDbError, type Host } from "./store";
 
 const code = async (p: Promise<unknown>) =>
@@ -82,6 +83,45 @@ export function writePathsSuite(host: Host) {
       return { base, customer, invoice };
     };
     const raw = (base: GridsBase, sql: string, params: (string | number | null)[] = []) => code(base.tx(anna, [{ sql, params }]));
+
+    test("SQL inserts cannot reuse an identity after deletion or table recreation", async () => {
+      const base = await GridsBase.create(host, `wp${n++}`, numbers, frozenClock());
+      const first = await base.insert(anna, "portion", { share: 1 });
+      const last = await base.insert(anna, "portion", { share: 2 });
+      await base.delete(anna, "portion", last);
+      const history = await base.audit("portion", last);
+      const insert = `INSERT INTO portion (id, share, created_at, created_by, updated_at, updated_by) VALUES (?, 3, ${STAMPS})`;
+      expect(await raw(base, insert, [last])).toBe("record_id");
+      expect(await raw(base, `INSERT INTO portion (share, created_at, created_by, updated_at, updated_by) VALUES (3, ${STAMPS})`)).toBe(
+        "record_id",
+      );
+      expect(await base.audit("portion", last)).toEqual(history);
+      expect(await base.get("portion", first)).toMatchObject({ share: 1 });
+      expect(await base.insert(anna, "portion", { share: 4 })).toBeGreaterThan(last);
+      expect(await raw(base, `INSERT INTO portion (share, created_at, created_by, updated_at, updated_by) VALUES (5, ${STAMPS})`)).toBe(
+        "ok",
+      );
+
+      // The guard is regenerated with the table; its historical identities remain reserved.
+      for (const tables of [numbers.tables.filter((table) => table.name !== "portion"), numbers.tables]) {
+        const next = { ...base.schema, tables };
+        await applySchema(base, anna, next, { expectVersion: base.schema.version, backupName: `wp${n++}` });
+      }
+      expect(await raw(base, insert, [last])).toBe("record_id");
+      expect(await base.audit("portion", last)).toEqual(history);
+    });
+
+    test("opening an older preview file installs its record identity guard", async () => {
+      const base = await GridsBase.create(host, `wp${n++}`, numbers, frozenClock());
+      const old = await base.insert(anna, "portion", { share: 1 });
+      await base.delete(anna, "portion", old);
+      await base.store.transaction([{ sql: "DROP TRIGGER grids_portion_record_id" }]);
+      const opened = await GridsBase.open(base.store, frozenClock());
+      expect(
+        await raw(opened, `INSERT INTO portion (id, created_at, created_by, updated_at, updated_by) VALUES (?, ${STAMPS})`, [old]),
+      ).toBe("record_id");
+      expect(await opened.audit("portion", old)).toHaveLength(2);
+    });
 
     test("a reversal keeps negating its original when its lines change", async () => {
       const { base, invoice } = await fresh();

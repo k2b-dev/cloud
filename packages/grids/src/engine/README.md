@@ -20,5 +20,6 @@ Rules that hold here:
 - Round trips per operation are pinned in `guards.test.ts`: insert 1, read 1, update 2, finalise 2.
 - Exact numbers stay bounded (stdlib decimal review): formula and rule trees at most 8 levels and 64 nodes, cell numbers are safe integers, sums add stored rounded values, rounding only half-up, half-even and toward-zero.
 - A write based on an older read is refused (`revision`); conflicts that INSERT OR REPLACE would resolve by deleting are refused.
+- Record IDs outlive deletion, table recreation and restores. `insert` allocates above the live, audit and restore maxima in its one statement. A raw `tx` insert must also choose a fresh ID; `record_id` refuses a historical ID or SQLite's automatic choice when it would reuse one. The restore carries a base-wide high-water mark, so new record IDs may have gaps. Opening an older preview file installs the generated guard before it can accept writes.
 
 Tests: `engine.test.ts` runs the suites (`*.suite.ts`) against SQLite in process; `engine.integration.test.ts` runs them against rsql when `CLOUD_TEST_RSQL_URL` is set. The suites need rsql 1.2.1 (triggers, FTS5, ALTER on STRICT tables, hardened import).

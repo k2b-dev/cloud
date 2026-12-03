@@ -535,10 +535,10 @@ export async function recordRestore(store: BaseStore, actor: Actor, opts: { vers
 }
 
 /**
- * The still-private restored copy skips historical delivery and allocates its next audit id above the retired
- * generation. Reinstall its three audit triggers per table: an older backup may predate the floor-aware DDL.
+ * The still-private restored copy skips historical delivery and reserves audit and record identities above the
+ * retired generation. Reinstall its audit and record-ID triggers: an older backup may predate the floor-aware DDL.
  */
-export async function continueAuditAfter(store: BaseStore, floor: number): Promise<void> {
+export async function continueAuditAfter(store: BaseStore, floor: number, recordFloor = 0): Promise<void> {
   const [row] = await store.query("SELECT value FROM grids_meta WHERE key = 'schema'");
   const schema = parseSchema(JSON.parse(String(row!.value)));
   const statements: Statement[] = [
@@ -546,9 +546,13 @@ export async function continueAuditAfter(store: BaseStore, floor: number): Promi
       sql: "INSERT INTO grids_meta (key, value) VALUES ('audit_floor', ?), ('events_sent', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
       params: [String(floor), String(floor)],
     },
+    {
+      sql: "INSERT INTO grids_meta (key, value) VALUES ('record_floor', ?) ON CONFLICT (key) DO UPDATE SET value = CAST(max(CAST(grids_meta.value AS INTEGER), CAST(excluded.value AS INTEGER)) AS TEXT)",
+      params: [String(recordFloor)],
+    },
     ...schema.tables.flatMap((table) =>
       tableTriggers(table, schema)
-        .filter((trigger) => trigger.sql.includes("INSERT INTO grids_audit"))
+        .filter((trigger) => trigger.sql.includes("INSERT INTO grids_audit") || trigger.name === `grids_${table.name}_record_id`)
         .flatMap((trigger) => [{ sql: `DROP TRIGGER IF EXISTS ${q(trigger.name)}` }, { sql: trigger.sql }]),
     ),
   ];

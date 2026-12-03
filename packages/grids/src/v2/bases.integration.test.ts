@@ -512,6 +512,42 @@ describe("Grids v2 base directory", () => {
       SELECT id, payload FROM events.outbox
       WHERE app_id = 'grids' AND kind = 'event' AND payload->'place'->>'id' = ${id} ORDER BY seq`;
 
+  baseTest("repeated restores retain record identities from rows deleted after the backup", async () => {
+    const { id, must, version, engine, actor } = await restorable("Reserved identities");
+    const before = await engine();
+    const old = await before.insert(actor, "kunden", { name: "Deleted after backup" });
+    await before.delete(actor, "kunden", old);
+    must(await restoreBackup(id, { version, before: version }, anna.caller));
+    // Neither generation has this record any more. Each restore must still carry the reservation forward.
+    must(await restoreBackup(id, { version: version + 1, before: version + 1 }, anna.caller));
+    must(await restoreBackup(id, { version: version + 2, before: version + 2 }, anna.caller));
+    const next = await engine();
+    const history = await next.audit("kunden", old);
+    const fresh = must(await createRecord(id, "kunden", { name: "Different record" }, anna.caller));
+    expect(fresh.record.id).toBeGreaterThan(old);
+    expect(await next.audit("kunden", old)).toEqual(history);
+    const stale = await updateRecord(id, "kunden", String(old), { revision: 0, values: { name: "Stale editor" } }, anna.caller);
+    expect(stale.ok ? 200 : stale.error.status).toBe(404);
+    expect(must(await getRecord(id, "kunden", String(fresh.record.id), anna.caller)).record.name).toBe("Different record");
+    must(await deleteBase(id, anna.caller));
+  });
+
+  baseTest("a restored backup reserves identities of tables absent from that backup", async () => {
+    const { id, must, version, engine, actor } = await restorable("Recreated table identity");
+    const added = must(await addTable(id, { version, name: "Archive" }, anna.caller));
+    const before = await engine();
+    const old = await before.insert(actor, "archive", {});
+    must(await restoreBackup(id, { version: added.schemaVersion, before: version }, anna.caller));
+    expect((await engine()).schema.tables.some((table) => table.name === "archive")).toBe(false);
+    must(await addTable(id, { version: added.schemaVersion + 1, name: "Archive" }, anna.caller));
+    const next = await engine();
+    expect(await next.audit("archive", old)).toEqual([]);
+    const fresh = must(await createRecord(id, "archive", {}, anna.caller));
+    expect(fresh.record.id).toBeGreaterThan(old);
+    expect(await next.audit("archive", old)).toEqual([]);
+    must(await deleteBase(id, anna.caller));
+  });
+
   baseTest("delivery contention: a second replica waits out a short delivery and publishes within one second", async () => {
     const { id, must, current, engine, actor } = await restorable("Short delivery contention");
     const store = await current();
@@ -584,8 +620,9 @@ describe("Grids v2 base directory", () => {
       must(await restoreBackup(id, { version, before: version }, anna.caller));
       const next = await engine();
       const fresh = await next.insert(actor, "kunden", { name: "After" });
-      // Record ids and timestamps can repeat, while the audit change identity must continue across generations.
-      expect(fresh).toBe(old);
+      // The retired generation's record identities stay reserved, even though its rows are absent now.
+      expect(fresh).toBeGreaterThan(old);
+      expect(await next.audit("kunden", old)).toEqual([]);
       expect(await deliverChanges(id)).toBe(1);
       expect(await deliverChanges(id)).toBe(0);
       const events = await restoreEvents(id);
@@ -595,7 +632,7 @@ describe("Grids v2 base directory", () => {
         "grids.v2_base.restored",
         "grids.v2_record.saved",
       ]);
-      expect(events.filter((row) => row.payload.type.endsWith("saved")).map((row) => row.payload.data.record)).toEqual([1, 2, 2]);
+      expect(events.filter((row) => row.payload.type.endsWith("saved")).map((row) => row.payload.data.record)).toEqual([1, old, fresh]);
       expect(events.filter((row) => row.payload.type.endsWith("saved")).map((row) => row.payload.data.change)).toEqual([1, 2, 3]);
       expect(new Set(events.map((row) => row.id)).size).toBe(4);
       const frames = await sql<{ payload: { d: { type: string; version?: number } } }[]>`

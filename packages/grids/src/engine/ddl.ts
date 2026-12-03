@@ -61,6 +61,22 @@ const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
 const lit = (text: string) => `'${text.replace(/'/g, "''")}'`;
 const ctx = (col: string) => `(SELECT ${col} FROM grids_context WHERE id = 1)`;
 
+/** A restore reserves every retired record ID, including tables absent from the restored file. */
+export const recordIdFloor = (table: string) =>
+  `max(coalesce((SELECT max(row_id) FROM grids_audit WHERE table_name = ${lit(table)}), 0), coalesce((SELECT CAST(value AS INTEGER) FROM grids_meta WHERE key = 'record_floor'), 0))`;
+
+/**
+ * Caller SQL may choose a new ID, but never a historical one. For an omitted ID SQLite exposes -1 here; its
+ * automatic choice is max(live IDs) + 1. Refuse when that would reuse a retired ID, before any insert side effect.
+ */
+export function recordIdGuard(table: string, ifNotExists = "") {
+  const live = `(SELECT coalesce(max(id), 0) FROM ${q(table)})`;
+  return `CREATE TRIGGER ${ifNotExists}${q(`grids_${table}_record_id`)} BEFORE INSERT ON ${q(table)} WHEN
+    (NEW.id > 0 AND NEW.id <= ${recordIdFloor(table)}) OR
+    (NEW.id = -1 AND (${live} < ${recordIdFloor(table)} OR ${live} = 9223372036854775807))
+    BEGIN SELECT RAISE(ABORT, 'grids:record_id'); END`;
+}
+
 /** Columns every table has. `revision` counts writes, so a write based on an older read is refused. */
 export const systemColumns = ["id", "created_at", "created_by", "updated_at", "updated_by", "revision"];
 const finaliseColumns = ["state", "finalised_at", "finalised_by"];
@@ -268,6 +284,8 @@ export function tableTriggers(t: Table, schema: BaseSchema): { name: string; sql
     out.push({ name: `grids_${t.name}_${purpose}`, sql: sql.replace("$N", q(`grids_${t.name}_${purpose}`)) });
   const actor = ctx("actor");
   const now = ctx("now");
+
+  out.push({ name: `grids_${t.name}_record_id`, sql: recordIdGuard(t.name) });
 
   // Who and when: every write path must declare its actor; stamps cannot be forged.
   add(
