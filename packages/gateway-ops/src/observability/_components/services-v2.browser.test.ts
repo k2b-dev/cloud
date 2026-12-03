@@ -215,7 +215,12 @@ describe("the service pages of Observability on v2", () => {
               }));
               expect(evidence[screen]?.loaders).toBe(0);
             }
-            if (shots) await tab.screenshot({ path: join(shots, `${screen}${worst ? "-worst" : ""}-${view.name}.png`) });
+            // two addresses of one screen (an open alert and a new one) each keep their picture
+            const variant =
+              SCREENS.filter(([other]) => other === screen).length > 1
+                ? `-${new URL(address, origin).search.slice(1).replace(/\W+/g, "-")}`
+                : "";
+            if (shots) await tab.screenshot({ path: join(shots, `${screen}${variant}${worst ? "-worst" : ""}-${view.name}.png`) });
             for (const error of errors) findings.push(`${where}: ${error}`);
           } finally {
             await context.close();
