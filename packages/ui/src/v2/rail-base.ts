@@ -9,7 +9,7 @@ export type RailParts = {
   stop: () => void;
 };
 
-/** `focus`: what had the focus as the frame attached. */
+/** `focus`: the last focus in the sidebar or on its seam before it was there (or what had it as the frame attached). */
 export const mountRail = (aside: HTMLElement, seam: HTMLElement, host: HTMLElement, focus: Element | null): RailParts => {
   const stops: (() => void)[] = [];
   const shown = (part: Element) => part.getClientRects().length > 0;

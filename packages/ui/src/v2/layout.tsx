@@ -37,7 +37,7 @@ import { Empty, PlaceholderValue } from "./states";
 import { type StatusToolbar, StatusToolbarContext } from "./status-toolbar";
 import { type Action, type ColumnWidth, columnPx, draggable, type OnNavigate, type Person, type Status, type Width } from "./types";
 import { retainedWidth, type WidthPersistence, widthCookieAttrs, writeWidthCookie } from "./width-cookie";
-import { useWorkspaceMessages } from "./workspace-messages";
+import { resolveWorkspaceMessages } from "./workspace-messages";
 
 // ── Grip ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -337,8 +337,8 @@ const HeadBlockContext = createContext<HeadBlock>();
  */
 export const Workspace = (props: WorkspaceProps) => {
   const t = useUiMessages();
-  const words = useWorkspaceMessages();
   const locale = useLocale();
+  const words = () => resolveWorkspaceMessages(locale());
   const layout = useContext(LayoutContext);
   const width = () => props.sidebarWidth ?? sidebarDefault;
   // A part passed as JSX is made once, here, and read from here: reading the prop again would make it again (the
