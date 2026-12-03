@@ -250,16 +250,6 @@ export const TriggerFace = (props: { icon?: string; label: JSX.Element; iconOnly
   </>
 );
 
-/**
- * Internal to @k2b/ui: the overlay of a button that drops away on the phone (`drop`) closes the usual way (`close`)
- * when the window turns to the phone while it is open, instead of staying beside a button that has gone. In a head,
- * the pane's watcher hands the focus on to a deed in sight (pane-head-scroll.ts).
- */
-export const useDropAway = (drop: () => boolean | undefined, phone: Accessor<boolean>, open: () => boolean, close: () => void) =>
-  createEffect(() => {
-    if (drop() && phone() && untrack(open)) close();
-  });
-
 /** Where a popup lines up with its button: under its start, or under its end when the button sits on the right. */
 export const alignTo = (element: HTMLElement | undefined): "start" | "end" => {
   if (!element) return "start";
@@ -719,14 +709,11 @@ const MenuRoot = (incoming: MenuRootProps) => {
       if (props.items.some((entry) => entry !== "separator" && !isSection(entry) && !!(entry.items || entry.panel)))
         console.warn("Menu keepFocus holds flat menus and choices only: a submenu or a panel takes the focus.");
     });
-  // a menu that drops away on the phone keeps its open state here, so it can close when the window turns there
+  // A menu that drops away on the phone keeps its open state here: when the window turns there it closes the usual
+  // way, instead of staying beside a button that has gone; in a head, the pane's watcher hands the focus on
+  // (pane-head-scroll.ts).
   const [opened, setOpened] = createSignal(false);
-  useDropAway(
-    () => props.drop,
-    phone,
-    opened,
-    () => setOpened(false),
-  );
+  createEffect(() => props.drop && phone() && setOpened(false));
   const level = useMenuLevels(() => ({
     // keepFocus: beside its button also on the phone (a sheet traps the focus), and a press beside it reaches the page
     presentation: phone() && !props.keepFocus ? "sheet" : "popover",

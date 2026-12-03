@@ -2,7 +2,7 @@ import { createEffect, createSignal, type JSX, onCleanup, children as resolveChi
 import { usePopover } from "./behavior/overlays";
 import { useTip } from "./behavior/tip";
 import { OverPage } from "./columns-context";
-import { alignTo, TriggerFace, type TriggerProps, useDropAway } from "./menu";
+import { alignTo, TriggerFace, type TriggerProps } from "./menu";
 import { useOverlayMessages } from "./overlay-messages";
 import { usePhone } from "./overlays";
 import { PageLayer } from "./page-layer";
@@ -43,18 +43,14 @@ const Panel = (incoming: PopoverPanelProps) => {
   const phone = usePhone();
   let trigger: HTMLElement | undefined;
   const [align, setAlign] = createSignal<"start" | "end">("start");
-  // a panel that drops away on the phone keeps its open state here (or its caller's), so it can close when the window
-  // turns there
+  // a panel that drops away on the phone keeps its open state here (or its caller's): when the window turns there it
+  // closes the usual way, as a `Menu drop` does
   const [opened, setOpened] = createSignal(false);
-  useDropAway(
-    () => props.drop,
-    phone,
-    () => props.open ?? opened(),
-    () => {
-      setOpened(false);
-      props.onOpenChange?.(false);
-    },
-  );
+  createEffect(() => {
+    if (!props.drop || !phone()) return;
+    setOpened(false);
+    if (props.open) props.onOpenChange?.(false);
+  });
   const popover = usePopover(() => ({
     presentation: phone() ? "sheet" : "popover",
     ...(props.open !== undefined ? { open: props.open } : props.drop ? { open: opened() } : {}),
