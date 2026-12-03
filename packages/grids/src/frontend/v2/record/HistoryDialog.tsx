@@ -1,12 +1,13 @@
-import { Button, Dialog, List, Notice, Row, useLocale } from "@k2b/ui/v2";
-import { createEffect, createSignal, For, on, Show } from "solid-js";
+import { query } from "@k2b/stdlib/solid";
+import { Button, Dialog, Failed, Row, Text, useLocale, VirtualList } from "@k2b/ui/v2";
+import { createEffect, createMemo, createSignal, on, Show } from "solid-js";
 import type { Row as Values } from "../../../engine/base";
-import type { RecordHistoryEntry } from "../../../v2/records";
+import type { RecordHistory, RecordHistoryEntry } from "../../../v2/records";
 import { dateText, labelOf, type ViewTable } from "../record-values";
 import { recordsApi } from "../records-api";
 import { recordsMessages } from "../records-messages";
 
-/** How many writes one page of the history shows. */
+/** How many writes one page of the history brings. */
 const PAGE = 50;
 
 /** Columns every write changes: they say nothing about what a person changed. */
@@ -30,9 +31,10 @@ export const changedFields = (table: ViewTable, before: Values | null, after: Va
 };
 
 /**
- * A record's whole history, newest first ("Alle N" beside its latest writes): who wrote, what changed and when, a page
- * at a time through the history's cursor (`order=newest`, `before`). It loads when it opens; a page that fails stays
- * with the way to try again.
+ * A record's whole history, newest first ("Alle N" beside its latest writes): who wrote, what changed and when. A
+ * history has no end the page knows of, so it is a virtual list that loads the next page as it scrolls (the history's
+ * cursor, `order=newest` and `before`) and draws only the rows in sight; a page that fails stands at the list's end
+ * with the way to try again. Each opening starts again from the newest write.
  */
 export default function HistoryDialog(props: {
   base: string;
@@ -45,39 +47,37 @@ export default function HistoryDialog(props: {
 }) {
   const locale = useLocale();
   const t = () => recordsMessages.resolve([locale()]).t;
-  const [entries, setEntries] = createSignal<RecordHistoryEntry[]>([]);
-  const [next, setNext] = createSignal<number | null | undefined>();
-  const [loading, setLoading] = createSignal(false);
-  const [failed, setFailed] = createSignal(false);
-  const load = async () => {
-    if (loading()) return;
-    setLoading(true);
-    setFailed(false);
-    try {
-      const cursor = next();
-      const page = await recordsApi.history(props.base, props.table.id, String(props.record), {
-        limit: PAGE,
-        ...(typeof cursor === "number" ? { before: cursor } : {}),
-      });
-      setEntries((shown) => [...shown, ...page.entries]);
-      setNext(page.next);
-    } catch {
-      setFailed(true);
-    } finally {
-      setLoading(false);
-    }
-  };
-  // the first page loads when the dialog opens; each opening starts again from the newest
+  // each opening is a list of its own, from the newest write
+  const [opening, setOpening] = createSignal(0);
   createEffect(
     on(
       () => props.open,
       (open) => {
-        setEntries([]);
-        setNext(undefined);
-        if (open) void load();
+        if (open) setOpening((n) => n + 1);
       },
     ),
   );
+  const source = () => `${props.table.id}:${props.record}:${opening()}`;
+  const list = query.createInfinite<string, RecordHistory, number>({
+    source,
+    initial: { source: source(), pages: [] },
+    enabled: () => props.open,
+    loadPage: (_source, { cursor, abortSignal }) =>
+      recordsApi.history(props.base, props.table.id, String(props.record), {
+        limit: PAGE,
+        ...(cursor === undefined ? {} : { before: cursor }),
+        signal: abortSignal,
+      }),
+    getNextCursor: (page) => page.next,
+  });
+  // a write that moved to a later page while the list loaded shows once
+  const entries = createMemo(() => {
+    const seen = new Set<number>();
+    return list
+      .pages()
+      .flatMap((page) => page.entries)
+      .filter((entry) => !seen.has(entry.id) && seen.add(entry.id));
+  });
   const what = (entry: RecordHistoryEntry) => {
     if (entry.op === "insert") return t().historyCreated({ record: props.table.recordName });
     if (entry.op === "delete") return t().historyDeleted({ record: props.table.recordName });
@@ -93,32 +93,32 @@ export default function HistoryDialog(props: {
       wide
       open={props.open}
       onOpenChange={(open) => props.onOpenChange(open)}
-      // the next page is a deed of the dialog's foot, beside closing it (the main deed last)
-      foot={
-        <>
-          <Show when={!failed() && (next() !== null || loading())}>
-            <Button busy={loading()} onClick={() => void load()}>
-              {t().loadMore}
-            </Button>
-          </Show>
-          <Button onClick={() => props.onOpenChange(false)}>{t().close}</Button>
-        </>
-      }
+      foot={<Button onClick={() => props.onOpenChange(false)}>{t().close}</Button>}
     >
-      <List label={t().history}>
-        <For each={entries()}>
-          {(entry) => (
+      <Show
+        when={!(list.pages().length === 0 && list.error())}
+        fallback={<Failed text={t().historyFailed} onRetry={() => void list.refresh()} />}
+      >
+        <VirtualList
+          label={t().history}
+          items={entries()}
+          rowKey={(entry) => String(entry.id)}
+          restoreKey={`grids-history:${source()}`}
+          lines={2}
+          paging={list}
+          row={(entry) => (
+            // as the history beside the record: the person in strong words, what they did, and when below
             <Row
-              avatar={{ name: entry.by.name }}
-              lines={[`${entry.by.name} ${what(entry)}`, dateText(entry.at, locale(), true, props.timeZone)]}
+              avatar={{ name: entry().by.name }}
+              lines={[
+                <>
+                  <Text weight="strong">{entry().by.name}</Text> {what(entry())}
+                </>,
+                dateText(entry().at, locale(), true, props.timeZone),
+              ]}
             />
           )}
-        </For>
-      </List>
-      <Show when={failed()}>
-        <Notice tone="bad" inset actions={[{ label: t().retry, onClick: () => void load() }]}>
-          {t().historyFailed}
-        </Notice>
+        />
       </Show>
     </Dialog>
   );
