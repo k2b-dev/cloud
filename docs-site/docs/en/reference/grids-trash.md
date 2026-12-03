@@ -97,13 +97,25 @@ active object cannot be purged. The guard checks base and record holds and
 the applicable retention policy; no retention duration is invented here.
 Holds return `PURGE_HELD` (409), unmet retention returns `RETENTION_ACTIVE`
 (409), and an absent or unavailable guard returns
-`PURGE_GUARD_UNAVAILABLE` (503). Failure leaves the trash entry intact.
+`PURGE_GUARD_UNAVAILABLE` (503). Refusal before accepting an intent leaves
+the trash entry intact. A later storage or completion failure leaves the
+intent retryable; rsql may already have removed the snapshot.
 
 The guard and hold mutations use the same PostgreSQL base-row lock. A hold
 precheck outside that lock cannot authorize deletion. Base purge records its
 durable intent before removing external storage; a failed removal stays
 visible and can be retried. Hold mutations must reject a base whose purge has
-already started. Record purge likewise commits its intent and audit before rsql removal. The intent in `grids.v2_record_purges` identifies generation, table, record, revision and deletion UUID. Restore returns `RECORD_PURGING` (409) while this intent is pending; backup restore also refuses pending record removal. Hold mutations must reject a pending affected record intent under the same base lock. Repeating the same record revision resumes an accepted intent without a second guard decision or audit, including after an rsql commit whose PostgreSQL completion failed. Completed retries return success in the same generation.
+already started.
+
+Record purge likewise commits its intent and audit before rsql removal.
+The intent in `grids.v2_record_purges` identifies generation, table, record,
+revision and deletion UUID. Restore returns `RECORD_PURGING` (409) while
+this intent is pending; backup restore also refuses pending record removal.
+Hold mutations must reject a pending affected record intent under the same
+base lock. Repeating the same record revision resumes an accepted intent
+without a second guard decision or audit, including after an rsql commit
+whose PostgreSQL completion failed. Completed retries return success in
+the same generation.
 
 The retention module binds `installPurgeGuard` from `v2/trash-contracts.ts`
 during startup. Its `PurgeGuard` receives a target
@@ -129,7 +141,12 @@ Delete, restore and purge are distinguishable in history and use the existing
 durable change delivery. A purge never releases a record ID for reuse. Exports
 include trash; importing a snapshot must preserve its deleted state. Removing
 one trash entry does not also erase old audit images or existing backups.
-History remains readable with ordinary Read access and retains previous values after removal from trash. Those values and their referenced attachments are erased only by the retention mechanism after the configured period, hold checks and administrator confirmation; expiration alone erases nothing. Audit-image erasure is a separate, still open retention slice. Audit metadata remains.
+History remains readable with ordinary Read access and retains previous
+values after removal from trash. Those values and their referenced
+attachments are erased only by the retention mechanism after the configured
+period, hold checks and administrator confirmation; expiration alone erases
+nothing. Audit-image erasure is a separate, still open retention slice.
+Audit metadata remains.
 
 History keeps its existing `op` and adds `action: "trash" | "restore" |
 "purge"` for these transitions. A trash marker carries only `id`, `revision`
