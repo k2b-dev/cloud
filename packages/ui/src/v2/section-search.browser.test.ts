@@ -247,6 +247,32 @@ test("390 px: a page that starts with words shows the field open with them, with
   );
 });
 
+test("1440 px: an empty field that loses the focus stays open when the app sets words or the focus comes back in the same turn", async () => {
+  await withPage(1440, async (page) => {
+    await magnifier(page).click();
+    await field(page).waitFor({ state: "visible" });
+    // the focus leaves the empty field, and in the same turn the app sets words
+    await page.evaluate(() => {
+      (document.activeElement as HTMLElement).blur();
+      window.__k2SetQuery("Nora");
+    });
+    await settled(page);
+    await field(page).waitFor({ state: "visible" });
+    expect(await field(page).inputValue()).toBe("Nora");
+    expect((await places(page)).rows).toBe(1);
+    // empty again: the focus leaves and comes back in the same turn
+    await field(page).fill("");
+    await page.evaluate(() => {
+      const input = document.activeElement as HTMLElement;
+      input.blur();
+      input.focus();
+    });
+    await settled(page);
+    await field(page).waitFor({ state: "visible" });
+    expect(await focusAt(page)).toBe("field");
+  });
+});
+
 test("the server's page with words sends the field open with them, and the browser hydrates the same picture", async () => {
   // the server's markup: the search open, its field with the words, the rows filtered
   expect(server.html).toContain('class="k2-sh-search" data-open=""');

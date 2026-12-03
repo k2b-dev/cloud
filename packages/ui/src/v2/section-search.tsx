@@ -72,7 +72,12 @@ export const SectionSearch = (incoming: SectionSearchProps) => {
         const next = event.relatedTarget;
         if (next instanceof Node && event.currentTarget.contains(next)) return;
         // left empty: it closes; a focus that went nowhere comes back to the magnifier once the field is gone
-        if (shown() && props.value === "") queueMicrotask(() => shut(false));
+        // the check runs again then: in between the app may set words or the focus may come back
+        if (shown() && props.value === "")
+          queueMicrotask(() => {
+            if (!place?.isConnected || props.value !== "" || holdsFocus()) return;
+            shut(false);
+          });
       }}
     >
       <Button
