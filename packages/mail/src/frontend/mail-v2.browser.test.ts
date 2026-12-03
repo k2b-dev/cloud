@@ -473,7 +473,8 @@ describe("Mail on the v2", () => {
       try {
         const head = page.locator('[data-k2-part="Pane"][data-detail] > [data-slot="head"]');
         await head.getByRole("button", { name: "Weitere Aktionen" }).click();
-        const menu = page.locator('.k2-menu[data-columns="3"]');
+        // three columns on the desktop; the phone's sheet has none
+        const menu = page.locator(width === 1440 ? '.k2-menu[data-columns="3"]' : '.k2-menu[data-presentation="sheet"]');
         await menu.waitFor();
         await settled(page);
         // the parts keep their headings, each a named group with its sign
