@@ -41,6 +41,12 @@ administrators** switch is off. When the switch is on, the source owns it and
 manual changes return `ADMIN_SOURCE_MANAGED`. Turning the switch off preserves
 every account field, including when the source is unavailable.
 
+Administrators change FreeIPA's switch under **Sign-in & security › FreeIPA ›
+Administrators**. Turning it on names the accounts that gain and lose the
+right and asks again with the current list when it changed before the answer
+arrived. The same block lists administrators that Cloud keeps although FreeIPA
+withdrew them, and warns when no administrator is left.
+
 These administrator-only Core endpoints supply the source state:
 
 | Endpoint under `/api/admin/core/settings` | Result or input |

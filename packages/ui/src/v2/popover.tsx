@@ -6,6 +6,7 @@ import { alignTo, TriggerFace, type TriggerProps } from "./menu";
 import { useOverlayMessages } from "./overlay-messages";
 import { usePhone } from "./overlays";
 import { PageLayer } from "./page-layer";
+import { safeProps } from "./safe-props";
 
 export type PopoverPanelProps = TriggerProps & {
   /** The heading of the panel, which also names it for assistive technology. */
@@ -32,7 +33,9 @@ export type PopoverProps = PopoverPanelProps | PopoverTipProps;
  * press outside close it, focus moves in and back. The button looks like `Button`, like a menu's. On the phone (below
  * 768 px) the panel is a sheet from the bottom, and a button without words stays in a head as a menu's "…" does.
  */
-const Panel = (props: PopoverPanelProps) => {
+const Panel = (incoming: PopoverPanelProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const t = useOverlayMessages();
   const words = resolveChildren(() => props.children);
   const iconOnly = () => words() === undefined;

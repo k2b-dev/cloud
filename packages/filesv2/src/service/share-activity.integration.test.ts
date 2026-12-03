@@ -382,7 +382,11 @@ suite("share create/revoke atomic history and security audit", () => {
     const beforeReads = reads;
     const beforeAuthorizations = authorizations;
     await sql`UPDATE filesv2.bases SET path='reused/elsewhere',root='other-root',lifecycle='retired' WHERE id=${binding.id}::uuid`;
+    // the count beside "Freigaben" holds active links only
+    const active = await service.activeShareCount(call);
+    expect(active).toBeGreaterThan(0);
     expect((await service.revokeShare(call, { id: grant.id })).state).toBe("revoked");
+    expect(await service.activeShareCount(call)).toBe(active - 1);
     expect(reads).toBe(beforeReads);
     expect(authorizations).toBe(beforeAuthorizations);
     const rows = await history();

@@ -1,10 +1,13 @@
 import { createEffect, createMemo, createSignal, createUniqueId, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
+import { useCoreBehaviorMessages } from "./behavior/core-messages";
 import { useListbox } from "./behavior/lists";
 import { useBehaviorMessages } from "./behavior/messages";
 import { useFilterMessages } from "./filter-messages";
 import type { LookupItem } from "./list-query";
 import type { MarkProps } from "./marks";
 import { Avatar, Icon, Mark } from "./marks";
+import { noMemo } from "./no-memo";
+import { safeProps } from "./safe-props";
 import { Empty, Failed } from "./states";
 import type { Person } from "./types";
 
@@ -43,6 +46,8 @@ export type LookupProps = {
   single?: boolean;
   /** Words in the empty search field, such as "Name oder Adresse"; the field keeps its name from `label`. */
   placeholder?: string;
+  /** Nothing can be searched or chosen now, such as while its form sends: the field and every entry are locked. */
+  disabled?: boolean;
 };
 
 /** How long typing must pause before a search loads, and how long a load may run before its placeholders show. */
@@ -57,9 +62,12 @@ type Phase = "idle" | "waiting" | "loading" | "done" | "error";
  * What is chosen stands on top under "Gewählt" in every state. The list is the ui-sdk listbox (arrows, Home, End,
  * Space, typeahead); Arrow down in the field moves into it, Arrow up from its first entry back.
  */
-export const Lookup = (props: LookupProps) => {
+export const Lookup = (incoming: LookupProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const t = useFilterMessages();
   const said = useBehaviorMessages();
+  const shared = useCoreBehaviorMessages();
   const limit = () => Math.min(Math.max(props.limit ?? 8, 1), 50);
   const [query, setQuery] = createSignal("");
   const [phase, setPhase] = createSignal<Phase>("idle");
@@ -188,7 +196,7 @@ export const Lookup = (props: LookupProps) => {
     target?.focus();
   };
   const announcement = () => {
-    if (phase() === "loading" && slow()) return said().loading;
+    if (phase() === "loading" && slow()) return shared().loading;
     if (phase() !== "done") return "";
     return offered().length ? said().listResults({ count: offered().length }) : said().listEmpty;
   };
@@ -198,7 +206,7 @@ export const Lookup = (props: LookupProps) => {
       class="k2-opt"
       value={item.value}
       label={item.label}
-      disabled={item.unavailable !== undefined && !props.value.includes(item.value)}
+      disabled={noMemo(() => props.disabled || (item.unavailable !== undefined && !props.value.includes(item.value)))}
       data-face={item.face ? "" : undefined}
     >
       <Show when={!props.single}>
@@ -252,6 +260,7 @@ export const Lookup = (props: LookupProps) => {
           aria-controls={hasOptions() ? listId() : undefined}
           autocomplete="off"
           spellcheck={false}
+          disabled={props.disabled}
           value={query()}
           onInput={(event) => search(event.currentTarget.value)}
           onKeyDown={(event) => {

@@ -4,6 +4,8 @@ import { useDisclosure } from "./behavior/files";
 import { Button } from "./button";
 import { linkOr } from "./link";
 import { custom, Icon } from "./marks";
+import { noMemo } from "./no-memo";
+import { safeProps } from "./safe-props";
 import { SectionLevel } from "./section-level";
 import type { Action, TwoActions } from "./types";
 
@@ -81,7 +83,9 @@ export type SectionProps = {
  * between the entries, one line at the end. A section that can fold keeps the same head, rhythm and lines; the
  * server and the first render show it as `open` says.
  */
-export const Section = (props: SectionProps) => {
+export const Section = (incoming: SectionProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const context = useContext(SectionLevel);
   const heading = () => `h${props.level ?? context}` as const;
   const summary = resolveChildren(() => props.summary);
@@ -157,9 +161,9 @@ const SectionMore = (props: { more?: Action }) => (
         component={more().disabled && more().href !== undefined ? "a" : linkOr(more().href, "button")}
         type={more().href !== undefined ? undefined : "button"}
         class="k2-sec-link"
-        href={more().disabled ? undefined : more().href}
-        onNavigate={more().href !== undefined && !more().disabled ? more().onNavigate : undefined}
-        disabled={more().href === undefined ? more().disabled : undefined}
+        href={noMemo(() => (more().disabled ? undefined : more().href))}
+        onNavigate={noMemo(() => (more().href !== undefined && !more().disabled ? more().onNavigate : undefined))}
+        disabled={noMemo(() => (more().href === undefined ? more().disabled : undefined))}
         aria-disabled={more().href !== undefined && more().disabled ? "true" : undefined}
         onClick={() => {
           if (!more().disabled) more().onClick?.();
@@ -288,7 +292,9 @@ export type DisclosureProps = {
  * end, the content under it on the text edge, made only while it is open (as a folded `Group`), so the server and
  * the first render show the same. Several stand one under the other in a `Section`, without lines.
  */
-export const Disclosure = (props: DisclosureProps) => {
+export const Disclosure = (incoming: DisclosureProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const parts = useDisclosure(() => ({
     ...(props.onOpenChange ? { open: props.open === true } : { defaultOpen: props.open === true }),
     onOpenChange: (open: boolean) => props.onOpenChange?.(open),

@@ -2906,12 +2906,6 @@ export default function MailComposer(props: {
                             action: () => setEmojiAnchor(composeBody() ?? null),
                           },
                           { label: r().image, icon: "ti ti-photo", disabled: !editable(), action: () => void chooseAttachments() },
-                          {
-                            label: r().writeLarge,
-                            icon: "ti ti-arrows-maximize",
-                            disabled: !editable() || uploadsInProgress(),
-                            action: () => void detachDraft(true),
-                          },
                         ],
                       },
                       ...moreItems().map((section) =>
@@ -2944,6 +2938,12 @@ export default function MailComposer(props: {
                 label: () => r().discardReply,
                 disabled: () => !editable() || discard.loading() || (!draft() && !changedHere()),
                 run: () => void discardDraft(),
+              },
+              // While an attachment uploads the handover would wait for it, so the control waits and says why.
+              writeLarge: {
+                label: () => (uploadsInProgress() ? r().writeLargeWaits : r().writeLarge),
+                disabled: () => !editable() || uploadsInProgress(),
+                run: () => void detachDraft(true),
               },
               send: {
                 label: () => t().send,

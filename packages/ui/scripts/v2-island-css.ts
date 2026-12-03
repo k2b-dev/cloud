@@ -329,9 +329,49 @@ const ruleSelectors = (selector: Selector, context: Context): string[] => {
 /** v2.css as it ships: every relation also holds through one island wrapper, except where an inner part needs none. */
 export const shippedV2Css = (css: string): string => transparentIslands(css, v2Parts());
 
+/** A list of selectors as whole selectors that also hold through one island wrapper (see `ruleSelectors`). */
+const throughIslands = (list: string, parts: ReadonlySet<string>): string =>
+  selectorParser()
+    .astSync(list)
+    .nodes.flatMap((selector) => {
+      const text = String(selector).trim();
+      return ruleSelectors(selector, { inHas: false, placeholder: text.includes(".k2-skel"), internal: false, rule: text, parts });
+    })
+    .join(", ");
+
+/**
+ * The prelude of `@scope (roots) to (limits)` with its roots and limits through island wrappers, as a rule's selector:
+ * a bar whose root crosses a wrapper (`.k2-scroll > solid-island > .k2-unsaved`) still starts its scope.
+ */
+const scopePrelude = (params: string, parts: ReadonlySet<string>): string => {
+  const lists: string[] = [];
+  let rest = params.trim();
+  while (rest.startsWith("(")) {
+    let depth = 0;
+    let end = -1;
+    for (let index = 0; index < rest.length; index++) {
+      if (rest[index] === "(") depth += 1;
+      if (rest[index] === ")" && --depth === 0) {
+        end = index;
+        break;
+      }
+    }
+    if (end < 0) throw new Error(`v2-island-css: an unclosed @scope prelude: ${params}`);
+    lists.push(throughIslands(rest.slice(1, end), parts));
+    rest = rest.slice(end + 1).trim();
+    if (rest.startsWith("to")) rest = rest.slice(2).trim();
+    else break;
+  }
+  if (rest) throw new Error(`v2-island-css: an @scope prelude this cannot read: ${params}`);
+  return lists.map((list) => `(${list})`).join(" to ");
+};
+
 /** `css` with every relation also through one island wrapper; `parts`: the inner parts of primitives, which need none. */
 export const transparentIslands = (css: string, parts: ReadonlySet<string> = new Set()): string => {
   const root = postcss.parse(css);
+  root.walkAtRules("scope", (scope) => {
+    scope.params = scopePrelude(scope.params, parts);
+  });
   root.walkRules((rule) => {
     if (rule.parent?.type === "atrule" && /keyframes$/i.test((rule.parent as postcss.AtRule).name)) return;
     const marker = rule.prev();

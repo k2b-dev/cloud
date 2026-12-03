@@ -8,7 +8,7 @@ import { adminMutation } from "../accounts/admin-guard";
 import { remoteAdminMutation } from "../accounts/admin-remote";
 import { resolveProviderProfile } from "../accounts/base-user";
 import { emailAlreadyUsed, findAccountsByEmail, lockAccountEmail, normalizeAccountEmail } from "../accounts/email-write";
-import { ordinaryAccountIdentity } from "../accounts/identity";
+import { hasReservedEmergencyUid, ordinaryAccountIdentity } from "../accounts/identity";
 import { transitionIpaUserToLocal } from "../accounts/switching";
 import type { AuditActor } from "../audit";
 import { getFreeIpaConfig } from "../freeipa-config";
@@ -768,6 +768,12 @@ export const setExpiry = async (params: {
     return adminMutation(
       { action: "accounts.user.set_expiry", actor: params.actor, target: { type: "user", id: params.id } },
       async (tx) => {
+        const [current] = await tx<{ uid: string; provider: "local" | "ipa" }[]>`
+          SELECT uid,provider FROM auth.users WHERE id=${params.id}::uuid FOR UPDATE`;
+        if (!current) return { ok: false, error: "User not found", status: 404 };
+        if (current.provider !== "local") return { ok: false, error: "Only local accounts support local expiry changes", status: 400 };
+        if (expires && hasReservedEmergencyUid(current))
+          return { ok: false, error: "The emergency admin account cannot have an expiration date.", status: 400 };
         await tx`UPDATE auth.users SET account_expires=${expires} WHERE id=${params.id}::uuid`;
         return { ok: true, data: undefined };
       },

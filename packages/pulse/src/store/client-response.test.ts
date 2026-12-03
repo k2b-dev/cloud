@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { NetworkTargetBlockedError } from "@k2b/cloud/services";
 import { clickhouseQuery, StoreQueryError } from "./client";
 
@@ -10,6 +10,75 @@ const options = {
   query: "SELECT version()",
   timeoutMs: 1000,
 };
+for (const phase of ["headers", "body"] as const)
+  test(`an elapsed ${phase} deadline is a sanitized timeout, not an outage diagnosis`, async () => {
+    const deadline = new AbortController();
+    const timeout = spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+    try {
+      const request = clickhouseQuery({
+        ...options,
+        transport: async (_input, init) => {
+          const reason = new DOMException(marker, "TimeoutError");
+          if (phase === "headers") {
+            deadline.abort(reason);
+            init.signal?.throwIfAborted();
+            throw new Error("Expected request cancellation");
+          }
+          return new Response(
+            new ReadableStream({
+              start(controller) {
+                init.signal?.addEventListener("abort", () => controller.error(init.signal?.reason), { once: true });
+                queueMicrotask(() => deadline.abort(reason));
+              },
+            }),
+            { headers: { "X-ClickHouse-Query-Id": "fixture" } },
+          );
+        },
+      });
+      await expect(request).rejects.toMatchObject({ kind: "timeout", message: "ClickHouse request timed out", code: undefined });
+      await expect(request).rejects.not.toHaveProperty("cause");
+      expect(timeout).toHaveBeenCalledWith(options.timeoutMs);
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+
+test("caller cancellation stays distinct even when the request deadline expires afterwards", async () => {
+  const caller = new AbortController();
+  const deadline = new AbortController();
+  const timeout = spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+  try {
+    const request = clickhouseQuery({
+      ...options,
+      signal: caller.signal,
+      transport: async (_input, init) => {
+        caller.abort(new Error(marker));
+        deadline.abort(new DOMException(marker, "TimeoutError"));
+        init.signal?.throwIfAborted();
+        throw new Error("Expected caller cancellation");
+      },
+    });
+    await expect(request).rejects.toMatchObject({ kind: "unreachable", message: "ClickHouse is unreachable" });
+    await expect(request).rejects.not.toHaveProperty("cause");
+  } finally {
+    timeout.mockRestore();
+  }
+});
+test("the real request deadline retains its timeout reason through the combined signal", async () => {
+  await expect(
+    clickhouseQuery({
+      ...options,
+      timeoutMs: 1,
+      transport: (_input, init) =>
+        new Promise((_resolve, reject) => {
+          const signal = init.signal;
+          if (signal?.aborted) reject(signal.reason);
+          else signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+        }),
+    }),
+  ).rejects.toMatchObject({ kind: "timeout", message: "ClickHouse request timed out" });
+});
+
 for (const [name, response, kind, code] of [
   ["missing ClickHouse header", () => new Response(marker), "unreachable", undefined],
   [

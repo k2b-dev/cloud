@@ -1,0 +1,362 @@
+/* Ported under the MOCKUP-PORT standard (29.11.) from cloud-dev/files-v2-mockup v4 (image 14, "Zuletzt"): the start
+   page of Files. The mockup's markup and CSS nearly 1:1; values read @k2b/ui v2 tokens. Mockup numbers without a token:
+   tiles at least 132 px wide with a 112 px face and 12 px between them, the list group head 43 px (16 + 20 + 6 + 1)
+   with its words placed for the text-edge rhythm, rows 44 px (56 px on the phone), the side column 384 px.
+   Thumbnails of photos and pages wait for the folder slice; until then a tile's face is its kind's sign.
+   Scope: `.fz`, inside the screen's Canvas; it reads tokens and never names a v2 class. */
+
+/* the page: the list and, from 1000 px of the page, the column of what others changed beside it (384 px) */
+.fz-page {
+  container: fz-page / inline-size;
+  display: grid;
+  /* the column sizes itself, so it can give way: a container query reaches only what stands inside the container */
+  grid-template-columns: minmax(0, 1fr) auto;
+  min-height: 100%;
+}
+.fz-page > .fz-side {
+  width: 384px;
+  border-left: var(--k2-hairline);
+}
+@container fz-page (max-width: 999px) {
+  .fz-page > .fz-side {
+    display: none;
+  }
+}
+
+.fz {
+  --fz-app: var(--k2-app, var(--k2-blue));
+  --fz-tint: color-mix(in srgb, var(--fz-app) 7%, var(--k2-surface));
+  container: fz / inline-size;
+  min-width: 0;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+.fz :where(h2, p, ul) {
+  margin: 0;
+  padding: 0;
+}
+.fz :where(ul) {
+  list-style: none;
+}
+.fz a {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* group heads: a clear line between groups, none above the first, the count quiet beside the words */
+.fz-gh {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  height: 43px;
+  padding: 22px var(--k2-edge) 0;
+  border-top: var(--k2-hairline);
+  font: var(--k2-t-row);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.fz-group:first-child > .fz-gh {
+  border-top: 0;
+  padding-top: 20px;
+}
+.fz-gh em,
+.fz-sh em {
+  font: var(--k2-t-meta);
+  font-style: normal;
+  color: var(--k2-subtle);
+}
+.fz-gh a,
+.fz-sh a {
+  margin-left: auto;
+  font: var(--k2-t-meta);
+  color: var(--k2-text-2);
+}
+.fz-gh a:hover,
+.fz-sh a:hover {
+  text-decoration: underline;
+}
+.fz-note {
+  padding: 8px var(--k2-edge) 16px;
+  color: var(--k2-subtle);
+}
+
+/* favorites: tiles with the kind's face, the name on two lines at most, the place quiet under it */
+.fz-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 12px;
+  padding: 4px calc(var(--k2-edge) - 6px) 14px;
+}
+.fz-tile {
+  position: relative;
+  min-width: 0;
+  border-radius: 10px;
+}
+.fz-tile > .fz-open {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 6px 8px;
+  border-radius: 10px;
+}
+.fz-tile > .fz-open:hover {
+  background: var(--k2-n100);
+}
+.fz-tile > .fz-open:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+.fz-face {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 112px;
+  margin-bottom: 5px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--c) 10%, var(--k2-surface));
+  color: color-mix(in srgb, var(--c) 88%, var(--k2-ink-mix, #000));
+}
+.fz-face > i {
+  font-size: 34px;
+  width: auto;
+  height: auto;
+}
+/* a picture lies over the sign; one that fails (or is still being drawn) draws nothing, and the sign shows */
+.fz-th {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 7px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--c) 10%, var(--k2-surface));
+  color: color-mix(in srgb, var(--c) 88%, var(--k2-ink-mix, #000));
+}
+.fz-th > i {
+  font-size: 18px;
+  width: auto;
+  height: auto;
+}
+.fz-face > img,
+.fz-th > img,
+.fz-pic > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+}
+/* a thin edge over the picture, so a white page keeps its outline on the white surface */
+.fz-face::after,
+.fz-th::after,
+.fz-pic::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: var(--k2-hairline-subtle);
+  border-radius: inherit;
+  pointer-events: none;
+}
+.fz-kind {
+  position: absolute;
+  z-index: 1;
+  left: 6px;
+  bottom: 6px;
+  padding: 3px 5px;
+  border-radius: 3px;
+  background: var(--c);
+  color: var(--k2-white, #fff);
+  font: 600 9px/1 var(--k2-font);
+  letter-spacing: 0.02em;
+}
+.fz-tile .fz-name {
+  font-weight: 500;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.fz-tile .fz-place {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fz-star {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  border-radius: var(--k2-r-round);
+  background: color-mix(in srgb, var(--k2-surface) 92%, transparent);
+  color: var(--k2-pressed);
+}
+
+/* rows: the thing (link), its place, what happened, the time; quiet lines between rows, none under the last */
+.fz-rows {
+  padding-bottom: 8px;
+}
+.fz-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr) 104px 44px;
+  align-items: center;
+  column-gap: 12px;
+  min-height: 44px;
+  padding: 0 var(--k2-edge);
+  border-top: var(--k2-hairline-subtle);
+}
+.fz-row:first-child {
+  border-top: 0;
+}
+.fz-row > .fz-open {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.fz-row > .fz-open:hover .fz-name {
+  text-decoration: underline;
+}
+.fz-row .fz-name {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.fz-tx {
+  display: grid;
+  min-width: 0;
+}
+.fz-meta {
+  display: none;
+}
+.fz-row .fz-place,
+.fz-row .fz-what {
+  color: var(--k2-subtle);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fz-row .fz-place {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.fz-row .fz-place > i {
+  flex: none;
+  font-size: 15px;
+  width: auto;
+  height: auto;
+}
+.fz-row .fz-place > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fz-time {
+  justify-self: end;
+  color: var(--k2-subtle);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* the side column: what others changed since yesterday, one sentence each with its face */
+.fz-sh {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 48px;
+  padding: 18px var(--k2-edge) 4px;
+  font: var(--k2-t-body);
+  font-weight: 600;
+}
+.fz-feed {
+  padding: 0 var(--k2-edge) 12px;
+}
+.fz-news {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  column-gap: 10px;
+  align-items: start;
+  padding: 7px 0;
+}
+.fz-news b {
+  font-weight: 500;
+}
+.fz-news .fz-time {
+  font: var(--k2-t-meta);
+  line-height: 20px;
+}
+/* the pictures of several uploads under their line: three and the rest as "+n" */
+.fz-strip {
+  display: flex;
+  gap: 6px;
+  padding-top: 8px;
+}
+.fz-pic {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 42px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--c) 10%, var(--k2-surface));
+  color: color-mix(in srgb, var(--c) 88%, var(--k2-ink-mix, #000));
+}
+.fz-rest {
+  background: var(--k2-n100);
+  color: var(--k2-muted);
+  font: var(--k2-t-meta);
+}
+.fz-sys {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--k2-n100);
+  color: var(--k2-n600);
+}
+.fz-ref {
+  text-decoration: underline !important;
+  text-decoration-color: color-mix(in srgb, var(--fz-app) 45%, var(--k2-surface)) !important;
+  text-underline-offset: 3px;
+}
+
+/* phone: rows of 56 px with one line of what, when and where under the name; two tiles a row */
+@container fz (max-width: 560px) {
+  .fz-tiles {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  /* the preview beside "Alle n anzeigen" keeps two rows of two, as the mockup; a list of all hides nothing */
+  .fz-tiles[data-first-row] > .fz-tile:nth-child(n + 5) {
+    display: none;
+  }
+  /* one line under the name says what, when and where: "geöffnet · 10:02 · Küche Lindqvist" */
+  .fz-row {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 56px;
+    padding-block: 8px;
+  }
+  .fz-row .fz-place,
+  .fz-row .fz-what,
+  .fz-row .fz-time {
+    display: none;
+  }
+  .fz-th {
+    width: 40px;
+    height: 40px;
+    border-radius: 9px;
+  }
+  .fz-meta {
+    display: block;
+    font: var(--k2-t-meta);
+    color: var(--k2-subtle);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
