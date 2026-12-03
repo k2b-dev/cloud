@@ -147,6 +147,30 @@ describe("Grids v2 files", () => {
     expect(file.size).toBe(bytes.byteLength);
   });
 
+  test("blocks someone staged before under the file's hash are not the file: refused, taken away, and the next upload stores it", async () => {
+    const base = await open();
+    const bytes = bytesOf(FILE_CHUNK + 5);
+    const sha256 = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+    // other bytes of the same length, staged under the hash of the real file by someone who knows its hash
+    const forged = bytesOf(FILE_CHUNK + 5).map((byte) => byte ^ 0xff);
+    await base.stageFileChunk({ id: "account:ben" }, { sha256, n: 0, bytes: forged.subarray(0, FILE_CHUNK) });
+    const input = { table: "belege", field: "scan", name: "beleg.pdf", type: "application/pdf", bytes };
+    const refused = await storeFile(base, input, anna.id);
+    expect(refused.ok ? "ok" : [refused.error.status, refused.error.code]).toEqual([409, "FILE_CONFLICT"]);
+    expect(await base.readFile(sha256)).toBeNull();
+    expect(await base.store.query("SELECT n FROM grids_file_chunks WHERE sha256 = ?", [sha256])).toEqual([]);
+    const stored = must(await storeFile(base, input, anna.id));
+    const id = await base.insert(anna, "belege", { scan: stored.ref });
+    const read = must(await fileOfRecord(base, { table: "belege", record: String(id), field: "scan" }));
+    expect(new Uint8Array(await new Response(read.stream()).arrayBuffer())).toEqual(bytes);
+  });
+
+  test("a file without a name is refused with its own code", async () => {
+    const base = await open();
+    const nameless = await storeFile(base, { table: "belege", field: "scan", name: "/", type: "", bytes: bytesOf(3) }, anna.id);
+    expect(nameless.ok ? "ok" : [nameless.error.status, nameless.error.code]).toEqual([400, "FILE_NAME"]);
+  });
+
   test("an upload's body is read as it arrives and cancelled past the limit", async () => {
     let cancelled = false;
     let pulled = 0;

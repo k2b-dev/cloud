@@ -370,7 +370,16 @@ export default function RecordScreen(props: RecordScreenProps) {
     if (!(error instanceof RecordsApiError)) return { message: t().saveFailed };
     const named = namedField(error.message);
     const label = named && field(named) ? labelOf(field(named)!) : undefined;
+    // a refusal of a file names its field first (`v2/files.ts`), as the engine's guard does in its code
+    const fileField = /^(\w+) /.exec(error.message)?.[1];
+    const file = fileField && field(fileField)?.type === "file" ? { field: fileField } : {};
     switch (error.code) {
+      case "FILE":
+        return { message: t().fileInvalid, ...file };
+      case "FILE_MISSING":
+        return { message: t().fileMissing, ...file };
+      case "FILE_UNCLAIMED":
+        return { message: t().fileUnclaimed, ...file };
       case "REQUIRED":
         return { message: label ? t().requiredMissing({ field: label }) : t().requiredSomewhere, ...(named ? { field: named } : {}) };
       case "UNIQUE":
@@ -661,7 +670,15 @@ export default function RecordScreen(props: RecordScreenProps) {
       },
       onError: (error) =>
         setRefusal({
-          message: error instanceof RecordsApiError && error.status === 413 ? t().fileTooLarge : t().uploadFailed,
+          message: !(error instanceof RecordsApiError)
+            ? t().uploadFailed
+            : error.status === 413
+              ? t().fileTooLarge
+              : error.code === "FILE_CONFLICT"
+                ? t().fileConflict
+                : error.code === "FILE_NAME"
+                  ? t().fileNameless
+                  : t().uploadFailed,
           field: name,
         }),
     });

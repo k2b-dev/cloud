@@ -68,6 +68,13 @@ function refused(error: unknown, table: Table): Result<never, RecordRefusal> {
       return fail({ code: "SCHEMA_CHANGED", message: "The table's fields changed meanwhile. Reload and try again.", status: 409 });
     case "changed":
       return fail({ code: "RECORD_CHANGED", message: "The record changed meanwhile.", status: 409 });
+    case "file_missing":
+      // the engine's guard behind the service's own check (`checkFileRefs`): the field first, as the service words it
+      return fail({
+        code: "FILE_MISSING",
+        message: `${error.details?.field ?? "A file field"} names a file this base does not have.`,
+        status: 400,
+      });
     case "number_changed":
       return fail({ code: "NUMBER_CHANGED", message: "The next number changed. Read the next number and try again.", status: 409 });
     case "unavailable":

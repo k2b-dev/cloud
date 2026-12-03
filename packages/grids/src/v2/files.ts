@@ -47,6 +47,13 @@ export const cleanFileName = (name: string) =>
 const fileFieldOf = (table: Table | undefined, field: string) => table?.fields.find((f) => f.name === field && f.type === "file");
 const tableOf = (base: GridsBase, table: string) => base.schema.tables.find((t) => t.name === table);
 const incomplete: ServiceError = { code: "FILE_INCOMPLETE", message: "The file did not arrive completely. Try again.", status: 409 };
+/** Blocks under the file's hash that are not its bytes: never published, and taken away so the next upload stores it. */
+const conflict: ServiceError = {
+  code: "FILE_CONFLICT",
+  message: "The file's blocks in the base do not match the file. Upload it again.",
+  status: 409,
+};
+const nameless: ServiceError = { code: "FILE_NAME", message: "A file needs a name.", status: 400 };
 
 /** Engine refusals of a file's write or read as answers; what a person can do something about is not a 503. */
 function refused(error: unknown): Result<never> {
@@ -56,6 +63,8 @@ function refused(error: unknown): Result<never> {
       return fail(err.badInput("The file cannot be stored like this."));
     case "file_incomplete":
       return fail(incomplete);
+    case "file_conflict":
+      return fail(conflict);
     case "file_locked":
       return fail({ code: "FILE_LOCKED", message: "The file belongs to a finalised record.", status: 409 });
     case "restoring":
@@ -125,7 +134,7 @@ export async function uploadFile(
   caller: BaseCaller,
   claims?: UploadClaims,
 ): Promise<Result<V2File>> {
-  if (!cleanFileName(input.name)) return fail(err.badInput("A file needs a name."));
+  if (!cleanFileName(input.name)) return fail(nameless);
   const opened = await openBase(baseId, caller, "write");
   if (!opened.ok) return opened;
   if (!fileFieldOf(tableOf(opened.data, input.table), input.field)) return fail(err.notFound("File field"));
@@ -155,7 +164,7 @@ export async function storeFile(
 ): Promise<Result<V2File>> {
   if (!fileFieldOf(tableOf(base, input.table), input.field)) return fail(err.notFound("File field"));
   const name = cleanFileName(input.name);
-  if (!name) return fail(err.badInput("A file needs a name."));
+  if (!name) return fail(nameless);
   const sha256 = input.sha256 ?? createHash("sha256").update(input.bytes).digest("hex");
   const type = TYPE.test(input.type) ? input.type.toLowerCase() : "application/octet-stream";
   const stored = async () => {
@@ -166,8 +175,20 @@ export async function storeFile(
     const known = await stored();
     if (known) return ok(known);
     const chunks = Math.max(1, Math.ceil(input.bytes.byteLength / FILE_CHUNK));
-    for (let n = 0; n < chunks; n++)
-      await base.stageFileChunk({ id: actor }, { sha256, n, bytes: input.bytes.subarray(n * FILE_CHUNK, (n + 1) * FILE_CHUNK) });
+    try {
+      for (let n = 0; n < chunks; n++)
+        await base.stageFileChunk({ id: actor }, { sha256, n, bytes: input.bytes.subarray(n * FILE_CHUNK, (n + 1) * FILE_CHUNK) });
+    } catch (error) {
+      if (!(error instanceof GridsDbError && error.code === "file_conflict")) throw error;
+      await discard(base, actor, sha256, chunks);
+      return fail(conflict);
+    }
+    // the blocks under the hash are its bytes: a block someone staged before under the same hash and number stays (a
+    // stage of the same block does nothing), so the base's blocks are read back and hashed before the file is published
+    if (!(await stagedMatch(base, sha256, chunks))) {
+      await discard(base, actor, sha256, chunks);
+      return fail(conflict);
+    }
     try {
       await base.publishFile({ id: actor }, { sha256, type, size: input.bytes.byteLength, chunks });
     } catch (error) {
@@ -180,6 +201,22 @@ export async function storeFile(
   } catch (error) {
     return refused(error);
   }
+}
+
+/** Whether the blocks staged under a hash are the bytes of that hash, read back one block per request. */
+async function stagedMatch(base: GridsBase, sha256: string, chunks: number) {
+  const hash = createHash("sha256");
+  for (let n = 0; n < chunks; n++) {
+    const [block] = await base.store.query("SELECT hex(data) AS data FROM grids_file_chunks WHERE sha256 = ? AND n = ?", [sha256, n]);
+    if (!block) return false;
+    hash.update(Buffer.from(String(block.data), "hex"));
+  }
+  return hash.digest("hex") === sha256;
+}
+
+/** Takes the unpublished blocks of a hash away, in the engine's bounded batches (a published file is never touched). */
+async function discard(base: GridsBase, actor: string, sha256: string, chunks: number) {
+  for (let round = 0; round <= chunks; round++) if (!(await base.discardFileChunks({ id: actor }, { sha256 }))) return;
 }
 
 /**

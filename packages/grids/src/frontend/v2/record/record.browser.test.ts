@@ -3,7 +3,7 @@ import type { Page, WebSocketRoute } from "playwright";
 import { browserName, launchHookMs, settled } from "../../../../../ui/test/browser";
 import type { GridsBase } from "../../../engine/base";
 import { fileOfRecord } from "../../../v2/files";
-import { serveWerkstatt, werkstattEngine } from "../_fixtures/werkstatt-engine";
+import { memoryClaims, serveWerkstatt, werkstattEngine } from "../_fixtures/werkstatt-engine";
 import {
   axeViolations,
   buildV2Browser,
@@ -384,6 +384,30 @@ describe("Datensatz", () => {
       await tab.getByText("Nicht gespeichert.", { exact: true }).waitFor();
       await tab.getByText("Jemand hat diesen Datensatz inzwischen geändert.", { exact: false }).first().waitFor();
       expect((await own.engine.get("rechnungen", own.ids.get("re-mia")!))?.bestellnummer).toBe("BN-1");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a file the base refuses to set stands at its field in the catalog's words", async () => {
+    const own = await werkstattEngine();
+    const claims = memoryClaims();
+    const { context, tab, errors } = await openV2(wide, mia(own.ids), (tab) =>
+      serveWerkstatt(tab, own.engine, [], undefined, undefined, claims),
+    );
+    try {
+      const field = tab.locator('[data-gv-field="pdf"]');
+      const [chooser] = await Promise.all([
+        tab.waitForEvent("filechooser"),
+        field.getByRole("button", { name: "Datei hinzufügen" }).click(),
+      ]);
+      await chooser.setFiles({ name: "rechnung-mia.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7 Mia") });
+      await field.getByText("rechnung-mia.pdf").waitFor();
+      // the upload's claim is gone before the save (it expired): the base refuses the file, the page says why at it
+      await claims.redeem([...claims.keys]);
+      await bar(tab).getByRole("button", { name: "Speichern" }).click();
+      await tab.locator("#gv-e-pdf").getByText("Diese Datei wurde nicht für dieses Feld hochgeladen. Lade sie noch einmal hoch.").waitFor();
       expect(errors).toEqual([]);
     } finally {
       await context.close();
