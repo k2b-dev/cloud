@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { toPgTextArray } from "@k2b/cloud/services";
+import { createTestBrowserSignIn } from "@k2b/cloud/services/session/session.test-fixture";
 import * as settings from "@k2b/cloud/services/settings";
 import { decodeJwt, generateKeyPair, jwtVerify } from "jose";
 import { z } from "zod";
@@ -550,6 +551,47 @@ const epochAuthorityFixture = async (notify?: (notice: OAuthNewAccessNotice) => 
 };
 
 withDatabase("Core OAuth issuance authority database resolution", () => {
+  for (const kind of ["authorization_code", "device_code"] as const)
+    for (const provider of ["local", "ipa"] as const)
+      test.each([null, "passkey", "admin_token"] as const)(
+        `offline access checks reserved session provenance (${kind}, ${provider}, %s)`,
+        (method) =>
+          withFrozenTime(async () => {
+            const f = await epochAuthorityFixture();
+            try {
+              await sql`UPDATE auth.users SET uid='admin',provider=${provider},is_admin=true WHERE id=${f.userId}::uuid`;
+              const browser = await createTestBrowserSignIn(f.userId);
+              await sql`UPDATE auth.session_families SET sign_in_method=${method} WHERE sid=${browser.sid}::uuid`;
+              const family = await f.reserve();
+              let grant: Record<string, unknown>;
+              if (kind === "authorization_code") {
+                const code = await f.code();
+                await sql`UPDATE oauth.codes SET confirmed_sid=${browser.sid}::uuid WHERE code=${code.code}`;
+                grant = code;
+              } else {
+                await sql`UPDATE oauth.clients SET is_public=true,allow_device_grant=true WHERE client_id=${f.clientId}`;
+                const id = crypto.randomUUID();
+                const nonce = crypto.randomUUID();
+                await sql`INSERT INTO oauth.device_authorizations(id,device_code_hash,user_code_hash,client_id,scopes,audiences,status,user_id,
+                  expires_at,authority_nonce,auth_epoch,confirmed_at,confirmed_sid)
+                  VALUES (${id}::uuid,${id},${id},${f.clientId},ARRAY['openid','offline_access'],ARRAY['cloud',${f.clientId}],
+                    'consumed',${f.userId}::uuid,now()+interval '10 minutes',${nonce}::uuid,${f.authEpoch},now(),${browser.sid}::uuid)`;
+                grant = { kind, deviceAuthorizationId: id, nonce };
+              }
+              // An old process can record this confirmation after the one-time upgrade has run.
+              const allowed = provider === "ipa" || method === "admin_token";
+              expect((await f.issue({ ...grant, familyId: family.id })).status).toBe(allowed ? 200 : 403);
+              expect((await sql`SELECT status FROM oauth.refresh_token_families WHERE id=${family.id}::uuid`)[0].status).toBe(
+                allowed ? "active" : "reserved",
+              );
+              if (allowed) await eventually(async () => (await notifiedAt(family.id)) !== null, "the new-access notice");
+              else expect(f.notices).toHaveLength(0);
+            } finally {
+              await f.cleanup();
+            }
+          }),
+      );
+
   test.each(["local", "ipa"] as const)("session-method upgrade ends only reserved local account refresh families (%s)", (provider) =>
     withFrozenTime(async () => {
       const f = await epochAuthorityFixture();

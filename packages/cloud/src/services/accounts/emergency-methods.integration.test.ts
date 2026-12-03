@@ -16,6 +16,7 @@ import { createAppApprovalService } from "../app-approval";
 import { pairingSecret } from "../pairing-secret";
 import { createPwaDeviceService } from "../pwa-devices";
 import { SessionAppDeviceInactiveError, session } from "../session";
+import { requireConfirmedBrowserSignIn } from "../session/recent";
 import { createTestAppSession, createTestSession } from "../session/session.test-fixture";
 import * as settings from "../settings";
 import * as webauthn from "../webauthn";
@@ -168,6 +169,8 @@ suiteFor(
   test("registration rereads identity after verification instead of trusting the supplied user", async () => {
     const owner = await person("ordinary");
     await webauthn.beginRegistration({ user: owner.user });
+    // Keep browser evidence eligible so this test isolates the credential rule's own identity reread.
+    await sql`UPDATE auth.session_families SET sign_in_method='admin_token' WHERE sid=${owner.actor.sid}::uuid`;
     await sql`UPDATE auth.users SET uid='admin' WHERE id=${owner.user.id}::uuid`;
     const proof = registrationProof();
     try {
@@ -279,6 +282,8 @@ suiteFor(
     const key = await deviceKeys();
     const claim = { pairingId: pairing.pairingId, secret: pairing.secret, publicKey: key.publicKey, name: "Phone" };
     const claimed = await service.claimPairing({ ...claim, signature: await sign(key.privateKey, appPairingProofMessage(origin, claim)) });
+    // Isolate pairing eligibility from the separate recent-browser provenance rule.
+    await sql`UPDATE auth.session_families SET sign_in_method='admin_token' WHERE sid=${owner.actor.sid}::uuid`;
     await sql`UPDATE auth.users SET uid='admin' WHERE id=${owner.user.id}::uuid`;
     await expect(service.confirmPairing(owner.actor, pairing.pairingId, claimed.comparison)).rejects.toMatchObject({
       code: "SIGN_IN_METHOD_UNAVAILABLE",
@@ -379,6 +384,23 @@ suiteFor(
     expect(kept).not.toBeNull();
     expect((await session.authenticate(kept!.token))?.user.id).toBe(owner.user.id);
   });
+
+  for (const provider of ["local", "ipa"] as const)
+    test.each([null, "passkey", "admin_token"] as const)(
+      `recent browser confirmation checks reserved session provenance (${provider}, %s)`,
+      async (method) => {
+        const owner = await person("admin", provider);
+        await sql`UPDATE auth.session_families SET sign_in_method=${method} WHERE sid=${owner.actor.sid}::uuid`;
+        // Call the service boundary without first validating a browser token.
+        const confirmation = sql.begin((tx) =>
+          requireConfirmedBrowserSignIn(tx, owner.actor, (code) => {
+            throw new Error(code);
+          }),
+        );
+        if (provider === "ipa" || method === "admin_token") await expect(confirmation).resolves.toMatchObject({ id: owner.user.id });
+        else await expect(confirmation).rejects.toThrow("REAUTHENTICATE");
+      },
+    );
 
   test("reserved mobile pairing is blocked, but assisting an ordinary account remains available", async () => {
     const owner = await person("admin");
