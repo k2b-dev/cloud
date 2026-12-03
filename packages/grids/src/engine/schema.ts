@@ -36,6 +36,52 @@ const condition: z.ZodType<Condition> = z.lazy(() =>
   ]),
 );
 
+/** Bound a rule tree before the recursive decoder runs, using the engine's 8-level, 64-node budget. */
+const boundedCondition = z
+  .unknown()
+  .superRefine((input, ctx) => {
+    const pending = [{ node: input, depth: 1 }];
+    let nodes = 0;
+    while (pending.length) {
+      const { node, depth } = pending.pop()!;
+      if (++nodes > MAX_NODES || depth > MAX_DEPTH) {
+        ctx.addIssue({ code: "custom", message: "A rule has at most 8 levels and 64 nodes." });
+        return;
+      }
+      if (!node || typeof node !== "object") continue;
+      const children: unknown[] = [];
+      for (const key of ["cond", "then", "else", "arg"]) if (key in node) children.push(Reflect.get(node, key));
+      if ("args" in node && Array.isArray(node.args)) {
+        if (node.args.length > MAX_NODES) {
+          ctx.addIssue({ code: "custom", message: "A rule has at most 8 levels and 64 nodes." });
+          return;
+        }
+        children.push(...node.args);
+      }
+      for (const child of children) pending.push({ node: child, depth: depth + 1 });
+    }
+  })
+  .pipe(condition);
+
+/** The same typed rule contract for imported schemas and the table rules API; never raw SQL. */
+export const TableRulesSchema = z
+  .object({
+    finalise: z
+      .object({ sequenceField: name, requires: z.array(name).max(500).optional() })
+      .strict()
+      .optional(),
+    reversal: z
+      .object({ negate: z.array(name).min(1).max(500), invert: z.object({ list: name, column: name }).strict() })
+      .strict()
+      .optional(),
+    checks: z
+      .array(z.object({ name, when: boundedCondition, message: z.string().max(500) }).strict())
+      .max(100)
+      .optional(),
+    search: z.array(name).max(500).optional(),
+  })
+  .strict();
+
 const base = { name, label: label.optional(), required: z.boolean().optional() };
 const currency = z.string().regex(/^[A-Z]{3}$/);
 const textField = z.object({ ...base, type: z.literal("text"), maxLength: count.optional(), unique: z.boolean().optional() }).strict();
@@ -106,23 +152,7 @@ const table = z
     label,
     record: label.optional(),
     fields: z.array(field).max(500),
-    rules: z
-      .object({
-        finalise: z
-          .object({ sequenceField: name, requires: z.array(name).optional() })
-          .strict()
-          .optional(),
-        reversal: z
-          .object({ negate: z.array(name), invert: z.object({ list: name, column: name }).strict() })
-          .strict()
-          .optional(),
-        checks: z
-          .array(z.object({ name, when: condition, message: z.string().max(500) }).strict())
-          .max(100)
-          .optional(),
-        search: z.array(name).optional(),
-      })
-      .strict(),
+    rules: TableRulesSchema,
   })
   .strict();
 const group = z.object({ name: z.string().trim().min(1).max(200), tables: z.array(name).max(200) }).strict();
@@ -177,6 +207,11 @@ const tooLarge = (node: Formula | Condition) => {
   const { nodes, depth } = treeSize(node);
   return depth > MAX_DEPTH || nodes > MAX_NODES;
 };
+
+const usesDraft = (condition: Condition): boolean =>
+  condition.op === "draft" ||
+  (condition.op === "not" && usesDraft(condition.arg)) ||
+  ((condition.op === "and" || condition.op === "or") && condition.args.some(usesDraft));
 
 /** What shape alone cannot show: names that collide and references that do not resolve. */
 function meaningIssue(schema: BaseSchema): string | null {
@@ -237,6 +272,7 @@ function meaningIssue(schema: BaseSchema): string | null {
     }
     const rev = t.rules.reversal;
     if (rev) {
+      if (!fin) return `${t.name} reverses without finalisation`;
       const back = field("reverses_id");
       if (back?.type !== "reference" || back.table !== t.name) return `${t.name} reverses without reverses_id`;
       if (rev.negate.some((n) => !numeric(field(n)))) return `${t.name} negates an unknown or non-number field`;
@@ -246,6 +282,7 @@ function meaningIssue(schema: BaseSchema): string | null {
     }
     if (t.rules.search?.some((n) => !field(n))) return `${t.name} searches an unknown field`;
     if ((t.rules.checks ?? []).some((c) => tooLarge(c.when))) return `${t.name} rule is too large`;
+    if (!fin && (t.rules.checks ?? []).some((c) => usesDraft(c.when))) return `${t.name} uses a draft condition without finalisation`;
     const dupRule = duplicate((t.rules.checks ?? []).map((c) => c.name));
     if (dupRule) return `${t.name} rule ${dupRule} twice`;
     try {
