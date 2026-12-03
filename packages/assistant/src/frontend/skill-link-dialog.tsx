@@ -1,5 +1,5 @@
 import { IconButton, prompts } from "@k2b/ui";
-import { createSignal, onCleanup, Show } from "solid-js";
+import { createSignal, Show } from "solid-js";
 import { AssistantSkillEditor, type AssistantSkillEditorRequest, AssistantSkillsSettings } from "./AssistantSkillsSettings";
 import { assistantBrowserText } from "./ui-copy";
 
@@ -8,8 +8,8 @@ import { assistantBrowserText } from "./ui-copy";
  * to the list of Skills in the same dialog, on the page and in the panel alike; the list has its own head with a close
  * button and opens any Skill again. The focus follows once the next view's data is there: into the editor's first
  * field, and back to the Skill that was open (else the list's search), never when the person pressed a key or the
- * pointer in the dialog while it loaded. Escape and the backdrop ask about unsaved changes in the editor, as Cancel
- * does. (@k2b/ui's dialogs place the first focus when they open, not when content that loads later arrives.)
+ * pointer in the dialog while it loaded (the dialog's `focusReady`). Escape and the backdrop ask about unsaved
+ * changes in the editor, as Cancel does.
  * Editor and list are still v1's until the Skills tab's own port.
  */
 export const openAssistantSkillLink = (skillId: string): Promise<void> =>
@@ -24,38 +24,20 @@ export const openAssistantSkillLink = (skillId: string): Promise<void> =>
         if (editor() && requestEditorClose) await requestEditorClose();
         else close();
       });
-      // Whether the person acted in the dialog since the current view began to load: then the focus stays theirs.
-      let acted = false;
-      /**
-       * Focuses `target` once its view is ready: when the focus rests on nothing or on an element that went away (the
-       * pressed Cancel, Save or Retry), or when it is still inside this frame and the person did not act meanwhile.
-       * Nested prompts share the native <dialog>, so a prompt on top holds a focus outside the frame and keeps it.
-       */
-      const focusReady = (target: HTMLElement | null | undefined) => {
-        const active = document.activeElement;
-        const free = !active || active === document.body || !active.isConnected;
-        if (target && (free || (!acted && frame?.contains(active)))) target.focus();
-      };
+      // The focus follows each view once its data is there (`focusReady` of @k2b/ui's dialogs): never while the person
+      // took it in the dialog since that view began (`focusPending`), never from a prompt on top.
+      const focusReady = (target: HTMLElement | null | undefined) => context.focusReady(target);
       const openEditor = (request: AssistantSkillEditorRequest) => {
-        acted = false;
+        context.focusPending();
         setEditor(request);
       };
       const toList = (changed: boolean) => {
         requestEditorClose = undefined;
-        acted = false;
+        context.focusPending();
         setEditor(undefined);
         if (changed) setRefresh((value) => value + 1);
       };
       let back: string | undefined;
-      // Whether the person acts while a view loads: a key or the pointer anywhere, also a Tab from a focus that rested on
-      // nothing (its key reaches the page, not the frame). The dialog only listens; it handles nothing itself.
-      const act = () => {
-        acted = true;
-      };
-      for (const type of ["keydown", "pointerdown"]) document.addEventListener(type, act, { capture: true });
-      onCleanup(() => {
-        for (const type of ["keydown", "pointerdown"]) document.removeEventListener(type, act, { capture: true });
-      });
       return (
         <div class="dialog-fixed-frame flex min-h-0 flex-col overflow-hidden">
           <div
