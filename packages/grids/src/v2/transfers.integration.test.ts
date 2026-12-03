@@ -762,7 +762,7 @@ describe("Grids v2 transfers", () => {
   transferTest("an oversized rebuilt search index leaves a visible failure with retained input and retry", async () => {
     const source = await fixture();
     await source.base.insert({ id: `account:${anna.id}` }, "sale", {
-      title: Array.from({ length: 10_000 }, (_, i) => `word${i.toString().padStart(5, "0")}`).join(" "),
+      title: Array.from({ length: 10_000 }, (_, i) => `word${i}`).join(" "),
       lines: [],
     });
     const compact = Database.deserialize(await source.base.store.exportFile());
