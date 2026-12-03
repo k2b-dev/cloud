@@ -44,7 +44,6 @@ packages/filesv2/src/frontend/History.browser.test.ts | 8
 packages/filesv2/src/frontend/Search.browser.test.ts | 9
 packages/gateway-ops/src/observability/logs/_components/LogsScreen.browser.test.ts | 10
 packages/mail/src/frontend/MailboxCode.browser.test.ts | 3
-packages/mail/src/frontend/_components/MailAdminKept.browser.test.ts | 1
 packages/mail/src/frontend/_components/MailComposeIntentPage.browser.test.ts | 2
 packages/mail/src/frontend/_components/MailComposerEditor.browser.test.ts | 3
 packages/mail/src/frontend/_components/MailConversationList.browser.test.ts | 2

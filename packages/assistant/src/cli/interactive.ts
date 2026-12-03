@@ -30,6 +30,7 @@ import { pendingActionQuestion, printPendingActionContent, printReviewContent } 
 import { readApprovalPreferences, revokeApprovalPreference } from "./approvals";
 import { assistantChoiceText, openAssistantChoices } from "./choices";
 import { createLineReader, type LineReader } from "./line-reader";
+import { createLocalCallRecovery, type LocalCallRecovery } from "./local-call-recovery";
 import { createLocalContextReader, type LocalContext, type LocalSkill, localSkillCatalog, readLocalSkill } from "./local-context";
 import { type LocalFileReview, reviewLocalFile } from "./local-file";
 import { classifyLocalPath, completeLocalPath, extractMessageAttachments, lastMentionToken, resolveLocalPath } from "./local-paths";
@@ -62,6 +63,7 @@ type InteractiveOptions = {
   initialPrompt?: string;
   allowBash?: boolean;
   noBash?: boolean;
+  calls?: LocalCallRecovery;
 };
 
 type FileList = { files: AiFileStat[]; totalBytes: number };
@@ -508,7 +510,8 @@ They go to the model with every message and can steer what it does with your Clo
   const clientTools: AssistantClientTools = {
     names: new Set(["local_bash", ...AI_LOCAL_TOOL_NAMES]),
     receipts: new Map(),
-    run: async (call, signal) =>
+    recovery: options.calls ?? createLocalCallRecovery(ctx.options),
+    run: async (call, signal, beforeEffect) =>
       runLocalTool(
         call,
         {
@@ -519,6 +522,7 @@ They go to the model with every message and can steer what it does with your Clo
           skills: context.skills,
           freeReadRoots: context.skills.map((skill) => skill.directory),
           sessionFolder,
+          beforeEffect,
           ask: async (lines, question) => {
             if (signal.aborted) return false;
             for (const line of lines) ctx.error(terminalSafeText(line));
