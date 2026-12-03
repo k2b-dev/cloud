@@ -128,6 +128,33 @@
   border-radius: 2px;
 }
 
+/* ── a Skill's editor: its line (which Skill, where from, its deeds) with as much air above as at its sides, its
+   read-only text, and its instructions to read ── */
+.gs .gs-skill-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 20px 0 16px;
+  border-bottom: 1px solid var(--k2-line);
+}
+.gs .gs-skill-line .gs-main {
+  flex: 1;
+  min-width: 0;
+}
+.gs .gs-strong {
+  font-weight: 600;
+}
+.gs .gs-text {
+  margin: 0;
+  font: var(--k2-t-row);
+  color: var(--k2-n950);
+  white-space: pre-wrap;
+}
+.gs .gs-prose {
+  max-height: none;
+  font: var(--k2-t-row);
+}
+
 /* ── the system prompt: the whole text, to read and select, scrolling inside its box ── */
 .gs .gs-pre {
   max-height: 60vh;
