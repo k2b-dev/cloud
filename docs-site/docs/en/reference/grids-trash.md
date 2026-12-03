@@ -98,10 +98,10 @@ visible and can be retried. Hold mutations must reject a base whose purge has
 already started.
 
 The retention module binds `installPurgeGuard` from `v2/trash-contracts.ts`
-during startup. Its `PurgeGuard` receives a target
-`{ kind: "base", baseId, operation? }` or
-`{ kind: "record", baseId, table, tableId, recordId, revision, deletion }`
-and `{ tx, caller? }`, and
+during startup. Its `PurgeGuard` receives a base target with `kind: "base"`,
+`baseId` and the paginated `contents` reader, or a record target
+`{ kind: "record", baseId, table, tableId, recordId, revision, deletion }`.
+It also receives `{ tx, caller? }`, and
 returns `Promise<Result<void, ServiceError>>`. Base operations distinguish
 `backup_restore` and `backup_cleanup`; an omitted operation means purge.
 Base purge also carries the checked deletion stamp. All base operations

@@ -931,7 +931,7 @@ export async function rebuildImport(
         copy("grids_meta", ["key", "value"]);
         // A file cannot bring a transaction capability, a retired fence or a delivery acknowledgement with it.
         out.run(
-          "DELETE FROM grids_meta WHERE key IN ('expect','trash_restore','trash_purge','trash_install','identity_install','retired','trashed','events_sent')",
+          "DELETE FROM grids_meta WHERE key IN ('expect','trash_restore','trash_purge','trash_install','identity_install','retired','trashed','events_sent','snapshot_at','snapshot_of')",
         );
         copy("grids_context", ["id"]);
         copy("grids_sequences", ["name", "prefix", "width", "next"]);
@@ -946,6 +946,14 @@ export async function rebuildImport(
               !/^[a-z][a-z0-9_]{0,62}$/.test(String(row.name))
             )
               throw new GridsDbError("invalid imported table incarnation", "import");
+          if (
+            out
+              .query(`WITH head(next) AS (SELECT ${AUDIT_ID})
+            SELECT 1 FROM grids_table_lifetimes, head
+            WHERE first_audit_id > head.next OR last_audit_id >= head.next LIMIT 1`)
+              .get()
+          )
+            throw new GridsDbError("imported table incarnation extends beyond the audit head", "import");
           const overlapping = out
             .query(`SELECT 1 FROM (
             SELECT first_audit_id, lag(coalesce(last_audit_id, 9223372036854775807)) OVER

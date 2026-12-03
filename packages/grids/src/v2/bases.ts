@@ -108,6 +108,11 @@ const PAGE_MAX = 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const host = new PlatformHost(async () => Number(await app.settings.get("grids.v2_base_bytes")));
+/** One deadline spans every object page and all later table reads in the guard's inventory. */
+const contentsWithin =
+  (id: string, createdAt: string, signal = AbortSignal.timeout(GRIDS_RSQL_BUDGETS.statementMs)) =>
+  (page?: TrashPageInput) =>
+    host.contents(id, createdAt, page, signal);
 
 /**
  * The directory's current generation, for a caller already checked or internal delivery.
@@ -556,7 +561,7 @@ export const purgeBase = async (id: string, input: { deletionId: string }, calle
           kind: "base",
           baseId: id,
           deletion: trashBase(row, "admin").deletion,
-          contents: (page) => host.contents(id, row.created_at.toISOString(), page),
+          contents: contentsWithin(id, row.created_at.toISOString()),
         },
         tx,
         caller,
@@ -625,17 +630,18 @@ export const cleanBaseBackups = (id: string, paused?: () => Promise<void>, calle
         { created_at: Date }[]
       >`SELECT created_at FROM grids.v2_bases WHERE id = ${id}::uuid AND deleted_at IS NULL FOR UPDATE SKIP LOCKED`;
       if (row) {
+        const signal = AbortSignal.timeout(CLEANUP_MS);
         const allowed = await checkPurge(
           {
             kind: "base",
             baseId: id,
             operation: "backup_cleanup",
-            contents: (page) => host.contents(id, row.created_at.toISOString(), page),
+            contents: contentsWithin(id, row.created_at.toISOString(), signal),
           },
           tx,
           caller,
         );
-        if (allowed.ok) await host.cleanBackups(id, () => placementOf(id, true), { signal: AbortSignal.timeout(CLEANUP_MS), paused });
+        if (allowed.ok) await host.cleanBackups(id, () => placementOf(id, true), { signal, paused });
       }
     })
     .catch(() => undefined);
@@ -701,7 +707,7 @@ export const restoreBackup = async (
           kind: "base",
           baseId: id,
           operation: "backup_restore",
-          contents: (page) => host.contents(id, row.created_at.toISOString(), page),
+          contents: contentsWithin(id, row.created_at.toISOString()),
         },
         tx,
         caller,

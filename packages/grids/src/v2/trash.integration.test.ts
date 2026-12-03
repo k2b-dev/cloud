@@ -388,18 +388,98 @@ describe("Grids v2 trash services", () => {
     );
     await engine.store.duplicate("unreferenced");
     const before = await host.copies(id);
-    installPurgeGuard(async () => fail({ code: "PURGE_HELD", status: 409, message: "A hold prevents restoring this backup." }));
-    const result = await restoreBackup(id, { version: engine.schema.version, before: engine.schema.version }, manager);
-    expect(code(result)).toBe("PURGE_HELD");
-    expect(!result.ok && result.error.message).toContain("hold");
-    await cleanBaseBackups(id);
-    expect(await host.copies(id)).toEqual(before);
-    installPurgeGuard();
+    const operations: string[] = [];
+    const signals: AbortSignal[] = [];
+    const open = PlatformHost.prototype.open;
+    const observe = spyOn(PlatformHost.prototype, "open").mockImplementation(function (this: PlatformHost, object, signal) {
+      if (object.startsWith(id) && signal) signals.push(signal);
+      return open.call(this, object, signal);
+    });
+    installPurgeGuard(async (target) => {
+      if (target.kind !== "base" || !target.operation) throw new Error("Expected a backup operation");
+      operations.push(target.operation);
+      const start = signals.length;
+      const page = await target.contents({ limit: 1 });
+      expect(page.entries).toHaveLength(1);
+      expect(page.entries[0]!.complete).toBe(true);
+      expect((await page.entries[0]!.tables()).complete).toBe(true);
+      const next = await target.contents({ after: page.next!, limit: 1 });
+      expect(next.entries).toHaveLength(1);
+      expect(signals.length - start).toBe(2);
+      expect(new Set(signals.slice(start)).size).toBe(1);
+      return fail({ code: "PURGE_HELD", status: 409, message: "A hold prevents restoring this backup." });
+    });
+    try {
+      const result = await restoreBackup(id, { version: engine.schema.version, before: engine.schema.version }, manager);
+      expect(code(result)).toBe("PURGE_HELD");
+      expect(!result.ok && result.error.message).toContain("hold");
+      await cleanBaseBackups(id);
+      expect(await host.copies(id)).toEqual(before);
+      expect(operations).toEqual(["backup_restore", "backup_cleanup"]);
+    } finally {
+      observe.mockRestore();
+      installPurgeGuard();
+    }
     await cleanBaseBackups(id);
     expect(await host.copies(id)).toEqual([`${id}:backup:held_backup`]);
     expect(must(await restoreBackup(id, { version: engine.schema.version, before: engine.schema.version }, manager))).toEqual({
       schemaVersion: engine.schema.version + 1,
     });
+  });
+
+  trashTest("snapshot stamps bind to destination objects and failed stamping leaves their age unknown", async () => {
+    const { id, engine } = await fresh();
+    await applySchema(
+      engine,
+      { id: "account:fixture" },
+      { ...engine.schema, tables: [] },
+      {
+        expectVersion: engine.schema.version,
+        backupName: "stamp_source",
+      },
+    );
+    const source = `${id}:backup:stamp_source`;
+    const copy = `${id}:g1.snapshot_copy`;
+    const imported = `${id}:g0.snapshot_import`;
+    const file = await (await host.open(source)).exportFile();
+    await host.nextGeneration(id, copy);
+    await host.importFile(imported, file);
+    for (const object of [source, copy, imported]) {
+      const [stamp] = await (await host.open(object)).query(`SELECT
+        (SELECT value FROM grids_meta WHERE key = 'snapshot_at') AS at,
+        (SELECT value FROM grids_meta WHERE key = 'snapshot_of') AS object`);
+      expect(stamp).toEqual({ at: "2026-12-03T12:00:00.000Z", object });
+    }
+    const failedCopy = `${id}:g2.failed_stamp`;
+    const failedImport = `${id}:g0.failed_stamp`;
+    const open = host.open.bind(host);
+    const stamping = spyOn(host, "open").mockImplementation(async (object, signal) => {
+      const store = await open(object, signal);
+      if (object === failedCopy || object === failedImport) {
+        const transaction = store.transaction.bind(store);
+        store.transaction = (statements) =>
+          statements.some((statement) => statement.sql.includes("'snapshot_at'"))
+            ? Promise.reject(new Error("snapshot stamp unavailable"))
+            : transaction(statements);
+      }
+      return store;
+    });
+    try {
+      await expect(host.nextGeneration(id, failedCopy)).rejects.toThrow("snapshot stamp unavailable");
+      await expect(host.importFile(failedImport, file)).rejects.toThrow("snapshot stamp unavailable");
+    } finally {
+      stamping.mockRestore();
+    }
+    const inventory = await host.contents(id, "2026-12-03T12:00:00.000Z");
+    for (const object of [source, copy, imported])
+      expect(inventory.entries.find((entry) => entry.object === object)?.createdAt).toBe("2026-12-03T12:00:00.000Z");
+    for (const object of [failedCopy, failedImport])
+      expect(inventory.entries.find((entry) => entry.object === object)?.createdAt).toBeNull();
+    const deadline = new AbortController();
+    const first = await host.contents(id, "2026-12-03T12:00:00.000Z", { limit: 1 }, deadline.signal);
+    deadline.abort();
+    await expect(first.entries[0]!.tables()).rejects.toThrow();
+    await expect(host.contents(id, "2026-12-03T12:00:00.000Z", { after: first.next!, limit: 1 }, deadline.signal)).rejects.toThrow();
   });
 
   trashTest("record purge audits first and rolls the audit transaction back when storage fails", async () => {

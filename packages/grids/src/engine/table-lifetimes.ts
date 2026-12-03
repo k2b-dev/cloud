@@ -30,9 +30,8 @@ export const tableLifetimeDdl = [
 ];
 
 export const beginTableLifetime = (name: string, auditId: string): Statement => ({
-  sql: `INSERT INTO grids_table_lifetimes (id, name, first_audit_id) SELECT ${uuid}, ?, ${auditId}
-    WHERE NOT EXISTS (SELECT 1 FROM grids_table_lifetimes WHERE name = ? AND last_audit_id IS NULL)`,
-  params: [name, name],
+  sql: `INSERT INTO grids_table_lifetimes (id, name, first_audit_id) VALUES (${uuid}, ?, ${auditId})`,
+  params: [name],
 });
 
 /** Preview upgrades derive names in their closing transaction, including concurrent installers. */
