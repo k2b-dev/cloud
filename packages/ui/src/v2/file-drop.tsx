@@ -186,8 +186,8 @@ const decide = (event: DragEvent): Target | null => {
 /**
  * The whole page as a place to drop files, such as a note that takes files at the caret: while files are dragged over
  * the window, its place (the nearest positioned part, a `Pane`) shows a dashed edge in the app's colour over a light
- * tint with `label` in a pill in its middle; a drop anywhere hands the files over. A target that is disabled, inert or
- * behind a modal dialog (the page is inert then) takes nothing and shows nothing; of two that may take a drop, the
+ * tint with `label` in a pill in its middle; a drop anywhere hands the files over. A target that is disabled, inert,
+ * in a hidden place or behind a modal dialog (also a native one) takes nothing and shows nothing; of two that may take a drop, the
  * innermost place takes it. A drop that a `FileDrop` took goes to no target. A drag that leaves the window, ends
  * elsewhere, Escape or a hidden page ends the edge.
  */
@@ -195,7 +195,15 @@ export const FileDropTarget = (incoming: FileDropTargetProps) => {
   const props = safeProps(incoming);
   const [dragging, setDragging] = createSignal(false);
   let zone: HTMLSpanElement | undefined;
-  const active = () => !!zone?.isConnected && !props.disabled && !zone.closest("[inert]");
+  // it may take files: in place and on, not inert, its place in sight (a hidden panel's target is not), and not behind a
+  // native modal dialog (whose background is inert without an attribute): then only targets inside that dialog take
+  const active = () => {
+    if (!zone?.isConnected || props.disabled || zone.closest("[inert]")) return false;
+    const place = placeOf(zone);
+    if (place !== document.body && typeof place.checkVisibility === "function" && !place.checkVisibility()) return false;
+    const modal = document.querySelector("dialog:modal");
+    return !modal || modal.contains(zone);
+  };
   onMount(() => {
     const own = zone!;
     const entry: Target = {

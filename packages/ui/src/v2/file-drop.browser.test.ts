@@ -265,6 +265,71 @@ test("a drag that ends elsewhere ends the edge: Escape, dragend, a hidden page, 
   });
 });
 
+test("behind a native modal dialog (inert without an attribute) the page takes nothing, also from a drop on its content", async () => {
+  await withPage(false, async (page) => {
+    await page.evaluate(() => {
+      const native = document.createElement("dialog");
+      native.innerHTML = "<p class='zz-free'>Frei</p>";
+      document.body.append(native);
+      native.showModal();
+    });
+    await drag(page, ".zz-free", [image]);
+    await settled(page);
+    expect(await received(page)).toEqual([]);
+    await pageTarget(page).waitFor({ state: "hidden" });
+  });
+});
+
+test("a target in a place out of sight takes nothing, also when no other may take a drop", async () => {
+  await withPage(false, async (page) => {
+    await page.evaluate(() => {
+      window.__k2Off.page(true);
+      window.__k2Off.box(true);
+    });
+    await drag(page, ".k2-pane > .k2-scroll > .k2-text", [image]);
+    await settled(page);
+    expect(await received(page)).toEqual([]);
+  });
+});
+
+test("the window losing the focus ends the edge; a target taken away during a drag takes nothing and leaves no listener", async () => {
+  await withPage(false, async (page) => {
+    await drag(page, ".k2-pane > .k2-scroll > .k2-text", [image], false);
+    await pageTarget(page).waitFor({ state: "visible" });
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await pageTarget(page).waitFor({ state: "hidden" });
+    // the box's target goes while files are dragged over it
+    await drag(page, ".zz-box", [image], false);
+    await page.locator('.zz-box [data-k2-part="FileDropTarget"][data-dragging]').waitFor();
+    await page.evaluate(() => window.__k2Off.removeBox());
+    await page.locator('.zz-box [data-k2-part="FileDropTarget"]').waitFor({ state: "detached" });
+    await drag(page, ".zz-box", [image]);
+    await settled(page);
+    expect(await received(page)).toEqual(["page:Foto.jpg"]);
+  });
+});
+
+test("a drag of text or a link shows no edge and takes nothing", async () => {
+  await withPage(false, async (page) => {
+    await page.evaluate(() => {
+      const zone = document.querySelector(".k2-file-drop-zone")!;
+      for (const [type, value] of [
+        ["text/plain", "Kühlkette"],
+        ["text/uri-list", "https://example.org/"],
+      ]) {
+        const data = new DataTransfer();
+        data.setData(type!, value!);
+        for (const kind of ["dragenter", "dragover"])
+          zone.dispatchEvent(new DragEvent(kind, { bubbles: true, cancelable: true, dataTransfer: data }));
+      }
+    });
+    await settled(page);
+    expect(await page.locator(".k2-file-drop-zone[data-over]").count()).toBe(0);
+    await pageTarget(page).waitFor({ state: "hidden" });
+    expect(await received(page)).toEqual([]);
+  });
+});
+
 test("hydration: the live page is what the server sent", async () => {
   await withPage(false, async (page) => {
     expect(await page.evaluate(sentVsLive)).toEqual([]);

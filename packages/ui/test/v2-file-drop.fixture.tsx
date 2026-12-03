@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js";
+import { createSignal, Show } from "solid-js";
 import { isServer } from "solid-js/web";
 import { LocaleProvider } from "../src/intl/locale";
 import { FileDrop, FileDropTarget, Pane, Row, Section, Text, Workspace } from "../src/v2";
@@ -6,12 +6,13 @@ import { FileDrop, FileDropTarget, Pane, Row, Section, Text, Workspace } from ".
 // A note's page that takes pictures anywhere (`FileDropTarget`, "page"), a box of its own inside it that takes files
 // too ("box"), and, as an attach dialog holds it, a place to drop or pick files (`FileDrop`, "drop"); test of
 // src/v2/file-drop.browser.test.ts. `window.__k2Files` holds what each received as "<who>:<names>", the rejected as
-// "<who>-reject:<names>"; `window.__k2Off` turns the page's or the box's target off.
+// "<who>-reject:<names>"; `window.__k2Off` turns the page's or the box's target off, or takes the box away. A panel out
+// of sight holds a target of its own ("hidden").
 
 declare global {
   interface Window {
     __k2Files: string[];
-    __k2Off: { page: (off: boolean) => void; box: (off: boolean) => void };
+    __k2Off: { page: (off: boolean) => void; box: (off: boolean) => void; removeBox: () => void };
   }
 }
 
@@ -22,7 +23,8 @@ const note = (what: string) => (files: File[]) => {
 export const Fixture = () => {
   const [pageOff, setPageOff] = createSignal(false);
   const [boxOff, setBoxOff] = createSignal(false);
-  if (!isServer) window.__k2Off = { page: setPageOff, box: setBoxOff };
+  const [boxThere, setBoxThere] = createSignal(true);
+  if (!isServer) window.__k2Off = { page: setPageOff, box: setBoxOff, removeBox: () => setBoxThere(false) };
   return (
     <LocaleProvider locale="de">
       <Workspace>
@@ -36,7 +38,12 @@ export const Fixture = () => {
             disabled={pageOff()}
           />
           <div class="zz-box" style={{ position: "relative", height: "120px", margin: "0 20px" }}>
-            <FileDropTarget label="In den Kasten legen" onFiles={note("box")} disabled={boxOff()} />
+            <Show when={boxThere()}>
+              <FileDropTarget label="In den Kasten legen" onFiles={note("box")} disabled={boxOff()} />
+            </Show>
+          </div>
+          <div class="zz-hidden" style={{ position: "relative", display: "none" }}>
+            <FileDropTarget label="Versteckt" onFiles={note("hidden")} />
           </div>
           <FileDrop onFiles={note("drop")} onReject={note("reject")} accept=".pdf,image/*" hint="bis 50 MB je Datei" />
           <Section title="Anhänge" count={1}>
