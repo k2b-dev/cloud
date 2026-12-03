@@ -21,7 +21,9 @@ attachment blocks, so plan temporary disk space and processing time for them.
 
 The file engine offers bounded cleanup operations; it does not schedule them or
 choose an upload timeout. The owning service coordinates active uploads and
-supplies the expiry cutoff. Unused-file collection preserves locked files and
+supplies the expiry cutoff and actual-block byte budget. For published files,
+the cutoff also preserves the interval from publication or deduplicated claim
+until the record is saved. Unused-file collection preserves locked files and
 references in records or retained audit images. Audit-referenced attachments
 follow audit-image retention. See [Grids v2 base files](/en/docs/reference/grids-base-files)
 for the engine contract.
