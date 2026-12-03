@@ -233,6 +233,9 @@ describe("Tabelle", () => {
             .getByRole("row", { name: /Campus-Café Nord/ })
             .first()
             .hover();
+          // the row's deeds stand inside the screen at 1440, "…" included
+          const deeds = await tab.getByRole("button", { name: "Aktionen für Mia Lindqvist" }).boundingBox();
+          expect(deeds !== null && deeds.x + deeds.width <= 1440 - 16).toBe(true);
         }
         await shoot(tab, `table-light-${view.name}`);
         await expectClean(tab);

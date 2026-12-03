@@ -1,5 +1,5 @@
 import { personColor } from "@k2b/ui";
-import { For, type JSX, Match, Show, Switch } from "solid-js";
+import { createMemo, For, type JSX, Match, Show, Switch } from "solid-js";
 import type { Row } from "../../../engine/base";
 import type { Field } from "../../../engine/model";
 import type { PageGroup } from "../../../engine/page";
@@ -68,7 +68,17 @@ const leadOf = (fields: Field[]) => fields.find((field) => field.type === "text"
  * drawing placed inside the screen's `Canvas`.
  */
 export default function RecordsTable(props: RecordsTableProps) {
-  const fields = () => cellFields(props.table);
+  // a column without a value on any loaded row says nothing and takes the room of the row's deeds; numbers and running
+  // numbers keep theirs ("–" says the value is still to come)
+  const fields = createMemo(() =>
+    cellFields(props.table).filter(
+      (field) =>
+        numeric(field) ||
+        field.type === "sequence" ||
+        props.grouped === field.name ||
+        props.rows.some((row) => row[field.name] !== null && row[field.name] !== undefined && row[field.name] !== ""),
+    ),
+  );
   // the state stands before the first number, as in the mockup (Nr., Kunde, Datum, Zustand, Netto …)
   const stateBefore = () => (props.table.finalise ? (fields().find(numeric) ?? null) : undefined);
   const lead = () => leadOf(fields());
