@@ -506,6 +506,10 @@ describe("Datensatz", () => {
         // finalised: the head leads with the number and says the record is locked; no draft is left to save
         await tab.getByRole("heading", { level: 1, name: `${next} · Mia Lindqvist` }).waitFor();
         await tab.getByText("Korrekturen gehen nur mit einem Storno.").waitFor();
+        // the history shows the finalising at once, without a reload
+        const history = tab.getByRole("complementary", { name: "Verlauf" });
+        await history.getByText("hat Änderungen gemacht").waitFor();
+        expect(await history.getByRole("listitem").count()).toBe(2);
         expect(await bar(tab).count()).toBe(0);
         const stored = await own.engine.get("rechnungen", own.ids.get("re-mia")!);
         expect([stored?.state, stored?.nr, stored?.ust, stored?.brutto]).toEqual(["final", next, 4_129, 25_861]);

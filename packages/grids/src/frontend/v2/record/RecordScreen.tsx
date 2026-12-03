@@ -500,6 +500,13 @@ export default function RecordScreen(props: RecordScreenProps) {
     // a field changed while the write ran keeps its change
     draft.saved(valuesOf(props.table, saved), sent);
   };
+  /**
+   * After a write of this page the server's reading shows it at once: its history and what the base computed. Changes
+   * made meanwhile keep the page waiting, as the base's live changes do, until they are saved or gone.
+   */
+  const reread = () => {
+    if (!draft.dirty()) void refreshCurrentPath();
+  };
   const save = async () => {
     const current = prepare();
     if (!current) return false;
@@ -515,7 +522,7 @@ export default function RecordScreen(props: RecordScreenProps) {
         const address = v2Paths.record(props.base.id, props.table.id, String(saved.id));
         if (draft.dirty()) history.replaceState(history.state, "", address);
         else queueMicrotask(() => void swapPage(address, { replace: true }));
-      }
+      } else reread();
       // the draft is up to date already: the bar only closes, or stays for the changes made meanwhile
       return false;
     } catch (error) {
@@ -584,6 +591,7 @@ export default function RecordScreen(props: RecordScreenProps) {
     onSuccess: ({ saved, sent }) => {
       setFinalising(undefined);
       written(saved, sent);
+      reread();
     },
     onError: (error) => {
       // another record took the number meanwhile: the dialog shows the one it takes now, and asks again
