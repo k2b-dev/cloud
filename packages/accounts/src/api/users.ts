@@ -817,6 +817,7 @@ const app = new Hono<AuthContext>()
         401: jsonResponse(ErrorResponseSchema, "Authentication required"),
         403: jsonResponse(ErrorResponseSchema, "Admin access required, or the target is the emergency admin account"),
         429: jsonResponse(ErrorResponseSchema, "Too many sign-in links for this account or administrator"),
+        503: jsonResponse(ErrorResponseSchema, "The sign-in link budget cannot be counted; no link was sent"),
       },
     }),
     v("param", UserIdParamSchema),
