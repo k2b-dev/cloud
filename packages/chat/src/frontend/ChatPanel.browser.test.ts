@@ -448,6 +448,7 @@ for (const width of [1440, 390]) {
       expect(
         await panel
           .locator('[data-k2-part="VirtualList"] > .k2-virtual-item:first-of-type [data-k2-part="Row"]', { hasText: "This page" })
+          .filter({ visible: true })
           .count(),
       ).toBe(1);
       if (process.env.PANEL_SCREENSHOTS)
