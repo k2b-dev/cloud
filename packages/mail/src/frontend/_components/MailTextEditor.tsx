@@ -1,6 +1,7 @@
 import { autocompletion, type CompletionContext } from "@codemirror/autocomplete";
 import { isolateHistory } from "@codemirror/commands";
 import { Transaction } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
 import { createLiveDictationSource } from "@k2b/cloud/ai/browser";
 import { isolateYjsHistory } from "@k2b/editor/collab";
 import { Button, type Completion, useLocale } from "@k2b/ui";
@@ -249,6 +250,12 @@ export default function MailTextEditor(props: {
           maxLength={2_097_152}
           extensions={[
             autocompletion({ override: [complete], activateOnTypingDelay: 180 }),
+            // The caret never moves under the foot of the composer band, which stays at the bottom of the view while
+            // the text runs below it (@k2b/editor `Composer variant="band"`).
+            EditorView.scrollMargins.of((view) => {
+              const foot = view.dom.closest('[data-k2-part="Composer"]')?.querySelector<HTMLElement>(":scope > .k2-composer-foot");
+              return foot && getComputedStyle(foot).position === "sticky" ? { bottom: foot.offsetHeight } : null;
+            }),
             ...(binding
               ? [
                   yCollab(binding.doc.getText("codemirror"), binding.awareness, { undoManager: binding.undoManager }),

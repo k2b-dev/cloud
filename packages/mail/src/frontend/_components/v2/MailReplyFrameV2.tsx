@@ -57,6 +57,7 @@ export function MailReplyFrameV2(props: {
   };
   return (
     <Composer
+      variant="band"
       label={parts().label()}
       head={
         <>

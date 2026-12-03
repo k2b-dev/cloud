@@ -20,16 +20,24 @@ export type ComposerProps = {
   tools?: JSX.Element;
   /** The deeds at the end of the foot: discard, then send. */
   actions?: JSX.Element;
+  /**
+   * `card` (the default): a round, framed card inside its column. `band`: the whole width of its column with no frame
+   * and no round edge, the text larger and with more room, a line under it; the composer grows with its text (the
+   * column scrolls, not the text) and its foot stays at the bottom of the view while the text runs below it. On a
+   * phone the end of the head (sender, Cc, Bcc) takes a row of its own.
+   */
+  variant?: "card" | "band";
 };
 
 /**
- * The frame of a message being written, as in Cloud's @k2b/ui v2 mockup: a round, framed card with a head line, the
- * text and a foot with tools and the send action. It brings its own stylesheet (`@k2b/editor/composer.css`, on the
- * v2 tokens), so the app around it writes no CSS. The app supplies the parts; the editor goes into `children`.
+ * The frame of a message being written, as in Cloud's @k2b/ui v2 mockup: a head line, the text and a foot with tools
+ * and the send action, as a card or as a band of its column (`variant`). It brings its own stylesheet
+ * (`@k2b/editor/composer.css`, on the v2 tokens), so the app around it writes no CSS. The app supplies the parts; the
+ * editor goes into `children`.
  */
 export function Composer(props: ComposerProps) {
   return (
-    <section class="k2-composer" data-k2-part="Composer" aria-label={props.label}>
+    <section class="k2-composer" data-k2-part="Composer" data-variant={props.variant ?? "card"} aria-label={props.label}>
       <Show when={props.head !== undefined || props.headEnd !== undefined}>
         <div class="k2-composer-head">
           {props.head}
