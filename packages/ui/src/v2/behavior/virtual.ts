@@ -108,10 +108,10 @@ export const virtualTailHeight = (rowHeight: number, failed: boolean) => (failed
 
 export type VirtualOptions = {
   /**
-   * Stable within the URL; stores offset and loaded count, never domain data, for reload/back. While the list stands, its
-   * place belongs to the address the page shows, also after that address changed in place (another chat opened, a
-   * filter chosen); a list that goes keeps it under the address of its last look, not the one a client-side Back
-   * already shows. Session storage keeps the places of the 50 latest addresses.
+   * Stable within the URL; stores offset and loaded count, never domain data, for reload/back. The place belongs to the
+   * address of the list shown: the app changing it in place (another chat opened, a filter chosen) moves the list to the
+   * new one; Back or Forward does not, as the list shown until it goes is still the one of the address it was shown
+   * for. Session storage keeps the places of the 50 latest addresses.
    */
   restoreKey: string;
 };
@@ -213,8 +213,25 @@ export const useVirtualRows = (options: {
   let scroller: HTMLElement | undefined;
   let core: ReturnType<typeof createVirtualizer> | undefined;
   let frame = 0;
-  /** The list's last look: its place and the address the page showed then. */
-  let saved: (Place & { at: string }) | undefined;
+  /** The list's last look: its offset and how many rows it held. */
+  let saved: Place | undefined;
+  /**
+   * The address of the list shown, and the address last looked at. An address that changed without Back or Forward
+   * changed in place (`history.pushState`), and the list stands on it; after Back or Forward (`popstate`) the list
+   * shown is still the one of its address until it goes, also while the next page loads and the person clicks or
+   * scrolls.
+   */
+  let address = "";
+  let seen = "";
+  const follow = () => {
+    const now = here();
+    if (now === seen) return;
+    seen = now;
+    address = now;
+  };
+  const traversed = () => {
+    seen = here();
+  };
   let recycling = false;
   let recycleVersion = 0;
   let retainedFocus: HTMLElement | undefined;
@@ -280,21 +297,19 @@ export const useVirtualRows = (options: {
     frame = 0;
     if (!scroller) return;
     setView({ top: Math.max(0, scroller.scrollTop - origin), height: scroller.clientHeight });
-    saved = { offset: scroller.scrollTop, count: options.count(), at: here() };
+    follow();
+    saved = { offset: scroller.scrollTop, count: options.count() };
     sync();
   };
   const schedule = () => {
     if (!frame) frame = requestAnimationFrame(read);
   };
-  /**
-   * On an event (a scroll's end, a click, the page going) the list stands on the address shown. Called as the list
-   * goes, without one, a client-side Back or Forward may already show the next address, so its last look's counts.
-   */
-  const save = (event?: Event) => {
+  const save = () => {
     const key = options.restoreKey?.();
     if (!key || !saved || restore()) return;
+    follow();
     try {
-      keepPlace(event ? here() : saved.at, key, { offset: saved.offset, count: saved.count });
+      keepPlace(address, key, saved);
     } catch {
       /* Storage is optional. */
     }
@@ -372,10 +387,12 @@ export const useVirtualRows = (options: {
         connect(chooseScroller());
         place();
       };
+      // set once, as the list mounts in the browser
+      if (!address) address = seen = here();
       const key = untrack(() => options.restoreKey?.());
       if (key) {
         try {
-          const place = placesAt(here())[key];
+          const place = placesAt(address)[key];
           if (place) setRestore(place);
         } catch {
           /* An unavailable snapshot starts at the server's first page. */
@@ -385,6 +402,7 @@ export const useVirtualRows = (options: {
       measure();
       setMounted(true);
       window.addEventListener("pagehide", save);
+      window.addEventListener("popstate", traversed);
       window.addEventListener("resize", measure);
       document.addEventListener("click", save, true);
       // Connecting observes the new scroller. Begun inside a delivery, a scroller above the delivered boxes stays
@@ -439,6 +457,7 @@ export const useVirtualRows = (options: {
         target?.removeEventListener("scroll", onScroll);
         target?.removeEventListener("scrollend", save);
         window.removeEventListener("pagehide", save);
+        window.removeEventListener("popstate", traversed);
         window.removeEventListener("resize", measure);
         document.removeEventListener("click", save, true);
         document.removeEventListener("focusin", focusIn);
