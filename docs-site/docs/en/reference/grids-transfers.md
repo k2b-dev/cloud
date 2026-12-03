@@ -145,6 +145,8 @@ state commits before submission. Upgrading from the import-core schema adds
 the dispatch and reservation columns, initializes retained-file reservations
 and preserves existing uploaded chunks. Older intents retain their known user
 identity; a missing historical actor UID is never inferred from their owner.
+Completed imports from that earlier schema still reserve their retained input
+until expiry; imports without input chunks remain unreserved.
 A maintenance-aware recovery pass examines
 at most 100 stale claims and 100 expired files each minute, then dispatches
 one job. A durable dispatch slot selects the least recently served owner,

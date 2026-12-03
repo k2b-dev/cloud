@@ -443,12 +443,14 @@ describe("grids schema migration", () => {
         const exporting = uuid();
         const ready = uuid();
         const imported = uuid();
+        const retained = uuid();
         const expired = uuid();
         for (const [id, kind, status] of [
           [uploading, "import", "uploading"],
           [exporting, "export", "running"],
           [ready, "export", "ready"],
           [imported, "import", "ready"],
+          [retained, "import", "ready"],
           [expired, "export", "expired"],
         ] as const)
           await database`INSERT INTO grids.v2_transfers
@@ -456,24 +458,27 @@ describe("grids schema migration", () => {
             VALUES(${id}::uuid,${owner},'{}'::jsonb,${uuid()}::uuid,${kind},'Upgrade','base.sqlite',16777216,512,256,${status},
               ${status === "expired" ? "-infinity" : "infinity"}::timestamptz)`;
         await database`INSERT INTO grids.v2_transfer_chunks(transfer_id,side,part,body)
-          VALUES(${uploading}::uuid,'input',0,decode('010203','hex'))`;
+          VALUES(${uploading}::uuid,'input',0,decode('010203','hex')),
+            (${retained}::uuid,'input',0,decode('010203','hex'))`;
         await migrate(database);
         expect(await schemaSnapshot(database)).toEqual(fresh);
         const rows = await database<{ id: string; actor_id: string | null; recoveries: number; reserved_bytes: number }[]>`
           SELECT id,actor_id,recoveries,reserved_bytes::int FROM grids.v2_transfers ORDER BY id`;
-        expect(rows).toHaveLength(5);
+        expect(rows).toHaveLength(6);
         expect(rows.every((row) => row.actor_id === null && row.recoveries === 0)).toBe(true);
         expect(Object.fromEntries(rows.map((row) => [row.id, row.reserved_bytes]))).toEqual({
           [uploading]: 1048576,
           [exporting]: 16777216,
           [ready]: 1048576,
           [imported]: 0,
+          [retained]: 1048576,
           [expired]: 0,
         });
         const owners = await database<{ owner: string }[]>`SELECT owner FROM grids.v2_transfer_owners`;
         expect(owners).toEqual([{ owner }]);
-        const [chunk] = await database`SELECT encode(body,'hex') AS body FROM grids.v2_transfer_chunks`;
-        expect(chunk?.body).toBe("010203");
+        const chunks = await database<{ body: string }[]>`
+          SELECT encode(body,'hex') AS body FROM grids.v2_transfer_chunks ORDER BY transfer_id`;
+        expect(chunks).toEqual([{ body: "010203" }, { body: "010203" }]);
         await migrate(database);
         const repeated = await database<typeof rows>`SELECT id,actor_id,recoveries,reserved_bytes::int FROM grids.v2_transfers ORDER BY id`;
         expect(repeated).toEqual(rows);
