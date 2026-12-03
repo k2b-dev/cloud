@@ -20,6 +20,7 @@ import type {
 } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import type { ServiceAccountRequestActor } from "../../server/middleware/auth";
+import { ratelimit } from "../../server/ratelimit";
 import {
   err,
   fail,
@@ -150,6 +151,41 @@ const toServiceError = (status: MutationErrorStatus, message: string): ServiceEr
   if (status === 404) return { code: "NOT_FOUND", message, status };
   if (status === 409) return { code: "CONFLICT", message, status };
   return err.internal(message);
+};
+
+/**
+ * How many sign-in links an administrator may send. A link lives five minutes, so the window is its lifetime: an account
+ * gets the first link and two more while a mail is slow, and one administrator onboards a team of thirty in one sitting.
+ * Beyond that, a repeated press or a script mails nobody until the window has passed.
+ */
+export const LOGIN_LINK_WINDOW_SECONDS = 300;
+export const LOGIN_LINKS_PER_ACCOUNT = 3;
+export const LOGIN_LINKS_PER_ADMINISTRATOR = 30;
+const loginLinksPerAccount = ratelimit({
+  id: "accounts-login-link-account",
+  limit: LOGIN_LINKS_PER_ACCOUNT,
+  windowSecs: LOGIN_LINK_WINDOW_SECONDS,
+});
+const loginLinksPerAdministrator = ratelimit({
+  id: "accounts-login-link-administrator",
+  limit: LOGIN_LINKS_PER_ADMINISTRATOR,
+  windowSecs: LOGIN_LINK_WINDOW_SECONDS,
+});
+/** Counts a sign-in link against both budgets; a refusal says when the next one can go. */
+const loginLinkBudget = async (administrator: string, account: string): Promise<ServiceError | null> => {
+  for (const [limiter, key] of [
+    [loginLinksPerAdministrator, administrator],
+    [loginLinksPerAccount, account],
+  ] as const) {
+    const result = await limiter.check(key);
+    if (result.limited)
+      return {
+        code: "TOO_MANY_REQUESTS",
+        message: `Too many sign-in links. Try again in ${Math.max(1, Math.ceil(result.resetIn / 60_000))} min.`,
+        status: 429,
+      };
+  }
+  return null;
 };
 
 const fromMutationResult = <T>(result: MutationResult<T>): Result<T> => {
@@ -855,7 +891,8 @@ export const accountsAppService = {
         target: userTarget(target),
       });
       if (adminError) return adminError;
-      const result = fromMutationResult(await users.sendLoginLink(config));
+      const refused = await loginLinkBudget(config.actor.userId, config.id);
+      const result = refused ? fail(refused) : fromMutationResult(await users.sendLoginLink(config));
       return recordCompletedMutation({
         action: "accounts.user.send_login_link",
         actor: auditActor(config.actor),

@@ -809,13 +809,14 @@ const app = new Hono<AuthContext>()
       tags: ["Users"],
       summary: "Send login link",
       description:
-        "Send a local magic login link to the target user's email address. The emergency `admin` account is refused; use `ADMIN_LOGIN_TOKEN` for it.",
+        "Send a local magic login link to the target user's email address. The emergency `admin` account is refused; use `ADMIN_LOGIN_TOKEN` for it. At most 3 links per account and 30 per administrator go out in five minutes.",
       ...requiresAdmin,
       responses: {
         200: jsonResponse(MessageResponseSchema, "Login link sent"),
         400: jsonResponse(ErrorResponseSchema, "Failed to send login link"),
         401: jsonResponse(ErrorResponseSchema, "Authentication required"),
         403: jsonResponse(ErrorResponseSchema, "Admin access required, or the target is the emergency admin account"),
+        429: jsonResponse(ErrorResponseSchema, "Too many sign-in links for this account or administrator"),
       },
     }),
     v("param", UserIdParamSchema),
