@@ -282,6 +282,8 @@ const answerWithDelivery = (url: URL, now: number): MailWorkspaceMessage[] => {
 
 const listErrors = ["invalid_search", "search_failed", "load_failed"] as const;
 const listError = (url: URL) => listErrors.find((code) => code === url.searchParams.get("listError")) ?? null;
+/** `?inbox=empty` without a folder: the inbox holds nothing, so it counts nothing unread or waiting either. */
+const emptyInbox = (url: URL) => url.searchParams.get("inbox") === "empty" && !url.searchParams.has("folder");
 
 // the shared fixture's list names are English; the German page names them in German, as the server does
 const savedViewNames: Record<string, string> = {
@@ -547,7 +549,7 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
       .map((folder) => ({
         ...folder,
         name: folder.id === "Filed1" ? "Lieferanten" : folder.id === "Long01" ? "Reklamationen" : folder.name,
-        unread: folder.id === "Inbox1" ? 7 : 0, // the mockup counts only the inbox
+        unread: folder.id === "Inbox1" && !emptyInbox(url) ? 7 : 0, // the mockup counts only the inbox
         total: folder.id === "Drafts1" ? 3 : folder.total,
       })),
     scheduledCount: 3,
@@ -557,10 +559,20 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
     ...(url.searchParams.has("admin") ? { permission: "admin" as const } : {}),
     ...(url.searchParams.has("reader") ? { permission: "read" as const } : {}),
     scheduledPage: data.scheduledMode ? v2Scheduled(url, now) : data.scheduledPage,
-    viewCounts: { ...data.viewCounts, needs_action: 5, mine: 3, waiting: 4 },
+    viewCounts: emptyInbox(url)
+      ? { ...data.viewCounts, needs_action: 0, mine: 0, waiting: 0 }
+      : { ...data.viewCounts, needs_action: 5, mine: 3, waiting: 4 },
     // `?listError=<code>`: the list as the server answers a failed load; a search that is not valid brings no rows
     // Drafts, the Outbox and Events list their own entries, never conversations (as the server answers)
-    listItems: listError(url) === "invalid_search" || data.draftsMode || data.scheduledMode || data.eventsMode ? [] : items,
+    // `?inbox=empty`: the list holds nothing (with `folder`, `q` or `listError` that place is empty)
+    listItems:
+      listError(url) === "invalid_search" ||
+      url.searchParams.get("inbox") === "empty" ||
+      data.draftsMode ||
+      data.scheduledMode ||
+      data.eventsMode
+        ? []
+        : items,
     nextListCursor: null,
     listError: listError(url),
     doneTodayCounts: { doneToday: 12, doneByAutomation: 5 },
