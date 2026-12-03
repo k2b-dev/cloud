@@ -25,6 +25,11 @@ export type GripOptions = {
   /** The width Enter puts the column back to: its default. */
   reset: Accessor<number>;
   /**
+   * Puts the column back to its default and forgets a width that was kept for it (Enter, a double click), so the next
+   * page starts from the default too. Without it, Enter and a double click call `onChange` with `reset`.
+   */
+  onReset?: () => void;
+  /**
    * A column whose own width is no one number (a pane's `narrow`): whether it stands at it, and putting it back there,
    * in place of `reset` and of the width an Escape brings back.
    */
@@ -102,7 +107,8 @@ export function useGrip(options: GripOptions) {
     onCleanup(() => stop?.());
   }
 
-  const reset = (most: number) => (options.rest ? options.rest.back() : options.onChange(clamp(options.reset(), most)));
+  const reset = (most: number) =>
+    options.rest ? options.rest.back() : options.onReset ? options.onReset() : options.onChange(clamp(options.reset(), most));
 
   const keydown = (event: KeyboardEvent) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
@@ -206,6 +212,8 @@ export function useGrip(options: GripOptions) {
     "aria-orientation": "vertical" as const,
     // a column that narrows to a rail goes down to it; its own minimum stays for a grip the server rendered (`attachWorkspace`)
     get "aria-valuemin"() {
+      // read again with every measure: a neighbour's limits may move the least (two columns with widths, #5387)
+      seen();
       return options.collapse ? RAIL_PX : options.min();
     },
     get "data-min"() {

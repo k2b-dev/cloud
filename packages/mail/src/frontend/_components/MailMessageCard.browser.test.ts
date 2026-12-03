@@ -92,6 +92,30 @@ const layout = (page: Page) =>
   });
 
 describe("Mail reader pending body", () => {
+  test("a complete message retains HTML and offers retry for a failed text projection", async () => {
+    answer = { state: "loaded", waitedMs: 0 };
+    bodyRequests.length = 0;
+    const page = await (await browser.newContext(desktop)).newPage();
+    try {
+      await page.goto(server.url.href);
+      await page.evaluate(() => {
+        window.mountReader("en");
+        window.setTextFailure();
+      });
+      const notice = page.getByText("The message text could not be prepared");
+      await notice.waitFor();
+      await page.frameLocator("iframe").getByText("Readable HTML body").waitFor();
+      const retry = page.waitForResponse(
+        (response) => response.url().endsWith("/body-request") && response.request().postDataJSON()?.retry === true,
+      );
+      await page.locator('[data-mail-message-id="Msg001"]').getByRole("button", { name: "Try again", exact: true }).click();
+      await retry;
+      expect(bodyRequests).toContainEqual({ retry: true });
+      await notice.waitFor();
+    } finally {
+      await page.context().close();
+    }
+  });
   for (const [name, context] of [
     ["desktop", desktop],
     ["phone", phone],

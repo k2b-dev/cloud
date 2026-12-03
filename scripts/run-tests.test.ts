@@ -32,6 +32,17 @@ const preload = join(workspaceRoot, "scripts", "fixtures", "test-infra.ts");
 // Repository-wide capacity discovery belongs outside an individual test's deadline.
 const fullCounts = await testShardCounts();
 
+test("Gateway Ops integration discovery covers every gated file, including widget timing", async () => {
+  const cwd = join(workspaceRoot, "packages/gateway-ops");
+  const files = await listIntegrationFiles(cwd);
+  expect(files).toContain("src/widget-timing.integration.test.ts");
+  const suites = await discoverTestSuites(workspaceRoot, { integration: true, filters: ["packages/gateway-ops"] });
+  expect(suites.map((suite) => suite.name)).toEqual(files.map((file) => `@k2b/cloud-app-gateway-ops ${file}`));
+  for (const [index, suite] of suites.entries()) {
+    expect(suite.command).toEqual(["bun", "test", "--preload", preload, "--timeout", "30000", files[index]!]);
+  }
+});
+
 test("Filesv2 integration shards cover each gated file once and leave ordinary src tests in their normal suite", async () => {
   const cwd = join(workspaceRoot, "packages/filesv2");
   const expected = await listIntegrationFiles(cwd);

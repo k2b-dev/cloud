@@ -1,10 +1,11 @@
-import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { getProcessSync, type ProcessSync, sql, startProcessSync } from "@k2b/cloud";
-import { UserSchema } from "@k2b/cloud/contracts";
+import { type CloudRuntime, UserSchema } from "@k2b/cloud/contracts";
 import type { AppEventEnvelope } from "@k2b/cloud/events";
-import { type Principal, type RequestActor, resolveDisplayNames } from "@k2b/cloud/server";
+import { type AuthContext, type Principal, type RequestActor, resolveDisplayNames } from "@k2b/cloud/server";
 import { accountIdentities, previews, secrets } from "@k2b/cloud/services";
 import { type ExecutionIdentity, Filegate, FilegateError, type Node, type WriteOptions } from "@k2b/filegate";
+import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
@@ -12,6 +13,7 @@ import { migrate as migrateAudit } from "../../../core/src/migrate/core/audit";
 import { migratePosix } from "../../../core/src/migrate/core/posix";
 import { testCall } from "../../test/files-call";
 import { assertPrivateDatabase } from "../../test/private-database";
+import { filegateErrorCode } from "../api/filegate-error";
 import { bindings } from "../data/bases";
 import { recent } from "../data/marks";
 import { operations, ROOT_LOCK_WAIT_MS, withRootLock, withUploadLock } from "../data/operations";
@@ -830,7 +832,7 @@ suite("Files service and durable bindings", () => {
     await expect(service.download(testCall(actor), { baseId, path: "" })).rejects.toMatchObject({ code: "not_file" });
     expect(leases).toBe(1);
     directory("freeipa", "users/alice/report", 999, 999, "0600", false);
-    await expect(service.download(testCall(actor), { baseId, path: "report" })).rejects.toMatchObject({ code: "forbidden" });
+    await expect(service.download(testCall(actor), { baseId, path: "report" })).rejects.toMatchObject({ code: "not_found" });
     expect(leases).toBe(1);
     directory("freeipa", "users/alice", 1001, 2001, "0600");
     await expect(service.download(testCall(actor), { baseId, path: "report" })).rejects.toMatchObject({ code: "forbidden" });
@@ -861,8 +863,8 @@ suite("Files service and durable bindings", () => {
       directory("freeipa", "users/alice/report.txt", 999, 999, "0600", false);
       await expect(
         service.preview(testCall(actor), { baseId, path: entry.path, rev: entry.revision!, size: "text" }, signal),
-      ).rejects.toMatchObject({ code: "forbidden" });
-      await expect(service.retryPreview(testCall(actor), { baseId, path: entry.path })).rejects.toMatchObject({ code: "forbidden" });
+      ).rejects.toMatchObject({ code: "not_found" });
+      await expect(service.retryPreview(testCall(actor), { baseId, path: entry.path })).rejects.toMatchObject({ code: "not_found" });
       expect(read).toHaveBeenCalledTimes(2);
       expect(retry).toHaveBeenCalledTimes(1);
     } finally {
@@ -923,7 +925,7 @@ suite("Files service and durable bindings", () => {
       directory("freeipa", "users/alice/vase.jpg", 999, 999, "0600", false);
       await expect(
         service.preview(testCall(actor), { baseId, path: "vase.jpg", rev: markdownRevision(entry), size: "large" }, signal),
-      ).rejects.toMatchObject({ code: "forbidden" });
+      ).rejects.toMatchObject({ code: "not_found" });
       expect(await refusal(id)).toEqual(missing);
       directory("freeipa", "users/alice/vase.jpg", 1001, 2001, "0640", false);
       directory("freeipa", "users/alice", 999, 999, "0700");
@@ -1146,7 +1148,7 @@ suite("Files service and durable bindings", () => {
     const baseId = (await service.bases(testCall(actor))).items[0]!.id;
     for (const dryRun of [true, false])
       expect((await service.mkdirs(testCall(actor), { baseId, paths: ["Unreadable/New"], dryRun })).results).toMatchObject([
-        { path: "Unreadable/New", state: "failed", error: "forbidden" },
+        { path: "Unreadable/New", state: "failed", error: "not_found" },
       ]);
     expect(mkdirRequests).toEqual([]);
   });
@@ -1645,6 +1647,163 @@ suite("Files service and durable bindings", () => {
       await body.cancel();
     }
   });
+  test("an entry the person may not read answers as a missing one; a folder they may not pass answers alike for both", async () => {
+    const actor = await user("alice", "ipa");
+    directory("freeipa", "users/alice");
+    directory("freeipa", "users/alice/Fremd", 999, 999, "0700");
+    directory("freeipa", "users/alice/Fremd/innen", 999, 999, "0700");
+    directory("freeipa", "users/alice/geheim.txt", 999, 999, "0600", false);
+    const baseId = (await service.bases(testCall(actor))).items[0]!.id;
+    // what a caller hears, as the API maps it (a Filegate refusal or absence by its status)
+    const outcome = (run: () => Promise<unknown>) =>
+      run().then(
+        () => "read",
+        (error: unknown) =>
+          error instanceof FilesError
+            ? `${error.status} ${error.code}`
+            : error instanceof FilegateError
+              ? `${error.status} ${filegateErrorCode(error)}`
+              : String(error),
+      );
+    const call = testCall(actor);
+    // below a folder the person may read: an unreadable folder or file and a missing one look the same
+    expect(await outcome(() => service.list(call, { baseId, path: "Fremd" }))).toBe("404 not_found");
+    expect(await outcome(() => service.list(call, { baseId, path: "Fehlt" }))).toBe("404 not_found");
+    expect(await outcome(() => service.download(call, { baseId, path: "geheim.txt" }))).toBe("404 not_found");
+    expect(await outcome(() => service.download(call, { baseId, path: "fehlt.txt" }))).toBe("404 not_found");
+    // below a folder the person may not pass, both are refused alike
+    const inside = await outcome(() => service.list(call, { baseId, path: "Fremd/innen" }));
+    expect(inside).toBe(await outcome(() => service.list(call, { baseId, path: "Fremd/fehlt" })));
+    expect(inside).toStartWith("403");
+    // and the folder they lie in does not name them
+    expect((await service.list(call, { baseId })).items.map((item) => item.name)).toEqual([]);
+  });
+  test("a folder lists no FreeIPA entry the person cannot read, on any page, through the old page, the API and a capability", async () => {
+    const actor = await user("alice", "ipa");
+    directory("freeipa", "users/alice");
+    directory("freeipa", "users/alice/Projekte");
+    directory("freeipa", "users/alice/Fremd-Geheim", 999, 999, "0700");
+    // three pages of 50 folders: readable ones, then only unreadable ones, then one more readable one
+    const two = (index: number) => String(index).padStart(2, "0");
+    for (let index = 0; index < 50; index++) directory("freeipa", `users/alice/Projekte/d-${two(index)}`);
+    for (let index = 0; index < 50; index++) directory("freeipa", `users/alice/Projekte/x-Fremd-${two(index)}`, 999, 999, "0700");
+    directory("freeipa", "users/alice/Projekte/y-Lesbar");
+    const names = (items: { name: string }[]) => items.map((item) => item.name);
+    const readable = Array.from({ length: 50 }, (_, index) => `d-${two(index)}`);
+    const baseId = (await service.bases(testCall(actor))).items[0]!.id;
+    expect(names((await service.list(testCall(actor), { baseId })).items)).toEqual(["Projekte"]);
+    // the middle page is filtered out entirely and still goes on to the readable one after it
+    const first = await service.list(testCall(actor), { baseId, path: "Projekte", type: "directories" });
+    expect(names(first.items)).toEqual(readable);
+    const second = await service.list(testCall(actor), { baseId, path: "Projekte", type: "directories", after: first.next! });
+    expect(second.items).toEqual([]);
+    expect(second.next).toBeString();
+    const third = await service.list(testCall(actor), { baseId, path: "Projekte", type: "directories", after: second.next! });
+    expect(third).toMatchObject({ items: [expect.objectContaining({ name: "y-Lesbar" })], next: null });
+
+    // The callers read through the same service: the browser's listing API, a capability and the old folder page.
+    const shared = (await import(".")).filesService;
+    const spies: { mockRestore: () => void }[] = [
+      spyOn(shared, "bases").mockImplementation((call) => service.bases(call)),
+      spyOn(shared, "list").mockImplementation((call, input) => service.list(call, input)),
+    ];
+    const hidden = (text: string) => {
+      expect(text).not.toContain("Fremd-Geheim");
+      expect(text).not.toContain("x-Fremd-");
+    };
+    try {
+      const call = testCall(actor);
+      // the browser's listing API, page by page (rate limit and role check stand aside here)
+      const cloudServer = await import("@k2b/cloud/server");
+      const pass: MiddlewareHandler = async (_c, next) => next();
+      mock.module("@k2b/cloud/server", () => ({
+        ...cloudServer,
+        auth: { ...cloudServer.auth, requireRole: () => pass },
+        rateLimit: () => pass,
+      }));
+      const { default: routes } = await import("../api");
+      const api = new Hono<AuthContext>()
+        .use("*", async (c, next) => {
+          c.set("actor", actor);
+          c.set("accessSubject", call.accessSubject);
+          c.set("credentialKind", "session");
+          await next();
+        })
+        .route("/", routes);
+      const Page = z.object({ items: z.array(z.object({ name: z.string() })), next: z.string().nullable() });
+      const entries = async (query: Record<string, string>) => {
+        const response = await api.request(`/bases/${encodeURIComponent(baseId)}/entries?${new URLSearchParams(query)}`);
+        expect(response.status).toBe(200);
+        const text = await response.text();
+        hidden(text);
+        return Page.parse(JSON.parse(text));
+      };
+      expect(names((await entries({})).items)).toEqual(["Projekte"]);
+      const apiFirst = await entries({ path: "Projekte", type: "directories" });
+      expect(names(apiFirst.items)).toEqual(readable);
+      const apiSecond = await entries({ path: "Projekte", type: "directories", after: apiFirst.next! });
+      expect(apiSecond.items).toEqual([]);
+      expect(apiSecond.next).toBeString();
+      const apiThird = await entries({ path: "Projekte", type: "directories", after: apiSecond.next! });
+      expect(apiThird).toEqual({ items: [expect.objectContaining({ name: "y-Lesbar" })], next: null });
+
+      // a capability that lists the top of each storage
+      const { filesCapabilities } = await import("../capabilities");
+      const user = actor.kind === "user" ? actor.user : null;
+      const listed = JSON.stringify(
+        await filesCapabilities.queries["entry.search"].run(
+          { query: "", tags: [], limit: 50 },
+          {
+            actor,
+            accessSubject: call.accessSubject,
+            user: user!,
+            locale: "en",
+            requestId: "test",
+            origin: "app",
+            signal: new AbortController().signal,
+          },
+        ),
+      );
+      expect(listed).toContain("Projekte");
+      hidden(listed);
+
+      // the old folder page, as the server renders it, with all three pages of the folder
+      const { resolve } = await import("node:path");
+      const { registerSsrTestPlugin } = await import("../../../ui/test/ssr-test-plugin");
+      registerSsrTestPlugin({ dev: true, rootDir: resolve(import.meta.dir, "../.."), componentRoots: [] });
+      const { stubRailSnapshot } = await import("../../../../tests/fixtures/rail-snapshot");
+      const settings = await import("@k2b/cloud/server/middleware/settings");
+      const consent = await import("@k2b/cloud/ssr/panel-consent");
+      spies.push(
+        stubRailSnapshot(),
+        spyOn(settings, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
+        spyOn(consent, "preloadPanelConsent").mockResolvedValue(undefined),
+      );
+      const { default: page } = await import("../frontend/page");
+      const pages = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>()
+        .use(async (c, next) => {
+          c.set("runtime", { apps: [] });
+          if (user) c.set("user", user);
+          c.set("actor", actor);
+          c.set("accessSubject", call.accessSubject);
+          await next();
+        })
+        .get("/app/filesv2", ...page);
+      const render = async (query: Record<string, string>) => {
+        const response = await pages.request(`/app/filesv2?${new URLSearchParams({ base: baseId, ...query })}`);
+        expect(response.status).toBe(200);
+        const html = await response.text();
+        hidden(html);
+        return html;
+      };
+      expect(await render({ path: "" })).toContain("Projekte");
+      const folder = await render({ path: "Projekte", pages: "3" });
+      expect(folder).toContain("d-01");
+      expect(folder).toContain("y-Lesbar");
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+  });
   test("file chooser pages show readable children per base and path, and saves create once and conflict by name", async () => {
     const actor = await user("alice", "ipa");
     directory("freeipa", "users/alice");
@@ -1663,7 +1822,7 @@ suite("Files service and durable bindings", () => {
     // Unreadable folders and the trash never appear; readable ones do, even without write access.
     expect(top.items.map((item) => item.name)).toEqual(["ReadOnly", "Reports"]);
     expect((await service.folder(testCall(actor), { id: ref("ReadOnly"), pageSize: 50 })).writable).toBe(false);
-    await expect(service.folder(testCall(actor), { id: ref("Private"), pageSize: 50 })).rejects.toMatchObject({ code: "forbidden" });
+    await expect(service.folder(testCall(actor), { id: ref("Private"), pageSize: 50 })).rejects.toMatchObject({ code: "not_found" });
     await expect(service.folder(testCall(actor), { id: ref("Reports/q3.pdf"), pageSize: 50 })).rejects.toMatchObject({
       code: "not_directory",
     });
@@ -1704,7 +1863,7 @@ suite("Files service and durable bindings", () => {
     const folder = await service.folderLocation(testCall(actor), ref("Reports"));
     expect(folder).toEqual({ baseId, path: "Reports" });
     expect(await service.folderLocation(testCall(actor), ref(""))).toEqual({ baseId, path: "" });
-    await expect(service.folderLocation(testCall(actor), ref("Private"))).rejects.toMatchObject({ code: "forbidden" });
+    await expect(service.folderLocation(testCall(actor), ref("Private"))).rejects.toMatchObject({ code: "not_found" });
     const save = (name: string, idempotencyKey: string) =>
       service.upload(testCall(actor), {
         baseId: folder.baseId,
@@ -2203,7 +2362,7 @@ suite("Files service and durable bindings", () => {
       { root: "freeipa", path: "users/alice/Docs", archivePath: "Docs" },
       { root: "freeipa", path: "users/alice/a.txt", archivePath: "a.txt" },
     ]);
-    await expect(service.bundle(testCall(actor), { baseId, paths: ["a.txt", "secret.txt"] })).rejects.toMatchObject({ code: "forbidden" });
+    await expect(service.bundle(testCall(actor), { baseId, paths: ["a.txt", "secret.txt"] })).rejects.toMatchObject({ code: "not_found" });
     await expect(service.bundle(testCall(actor), { baseId, paths: ["trash"] })).rejects.toMatchObject({ code: "reserved_path" });
     expect(archives).toHaveLength(1);
   });
@@ -2246,7 +2405,7 @@ suite("Files service and durable bindings", () => {
     directory("freeipa", "users/alice/secret.txt", 999, 999, "0600", false);
     expect(
       (await service.copy(testCall(actor), { baseId: home.id, paths: ["secret.txt"], targetBaseId: team.id, folder: "" })).results,
-    ).toMatchObject([{ ok: false, error: "forbidden" }]);
+    ).toMatchObject([{ ok: false, error: "not_found" }]);
     expect(nodes.has("cloud:groups/team/secret.txt")).toBe(false);
     await sql`DELETE FROM auth.user_groups_v2 WHERE user_id=${id(actor)}`;
     await expect(
@@ -2389,7 +2548,7 @@ suite("Files service and durable bindings", () => {
       code: "forbidden",
     });
     directory("freeipa", "users/alice/Docs/Minutes.odt", 999, 999, "0600", false);
-    await expect(service.editorFileInfo(launch.token, fileId)).rejects.toMatchObject({ code: "forbidden" });
+    await expect(service.editorFileInfo(launch.token, fileId)).rejects.toMatchObject({ code: "not_found" });
     users.delete(id(actor));
     await expect(service.editorFileInfo(readOnly.token, fileId)).rejects.toMatchObject({ code: "forbidden" });
   });
@@ -2869,7 +3028,7 @@ suite("Files service and durable bindings", () => {
     expect(await new Response((await read(team, "shared.pdf")).body).text()).toBe("%PDF-1.4 shared");
 
     const before = leases;
-    await expect(read(team, "private.pdf")).rejects.toMatchObject({ code: "forbidden", status: 403 });
+    await expect(read(team, "private.pdf")).rejects.toMatchObject({ code: "not_found", status: 404 });
     await expect(read(`freeipa:users:${crypto.randomUUID()}`, "Q3 Report.pdf")).rejects.toMatchObject({ status: 404 });
     await expect(read(team, "notes.txt")).rejects.toMatchObject({ code: "not_pdf", status: 400 });
     await expect(read(home, "trash/Q3 Report.pdf")).rejects.toMatchObject({ code: "reserved_path" });
@@ -2887,9 +3046,9 @@ suite("Files service and durable bindings", () => {
     expect((await service.thumbnail(testCall(actor), { baseId, path: "photo.png", size: "small" })).method).toBe("GET");
     expect(leases).toBe(1);
     directory("freeipa", "users/alice/photo.png", 999, 999, "0600", false);
-    await expect(service.entry(testCall(actor), { baseId, path: "photo.png" })).rejects.toMatchObject({ code: "forbidden" });
+    await expect(service.entry(testCall(actor), { baseId, path: "photo.png" })).rejects.toMatchObject({ code: "not_found" });
     await expect(service.thumbnail(testCall(actor), { baseId, path: "photo.png", size: "large" })).rejects.toMatchObject({
-      code: "forbidden",
+      code: "not_found",
     });
     for (const path of ["trash/photo.png", "../other", ""]) {
       await expect(service.entry(testCall(actor), { baseId, path })).rejects.toThrow();
@@ -3620,9 +3779,9 @@ suite("Files service and durable bindings", () => {
     await expect(service.entryById(testCall(actor), "not-an-id")).rejects.toMatchObject({ code: "not_found", status: 404 });
     directory("freeipa", `users/alice/${path}`, 9999, 9999, "0600", false);
     await expect(service.entry(testCall(actor), (await resolveEntryRefId(result.resourceId!))!)).rejects.toMatchObject({
-      code: "forbidden",
+      code: "not_found",
     });
-    await expect(service.entryById(testCall(actor), result.resourceId!)).rejects.toMatchObject({ code: "forbidden" });
+    await expect(service.entryById(testCall(actor), result.resourceId!)).rejects.toMatchObject({ code: "not_found" });
   });
   test("marks use live metadata, hide unreadable leaves and allow removal of missing entries", async () => {
     const actor = await user("alice", "ipa");

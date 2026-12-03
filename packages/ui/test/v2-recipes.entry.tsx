@@ -11,12 +11,14 @@ import * as form from "../skills/k2b-ui/recipes/form";
 import * as formDetail from "../skills/k2b-ui/recipes/form-detail";
 import * as frame from "../skills/k2b-ui/recipes/frame";
 import * as home from "../skills/k2b-ui/recipes/home";
+import * as illustratedStates from "../skills/k2b-ui/recipes/illustrated-states";
 import * as listDetail from "../skills/k2b-ui/recipes/list-detail";
 import * as mail from "../skills/k2b-ui/recipes/mail";
 import * as overview from "../skills/k2b-ui/recipes/overview";
 import * as publicPage from "../skills/k2b-ui/recipes/public-page";
 import * as record from "../skills/k2b-ui/recipes/record";
 import * as recordGroups from "../skills/k2b-ui/recipes/record-groups";
+import * as recordScroll from "../skills/k2b-ui/recipes/record-scroll";
 import * as rowBox from "../skills/k2b-ui/recipes/row-box";
 import * as settings from "../skills/k2b-ui/recipes/settings";
 import * as settingsPage from "../skills/k2b-ui/recipes/settings-page";
@@ -43,11 +45,13 @@ const recipes: Record<string, Recipe> = {
   "form.tsx": form,
   "frame.tsx": frame,
   "home.tsx": home,
+  "illustrated-states.tsx": illustratedStates,
   "list-detail.tsx": listDetail,
   "mail.tsx": mail,
   "public-page.tsx": publicPage,
   "overview.tsx": overview,
   "record-groups.tsx": recordGroups,
+  "record-scroll.tsx": recordScroll,
   "row-box.tsx": rowBox,
   "settings.tsx": settings,
   "record.tsx": record,

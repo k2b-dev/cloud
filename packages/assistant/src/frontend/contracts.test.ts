@@ -143,13 +143,13 @@ describe("Assistant frontend contracts", () => {
     const [page, tabs, activity, client] = await Promise.all([
       read("./v2/AssistantPrefsV2.tsx"),
       read("./v2/assistant-prefs-tabs.port.tsx"),
-      read("./AssistantMemoryLearningActivity.tsx"),
+      read("./v2/AssistantLearningActivityV2.tsx"),
       read("../api/client.ts"),
     ]);
 
     expect(page).toContain('label: text("Personalization")');
     expect(page).toContain("createPersonalization()");
-    expect(page).toContain("openAssistantMemoryLearningActivity");
+    expect(page).toContain("openLearningActivity");
     expect(page).toContain("<UnsavedBar");
     expect(page).toContain("confirmDiscardIfDirty");
     // Adding, editing and deleting an entry ask in v2 dialogs, never in v1's prompts.
@@ -162,8 +162,9 @@ describe("Assistant frontend contracts", () => {
     expect(activity).toContain("Personalization learning activity");
     expect(activity).toContain("Repeated workflow");
     expect(activity).toContain("Cloud resource");
-    expect(activity).toContain("View learning run details");
-    expect(activity).toContain("<DataTable");
+    expect(activity).toContain("Learning run details");
+    expect(activity).toContain("<List");
+    expect(activity).not.toContain("<Table");
     expect(client).toContain("listMemoryLearningRuns");
     expect(client).toContain("createMemory");
     expect(client).toContain("updateMemory");
@@ -171,49 +172,29 @@ describe("Assistant frontend contracts", () => {
     expect(client).not.toContain("memory?: string");
   });
 
-  test("keeps shared Skills in Personalization with one replaceable editor frame", async () => {
-    const [preferences, skills, files, client] = await Promise.all([
+  test("keeps a Skill's editor as a view of the settings' Skills tab", async () => {
+    const [preferences, tabs, editor, files, client] = await Promise.all([
       read("./v2/AssistantPrefsV2.tsx"),
-      read("./AssistantSkillsSettings.tsx"),
+      read("./v2/assistant-prefs-tabs.port.tsx"),
+      read("./v2/assistant-skill-editor.port.tsx"),
       read("./assistant-skill-files.ts"),
       read("../api/client.ts"),
     ]);
 
     expect(preferences).toContain('id: "skills"');
-    expect(preferences).toContain("skillEditor()");
-    expect(preferences).toContain("<AssistantSkillEditor");
-    expect(skills).toContain("<NoticeCard");
-    expect(skills).toContain("Skills teach Gustav how to handle specific tasks");
-    expect(skills).not.toContain('label="Enabled for me"');
-    // Enabling stays a row action; the editor's only switch is the portable manual-only field.
-    expect(skills.match(/<Switch/g)).toHaveLength(1);
-    expect(skills).toContain('label={text("Start only when selected")}');
-    expect(skills).not.toContain("{skill.permission}</span>");
-    expect(skills).toContain('<StatusBadge tone="neutral" icon={null} label={text("Disabled")} />');
-    expect(skills).toContain('label: text(skill.enabled ? "Disable" : "Enable")');
-    expect(skills).toContain("setSkillEnabled");
-    expect(skills).toContain("<MarkdownEditor");
-    expect(skills).toContain("AssistantSkillReferenceEditor");
-    expect(skills).toContain("AssistantSkillReferencesEditor");
-    expect(skills).toContain("Description controls when this Skill loads");
-    expect(skills).toContain('tone="neutral"');
-    expect(skills).toContain('title={text("This Skill is read only")}');
-    expect(skills).toContain("Start with an action and say when to use it");
-    expect(skills).toContain("Create weekly status reports from recent work");
-    expect(skills).toContain('class="flex flex-col gap-4"');
-    expect(skills).toContain('class="min-h-[18rem] flex-1"');
-    expect(skills).toContain("                fill\n");
-    expect(skills).not.toContain('<PanelDialog surface="floating">');
-    expect(skills).toContain('title={text("No extra info yet")}');
-    expect(skills).toContain('variant="panel"');
-    expect(skills).toContain('variant="input"');
-    expect(skills).toContain("Extra info");
-    expect(skills).not.toContain("Back to skills");
-    expect(skills).toContain("Remove reference");
-    expect(skills).not.toContain("Skill file");
-    expect(skills).not.toContain("Reference filename");
-    expect(skills).not.toContain("This becomes /skills/");
-    expect(skills).toContain("openAccessDialog(");
+    expect(preferences).toContain("<SkillEditorView");
+    expect(preferences).toContain("<UnsavedBar draft={form()} onSave={(value) => skillEditor()!.save(value)} />");
+    // Enabling stays a row action in the list; the editor's own switch is the portable manual-only field.
+    expect(tabs).toContain('label: text(skill.enabled ? "Disable" : "Enable")');
+    expect(tabs).toContain("setSkillEnabled");
+    expect(editor).toContain('text("Start only when selected")');
+    expect(editor).toContain("disable-model-invocation");
+    // The instructions use @k2b/ui's MarkdownEditor on purpose until v2 has a Markdown field that fits the island.
+    expect(editor).toContain("<MarkdownEditor");
+    expect(editor).toContain('text("Extra info")');
+    expect(editor).toContain('text("Remove reference")');
+    expect(editor).toContain("openAccessDialog(");
+    expect(editor).not.toContain("prompts.");
     expect(files).toContain('file.name.toLowerCase() === "skill.md"');
     expect(files).toContain("parseAiSkillArchive");
     expect(client).toContain("listSkillAccess");

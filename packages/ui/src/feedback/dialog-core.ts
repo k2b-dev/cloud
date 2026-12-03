@@ -1,4 +1,4 @@
-import { createComponent, type JSX } from "solid-js";
+import { createComponent, type JSX, onCleanup } from "solid-js";
 import { render } from "solid-js/web";
 import { returnFocus } from "../internal/focus-return";
 import { getK2bPortalRoot } from "../internal/portal";
@@ -57,6 +57,20 @@ export type DialogRender<T> = (
     setDismissHandler: (handler: () => void | Promise<void>) => void;
     /** Request dismissal through this entry's cancellation policy and guard. */
     requestDismiss: () => Promise<void>;
+    /**
+     * Content that is there only after opening (a list or a form behind a request) calls this once it is: the focus
+     * moves to `target`, or without one to the dialog's first focus (`initialFocus`). It never takes the focus from
+     * the person: it moves only while the focus rests on nothing, on the frame or on an element that went away, or
+     * while it is still in this dialog and the person did nothing in it since it opened (or since `focusPending`): no
+     * key, no press, no typed, dictated or composed text, also on the frame itself. That holds for every later call
+     * too. A dialog stacked on top keeps its focus.
+     */
+    focusReady: (target?: HTMLElement | null) => void;
+    /**
+     * A new view of the dialog begins to load, such as an editor opened from its list: what the person did before no
+     * longer holds the focus, so `focusReady` places it again once the view is there.
+     */
+    focusPending: () => void;
   },
 ) => JSX.Element;
 
@@ -86,6 +100,8 @@ type DialogStackEntry = {
   position?: { x: number; y: number } | null;
   /** The marker of this dialog's history entry, for dialogs opened with `history`. */
   historyId?: number;
+  /** The person acted while this dialog was on top, since it opened or since its last `focusPending`. */
+  acted?: boolean;
 };
 
 type DialogState = {
@@ -800,36 +816,56 @@ export const createDialogCore = () => {
       state.stack.push(entry);
       try {
         applyPresentation(entry);
-        entry.dispose = render(
-          () =>
-            createComponent(RenderErrorBoundary, {
-              content: () =>
-                view(closeTyped, {
-                  dialog,
-                  setModal: (modal) => {
-                    entry.modal = modal;
-                    applyPresentation(entry);
-                  },
-                  setPosition: (position) => {
-                    if (position && (!Number.isFinite(position.x) || !Number.isFinite(position.y))) return;
-                    if (state.stack[state.stack.length - 1] === entry && state.motion?.position(entry.position, position) === false) return;
-                    entry.position = position ? { ...position } : null;
-                    applyPresentation(entry);
-                  },
-                  requestDismiss: () => requestDismiss(entry),
-                  setDismissHandler: (handler) => {
-                    entry.dismissHandler = handler;
-                  },
-                }),
-              onClose: () => closeTyped(undefined),
-              onError: () => {
-                entry.panelClassName = RENDER_ERROR_PANEL_CLASS;
-                container.className = DEFAULT_CONTENT_CLASS;
-                applyPresentation(entry);
-              },
-            }),
-          container,
-        );
+        entry.dispose = render(() => {
+          // Whether the person acts while this dialog is on top: a key (also a Tab on the frame of a sheet without a
+          // field), a press, text that a screen keyboard, dictation or an input method writes without a key. Only what
+          // the person does counts (`isTrusted`), never a value a script sets. Then `focusReady` leaves the focus.
+          const act = (event: Event) => {
+            if (event.isTrusted && state.stack[state.stack.length - 1] === entry) entry.acted = true;
+          };
+          const acts = ["keydown", "pointerdown", "beforeinput", "input", "compositionstart"] as const;
+          for (const type of acts) document.addEventListener(type, act, { capture: true });
+          onCleanup(() => {
+            for (const type of acts) document.removeEventListener(type, act, { capture: true });
+          });
+          return createComponent(RenderErrorBoundary, {
+            content: () =>
+              view(closeTyped, {
+                dialog,
+                setModal: (modal) => {
+                  entry.modal = modal;
+                  applyPresentation(entry);
+                },
+                setPosition: (position) => {
+                  if (position && (!Number.isFinite(position.x) || !Number.isFinite(position.y))) return;
+                  if (state.stack[state.stack.length - 1] === entry && state.motion?.position(entry.position, position) === false) return;
+                  entry.position = position ? { ...position } : null;
+                  applyPresentation(entry);
+                },
+                requestDismiss: () => requestDismiss(entry),
+                setDismissHandler: (handler) => {
+                  entry.dismissHandler = handler;
+                },
+                focusReady: (target) => {
+                  if (state.stack[state.stack.length - 1] !== entry || !container.isConnected) return;
+                  const active = document.activeElement;
+                  const free = focusUnclaimed(dialog) || !active?.isConnected;
+                  if (!free && (entry.acted || !container.contains(active))) return;
+                  const next = target ?? resolveInitialFocusTarget(entry, dialog);
+                  if (next?.isConnected && next !== active) next.focus();
+                },
+                focusPending: () => {
+                  entry.acted = false;
+                },
+              }),
+            onClose: () => closeTyped(undefined),
+            onError: () => {
+              entry.panelClassName = RENDER_ERROR_PANEL_CLASS;
+              container.className = DEFAULT_CONTENT_CLASS;
+              applyPresentation(entry);
+            },
+          });
+        }, container);
         applyPresentation(entry);
         applyAccessibleName(dialog, entry);
         applyCancelBehavior(dialog, () => void requestDismiss(entry), cancelBehavior);

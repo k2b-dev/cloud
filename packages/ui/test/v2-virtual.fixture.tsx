@@ -97,7 +97,8 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
   const [selected, setSelected] = createSignal<readonly string[]>([]);
   const [patches, setPatches] = createSignal<ReadonlyMap<number, string>>(new Map());
   const [fakeError, setFakeError] = createSignal<Error | null>(null);
-  const children = range(1, props.pastTree ? 5001 : 1);
+  // More than one viewport of children keeps the branch tail offscreen before and after the scroll.
+  const children = range(1, props.pastTree ? 101 : 1);
   const cursors: string[] = [];
   let release = () => {};
   const state = {
