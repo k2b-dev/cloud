@@ -127,7 +127,7 @@ test("a click loads the editor in the same place: the frame keeps its place and 
     const before = await frameBox(page);
     const words = await firstWords(page);
     // A click in the last line: the editor's caret lands there.
-    const last = await page.locator(".k2-mdfield-read li").last().boundingBox();
+    const last = await page.locator(".k2-mdfield-read ol li").last().boundingBox();
     await page.mouse.click(last!.x + last!.width - 4, last!.y + last!.height / 2);
     await page.getByRole("status").getByText("Editor wird geladen …").waitFor();
     expect(await frameBox(page)).toEqual(before);
@@ -227,6 +227,85 @@ test("390 px: a failed load's words and retry take the bar whole, the dimmed for
     expect(bar).toEqual({ formats: 0, inside: true });
     expect(await frameBox(page)).toEqual(before);
     expect((await measureV2Layout(page, { root: "#root" })).problems).toEqual([]);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+/** Where each block's first words stand, read or written, and where a numbered item's number starts. */
+const blockPlaces = (page: Page) =>
+  page.evaluate(() => {
+    const read = document.querySelector<HTMLElement>(".k2-mdfield-read");
+    const root = read ?? document.querySelector<HTMLElement>(".k2-mdfield-edit .cm-content")!;
+    const box = (node: Node, start: number, end: number) => {
+      const range = document.createRange();
+      range.setStart(node, start);
+      range.setEnd(node, end);
+      const rect = range.getBoundingClientRect();
+      return { left: Math.round(rect.left * 2) / 2, top: Math.round(rect.top * 2) / 2 };
+    };
+    const words: Record<string, { left: number; top: number }> = {};
+    for (const probe of ["Prüfe", "Preise", "Gültigkeit", "Montage", "Danach", "Lieber", "Kunde"]) {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const at = node.textContent!.indexOf(probe);
+        if (at < 0) continue;
+        words[probe] = box(node, at, at + 3);
+        break;
+      }
+    }
+    // A number: read, the list marker ends where the item's text starts (it cannot be measured itself, so its width
+    // is that of the same words in the item's type); written, the hanging marker's first letter.
+    const numbers: number[] = [];
+    if (read) {
+      for (const [index, item] of Array.from(read.querySelectorAll<HTMLElement>("ol > li")).entries()) {
+        const probe = document.createElement("span");
+        probe.textContent = `${index + 1}. `;
+        probe.style.whiteSpace = "pre";
+        item.prepend(probe);
+        const width = probe.getBoundingClientRect().width;
+        probe.remove();
+        numbers.push(Math.round((item.getBoundingClientRect().left - width) * 2) / 2);
+      }
+    } else {
+      for (const mark of Array.from(root.querySelectorAll<HTMLElement>(".k2-mdfield-marker"))) {
+        const text = document.createTreeWalker(mark, NodeFilter.SHOW_TEXT).nextNode();
+        if (text && /^\d/.test(text.textContent!)) numbers.push(box(text, 0, 1).left);
+      }
+    }
+    return { words, numbers };
+  });
+
+const near = (written: Record<string, number>, read: Record<string, number>) =>
+  Object.fromEntries(Object.entries(read).map(([key, value]) => [key, Math.abs((written[key] ?? Number.NaN) - value) <= 1]));
+
+test("every block's first line stands where it was read: paragraph, numbered items with their numbers, heading, quote, bullet", async () => {
+  const { page, errors, release } = await open();
+  try {
+    const read = await blockPlaces(page);
+    expect(Object.keys(read.words)).toHaveLength(7);
+    expect(read.numbers).toHaveLength(3);
+    // The caret at the end of the third item: every other line shows its formatting as away from the caret, the
+    // bullet included.
+    const last = await page.locator(".k2-mdfield-read ol li").last().boundingBox();
+    await page.mouse.click(last!.x + last!.width - 4, last!.y + last!.height / 2);
+    release();
+    await editing(page);
+    await settled(page);
+    expect(await page.locator(".k2-mdfield-edit .k2b-ste-bullet").count()).toBe(1);
+    const written = await blockPlaces(page);
+    const lefts = (places: typeof read) => Object.fromEntries(Object.entries(places.words).map(([key, place]) => [key, place.left]));
+    const tops = (places: typeof read) => Object.fromEntries(Object.entries(places.words).map(([key, place]) => [key, place.top]));
+    const all = (places: typeof read) => Object.fromEntries(Object.keys(places.words).map((key) => [key, true]));
+    expect({ read: read.words, written: written.words, left: near(lefts(written), lefts(read)) }).toMatchObject({ left: all(read) });
+    expect({ read: read.words, written: written.words, top: near(tops(written), tops(read)) }).toMatchObject({ top: all(read) });
+    expect({
+      read: read.numbers,
+      written: written.numbers,
+      near: written.numbers.map((left, index) => Math.abs(left - read.numbers[index]!) <= 1),
+    }).toMatchObject({
+      near: [true, true, true],
+    });
     expect(errors).toEqual([]);
   } finally {
     await page.close();

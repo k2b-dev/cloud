@@ -118,6 +118,51 @@
 .k2-mdfield .k2-mdfield-edit .k2-mdfield-strong {
   font-weight: 600;
 }
+/* Its blocks stand where Prose puts them (field-editor.tsx marks the lines), so nothing moves when the editor comes:
+   an empty line is Prose's gap of 8 px, a list item has the list's indent of 20 px with its marker hanging before the
+   text, headings have Prose's type, and a quote reads as text, as in Prose. */
+.k2-mdfield .k2-mdfield-edit .cm-content {
+  color: var(--k2-text-2);
+}
+.k2-mdfield .k2-mdfield-edit .cm-line.k2-mdfield-gap {
+  line-height: 8px;
+}
+.k2-mdfield .k2-mdfield-edit .cm-line.k2-mdfield-li {
+  position: relative;
+  padding-left: 20px;
+}
+.k2-mdfield .k2-mdfield-edit .k2-mdfield-marker {
+  position: absolute;
+  transform: translateX(-100%);
+  color: inherit;
+  white-space: pre;
+}
+.k2-mdfield .k2-mdfield-edit .k2-mdfield-marker .k2b-ste-listmark {
+  color: inherit;
+}
+/* The bullet the editor draws for "-" away from the caret hangs as well, a space's width before the text. */
+.k2-mdfield .k2-mdfield-edit .k2-mdfield-li .k2b-ste-bullet {
+  position: absolute;
+  width: auto;
+  padding-right: 0.45em;
+  transform: translateX(-100%);
+  color: inherit;
+}
+.k2-mdfield .k2-mdfield-edit .cm-line:is(.k2b-ste-h1, .k2b-ste-h2) {
+  font: var(--k2-t-lead);
+  color: var(--k2-text);
+}
+.k2-mdfield .k2-mdfield-edit .cm-line:is(.k2b-ste-h3, .k2b-ste-h4) {
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 600;
+  color: var(--k2-text);
+}
+.k2-mdfield .k2-mdfield-edit .cm-line.k2b-ste-quote {
+  padding-left: 0 !important;
+  box-shadow: none;
+  color: inherit;
+}
 .k2-mdfield-read {
   cursor: text;
 }

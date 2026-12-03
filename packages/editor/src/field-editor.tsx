@@ -1,5 +1,6 @@
-import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
-import { EditorSelection } from "@codemirror/state";
+import { HighlightStyle, syntaxHighlighting, syntaxTree } from "@codemirror/language";
+import { EditorSelection, type Range } from "@codemirror/state";
+import { Decoration, type DecorationSet, type EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { markdownActions } from "./actions";
 import { Editor } from "./Editor";
@@ -8,7 +9,55 @@ import type { Spot } from "./field";
 import { Toolbar } from "./Toolbar";
 
 /** Bold text gets a class of its own, so the field's styles give it the weight of bold in Prose (field.css). */
-const fieldType = syntaxHighlighting(HighlightStyle.define([{ tag: tags.strong, class: "k2-mdfield-strong" }]));
+const strong = syntaxHighlighting(HighlightStyle.define([{ tag: tags.strong, class: "k2-mdfield-strong" }]));
+
+const gap = Decoration.line({ class: "k2-mdfield-gap" });
+const item = Decoration.line({ class: "k2-mdfield-li" });
+const marker = Decoration.mark({ class: "k2-mdfield-marker" });
+
+/**
+ * The blocks in the places Prose gives them (field.css): an empty line between blocks is Prose's gap of 8 px, and a
+ * list item's line has the list's indent with its marker ("1. ", "- ") hanging before the text, as a list marker does.
+ */
+const blocks = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet;
+    constructor(view: EditorView) {
+      this.decorations = this.build(view);
+    }
+    update(update: ViewUpdate) {
+      if (update.docChanged || update.viewportChanged || syntaxTree(update.startState) !== syntaxTree(update.state))
+        this.decorations = this.build(update.view);
+    }
+    build(view: EditorView) {
+      const { state } = view;
+      const out: Range<Decoration>[] = [];
+      for (const { from, to } of view.visibleRanges) {
+        for (let pos = from; pos <= to; ) {
+          const line = state.doc.lineAt(pos);
+          if (!line.text.trim()) out.push(gap.range(line.from));
+          pos = line.to + 1;
+        }
+        syntaxTree(state).iterate({
+          from,
+          to,
+          enter: (node) => {
+            if (node.name !== "ListItem") return;
+            const mark = node.node.getChild("ListMark");
+            if (!mark) return;
+            out.push(item.range(state.doc.lineAt(node.from).from));
+            const end = state.sliceDoc(mark.to, mark.to + 1) === " " ? mark.to + 1 : mark.to;
+            out.push(marker.range(mark.from, end));
+          },
+        });
+      }
+      return Decoration.set(out, true);
+    }
+  },
+  { decorations: (plugin) => plugin.decorations },
+);
+
+const fieldType = [strong, blocks];
 
 /** Where the clicked words stand in the Markdown: their `nth` occurrence, plus the offset in them. */
 const placeOf = (markdown: string, spot: Spot | undefined) => {
