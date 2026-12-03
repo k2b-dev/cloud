@@ -190,6 +190,16 @@ export const sharesStates: Record<string, () => FilesSharesProps> = {
         },
       ],
     }),
+  // a link with more than a window holds: four entries and a long note, so its page scrolls and its head goes away
+  "freigabe-lang": () =>
+    sharesProps({
+      open: {
+        ...shareItems[3]!,
+        publicNote:
+          "Hier die Unterlagen für den Jahresabschluss: die Bilanz, die Belege des vierten Quartals, das Kassenbuch und meine Notizen zu den offenen Posten. Die Belege sind nach Monat sortiert, die Kasse ist bis zum 30. November abgeschlossen. Bei Fragen zu einzelnen Buchungen rufen Sie gern in der Werkstatt an, am besten vormittags. Den Link gibt es bis morgen Mittag, danach schicke ich bei Bedarf einen neuen.",
+      },
+      access: frontAccess,
+    }),
   "freigaben-suche": () => sharesProps({ q: "Angebot" }),
   "freigaben-beendet": () => sharesProps({ tab: "ended" }),
 };

@@ -6,6 +6,7 @@ import {
   createMemo,
   createSignal,
   createUniqueId,
+  DEV,
   For,
   Index,
   type JSX,
@@ -37,7 +38,7 @@ import { useOverlayMessages } from "./overlay-messages";
 import { PaneFloatContext, type StatusSelection } from "./pane-float";
 import { safeProps } from "./safe-props";
 import { useStatusToolbar } from "./status-toolbar";
-import type { Action, OnNavigate, Person, Status, TwoActions } from "./types";
+import type { Action, FourActions, OnNavigate, Person, Status, TwoActions } from "./types";
 
 // Layer 2: components made only of the primitives. They exist where a form must be the same everywhere.
 
@@ -1222,7 +1223,10 @@ type NoticeBase = {
   inset?: boolean;
 };
 
-/** At most two deeds in all: two quiet text buttons, or the one thing to do and one quiet deed beside it. */
+/**
+ * At most two deeds at the end: two quiet text buttons, or the one thing to do and one quiet deed beside it. A state
+ * with more ways out takes up to four `deeds` on a line of their own under the words instead.
+ */
 export type NoticeProps = NoticeBase &
   (
     | {
@@ -1239,14 +1243,32 @@ export type NoticeProps = NoticeBase &
          */
         primary: Action;
       }
-  );
+  ) & {
+    /**
+     * Up to four deeds for a state with several ways out, such as a copy that a device could not save ("Erneut
+     * versuchen", "In diesem Tab bearbeiten", "Text kopieren", "Verwerfen"): on a line of their own under the words, on
+     * their edge, all of one size; the first is framed (the one thing to do), the others quiet. They wrap, two to a
+     * line on a phone. The notice then has as much room above and below as at its side. With them, `actions` and
+     * `primary` do not show.
+     */
+    deeds?: FourActions;
+  };
 
 const toneIcon = { note: "note", ai: "sparkles", bad: "alert-circle", warn: "alert-triangle" } as const;
 
-/** A band with a sign, a sentence and its consequence, and at most two deeds. The tint is its edge. */
+let warnedDeedsBeside = false;
+
+/** A band with a sign, a sentence and its consequence, and at most two deeds (or four under it). The tint is its edge. */
 export const Notice = (props: NoticeProps) => {
   // Read the caller's getter in one owning computation; a child must not re-read cleared failure state during disposal.
-  const actions = createMemo(() => props.actions ?? []);
+  const actions = createMemo((): readonly Action[] => props.actions ?? []);
+  const deeds = createMemo((): readonly Action[] => props.deeds ?? []);
+  if (DEV)
+    createEffect(() => {
+      if (warnedDeedsBeside || !deeds().length || !(actions().length || props.primary)) return;
+      warnedDeedsBeside = true;
+      console.warn("Notice: `deeds` replace `actions` and `primary`; give the notice one of them. The deeds show, the others do not.");
+    });
   return (
     <div
       class="k2-notice"
@@ -1255,6 +1277,7 @@ export const Notice = (props: NoticeProps) => {
       data-title={props.title ? "" : undefined}
       data-inset={props.inset ? "" : undefined}
       data-bare={props.icon === false ? "" : undefined}
+      data-deeds={deeds().length ? "" : undefined}
       role={props.tone === "bad" ? "alert" : "note"}
     >
       <Show when={props.icon !== false}>
@@ -1270,7 +1293,21 @@ export const Notice = (props: NoticeProps) => {
         </span>
       </Show>
       <span class="k2-notice-text">{props.children}</span>
-      <Show when={actions().length || props.primary}>
+      <Show when={deeds().length}>
+        <span class="k2-notice-deeds">
+          <For each={deeds().map((deed) => deed.label)}>
+            {(_, index) => {
+              const deed = createMemo<Action>(
+                (previous) => deeds()[index()] ?? previous,
+                untrack(() => deeds()[index()]!),
+              );
+              // a long name wraps to two lines; one longer still ends in "…" and keeps its whole name as its title
+              return <ActionButton action={deed()} variant={index() === 0 ? "secondary" : "text"} titled />;
+            }}
+          </For>
+        </span>
+      </Show>
+      <Show when={!deeds().length && (actions().length || props.primary)}>
         <span class="k2-notice-end">
           {/* A deed keeps its words while busy: key those, so rebuilt action data keeps focus and a reorder cannot give it to another deed. */}
           <For each={actions().map((action) => action.label)}>

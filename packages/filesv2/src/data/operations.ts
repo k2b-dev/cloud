@@ -79,6 +79,10 @@ const rootLocks = lazySync((sync) =>
     retry: { maxAttempts: Number.MAX_SAFE_INTEGER, delayMs: 100 },
   }),
 );
+/** Prepare both acquisition policies before requests spend their bounded lock wait on provisioning. */
+export const prepareFilesLocks = async () => {
+  await Promise.all([filesLocks().ready(), rootLocks().ready()]);
+};
 async function withFilesLock<T>(
   mutex: ReturnType<typeof filesLocks>,
   resource: string,
