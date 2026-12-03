@@ -35,8 +35,16 @@ import type { CloudCliContext } from "@k2b/cloud/cli";
 import { deniedLocalBashResult, parseLocalBashInput, runLocalBash } from "./local-bash";
 import { type LocalSkill, readLocalSkill } from "./local-context";
 import { type LocalFileReview, openReviewedFile, reviewedUpload, reviewLocalFile } from "./local-file";
-import { classifyLocalPath, getLocalConfigPaths, isProtectedLocalPath, type LocalPathAccess, resolveLocalPath } from "./local-paths";
+import {
+  classifyLocalPath,
+  getLocalCallStateDirectory,
+  getLocalConfigPaths,
+  isProtectedLocalPath,
+  type LocalPathAccess,
+  resolveLocalPath,
+} from "./local-paths";
 import { AI_API } from "./shared";
+import { terminalSafeText } from "./terminal";
 import { conversationPath, uploadAttachmentFile } from "./turn";
 
 const declined = { status: "denied", error: "The user declined." } as const;
@@ -99,6 +107,8 @@ type LocalToolsOptions = {
   ask: (lines: string[], question: string, kind: LocalQuestionKind) => Promise<boolean>;
   sessionFolder: ReturnType<typeof createLocalSessionFolder>;
   printBash: (stdout: string, stderr: string, truncated: boolean) => void;
+  /** After approval, immediately before a local effect; false means another client owns or settled the call. */
+  beforeEffect?: (signal: AbortSignal) => Promise<boolean>;
 };
 
 /** Local calls use the same path policy as explicit attachments, with trusted reference folders added for reads. */
@@ -200,7 +210,7 @@ export const runLocalTool = async (
   };
   const save = async (path: string, old: Stats | null, write: (file: Awaited<ReturnType<typeof open>>) => Promise<void>) => {
     await parents(path);
-    const temporary = old ? join(dirname(path), `.${basename(path)}.cld-${crypto.randomUUID()}.tmp`) : path;
+    const temporary = join(dirname(path), `.cld-${crypto.randomUUID()}.tmp`);
     let created = false;
     try {
       const file = await open(temporary, "wx", old ? old.mode & 0o777 : 0o666);
@@ -217,6 +227,20 @@ export const runLocalTool = async (
         if (current.ino !== old.ino || current.dev !== old.dev || current.size !== old.size || current.mtimeMs !== old.mtimeMs)
           throw new Error(`${display(path)} changed after review. Try again.`);
         await rename(temporary, path);
+      } else {
+        // Publish the completed file without replacing a destination created while it was written.
+        try {
+          await link(temporary, path);
+        } catch (error) {
+          const code = error instanceof Error && "code" in error ? error.code : undefined;
+          if (code === "EEXIST") throw new Error(`${display(path)} appeared while saving. Choose another name.`);
+          if (["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS"].includes(String(code)))
+            throw new Error(`Cannot save ${display(path)} atomically in this folder. Choose a folder that supports hard links.`);
+          throw error;
+        }
+        await unlink(temporary).catch(() => {
+          options.ctx.error(terminalSafeText(`Saved ${display(path)}, but could not remove ${display(temporary)}. Remove it manually.`));
+        });
       }
     } catch (error) {
       if (created) await rm(temporary, { force: true });
@@ -233,6 +257,7 @@ export const runLocalTool = async (
         if (!(await ask([`Bash wants to run in ${workspace}:`, "", `  ${input.command}`, ""], "Run?", "bash")))
           return deniedLocalBashResult();
         signal.throwIfAborted();
+        if (options.beforeEffect && !(await options.beforeEffect(signal))) return;
         const result = await runLocalBash(input.command, { cwd: workspace, signal });
         signal.throwIfAborted();
         options.printBash(result.stdout, result.stderr, result.truncated);
@@ -452,6 +477,7 @@ export const runLocalTool = async (
             old ? "replace" : "access",
           );
           if (denial) return denial;
+          if (options.beforeEffect && !(await options.beforeEffect(signal))) return;
           let written = 0;
           await save(path, old, async (file) => {
             const reader = response.body!.getReader();
@@ -496,8 +522,9 @@ export const runLocalTool = async (
           input.mode === "create" ? "access" : input.mode,
         );
         if (denial) return denial;
+        if (options.beforeEffect && !(await options.beforeEffect(signal))) return;
         if (input.mode === "append") {
-          const file = await open(path, "r+");
+          const file = await open(path, constants.O_WRONLY | constants.O_APPEND);
           try {
             const current = await file.stat();
             if (!old || current.ino !== old.ino || current.dev !== old.dev || current.size !== old.size || current.mtimeMs !== old.mtimeMs)
@@ -506,7 +533,7 @@ export const runLocalTool = async (
             let written = 0;
             while (written < buffer.length) {
               signal.throwIfAborted();
-              const result = await file.write(buffer, written, buffer.length - written, old.size + written);
+              const result = await file.write(buffer, written, buffer.length - written);
               written += result.bytesWritten;
             }
           } finally {
@@ -535,7 +562,11 @@ export const runLocalTool = async (
           if ([from, givenTo].some((path) => classifyLocalPath(path, { workspace }).access === "blocked"))
             return { ...blocked, moved, conflicts };
           const realFrom = await realTarget(from);
-          if (inside(realFrom, configDirectory) || (configFile !== undefined && inside(realFrom, configFile)))
+          if (
+            inside(realFrom, configDirectory) ||
+            (configFile !== undefined && inside(realFrom, configFile)) ||
+            inside(realFrom, await realTarget(getLocalCallStateDirectory()))
+          )
             return { ...blocked, moved, conflicts };
           if (!inside(workspace, realFrom) || !inside(workspace, await realTarget(dirname(givenTo))) || !inside(workspace, givenTo))
             return { status: "denied", moved, conflicts, error: `Moves stay inside ${workspace}.` };
@@ -584,6 +615,7 @@ export const runLocalTool = async (
         ];
         if (!(await ask(lines, "Move?", moves.some((move) => move.instructions) ? "instructions" : "move")))
           return { status: "denied", moved, conflicts, error: declined.error };
+        if (options.beforeEffect && !(await options.beforeEffect(signal))) return;
         for (const move of moves) {
           try {
             signal.throwIfAborted();

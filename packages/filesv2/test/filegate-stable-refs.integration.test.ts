@@ -81,7 +81,7 @@ suite(
         autoCreate: true,
         autoArchive: false,
       },
-      freeipa: { enabled: false, root: "freeipa", prefix: "", homes: "users", groups: "groups", archive: "archive" },
+      freeipa: { autoCreate: false, enabled: false, root: "freeipa", prefix: "", homes: "users", groups: "groups", archive: "archive" },
     });
     let services: { stable: ReturnType<typeof createFilesService>; indexed: ReturnType<typeof createFilesService> };
     const id = (actor: RequestActor) => (actor.kind === "user" ? actor.user.id : "");
@@ -89,7 +89,7 @@ suite(
     const createUser = async (username: string): Promise<RequestActor> => {
       const [row] = await sql<
         { id: string }[]
-      >`INSERT INTO auth.users(uid,provider,profile,admin) VALUES(${username},'local','user',false) RETURNING id`;
+      >`INSERT INTO auth.users(uid,provider,profile,is_admin) VALUES(${username},'local','user',false) RETURNING id`;
       return {
         kind: "user",
         user: UserSchema.parse({
@@ -247,7 +247,7 @@ roots:
       processSync = await startProcessSync({ application: "filesv2" });
       await sql`CREATE SCHEMA IF NOT EXISTS auth`.simple();
       await sql`CREATE SCHEMA IF NOT EXISTS settings`.simple();
-      await sql`CREATE TABLE IF NOT EXISTS auth.users(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),uid text,provider text,profile text,admin boolean,account_expires timestamptz)`.simple();
+      await sql`CREATE TABLE IF NOT EXISTS auth.users(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),uid text,provider text,profile text,status text NOT NULL DEFAULT 'active',is_admin boolean,account_expires timestamptz)`.simple();
       await sql`CREATE TABLE IF NOT EXISTS auth.groups(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),name text,provider text,gid_number integer)`.simple();
       await migratePosix();
       await sql`CREATE TABLE IF NOT EXISTS auth.access(id uuid PRIMARY KEY DEFAULT gen_random_uuid())`.simple();

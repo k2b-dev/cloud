@@ -747,6 +747,37 @@ describe("capability API", () => {
     expect(forwarded?.get("x-cloud-locale")).toBeNull();
   });
 
+  test("transports widget size only from Core dispatch metadata, never a caller header", async () => {
+    let forwarded: Headers | undefined;
+    const dependencies: CapabilityRouteDependencies = {
+      getCapability: async () => entry(),
+      authenticate,
+      fetch: async (_input, init) => {
+        forwarded = new Headers(init?.headers);
+        return Response.json({ data: { id: "one" } });
+      },
+    };
+    const response = await dispatchCapability({
+      request: new Request("http://core/capabilities/v1", { headers: { "x-cloud-widget-size": "large" } }),
+      kind: "queries",
+      origin: "http",
+      appId: "demo",
+      capabilityId: "get",
+      input: { id: "one" },
+      widget: { size: "small" },
+      dependencies,
+    });
+    expect(response.status).toBe(200);
+    expect(forwarded?.get("x-cloud-widget-size")).toBe("small");
+    const publicResponse = await createCapabilityRoutes(dependencies).request("/capabilities/v1/queries/demo/get", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-cloud-widget-size": "large" },
+      body: JSON.stringify({ input: { id: "one" } }),
+    });
+    expect(publicResponse.status).toBe(200);
+    expect(forwarded?.get("x-cloud-widget-size")).toBeNull();
+  });
+
   test("prefers an explicit bearer over a session cookie and enforces its OAuth scope", async () => {
     let requested = false;
     const routes = createCapabilityRoutes({

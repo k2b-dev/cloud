@@ -69,7 +69,8 @@ the Cloud is in maintenance or the app restarts:
   waits, and every caller gets its own copy of the one answer. At most 64
   addresses wait per page; a further read gets the `503` an action gets. Pass
   an `AbortSignal` as usual; aborting ends the wait with the signal's reason.
-- Every other request is an action. It is sent once and never repeated. It
+- Every other request is an action. The maintenance notice sends it once and
+  does not repeat it. It
   answers `503` with the gateway's problem fields and a `message` in the
   person's language that names the reason. Show it as for any failed action,
   such as `prompts.error(error.message)` from your mutation's `onError`. Keep
@@ -82,6 +83,15 @@ Code that reads its own `503` answers sees `code` in the body, and in the
 `title` or `message`. See
 [Open pages](/en/docs/operations/maintenance-mode#open-pages) for what people
 see.
+
+An individual request can fail while its app remains registered. The gateway
+returns `upstream_connection_closed` (`503`), `upstream_timeout` (`504`) or
+`gateway_resource_exhausted` (`503`) as problem JSON without
+`X-Cloud-Unavailable`. The maintenance notice returns these failures without
+holding or repeating the read. Page navigation can still fall back to a full
+load after a non-200 page-swap response. Show the failure
+and preserve input. A lost response does not prove a mutation failed; check
+its outcome before sending it again.
 
 ## Run a mutation
 
@@ -121,7 +131,47 @@ second argument's `signal.aborted` after every `await` before optimistic changes
 `retry()` resolves `"dropped"` instead of repeating an older call. `onError`
 receives the failed call as its third argument;
 `run.retry()` repeats exactly that call, also after other calls ran, which
-suits a "Try again" action in a toast.
+suits a "Try again" action in a toast. `failure()` holds the same call while
+it is how the last call ended.
+
+Pass what a deed is about as variables. The toast of a bound v2 `Button` repeats
+the failed call with its variables; it never runs `action` again, so a
+selection that changed meanwhile cannot change the target. Read the current
+selection in `action` only to build the variables, never inside the mutation
+function. Variables and the context of `onBefore` are kept by reference, not
+copied: hand over a snapshot that nothing changes later.
+
+A form's save is about the form itself. Its mutation takes no variables and
+reads the fields when it runs, and it belongs to the form (or its dialog). A
+Retry then sends what the person typed since and never overwrites it with the
+older values, and it is refused once the form is gone or hidden. After a
+success, close the form only when its fields still say what was sent. Check the fields inside
+the mutation too, because a Retry does not run `action`.
+
+A deed that asked first does not ask again on Retry: it repeats exactly the
+confirmed target. What must happen after a success, also after a retry, belongs in
+the mutation function or `onSuccess`, not behind `await mutate()`.
+
+A mutation outlives the component it was created in: a running call finishes
+and its hooks run, so a failure still reaches the list or parent that shows it.
+A deed whose follow-up only its own component shows, such as a command that
+then reads its outcome, sets `abortOnCleanup: true`: when the component is
+disposed, the call is aborted, no signal changes, neither `onSuccess`, `onError`
+nor `onAbort` runs (`onFinally` does), and new calls resolve `"dropped"`. Put
+that follow-up into `onSuccess`, so it stops with the component.
+
+A deed that each row of a list runs on its own belongs to the list, not to the
+row: create it in the list's component with `mutation.keyed`, which gives one
+mutation per key and keeps a running call when the row is drawn again:
+
+```ts
+const removals = mutation.keyed((id: string) => ({
+  mutation: (_: void, { abortSignal }) => remove(id, abortSignal),
+  onError: (error, _context, run) => toast(error.message, { retry: () => void run.retry() }),
+}));
+// in the row
+<Button mutation={removals(row.id)} action={() => removals(row.id).mutate()}>Delete</Button>;
+```
 
 A second call while one is `pending` or `loading` is dropped: it runs nothing,
 changes no state, runs no hook (also not `onFinally`), and its Promise resolves
@@ -143,7 +193,7 @@ After `await`, read the outcome, not `error()` or `data()`, which may describe
 another call:
 
 ```ts
-if ((await update.mutate(values)) === "success") close();
+if ((await archive.mutate(id)) === "success") announce("Archived");
 ```
 
 In a v2 island, bind the mutation to its button instead of keeping a busy flag:

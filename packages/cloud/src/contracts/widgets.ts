@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { CAPABILITY_QUALIFIED_ID_MAX_LENGTH, CLOUD_RESOURCE_ID_MAX_LENGTH, type CloudResourceRef } from "./capabilities";
+import type { BoundBlockView } from "../blocks/schema";
+import { CAPABILITY_QUALIFIED_ID_MAX_LENGTH, CLOUD_RESOURCE_ID_MAX_LENGTH, type CloudResourceRef } from "./resource-reference";
+import { DASHBOARD_WIDGET_SIZES, type DashboardWidgetSize, WIDGET_SETTINGS_MAX_FIELDS } from "./widget-limits";
+
+export * from "./widget-limits";
 
 /**
  * Widget JSON contract — what an app's widget endpoint must return when the
@@ -53,14 +57,6 @@ export type DashboardWidgetPresentation = {
   defaultSpan?: DashboardWidgetSpan;
 };
 
-/**
- * The three sizes a widget can take on the dashboard board, which has four columns on wider screens and two on
- * phones: `small` is one column and one row, `medium` two columns and one row, and `large` two columns and two rows.
- * On a phone, `small` takes half the width and `medium` and `large` the full width.
- */
-export const DASHBOARD_WIDGET_SIZES = ["small", "medium", "large"] as const;
-export type DashboardWidgetSize = (typeof DASHBOARD_WIDGET_SIZES)[number];
-
 /** Longest declared widget title, in characters, the same bound as a shortcut title. */
 export const WIDGET_TITLE_MAX_LENGTH = 80;
 /** Longest declared widget description, in characters: one sentence in the widget gallery. */
@@ -73,14 +69,10 @@ export const WIDGET_ID_MAX_LENGTH = 188;
 /** `<appId>/<widgetId>`; the invocation token's audience rule limits app IDs to 80 characters. */
 export const WIDGET_KEY_MAX_LENGTH = 80 + 1 + WIDGET_ID_MAX_LENGTH;
 
-/** Maximum settings a widget can declare. */
-export const WIDGET_SETTINGS_MAX_FIELDS = 4;
 /** Maximum setting name length, matching /^[a-z][a-zA-Z0-9]{0,31}$/. */
 export const WIDGET_SETTING_NAME_MAX_LENGTH = 32;
 /** Maximum options in a choice setting; at least one is required. */
 export const WIDGET_SETTING_MAX_OPTIONS = 6;
-/** Maximum text setting length, also used when no maxLength is declared. */
-export const WIDGET_SETTING_TEXT_MAX_LENGTH = 200;
 /** Maximum board entries in one widget stream request. */
 export const WIDGET_REQUEST_MAX_ENTRIES = 100;
 /** Maximum board entry identifier length, in characters. */
@@ -109,10 +101,10 @@ export const WIDGET_REQUEST_MAX_BYTES =
 /** A widget's editable setting; resource values carry identity, never authorization. */
 export type WidgetSettingField =
   | { kind: "choice"; label: string; options: readonly { label: string; value: string }[]; default?: string }
-  | { kind: "resource"; label: string; type: string }
+  | { kind: "resource"; label: string; type: string; default?: string }
   | { kind: "toggle"; label: string; default?: boolean }
-  | { kind: "text"; label: string; placeholder?: string; maxLength?: number };
-/** Settings keyed by short camelCase names, shared by discovery and request validation. */
+  | { kind: "text"; label: string; placeholder?: string; maxLength?: number; default?: string };
+/** Settings keyed by input field names, shared by discovery and request validation. */
 export type WidgetSettingsDeclaration = Readonly<Record<string, WidgetSettingField>>;
 /** A validated setting value; a handler must still authorize every resource reference. */
 export type WidgetSettingValue = string | boolean | CloudResourceRef;
@@ -392,6 +384,15 @@ export const WidgetResponseSchema = z
   })
   .strip();
 export type WidgetResponse = z.infer<typeof WidgetResponseSchema>;
+/**
+ * A capability widget sends only its checked, bound view and tile presentation to the browser. `blocks` are for a page
+ * opened before views existed: they ask for a reload, and a page that draws views never shows them.
+ */
+export type WidgetViewResponse = Pick<WidgetResponse, "title" | "icon" | "href" | "meta" | "headline" | "blocks"> & {
+  view: BoundBlockView;
+};
+/** The two widget providers share one stream while older handlers remain supported. */
+export type WidgetAnswerResponse = (WidgetResponse & { view?: undefined }) | WidgetViewResponse;
 
 /** A widget's stable key on the dashboard and in the widget stream: `<appId>/<widgetId>`. */
 export const widgetKey = (appId: string, widgetId: string): string => `${appId}/${widgetId}`;
@@ -415,7 +416,7 @@ export type WidgetStreamLine =
       id?: string;
       key: string;
       status: "ok";
-      widget: WidgetResponse;
+      widget: WidgetAnswerResponse;
       ms: number;
     }
   | {

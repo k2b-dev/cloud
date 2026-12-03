@@ -42,8 +42,9 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
     () => props.live,
   );
   const groups = (): NavGroup[] => [
-    // the base's own heading keeps the room the switcher stands over (k2b-ui gap, see the sidebar below); under it the
-    // base's home, "Übersicht" (mockup w4-grids-home v3)
+    // the base's own heading names the group on the phone; in the sidebar the switcher above it names the base, so the
+    // group stands there without it (see the sidebar below); under it the base's home, "Übersicht" (mockup
+    // w4-grids-home v3)
     {
       label: props.base.name,
       items: [
@@ -97,45 +98,45 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
       <Workspace
         sidebar={
           <>
-            {/* the base switcher stands under the app's name, over the first group (k2b-ui gap: Nav has no place between
-                its title and its groups); a drawing of no height of its own, first in the markup (styles/grids-v2-frame.port.css) */}
-            <Canvas label={t().switchBase({ name: props.base.name })}>
-              <div class="gv-switch">
-                <Menu
-                  items={[
-                    {
-                      title: t().bases,
-                      choice: props.base.id,
-                      onChoose: (id: string) => location.assign(v2Paths.base(id)),
-                      items: others().map((base) => ({
-                        label: base.name,
-                        value: base.id,
-                        icon: base.icon ?? props.base.icon,
-                        color: base.color ? baseColor(base.color) : props.base.color,
-                      })),
-                    },
-                    "separator",
-                    { label: basesMessages.resolve([locale()]).t.newBase, icon: "plus", onClick: () => setCreating(true) },
-                  ]}
-                >
-                  <span class="gv-sw">
-                    <span class="gv-mark gv-m24" style={{ "--c": props.base.color }}>
-                      <Icon name={props.base.icon} />
-                    </span>
-                    <span class="gv-sr">{t().switchBase({ name: props.base.name })}</span>
-                    <span class="gv-sw-nm" aria-hidden="true">
-                      {props.base.name}
-                    </span>
-                  </span>
-                </Menu>
-              </div>
-            </Canvas>
             <Nav
               title={t().app}
               icon="table"
+              switcher={
+                <Canvas label={t().switchBase({ name: props.base.name })}>
+                  <div class="gv-switch">
+                    <Menu
+                      items={[
+                        {
+                          title: t().bases,
+                          choice: props.base.id,
+                          onChoose: (id: string) => location.assign(v2Paths.base(id)),
+                          items: others().map((base) => ({
+                            label: base.name,
+                            value: base.id,
+                            icon: base.icon ?? props.base.icon,
+                            color: base.color ? baseColor(base.color) : props.base.color,
+                          })),
+                        },
+                        "separator",
+                        { label: basesMessages.resolve([locale()]).t.newBase, icon: "plus", onClick: () => setCreating(true) },
+                      ]}
+                    >
+                      <span class="gv-sw">
+                        <span class="gv-mark gv-m24" style={{ "--c": props.base.color }}>
+                          <Icon name={props.base.icon} />
+                        </span>
+                        <span class="gv-sr">{t().switchBase({ name: props.base.name })}</span>
+                        <span class="gv-sw-nm" aria-hidden="true">
+                          {props.base.name}
+                        </span>
+                      </span>
+                    </Menu>
+                  </div>
+                </Canvas>
+              }
               actions={[{ label: t().searchGrids, icon: "search", onClick: search }]}
               primary={{ label: t().newIn({ name: props.base.name }), icon: "plus", items: create() }}
-              groups={groups()}
+              groups={groups().map((group, index) => (index === 0 ? { ...group, label: undefined } : group))}
             />
           </>
         }

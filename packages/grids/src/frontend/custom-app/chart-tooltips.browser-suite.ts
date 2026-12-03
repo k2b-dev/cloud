@@ -45,7 +45,7 @@ beforeAll(async () => {
       if (url.pathname.startsWith("/ui/")) return new Response(Bun.file(join(ui, url.pathname.slice(4))));
       return new Response(
         '<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
-          `<link rel="stylesheet" href="/ui/plex.css"><style>${css}</style><style>solid-island{display:contents}</style></head>` +
+          `<link rel="stylesheet" href="/ui/onest.css"><style>${css}</style><style>solid-island{display:contents}</style></head>` +
           '<body class="k2b-ui" style="margin:0"><main class="p-4">' +
           renderToString(() => createComponent(ChartTooltipsFixture, {})) +
           '</main><script type="module">await Promise.all([...document.querySelectorAll("solid-island")].map(e=>import("/_ssr/"+e.dataset.id+".js")));' +

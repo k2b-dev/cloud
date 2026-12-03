@@ -5,7 +5,7 @@ section: Reference
 order: 1276
 description: Display account categories, manage Linux identities, and pair or remove a person's Cloud app devices through supported APIs.
 tags: [accounts, api, linux]
-updated: 2026-11-11
+updated: 2026-12-03
 ---
 
 # Account administration API
@@ -28,6 +28,76 @@ credential flows. `isAccountAllowed(user)` checks one account: its category and
 a FreeIPA lock mirrored by synchronization. Neither replaces authentication,
 expiry checks or resource authorization. Authorization reads the durable policy without relying on the
 settings cache; invalid stored policy fails closed.
+
+## Administrator authority and account sources
+
+Core stores administrator authority on each person account. Guests keep the
+stored field but do not receive the administrator role. Agents, service accounts
+and applications cannot become administrators. A person's API key continues to
+act with that person's current role and its credential scopes.
+
+Core owns the field for Core accounts and for sources whose **May determine
+administrators** switch is off. When the switch is on, the source owns it and
+manual changes return `ADMIN_SOURCE_MANAGED`. Turning the switch off preserves
+every account field, including when the source is unavailable.
+
+These administrator-only Core endpoints supply the source state:
+
+| Endpoint under `/api/admin/core/settings` | Result or input |
+| --- | --- |
+| `GET /account-sources` | `sources[{id,maySetAdmin}]`, `protectedReports[{id,source,uid,displayName,observedAt}]`, `noneLeft`, `hasPermanentUsableAdmin`, `upgradePending` |
+| `GET /account-sources/:source/preview` | `{granted:[id],revoked:[id]}` for taking source ownership |
+| `PUT /account-sources/:source` | `{enabled,confirmed?:{granted:[id],revoked:[id]}}`; success is `204` |
+
+Turning a switch on requires the exact preview in `confirmed`. If that list
+changed, `409 ADMIN_PREVIEW_CHANGED` requires a new preview and confirmation.
+The change is atomic: `409 LAST_ADMIN` preserves both the switch and all account
+fields. Both switch directions require a direct human browser sign-in from the
+last ten minutes. App sessions, API keys, agents and service accounts cannot
+change source ownership. `403 REAUTHENTICATE` asks for a fresh sign-in;
+`409 ADMIN_UPGRADE_PENDING` asks the person to wait until six minutes after the
+upgrade. Core itself has no source-ownership switch.
+
+While FreeIPA owns administrator authority, changing `freeipa.admin_groups`
+requires the same browser proof, recent sign-in and upgrade wait. Preview a
+proposed mapping with repeated `adminGroups` query values on
+`GET /account-sources/freeipa/preview`, then pass that exact `{granted,revoked}`
+list as `confirmedAdmins` with the ordinary settings bulk `PUT`. Bulk resets
+use the default mapping's preview. A plain settings `DELETE` cannot confirm a
+mapping reset while source ownership is on. Empty mapping lists return `400`
+regardless of ownership. Preview and list responses are never cached.
+
+Changing or resetting `freeipa.groups.base_sync` or
+`freeipa.groups.base_ipa_realm` returns `409 ADMIN_REMOVE_FIRST` when removing a
+configured scope group affects any usable administrator. Remove that account's
+administrator authority through its owner first, even if another administrator
+or scope path remains. The refusal includes `affectedAccounts` with each
+account's `id`, `uid` and nullable `displayName`; no setting in the save changes.
+
+Core settings writes use the protected bulk
+`PUT /api/admin/core/settings` with an `updates` object. The environment repair
+route refuses `PUT /api/admin/core/settings/env/core/:key` with
+`400 CORE_SETTINGS_REQUIRED`; internal settings operations also refuse
+sign-in and administrator mapping keys with that code.
+
+Both refusals return this JSON body:
+
+```json
+{
+  "code": "CORE_SETTINGS_REQUIRED",
+  "message": "Use PUT /api/admin/core/settings with an updates object for Core settings."
+}
+```
+
+For other application-owned settings, the internal generic settings route
+keeps its existing `400` response,
+`{ "message": "This setting must be changed through its application API" }`.
+Write those settings through their owning application's API.
+
+`cld admin accounts sources list` reads the same state; JSON output includes
+the individual protected reports and warnings. It does not change ownership.
+For rollout timing and recovery, see
+[Administrator upgrade](/en/docs/operations/account-admin-upgrade).
 
 ## Linux identity API
 
@@ -152,6 +222,15 @@ Use the dedicated administration API rather than
 editing that JSON setting directly. Allocation and the current configuration
 are checked inside each database transaction. No partial account or group
 allocation is published when a check fails.
+
+## Update FreeIPA group relationships
+
+FreeIPA group member and manager changes follow the directory result.
+Repeating an addition for an existing relationship or a removal for an absent
+one returns success and brings Cloud's membership list into agreement.
+When the directory rejects an entry, the request returns HTTP 400 and leaves
+that relationship unchanged in Cloud. A rejection of the whole request keeps
+its own status.
 
 ## Create and prepare POSIX groups
 

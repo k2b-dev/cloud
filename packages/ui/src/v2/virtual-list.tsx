@@ -114,8 +114,20 @@ export const VirtualList = <T,>(props: VirtualListProps<T>) => {
     while (entries()[next] && "group" in entries()[next]!) next += event.key === "End" ? -1 : step || 1;
     if (next < 0 || next >= entries().length) return;
     event.preventDefault();
+    const at = (index: number) => root?.querySelector<HTMLElement>(`[data-virtual-index="${index}"]`);
+    // Shift+arrow reaches the next row that can be chosen. Only a mounted row says whether it can, so the window follows.
+    if (step && event.shiftKey)
+      for (; next >= 0 && next < entries().length; next += step) {
+        if ("group" in entries()[next]!) continue;
+        if (!at(next)) windowed.scrollToIndex(next);
+        if (!at(next)?.querySelector(".k2-row[data-select-unavailable]")) break;
+      }
+    if (next < 0 || next >= entries().length) {
+      windowed.scrollToIndex(current);
+      return;
+    }
     windowed.scrollToIndex(next);
-    const element = root?.querySelector<HTMLElement>(`[data-virtual-index="${next}"]`);
+    const element = at(next);
     if (step && event.shiftKey) {
       const current = row.querySelector(".k2-row");
       const target = element?.querySelector(".k2-row");
@@ -161,6 +173,7 @@ export const VirtualList = <T,>(props: VirtualListProps<T>) => {
                 data-virtual-index={index}
                 data-virtual-key={row()?.key}
                 data-group={group() ? "" : undefined}
+                data-last={index === entries().length - 1 && !continuation()?.hasMore() ? "" : undefined}
                 aria-posinset={index + 1}
                 aria-setsize={continuation()?.hasMore() ? -1 : entries().length}
                 // a group's head takes no focus; the keys move from row to row

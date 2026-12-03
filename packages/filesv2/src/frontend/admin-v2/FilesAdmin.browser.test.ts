@@ -87,7 +87,7 @@ const server = new Hono<Env>()
     ),
   );
 
-const uiDist = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/plex.css")));
+const uiDist = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css")));
 let browser: Browser;
 let css: string;
 let fonts: string;
@@ -98,7 +98,7 @@ beforeAll(async () => {
   // the screen's own stylesheet, as the app's styles bring it
   css = (await build.outputs[0]!.text()) + (await Bun.file(resolve(import.meta.dir, "../../styles/admin.port.css")).text());
   fonts =
-    (await Bun.file(resolve(uiDist, "plex.css")).text()).replaceAll("./fonts/", "https://files.test/fonts/") +
+    (await Bun.file(resolve(uiDist, "onest.css")).text()).replaceAll("./fonts/", "https://files.test/fonts/") +
     (await Bun.file(resolve(uiDist, "tabler.css")).text()).replace(/\.\/(tabler-icons-[\w-]+\.woff2)(\?[^)]*)?/, "https://files.test/$1");
   browser = await launchBrowser();
 }, 60_000);

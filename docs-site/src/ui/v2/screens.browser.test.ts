@@ -150,7 +150,7 @@ afterAll(async () => {
 type Page = Awaited<ReturnType<Browser["newPage"]>>;
 
 /**
- * Opens one screen in the shell frame, with the built fonts, so it wraps its text in IBM Plex like the mockup. The page
+ * Opens one screen in the shell frame, with the built fonts, so it wraps its text in Onest like the mockup. The page
  * and the fonts come through `page.route` from this process, under an origin of their own: the browser may run in
  * another container (CI's WebKit through `TEST_BROWSER_ENDPOINT`), which sees none of this machine's files.
  */
@@ -158,7 +158,7 @@ const show = async (name: keyof typeof screens, width: number, scale = 1): Promi
   const page = await browser.newPage({ viewport: { width, height: width < 768 ? 844 : 900 }, deviceScaleFactor: scale });
   const html = renderToString(() => createComponent(V2ScreenPage, { name: screens[name] }));
   const markup =
-    `<!doctype html><html lang="de"><head><meta charset="utf-8"><link rel="stylesheet" href="${origin}/plex.css">` +
+    `<!doctype html><html lang="de"><head><meta charset="utf-8"><link rel="stylesheet" href="${origin}/onest.css">` +
     `<link rel="stylesheet" href="${origin}/tabler.css">` +
     `<style>${css}</style><style>${fibel}</style><style>html, body { margin: 0; height: 100%; }</style>` +
     // as every page of @k2b/ssr sends it: an island's host has no box of its own
@@ -174,7 +174,7 @@ const show = async (name: keyof typeof screens, width: number, scale = 1): Promi
   });
   await page.goto(`${origin}/${name}.html`);
   await page.evaluate(async () => {
-    await Promise.all([400, 500, 600].map((weight) => document.fonts.load(`${weight} 13px "IBM Plex Sans"`)));
+    await Promise.all([400, 500, 600].map((weight) => document.fonts.load(`${weight} 13px "Onest"`)));
     // one glyph of the icon font (U+EA0F), so the font itself loads
     await document.fonts.load('16px "tabler-icons"', "");
     await document.fonts.ready;
@@ -190,6 +190,9 @@ describe("v2 demo screens keep the mockup", () => {
         test(`${name} at ${width} px, DPR ${scale}`, async () => {
           const page = await show(name, width, scale);
           try {
+            // This frame already supplies the Cloud phone bar; the Workspace must not add another trigger.
+            expect(await page.locator(".ui-v2-screen[data-k2-host-navigation]").count()).toBe(1);
+            if (width < 768) await page.locator(".k2-ws-toggle").waitFor({ state: "hidden" });
             const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
             expect(layout.problems).toEqual([]);
             const boxes = await page.evaluate((parts) => {

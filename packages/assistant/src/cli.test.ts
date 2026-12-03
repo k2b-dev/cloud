@@ -88,6 +88,32 @@ test("CLI reports malformed stream payloads instead of reconnecting forever", as
   ).rejects.toBeInstanceOf(SyntaxError);
 });
 
+for (const failure of [
+  Object.assign(new Error("Maintenance"), { exitCode: 75 }),
+  new DOMException("Refresh timed out", "TimeoutError"),
+  new Error("Legacy host refresh failure"),
+])
+  test(`CLI reconnect retries ${failure.name}: ${failure.message}`, async () => {
+    let connections = 0;
+    const { ctx } = createContext([], async () => {
+      if (++connections === 1) throw failure;
+      return sse({ type: "turn_finished", turnId: "turn-1", status: "completed", error: null });
+    });
+    expect(await streamAssistantTurn({ ctx, conversationId: "chat-1", turnId: "turn-1" })).toMatchObject({ status: "completed" });
+    expect(connections).toBe(2);
+  });
+
+test("CLI reconnect surfaces a typed sign-in failure", async () => {
+  let connections = 0;
+  const failure = Object.assign(new Error("Sign in again"), { code: "cloud_cli_auth_required" });
+  const { ctx } = createContext([], async () => {
+    if (++connections === 1) throw failure;
+    return sse({ type: "turn_finished", turnId: "turn-1", status: "completed", error: null });
+  });
+  await expect(streamAssistantTurn({ ctx, conversationId: "chat-1", turnId: "turn-1" })).rejects.toBe(failure);
+  expect(connections).toBe(1);
+});
+
 test("CLI preserves the latest failed turn status when its completion event was lost", async () => {
   const { ctx } = createContext([], async () => {
     throw new Error("Unexpected reconnect");
@@ -161,6 +187,8 @@ const LOCAL_CLIENT_TOOL_IDS = ["local_bash", ...AI_LOCAL_TOOL_NAMES.filter((name
 const inEmptyFolders = async <T>(run: () => Promise<T>): Promise<T> => {
   const folder = await realpath(await mkdtemp(join(tmpdir(), "assistant-cli-")));
   const cwd = process.cwd();
+  const previousState = process.env.XDG_STATE_HOME;
+  process.env.XDG_STATE_HOME = folder;
   const home = spyOn(os, "homedir").mockReturnValue(folder);
   process.chdir(folder);
   try {
@@ -168,6 +196,8 @@ const inEmptyFolders = async <T>(run: () => Promise<T>): Promise<T> => {
   } finally {
     process.chdir(cwd);
     home.mockRestore();
+    if (previousState === undefined) delete process.env.XDG_STATE_HOME;
+    else process.env.XDG_STATE_HOME = previousState;
     await rm(folder, { recursive: true, force: true });
   }
 };

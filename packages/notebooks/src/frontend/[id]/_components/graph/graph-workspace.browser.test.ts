@@ -67,7 +67,7 @@ beforeAll(async () => {
           headers: { "content-type": "text/html; charset=utf-8" },
         });
       return new Response(
-        `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style></head><body class="k2b-ui" style="margin:0;--app-accent:#eab308"><div id="root" class="k2-ui" style="position:fixed;inset:0;display:flex"></div><script type="module" src="/harness.js"></script></body></html>`,
+        `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style></head><body class="k2b-ui" style="margin:0;--app-accent:#eab308"><div id="root" class="k2-ui" data-k2-host-navigation style="position:fixed;inset:0;display:flex"></div><script type="module" src="/harness.js"></script></body></html>`,
         { headers: { "content-type": "text/html; charset=utf-8" } },
       );
     },
@@ -123,6 +123,70 @@ for (const width of [1440, 390]) {
     }
   }, 60_000);
 }
+
+// break-ui: the worst notebook (1,000 notes, 200-character, unbreakable, one-letter, empty, emoji, Japanese, Arabic and
+// Vietnamese titles) in its displays, the same titles as a list of 100, one link, notes without links, and no notes
+const samples = [
+  ["worst", "/app/notebooks/wrst01?mode=graph"],
+  ["worst timeline", "/app/notebooks/wrst01?mode=graph&display=timeline"],
+  ["worst list", "/app/notebooks/wrst02?mode=graph&list=1"],
+  ["one link", "/app/notebooks/one001?mode=graph"],
+  ["one link list", "/app/notebooks/one001?mode=graph&list=1"],
+  ["no links", "/app/notebooks/free01?mode=graph"],
+  ["no notes", "/app/notebooks/none01?mode=graph"],
+] as const;
+for (const [sample, path] of samples)
+  for (const width of [390, 1440])
+    test(`break-ui ${sample} at ${width}: the pane keeps the v2 rules and the page never scrolls sideways`, async () => {
+      const page = await open(path, width);
+      try {
+        // the head and the pane; the sidebar keeps the v1 note tree (k2b-ui gap: Nav tree). The drawing in the Canvas is
+        // free drawing and not measured; its labels end with "…" in labels.ts.
+        const head = await measureV2Layout(page, { root: '[data-k2-workspace] [data-slot="head"] [data-k2-part="Bar"]' });
+        const pane = await measureV2Layout(page, { root: '[data-k2-part="Pane"]' });
+        expect([...head.problems, ...pane.problems]).toEqual([]);
+        expect(head.measured.texts + pane.measured.texts).toBeGreaterThan(0);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+test("break-ui worst list: all 1,000 notes have a row, down to the last", async () => {
+  const page = await open("/app/notebooks/wrst01?mode=graph&list=1");
+  try {
+    const rows = await page.evaluate(() => {
+      const list = [...document.querySelectorAll<HTMLElement>('[data-k2-part="Table"] tbody tr')];
+      return {
+        count: list.length,
+        ids: new Set(list.map((row) => row.querySelector("a")?.getAttribute("href"))).size,
+        last: list.at(-1)?.textContent,
+      };
+    });
+    expect(rows.count).toBe(1000);
+    expect(rows.ids).toBe(1000);
+    // the order is the areas': the last area's last note
+    expect(rows.last).toContain("Archiv 110");
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+for (const width of [390, 1440])
+  test(`break-ui worst at ${width}: the areas in Which notes stay on one line each, cut with "…", inside the screen`, async () => {
+    const page = await open("/app/notebooks/wrst01?mode=graph", width);
+    try {
+      await page.getByRole("button", { name: "Which notes" }).click();
+      const menu = page.locator('[data-k2-part="Menu"]');
+      await menu.getByRole("menuitemcheckbox").first().waitFor();
+      const layout = await measureV2Layout(page, { root: '[data-k2-part="Menu"]', oneLine: ".k2-mi-label" });
+      expect(layout.problems).toEqual([]);
+      expect(layout.measured.texts).toBeGreaterThan(0);
+      const box = await menu.boundingBox();
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(width);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
 
 test("a display tab, the links filter and an area go into the address and survive a reload", async () => {
   const page = await open(handbook);

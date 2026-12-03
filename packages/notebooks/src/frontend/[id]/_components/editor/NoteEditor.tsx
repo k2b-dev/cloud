@@ -18,18 +18,7 @@ import {
 import { extractNamedBlockSummaries, type NamedBlockSummary } from "@k2b/editor/markdown/lib/named-blocks";
 import { clipboard, files } from "@k2b/stdlib/browser";
 import { query } from "@k2b/stdlib/solid";
-import {
-  Button,
-  type DropdownItem,
-  FileDropTarget,
-  InlineGuidance,
-  NoticeCard,
-  prompts,
-  ScrollArea,
-  TextInput,
-  toast,
-  useLocale,
-} from "@k2b/ui";
+import { Button, type DropdownItem, FileDropTarget, InlineGuidance, prompts, ScrollArea, TextInput, toast, useLocale } from "@k2b/ui";
 import { TextEditor } from "@k2b/ui/text-editor";
 import { type Accessor, createEffect, createSignal, type JSX, on, onCleanup, onMount, Show } from "solid-js";
 import { yCollab, ySyncAnnotation } from "y-codemirror.next";
@@ -39,7 +28,7 @@ import { apiClient } from "@/api/client";
 import type { NoteAuthors } from "../../../../lib/activity-actions";
 import type { AnnotationProjection } from "../../../../lib/annotation-contracts";
 import type { NoteLook } from "../../../../lib/note-appearance";
-import { extractHeadingLines, headingAtLine } from "../../../../lib/note-insights";
+import { extractHeadingLines, headingAtLine, outlineSections } from "../../../../lib/note-insights";
 import { deriveNoteTitle } from "../../../../lib/note-title";
 import { inheritPresentationMode, requestedPresentationMode } from "../../../../lib/presentation-url";
 import { notebookTableOptions } from "../../../../lib/table-options";
@@ -53,6 +42,7 @@ import { queryBlockMessages } from "../../../lib/editor/query-block-messages";
 import { createQueryBlockPreviews } from "../../../lib/editor/query-blocks";
 import { cellFormattingKeys, tableCellPresence, tableCellSearch } from "../../../lib/editor/shared-editor";
 import { consumeInitialTitleSelection, handleSoftNoteNavigationRequests, type SoftNavigationResult } from "../../../lib/soft-navigation";
+import { extractTags } from "../../../lib/tag-extract";
 import type { YjsProviderOptions } from "../../../lib/yjs";
 import { applyToYText, changesBetween, rebaseOnto } from "../../../lib/yjs/lazy-collab";
 import {
@@ -68,6 +58,7 @@ import {
   type ActiveHeadingEventDetail,
   ATTACHMENTS_UPDATE_EVENT,
   DETAIL_PANEL_STATE_EVENT,
+  EDITOR_ADD_TAG_EVENT,
   EDITOR_COPY_EVENT,
   EDITOR_DOWNLOAD_EVENT,
   EDITOR_INSERT_ATTACHMENT_EVENT,
@@ -85,6 +76,7 @@ import {
   SIDEBAR_FILTER_CHANGED_EVENT,
   SYNC_STATE_EVENT,
   SYNC_STATE_REQUEST_EVENT,
+  TAGS_UPDATE_EVENT,
   TASKS_UPDATE_EVENT,
   TOC_SCROLL_EVENT,
   TOC_UPDATE_EVENT,
@@ -105,7 +97,8 @@ import type { Attachment, AttachmentRef } from "./attachments-client";
 import { formatBytes, insertAttachment, MAX_ATTACHMENT_SIZE_BYTES, maybeShrinkOversizeImage, uploadAndInsert } from "./attachments-client";
 import EditorToolbar, { formattingKeymap, pillScrollPadding } from "./EditorToolbar";
 import { EmptyNoteTemplates } from "./EmptyNoteTemplates";
-import { caretFormat, sameCaretFormat } from "./editor-actions";
+import { caretFormat, sameCaretFormat, startTagAtEnd } from "./editor-actions";
+import { EditorNotice } from "./editor-controls";
 import { createLinkedHeadingJump, type LinkedHeading } from "./linked-heading";
 import { createNoteNavigationCoordinator, headingFromHash, resolveSameNotebookNoteTarget } from "./note-navigation";
 import { NOTE_PREVIEW_ID } from "./note-preview";
@@ -1100,9 +1093,11 @@ function EditorInstance(
       });
       window.dispatchEvent(new CustomEvent(NOTE_TITLE_CHANGED_EVENT, { detail: { noteId: props.noteId, title } }));
     }
-    // The headings parsed above are the outline too; a second parse would double the cost on long notes.
-    window.dispatchEvent(new CustomEvent(TOC_UPDATE_EVENT, { detail: headingLines.map(({ line: _line, ...item }) => item) }));
+    // The headings parsed above are the outline too, with each section's tasks and digest for the details; a second parse
+    // would double the cost on long notes.
+    window.dispatchEvent(new CustomEvent(TOC_UPDATE_EVENT, { detail: outlineSections(md, headingLines) }));
     window.dispatchEvent(new CustomEvent(TASKS_UPDATE_EVENT, { detail: extractTaskProgress(md) }));
+    window.dispatchEvent(new CustomEvent(TAGS_UPDATE_EVENT, { detail: extractTags(md) }));
     window.dispatchEvent(new CustomEvent(ATTACHMENTS_UPDATE_EVENT, { detail: extractAttachmentIds(md) }));
     window.dispatchEvent(new CustomEvent(NAMED_BLOCKS_UPDATE_EVENT, { detail: extractNamedBlockSummaries(md) }));
   };
@@ -1283,6 +1278,10 @@ function EditorInstance(
     if (!view || !detail || !deviceReady() || props.readOnly || syncEnded.ended()) return;
     insertAttachment(view, detail);
   };
+  const onAddTag = () => {
+    const view = editorView();
+    if (view && deviceReady() && !props.readOnly && !syncEnded.ended()) startTagAtEnd(view);
+  };
 
   const onPaste = (event: ClipboardEvent) => {
     if (!deviceReady() || syncEnded.ended()) return;
@@ -1421,6 +1420,7 @@ function EditorInstance(
     window.addEventListener(EDITOR_DOWNLOAD_EVENT, onDownload);
     window.addEventListener(EDITOR_PDF_EVENT, onPdf);
     window.addEventListener(EDITOR_INSERT_ATTACHMENT_EVENT, onInsertAttachment);
+    window.addEventListener(EDITOR_ADD_TAG_EVENT, onAddTag);
     window.addEventListener(DETAIL_PANEL_STATE_EVENT, onPanelState);
 
     themeObserver = new MutationObserver(() => {
@@ -1458,6 +1458,7 @@ function EditorInstance(
     window.removeEventListener(EDITOR_DOWNLOAD_EVENT, onDownload);
     window.removeEventListener(EDITOR_PDF_EVENT, onPdf);
     window.removeEventListener(EDITOR_INSERT_ATTACHMENT_EVENT, onInsertAttachment);
+    window.removeEventListener(EDITOR_ADD_TAG_EVENT, onAddTag);
     window.removeEventListener(DETAIL_PANEL_STATE_EVENT, onPanelState);
     themeObserver?.disconnect();
     documentAbort.abort();
@@ -1473,26 +1474,31 @@ function EditorInstance(
       <article ref={printArticle} class="notebook-book-content notebook-note-print" />
       {/* Once retries stop, the sync-ended bar owns the message; this notice promises retries. */}
       <Show when={storageExhausted() && !syncEnded.ended()}>
-        <NoticeCard role="alert" tone="danger" title={t().storageExhaustedTitle} detail={t().storageExhaustedDetail} />
+        <EditorNotice tone="bad" title={t().storageExhaustedTitle}>
+          {t().storageExhaustedDetail}
+        </EditorNotice>
       </Show>
       <Show when={historyIncomplete()}>
-        <NoticeCard role="status" tone="warning" title={t().historyIncompleteTitle} detail={t().historyIncompleteDetail} />
+        {/* The server's page showed it already when the note opened so; said only when it comes later. */}
+        <EditorNotice tone="warn" title={t().historyIncompleteTitle} announce={!props.historyIncomplete}>
+          {t().historyIncompleteDetail}
+        </EditorNotice>
       </Show>
       {/* Never resubmitted automatically: the change may still arrive. Stopping only re-enables table actions. */}
       <Show when={unknownTableAction()}>
         {(action) => (
-          <NoticeCard
-            role="status"
-            tone="warning"
+          <EditorNotice
+            tone="warn"
+            announce
             title={t().tableActionUnknownTitle}
-            detail={action().message ?? t().tableActionUnknownDetail}
+            action={{ label: t().tableActionStopWaiting, onClick: () => action().stopWaiting() }}
           >
-            <Button size="sm" variant="ghost" onClick={() => action().stopWaiting()}>
-              {t().tableActionStopWaiting}
-            </Button>
-          </NoticeCard>
+            {action().message ?? t().tableActionUnknownDetail}
+          </EditorNotice>
         )}
       </Show>
+      {/* k2b-ui gap: no v2 scroll area. The comments margin, the reading position, presence and Book measure this
+          scroller (`.k2b-scroll-area`), and the server's preview draws the same one, so it stays v1. */}
       <ScrollArea
         ref={scrollPort}
         style={{ "scroll-padding-block": pillScrollPadding }}
@@ -1565,7 +1571,8 @@ function EditorInstance(
         <div class="notebook-editor-endgap" aria-hidden="true" />
       </ScrollArea>
       {comments.toolbar(() => scrollPort)}
-      {/* Files dropped anywhere on the note's page upload and land at the cursor. */}
+      {/* Files dropped anywhere on the note's page upload and land at the cursor. k2b-ui gap: no v2 drop target for
+          files of any kind over a whole page; the v1 one stays. */}
       <FileDropTarget
         label={t().dropToInsert}
         disabled={props.readOnly || !deviceReady() || !!syncEnded.ended()}
@@ -1580,7 +1587,10 @@ function EditorInstance(
         <Show when={deviceReady() && device().recovery && (props.readOnly || provider?.recoveryInput().text !== currentText())}>
           <TextInput multiline readOnly label={t().deviceCopyLabel} value={deviceReady() ? (provider?.recoveryInput().text ?? "") : ""} />
         </Show>
-        {/* Once sync ended, the red pill holds the device copy's actions; only a failing device store keeps this row. */}
+        {/* Once sync ended, the red pill holds the device copy's actions; only a failing device store keeps this row.
+            k2b-ui gap: a v2 Notice holds at most two deeds, and this row offers up to four (retry, edit in this tab,
+            copy, keep or discard); v2 Input has no read-only mode for the device copy above, which must stay
+            selectable. The row and its field stay v1. */}
         <Show when={device().failed || (!syncEnded.ended() && (tabOnly() || device().recovery))}>
           <div class="flex flex-wrap items-center gap-2 px-2 py-2" data-notebook-device-state>
             <InlineGuidance

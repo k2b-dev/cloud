@@ -1,5 +1,8 @@
-import { describe, expect, test } from "bun:test";
-import { packedConsumerCommandError } from "./packed-consumer-command";
+import { describe, expect, mock, test } from "bun:test";
+import { mkdir, mkdtemp, readFile, rm, watch, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { installPackedConsumer, packedConsumerCommandError } from "./packed-consumer-command";
 
 const blocked = "error: No version matching ^7.29.16 for @babel/traverse (blocked by minimum-release-age: 259200)";
 const install = ["/usr/local/bin/bun", "install", "--ignore-scripts", "--registry=https://registry.npmjs.org"];
@@ -45,4 +48,116 @@ describe("packed consumer command failures", () => {
       );
     }
   });
+});
+
+describe("external consumer install policy", () => {
+  for (const ci of [false, true]) {
+    for (const stall of ["none", "first", "all"]) {
+      for (const failure of ["", blocked, "error: Failed to download tarball: ConnectionRefused"]) {
+        test(`${ci ? "CI" : "local"}: ${stall} stall; ${failure || "success"}`, async () => {
+          const consumer = await mkdtemp(join(tmpdir(), "cloud-packed-install-test-"));
+          const log = mock((_message: string) => {});
+          const controller = new AbortController();
+          const deadlines = new Map<number, { callback: () => void; ms: number }>();
+          const delays: number[] = [];
+          let timerId = 0;
+          const limit = ci ? 120_000 : 300_000;
+          let monitor: Promise<void> | undefined;
+          try {
+            await writeFile(join(consumer, "package.json"), '{"private":true}');
+            const policy = "[install]\nminimumReleaseAge = 259200\n";
+            await writeFile(join(consumer, "bunfig.toml"), policy);
+            await mkdir(join(consumer, "node_modules"));
+            await writeFile(join(consumer, "node_modules/partial"), "partial install");
+            const executable = join(consumer, "fake-bun");
+            await writeFile(
+              executable,
+              `#!${process.execPath}
+const file = Bun.file("attempts");
+const attempt = await file.exists() ? Number(await file.text()) + 1 : 1;
+await Bun.write(file, String(attempt));
+if (process.env.PACKED_TEST !== "isolated") throw new Error("lost consumer environment");
+if (process.argv.slice(2).join(" ") !== "install --ignore-scripts --registry=https://registry.npmjs.org") throw new Error("changed install flags");
+if (attempt === 2 && await Bun.file("node_modules/partial").exists()) throw new Error("partial install survived the stall");
+if (${JSON.stringify(stall)} === "all" || (${JSON.stringify(stall)} === "first" && attempt === 1)) {
+  console.log("Resolving dependencies");
+  await Bun.write("ready-" + attempt, "ready");
+  await Bun.sleep(60_000);
+}
+console.log("consumer output");
+${failure ? `console.error(${JSON.stringify(failure)}); process.exit(3);` : ""}
+`,
+              { mode: 0o755 },
+            );
+            // Advance the deadline only after the actual child is ready. Bun startup
+            // speed is never mistaken for a stalled attempt, even under runner load.
+            const events = watch(consumer, { signal: controller.signal });
+            monitor = (async () => {
+              const seen = new Set<string>();
+              try {
+                for await (const event of events) {
+                  const name = event.filename ?? "";
+                  if (!/^ready-\d+$/.test(name) || seen.has(name)) continue;
+                  seen.add(name);
+                  const deadline = [...deadlines.values()].find((timer) => timer.ms === limit);
+                  if (!deadline) throw new Error("ready child has no install deadline");
+                  deadline.callback();
+                }
+              } catch (error) {
+                if (!controller.signal.aborted) throw error;
+              }
+            })();
+            const operation = installPackedConsumer({
+              cmd: [executable, ...install.slice(1)],
+              cwd: consumer,
+              env: { PACKED_TEST: "isolated" },
+              label: "Install in fresh external repository",
+              ci,
+              log,
+              schedule: (callback, ms) => {
+                const id = ++timerId;
+                deadlines.set(id, { callback, ms });
+                delays.push(ms);
+                return () => {
+                  deadlines.delete(id);
+                };
+              },
+            });
+            const stalled = stall === "all" || (stall === "first" && !ci);
+            if (stalled || failure) {
+              const error = await operation.then(
+                () => undefined,
+                (cause: unknown) => cause,
+              );
+              expect(error).toBeInstanceOf(Error);
+              if (!(error instanceof Error)) throw new Error("install did not fail");
+              if (stalled) {
+                expect(error.message).toContain(
+                  `stalled: ${ci ? "both CI attempts" : "the local attempt"} exceeded ${limit / 1000} seconds`,
+                );
+                expect(error.message).toContain("No retries remain");
+                expect(error.message).toContain("Resolving dependencies");
+              } else {
+                expect(error.message).toContain("Install in fresh external repository failed (3)");
+                expect(error.message).toContain(`consumer output\n\n${failure}`);
+                expect(error.message.startsWith("PACKED_CONSUMER_RELEASE_AGE_BLOCKED:")).toBe(failure === blocked);
+              }
+            } else expect(await operation).toContain("consumer output\n");
+            const attempts = stall !== "none" && ci ? 2 : 1;
+            expect(await readFile(join(consumer, "attempts"), "utf8")).toBe(String(attempts));
+            expect(delays.filter((ms) => ms === limit)).toHaveLength(attempts);
+            expect(deadlines.size).toBe(0);
+            expect(log.mock.calls.flat().filter((message) => message.includes("::warning"))).toHaveLength(attempts - 1);
+            expect(await readFile(join(consumer, "package.json"), "utf8")).toBe('{"private":true}');
+            expect(await readFile(join(consumer, "bunfig.toml"), "utf8")).toBe(policy);
+            expect(await Bun.file(join(consumer, "node_modules/partial")).exists()).toBe(attempts === 1);
+          } finally {
+            controller.abort();
+            await monitor;
+            await rm(consumer, { recursive: true, force: true });
+          }
+        });
+      }
+    }
+  }
 });

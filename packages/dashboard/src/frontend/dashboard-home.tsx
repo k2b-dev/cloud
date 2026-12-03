@@ -48,6 +48,8 @@ import { iconName, WidgetBody, type WidgetDrawings } from "./widget-body";
 export type DashboardHomeProps = {
   /** "Guten Morgen, Ada": the greeting for the time of day in the person's time zone, written by the server. */
   greeting: string;
+  /** Reader's request-scoped time zone, also used by widget views on the first render. */
+  timeZone: string;
   /** Today's date in the person's locale and time zone, written by the server. */
   today: string;
   apps: DashboardAppSummary[];
@@ -322,11 +324,13 @@ export default function DashboardHome(props: DashboardHomeProps) {
       if (!widget) return [];
       const state = tiles()[entry.id];
       const answer = state?.status === "ok" ? state.widget : undefined;
+      // a Query's answer may name the tile itself; a handler's title never did
+      const named = answer?.view && answer.title !== widget.title ? answer.title : undefined;
       return [
         {
           id: entry.id,
           size: entry.size satisfies BoardSize,
-          title: titleOf(entry.id),
+          title: named ?? titleOf(entry.id),
           source: widget.appName,
           icon: iconName(answer?.icon ?? widget.appIcon) ?? "layout-dashboard",
           color: widget.appAccent,
@@ -445,6 +449,7 @@ export default function DashboardHome(props: DashboardHomeProps) {
             return (
               <WidgetBody
                 drawings={drawings}
+                timeZone={props.timeZone}
                 widget={tile.widget}
                 size={tile.size}
                 state={tiles()[tile.id] ?? { status: "loading" }}

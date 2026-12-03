@@ -200,12 +200,23 @@ databaseSuite()("account source expansion with production access triggers", () =
     database = await createMigratedDatabase("account_sources_triggers");
     db = new SQL(database.url);
     // Keep the installed access functions and group trigger, but reconstruct the pre-P2 columns.
+    // Later administrator bridges require source too; remove them with the later schema.
     await db`TRUNCATE auth.users, auth.groups, auth.service_accounts CASCADE`.simple();
     await db`DROP TRIGGER account_source_compatibility ON auth.users;
       DROP TRIGGER account_source_compatibility ON auth.groups;
       DROP TRIGGER ipa_account_compatibility ON auth.user_ipa_data;
       DROP FUNCTION auth.account_source_compatibility();
       DROP FUNCTION auth.ipa_account_compatibility();
+      DROP TRIGGER account_source_compatibility_admin ON auth.users;
+      DROP TRIGGER account_admin_compatibility_projection ON auth.users;
+      DROP TRIGGER account_admin_compatibility_projection_insert ON auth.users;
+      DROP TRIGGER retain_account_admin_compatibility ON auth.ipa_user_effective_groups;
+      DROP TRIGGER retain_account_admin_compatibility_insert ON auth.ipa_user_effective_groups;
+      DROP TRIGGER retain_account_admin_compatibility_update ON auth.ipa_user_effective_groups;
+      DROP FUNCTION auth.account_source_compatibility_admin();
+      DROP FUNCTION auth.account_admin_compatibility_projection();
+      DROP FUNCTION auth.retain_account_admin_compatibility();
+      ALTER TABLE auth.users DROP COLUMN is_admin CASCADE, DROP COLUMN admin_claim, DROP COLUMN admin_observed_at;
       ALTER TABLE auth.users DROP COLUMN source CASCADE, DROP COLUMN external_id CASCADE,
         DROP COLUMN status CASCADE, DROP COLUMN status_observed_at;
       ALTER TABLE auth.groups DROP COLUMN source CASCADE, DROP COLUMN external_id CASCADE, DROP COLUMN status CASCADE;

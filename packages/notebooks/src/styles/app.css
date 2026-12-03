@@ -4,6 +4,7 @@
 @import "tailwindcss/utilities.css" layer(utilities);
 @import "@k2b/editor/styles.css";
 @import "./admin.port.css";
+@import "./book.port.css";
 @import "./notes-list.port.css";
 @import "./note-details.port.css";
 @import "./note.port.css";
@@ -13,28 +14,6 @@
 @source "../**/*.{ts,tsx}";
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* The Book surface shares tokens with the workspace, not the editor's DOM. */
-.notebook-book-shell {
-  color: var(--color-zinc-950);
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-}
-.notebook-book-shell .k2b-app-workspace.notebook-book-workspace {
-  flex: 1;
-  min-height: 0;
-}
-.dark .notebook-book-shell {
-  color: var(--color-zinc-100);
-}
-.notebook-book-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 1rem clamp(1rem, 4vw, 3rem);
-}
 .notebook-document-surface {
   position: relative;
   min-width: 0;
@@ -50,34 +29,18 @@
 .notebook-book-document {
   display: flex;
 }
-.notebook-floating-edit {
-  position: absolute;
-  right: max(1.25rem, env(safe-area-inset-right));
-  bottom: max(1.25rem, env(safe-area-inset-bottom));
-  z-index: 10;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 120ms ease;
+/* Book's own scroller inside its Canvas: the reading position and full width measure it. */
+.notebook-book-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  /* a short and a long note keep the same reading width, as the app workspace's main column does */
+  scrollbar-gutter: stable;
 }
-.notebook-floating-edit .notebook-floating-edit-button {
-  border-radius: 50%;
-}
-.notebook-document-surface:hover .notebook-floating-edit,
-.notebook-floating-edit:hover,
-.notebook-floating-edit:focus-within {
-  opacity: 1;
-  pointer-events: auto;
-}
-@media (hover: none) {
-  .notebook-floating-edit {
-    opacity: 1;
-    pointer-events: auto;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .notebook-floating-edit {
-    transition: none;
-  }
+/* The note's title has air below the head's line. */
+.notebook-book-main > .notebook-book-content {
+  padding-top: 1.5rem;
 }
 /* The formatting strip scrolls horizontally, so it clips anything painted
    outside a button. Keyboard focus therefore stays inside the button: a blue
@@ -2038,14 +2001,6 @@
   margin: 0;
   padding: 0;
   list-style: none;
-}
-.notebook-empty-templates__row {
-  width: 100%;
-  color: var(--k2b-text-muted);
-}
-.notebook-empty-templates__row:hover,
-.notebook-empty-templates__row:focus-visible {
-  color: inherit;
 }
 
 /* The graph's count in its head (GraphWorkspace.tsx): only where the displays keep their names beside it (from 80rem

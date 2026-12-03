@@ -31,10 +31,10 @@ describe("Notebooks workspace contract", () => {
     expect(openSettings).toContain("openNotebookSettingsDialog");
   });
 
-  test("the details show who is here as their own section", async () => {
+  test("the details name who is here in their head, as one group (details direction B)", async () => {
     const source = await Bun.file(resolve(import.meta.dir, "[id]/_components/detail/NoteDetails.tsx")).text();
 
-    expect(source).toContain("title={t().hereNow}");
+    expect(source).toContain('<div class="nb-pres" role="group" aria-label={t().hereNow}>');
   });
 
   test("uses shared tree rows and action visibility for note navigation", async () => {

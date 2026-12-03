@@ -57,10 +57,12 @@ import {
   CAPABILITY_MAX_REVIEW_RESPONSE_BYTES,
   CAPABILITY_ORIGIN_HEADER,
   CAPABILITY_PROTOCOL_VERSION,
+  CAPABILITY_WIDGET_SIZE_HEADER,
   CapabilityActionReviewDataSchema,
   type CapabilityCatalog,
   CapabilityCatalogSchema,
   CapabilityErrorSchema,
+  type CapabilityExecutionContext,
   CapabilityIdempotencyKeySchema,
   type CapabilityInvocationBody,
   CapabilityInvocationBodySchema,
@@ -318,6 +320,8 @@ export type CapabilityDispatchParams = {
   locale?: string;
   /** Cloud surface this invocation came from; recorded on the execution row. */
   origin: CapabilityOrigin;
+  /** Core-owned tile metadata; never taken from caller headers. */
+  widget?: CapabilityExecutionContext["widget"];
   /** Core-only: the view level of a surface Core draws itself under another origin, such as the search preview. */
   viewLevel?: number;
   authority?: RequestAuthority;
@@ -657,10 +661,10 @@ const runCapabilityDispatch = async (
                         signer,
                         issuer: signer.issuer,
                       },
-                      { db, groupsAdmin: signer.groupsAdmin },
+                      { db },
                     ).then(observeSigned);
                   },
-                  { db, groupsAdmin: signer.groupsAdmin },
+                  { db },
                 );
               },
               { signal, timeoutMs: deadline.remainingMs() },
@@ -759,7 +763,7 @@ const runCapabilityDispatch = async (
                     signer,
                     issuer: signer.issuer,
                   },
-                  { db, groupsAdmin: signer.groupsAdmin },
+                  { db },
                 ).then(observeSigned);
               },
               { signal, timeoutMs: deadline.remainingMs() },
@@ -831,6 +835,7 @@ const runCapabilityDispatch = async (
   }
   const invocationLocale = preferredLocale(params.request.headers);
   if (invocationLocale) headers.set(LOCALE_HEADER, invocationLocale);
+  if (params.widget) headers.set(CAPABILITY_WIDGET_SIZE_HEADER, params.widget.size);
   if (idempotencyKey?.success) headers.set("idempotency-key", idempotencyKey.data);
   headers.set("x-cloud-capability-schema-hash", operation.schemaHash);
   const actionWithoutRetrySafety =

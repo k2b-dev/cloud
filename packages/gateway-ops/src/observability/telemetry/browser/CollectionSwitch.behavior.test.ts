@@ -51,7 +51,7 @@ browserTest("collection has no initial fetch, verifies writes and recovers from 
   }
 });
 
-browserTest("leaving the page aborts a pending save and prevents duplicate writes", async () => {
+browserTest("a pending save prevents duplicate writes and leaving the page aborts it", async () => {
   const dom = createDomTestHarness();
   let requestSignal: AbortSignal | undefined;
   const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
@@ -76,6 +76,36 @@ browserTest("leaving the page aborts a pending save and prevents duplicate write
     dispose();
     expect(requestSignal?.aborted).toBe(true);
     await Promise.resolve();
+  } finally {
+    dispose();
+    fetchSpy.mockRestore();
+    dom.cleanup();
+  }
+});
+
+browserTest("an answer that arrives after leaving the page starts no confirming read", async () => {
+  const dom = createDomTestHarness();
+  const calls: string[] = [];
+  const answer = Promise.withResolvers<Response>();
+  const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+        calls.push(init?.method ?? (input instanceof Request ? input.method : "GET"));
+        // a transport that answers although its caller left
+        return calls.length === 1 ? answer.promise : Response.json({ enabled: true });
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    ),
+  );
+  const { default: CollectionSwitch } = await import("./CollectionSwitch");
+  const dispose = render(() => createComponent(CollectionSwitch, { enabled: false }), dom.root);
+  try {
+    dom.root.querySelector<HTMLInputElement>('input[role="switch"]')!.click();
+    expect(calls).toEqual(["PUT"]);
+    dispose();
+    answer.resolve(Response.json({ ok: true }));
+    for (let i = 0; i < 20; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(calls).toEqual(["PUT"]);
   } finally {
     dispose();
     fetchSpy.mockRestore();

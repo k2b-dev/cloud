@@ -53,79 +53,41 @@ export function StatusesSection(props: {
   createEffect(() => props.onDirtyChange(editingId() !== null));
   onCleanup(() => props.onDirtyChange(false));
 
-  const createMut = mutations.create({
-    mutation: async (data: { name: string; color?: string }, { abortSignal }) => {
-      const res = await apiClient[":id"].columns.$post(
-        {
-          param: { id: props.spaceId },
-          json: data,
-        },
-        { init: { signal: abortSignal } },
-      );
-      if (!res.ok) {
-        throw new Error(await readErrorMessage(res, m.createStatusFailed));
-      }
-      return res.json();
-    },
-    onSuccess: () => {
-      setEditingId(null);
-      props.onWorkspaceChange?.();
-      reconcile();
-    },
-  });
-
-  const updateMut = mutations.create({
-    mutation: async (data: { id: string; name: string; color: string | null }, { abortSignal }) => {
-      const res = await apiClient[":id"].columns[":columnId"].$patch(
-        {
-          param: { id: props.spaceId, columnId: data.id },
-          json: { name: data.name, color: data.color },
-        },
-        { init: { signal: abortSignal } },
-      );
-      if (!res.ok) {
-        throw new Error(await readErrorMessage(res, m.updateStatusFailed));
-      }
-      return res.json();
-    },
-    onSuccess: () => {
-      setEditingId(null);
-      props.onWorkspaceChange?.();
-      reconcile();
-    },
-  });
-
-  const createDeletion = (column: SpaceColumn) => {
-    const remove = mutations.create({
-      mutation: async (_: void, { abortSignal }) => {
-        const response = await apiClient[":id"].columns[":columnId"].$delete(
-          {
-            param: { id: props.spaceId, columnId: column.id },
-          },
-          { init: { signal: abortSignal } },
-        );
-        if (!response.ok) throw new Error(await readErrorMessage(response, m.deleteStatusFailed));
-        props.onWorkspaceChange?.();
-        reconcile();
-      },
-      onError: (error, _context, run) => toast(error.message, { status: "bad", retry: () => void run.retry() }),
-    });
-    const ask = async () => {
-      if (remove.loading()) return;
-      const current = props.columns.find((entry) => entry.id === column.id) ?? column;
-      if (await confirm({ title: m.deleteStatus, description: m.deleteStatusConfirm({ name: current.name }), confirm: m.delete }))
-        await remove.mutate();
-    };
-    return { remove, ask };
+  /** Saves the dialog's status; the dialog's own mutation runs it. */
+  const saveStatus = async (id: string, json: { name: string; color: string }, signal: AbortSignal, unchanged: () => boolean) => {
+    const route = apiClient[":id"].columns;
+    const res =
+      id === "new"
+        ? await route.$post({ param: { id: props.spaceId }, json }, { init: { signal } })
+        : await route[":columnId"].$patch({ param: { id: props.spaceId, columnId: id }, json }, { init: { signal } });
+    if (!res.ok) throw new Error(await readErrorMessage(res, id === "new" ? m.createStatusFailed : m.updateStatusFailed));
+    // an edit made while the save ran stays open, as an edit of the status that was saved
+    setEditingId(unchanged() ? null : (await res.json()).id);
+    props.onWorkspaceChange?.();
+    reconcile();
   };
-  const deletions = new Map<string, ReturnType<typeof createDeletion>>();
-  const deletionFor = (column: SpaceColumn) => {
-    let deletion = deletions.get(column.id);
-    if (!deletion) {
-      deletion = createDeletion(column);
-      deletions.set(column.id, deletion);
-    }
-    return deletion;
+
+  // Rows come and go with every refresh; a row's deletion belongs to the list, so a row drawn again keeps it.
+  const removals = mutations.keyed((columnId: string) => ({
+    mutation: async (_: void, { abortSignal }) => {
+      const response = await apiClient[":id"].columns[":columnId"].$delete(
+        {
+          param: { id: props.spaceId, columnId },
+        },
+        { init: { signal: abortSignal } },
+      );
+      if (!response.ok) throw new Error(await readErrorMessage(response, m.deleteStatusFailed));
+      props.onWorkspaceChange?.();
+      reconcile();
+    },
+    onError: (error, _context, run) => toast(error.message, { status: "bad", retry: () => void run.retry() }),
+  }));
+  const askDelete = async (column: SpaceColumn) => {
+    const removal = removals(column.id);
+    if (removal.loading()) return;
+    const current = props.columns.find((entry) => entry.id === column.id) ?? column;
+    if (await confirm({ title: m.deleteStatus, description: m.deleteStatusConfirm({ name: current.name }), confirm: m.delete }))
+      await removal.mutate();
   };
 
   type ReorderIntent = { columnIds: string[] };
@@ -221,7 +183,7 @@ export function StatusesSection(props: {
         <Show when={board().length > 0} fallback={<Empty icon="columns-3" text={m.noStatuses} />}>
           <For each={board()}>
             {(entry, index) => {
-              const deletion = entry.kind === "column" ? deletionFor(entry.column) : undefined;
+              const removal = entry.kind === "column" ? removals(entry.column.id) : undefined;
               const position = () => m.positionOf({ position: index() + 1, count: board().length });
               const moving = () => reorderMut.loading() || virtualChanging();
               // k2b-ui gap: no drag handle for a list in v2 yet; a status moves one place up or down from its menu.
@@ -254,8 +216,8 @@ export function StatusesSection(props: {
                           label: m.deleteStatus,
                           icon: "trash",
                           danger: true,
-                          disabled: deletion?.remove.loading(),
-                          onClick: () => void deletion?.ask(),
+                          disabled: removal?.loading(),
+                          onClick: () => void (entry.kind === "column" && askDelete(entry.column)),
                         },
                       ]}
                     />
@@ -274,13 +236,7 @@ export function StatusesSection(props: {
             initialColor={editingColumn()?.color}
             namePlaceholder={m.statusNamePlaceholder}
             confirmLabel={id() === "new" ? m.createStatus : m.save}
-            busy={createMut.loading() || updateMut.loading()}
-            mutation={id() === "new" ? createMut : updateMut}
-            onSave={(data) => {
-              const current = editingColumn();
-              if (id() === "new") void createMut.mutate(data);
-              else if (current) void updateMut.mutate({ id: current.id, name: data.name, color: data.color });
-            }}
+            onSave={(data, signal, unchanged) => saveStatus(id(), data, signal, unchanged)}
             onClose={() => setEditingId(null)}
           />
         )}

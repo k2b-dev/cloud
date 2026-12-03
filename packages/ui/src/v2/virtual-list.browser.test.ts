@@ -137,7 +137,7 @@ for (const mode of ["list", "table"] as const)
               const asset = new URL(route.request().url()).pathname.slice("/assets/".length);
               return route.fulfill({ path: resolve(import.meta.dir, "../../dist", asset) });
             });
-            await page.addStyleTag({ url: "https://virtual.test/assets/plex.css" });
+            await page.addStyleTag({ url: "https://virtual.test/assets/onest.css" });
             await page.evaluate(() => document.fonts.ready);
             await page.addStyleTag({ content: ".k2-ui .k2-virtual { width: 300px; max-width: 100%; }" });
             const full = "A long entry title with complete words that must remain available when its visible line ends ".repeat(4).trim();
@@ -268,7 +268,7 @@ for (const mode of ["list", "table", "tree"] as const)
             const asset = new URL(route.request().url()).pathname.slice("/assets/".length);
             return route.fulfill({ path: resolve(import.meta.dir, "../../dist", asset) });
           });
-          await page.addStyleTag({ url: "https://virtual.test/assets/plex.css" });
+          await page.addStyleTag({ url: "https://virtual.test/assets/onest.css" });
           await page.addStyleTag({ url: "https://virtual.test/assets/tabler.css" });
           await page.evaluate(() => document.fonts.ready);
           await scroll(page, 1800, mode !== "list" && width === 1440);
@@ -500,7 +500,7 @@ for (const width of [1440, 390])
             const asset = new URL(route.request().url()).pathname.slice("/assets/".length);
             return route.fulfill({ path: resolve(import.meta.dir, "../../dist", asset) });
           });
-          await page.addStyleTag({ url: "https://virtual.test/assets/plex.css" });
+          await page.addStyleTag({ url: "https://virtual.test/assets/onest.css" });
           await page.addStyleTag({ url: "https://virtual.test/assets/tabler.css" });
           await page.evaluate(() => document.fonts.ready);
           const desktop = width === 1440;
@@ -1021,6 +1021,36 @@ for (const mode of ["list", "table", "tree"] as const)
     });
   });
 
+test("a Table whose scroller changes draws every frame's window and keeps its saved offset", async () => {
+  await withPage({ mode: "table", initial: 100, total: 100 }, async (page) => {
+    await page.evaluate(() => {
+      const frames: string[] = [];
+      Object.assign(window, { __gaps: frames });
+      const look = () => {
+        const rows = [...document.querySelectorAll("tbody tr[data-virtual-index]")];
+        const last = rows.at(-1)?.getBoundingClientRect().bottom ?? 0;
+        // every row of the table is there, or the rows reach the end of what shows
+        const all = rows.at(-1)?.getAttribute("data-virtual-index") === String(Number(document.querySelector("table")!.ariaRowCount) - 2);
+        const end = Math.min(innerHeight, document.querySelector(".k2-table-scroll")!.getBoundingClientRect().bottom);
+        if (rows.length === 0 || !(all || last >= end - 1)) frames.push(`${rows.length} rows to ${last} of ${end}`);
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+    // two rows no longer fill the pane, so the pane scrolls instead of the table, and back
+    for (const count of [2, 100, 2, 100]) {
+      await page.evaluate((count) => window.__virtual.replace(count), count);
+      await settled(page);
+    }
+    expect(await page.evaluate(() => Reflect.get(window, "__gaps"))).toEqual([]);
+    await scroll(page, 1000, true);
+    await page.locator('tbody tr[data-virtual-index="30"]').waitFor();
+    await page.goto("https://virtual.test/other");
+    await page.goBack();
+    await page.waitForFunction(() => document.querySelector(".k2-table-scroll")!.scrollTop === 1000);
+  });
+});
+
 for (const width of [1440, 390])
   for (const mode of ["list", "table"] as const)
     test(`${mode} ${width}: 10,000 rows keep bounded DOM, scroll work and memory`, async () => {
@@ -1029,6 +1059,13 @@ for (const width of [1440, 390])
         async (page) => {
           await page.evaluate(() => window.__virtual.replace(10000));
           await settled(page);
+          // A same-key refresh now preserves hydrated rows. Solid creates its cached DOM templates only on the
+          // first client mount, so recycle one window before measuring growth across the remaining 10,000 rows.
+          await scroller(page, mode === "table" && width !== 390).evaluate((element) => {
+            element.scrollTop = element.clientHeight * 2;
+          });
+          await settled(page);
+          await scroll(page, 0, mode === "table" && width !== 390);
           const cdp = browserName === "chromium" ? await page.context().newCDPSession(page) : undefined;
           if (cdp) {
             await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });

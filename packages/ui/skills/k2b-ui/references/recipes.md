@@ -4,8 +4,8 @@ A recipe is a whole screen in one file under `recipes/`, with sample data at
 the top and one default export. Copy the file, keep its structure, replace
 the data. Recipes are the way without a mockup: a small change, a
 draft, and a good base for a mockup. A screen that
-has an approved mockup is ported from it instead ([mockups](mockups.md)). Recipes are port-phase code: they compile with the first `@k2b/ui`
-release after 0.66.0 (`port/check.mjs` says whether yours has it). The
+has an approved mockup is ported from it instead ([mockups](mockups.md)). Recipes are port-phase code: they compile with `@k2b/ui` 0.67.0
+(`port/check.mjs` says whether yours has it). The
 pictures in `images/` are drawn from these files (light, 1440 and 390 px), and a browser
 test keeps every recipe free of findings, so code and picture always match.
 
@@ -108,7 +108,8 @@ with an accessible label/placeholder and a bottom-aligned `Button` in its
 `end`. One line separates it from history; no visible field label or separate
 action bar adds height. Sending is the open thread's deed.
 
-- Gap: v2 has no `Thread`, `Message`/bubble, `VirtualFeed` or `Composer`.
+- Gap: v2 has no `Thread`, `Message`/bubble, `VirtualFeed` or composer for
+  a chat (the `Composer` of `@k2b/editor` is the frame of a letter).
   This recipe draws those shapes only inside `Canvas`; it does not invent
   library props. It renders a bounded history, not an unbounded feed.
 - The history's reverse scroll container starts at the bottom in server
@@ -190,6 +191,57 @@ in its words. Its footer `Bar` saves with a default button.
 - On the phone the form is the page; `back` leads to the list.
 - States: `errors`, `saving`.
 
+## row-box.tsx: an editor for rows of several fields
+
+![positions of an offer at 1440 px](../images/row-box-1440.png)
+![positions of an offer at 390 px](../images/row-box-390.png)
+
+The positions of an offer in one `Section`, the totals beside them. Each row
+is one box in field height: quiet vertical lines part the fields inside it,
+space (8 px, floors 12 px) parts the rows, never a line. Many `Input`s in a
+grid read as a grid (4 rows of 7 fields are 28 boxes); this reads as rows.
+
+- **Port recipe, k2b-ui gap (#5197):** v2 has no such part; it comes beside
+  `ListEditor` (#5059 item 16) with this contract. The drawing stands in a
+  `Canvas`, the controls in its cells are the real `Input` and `Select`.
+  `pattern` is the approved CSS on v2 tokens alone (a mockup copies it and
+  marks the editor `data-v2="RowBox"`); `arrangement` is this editor's
+  columns and the frameless controls.
+- **When:** two or more fields per row, several alike rows that people add,
+  move and remove (positions, bank accounts, identifiers). **When not:** one
+  field per row beside fixed text (one field in the row), fields below each
+  other in a form (`Field`), data to read (`Table`).
+- **A state stands on its cell, never on the box or row:** `data-src="ai"`
+  (AI tint), `data-need` (warning tint and edge), `data-invalid` (red edge,
+  the sentence in `.zk-msg` under the box), `data-locked` (grey, no chevron),
+  focus (2 px blue inside the cell). Every problem has a sentence of its own,
+  named by its control: what is wrong shows under the box, what is missing is
+  only heard, since the amber cell keeps its label. The control carries
+  `aria-invalid` or `aria-required` (gap: `Input` takes them only from its
+  `Field`).
+- **Corners:** a cell at a corner of the box carries the box's inner radius
+  (`--zk-r`, the radius minus its line) there, in every arrangement, or the
+  box cuts the cell's edge.
+- **Long text is never cut:** the first cell grows with it, the others stay
+  on its first line. `data-floors` puts the text over the full width and the
+  other fields below with their labels (`data-l`): as the "long texts" view
+  and where the column is narrow.
+- **The editor follows its column, not the window** (container query). The
+  switch to floors follows from the sum of its own column minimums (here 636
+  px, so a table from 641); an editor of fewer columns switches later, never
+  at a copied number. Below 768 px the type is 16 px and the minimums grow, so
+  every such column has floors. Here two floors from 441 px, below that without grip and without the derived net amount, and three floors up to
+  350 px (a 320 px phone). Sides are logical properties. On the phone a field is 44 px with 16 px
+  type and the row's menu stands in the box, top right.
+- **Keyboard:** Tab goes from cell to cell, then to the row's menu; Enter in
+  the last cell of the last row adds a row; Alt+Up and Alt+Down move the row
+  from any cell and keep the focus in it. Moving is spoken; the menu and the
+  grip do the same for the pointer. After removing, the next row's menu has
+  the focus, else the previous row's, else the empty editor's button; undo
+  puts back that row alone and focuses it.
+- `states`: long texts (floors), one row, empty, and `cells` (every state at
+  a first, middle and last cell).
+
 ## settings.tsx: settings with more than text
 
 ![settings at 1440 px](../images/settings-1440.png)
@@ -255,9 +307,11 @@ sender `Row` (avatar, icon buttons in `end`), `Prose`, `Tiles`.
 
 - A colleague's internal note in the thread is a `Notice tone="note"` with
   `title` and `meta` (who, when).
-- The reply: until the composer of `@k2b/editor` arrives (gap), a `Band`
-  with a `Field` and `<Input multiline />`, followed by a `Bar` whose `end`
-  holds "Senden" as a default button ("Neue Nachricht" is the `Nav
+- The reply: `Composer` from `@k2b/editor/composer` (0.16.0, styles in
+  `@k2b/editor/composer.css`) is its frame: `head` to whom, the text as
+  `children`, `tools` and `actions` in the foot. Without `@k2b/editor`, a
+  `Band` with a `Field` and `<Input multiline />`, followed by a `Bar` whose
+  `end` holds "Senden" as a default button ("Neue Nachricht" is the `Nav
   primary`).
 - State `closed`: no message is open. `detailEmpty` has a `hero`: a `Heat`
   of the mails per day whose `summary` sums up the year ("… Mails in den
@@ -459,7 +513,9 @@ empty (`Empty` with "Text schreiben"), loading (`Loading` rows) and failed
 (`Failed`), each in place of the text below the head.
 
 - Writing the text happens behind "Bearbeiten": the Markdown editor of
-  `@k2b/editor` has no v2 form yet (gap).
+  `@k2b/editor` (0.16.0: `createEditor`, `Editor`, `Toolbar`; styles in
+  `@k2b/editor/styles.css`) in a `Canvas`, where its toolbar follows v2. Its
+  bubble, slash and toolbar menus still open in the v1 look (gap).
 - Code to read and copy is a `Facts` item with `mono` and `copy`; a code
   block with highlighting is a gap. Media open from their `Tiles`; an image
   or video viewer is a gap.
@@ -467,17 +523,14 @@ empty (`Empty` with "Text schreiben"), loading (`Loading` rows) and failed
   `style={{ height: "100%" }}`. Inside `.k2-ui` it takes the v2 font, the
   meta role (12 px), the v2 inks and lines, the surface as separator in
   both themes, the text edge in a `Canvas`, and a tooltip like a v2
-  overlay. It needs the `@k2b/ui` stylesheet and a `.k2b-ui` ancestor, which
-  every Cloud page has; with `v2.css` alone a chart has no size (gap), so
-  this recipe draws its plan itself.
+  overlay. `v2.css` alone is enough. This recipe draws a plan of its own.
 - A state timeline (`kind="stateTimeline"`) takes `now` from the page (the
   server's request time, never a clock in the component) and draws it as a
   thin line with "Jetzt" on its time axis; runs of seconds stay 3 units wide, centred on their
   start; a start still to come has `planned: true` and is an outline that
   says "geplant".
-- With no data, put `Empty` in place of the `Canvas`. `Loading` and
-  `Failed` hold rows, not the height of a drawing, so the page moves while a
-  chart loads (gap).
+- While it loads, fails or has no data, put `Loading`, `Failed` or `Empty`
+  inside the `Canvas`: with a `height` it keeps that height, so nothing moves.
 
 ## public-page.tsx: a page for visitors
 

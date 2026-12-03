@@ -158,7 +158,15 @@ export default function LogScreen(props: LogScreenProps) {
     mutation: async (_: void, { abortSignal, intent }) => {
       const current = intent.record;
       // k2b-ui gap: a destructive question asks with a red button once #4275 lands (danger: true).
-      if (!current || !(await Dialog.confirm({ title: t().cancelTitle, description: t().cancelConfirm, confirm: t().cancelMail }))) return;
+      if (
+        !current ||
+        !(await Dialog.confirm({
+          title: t().cancelTitle,
+          description: t().cancelConfirm({ subject: current.subject }),
+          confirm: t().cancelMail,
+        }))
+      )
+        return;
 
       const response = await api.messages[":id"].cancel.$post({ param: { id: current.id } }, { init: { signal: abortSignal } });
       if (!response.ok) throw new Error(await errorText(response, t().cancelFailed));
@@ -173,7 +181,12 @@ export default function LogScreen(props: LogScreenProps) {
     onBefore: () => ({ intent: { record: record() } }),
     mutation: async ([batchId]: [batchId: string], { abortSignal, intent }) => {
       // k2b-ui gap: a destructive question asks with a red button once #4275 lands (danger: true).
-      if (!(await Dialog.confirm({ title: t().cancelBatch, description: t().cancelBatchConfirm, confirm: t().cancelBatch }))) return;
+      const agreed = await Dialog.confirm({
+        title: t().cancelBatch,
+        description: t().cancelBatchConfirm({ subject: intent.record?.subject ?? "" }),
+        confirm: t().cancelBatch,
+      });
+      if (!agreed) return;
 
       const response = await api.batches[":batchId"].cancel.$post({ param: { batchId } }, { init: { signal: abortSignal } });
       if (!response.ok) throw new Error(await errorText(response, t().cancelBatchFailed));

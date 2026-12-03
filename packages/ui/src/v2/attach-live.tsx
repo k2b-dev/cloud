@@ -1,10 +1,11 @@
-import { createRenderEffect, createRoot, createSignal, onCleanup, Show } from "solid-js";
+import { createRenderEffect, createRoot, createSignal, on, onCleanup, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
-import { useDrawer } from "./behavior/overlays";
+import { useDialog, useDrawer } from "./behavior/overlays";
 import { type GripOptions, useGrip } from "./behavior/resize";
 import { custom } from "./marks";
-import { ConfirmDialog, type ConfirmOptions } from "./overlays";
+import { ConfirmDialog, type ConfirmOptions, usePhone } from "./overlays";
+import { resolveRailWords } from "./rail-messages";
 import { type ToastOptions, Toasts } from "./toast";
 import { writeWidthCookie } from "./width-cookie";
 
@@ -14,6 +15,8 @@ import { writeWidthCookie } from "./width-cookie";
 
 const confirmKey = Symbol.for("k2b.ui.v2.confirm");
 const toasterKey = Symbol.for("k2b.ui.v2.toaster");
+// the way the sidebar's seam shuts and opens the sidebar (`attachWorkspace`)
+const collapseKey = Symbol.for("k2b.ui.v2.collapseSidebar");
 
 /** A grip the server rendered, alive: what a press or a key that came before it was do now, and its end. */
 export type GripHandle = { press: (event: PointerEvent) => void; key: (event: KeyboardEvent) => void; stop: () => void };
@@ -21,8 +24,6 @@ export type GripHandle = { press: (event: PointerEvent) => void; key: (event: Ke
 export type Live = {
   /** Brings a grip of the server's workspace alive; nothing when the page holds no column for it. */
   bindGrip: (grip: HTMLElement) => GripHandle | undefined;
-  /** Opens the drawer, or closes it when it is open. */
-  toggleDrawer: () => void;
   openDrawer: () => void;
   ask: (options: ConfirmOptions) => Promise<boolean>;
   show: (message: string, options: ToastOptions | undefined, id: string) => void;
@@ -42,8 +43,8 @@ const Parts = (props: {
   const toggle = props.toggle;
   const aside = props.aside;
   const [open, setOpen] = createSignal(false);
-  const drawer = useDrawer(() => ({ open: open(), onOpenChange: setOpen, side: "start" }));
-  if (toggle) onCleanup(drawer.bindTrigger(toggle));
+  const phone = usePhone();
+  const [sheet, setSheet] = createSignal(phone());
   props.drawer((next) => setOpen(next(open())));
 
   // The drawer holds the sidebar's one stable box while it is open (the column is hidden then) and gives it back when it
@@ -53,6 +54,20 @@ const Parts = (props: {
   const body = aside?.querySelector<HTMLElement>(":scope > .k2-ws-side-body") ?? undefined;
   let panel: HTMLElement | undefined;
   let refocus = false;
+  createRenderEffect(
+    on(
+      phone,
+      (next) => {
+        // Capture focus before changing presentation: removing the old popup first loses its active element.
+        if (open()) {
+          refocus = (panel?.contains(document.activeElement) ?? false) || document.activeElement === toggle;
+          setOpen(false);
+        }
+        setSheet(next);
+      },
+      { defer: true },
+    ),
+  );
   const fill = (popup: HTMLElement) => {
     panel = popup;
     if (!aside || !body) return;
@@ -68,7 +83,10 @@ const Parts = (props: {
       // the drawer closed because the window grew: the focus it held goes to the column's current entry
       if (!refocus) return;
       refocus = false;
-      requestAnimationFrame(() => aside.querySelector<HTMLElement>('[aria-current="page"], a[href], button:not([disabled])')?.focus());
+      requestAnimationFrame(() => {
+        if (toggle && toggle.getClientRects().length > 0) toggle.focus();
+        else aside.querySelector<HTMLElement>('[aria-current="page"], a[href], button:not([disabled])')?.focus();
+      });
     });
   };
 
@@ -76,7 +94,7 @@ const Parts = (props: {
   // gone then, so a focus inside the drawer goes to the column's current entry once the entries are back there.
   const sizes = new ResizeObserver(() => {
     if (!open() || !toggle || toggle.getClientRects().length > 0) return;
-    refocus = panel?.contains(document.activeElement) ?? false;
+    refocus = (panel?.contains(document.activeElement) ?? false) || document.activeElement === toggle;
     setOpen(false);
   });
   sizes.observe(element);
@@ -89,18 +107,36 @@ const Parts = (props: {
       setOpen(false);
   };
 
+  // Both presentations use the same trigger, focus handling and stable sidebar body. A phone uses the dialog's
+  // existing sheet driver (including swipe dismissal); a tablet keeps the drawer from the start edge.
+  const Navigation = (props: { sheet?: boolean }) => {
+    const overlay = props.sheet
+      ? useDialog(() => ({ open: open(), onOpenChange: setOpen, presentation: "sheet" }))
+      : useDrawer(() => ({ open: open(), onOpenChange: setOpen, side: "start" }));
+    if (toggle) onCleanup(overlay.bindTrigger(toggle));
+    return (
+      <overlay.Popup
+        ref={fill}
+        class={props.sheet ? "k2-drawer k2-dialog" : "k2-drawer"}
+        data-k2-part="Drawer"
+        aria-label={t().sidebar}
+        style={custom({ "--k2-drawer-w": element.style.getPropertyValue("--k2-ws-side") || undefined })}
+        backdrop={{ class: "k2-backdrop" }}
+        onClick={pick}
+      >
+        <Show when={props.sheet}>
+          <div class="k2-dialog-grip" aria-hidden="true" />
+        </Show>
+      </overlay.Popup>
+    );
+  };
+
   return (
     <>
       <Show when={aside}>
-        <drawer.Popup
-          ref={fill}
-          class="k2-drawer"
-          data-k2-part="Drawer"
-          aria-label={t().sidebar}
-          style={custom({ "--k2-drawer-w": element.style.getPropertyValue("--k2-ws-side") || undefined })}
-          backdrop={{ class: "k2-backdrop" }}
-          onClick={pick}
-        />
+        <Show when={sheet()} fallback={<Navigation />}>
+          <Navigation sheet />
+        </Show>
       </Show>
       {/* it answers on the live host; the workspace keeps the asking function the page finds (`attachWorkspace`) */}
       <ConfirmDialog host={() => props.host} />
@@ -121,6 +157,8 @@ type GripPlace = Pick<GripOptions, "measure" | "observe"> & {
   write: (px: number) => void;
   direction: 1 | -1;
   retained?: HTMLElement;
+  /** The workspace whose sidebar this grip shuts and opens (`Workspace collapsible`). */
+  collapses?: HTMLElement;
 };
 
 const pixels = (value: string | null | undefined) => Number.parseFloat(value ?? "") || 0;
@@ -169,10 +207,12 @@ const placeOf = (grip: HTMLElement): GripPlace | undefined => {
       ...property(row, "--k2-ws-side"),
       direction: 1,
       measure: () => {
+        const max = row.clientWidth - pixels(row.dataset.k2Room) + pixels(grip.dataset.reset);
         const now = before.getBoundingClientRect().width;
-        return now ? { now, max: row.clientWidth - pixels(row.dataset.k2Room) + pixels(grip.dataset.reset) } : undefined;
+        return now ? { now, max } : undefined;
       },
       observe,
+      collapses: row.hasAttribute("data-collapsible") ? row : undefined,
     };
   // a seam of a split: the pane on its right moves it if it has a width, else the pane on its left
   const moving = after?.matches(".k2-pane[data-width]") ? after : before?.matches(".k2-pane[data-width]") ? before : undefined;
@@ -201,8 +241,18 @@ const bindGrip = (grip: HTMLElement): GripHandle | undefined => {
   if (!place) return undefined;
   return createRoot((dispose) => {
     const [value, setValue] = createSignal(place.value());
+    const workspace = place.collapses;
+    const words = resolveRailWords();
+    // whether the sidebar is shut now, following every change (the seam, Mod+Alt+S)
+    const [shut, setShut] = createSignal(workspace?.hasAttribute("data-collapsed") ?? false);
+    if (workspace) {
+      const follow = new MutationObserver(() => setShut(workspace.hasAttribute("data-collapsed")));
+      follow.observe(workspace, { attributes: true, attributeFilter: ["data-collapsed"] });
+      onCleanup(() => follow.disconnect());
+    }
+    const named = grip.getAttribute("aria-label") ?? "";
     const handle = useGrip({
-      label: () => grip.getAttribute("aria-label") ?? "",
+      label: () => (workspace ? (shut() ? words.sidebarSeamCollapsed : words.sidebarSeam) : named),
       value,
       onChange: (px) => {
         const retained = place.retained;
@@ -213,7 +263,8 @@ const bindGrip = (grip: HTMLElement): GripHandle | undefined => {
         place.write(next);
         if (key) writeWidthCookie(key, Number(retained?.dataset.k2WidthIndex), next);
       },
-      min: () => pixels(grip.getAttribute("aria-valuemin")),
+      // a seam that narrows its column to a rail says the rail as its minimum and keeps the column's own in data-min
+      min: () => pixels(grip.dataset.min ?? grip.getAttribute("aria-valuemin")),
       reset: () => pixels(grip.dataset.reset),
       direction: () => place.direction,
       measure: (element) => {
@@ -224,6 +275,17 @@ const bindGrip = (grip: HTMLElement): GripHandle | undefined => {
           : measured;
       },
       observe: place.observe,
+      collapse: workspace
+        ? {
+            collapsed: shut,
+            onCollapse: (next) => {
+              // `attachWorkspace` shuts and opens it, keeps the focus and tells the page
+              const set: unknown = Reflect.get(workspace, collapseKey);
+              if (typeof set === "function") set(next);
+            },
+            text: () => words.sidebarCollapsed,
+          }
+        : undefined,
     });
     handle.ref(grip);
     const attribute = (name: string, read: () => string | number | undefined) =>
@@ -232,6 +294,8 @@ const bindGrip = (grip: HTMLElement): GripHandle | undefined => {
         if (next === undefined) grip.removeAttribute(name);
         else grip.setAttribute(name, String(next));
       });
+    attribute("aria-label", () => handle["aria-label"]);
+    attribute("title", () => handle.title);
     attribute("aria-valuenow", () => handle["aria-valuenow"]);
     attribute("aria-valuemax", () => handle["aria-valuemax"]);
     attribute("aria-valuetext", () => handle["aria-valuetext"]);
@@ -260,7 +324,6 @@ export const mountLive = (element: HTMLElement, host: HTMLElement): Live => {
   const region = host.querySelector("[data-k2-toaster]");
   return {
     bindGrip,
-    toggleDrawer: () => setDrawer((was) => !was),
     openDrawer: () => setDrawer(() => true),
     // a question or a toast after `stop` finds no dialog or toaster: it is not asked (false) and not shown
     ask: (options) => {

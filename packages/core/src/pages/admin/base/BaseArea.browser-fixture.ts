@@ -155,6 +155,7 @@ export const fixtureEntries = (state: BaseFixtureState): SettingFieldDef[] => [
   entry("freeipa", "freeipa.url", "url", "https://ipa.example.org", { label: "FreeIPA address" }),
   entry("freeipa", "freeipa.service_user", "string", "cloud-sync", { label: "Service user" }),
   entry("freeipa", "freeipa.service_password", "secret", "", { label: "Service password" }),
+  entry("freeipa", "freeipa.admin_groups", "string_list", ["admins"], { label: "Administrator groups" }),
 ];
 
 const linuxUser = (id: string, uid: string): PosixCandidate => ({
@@ -168,7 +169,7 @@ const linuxUser = (id: string, uid: string): PosixCandidate => ({
 });
 
 const ui = new URL("../../../../../ui/", import.meta.url).pathname;
-const uiDist = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/plex.css")));
+const uiDist = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css")));
 
 export async function baseAreaBrowserFixture(options: { port?: number } = {}) {
   const root = mkdtempSync(join(tmpdir(), "core-base-area-"));
@@ -227,7 +228,7 @@ export async function baseAreaBrowserFixture(options: { port?: number } = {}) {
   ].join("\n");
   const icons = await Bun.file(resolve(uiDist, "tabler.css")).text();
   const fontCss =
-    (await Bun.file(resolve(uiDist, "plex.css")).text()).replaceAll("./fonts/", "/fonts/") +
+    (await Bun.file(resolve(uiDist, "onest.css")).text()).replaceAll("./fonts/", "/fonts/") +
     icons.replace(/\.\/tabler-icons-[\w-]+\.woff2(\?[^)]*)?/, "/tabler-icons.woff2");
   const iconFile = resolve(uiDist, /tabler-icons-[\w-]+\.woff2/.exec(icons)![0]);
 
@@ -319,6 +320,7 @@ export async function baseAreaBrowserFixture(options: { port?: number } = {}) {
     const screen = {
       nav: adminNavFixture("/admin/signin"),
       section,
+      sourceManagedAdmins: url.searchParams.get("sourceManagedAdmins") === "true",
       groups: [group],
       sections,
       entries,
