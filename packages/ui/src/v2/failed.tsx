@@ -1,4 +1,4 @@
-import { createMemo } from "solid-js";
+import { children, createMemo, type JSX, Show } from "solid-js";
 import { useUiMessages } from "../intl/messages";
 import { Icon } from "./icon";
 
@@ -15,6 +15,13 @@ export type FailedProps = {
   text: string;
   /** Loads again; the button says "Erneut versuchen" in the language of the page. */
   onRetry: () => void;
+  /**
+   * An `Illustration` (`error`) in place of the sign, for a main page whose data could not be loaded: the state then
+   * stands in the middle of the place with a title above its sentence. Never in a dense list, a toolbar or a dialog.
+   */
+  illustration?: JSX.Element;
+  /** With an illustration, a few words above the sentence, such as "Konnte nicht geladen werden". */
+  title?: string;
 };
 
 /**
@@ -27,12 +34,24 @@ export const Failed = (props: FailedProps) => {
   // memo on every press (a memo rather than `safeProps`, so the fallback of every island stays this small)
   const onRetry = createMemo(() => props.onRetry);
   const t = useUiMessages();
+  // the illustration is JSX: made once here, read below as often as needed
+  const art = children(() => props.illustration);
   let root: HTMLDivElement | undefined;
   return (
-    <div ref={root} class="k2-state" data-k2-part="Failed" role="alert">
-      <span class="k2-sign" data-tone="bad">
-        <Icon name="alert-circle" />
-      </span>
+    <div ref={root} class="k2-state" data-k2-part="Failed" data-illustrated={art() ? "" : undefined} role="alert">
+      <Show
+        when={art()}
+        fallback={
+          <span class="k2-sign" data-tone="bad">
+            <Icon name="alert-circle" />
+          </span>
+        }
+      >
+        {art()}
+      </Show>
+      <Show when={props.title}>
+        <span class="k2-state-title">{props.title}</span>
+      </Show>
       <span class="k2-state-text">{props.text}</span>
       {/* the markup of a `Button` with its icon and words, written out: the button module would bring the marks */}
       <button

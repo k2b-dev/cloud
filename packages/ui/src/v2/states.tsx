@@ -8,41 +8,76 @@ import type { Action } from "./types";
 // empty, loading and failed. None draws a box; each stands where the list, the table or the content would stand, so
 // the head and the status row above it never move.
 
-export type EmptyProps = {
-  /** A Tabler icon for the round sign, such as `inbox`. */
-  icon: string;
+type EmptyCommon = {
   /** One sentence that says what is the matter: "Noch keine Einlieferung." is not "Keine Treffer mit diesem Filter." */
   text: string;
   /** The way out, such as "Einlieferung erfassen" or "Filter zurücksetzen". */
   action?: Action;
   /** A second, quieter way out after the first, such as "Ganzes Notizbuch zeigen"; a text button. */
   secondary?: Action;
-  /**
-   * The sign in the colour of a state, for a place that holds nothing because something went wrong or waits and the
-   * person cannot retry it here, such as a server's error page: `bad` for wrong, `warn` for waiting. Without it the
-   * sign is neutral. Data that failed to load once and can be loaded again is `Failed`, with its retry.
-   */
-  tone?: "bad" | "warn";
 };
+
+export type EmptyProps = EmptyCommon &
+  (
+    | {
+        /** A Tabler icon for the round sign, such as `inbox`. */
+        icon: string;
+        /**
+         * The sign in the colour of a state, for a place that holds nothing because something went wrong or waits and
+         * the person cannot retry it here, such as a server's error page: `bad` for wrong, `warn` for waiting. Without
+         * it the sign is neutral. Data that failed to load once and can be loaded again is `Failed`, with its retry.
+         */
+        tone?: "bad" | "warn";
+        illustration?: never;
+        title?: never;
+      }
+    | {
+        /**
+         * An `Illustration` in place of the sign, for a main page that is empty or opened for the first time: the
+         * state then stands in the middle of the place with a title above its sentence. Never in a dense list, a
+         * toolbar or a dialog.
+         */
+        illustration: JSX.Element;
+        /** A few words above the sentence, such as "Dieser Ordner ist leer". */
+        title?: string;
+        icon?: never;
+        tone?: never;
+      }
+  );
 
 /**
  * Nothing here: a round sign, one sentence, a way out, without a box (mockup: Notice · Empty). A second way out stands
- * after the first, quieter; the first stays first, so it is the one a focus that comes to the state reaches.
+ * after the first, quieter; the first stays first, so it is the one a focus that comes to the state reaches. With an
+ * `illustration`, the picture, a title, the sentence and the way out stand in the middle of the place.
  */
-export const Empty = (props: EmptyProps) => (
-  <div class="k2-state" data-k2-part="Empty">
-    <span class="k2-sign" data-tone={props.tone}>
-      <Icon name={props.icon} />
-    </span>
-    <span class="k2-state-text">{props.text}</span>
-    <Show when={props.action || props.secondary}>
-      <span class="k2-state-ways">
-        <Show when={props.action}>{(action) => <ActionButton action={action()} />}</Show>
-        <Show when={props.secondary}>{(secondary) => <ActionButton action={secondary()} variant="text" />}</Show>
-      </span>
-    </Show>
-  </div>
-);
+export const Empty = (props: EmptyProps) => {
+  // the illustration is JSX: made once here, read below as often as needed
+  const art = resolveChildren(() => props.illustration);
+  return (
+    <div class="k2-state" data-k2-part="Empty" data-illustrated={art() ? "" : undefined}>
+      <Show
+        when={art()}
+        fallback={
+          <span class="k2-sign" data-tone={props.tone}>
+            <Icon name={props.icon ?? ""} />
+          </span>
+        }
+      >
+        {art()}
+      </Show>
+      <Show when={props.title}>
+        <span class="k2-state-title">{props.title}</span>
+      </Show>
+      <span class="k2-state-text">{props.text}</span>
+      <Show when={props.action || props.secondary}>
+        <span class="k2-state-ways">
+          <Show when={props.action}>{(action) => <ActionButton action={action()} />}</Show>
+          <Show when={props.secondary}>{(secondary) => <ActionButton action={secondary()} variant="text" />}</Show>
+        </span>
+      </Show>
+    </div>
+  );
+};
 
 // `Failed` has a module of its own (see failed.tsx); it stays one of the three states here.
 export { Failed, type FailedProps } from "./failed";
