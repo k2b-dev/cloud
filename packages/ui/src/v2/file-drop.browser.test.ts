@@ -276,7 +276,7 @@ test("a target that takes folders gets a dropped folder's files with their paths
 /**
  * Drops a tree of made-up entries on `selector`, as the browser hands a folder drop over: `tree` describes it as nested
  * arrays (`[name, children]` a folder, a string a file), read back in batches of `batch` names; a folder named "slow"
- * answers after 300 ms, one named "silent" never.
+ * answers after 300 ms, one named "silent" only when the test calls `window.__k2Late`.
  */
 const dropFolders = (page: Page, selector: string, tree: unknown, batch: number) =>
   page.evaluate(
@@ -299,7 +299,10 @@ const dropFolders = (page: Page, selector: string, tree: unknown, batch: number)
             let at = 0;
             return {
               readEntries: (ok: (entries: object[]) => void) => {
-                if (name === "silent") return;
+                if (name === "silent") {
+                  window.__k2Late = () => ok(children.map(make));
+                  return;
+                }
                 const next = children.slice(at, at + batch).map(make);
                 at += batch;
                 if (name === "slow") setTimeout(() => ok(next), 300);
@@ -347,13 +350,23 @@ test("a target that leaves the page while a folder drop is read hands nothing ov
   });
 });
 
-test("a folder that never answers counts as unreadable after the read's deadline, and the rest of the drop comes", async () => {
+test("a folder that does not answer counts as unreadable after the read's deadline, the rest comes, and its late answer is ignored", async () => {
   await withPage(false, async (page) => {
+    // the page's own clock, so the 10 s of the deadline pass at once
+    await page.clock.install();
     await dropFolders(page, ".k2-pane > .k2-scroll > .k2-text", ["Fotos", ["1.jpg", ["silent", ["2.jpg"]]]], 25);
-    await page.waitForFunction(() => window.__k2Files.length >= 2, undefined, { timeout: 15_000 });
+    await page.clock.runFor(9_000);
+    expect(await received(page)).toEqual([]);
+    await page.clock.runFor(1_001);
+    await page.waitForFunction(() => window.__k2Files.length >= 2);
+    expect(await received(page)).toEqual(["page:Fotos/1.jpg", "page-folders:Fotos,Fotos/silent|Fotos/silent"]);
+    // the answer comes after all: nothing more is handed over
+    await page.evaluate(() => window.__k2Late?.());
+    await page.clock.runFor(1_000);
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
     expect(await received(page)).toEqual(["page:Fotos/1.jpg", "page-folders:Fotos,Fotos/silent|Fotos/silent"]);
   });
-}, 30_000);
+});
 
 test("the page's target rejects the kinds it does not take, wholly or in part", async () => {
   await withPage(false, async (page) => {

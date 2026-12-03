@@ -13,6 +13,8 @@ import { type DroppedFolders, FileDrop, FileDropTarget, Pane, Row, Section, Text
 declare global {
   interface Window {
     __k2Files: string[];
+    /** The answer a folder of the test held back ("silent"), to give it after the read's deadline. */
+    __k2Late?: () => void;
     __k2Off: { page: (off: boolean) => void; box: (off: boolean) => void; removeBox: () => void };
   }
 }
