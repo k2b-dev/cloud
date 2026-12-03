@@ -13,7 +13,7 @@ import { type BaseCaller, grantBaseAccess } from "./access";
 import { createBase, deleteBase } from "./bases";
 import { createRecord } from "./records";
 import { addTable, changeFields } from "./tables";
-import { createView, deleteView, listViews, setDisplay, updateView } from "./views";
+import { createView, deleteView, displayTab, listViews, setDisplay, updateView } from "./views";
 
 const baseTest = testFor("database", "valkey", "rsql");
 
@@ -134,6 +134,10 @@ describe("Grids v2 views and display", () => {
     const read = must(await listViews(id, "teile", ben.caller));
     expect(read.views).toEqual([renamed]);
     expect(read.display).toEqual(display);
+
+    // the tab "Darstellung" reads the display, the views and the newest record in one opening of the base
+    const tab = must(await displayTab(id, "teile", ben.caller));
+    expect([tab.views.length, tab.display, tab.sample?.row.name]).toEqual([1, display, "Bremsbelag"]);
 
     must(await deleteView(id, "teile", katalog.id, anna.caller));
     expect(status(await deleteView(id, "teile", katalog.id, anna.caller))).toBe(404);

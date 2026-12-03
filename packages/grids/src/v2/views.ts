@@ -1,5 +1,5 @@
 import { err, fail, ok, type Result } from "@k2b/stdlib";
-import type { Actor, GridsBase } from "../engine/base";
+import type { Actor, GridsBase, Row } from "../engine/base";
 import type { Table } from "../engine/model";
 import { tablePage } from "../engine/page";
 import { GridsDbError, type Statement } from "../engine/store";
@@ -17,7 +17,7 @@ import {
 } from "../frontend/v2/views/view-model";
 import type { BaseCaller } from "./access";
 import { openBase } from "./bases";
-import { actorIdOf } from "./people";
+import { actorIdOf, people, type V2Person } from "./people";
 
 /**
  * Saved views of a Grids v2 table and how the table shows its records (slice 8). Both live in the base file, so an
@@ -212,6 +212,24 @@ export const deleteView = async (baseId: string, table: string, view: string, ca
       { sql: "DELETE FROM grids_views WHERE id = ? AND table_name = ?", params: [Number(view), opened.data.table.name] },
     ]);
     return deleted?.changes ? ok() : fail(err.notFound("View"));
+  } catch (error) {
+    return refused(error);
+  }
+};
+
+/** What the tab "Darstellung" shows: the display, how many views the table has, and its newest record for the preview. */
+export type V2DisplayTab = V2TableViews & { table: Table; sample: { row: Row; titles: Record<string, Record<string, string>> } | null; people: Record<string, V2Person> };
+
+/** The tab "Darstellung" in one opening of the base; Read is required. */
+export const displayTab = async (baseId: string, table: string, caller: BaseCaller): Promise<Result<V2DisplayTab>> => {
+  const opened = await open(baseId, table, caller, "read");
+  if (!opened.ok) return opened;
+  const { base, table: t } = opened.data;
+  try {
+    const [read, page] = await Promise.all([readTableViews(base, t), tablePage(base, t.name, { limit: 1 })]);
+    const row = page.rows[0];
+    const ids = row ? t.fields.flatMap((f) => (f.type === "person" ? [row[f.name]].flat().filter((id): id is string => typeof id === "string") : [])) : [];
+    return ok({ ...read, table: t, sample: row ? { row, titles: page.titles } : null, people: Object.fromEntries(await people(ids)) });
   } catch (error) {
     return refused(error);
   }

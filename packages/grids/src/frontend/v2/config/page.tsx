@@ -1,10 +1,11 @@
-import { type AuthContext, getLocale } from "@k2b/cloud/server";
+import { type AuthContext, getLocale, hasPermission } from "@k2b/cloud/server";
 import { Layout } from "@k2b/cloud/ssr";
 import { ssr } from "../../../config";
 import { gridsLive } from "../../../service/live";
 import type { BaseCaller } from "../../../v2/access";
 import { getBase } from "../../../v2/bases";
 import { tableConfig } from "../../../v2/tables";
+import { displayTab } from "../../../v2/views";
 import { DISPLAY_CONFIGS, DISPLAY_SETTINGS, PREVIEW_RECORDS } from "../_fixtures/display";
 import { WERKSTATT } from "../_fixtures/werkstatt";
 import { frameBase } from "../bases/frame-base";
@@ -12,6 +13,8 @@ import { basesMessages } from "../bases/messages";
 import { v2Messages } from "../messages";
 import { CONFIG_TABS, type ConfigTab } from "../paths";
 import ConfigPending from "./ConfigPending.island";
+import DisplayEditor from "./DisplayEditor.island";
+import { displayEditorProps } from "./display-tab";
 import DisplayScreen from "./DisplayScreen.island";
 import FieldsScreen from "./FieldsScreen.island";
 import { tableConfigOf } from "./fields-store";
@@ -40,12 +43,26 @@ export default ssr<AuthContext>(async (c) => {
   const caller: BaseCaller = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
   const baseId = c.req.param("baseId") ?? "";
   const liveCursor = await gridsLive.cursor();
-  const [base, table] = await Promise.all([getBase(baseId, caller), tableConfig(baseId, c.req.param("tableId") ?? "", caller)]);
+  const tableId = c.req.param("tableId") ?? "";
+  const [base, table, display] = await Promise.all([
+    getBase(baseId, caller),
+    tableConfig(baseId, tableId, caller),
+    known === "darstellung" ? displayTab(baseId, tableId, caller) : undefined,
+  ]);
   if (!base.ok) return ssr.error(c, base.error.status);
   if (!table.ok) return ssr.error(c, table.error.status);
+  if (display && !display.ok) return ssr.error(c, display.error.status);
   const { t } = v2Messages.resolve([locale]);
   const frame = frameBase(base.data, basesMessages.resolve([locale]).t.tables);
   const config = tableConfigOf(table.data, t, locale);
+  if (display?.ok) {
+    const editor = displayEditorProps(display.data, table.data, config, locale);
+    return () => (
+      <Layout c={c} fullWidth ui="v2" title={t.configTitle({ table: config.name })}>
+        <DisplayEditor base={frame} config={config} {...editor} editable={hasPermission(base.data.permission, "admin")} />
+      </Layout>
+    );
+  }
   return () => (
     <Layout c={c} fullWidth ui="v2" title={t.configTitle({ table: config.name })}>
       {known === "felder" ? (

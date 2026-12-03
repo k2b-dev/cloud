@@ -51,6 +51,12 @@ export const viewsApi = {
     if (!response.ok) throw await refusal(response, failed);
     return response.json();
   },
+  /** What one record of the table is called, a rename of the table at the base's schema `version` (Manage). */
+  recordName: async (base: string, table: string, change: { version: number; name: string; recordName: string }, failed: string) => {
+    const response = await client[":id"].tables[":table"].$patch({ param: { id: base, table }, json: change });
+    if (!response.ok) throw await refusal(response, failed);
+    return (await response.json()).schemaVersion;
+  },
   /** Changes fields of a record at the revision the screen saw; a rule's refusal comes back in its words. */
   move: async (base: string, table: string, record: string, revision: number, values: Row, failed: string) => {
     const response = await client[":id"].tables[":table"].records[":record"].$patch({
