@@ -83,6 +83,9 @@ const SeamGrip = (props: { grip: SeamGrip }) => {
     get rest() {
       return props.grip.rest;
     },
+    get onReset() {
+      return props.grip.onReset;
+    },
     direction: () => props.grip.direction(),
     measure: (element) => props.grip.measure(element),
     // read where it is used: a sidebar that becomes collapsible keeps its grip
@@ -1012,6 +1015,9 @@ const SplitBody = (props: {
       width,
       value: () => moving.size?.() ?? width.default,
       onChange: (px) => moving.resize?.(px),
+      // where the width is kept (`persist`): back to the default, and the kept width is forgotten; elsewhere Enter puts
+      // the default back within the room there is
+      onReset: moving.persistence ? () => moving.resize?.(undefined) : undefined,
       rest: width.narrow === undefined ? undefined : { on: () => moving.size?.() === undefined, back: () => moving.resize?.(undefined) },
       direction: () => (moving === right ? -1 : 1),
       measure: () => {

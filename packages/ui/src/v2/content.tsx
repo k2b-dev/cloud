@@ -1003,12 +1003,17 @@ const ColumnGrip = (props: {
   width: { min: number; default: number };
   value: number;
   onChange: (px: number) => void;
+  /** Only where the width is kept (`persist`): back to the default, and the kept width is forgotten. */
+  onReset?: () => void;
   max?: number;
 }) => {
   const grip = useGrip({
     label: () => props.label,
     value: () => props.value,
     onChange: (px) => props.onChange(px),
+    get onReset() {
+      return props.onReset;
+    },
     min: () => props.width.min,
     reset: () => props.width.default,
     direction: () => 1,
@@ -1956,6 +1961,16 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                             setSizes((sizes) => ({ ...sizes, [indexOf]: next }));
                             if (props.persist) writeWidthCookie(props.persist.key, indexOf, next);
                           }}
+                          onReset={
+                            props.persist
+                              ? () => {
+                                  // back to the default, and the kept width is forgotten
+                                  const indexOf = index() - 1;
+                                  setSizes((sizes) => ({ ...sizes, [indexOf]: width().default }));
+                                  if (props.persist) writeWidthCookie(props.persist.key, indexOf, null);
+                                }
+                              : undefined
+                          }
                         />
                       )}
                     </Show>
