@@ -247,6 +247,14 @@ test("on a phone the time left and the stop stand whole beside the longest phase
         };
       }, stop);
       expect({ lang, ...line, left: /\d+ s\b/.test(line.left ?? "") }).toEqual({ lang, left: true, leftWhole: true, buttonWhole: true });
+      // after the run the statement stands whole too: the server is what gives way
+      await page.clock.runFor(14_000);
+      await settled(page);
+      const done = await page.locator(".spd-phase").evaluate((node) => ({
+        text: node.textContent,
+        whole: node.scrollWidth <= node.clientWidth + 1,
+      }));
+      expect({ lang, whole: done.whole, done: /\d s$/.test(done.text ?? "") }).toEqual({ lang, whole: true, done: true });
     } finally {
       await page.close();
     }

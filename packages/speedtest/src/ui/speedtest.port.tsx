@@ -160,7 +160,6 @@ export const SpeedtestView = (props: {
         <span class="spd-server">
           {props.serverLabel} <b>{props.server}</b>
         </span>
-        <span class="spd-sp" />
         <span class="spd-note">{props.note}</span>
         <Show when={props.start}>
           <span class="spd-start">{props.start}</span>

@@ -63,18 +63,16 @@
   white-space: pre;
   font-variant-numeric: tabular-nums;
 }
+/* the server takes only the room the statement and the start leave, so it is the first to give way */
 .spd-server {
   min-width: 0;
-  flex: 0 1000 auto;
+  flex: 1 1 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .spd-server b {
   font-weight: 600;
   color: var(--k2-text);
-}
-.spd-sp {
-  flex: 1;
 }
 .spd-note {
   color: var(--k2-subtle);
