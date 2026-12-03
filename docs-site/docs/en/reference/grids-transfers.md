@@ -109,9 +109,13 @@ The worker uses local concurrency one and global `maxInFlight: 1`. Upload and
 download buffers are at most 1 MiB per chunk. An import's input is bounded by
 `grids.v2_base_bytes` at creation (default 1 GiB); an export uses its source
 namespace's actual quota. Oversized files return 413. The engine rebuilds
-SQLite in memory, so provision memory for the input, rebuilt database and
-serialization before raising the base budget. Postgres also needs space for
-the retained upload and export files.
+SQLite between private local files, copying and recomputing one row at a time.
+Input and output databases and SQLite's temporary work need local disk space;
+the worker must stream files through storage rather than buffering them in
+memory. Postgres also needs space for retained upload and export files.
+Private import targets remain protected from orphan collection throughout a
+non-expired upload, queued or running job, and its failed or cancelled retry
+window. After expiry, unused private targets can be collected.
 
 RSQL requests use the Grids budgets: 30 seconds per statement, 1 MiB per query
 response and 120 seconds per export/import request. The server may apply
