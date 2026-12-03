@@ -1,4 +1,4 @@
-import { type Action, announce, Button, FileDropTarget, type FourActions, Notice, Popover, Tools } from "@k2b/ui/v2";
+import { type Action, announce, Button, FileDropTarget, type FourActions, Menu, Notice, Popover, Tools } from "@k2b/ui/v2";
 import { children, createEffect, type JSX, onMount, Show } from "solid-js";
 
 /**
@@ -112,4 +112,41 @@ export const DeviceNotice = (props: { bad: boolean; text: string; note?: string;
     {props.text}
     <Show when={props.note}>{(note) => ` ${note()}`}</Show>
   </Notice>
+);
+
+/**
+ * The pill's text style: a choice in a menu that leaves the focus in the note (`Menu keepFocus`). A press or a tap
+ * opens it and picks a style while the caret, the selection and a phone's keyboard stay; keys on its button still move
+ * the focus into it. Its button shows the style now and is named "<title>: <style>"; it keeps the width of the longest
+ * style it can show, so a new style never moves a tool beside it.
+ */
+export const TextStyleMenu = (props: {
+  /** The menu's name and its section's heading, such as "Text style". */
+  title: string;
+  /** The words of the style now, one of `labels`. */
+  current: string;
+  /** The words of every style the button can show, also those the menu does not offer (H4 to H6). */
+  labels: readonly string[];
+  /** The value of the style chosen now. */
+  choice: string;
+  /** The styles to choose, with the key that sets each. */
+  options: readonly { value: string; label: string; keys?: string }[];
+  onChoose: (value: string) => void;
+}) => (
+  <Menu
+    keepFocus
+    variant="ghost"
+    name={props.title}
+    values={props.labels}
+    items={[
+      {
+        title: props.title,
+        choice: props.choice,
+        onChoose: (value) => props.onChoose(value),
+        items: props.options.map((option) => ({ value: option.value, label: option.label, meta: option.keys })),
+      },
+    ]}
+  >
+    {props.current}
+  </Menu>
 );
