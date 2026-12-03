@@ -241,6 +241,7 @@ export function AssistantSkillsSettings(props: { refreshKey: number; onOpenEdito
                 title={
                   <button
                     type="button"
+                    data-skill={skill.id}
                     class="text-left text-inherit hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--k2b-focus-ring)]"
                     onClick={() => props.onOpenEditor({ skillId: skill.id })}
                   >
@@ -529,6 +530,8 @@ export function AssistantSkillEditor(props: {
   request: AssistantSkillEditorRequest;
   onBack: (changed: boolean) => void;
   onClose: () => void;
+  /** Receives the editor's own way to close, which asks first about unsaved changes, for Escape and the backdrop. */
+  bindClose?: (requestClose: () => Promise<void>) => void;
 }) {
   const text = useAssistantText();
   const copy = useAssistantCopy();
@@ -564,6 +567,7 @@ export function AssistantSkillEditor(props: {
   const requestClose = async () => {
     if (await confirmDiscardIfDirty(dirty)) props.onClose();
   };
+  props.bindClose?.(requestClose);
 
   const openReferencesEditor = async () => {
     await dialogCore.open<void>(
