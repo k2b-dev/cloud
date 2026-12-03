@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { GridsBase } from "./base";
 import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
 import type { BaseSchema } from "./model";
+import { applySchema } from "./schema-change";
 import { type BaseStore, GridsDbError, type Host } from "./store";
 
 const code = async (p: Promise<unknown>) =>
@@ -82,6 +83,153 @@ export function writePathsSuite(host: Host) {
       return { base, customer, invoice };
     };
     const raw = (base: GridsBase, sql: string, params: (string | number | null)[] = []) => code(base.tx(anna, [{ sql, params }]));
+
+    test("SQL inserts cannot reuse an identity after deletion or table recreation", async () => {
+      const base = await GridsBase.create(host, `wp${n++}`, numbers, frozenClock());
+      const first = await base.insert(anna, "portion", { share: 1 });
+      const last = await base.insert(anna, "portion", { share: 2 });
+      await base.delete(anna, "portion", last);
+      const history = await base.audit("portion", last);
+      const insert = `INSERT INTO portion (id, share, created_at, created_by, updated_at, updated_by) VALUES (?, 3, ${STAMPS})`;
+      expect(await raw(base, insert, [last])).toBe("record_id");
+      expect(await raw(base, `INSERT INTO portion (share, created_at, created_by, updated_at, updated_by) VALUES (3, ${STAMPS})`)).toBe(
+        "record_id",
+      );
+      expect(await base.audit("portion", last)).toEqual(history);
+      expect(await base.get("portion", first)).toMatchObject({ share: 1 });
+      expect(await base.insert(anna, "portion", { share: 4 })).toBeGreaterThan(last);
+      expect(await raw(base, `INSERT INTO portion (share, created_at, created_by, updated_at, updated_by) VALUES (5, ${STAMPS})`)).toBe(
+        "ok",
+      );
+
+      // The guard is regenerated with the table; its historical identities remain reserved.
+      for (const tables of [numbers.tables.filter((table) => table.name !== "portion"), numbers.tables]) {
+        const next = { ...base.schema, tables };
+        await applySchema(base, anna, next, { expectVersion: base.schema.version, backupName: `wp${n++}` });
+      }
+      expect(await raw(base, insert, [last])).toBe("record_id");
+      expect(await base.audit("portion", last)).toEqual(history);
+    });
+
+    test("opening an older preview file installs its record identity guard", async () => {
+      const base = await GridsBase.create(host, `wp${n++}`, numbers, frozenClock());
+      const old = await base.insert(anna, "portion", { share: 1 });
+      await base.delete(anna, "portion", old);
+      await base.store.transaction([{ sql: "DROP TRIGGER grids_portion_record_id" }]);
+      const opened = await GridsBase.open(base.store, frozenClock());
+      expect(
+        await raw(opened, `INSERT INTO portion (id, created_at, created_by, updated_at, updated_by) VALUES (?, ${STAMPS})`, [old]),
+      ).toBe("record_id");
+      expect(await opened.audit("portion", old)).toHaveLength(2);
+    });
+
+    test("database rule errors identify the field and the first failing list row", async () => {
+      const base = await GridsBase.create(
+        host,
+        `wp${n++}`,
+        {
+          version: 1,
+          tables: [
+            {
+              name: "entry",
+              label: "Entry",
+              rules: {},
+              fields: [
+                { name: "title", type: "text", required: true },
+                { name: "items", type: "list", maxItems: 3, fields: [{ name: "name", type: "text", required: true }] },
+              ],
+            },
+          ],
+        },
+        frozenClock(),
+      );
+      await expect(base.insert(anna, "entry", {})).rejects.toMatchObject({ code: "required", details: { field: "title" } });
+      const id = await base.insert(anna, "entry", { title: "Kept" });
+      for (const [items, row] of [
+        ['[{"name":"First"},{}]', 2],
+        ['[{"name":"First"},"not an object"]', 2],
+        ["not JSON", undefined],
+        [JSON.stringify(Array.from({ length: 4 }, () => ({}))), undefined],
+      ] as const) {
+        await expect(
+          base.tx(anna, [
+            {
+              sql: "UPDATE entry SET items = ?, revision = revision + 1, updated_at = (SELECT now FROM grids_context), updated_by = (SELECT actor FROM grids_context) WHERE id = ?",
+              params: [items, id],
+            },
+          ]),
+        ).rejects.toMatchObject({ code: "list_items", details: { field: "items", ...(row ? { row } : {}) } });
+      }
+      expect((await base.get("entry", id))!.items).toEqual([]);
+      expect(await base.audit("entry", id)).toHaveLength(1);
+    });
+
+    test("named checks carry their referenced fields on helper and SQL writes", async () => {
+      const base = await GridsBase.create(
+        host,
+        `wp${n++}`,
+        {
+          version: 1,
+          tables: [
+            {
+              name: "entry",
+              label: "Entry",
+              fields: [
+                { name: "title", type: "text", required: true, maxLength: 3 },
+                { name: "amount", type: "integer", min: 0 },
+                { name: "cap", type: "integer" },
+              ],
+              rules: {
+                checks: [
+                  {
+                    name: "within_cap",
+                    message: "Amount must fit the cap.",
+                    when: {
+                      op: "and",
+                      args: [
+                        { op: "lte", args: [{ ref: "amount" }, { ref: "cap" }] },
+                        { op: "not", arg: { op: "empty", ref: "title" } },
+                        { op: "gte", args: [{ ref: "amount" }, { const: "0" }] },
+                      ],
+                    },
+                  },
+                ],
+              },
+            },
+            {
+              name: "constant",
+              label: "Constant",
+              fields: [{ name: "title", type: "text" }],
+              rules: { checks: [{ name: "never", message: "Closed.", when: { op: "gt", args: [{ const: "0" }, { const: "1" }] } }] },
+            },
+          ],
+        },
+        frozenClock(),
+      );
+      await expect(base.insert(anna, "entry", { amount: 1, cap: 3 })).rejects.toMatchObject({
+        code: "required",
+        details: { field: "title" },
+      });
+      await expect(base.insert(anna, "entry", { title: "Long", amount: 1, cap: 3 })).rejects.toMatchObject({
+        code: "check",
+        details: { field: "title" },
+      });
+      const refusal = { code: "check", details: { rule: "within_cap", fields: ["amount", "cap", "title"] } };
+      await expect(base.insert(anna, "entry", { title: "One", amount: 5, cap: 3 })).rejects.toMatchObject(refusal);
+      const id = await base.insert(anna, "entry", { title: "One", amount: 1, cap: 3 });
+      await expect(base.update(anna, "entry", id, { amount: 5 })).rejects.toMatchObject(refusal);
+      await expect(
+        base.tx(anna, [
+          {
+            sql: "UPDATE entry SET amount = 5, revision = revision + 1, updated_at = (SELECT now FROM grids_context), updated_by = (SELECT actor FROM grids_context) WHERE id = ?",
+            params: [id],
+          },
+        ]),
+      ).rejects.toMatchObject(refusal);
+      expect((await base.get("entry", id))!.amount).toBe(1);
+      expect(await base.audit("entry", id)).toHaveLength(1);
+      await expect(base.insert(anna, "constant", {})).rejects.toMatchObject({ code: "check", details: { rule: "never" } });
+    });
 
     test("a reversal keeps negating its original when its lines change", async () => {
       const { base, invoice } = await fresh();

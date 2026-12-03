@@ -336,6 +336,70 @@ retired generation can be removed once its drain committed with the switch
 and it is no longer the current backup; a lost cursor acknowledgement does
 not retain it indefinitely.
 
+### Configure Grids v2 table rules
+
+While `grids.v2_preview` is enabled, the table API exposes its rules at
+`/api/grids/v2/bases/:id/tables/:table/rules`. Read returns
+`{ "id": "entries", "schemaVersion": 3, "rules": {} }` and requires Read
+on the base. Rules refer to stable field identifiers.
+
+Send `{ "version": 3, "rules": { ... } }` to `POST …/rules/preview` to see
+the proposed schema version and any records that would fail the new rules.
+Preview changes nothing. `PUT …/rules` saves the whole rule configuration
+as one schema version and returns the saved rules. Both operations require
+Manage. A manager using read-only OAuth can preview; saving also requires
+the OAuth write or admin scope. A stale schema version returns HTTP 409.
+
+Rules use the same typed condition trees as the base schema, never SQL:
+
+```json
+{
+  "version": 3,
+  "rules": {
+    "checks": [{
+      "name": "positive",
+      "message": "Amount must be positive.",
+      "when": { "op": "gt", "args": [{ "ref": "amount" }, { "const": "0" }] }
+    }]
+  }
+}
+```
+
+Each condition tree has at most eight levels and 64 nodes, including numeric
+expressions inside comparisons. Unknown fields and invalid rule shapes
+return HTTP 400. Conditions support comparisons, `empty`, `and`, `or`, `not`
+and `draft`; `draft` requires finalization to be configured. A condition must
+hold on every write path. As in SQLite CHECK constraints, an empty comparison
+result passes; use required fields or an explicit emptiness check to reject it.
+
+The same configuration contains `finalise` (`sequenceField`, optional
+`requires`), `reversal` (`negate`, `invert.list`, `invert.column`) and `search`
+(field identifiers). Reversal requires finalization and at least one numeric
+field to negate. A table that can finalize keeps that mode and its number
+field. When finalization is first enabled, existing records become drafts and
+their sequence field must be empty; the preview identifies records that already
+hold a number. New rules must also be satisfied by existing finalized records;
+otherwise saving returns `SCHEMA_SCHEMA_ROWS` (HTTP 409), and the preview shows
+the affected record IDs.
+New requirements and reversal rules also check existing final records and
+links. A failed check returns HTTP 409 and preserves the previous schema and
+records. The engine repeats these checks under its writer lock; an open
+preview grants no exception. Open screens receive the existing schema-change
+invalidation after a successful save.
+Rule changes appear as `edit_rules` in schema history.
+
+A record write refused by a table rule returns HTTP 400 with `code: "CHECK"`,
+the rule's configured `message`, and, for example,
+`details: { "rule": "positive", "fields": ["amount"] }`. `fields` lists the
+distinct fields referenced by the rule, in expression order; it is omitted
+when a rule references no fields. For compound conditions, these are all
+referenced fields, rather than a diagnosis of which branch failed.
+Other validation errors keep their stable code and include available
+`details.field` and `details.row` values. Field and rule values are stable schema
+identifiers; `row` is a one-based position in a list field. An invalid list
+shape or a list exceeding its maximum length has no row position. Failed writes
+leave the record, history and number sequence unchanged.
+
 ### Finalize a record through the v2 API (preview)
 
 With `grids.v2_preview` enabled, a table that has a finalization rule accepts
@@ -379,8 +443,15 @@ text. Pass `after=42` for the next page. `limit` defaults to 100 and permits
 1–1000; `next: null` marks the end. A full final page may supply a cursor whose
 following page is empty. A request exceeding the base's response-size budget
 returns HTTP 413; retry with a smaller limit.
-Record IDs are not reused after deletion or after removing and recreating a
-table with the same name; retained history stays attached to its original ID.
+Record IDs are not reused after deletion, after removing and recreating a
+table with the same name, or after a backup restore. A restore keeps the IDs of
+records it brings back and reserves every ID issued by the generation it
+replaces, including records deleted there and tables absent from the backup.
+New records may therefore skip numbers; these IDs are independent of the
+gapless numbers assigned on finalization. Retained history stays attached to
+its original ID, and an old record link cannot identify a different new record.
+Removing a v2 table also removes its saved views and display settings. A new
+table with that name starts without those settings.
 
 ### Control record changes
 

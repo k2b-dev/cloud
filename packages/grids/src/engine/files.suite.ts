@@ -1,0 +1,321 @@
+import { Database } from "bun:sqlite";
+import { describe, expect, test } from "bun:test";
+import { GridsBase, importBase } from "./base";
+import { anna, ben, frozenClock } from "./engine.test-fixture";
+import { FILE_CHUNK } from "./files";
+import type { BaseSchema } from "./model";
+import { applySchema, retire } from "./schema-change";
+import { type BaseStore, GridsDbError, type Host } from "./store";
+
+const schema: BaseSchema = {
+  version: 1,
+  tables: [
+    {
+      name: "document",
+      label: "Documents",
+      fields: [
+        { name: "number", type: "sequence", prefix: "D-", width: 3 },
+        { name: "scan", type: "file" },
+      ],
+      rules: { finalise: { sequenceField: "number", requires: ["scan"] } },
+    },
+  ],
+};
+const budget = { bytes: 64 * 1024 * 1024 };
+const code = (p: Promise<unknown>) =>
+  p.then(
+    () => "ok",
+    (e: unknown) => (e instanceof GridsDbError ? e.code : Promise.reject(e)),
+  );
+
+export function filesSuite(host: Host) {
+  describe(`engine-owned file storage on ${host.kind}`, () => {
+    let n = 0;
+    const fresh = () => GridsBase.create(host, `files${n++}`, schema, frozenClock());
+    const upload = async (base: GridsBase, bytes = new TextEncoder().encode("a stable document"), name = "document.pdf") => {
+      const sha256 = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+      const chunks = Math.max(1, Math.ceil(bytes.byteLength / FILE_CHUNK));
+      for (let n = 0; n < chunks; n++)
+        await base.stageFileChunk(anna, { sha256, n, bytes: bytes.subarray(n * FILE_CHUNK, (n + 1) * FILE_CHUNK) });
+      await base.publishFile(anna, { sha256, type: "application/pdf", size: bytes.byteLength, chunks });
+      return { sha256, ref: `file:${sha256}:${name}`, bytes };
+    };
+    // These are trusted adapter calls, deliberately bypassing the helpers to prove SQLite guards.
+    const raw = async (base: GridsBase, sql: string, params: (string | number | null)[] = []) =>
+      base.store.transaction([
+        { sql: "UPDATE grids_context SET actor = ?, now = ? WHERE id = 1", params: [ben.id, "2026-12-03T10:00:00.000Z"] },
+        { sql, params },
+        { sql: "UPDATE grids_context SET actor = NULL, now = NULL WHERE id = 1" },
+      ]);
+
+    test("bootstrap respects rsql's 100-statement cap before publishing its schema marker", async () => {
+      const larger: BaseSchema = {
+        version: 1,
+        tables: Array.from({ length: 12 }, (_, i) => ({
+          name: `table_${i}`,
+          label: `Table ${i}`,
+          fields: [{ name: "value", type: "text" }],
+          rules: {},
+        })),
+      };
+      const base = await GridsBase.create(host, `files${n++}`, larger, frozenClock());
+      expect((await GridsBase.open(base.store, frozenClock())).schema.tables).toHaveLength(12);
+      expect(await base.store.query("SELECT sha256 FROM grids_files")).toEqual([]);
+    });
+
+    test("bounded BLOB chunks publish once, with engine stamps, including an empty file", async () => {
+      const base = await fresh();
+      for (const size of [0, FILE_CHUNK + 17]) {
+        const bytes = Uint8Array.from({ length: size }, (_, i) => i % 251);
+        const file = await upload(base, bytes);
+        const [meta] = await base.store.query(
+          "SELECT type, size, chunks, created_at, created_by, locked_at FROM grids_files WHERE sha256 = ?",
+          [file.sha256],
+        );
+        expect(meta).toMatchObject({
+          type: "application/pdf",
+          size,
+          chunks: Math.max(1, Math.ceil(size / FILE_CHUNK)),
+          created_by: anna.id,
+          locked_at: null,
+        });
+        expect(meta?.created_at).toMatch(/^2026-11-29T12:00:/);
+        const blocks = await base.store.query("SELECT hex(data) AS data FROM grids_file_chunks WHERE sha256 = ? ORDER BY n", [file.sha256]);
+        expect(Buffer.from(blocks.map((row) => String(row.data)).join(""), "hex").equals(bytes)).toBe(true);
+        expect(await base.readFileChunk(file.sha256, 0)).toEqual(bytes.subarray(0, FILE_CHUNK));
+        expect(
+          await code(
+            base.publishFile(ben, {
+              sha256: file.sha256,
+              type: "application/pdf",
+              size,
+              chunks: Math.max(1, Math.ceil(size / FILE_CHUNK)),
+            }),
+          ),
+        ).toBe("file_immutable");
+      }
+    });
+
+    test("warm open is one read; staging and publishing each use one bounded write turn", async () => {
+      const base = await fresh();
+      let reads = 0,
+        writes = 0;
+      const store: BaseStore = {
+        name: base.store.name,
+        query: (sql, params) => {
+          reads++;
+          return base.store.query(sql, params);
+        },
+        transaction: (statements) => {
+          expect(Buffer.byteLength(JSON.stringify({ statements }))).toBeLessThan(1024 * 1024);
+          writes++;
+          return base.store.transaction(statements);
+        },
+        exportFile: () => base.store.exportFile(),
+        duplicate: (target) => base.store.duplicate(target),
+      };
+      const opened = await GridsBase.open(store, frozenClock());
+      expect([reads, writes]).toEqual([1, 0]);
+      const bytes = new Uint8Array(FILE_CHUNK).fill(17);
+      const sha256 = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+      await opened.stageFileChunk(anna, { sha256, n: 0, bytes });
+      expect([reads, writes]).toEqual([1, 1]);
+      await opened.publishFile(anna, { sha256, type: "text/plain", size: bytes.byteLength, chunks: 1 });
+      expect([reads, writes]).toEqual([1, 2]);
+      expect(await opened.readFile(sha256)).toMatchObject({ sha256, type: "text/plain", size: FILE_CHUNK, chunks: 1 });
+      expect(await opened.readFileChunk(sha256, 0)).toEqual(bytes);
+      expect([reads, writes]).toEqual([3, 2]);
+      expect(await opened.discardFileChunks(anna, { sha256 })).toBe(0);
+      expect([reads, writes]).toEqual([3, 3]);
+    });
+
+    test("unpublished chunks stay unreadable and cleanup is bounded, retryable and publication-safe", async () => {
+      const base = await fresh();
+      const orphan = "a".repeat(64);
+      for (let n = 0; n < 3; n++) await base.stageFileChunk(anna, { sha256: orphan, n, bytes: new Uint8Array([n]) });
+      expect(await base.readFile(orphan)).toBeNull();
+      expect(await base.readFileChunk(orphan, 0)).toBeNull();
+      expect(await base.discardFileChunks(anna, { sha256: orphan, limit: 2 })).toBe(2);
+      expect(await base.discardFileChunks(anna, { sha256: orphan, limit: 2 })).toBe(1);
+      expect(await base.discardFileChunks(anna, { sha256: orphan })).toBe(0);
+      const file = await upload(base);
+      expect(await base.discardFileChunks(anna, { sha256: file.sha256 })).toBe(0);
+      expect(await base.readFileChunk(file.sha256, 0)).toEqual(file.bytes);
+      expect(await base.readFileChunk(file.sha256, 1)).toBeNull();
+      expect(await code(base.discardFileChunks(anna, { sha256: orphan, limit: 1001 }))).toBe("file");
+      expect(await base.store.query("SELECT actor, now FROM grids_context")).toEqual([{ actor: null, now: null }]);
+    });
+
+    test("drafts cannot reference unpublished files, including tables without finalisation and SQL writes", async () => {
+      const base = await GridsBase.create(
+        host,
+        `files${n++}`,
+        { version: 1, tables: [{ name: "draft", label: "Draft", rules: {}, fields: [{ name: "scan", type: "file" }] }] },
+        frozenClock(),
+      );
+      const sha256 = "f".repeat(64);
+      await base.stageFileChunk(anna, { sha256, n: 0, bytes: new Uint8Array([1]) });
+      const scan = `file:${sha256}:pending.pdf`;
+      const refusal = { code: "file_missing", details: { field: "scan" } };
+      await expect(base.insert(anna, "draft", { scan })).rejects.toMatchObject(refusal);
+      const id = await base.insert(anna, "draft", {});
+      await expect(base.update(anna, "draft", id, { scan })).rejects.toMatchObject(refusal);
+      await expect(
+        base.tx(anna, [
+          {
+            sql: "UPDATE draft SET scan = ?, revision = revision + 1, updated_at = (SELECT now FROM grids_context), updated_by = (SELECT actor FROM grids_context) WHERE id = ?",
+            params: [scan, id],
+          },
+        ]),
+      ).rejects.toMatchObject(refusal);
+      expect((await base.get("draft", id))?.scan).toBeNull();
+      expect(await base.audit("draft", id)).toHaveLength(1);
+    });
+
+    test("upload and cleanup writes retain schema and retired-generation fences", async () => {
+      const base = await fresh();
+      const stale = await GridsBase.open(base.store, frozenClock());
+      const sha256 = "a".repeat(64);
+      await applySchema(
+        base,
+        anna,
+        { ...base.schema, tables: base.schema.tables.map((table) => ({ ...table, label: "Renamed" })) },
+        { expectVersion: base.schema.version, backupName: "before_files" },
+      );
+      const writes = (target: GridsBase) => [
+        () => target.stageFileChunk(anna, { sha256, n: 0, bytes: new Uint8Array() }),
+        () => target.publishFile(anna, { sha256, type: "text/plain", size: 0, chunks: 1 }),
+        () => target.discardFileChunks(anna, { sha256 }),
+      ];
+      for (const write of writes(stale)) expect(await code(write())).toBe("schema_changed");
+      await retire(base.store, "files_restore");
+      for (const write of writes(base)) expect(await code(write())).toBe("restoring");
+      expect(await base.store.query("SELECT sha256 FROM grids_file_chunks")).toEqual([]);
+      expect(await base.store.query("SELECT actor, now FROM grids_context")).toEqual([{ actor: null, now: null }]);
+    });
+
+    test("incomplete and oversized blocks cannot publish a file; rollback leaves no header", async () => {
+      const base = await fresh();
+      const sha256 = "a".repeat(64);
+      await base.stageFileChunk(anna, { sha256, n: 1, bytes: new Uint8Array([1]) });
+      expect(await code(base.publishFile(anna, { sha256, type: "text/plain", size: 1, chunks: 1 }))).toBe("file_incomplete");
+      expect(await code(base.stageFileChunk(anna, { sha256, n: 0, bytes: new Uint8Array(FILE_CHUNK + 1) }))).toBe("file");
+      expect(await base.store.query("SELECT sha256 FROM grids_files")).toEqual([]);
+      expect(await code(base.tx(anna, [{ sql: "DELETE FROM grids_files" }]))).toBe("statement");
+    });
+
+    test("finalising locks bytes and metadata atomically on raw SQL paths as well as helpers", async () => {
+      const base = await fresh();
+      const file = await upload(base);
+      const id = await base.insert(anna, "document", { scan: file.ref });
+      const second = await base.insert(anna, "document", { scan: file.ref.replace("document.pdf", "alias.pdf") });
+      await base.finalise(ben, "document", id);
+      const [meta] = await base.store.query("SELECT locked_at, locked_by FROM grids_files WHERE sha256 = ?", [file.sha256]);
+      expect(meta?.locked_by).toBe(ben.id);
+      expect(meta?.locked_at).toBe((await base.get("document", id))?.finalised_at);
+      // The same content can be finalised a second time without altering its first lock.
+      await base.finalise(anna, "document", second);
+      for (const sql of [
+        "UPDATE grids_files SET type = 'changed/type' WHERE sha256 = ?",
+        "DELETE FROM grids_files WHERE sha256 = ?",
+        "UPDATE grids_files SET locked_at = NULL, locked_by = NULL WHERE sha256 = ?",
+        "DELETE FROM grids_file_chunks WHERE sha256 = ?",
+      ])
+        expect(await code(raw(base, sql, [file.sha256]))).toBe("file_locked");
+      expect(await code(raw(base, "UPDATE grids_file_chunks SET data = unhex('00') WHERE sha256 = ?", [file.sha256]))).toBe(
+        "file_immutable",
+      );
+      expect(
+        await code(raw(base, "INSERT OR REPLACE INTO grids_file_chunks (sha256, n, data) VALUES (?, 0, unhex('00'))", [file.sha256])),
+      ).toBe("file_immutable");
+      const [again] = await base.store.query("SELECT locked_at, locked_by FROM grids_files WHERE sha256 = ?", [file.sha256]);
+      expect(again).toEqual(meta);
+    });
+
+    test("raw SQL finalisation seals the same files, and forged stamps cannot publish headers", async () => {
+      const base = await fresh();
+      const file = await upload(base);
+      const id = await base.insert(anna, "document", { scan: file.ref });
+      await base.tx(ben, [
+        {
+          sql: "UPDATE document SET state = 'final', number = 'D-001', finalised_at = (SELECT now FROM grids_context), finalised_by = (SELECT actor FROM grids_context), updated_at = (SELECT now FROM grids_context), updated_by = (SELECT actor FROM grids_context), revision = revision + 1 WHERE id = ?",
+          params: [id],
+        },
+      ]);
+      const [meta] = await base.store.query("SELECT locked_by FROM grids_files WHERE sha256 = ?", [file.sha256]);
+      expect(meta?.locked_by).toBe(ben.id);
+      expect(
+        await code(
+          raw(
+            base,
+            "INSERT OR REPLACE INTO grids_files SELECT sha256, type, size, chunks, (SELECT now FROM grids_context), (SELECT actor FROM grids_context), NULL, NULL FROM grids_files",
+          ),
+        ),
+      ).toBe("file_immutable");
+      expect(
+        await code(base.store.transaction([{ sql: "INSERT INTO grids_file_chunks VALUES (?, 0, unhex(''))", params: ["b".repeat(64)] }])),
+      ).toBe("file_immutable");
+    });
+
+    test("a missing managed file refuses finalisation without consuming a number or audit", async () => {
+      const base = await fresh();
+      const file = await upload(base);
+      const id = await base.insert(anna, "document", { scan: file.ref });
+      // A damaged private file cannot be finalised even if a trusted adapter removed its header.
+      await raw(base, "DELETE FROM grids_files WHERE sha256 = ?", [file.sha256]);
+      expect(await code(base.finalise(ben, "document", id))).toBe("file_missing");
+      expect(await base.nextNumber("document")).toBe("D-001");
+      expect((await base.get("document", id))?.state).toBe("draft");
+      expect((await base.audit("document", id)).length).toBe(1);
+    });
+
+    test("backups and verified imports keep BLOBs, metadata and permanent file locks", async () => {
+      const base = await fresh();
+      const file = await upload(
+        base,
+        Uint8Array.from({ length: FILE_CHUNK + 17 }, (_, i) => i % 251),
+      );
+      const id = await base.insert(anna, "document", { scan: file.ref });
+      await base.finalise(ben, "document", id);
+      const backup = await base.store.duplicate(`backup${n++}`);
+      const copy = await importBase(host, `files${n++}`, await base.store.exportFile(), frozenClock(), budget);
+      for (const store of [backup, copy.store]) {
+        expect(await store.query("SELECT * FROM grids_files")).toEqual(await base.store.query("SELECT * FROM grids_files"));
+        expect(await store.query("SELECT sha256, n, hex(data) AS data FROM grids_file_chunks ORDER BY sha256, n")).toEqual(
+          await base.store.query("SELECT sha256, n, hex(data) AS data FROM grids_file_chunks ORDER BY sha256, n"),
+        );
+      }
+      expect(await code(raw(copy, "DELETE FROM grids_files WHERE sha256 = ?", [file.sha256]))).toBe("file_locked");
+    });
+
+    test("import verifies content hashes and completeness and reconstructs omitted locks", async () => {
+      const base = await fresh();
+      const file = await upload(base);
+      const id = await base.insert(anna, "document", { scan: file.ref });
+      await base.finalise(ben, "document", id);
+      const tamper = (bytes: Uint8Array, sql: string) => {
+        const db = Database.deserialize(bytes);
+        try {
+          db.run("PRAGMA ignore_check_constraints = ON");
+          for (const row of db.query<{ name: string }, []>("SELECT name FROM sqlite_schema WHERE type = 'trigger'").iterate())
+            db.run(`DROP TRIGGER "${row.name.replaceAll('"', '""')}"`);
+          db.run(sql);
+          return new Uint8Array(db.serialize());
+        } finally {
+          db.close();
+        }
+      };
+      const bytes = await base.store.exportFile();
+      for (const sql of [
+        "UPDATE grids_file_chunks SET data = zeroblob(length(data))",
+        "DELETE FROM grids_file_chunks",
+        `UPDATE grids_file_chunks SET data = zeroblob(${FILE_CHUNK + 1})`,
+        "DELETE FROM grids_files",
+      ])
+        expect(await code(importBase(host, `files${n++}`, tamper(bytes, sql), frozenClock(), budget))).toBe("import");
+      const unlocked = tamper(bytes, "UPDATE grids_files SET locked_at = NULL, locked_by = NULL");
+      const restored = await importBase(host, `files${n++}`, unlocked, frozenClock(), budget);
+      expect(await code(raw(restored, "DELETE FROM grids_files WHERE sha256 = ?", [file.sha256]))).toBe("file_locked");
+    });
+  });
+}
