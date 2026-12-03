@@ -3537,10 +3537,12 @@ export function ChatWorkspaceView(
       const message = listError() ?? (!archived() && systemList.status() === "failed" ? t().systemChatsFailed : null);
       return message ? new Error(message) : null;
     },
+    // The list's retry calls this too: it asks again the source that failed, the chats' page or the discussions, so a
+    // failure of the discussions is not answered with the chats' next page while the failure stays.
     loadMore: async () => {
-      if (hasMore()) await more();
-      else if (systemOpenEnd() && systemList.status() !== "loading")
-        await systemList.load(systemList.status() === "failed" ? systemList.more() : true);
+      if (!listError() && !archived() && systemList.status() === "failed") await systemList.load(systemList.more());
+      else if (hasMore()) await more();
+      else if (systemOpenEnd() && systemList.status() !== "loading") await systemList.load(true);
     },
   };
   /**
@@ -3569,7 +3571,9 @@ export function ChatWorkspaceView(
     const here = props.embedded ? resourceChat()?.id : undefined;
     return {
       rows: [...pinnedRows(), ...rest, ...systemRows()].filter((row) => row.id !== here),
-      empty: filter() === "unread" ? t().noUnreadChats : t().noneYet,
+      // "None" only once the discussions answered too: before they start (on the server and in the first render in the
+      // browser) the list stays without words rather than say there are none
+      empty: systemList.status() !== "ready" ? undefined : filter() === "unread" ? t().noUnreadChats : t().noneYet,
       paging: listPaging,
       restoreKey,
       lead: panelLead(),

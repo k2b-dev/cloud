@@ -744,3 +744,66 @@ test("a list without chats keeps its end until the discussions answered, says wh
     await close();
   }
 }, 60_000);
+
+/** Scrolls the chat list to its end, as far as it reaches now. */
+const toListEnd = (page: Page) =>
+  page.locator('[data-k2-part="VirtualList"]').evaluate((element) => {
+    let scroller = element.parentElement;
+    while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+    scroller?.scrollTo({ top: scroller.scrollHeight });
+  });
+
+// The retry at the list's end asks again what failed: with more pages of chats still to come, a failure of the
+// discussions is retried as such, not answered with the chats' next page while the failure stays.
+test("the list's retry asks the discussions again when they failed, also while more chats are to come", async () => {
+  harness.reset();
+  const end = harness.now();
+  for (let index = 0; index < 60; index++)
+    harness.addChat({
+      members: [nora],
+      name: `Bulk ${String(index).padStart(2, "0")}`,
+      count: 1,
+      end: new Date(end.getTime() - (10 + index) * 60_000),
+    });
+  const place = harness.addChat({ members: [nora, tobias], name: "Lager Süd", count: 1, end });
+  harness.setSystem(place, { type: "spaces.space", id: "Space-Lager-Sued" });
+  harness.failSystemChats(1);
+  const { page, errors, close } = await load("/app/chat", 1440, 900);
+  try {
+    const list = page.locator('[data-k2-part="VirtualList"]');
+    const asked = () => harness.systemRequests.filter((request) => request.path === "/api/chat/system-chats").length;
+    const retry = list.locator('.k2-virtual-end [data-k2-part="Failed"] button');
+    await toListEnd(page);
+    await retry.waitFor();
+    expect(asked()).toBe(1);
+    await retry.click();
+    await list.locator('[data-k2-part="Row"]', { hasText: "Lager Süd" }).waitFor({ state: "attached" });
+    expect(asked()).toBe(2);
+    await toListEnd(page);
+    await list.locator('[data-k2-part="Failed"]').waitFor({ state: "detached" });
+    // and the chats' next page still comes at the end
+    for (let round = 0; round < 10 && (await list.getByText("Bulk 59", { exact: true }).count()) === 0; round++) {
+      await toListEnd(page);
+      await settled(page);
+    }
+    await list.getByText("Bulk 59", { exact: true }).waitFor();
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
+// The discussions load in the browser: until they answered, the list says nothing about being empty, and then it does.
+test("a list without chats says there are none only once the discussions answered without any", async () => {
+  harness.reset();
+  const { page, errors, close } = await load("/app/chat", 1440, 900);
+  try {
+    const asked = () => harness.systemRequests.filter((request) => request.path === "/api/chat/system-chats").length;
+    await page.getByText("None yet", { exact: true }).waitFor();
+    expect(asked()).toBe(1);
+    expect(await page.locator('[data-k2-part="Loading"]').count()).toBe(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 60_000);
