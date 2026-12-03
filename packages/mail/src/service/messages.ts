@@ -1270,7 +1270,19 @@ const messageDetailDeliveryJoin = () => sql`
 
 /** One legacy source per reader request, using the repair lease and shared memory budget.
  * Healthy snapshots issue no extra SQL; repair errors require an explicit retry. */
-const repairMissingMessageText = async (mailboxId: string, rows: DbMessageDetail[], signal?: AbortSignal): Promise<DbMessageDetail[]> => {
+const repairMissingMessageText = async ({
+  mailboxId,
+  rows,
+  visibility,
+  preferredFolderId,
+  signal,
+}: {
+  mailboxId: string;
+  rows: DbMessageDetail[];
+  visibility: MailboxAccess;
+  preferredFolderId?: string | null;
+  signal?: AbortSignal;
+}): Promise<DbMessageDetail[]> => {
   const legacy = rows.find((row) => row.text_repair_needed);
   if (!legacy) return rows;
   const state = await repairMessageText({ messageId: legacy.id, signal });
@@ -1278,13 +1290,14 @@ const repairMissingMessageText = async (mailboxId: string, rows: DbMessageDetail
   const [current] = await sql<DbMessageDetail[]>`
     SELECT ${messageDetailSelect()}
     FROM mail.message_contents mc
-    ${messageSummaryJoins()}
+    ${messageSummaryJoins(preferredFolderId)}
     ${messageDetailAddressJoin()}
     ${messageDetailAttachmentJoin()}
     ${messageDetailDeliveryJoin()}
     WHERE mc.id = ${legacy.id}::uuid AND mc.mailbox_id = ${mailboxId}::uuid
+      AND ${messageVisibleTo(visibility, sql`mc.id`)}
   `;
-  return current ? rows.map((row) => (row.id === current.id ? current : row)) : rows;
+  return current ? rows.map((row) => (row.id === current.id ? current : row)) : rows.filter((row) => row.id !== legacy.id);
 };
 
 export const listConversationMessageDetails = async (params: {
@@ -1328,7 +1341,15 @@ export const listConversationMessageDetails = async (params: {
   return attachMessageMetadata(
     params.context,
     params.mailboxId,
-    (await repairMissingMessageText(params.mailboxId, rows, params.context.signal)).map(mapMessageDetail),
+    (
+      await repairMissingMessageText({
+        mailboxId: params.mailboxId,
+        rows,
+        visibility,
+        preferredFolderId: params.preferredFolderId,
+        signal: params.context.signal,
+      })
+    ).map(mapMessageDetail),
   );
 };
 
@@ -1357,11 +1378,14 @@ export const getMessage = async (params: {
       AND ${messageVisibleTo(visibility, sql`mc.id`)}
   `;
   if (!row) return fail(err.notFound("Message"));
-  const resolved = await attachMessageMetadata(
-    params.context,
-    params.mailboxId,
-    (await repairMissingMessageText(params.mailboxId, [row], params.context.signal)).map(mapMessageDetail),
-  );
+  const rows = await repairMissingMessageText({
+    mailboxId: params.mailboxId,
+    rows: [row],
+    visibility,
+    signal: params.context.signal,
+  });
+  if (!rows.length) return fail(err.notFound("Message"));
+  const resolved = await attachMessageMetadata(params.context, params.mailboxId, rows.map(mapMessageDetail));
   return resolved.ok ? ok(resolved.data[0]!) : resolved;
 };
 

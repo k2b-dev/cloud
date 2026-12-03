@@ -17,7 +17,12 @@ const whitespace =
 /** Queries in this module and the detail reader use the same `mc` alias. */
 export const missingMessageTextSql = (retry = false) => sql`(
   mc.hydration_status = 'complete' AND mc.source_blob_id IS NOT NULL AND mc.sanitized_html IS NOT NULL
-  AND (mc.plain_text IS NULL OR (mc.plain_text <> '' AND btrim(mc.plain_text, ${whitespace}) = ''))
+  AND CASE
+    WHEN mc.plain_text IS NULL THEN true
+    WHEN octet_length(mc.plain_text) = 0 THEN false
+    WHEN btrim(substr(mc.plain_text, 1, 64), ${whitespace}) <> '' THEN false
+    ELSE btrim(mc.plain_text, ${whitespace}) = ''
+  END
   AND (${retry} OR mc.hydration_error_code IS DISTINCT FROM ${MESSAGE_TEXT_REPAIR_FAILED})
 )`;
 
@@ -29,8 +34,9 @@ const repairTextProjection = async (params: {
   signal?: AbortSignal;
 }): Promise<"repaired" | "failed" | "skipped"> => {
   params.signal?.throwIfAborted();
-  const [message] = await sql<{ mailbox_id: string; source_blob_id: string; size_bytes: string | number }[]>`
-    SELECT mc.mailbox_id, mc.source_blob_id, mc.size_bytes FROM mail.message_contents mc
+  const [message] = await sql<{ mailbox_id: string; source_blob_id: string; size_bytes: string | number; html_bytes: number }[]>`
+    SELECT mc.mailbox_id, mc.source_blob_id, mc.size_bytes, octet_length(mc.sanitized_html) AS html_bytes
+    FROM mail.message_contents mc
     WHERE mc.id = ${params.messageId}::uuid AND ${missingMessageTextSql(params.retry)}
   `;
   if (!message) return "skipped";
@@ -39,8 +45,9 @@ const repairTextProjection = async (params: {
     const sourceBytes = Number(message.size_bytes);
     await withProcessingMemory(
       {
-        // Legacy MIME metadata can be incomplete. Budget conservatively from the entire source.
-        weightBytes: estimateHydrationWorkingSet({ sourceBytes, htmlBytes: sourceBytes }) || 1,
+        // Keep the source allowance for parsing, with headroom over the stored HTML projection.
+        weightBytes:
+          estimateHydrationWorkingSet({ sourceBytes, htmlBytes: Math.min(MAX_HYDRATION_HTML_LENGTH, 2 * message.html_bytes) }) || 1,
         label: "text-repair",
         signal: params.signal,
       },

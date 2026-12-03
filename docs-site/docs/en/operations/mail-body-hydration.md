@@ -57,18 +57,18 @@ A single stored HTML part does not prove that the MIME boundary was misread.
 Older messages can have an exact stored source and HTML but no readable text,
 while already marked `complete`. Reading a message repairs that text, its
 plain-text part, and its body search index from the exact source. A conversation
-read repairs at most one such message per request. The source stays unchanged;
-no provider connection or backfill command is needed. A repaired message with
-no text, such as an empty HTML part, is recorded as empty and is not repaired
-again on every read.
+read repairs at most one such message per request. The source stays unchanged.
+Opened messages need no provider connection or separate command. A repaired
+message with no text, such as an empty HTML part, is recorded as empty and is
+not repaired again on every read.
 
 This text repair preserves the message's `complete` status, conversation work
 state, snooze, revision, activity, receipts, HTML and attachments. It does not
 repeat message merging or attachment extraction. Request cancellation also
 cancels a repair waiting for processing memory.
 
-To repair unopened messages for search, previews and agents, an administrator
-can run the existing maintenance command:
+After updating Mail, an administrator should repair unopened messages for
+search, previews and agents with the existing maintenance command:
 
 ```bash
 cld mail repair hydration --mailbox Mail01 --wait

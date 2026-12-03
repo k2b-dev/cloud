@@ -3,7 +3,7 @@ import { Readable } from "node:stream";
 import { sql } from "@k2b/cloud";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
-import { newShortId } from "../lib/short-id";
+import { testShortId } from "../../../../scripts/fixtures/test-short-id";
 import type { MailRequestContext } from "./auth";
 import { createMailCommand } from "./commands";
 import { createMailbox } from "./mailboxes";
@@ -12,8 +12,10 @@ import { createBlobReadable, storeReadableBlob } from "./message-blobs";
 import { requestMessageBody } from "./message-body-request";
 import { hydrateMessageFromSource } from "./message-hydration";
 import { inspectMessage } from "./message-inspector";
-import { repairMailboxMessageTexts, repairMessageText } from "./message-text-repair";
+import { MAX_HYDRATION_HTML_LENGTH } from "./message-text-projection";
+import { missingMessageTextSql, repairMailboxMessageTexts, repairMessageText } from "./message-text-repair";
 import { getMessage, listConversationMessageDetails } from "./messages";
+import { getOperatorActionEligibility } from "./operator-actions";
 import {
   estimateHydrationWorkingSet,
   MAIL_PROCESSING_MEMORY_BUDGET_BYTES,
@@ -31,7 +33,7 @@ suite("Mail multipart source to authorized reader", () => {
   beforeAll(async () => {
     const [user] = await sql<{ id: string; uid: string }[]>`
       INSERT INTO auth.users (uid, provider, profile, display_name)
-      VALUES (${`multipart-${newShortId()}`}, 'local', 'user', 'Multipart reader') RETURNING id, uid
+      VALUES (${`multipart-${testShortId()}`}, 'local', 'user', 'Multipart reader') RETURNING id, uid
     `;
     if (!user) throw new Error("Missing fixture user");
     context = {
@@ -76,7 +78,7 @@ suite("Mail multipart source to authorized reader", () => {
       { boundary: "Apple-Mail-Related.12", eol: "\r\n", folded: true, quoted: true, related: true },
     ].flatMap((variant) => ["present", "empty", "absent"].map((plain) => ({ ...variant, plain }))),
   )("reads $boundary (plain=$plain, folded=$folded, quoted=$quoted, related=$related)", async (variant) => {
-    const token = newShortId();
+    const token = testShortId();
     const boundary = variant.boundary;
     const alternative = [
       `Content-Type: multipart/alternative;${variant.folded ? variant.eol + "\t" : " "}boundary=${variant.quoted ? `"${boundary}"` : boundary}`,
@@ -116,7 +118,7 @@ suite("Mail multipart source to authorized reader", () => {
     const [message] = await sql<{ id: string }[]>`
       INSERT INTO mail.message_contents
         (short_id, mailbox_id, message_id, internal_date, size_bytes, content_hash, hydration_status, mime_structure)
-      VALUES (${newShortId()}, ${mailboxId}::uuid, ${`<${token}@example.test>`}, ${new Date("2026-12-01T10:00:00Z")},
+      VALUES (${testShortId()}, ${mailboxId}::uuid, ${`<${token}@example.test>`}, ${new Date("2026-12-01T10:00:00Z")},
         ${source.length}, ${token.padEnd(64, "0")}, 'headers', ${{ type: "multipart/alternative" }}::jsonb) RETURNING id
     `;
     if (!message) throw new Error("Missing fixture message");
@@ -141,6 +143,89 @@ suite("Mail multipart source to authorized reader", () => {
       hydration_error_code = NULL
       WHERE id = ${fixture.id}::uuid`;
   };
+
+  test("hydration eligibility short-circuits and guards full text trimming behind a prefix check", async () => {
+    const mailbox = await createMailbox(context, { name: "Eligibility projection budget" });
+    if (!mailbox.ok) throw new Error(mailbox.error.message);
+    const [template] = await sql`SELECT source_blob_id FROM mail.message_contents WHERE id = ${hydrated[2]!.id}::uuid`;
+    const ids: string[] = [];
+    for (const plain of ["Readable " + "x".repeat(256 * 1024), " ".repeat(128) + "Readable", "", "\u00a0".repeat(128)]) {
+      const [row] = await sql<{ id: string }[]>`INSERT INTO mail.message_contents
+        (short_id, mailbox_id, internal_date, content_hash, size_bytes, source_blob_id, sanitized_html, plain_text, hydration_status)
+        VALUES (${testShortId()}, ${mailbox.data.id}::uuid, ${new Date("2026-12-01T10:00:00Z")}, ${testShortId().padEnd(64, "0")},
+          128, ${template!.source_blob_id}::uuid, '<p>Fixture</p>', ${plain}, 'complete') RETURNING id`;
+      ids.push(row!.id);
+    }
+    const candidates = await sql<{ id: string }[]>`SELECT mc.id FROM mail.message_contents mc
+      WHERE mc.mailbox_id = ${mailbox.data.id}::uuid AND ${missingMessageTextSql(true)}`;
+    expect(candidates.map((row) => row.id)).toEqual([ids[3]!]);
+    const eligibility = () =>
+      getOperatorActionEligibility({
+        mailboxId: mailbox.data.id,
+        input: { kind: "hydrate_missing", idempotencyKey: "eligibility-budget" },
+      });
+    const meter = await meterSql();
+    try {
+      const statements = await meter.during(async () => expect((await eligibility()).eligible).toBe(true));
+      expect(statements).toHaveLength(2);
+      expect(statements[1]).toStartWith("SELECT EXISTS (SELECT 1 FROM mail.message_contents mc WHERE");
+    } finally {
+      await meter.close();
+    }
+    const plan = JSON.stringify(
+      await sql`EXPLAIN (VERBOSE, FORMAT JSON) SELECT mc.id FROM mail.message_contents mc
+      WHERE mc.mailbox_id = ${mailbox.data.id}::uuid AND ${missingMessageTextSql(true)}`,
+    );
+    // CASE preserves evaluation order in PostgreSQL; an AND alone may be reordered.
+    expect(plan).toContain("CASE WHEN");
+    expect(plan).toContain("octet_length(mc.plain_text)");
+    expect(plan).toContain("btrim(substr(mc.plain_text, 1, 64)");
+    expect(plan).toContain("ELSE (btrim(mc.plain_text,");
+    await sql`UPDATE mail.message_contents SET plain_text = '' WHERE id = ${ids[3]!}::uuid`;
+    expect((await eligibility()).eligible).toBe(false);
+  });
+
+  test("text repair retains the preferred placement when a message has two folder copies", async () => {
+    const mailbox = await createMailbox(context, { name: "Preferred placement repair" });
+    if (!mailbox.ok) throw new Error(mailbox.error.message);
+    const mailboxId = mailbox.data.id;
+    const template = hydrated[3]!;
+    const fixture = { ...(await messageFromSource(template.source, mailboxId)), token: template.token };
+    const [resource] = await sql<{ id: string }[]>`INSERT INTO mail.remote_resources
+      (mailbox_id, remote_locator, server_identity, scope_fingerprint, status)
+      VALUES (${mailboxId}::uuid, '{}'::jsonb, '{}'::jsonb, ${testShortId().padEnd(64, "0")}, 'active') RETURNING id`;
+    const folders: string[] = [];
+    for (const [index, name] of ["First", "Second"].entries()) {
+      const [folder] = await sql<{ id: string }[]>`INSERT INTO mail.folders
+        (short_id, remote_resource_id, stable_key, name, role)
+        VALUES (${testShortId()}, ${resource!.id}::uuid, ${name}, ${name}, 'other') RETURNING id`;
+      folders.push(folder!.id);
+      const [ref] = await sql<{ id: string }[]>`INSERT INTO mail.remote_message_refs (folder_id, message_id, uid_validity, uid)
+        VALUES (${folder!.id}::uuid, ${fixture.id}::uuid, 1, ${index + 1}) RETURNING id`;
+      await sql`INSERT INTO mail.message_placements (remote_message_ref_id, folder_id, message_id, flags, keywords, updated_at)
+        VALUES (${ref!.id}::uuid, ${folder!.id}::uuid, ${fixture.id}::uuid,
+          ${index === 0 ? "{\\\\Seen}" : "{\\\\Flagged}"}::text[], ${index === 0 ? "{first}" : "{second}"}::text[],
+          ${new Date(`2026-12-0${index + 1}T10:00:00Z`)})`;
+    }
+    const [conversation] = await sql<{ id: string }[]>`INSERT INTO mail.conversations (short_id, mailbox_id, subject, latest_message_at)
+      VALUES (${testShortId()}, ${mailboxId}::uuid, 'Two placements', ${new Date("2026-12-01T10:00:00Z")}) RETURNING id`;
+    await sql`INSERT INTO mail.conversation_messages (conversation_id, message_id, position)
+      VALUES (${conversation!.id}::uuid, ${fixture.id}::uuid, 0)`;
+    for (const folderId of folders) {
+      const read = () =>
+        listConversationMessageDetails({ context, mailboxId, conversationId: conversation!.id, preferredFolderId: folderId });
+      const before = await read();
+      if (!before.ok) throw new Error(before.error.message);
+      expect(before.data[0]?.folderId).toBe(folderId);
+      await legacy(fixture);
+      const after = await read();
+      if (!after.ok) throw new Error(after.error.message);
+      expect(after.data[0]?.folderId).toBe(folderId);
+      expect(after.data[0]?.flags).toEqual(before.data[0]?.flags);
+      expect(after.data[0]?.keywords).toEqual(before.data[0]?.keywords);
+      expect(after.data[0]?.plainText).toContain(fixture.token);
+    }
+  });
 
   test("an old one-part complete message heals from stored source, including its body search index", async () => {
     const fixture = hydrated[2]!;
@@ -172,7 +257,7 @@ suite("Mail multipart source to authorized reader", () => {
     await legacy(first, " \n\t");
     await legacy(second);
     const [conversation] = await sql<{ id: string }[]>`INSERT INTO mail.conversations (short_id, mailbox_id, subject, latest_message_at)
-      VALUES (${newShortId()}, ${mailboxId}::uuid, 'Legacy alternatives', ${new Date("2026-12-01T10:00:00Z")}) RETURNING id`;
+      VALUES (${testShortId()}, ${mailboxId}::uuid, 'Legacy alternatives', ${new Date("2026-12-01T10:00:00Z")}) RETURNING id`;
     if (!conversation) throw new Error("Missing fixture conversation");
     for (const fixture of [first, second]) {
       await sql`INSERT INTO mail.conversation_messages (conversation_id, message_id, position)
@@ -321,7 +406,7 @@ suite("Mail multipart source to authorized reader", () => {
     await sql`DELETE FROM mail.conversation_messages WHERE message_id = ${fixture.id}::uuid`;
     const [conversation] = await sql<{ id: string }[]>`INSERT INTO mail.conversations
       (short_id, mailbox_id, subject, latest_message_at, work_status, snoozed_until)
-      VALUES (${newShortId()}, ${mailboxId}::uuid, 'Already processed', ${new Date("2026-12-01T10:00:00Z")}, ${status},
+      VALUES (${testShortId()}, ${mailboxId}::uuid, 'Already processed', ${new Date("2026-12-01T10:00:00Z")}, ${status},
         ${snooze}::timestamptz) RETURNING id`;
     if (!conversation) throw new Error("Missing fixture conversation");
     await sql`INSERT INTO mail.conversation_messages (conversation_id, message_id, position, status_covered)
@@ -377,7 +462,8 @@ suite("Mail multipart source to authorized reader", () => {
     const reading = getMessage({ context: { ...context, signal: controller.signal }, mailboxId, messageId: fixture.id });
     void reading.catch(() => undefined);
     try {
-      for (let tick = 0; tick < 1000 && processingMemoryState().waiting === 0; tick++) await Bun.sleep(1);
+      const deadline = performance.now() + 10_000;
+      while (processingMemoryState().waiting === 0 && performance.now() < deadline) await Bun.sleep(10);
       expect(processingMemoryState().waiting).toBe(1);
       controller.abort(new Error("Reader disconnected"));
       await expect(reading).rejects.toThrow("Reader disconnected");
@@ -392,13 +478,13 @@ suite("Mail multipart source to authorized reader", () => {
       await reading.catch(() => undefined);
     }
     expect(await repairMessageText({ messageId: fixture.id })).toBe("repaired");
-  });
+  }, 15_000);
 
   const messageFromSource = async (source: Buffer, targetMailboxId: string) => {
     const [message] = await sql<{ id: string }[]>`INSERT INTO mail.message_contents
       (short_id, mailbox_id, message_id, internal_date, size_bytes, content_hash, hydration_status)
-      VALUES (${newShortId()}, ${targetMailboxId}::uuid, ${`<${newShortId()}@example.test>`}, ${new Date("2026-12-01T10:00:00Z")},
-        ${source.length}, ${newShortId().padEnd(64, "0")}, 'headers') RETURNING id`;
+      VALUES (${testShortId()}, ${targetMailboxId}::uuid, ${`<${testShortId()}@example.test>`}, ${new Date("2026-12-01T10:00:00Z")},
+        ${source.length}, ${testShortId().padEnd(64, "0")}, 'headers') RETURNING id`;
     if (!message) throw new Error("Missing fixture message");
     await hydrateMessageFromSource({ messageId: message.id, source: Readable.from([source]) });
     return { id: message.id, source, token: "Synthetic" };
@@ -429,7 +515,7 @@ suite("Mail multipart source to authorized reader", () => {
       ];
       const source = Buffer.from(
         [
-          `Message-ID: <${newShortId()}@example.test>`,
+          `Message-ID: <${testShortId()}@example.test>`,
           "From: sender@example.test",
           "To: reader@example.test",
           "Subject: Synthetic structure",
@@ -471,22 +557,25 @@ suite("Mail multipart source to authorized reader", () => {
       expect(original.data.plainText).toContain(`Synthetic ${kind} message.`);
       const attachmentRows = () => sql`SELECT * FROM mail.attachments WHERE message_id = ${fixture.id}::uuid`;
       const attachments = await attachmentRows();
+      const [projection] = await sql<{ html_bytes: number }[]>`SELECT octet_length(sanitized_html) AS html_bytes
+        FROM mail.message_contents WHERE id = ${fixture.id}::uuid`;
+      const repairWeight = estimateHydrationWorkingSet({
+        sourceBytes: source.length,
+        htmlBytes: Math.min(MAX_HYDRATION_HTML_LENGTH, 2 * projection!.html_bytes),
+      });
       await legacy(fixture);
       resetProcessingMemoryHighWater();
       const repaired = await getMessage({ context, mailboxId: targetMailboxId, messageId: fixture.id });
       if (!repaired.ok) throw new Error(repaired.error.message);
       expect(repaired.data.plainText).toContain(`Synthetic ${kind} message.`);
       expect(await attachmentRows()).toEqual(attachments);
-      if (kind === "gmx")
-        expect(processingMemoryState().largestAloneBytes).toBe(
-          estimateHydrationWorkingSet({ sourceBytes: source.length, htmlBytes: source.length }),
-        );
+      if (kind === "gmx") expect(processingMemoryState().largestAloneBytes).toBe(repairWeight);
       await legacy(fixture);
       resetProcessingMemoryHighWater();
       const command = await createMailCommand({
         context,
         mailboxId: targetMailboxId,
-        input: { kind: "hydrate_missing", idempotencyKey: `text-${newShortId()}` },
+        input: { kind: "hydrate_missing", idempotencyKey: `text-${testShortId()}` },
         enqueue: false,
       });
       if (!command.ok) throw new Error(command.error.message);
@@ -496,10 +585,7 @@ suite("Mail multipart source to authorized reader", () => {
       expect(stored?.plain_text).toContain(`Synthetic ${kind} message.`);
       expect(stored?.hydration_status).toBe("complete");
       expect(await attachmentRows()).toEqual(attachments);
-      if (kind === "gmx")
-        expect(processingMemoryState().largestAloneBytes).toBe(
-          estimateHydrationWorkingSet({ sourceBytes: source.length, htmlBytes: source.length }),
-        );
+      if (kind === "gmx") expect(processingMemoryState().largestAloneBytes).toBe(repairWeight);
     },
     60_000,
   );
@@ -509,11 +595,13 @@ suite("Mail multipart source to authorized reader", () => {
     if (!mailbox.ok) throw new Error(mailbox.error.message);
     const [template] = await sql`SELECT source_blob_id, sanitized_html, size_bytes FROM mail.message_contents
       WHERE id = ${hydrated[1]!.id}::uuid`;
+    const shortIds = Array.from({ length: 501 }, () => testShortId());
     const ids = await sql<{ id: string }[]>`INSERT INTO mail.message_contents
       (short_id, mailbox_id, internal_date, content_hash, size_bytes, source_blob_id, sanitized_html, hydration_status)
-      SELECT substring(md5(index::text), 1, 6), ${mailbox.data.id}::uuid, ${new Date("2026-12-01T10:00:00Z")},
-        md5(index::text) || md5(index::text), ${template!.size_bytes}, ${template!.source_blob_id}::uuid,
-        ${template!.sanitized_html}, 'complete' FROM generate_series(1, 501) index RETURNING id`;
+      SELECT fixture.short_id, ${mailbox.data.id}::uuid, ${new Date("2026-12-01T10:00:00Z")},
+        md5(fixture.short_id) || md5(fixture.short_id), ${template!.size_bytes}, ${template!.source_blob_id}::uuid,
+        ${template!.sanitized_html}, 'complete'
+      FROM jsonb_array_elements_text(${shortIds}::jsonb) AS fixture(short_id) RETURNING id`;
     expect(ids).toHaveLength(501);
     let heartbeats = 0;
     const meter = await meterSql();
