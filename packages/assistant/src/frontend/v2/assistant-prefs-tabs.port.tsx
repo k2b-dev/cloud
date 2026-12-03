@@ -434,7 +434,7 @@ export function SkillsTab(props: { refreshKey: number; onOpenEditor: (request: A
                         <i class="ti ti-sparkles" />
                       </span>
                       <span class="gs-main gs-main--line">
-                        <button type="button" class="gs-nm gs-link" onClick={() => props.onOpenEditor({ skillId: skill.id })}>
+                        <button type="button" class="gs-nm gs-open" onClick={() => props.onOpenEditor({ skillId: skill.id })}>
                           {skill.name}
                         </button>
                         <span class="gs-meta" title={meta(skill)}>
