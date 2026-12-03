@@ -35,6 +35,34 @@ test("time zone rules accept only yearly observances", () => {
   expect(result.stdout.trim()).toBe("Calendar time zone definition is invalid");
 }, 5_000);
 
+test("uses only standard and daylight observances", () => {
+  const zone = "Custom Partner Time";
+  for (const name of ["X-OBSERVANCE", "VALARM"]) {
+    const extra = [
+      `BEGIN:${name}`,
+      "DTSTART:16010101T030000",
+      "TZOFFSETFROM:+0200",
+      "TZOFFSETTO:+0100",
+      "RRULE:FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30",
+      `END:${name}`,
+    ].join("\r\n");
+    const calendar = exchangeInvitation.replaceAll("W. Europe Standard Time", zone).replace("END:VTIMEZONE", `${extra}\r\nEND:VTIMEZONE`);
+    const result = spawnSync(
+      process.execPath,
+      [
+        "--no-env-file",
+        "-e",
+        `import { calendarDateInTimeZone } from ${JSON.stringify(new URL("./calendar-timezones.ts", import.meta.url).pathname)};
+        console.log(calendarDateInTimeZone(Date.UTC(2026, 11, 10, 9), ${JSON.stringify(zone)}, await Bun.stdin.text()).toISOString());`,
+      ],
+      { input: calendar, encoding: "utf8", timeout: 2_000, killSignal: "SIGKILL" },
+    );
+    expect(result.error).toBeUndefined();
+    expect(result.status).toBe(0);
+    expect(result.stdout.trim()).toBe("2026-12-10T08:00:00.000Z");
+  }
+}, 5_000);
+
 test("maps common Windows zones through CLDR with winter and summer offsets", () => {
   for (const [zone, winter, summer] of [
     ["W. Europe Standard Time", "08:00", "07:00"],
