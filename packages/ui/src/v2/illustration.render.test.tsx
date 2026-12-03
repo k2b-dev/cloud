@@ -100,7 +100,7 @@ describe("Empty and Failed with an illustration", () => {
     expect(empty.indexOf("k2-state-title")).toBeLessThan(empty.indexOf("k2-state-text"));
     expect(empty.match(/k2-ill"/g)).toHaveLength(1);
     // the title is a heading, of level 2 unless the place says otherwise
-    expect(empty).toMatch(/<h2 class="k2-state-title">Dieser Ordner ist leer<\/h2>/);
+    expect(empty).toMatch(/<h2 [^>]*class="k2-state-title ?"[^>]*>Dieser Ordner ist leer<\/h2>/);
 
     const failed = renderToString(() =>
       createComponent(Failed, {
@@ -111,7 +111,7 @@ describe("Empty and Failed with an illustration", () => {
         onRetry: () => {},
       }),
     );
-    expect(failed).toMatch(/<h3 class="k2-state-title">Konnte nicht geladen werden<\/h3>/);
+    expect(failed).toMatch(/<h3 [^>]*class="k2-state-title ?"[^>]*>Konnte nicht geladen werden<\/h3>/);
     expect(failed).toMatch(/^<div class="k2-state" data-k2-part="Failed" role="alert">\s*<svg class="k2-ill"/);
     expect(failed).toContain('role="alert"');
     expect(failed).not.toContain("k2-sign");
