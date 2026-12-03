@@ -10,7 +10,7 @@ export async function defineTransferSchema(db: SQL): Promise<void> {
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
       owner text NOT NULL,
       subject jsonb NOT NULL,
-      actor_id text NOT NULL,
+      actor_id text,
       actor_user_id uuid,
       request_key uuid NOT NULL,
       kind text NOT NULL CHECK (kind IN ('export','import')),
@@ -27,7 +27,7 @@ export async function defineTransferSchema(db: SQL): Promise<void> {
       stage text NOT NULL DEFAULT 'upload' CHECK (stage IN ('upload','snapshot','validate','install','publish','done')),
       attempt integer NOT NULL DEFAULT 1,
       recoveries integer NOT NULL DEFAULT 0,
-      reserved_bytes bigint NOT NULL,
+      reserved_bytes bigint NOT NULL DEFAULT 0,
       dispatched_at timestamptz,
       queue_failed_at timestamptz,
       checks jsonb NOT NULL DEFAULT '[]',
@@ -40,6 +40,21 @@ export async function defineTransferSchema(db: SQL): Promise<void> {
       UNIQUE(owner,request_key)
     )
   `.simple();
+  // The import core can deploy first. Older intents have no recoverable actor UID;
+  // preserve their known user identity rather than inventing an actor from their owner.
+  await db`ALTER TABLE grids.v2_transfers
+    ADD COLUMN IF NOT EXISTS actor_id text,
+    ADD COLUMN IF NOT EXISTS recoveries integer NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS reserved_bytes bigint NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS dispatched_at timestamptz,
+    ADD COLUMN IF NOT EXISTS queue_failed_at timestamptz`.simple();
+  await db`UPDATE grids.v2_transfers SET reserved_bytes=greatest(1048576,
+      CASE WHEN kind='export' AND status<>'ready' THEN max_bytes
+        WHEN kind='export' THEN bytes ELSE expected_bytes END)
+    WHERE reserved_bytes=0 AND expires_at>now() AND status<>'expired'
+      AND (kind='export' OR status<>'ready')`;
+  await db`INSERT INTO grids.v2_transfer_owners(owner) SELECT DISTINCT owner FROM grids.v2_transfers
+    ON CONFLICT(owner) DO NOTHING`;
   await createIndexes(db, "grids.v2_transfer_owners", [{ name: "v2_transfer_owners_fair", definition: "(last_served_at,owner)" }]);
   await db`
     CREATE TABLE IF NOT EXISTS grids.v2_transfer_chunks (

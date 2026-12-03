@@ -32,7 +32,7 @@ export type TransferRow = {
   id: string;
   owner: string;
   subject: AccessSubject;
-  actor_id: string;
+  actor_id: string | null;
   actor_user_id: string | null;
   kind: Transfer["kind"];
   source_base_id: string | null;
@@ -358,7 +358,7 @@ export async function publishImportedBase(row: TransferRow, token: string): Prom
       {
         action: "grids.v2_base.import",
         outcome: "allowed",
-        actor: { userId: row.actor_user_id ?? undefined, uid: row.actor_id },
+        actor: { userId: row.actor_user_id ?? undefined, uid: row.actor_id ?? undefined },
         target: { type: "grids_v2_base", id: row.target_base_id! },
         metadata: { transferId: row.id },
       },

@@ -141,7 +141,11 @@ or open-slot budget returns 429 with
 
 Deploy the transfer schema with Grids. NATS JetStream runs the transfer job;
 Postgres stores its durable intent, progress and bounded file chunks. Domain
-state commits before submission. A maintenance-aware recovery pass examines
+state commits before submission. Upgrading from the import-core schema adds
+the dispatch and reservation columns, initializes retained-file reservations
+and preserves existing uploaded chunks. Older intents retain their known user
+identity; a missing historical actor UID is never inferred from their owner.
+A maintenance-aware recovery pass examines
 at most 100 stale claims and 100 expired files each minute, then dispatches
 one job. A durable dispatch slot selects the least recently served owner,
 then that owner's oldest job. One owner cannot queue all its jobs ahead of
