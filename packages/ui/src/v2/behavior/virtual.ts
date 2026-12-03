@@ -106,7 +106,11 @@ export const VIRTUAL_PREFETCH_PX = 600;
 export const virtualTailHeight = (rowHeight: number, failed: boolean) => (failed ? heights.status : 3 * rowHeight);
 
 export type VirtualOptions = {
-  /** Stable within the URL; stores offset and loaded count, never domain data, for reload/back. */
+  /**
+   * Stable within the URL; stores offset and loaded count, never domain data, for reload/back. The place is kept under
+   * the address the page shows when it is saved, so a list keeps it after the address changed in place (another chat
+   * opened, a filter chosen) and a reload.
+   */
   restoreKey: string;
 };
 
@@ -173,7 +177,14 @@ export const useVirtualRows = (options: {
   let scroller: HTMLElement | undefined;
   let core: ReturnType<typeof createVirtualizer> | undefined;
   let frame = 0;
-  let storageKey: string | undefined;
+  /**
+   * Where the list keeps its place: its `restoreKey` on the address the page shows now, read each time it is saved, so
+   * an address that changed in place (another chat, a filter) is the one a reload finds it under.
+   */
+  const storageKey = () => {
+    const key = options.restoreKey?.();
+    return key ? `k2-virtual:${location.pathname}${location.search}:${key}` : undefined;
+  };
   let saved: { offset: number; count: number } | undefined;
   let recycling = false;
   let recycleVersion = 0;
@@ -247,9 +258,10 @@ export const useVirtualRows = (options: {
     if (!frame) frame = requestAnimationFrame(read);
   };
   const save = () => {
-    if (!storageKey || !saved || restore()) return;
+    const key = storageKey();
+    if (!key || !saved || restore()) return;
     try {
-      sessionStorage.setItem(storageKey, JSON.stringify(saved));
+      sessionStorage.setItem(key, JSON.stringify(saved));
     } catch {
       /* Storage is optional. */
     }
@@ -327,11 +339,10 @@ export const useVirtualRows = (options: {
         connect(chooseScroller());
         place();
       };
-      const key = options.restoreKey?.();
+      const key = untrack(storageKey);
       if (key) {
-        storageKey = `k2-virtual:${location.pathname}${location.search}:${key}`;
         try {
-          const value: unknown = JSON.parse(sessionStorage.getItem(storageKey) ?? "null");
+          const value: unknown = JSON.parse(sessionStorage.getItem(key) ?? "null");
           if (
             value &&
             typeof value === "object" &&

@@ -451,8 +451,8 @@ const GroupBody = (props: {
                   lines={1}
                   paging={list}
                 >
-                  {(entry, index) => (
-                    <div class="pl-line" data-port="" data-last={index === entries().length - 1 && !list.hasMore() ? "" : undefined}>
+                  {(entry, _index, position) => (
+                    <div class="pl-line" data-port="" data-last={position() === entries().length - 1 && !list.hasMore() ? "" : undefined}>
                       <LineWords
                         lead={<Sign entry={entry} />}
                         name={entry.name}

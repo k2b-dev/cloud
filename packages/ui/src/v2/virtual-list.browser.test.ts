@@ -410,6 +410,45 @@ test("the focused row stays mounted; arrows and End reach recycled rows", async 
   });
 });
 
+// Rows are mounted by their identity, not their place: rows that come before a row (a live list's new entries) move it
+// down without making it anew, so its focus and its open menu stay.
+test("a row keeps its focus and its open menu while rows come before it", async () => {
+  await withPage({ mode: "list", initial: 50, total: 50, menus: true }, async (page) => {
+    const row = page.getByRole("button", { name: "Entry 5", exact: true });
+    await row.focus();
+    await page.evaluate(() => Object.assign(window, { __focused: document.activeElement }));
+    await page.evaluate(() => window.__virtual.prepend(3));
+    await page.getByRole("button", { name: "New 0", exact: true }).waitFor();
+    await settled(page);
+    expect(await page.evaluate(() => document.activeElement === Reflect.get(window, "__focused"))).toBe(true);
+    // the row's menu stays open, at the same row, while three more come before it
+    await page.getByRole("button", { name: "Entry 6 actions", exact: true }).click();
+    const menu = page.getByRole("menu");
+    await menu.waitFor();
+    await page.evaluate(() => Object.assign(window, { __trigger: document.querySelector('[aria-label="Entry 6 actions"]') }));
+    await page.evaluate(() => window.__virtual.prepend(6));
+    await page.getByRole("button", { name: "New 8", exact: true }).waitFor();
+    await settled(page);
+    expect(await menu.isVisible()).toBe(true);
+    expect(await page.evaluate(() => (Reflect.get(window, "__trigger") as Element).isConnected)).toBe(true);
+    // where it stands now: three, then six rows came before it
+    expect(await page.locator('[data-virtual-key="row-6"]').getAttribute("data-virtual-index")).toBe("15");
+  });
+});
+
+// The place is kept under the address the page shows when it is saved: another chat opened or a filter chosen in place
+// changes the address, and a reload there finds the list where the person left it.
+test("a list keeps its place after its address changed in place and a reload", async () => {
+  await withPage({ mode: "list", initial: 100, total: 100 }, async (page) => {
+    await scroll(page, 1500);
+    await page.evaluate(() => history.pushState(null, "", "/list?chat=2"));
+    await scroll(page, 2000);
+    await page.reload();
+    await page.waitForFunction(() => window.__virtualHydrated);
+    await page.waitForFunction(() => document.querySelector(".k2-pane > .k2-scroll")!.scrollTop === 2000);
+  });
+});
+
 test("group heads stay at the top while their rows recycle", async () => {
   await withPage({ mode: "group", initial: 200, total: 200 }, async (page) => {
     await scroll(page, 1200);

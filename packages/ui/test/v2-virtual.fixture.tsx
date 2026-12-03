@@ -1,6 +1,6 @@
 import { query } from "@k2b/stdlib/solid";
 import { createMemo, createSignal, onMount, Show } from "solid-js";
-import { Dialog, Pane, Row, Section, Table, VirtualList, Workspace } from "../src/v2";
+import { Dialog, Menu, Pane, Row, Section, Table, VirtualList, Workspace } from "../src/v2";
 
 export type VirtualScene = {
   mode: "list" | "group" | "table" | "tree";
@@ -19,6 +19,8 @@ export type VirtualScene = {
   cachedRetry?: boolean;
   pastTree?: boolean;
   nonVirtual?: boolean;
+  /** Each row of a list has a menu "…" ("Entry N actions"). */
+  menus?: boolean;
 };
 type Entry = { id: string; name: string; index: number };
 const entry = (index: number): Entry => ({ id: `row-${index}`, name: `Entry ${index}`, index });
@@ -46,6 +48,8 @@ declare global {
       selected: () => readonly string[];
       release: () => void;
       replace: (count: number) => void;
+      /** Puts new rows ("New 0" …) before the ones there are, as a live list does with new entries. */
+      prepend: (count: number) => void;
       remove: () => void;
       update: (index: number, name: string) => void;
     };
@@ -64,6 +68,7 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
   const [pruned, setPruned] = createSignal(0);
   const [source, setSource] = createSignal(0);
   const [override, setOverride] = createSignal<readonly Entry[]>();
+  let added = 0;
   const [selected, setSelected] = createSignal<readonly string[]>([]);
   const [patches, setPatches] = createSignal<ReadonlyMap<number, string>>(new Map());
   const [fakeError, setFakeError] = createSignal<Error | null>(null);
@@ -93,6 +98,18 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
     selected,
     release: () => release(),
     replace: (count: number) => setOverride(range(0, count)),
+    prepend: (count: number) => {
+      const first = added;
+      added += count;
+      setOverride([
+        ...Array.from({ length: count }, (_, offset) => ({
+          id: `new-${first + offset}`,
+          name: `New ${first + offset}`,
+          index: 100000 + first + offset,
+        })),
+        ...rows(),
+      ]);
+    },
     update: (index: number, name: string) => setPatches((before) => new Map([...before, [index, name]])),
     remove: props.remove,
   };
@@ -212,6 +229,9 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
               <Row
                 lines={props.lines === 2 ? [row.name, "Second line"] : [row.name]}
                 onOpen={() => {}}
+                end={
+                  props.menus ? <Menu label={`${row.name} actions`} items={[{ label: "Rename", onClick: () => undefined }]} /> : undefined
+                }
                 select={
                   props.selectable
                     ? {

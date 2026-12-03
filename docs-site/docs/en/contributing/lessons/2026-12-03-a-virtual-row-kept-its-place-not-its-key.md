@@ -1,0 +1,6 @@
+### A virtual row stayed bound to its place, not to its key
+
+- **What happened:** In a live `VirtualList`, a new entry at the top moved every row down one place. The row that had focus, or whose menu was open, was rebuilt under the user: focus fell back to the page and the menu closed. Separately, a list whose page changed its address in place (`history.pushState`, such as opening another chat) came back after a reload at the top instead of where it had been.
+- **Root cause:** The list rendered its window by index (`For` over the window's indices), so an element belonged to a place; when the row at a place changed, Solid replaced what it drew. The restore key was built once at mount from the address of that moment, so later saves went under an address the page no longer showed.
+- **Error class:** A recycled or keyed view identifies a mounted element by its position, or caches a value derived from mutable page state (the address) at mount time.
+- **Guard:** `VirtualList` renders its window by entry identity (`row:<rowKey>`, `group:<key>`) and gives children the current `position()` as an accessor. `virtual-list.browser.test.ts` covers both cases in Chromium and WebKit: a focused row and an open menu survive rows put before them, and a list keeps its place after an in-place address change and a reload.
