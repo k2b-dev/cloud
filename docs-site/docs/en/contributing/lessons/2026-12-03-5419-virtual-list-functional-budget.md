@@ -13,6 +13,8 @@
 - **Guard:** Empty cached pages must each yield a frame, stop after ten, show
   Retry and resume only on request. The scroll gate drives 2,000 controlled
   frames, bounds mounted rows and newly rendered rows per update, checks
-  viewport coverage and retains DOM/heap growth limits. Nightly runs the same
+  contiguous viewport coverage and retains DOM/heap growth limits. Traversal
+  must reach index 9,990 and render at least 9,900 new rows, so a wrong
+  scroller cannot pass with an unchanged window. Nightly runs the same
   sequence on real frames in both engines with the unchanged 16.7 ms target;
   a miss fails the job. No timeout or performance target is increased.

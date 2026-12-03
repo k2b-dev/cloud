@@ -29,14 +29,16 @@ export const checkVirtualScrollBudget = async (page: Page, mode: "list" | "table
   const heapBefore = cdp ? (await cdp.send("Runtime.getHeapUsage")).usedSize : undefined;
   const measuring = page.evaluate(
     async ({ table, phone }) => {
-      const scroller = document.querySelector<HTMLElement>(table && !phone ? ".k2-table-scroll" : ".k2-scroll")!;
+      const scroller = document.querySelector<HTMLElement>(table && !phone ? ".k2-table-scroll" : ".k2-pane > .k2-scroll")!;
       const selector = table ? (phone ? ".k2-table-phone [data-virtual-index]" : "tbody tr[data-virtual-index]") : ".k2-virtual-item";
       const rowHeight = document.querySelector(selector)!.getBoundingClientRect().height;
       const times: number[] = [];
       let peak = 0;
       let peakRendered = 0;
       let missing = 0;
-      let previousRendered = window.__virtual.renderedCells;
+      let highestIndex = -1;
+      const renderedBefore = window.__virtual.renderedCells;
+      let previousRendered = renderedBefore;
       for (let step = 0; step < 2000; step++) {
         await new Promise<void>((done) =>
           requestAnimationFrame(() => {
@@ -49,12 +51,16 @@ export const checkVirtualScrollBudget = async (page: Page, mode: "list" | "table
             const lastBox = last?.getBoundingClientRect();
             peak = Math.max(peak, rows.length);
             times.push(performance.now() - start);
+            const firstIndex = Number(first?.getAttribute("data-virtual-index") ?? -1);
+            const lastIndex = Number(last?.getAttribute("data-virtual-index") ?? -1);
+            highestIndex = Math.max(highestIndex, lastIndex);
             const viewport = scroller.getBoundingClientRect();
             // Every sampled frame must cover the viewport with the current rows,
             // not merely retain a small but stale DOM window.
             if (
               !first ||
               !last ||
+              lastIndex - firstIndex + 1 !== rows.length ||
               first.getBoundingClientRect().top > viewport.top + (table && !phone ? 40 : 2) ||
               !lastBox ||
               lastBox.bottom < viewport.bottom - 2
@@ -69,7 +75,14 @@ export const checkVirtualScrollBudget = async (page: Page, mode: "list" | "table
       scroller.scrollTop = 0;
       scroller.dispatchEvent(new Event("scroll"));
       times.sort((a, b) => a - b);
-      return { p95: times[Math.floor(times.length * 0.95)]!, peak, peakRendered, missing };
+      return {
+        p95: times[Math.floor(times.length * 0.95)]!,
+        peak,
+        peakRendered,
+        missing,
+        highestIndex,
+        rendered: previousRendered - renderedBefore,
+      };
     },
     { table: mode === "table", phone: width === 390 },
   );
@@ -77,6 +90,7 @@ export const checkVirtualScrollBudget = async (page: Page, mode: "list" | "table
     measuring, // 2,000 controlled 16 ms frames, plus two to flush the return to the start.
     frames === "controlled" ? page.clock.runFor(32_032) : Promise.resolve(),
   ]);
+  if (frames === "controlled") await page.clock.resume();
   await settled(page);
   if (cdp) await cdp.send("HeapProfiler.collectGarbage");
   const nodesAfter = await page.locator("*").count();
@@ -103,6 +117,8 @@ export const checkVirtualScrollBudget = async (page: Page, mode: "list" | "table
   expect(measurement.peak).toBeLessThanOrEqual(31);
   expect(measurement.peakRendered).toBeLessThanOrEqual(5);
   expect(measurement.missing).toBe(0);
+  expect(measurement.highestIndex).toBeGreaterThanOrEqual(9990);
+  expect(measurement.rendered).toBeGreaterThanOrEqual(9900);
   if (frames === "real") expect(measurement.p95).toBeLessThanOrEqual(16.7);
   expect(nodesAfter).toBeLessThanOrEqual(baseline + 2);
   // Chromium retains 31 non-element Solid marker nodes after the first recycle; 64 bounds that fixed overhead.
