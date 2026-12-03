@@ -1,7 +1,16 @@
 import { arg, command, confirmFlag, flag } from "@k2b/cloud/cli";
 import type { Row } from "../engine/base";
 import type { RecordHistory, V2Record, V2RecordPage, V2Written } from "../v2/records";
-import { JSON_BODY_INPUT, jsonRequest, printCliStructured, printJsonOrMessage, printJsonOrTable, queryString, readApi, readJsonInput } from "./runtime";
+import {
+  JSON_BODY_INPUT,
+  jsonRequest,
+  printCliStructured,
+  printJsonOrMessage,
+  printJsonOrTable,
+  queryString,
+  readApi,
+  readJsonInput,
+} from "./runtime";
 
 /**
  * Records of Grids v2 tables (behind the admin switch `grids.v2_preview`), through the records API at
@@ -36,12 +45,17 @@ const readValues = async (input: Parameters<typeof readJsonInput>[0]) => {
 };
 
 const sortOf = (value: string | undefined) =>
-  value === undefined ? undefined : value.startsWith("-") ? { field: value.slice(1), direction: "desc" } : { field: value, direction: "asc" };
+  value === undefined
+    ? undefined
+    : value.startsWith("-")
+      ? { field: value.slice(1), direction: "desc" }
+      : { field: value, direction: "asc" };
 
 export const v2RecordCommands = [
   command("v2 records ls", {
     summary: "List records of a Grids v2 table",
-    description: "One page of records, newest first unless --sort says otherwise. --json returns every field, the people named and the counts.",
+    description:
+      "One page of records, newest first unless --sort says otherwise. --json returns every field, the people named and the counts.",
     args: { base, table },
     flags: {
       search: flag.string({ aliases: ["q"], description: "Search the table's searchable fields" }),
@@ -49,7 +63,10 @@ export const v2RecordCommands = [
       limit: flag.int({ default: 50, min: 1, max: 1000, description: "Records per page" }),
       offset: flag.int({ default: 0, min: 0, max: 100_000, description: "Records to skip" }),
     },
-    examples: ["cld grids v2 records ls <base-id> rechnungen --sort -betrag --limit 20", "cld grids v2 records ls <base-id> rechnungen --json"],
+    examples: [
+      "cld grids v2 records ls <base-id> rechnungen --sort -betrag --limit 20",
+      "cld grids v2 records ls <base-id> rechnungen --json",
+    ],
     async run({ ctx, args, flags }) {
       const query = { search: flags.search, sort: sortOf(flags.sort), limit: flags.limit, offset: flags.offset };
       const page = await readApi<V2RecordPage>(ctx, `${recordsPath(args.base, args.table)}/query`, jsonRequest("POST", query));
@@ -58,11 +75,7 @@ export const v2RecordCommands = [
         ctx,
         page,
         page.rows.map((row) => Object.fromEntries(["id", "revision", ...own].map((key) => [key, cell(row[key])]))),
-        [
-          { key: "id", label: "ID" },
-          { key: "revision", label: "REVISION" },
-          ...own.map((key) => ({ key, label: key.toUpperCase() })),
-        ],
+        [{ key: "id", label: "ID" }, { key: "revision", label: "REVISION" }, ...own.map((key) => ({ key, label: key.toUpperCase() }))],
       );
       if (ctx.options.output === "text") {
         const shown = (flags.offset ?? 0) + page.rows.length;
@@ -103,7 +116,7 @@ export const v2RecordCommands = [
       "Only the fields in the JSON object change. A record changed since --revision is refused; read it again with show and repeat the change.",
     args: { base, table, record },
     flags: { body: JSON_BODY_INPUT, revision },
-    examples: ['cld grids v2 records update <base-id> rechnungen 12 --revision 3 --body \'{"betrag":12500}\''],
+    examples: ["cld grids v2 records update <base-id> rechnungen 12 --revision 3 --body '{\"betrag\":12500}'"],
     async run({ ctx, args, flags }) {
       const values = await readValues(flags.body);
       const written = await readApi<V2Written>(
@@ -175,4 +188,3 @@ export const v2RecordCommands = [
     },
   }),
 ];
-
