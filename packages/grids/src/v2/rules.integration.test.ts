@@ -171,6 +171,25 @@ describe("Grids v2 table rules", () => {
     expect(status(await previewRules(id, "entries", change, manager))).toBe(409);
   });
 
+  rulesTest("an empty configured rule message falls back to a visible refusal", async () => {
+    const id = await base();
+    must(
+      await changeRules(
+        id,
+        "entries",
+        { version: 2, rules: { checks: positive.checks?.map((rule) => ({ ...rule, message: "" })) } },
+        manager,
+      ),
+    );
+    const result = await createRecord(id, "entries", { amount: -1 }, writer);
+    expect(result.ok ? result : result.error).toMatchObject({
+      code: "CHECK",
+      status: 400,
+      message: expect.stringMatching(/\S/),
+      details: { rule: "positive", fields: ["amount"] },
+    });
+  });
+
   rulesTest("preview reports failing IDs and a rejected save leaves schema, records and history unchanged", async () => {
     const id = await base();
     const record = must(await createRecord(id, "entries", { amount: -1 }, writer)).record;
