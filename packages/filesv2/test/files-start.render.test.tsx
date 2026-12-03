@@ -10,7 +10,7 @@ import { current, entry } from "./history-fixtures";
 await import("./solid-ssr-preload");
 
 const { default: FilesStart, entrySign, FAVORITES_ROW } = await import("../src/frontend/start/FilesStart.island");
-const { loadStart, startOfYesterday, toNews } = await import("../src/frontend/start/start-page");
+const { loadStart, recentRows, startOfYesterday, toNews, toNewsList } = await import("../src/frontend/start/start-page");
 const { leavesWorkspace, parseActivityFilters, showsStart, startRedirect } = await import("../src/frontend/urls");
 
 const base = (id: string, name: string, kind: BaseSummary["kind"] = "groups"): BaseSummary => ({
@@ -29,6 +29,11 @@ const mark = (path: string, markedAt: string, directory = false): MarkedEntry =>
   entry: { name: path.split("/").at(-1)!, path, directory, size: 1024, modified: markedAt },
   markedAt,
 });
+type Row = NonNullable<Parameters<typeof FilesStart>[0]["recent"]>[number];
+const row = (path: string, time: string, directory = false, what = "opened"): Row => {
+  const { base, entry } = mark(path, time, directory);
+  return { base, entry, what, time };
+};
 
 const render = (props: Partial<Parameters<typeof FilesStart>[0]> = {}) =>
   renderToString(() =>
@@ -39,9 +44,11 @@ const render = (props: Partial<Parameters<typeof FilesStart>[0]> = {}) =>
           bases: [base("b-home", "mira", "users"), werkstatt],
           issues: [],
           favorites: [],
+          favoriteCount: 0,
           allFavorites: false,
           recent: [],
           news: [],
+          shareCount: null,
           now: "2026-12-02T15:00:00.000Z",
           timeZone: "Europe/Berlin",
           ...props,
@@ -50,6 +57,8 @@ const render = (props: Partial<Parameters<typeof FilesStart>[0]> = {}) =>
     }),
   );
 
+/** The markup without the hydration marks between its parts. */
+const bare = (html: string) => html.replace(/<!--[^>]*-->/g, "");
 const page = (items: ActivityPage["items"]): ActivityPage => ({
   items,
   next: null,
@@ -60,18 +69,32 @@ const page = (items: ActivityPage["items"]): ActivityPage => ({
   searchLimitReached: false,
 });
 /** A service as the loader uses it; Activity checks its input against the reader's own schema. */
-const service = (patch: { bases?: BasesResult; activity?: ActivityPage; failMarks?: boolean } = {}) => {
+const service = (
+  patch: {
+    bases?: BasesResult;
+    activity?: ActivityPage;
+    own?: ActivityPage;
+    recent?: MarkedEntry[];
+    failMarks?: boolean;
+    failShares?: boolean;
+  } = {},
+) => {
   const asked: unknown[] = [];
   return {
     asked,
     bases: async () => patch.bases ?? { items: [werkstatt], issues: [], editor: null },
     startMarks: async () => {
       if (patch.failMarks) throw new Error("unavailable");
-      return { favorites: [], recent: [] };
+      return { favorites: [], favoriteCount: 0, recent: patch.recent ?? [] };
     },
     activity: async (_call: unknown, input: unknown) => {
-      asked.push(ActivityInput.parse(input));
-      return patch.activity ?? page([]);
+      const parsed = ActivityInput.parse(input);
+      asked.push(parsed);
+      return (parsed.actor === "me" ? patch.own : patch.activity) ?? page([]);
+    },
+    activeShareCount: async () => {
+      if (patch.failShares) throw new Error("unavailable");
+      return 12;
     },
   };
 };
@@ -96,27 +119,35 @@ describe("Zuletzt, the start of Files", () => {
     expect(leavesWorkspace(new URLSearchParams("base=b"))).toBe(false);
   });
 
-  test("the favorites stand as tiles in one row, with a way to all of them", () => {
+  test("the favorites stand as tiles in one row with their pictures, counted, with a way to all of them", () => {
     const favorites = Array.from({ length: FAVORITES_ROW + 1 }, (_, index) => mark(`Projekte/Datei ${index}.pdf`, "2026-12-01T10:00:00Z"));
-    const html = render({ favorites });
+    const html = render({ favorites, favoriteCount: 9 });
     expect(html.match(/class="fz-tile"/g)?.length).toBe(FAVORITES_ROW);
     expect(html).toContain('href="/app/filesv2?favorites=all"');
-    expect(html).toContain("Alle anzeigen");
-    // the number of all favorites is read only when all are shown
-    expect(html).not.toContain(`<em>${FAVORITES_ROW + 1}</em>`);
-    const all = render({ favorites, allFavorites: true });
+    expect(html).toContain("Alle 9 anzeigen");
+    expect(html).toContain("<em>9</em>");
+    // a PDF shows its first page from the preview service, versioned; a file the service does not draw keeps its sign
+    expect(html).toContain(
+      'src="/api/filesv2/bases/b-werk/preview?path=Projekte%2FDatei+0.pdf&amp;rev=fs%3A2026-12-01T10%3A00%3A00Z%3A1024&amp;size=large"',
+    );
+    expect(render({ favorites: [mark("Aufmaß.dxf", "2026-12-01T10:00:00Z")], favoriteCount: 1 })).not.toContain("/preview?");
+    const all = render({ favorites, favoriteCount: 9, allFavorites: true });
     expect(all.match(/class="fz-tile"/g)?.length).toBe(FAVORITES_ROW + 1);
     expect(all).toContain("Weniger anzeigen");
   });
 
-  test("what was opened stands by day in the person's zone, a file opens beside its folder", () => {
+  test("what was opened or changed stands by day in the person's zone with what was done; a file opens beside its folder", () => {
     const html = render({
       recent: [
-        mark("Projekte/Küche/Ansicht Front Eiche.jpg", "2026-12-02T09:02:00Z"),
-        mark("Projekte/Küche/Materialliste.xlsx", "2026-12-01T22:30:00Z"),
-        mark("Angebote", "2026-11-30T08:05:00Z", true),
+        row("Projekte/Küche/Ansicht Front Eiche.jpg", "2026-12-02T09:02:00Z"),
+        row("Projekte/Küche/Materialliste.xlsx", "2026-12-01T22:30:00Z", false, "file.edit"),
+        row("Angebote", "2026-11-30T08:05:00Z", true),
       ],
     });
+    expect(html).toContain('<span class="fz-what">bearbeitet</span>');
+    // the phone's one line: what, when, the folder
+    expect(html).toContain("geöffnet · 10:02 · Küche");
+    expect(html).toContain("/api/filesv2/bases/b-werk/preview?path=Projekte%2FK%C3%BCche%2FAnsicht+Front+Eiche.jpg");
     const today = html.indexOf("Heute");
     const yesterday = html.indexOf("Gestern");
     expect(today).toBeGreaterThan(-1);
@@ -133,13 +164,14 @@ describe("Zuletzt, the start of Files", () => {
 
   test("yesterday is the calendar day before, also right after both clock changes", () => {
     // 30.03.2026 00:30 in Berlin, the night after the 23-hour day: 24 hours back would be 28.03.
-    const spring = render({ now: "2026-03-29T22:30:00.000Z", recent: [mark("Projekte/a.pdf", "2026-03-29T10:00:00Z")] });
+    const spring = render({ now: "2026-03-29T22:30:00.000Z", recent: [row("Projekte/a.pdf", "2026-03-29T10:00:00Z")] });
     expect(spring).toContain("Gestern");
     expect(startOfYesterday(new Date("2026-03-29T22:30:00.000Z"), "Europe/Berlin").toISOString()).toBe("2026-03-28T23:00:00.000Z");
-    // 26.10.2026 23:30 in Berlin, the day after the 25-hour day
-    const autumn = render({ now: "2026-10-26T22:30:00.000Z", recent: [mark("Projekte/a.pdf", "2026-10-25T12:00:00Z")] });
+    // 25.10.2026 23:30 in Berlin, late on the 25-hour day: 24 hours back is still 25.10., yesterday is 24.10.
+    const autumn = render({ now: "2026-10-25T22:30:00.000Z", recent: [row("Projekte/a.pdf", "2026-10-24T12:00:00Z")] });
     expect(autumn).toContain("Gestern");
-    expect(startOfYesterday(new Date("2026-10-26T22:30:00.000Z"), "Europe/Berlin").toISOString()).toBe("2026-10-24T23:00:00.000Z");
+    // 26.10.2026 23:30 in Berlin, the day after it: yesterday began at midnight summer time, 22:00 UTC
+    expect(startOfYesterday(new Date("2026-10-26T22:30:00.000Z"), "Europe/Berlin").toISOString()).toBe("2026-10-24T22:00:00.000Z");
   });
 
   test("each part says when it is empty or could not be read; a storage area that failed says so", () => {
@@ -152,7 +184,12 @@ describe("Zuletzt, the start of Files", () => {
   });
 
   test("the sidebar names the start current and lists the storages; Activity of everyone opens without 400", () => {
-    const html = render();
+    const html = render({ shareCount: 12 });
+    // "Neu" and the trash lead to the person's own storage; the shares carry their count
+    expect(html).toContain('href="/app/filesv2?base=b-home"');
+    expect(html).toContain('href="/app/filesv2?base=b-home&amp;view=trash"');
+    expect(html).toContain("Papierkorb");
+    expect(bare(html)).toMatch(/Freigaben[\s\S]{0,200}>12</);
     expect(html).toContain("Zuletzt");
     expect(html).toContain("Persönlich");
     expect(html).toContain('href="/app/filesv2?view=shares"');
@@ -172,7 +209,7 @@ describe("Zuletzt, the start of Files", () => {
     expect(news?.target).toEqual({ baseId: "cloud:groups:vertrieb", path: "Angebote/Angebot.pdf" });
     expect(toNews(entry({ action: "item.move" }))).toBeNull();
     const html = render({ news: news ? [news] : [] });
-    expect(html).toContain("hat verschoben:");
+    expect(bare(html)).toMatch(/hat <a [^>]*>Angebot\.pdf<\/a> verschoben/);
     expect(html).toContain("base=cloud%3Agroups%3Avertrieb&amp;path=Angebote&amp;file=Angebote%2FAngebot.pdf");
   });
 
@@ -183,11 +220,15 @@ describe("Zuletzt, the start of Files", () => {
       after: current("groups/vertrieb/a.pdf", { relativePath: "a.pdf", directory: false }),
     });
     const own = entry({ ...felix, actor: { kind: "user", userId: "u-self", name: "Ich" } });
-    const reads = service({ activity: page([felix, own]) });
+    const reads = service({ activity: page([felix, own]), own: page([]) });
     const options = { now: "2026-03-29T22:30:00.000Z", timeZone: "Europe/Berlin", self: "u-self", allFavorites: false };
     const loaded = await loadStart(call, options, reads);
     // Activity takes no actor "all": everyone's changes are the request without one
-    expect(reads.asked).toEqual([{ from: "2026-03-28T23:00:00.000Z", scope: "item", limit: 50 }]);
+    expect(reads.asked).toEqual([
+      { actor: "me", scope: "item", limit: 50 },
+      { from: "2026-03-28T23:00:00.000Z", scope: "item", limit: 50 },
+    ]);
+    expect(loaded?.shareCount).toBe(12);
     expect(loaded?.news?.map((item) => item.actor.name)).toEqual(["Felix Thal"]);
     expect(loaded?.recent).toEqual([]);
     const failing = await loadStart(
@@ -198,7 +239,51 @@ describe("Zuletzt, the start of Files", () => {
     expect(failing?.recent).toBeNull();
     expect(failing?.favorites).toEqual([]);
     expect(failing?.issues).toEqual([{ area: "freeipa", code: "unavailable" }]);
+    expect((await loadStart(call, options, service({ failShares: true })))?.shareCount).toBeNull();
     expect(await loadStart(call, options, service({ bases: { items: [], issues: [], editor: null } }))).toBeNull();
+  });
+
+  test("a row says the newer of opening and one's own change; trashed and unreachable things stay out", () => {
+    const vertrieb = { ...werkstatt, id: "cloud:groups:vertrieb", name: "vertrieb" };
+    const opened = {
+      ...mark("Angebote/a.pdf", "2026-12-02T09:00:00Z"),
+      base: { id: vertrieb.id, name: "vertrieb", kind: "groups" as const, area: "cloud" as const },
+    };
+    const edited = entry({
+      action: "file.edit",
+      time: "2026-12-02T10:00:00.000Z",
+      after: current("groups/vertrieb/Angebote/a.pdf", { relativePath: "Angebote/a.pdf", directory: false }),
+    });
+    const older = entry({ ...edited, time: "2026-12-02T08:00:00.000Z" });
+    const trashed = entry({ ...edited, action: "item.trash", time: "2026-12-02T11:00:00.000Z" });
+    const elsewhere = entry({ ...edited, after: current("groups/vertrieb/b.pdf", { directory: false }) });
+    expect(recentRows([opened], [edited, trashed, elsewhere], [vertrieb]).map((item) => [item.entry.path, item.what])).toEqual([
+      ["Angebote/a.pdf", "file.edit"],
+    ]);
+    expect(recentRows([opened], [older], [vertrieb]).map((item) => item.what)).toEqual(["opened"]);
+    // a change in a storage the person no longer reaches has no row
+    expect(recentRows([], [edited], [werkstatt])).toEqual([]);
+  });
+
+  test("uploads one after another into one folder are one line with three pictures and the rest counted", () => {
+    const upload = (name: string) =>
+      entry({
+        action: "file.upload",
+        actor: { kind: "user", userId: "u-jonas", name: "Jonas Kern" },
+        after: current(`groups/vertrieb/Fotos/${name}`, { relativePath: `Fotos/${name}`, directory: false }),
+      });
+    const other = entry({ ...upload("x.jpg"), actor: { kind: "user", userId: "u-ada", name: "Ada Renz" } });
+    const news = toNewsList([...["1.jpg", "2.jpg", "3.jpg", "4.jpg", "5.jpg", "6.jpg"].map(upload), other]);
+    expect(news.map((item) => [item.actor.name, item.upload?.files.length ?? 1, item.name])).toEqual([
+      ["Jonas Kern", 6, "Fotos"],
+      ["Ada Renz", 1, "x.jpg"],
+    ]);
+    expect(news[0]?.target).toEqual({ baseId: "cloud:groups:vertrieb", path: "Fotos" });
+    const html = render({ news });
+    expect(bare(html)).toMatch(/hat 6 Fotos in <a [^>]*>Fotos<\/a> hochgeladen/);
+    expect(html.match(/class="fz-pic"/g)?.length).toBe(3);
+    expect(html).toContain("+3");
+    expect(html).toContain('aria-label="und 3 weitere"');
   });
 
   test("a thing's sign follows its kind", () => {

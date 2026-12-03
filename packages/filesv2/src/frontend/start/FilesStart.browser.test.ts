@@ -71,7 +71,8 @@ const server = new Hono<Env>()
           ui: "v2",
           fullWidth: true,
           fullPage: true,
-          title: [{ title: "Dateien" }],
+          headTitle: "page",
+          title: [{ title: "Dateien" }, { title: "Zuletzt" }],
           get children() {
             const state = fixtures.startStates[c.req.query("state") ?? "zuletzt"] ?? fixtures.startStates.zuletzt!;
             return createComponent(FilesStart, state());
@@ -157,6 +158,9 @@ const open = async (state: string, width: number, height: number) => {
       const items = fixtures.folders[`${decodeURIComponent(entries[1]!)}\u0000${url.searchParams.get("path") ?? ""}`] ?? [];
       return route.fulfill({ contentType: "application/json", body: JSON.stringify({ items, next: null }) });
     }
+    // the preview service draws stand-ins: a photo as a soft gradient, a page as lines on white
+    const preview = path.match(/^\/api\/filesv2\/bases\/[^/]+\/preview$/);
+    if (preview) return route.fulfill({ contentType: "image/svg+xml", body: standIn(url.searchParams.get("path") ?? "") });
     if (path === "/branding/logo")
       return route.fulfill({
         contentType: "image/svg+xml",
@@ -172,6 +176,17 @@ const open = async (state: string, width: number, height: number) => {
   await settled(page);
   return { page, context, errors };
 };
+/** A stand-in for a preview, drawn from the path: the same file looks the same in every picture. */
+const standIn = (path: string) => {
+  const hue = [...path].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) % 360, 7);
+  if (/\.(jpe?g|png|webp|heic)$/i.test(path))
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240" viewBox="0 0 320 240"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue} 45% 72%)"/><stop offset="1" stop-color="hsl(${(hue + 40) % 360} 35% 38%)"/></linearGradient></defs><rect width="320" height="240" fill="url(#g)"/><circle cx="240" cy="70" r="28" fill="hsl(${hue} 60% 90%)" opacity=".8"/><path d="M0 240 L90 130 L160 200 L220 150 L320 240 Z" fill="hsl(${(hue + 80) % 360} 25% 28%)" opacity=".7"/></svg>`;
+  const lines = Array.from(
+    { length: 9 },
+    (_, index) => `<rect x="36" y="${60 + index * 18}" width="${index % 3 === 2 ? 150 : 248}" height="6" rx="3" fill="#d4d4d8"/>`,
+  ).join("");
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240" viewBox="0 0 320 240"><rect width="320" height="240" fill="#ffffff"/><rect x="36" y="28" width="140" height="12" rx="3" fill="hsl(${hue} 50% 45%)"/>${lines}</svg>`;
+};
 const shoot = async (page: Page, name: string, width: number) => {
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
@@ -182,8 +197,19 @@ const shoot = async (page: Page, name: string, width: number) => {
 const expectations: Record<string, (page: Page) => Promise<void>> = {
   zuletzt: async (page) => {
     await page.getByText("Ansicht Front Eiche.jpg").filter({ visible: true }).first().waitFor({ state: "visible" });
-    await page.getByText("Alle anzeigen").filter({ visible: true }).first().waitFor({ state: "visible" });
+    await page.getByText("Alle 9 anzeigen").filter({ visible: true }).first().waitFor({ state: "visible" });
     await page.getByText("Gestern").filter({ visible: true }).first().waitFor({ state: "visible" });
+    // the photo, the PDF and the spreadsheet of the favorites show their pictures
+    await page.waitForFunction(
+      () =>
+        [...document.querySelectorAll<HTMLImageElement>(".fz-face > img")].filter((image) => image.complete && image.naturalWidth > 0)
+          .length >= 3,
+    );
+    // what was done: in its column on a wide page, in the one line under the name on the phone
+    const phone = (page.viewportSize()?.width ?? 0) < 600;
+    if (phone) await page.getByText("geöffnet · 10:02 · Küche Lindqvist").first().waitFor({ state: "visible" });
+    else await page.locator(".fz-what", { hasText: "bearbeitet" }).first().waitFor({ state: "visible" });
+    if (!phone) await page.locator(".fz-strip").getByText("+3").waitFor({ state: "visible" });
   },
   leer: async (page) => {
     await page.getByText("Noch keine Favoriten").filter({ visible: true }).first().waitFor({ state: "visible" });
@@ -207,11 +233,9 @@ for (const state of Object.keys(expectations))
         expect({ width, problems: layout.problems }).toEqual({ width, problems: [] });
         // the column of what others changed gives way on a narrow page, and the list keeps its width
         expect(await page.locator(".fz-side").isVisible()).toBe(width >= 1280);
-        // tiles stand two by two on the phone, never one alone in a row
-        const tiles = await page
-          .locator(".fz-tile")
-          .evaluateAll((all) => all.filter((tile) => (tile as HTMLElement).offsetParent !== null).length);
-        if (width < 600 && tiles > 0) expect(tiles % 2).toBe(0);
+        // every favorite the page holds is shown, also the one that stands alone in its row on the phone
+        const tiles = page.locator(".fz-tile");
+        for (const tile of await tiles.all()) expect(await tile.isVisible()).toBe(true);
         const list = await page.locator(".fz-page > .fz").first().boundingBox();
         expect(list!.width).toBeGreaterThan(width < 600 ? 340 : 700);
         // nothing reaches past the screen's edge

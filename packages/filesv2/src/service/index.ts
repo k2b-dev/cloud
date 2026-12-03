@@ -1173,6 +1173,8 @@ export function createFilesService(
   type MarkScope = {
     state: Awaited<ReturnType<typeof context>>;
     bases: Map<string, Promise<Awaited<ReturnType<typeof authorizedBase>> | null>>;
+    /** The bindings the lists point at, read once for all of them. */
+    bindings?: Map<string, Binding>;
   };
   /** A storage or entry this person cannot reach (any more): its mark is left out, not an error. */
   const unreachable = (error: unknown) =>
@@ -1188,9 +1190,9 @@ export function createFilesService(
     const state = scope?.state ?? (await context(actor));
     const bases = scope?.bases ?? new Map<string, Promise<Awaited<ReturnType<typeof authorizedBase>> | null>>();
     // every binding of the list in one statement; each storage is checked once, then only its entries are read
-    const found = new Map(
-      (await deps.bindings.byIds([...new Set(rows.map((row) => row.base_id))])).map((binding) => [binding.id, binding]),
-    );
+    const found =
+      scope?.bindings ??
+      new Map((await deps.bindings.byIds([...new Set(rows.map((row) => row.base_id))])).map((binding) => [binding.id, binding]));
     const output: MarkedEntry[] = [];
     for (const row of rows) {
       if (output.length >= limit) break;
@@ -2922,13 +2924,22 @@ export function createFilesService(
     async startMarks(
       call: UserFilesCall,
       options: { favoritesLimit?: number } = {},
-    ): Promise<{ favorites: MarkedEntry[]; recent: MarkedEntry[] }> {
+    ): Promise<{ favorites: MarkedEntry[]; favoriteCount: number; recent: MarkedEntry[] }> {
       const actor = call.actor;
       const state = await context(actor);
-      const scope: MarkScope = { state, bases: new Map() };
       const [favoriteRows, recentRows] = await Promise.all([favorites.list(state.self.user.id), recent.list(state.self.user.id)]);
+      const ids = [...new Set([...favoriteRows, ...recentRows].map((row) => row.base_id))];
+      const bindingsById = new Map((await deps.bindings.byIds(ids)).map((binding) => [binding.id, binding]));
+      const scope: MarkScope = { state, bases: new Map(), bindings: bindingsById };
       const found = await markedEntries(actor, favoriteRows, options.favoritesLimit, scope);
-      return { favorites: found, recent: await markedEntries(actor, recentRows, undefined, scope) };
+      // Every favorite is checked only when all are shown; otherwise the count is of those in storages the person
+      // still reaches, without reading each file (a file deleted elsewhere is counted until its storage is read).
+      const reachable = favoriteRows.filter((row) => {
+        const binding = bindingsById.get(row.base_id);
+        return binding?.lifecycle === "active" && state.candidates.some((candidate) => sameBinding(binding, candidate));
+      }).length;
+      const favoriteCount = options.favoritesLimit === undefined || found.length < options.favoritesLimit ? found.length : reachable;
+      return { favorites: found, favoriteCount, recent: await markedEntries(actor, recentRows, undefined, scope) };
     },
     /** Favorites by name; with `limit`, only that many are authorized, for a preview. */
     async favorites(call: UserFilesCall, options: { limit?: number } = {}): Promise<MarkedEntry[]> {

@@ -1,11 +1,12 @@
 import { startOfDay } from "@k2b/stdlib";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Avatar, Button, Canvas, Icon, Mark, Nav, type NavTreeNode, Notice, navTree, Pane, useToast, Workspace } from "@k2b/ui/v2";
+import { Avatar, Button, Canvas, Icon, Nav, type NavTreeNode, Notice, navTree, Pane, useToast, Workspace } from "@k2b/ui/v2";
 import { createSignal, For, type JSX, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { BaseSummary, BasesResult, FileEntry, MarkedEntry } from "../../contracts";
 import { baseLabel } from "../base-label";
+import { type PreviewVariant, previewSource, previewUrl } from "../preview-client";
 import { activityUrl, filesUrl } from "../urls";
 import { type StartMessages, useStartMessages } from "./start-messages";
 
@@ -19,18 +20,27 @@ export type StartNews = {
   /** Where the thing is now, for its link; null when it is no longer reachable (moved away, deleted). */
   target: { baseId: string; path: string } | null;
   time: string;
+  /** Several uploads into one folder (`name`, `target`) as one line, with the pictures of the first files. */
+  upload?: { baseId: string; files: FileEntry[] };
 };
+
+/** A thing this person opened or changed lately, and what they did with it last: `opened` or the change's deed. */
+export type StartRow = { base: MarkedEntry["base"]; entry: FileEntry; what: string; time: string };
 
 export type FilesStartProps = {
   bases: BaseSummary[];
   /** Storage areas that could not be read: they say so above the lists, so a storage never vanishes silently. */
   issues: BasesResult["issues"];
   favorites: MarkedEntry[];
+  /** How many favorites there are in storages the person reaches, also when only the first row is shown. */
+  favoriteCount: number;
   /** The address asked for every favorite (`?favorites=all`); otherwise the first row of them. */
   allFavorites: boolean;
   /** null: the list could not be read. */
-  recent: MarkedEntry[] | null;
+  recent: StartRow[] | null;
   news: StartNews[] | null;
+  /** The person's active links, beside "Freigaben"; null when they could not be counted. */
+  shareCount: number | null;
   /** The server's time and zone, so the server and the browser show the same days and times. */
   now: string;
   timeZone: string;
@@ -56,6 +66,14 @@ export function entrySign(entry: { name: string; directory: boolean }): { icon: 
   return { icon: "file", color: "#71717a" };
 }
 
+/**
+ * The picture of a thing from Files' preview service, for the kinds it draws as a picture (photos, PDFs, Office
+ * documents). The address carries the version, so the browser keeps it; one still being drawn answers without a
+ * picture, and the thing's sign stands in its place until the next visit.
+ */
+export const pictureOf = (baseId: string, entry: FileEntry, size: PreviewVariant) =>
+  ["image", "pdf", "office"].includes(previewSource(entry) ?? "") ? previewUrl(baseId, entry, size) : undefined;
+
 const parentOf = (path: string) => path.split("/").slice(0, -1).join("/");
 /** A file opens beside its folder; a folder opens itself. */
 const entryHref = (baseId: string, entry: { path: string; directory: boolean }) =>
@@ -65,6 +83,8 @@ const placeOf = (storage: string, path: string) => {
   const folders = parentOf(path).split("/").filter(Boolean);
   return folders.length ? `${storage} › ${folders.at(-1)}` : storage;
 };
+/** The folder the thing lies in, or its storage at the top. */
+const folderOf = (storage: string, path: string) => parentOf(path).split("/").filter(Boolean).at(-1) ?? storage;
 
 /** The day a time belongs to in the person's zone, as `YYYY-MM-DD`. */
 const dayOf = (iso: string, timeZone: string) =>
@@ -131,9 +151,9 @@ export default function FilesStart(props: FilesStartProps) {
 
   // ── recent: by day, newest first ──
   const recentDays = () => {
-    const days: { day: string; items: MarkedEntry[] }[] = [];
+    const days: { day: string; items: StartRow[] }[] = [];
     for (const item of props.recent ?? []) {
-      const day = dayOf(item.markedAt, props.timeZone);
+      const day = dayOf(item.time, props.timeZone);
       const last = days.at(-1);
       if (last?.day === day) last.items.push(item);
       else days.push({ day, items: [item] });
@@ -182,16 +202,21 @@ export default function FilesStart(props: FilesStartProps) {
       };
     });
 
+  // "Neu" and the trash lead to the person's own storage, where the old folder view creates and keeps deleted things
+  const home = () => props.bases.find((base) => base.kind === "users" && base.status === "existing") ?? props.bases[0]!;
+  const create = () => ({ label: t().create, icon: "plus", href: filesUrl(home().id) });
   const nav = () => (
     <Nav
       title={t().files}
       icon="folders"
+      primary={create()}
+      foot={[{ label: t().trash, icon: "trash", href: `${filesUrl(home().id)}&view=trash` }]}
       groups={[
         {
           items: [
             { label: t().recent, icon: "clock", href: "/app/filesv2", current: true },
             { label: t().activity, icon: "history", href: activityUrl({ actor: "me" }) },
-            { label: t().shares, icon: "world-share", href: "/app/filesv2?view=shares" },
+            { label: t().shares, icon: "world-share", href: "/app/filesv2?view=shares", count: props.shareCount || undefined },
           ],
         },
         {
@@ -211,7 +236,7 @@ export default function FilesStart(props: FilesStartProps) {
   );
 
   return (
-    <Workspace sidebar={nav()}>
+    <Workspace sidebar={nav()} primary={create()}>
       <Pane label={t().recent}>
         <Canvas label={t().recent}>
           {/* one drawing with its own column beside it: the column gives way below 1000 px of the page (mockup v4) */}
@@ -224,6 +249,7 @@ export default function FilesStart(props: FilesStartProps) {
                 t={t()}
                 items={shownFavorites()}
                 more={moreFavorites}
+                count={props.favoriteCount - removed().size}
                 all={props.allFavorites}
                 label={label}
                 onRemove={removeFavorite}
@@ -241,12 +267,19 @@ export default function FilesStart(props: FilesStartProps) {
                             {(item) => (
                               <li class="fz-row" data-v2="Row">
                                 <a class="fz-open" href={entryHref(item.base.id, item.entry)}>
-                                  <Mark {...entrySign(item.entry)} />
-                                  <span class="fz-name">{item.entry.name}</span>
+                                  <Thumb baseId={item.base.id} entry={item.entry} />
+                                  <span class="fz-tx">
+                                    <span class="fz-name">{item.entry.name}</span>
+                                    {/* the phone says the row in one line under the name */}
+                                    <span class="fz-meta">
+                                      {t().what(item.what)} · {time(item.time)} · {folderOf(label(item.base), item.entry.path)}
+                                    </span>
+                                  </span>
                                 </a>
                                 <span class="fz-place">{placeOf(label(item.base), item.entry.path)}</span>
-                                <time class="fz-time" datetime={item.markedAt}>
-                                  {time(item.markedAt)}
+                                <span class="fz-what">{t().what(item.what)}</span>
+                                <time class="fz-time" datetime={item.time}>
+                                  {time(item.time)}
                                 </time>
                               </li>
                             )}
@@ -283,8 +316,10 @@ export default function FilesStart(props: FilesStartProps) {
 function Favorites(props: {
   t: StartMessages;
   items: MarkedEntry[];
-  /** More favorites exist than the first row shows; their number is read only when all are shown. */
+  /** More favorites exist than the first row shows. */
   more: boolean;
+  /** How many favorites there are in all. */
+  count: number;
   all: boolean;
   label: (base: MarkedEntry["base"]) => string;
   onRemove: (item: MarkedEntry) => void;
@@ -293,12 +328,12 @@ function Favorites(props: {
     <section class="fz-group" aria-label={props.t.favorites}>
       <h2 class="fz-gh" data-v2="ListGroup">
         {props.t.favorites}
-        <Show when={!props.more}>
-          <em>{props.items.length}</em>
+        <Show when={props.count > 0}>
+          <em>{props.count}</em>
         </Show>
         <Show when={props.more || (props.all && props.items.length > FAVORITES_ROW)}>
           <a href={props.all ? "/app/filesv2" : "/app/filesv2?favorites=all"}>
-            {props.all ? props.t.showFewerFavorites : props.t.showAllFavorites}
+            {props.all ? props.t.showFewerFavorites : props.t.showAllFavorites(props.count)}
           </a>
         </Show>
       </h2>
@@ -307,11 +342,14 @@ function Favorites(props: {
           <For each={props.items}>
             {(item) => {
               const sign = entrySign(item.entry);
+              const picture = pictureOf(item.base.id, item.entry, "large");
               return (
                 <li class="fz-tile">
                   <a class="fz-open" href={entryHref(item.base.id, item.entry)}>
                     <span class="fz-face" style={{ "--c": sign.color }}>
                       <Icon name={sign.icon} />
+                      {/* the picture lies over the sign; one that fails or is still being drawn leaves the sign */}
+                      <Show when={picture}>{(src) => <img src={src()} alt="" loading="lazy" decoding="async" />}</Show>
                       <Show when={sign.kind}>
                         <span class="fz-kind">{sign.kind}</span>
                       </Show>
@@ -338,6 +376,21 @@ function Favorites(props: {
   );
 }
 
+/** A row's thumbnail: the thing's picture over its sign, 32 px (40 on the phone) as in the mockup's rows. */
+function Thumb(props: { baseId: string; entry: FileEntry }) {
+  const sign = entrySign(props.entry);
+  const picture = pictureOf(props.baseId, props.entry, "small");
+  return (
+    <span class="fz-th" style={{ "--c": sign.color }} aria-hidden="true">
+      <Icon name={sign.icon} />
+      <Show when={picture}>{(src) => <img src={src()} alt="" loading="lazy" decoding="async" />}</Show>
+    </span>
+  );
+}
+
+/** Pictures in the strip of an upload line; "+n" counts the rest. */
+const STRIP = 3;
+
 function NewsRow(props: { item: StartNews; t: StartMessages; time: string }) {
   const who = () =>
     props.item.actor.kind === "visitor"
@@ -345,6 +398,18 @@ function NewsRow(props: { item: StartNews; t: StartMessages; time: string }) {
       : props.item.actor.kind === "user"
         ? (props.item.actor.name ?? props.t.someone)
         : props.t.system;
+  const upload = props.item.upload;
+  const words = upload
+    ? [
+        props.t.uploadedMany({ count: upload.files.length, photos: upload.files.every((file) => previewSource(file) === "image") }),
+        props.t.uploadedManyAfter,
+      ]
+    : [props.t.did(props.item.action), props.t.didAfter(props.item.action)];
+  const pictures = upload?.files.flatMap((file) => {
+    const src = pictureOf(upload.baseId, file, "small");
+    return src ? [{ file, src }] : [];
+  });
+  const rest = upload && pictures ? upload.files.length - Math.min(pictures.length, STRIP) : 0;
   return (
     <li class="fz-news" data-v2="Row">
       <Show
@@ -358,13 +423,36 @@ function NewsRow(props: { item: StartNews; t: StartMessages; time: string }) {
         <Avatar name={who()} decorative />
       </Show>
       <span class="fz-say">
-        <b>{who()}</b> {props.t.did(props.item.action)}{" "}
+        <b>{who()}</b> {words[0]}{" "}
         <Show when={props.item.target} fallback={<span>{props.item.name}</span>}>
           {(target) => (
             <a class="fz-ref" href={entryHref(target().baseId, { path: target().path, directory: props.item.directory })}>
               {props.item.name}
             </a>
           )}
+        </Show>
+        <Show when={words[1]}>{(after) => <> {after()}</>}</Show>
+        <Show when={pictures && pictures.length > 0}>
+          <span class="fz-strip">
+            <For each={pictures!.slice(0, STRIP)}>
+              {(picture) => (
+                <a
+                  class="fz-pic"
+                  href={entryHref(upload!.baseId, picture.file)}
+                  aria-label={picture.file.name}
+                  style={{ "--c": entrySign(picture.file).color }}
+                >
+                  <Icon name={entrySign(picture.file).icon} />
+                  <img src={picture.src} alt="" loading="lazy" decoding="async" />
+                </a>
+              )}
+            </For>
+            <Show when={rest > 0}>
+              <span class="fz-pic fz-rest" role="img" aria-label={props.t.morePictures(rest)}>
+                {`+${rest}`}
+              </span>
+            </Show>
+          </span>
         </Show>
       </span>
       <time class="fz-time" datetime={props.item.time}>

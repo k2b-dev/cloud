@@ -2439,6 +2439,11 @@ suite("Files service and durable bindings", () => {
         marks = await service.startMarks(testCall(actor));
       });
       expect(marks?.favorites.map((item) => item.entry.path)).toHaveLength(8);
+      expect(marks?.favoriteCount).toBe(8);
+      // a preview of the first row still counts every favorite in a reachable storage
+      const row = await service.startMarks(testCall(actor), { favoritesLimit: 3 });
+      expect(row.favorites).toHaveLength(3);
+      expect(row.favoriteCount).toBe(8);
       // the statements do not grow with the entries: one read of the bindings per list, each storage checked once
       expect(many).toEqual(few);
       expect(many).toHaveLength(START_MARKS_STATEMENTS);

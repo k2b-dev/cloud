@@ -26,6 +26,7 @@ import { filesPageScope } from "./page-scope";
 import { FAVORITES_PREVIEW } from "./StorageOverview";
 import { searchRequest, searchState } from "./search-state";
 import FilesStart from "./start/FilesStart.island";
+import { startMessages } from "./start/start-messages";
 import { loadStart } from "./start/start-page";
 import { snapshotTitle } from "./trail";
 import { activityUrl, filesUrl, parseActivityFilters, showsOverview, showsStart, startRedirect } from "./urls";
@@ -87,7 +88,15 @@ export default ssr<AuthContext>(async (c) => {
     }).catch(() => null);
     if (start)
       return () => (
-        <Layout c={c} fullWidth fullPage ui="v2" title={[{ title: t.files }]}>
+        // the phone head names the page ("Zuletzt"), as the mockup does; the sidebar names the app
+        <Layout
+          c={c}
+          fullWidth
+          fullPage
+          ui="v2"
+          headTitle="page"
+          title={[{ title: t.files }, { title: startMessages.resolve([getLocale(c)]).t.recent }]}
+        >
           <FilesStart {...start} />
         </Layout>
       );

@@ -121,8 +121,48 @@
   width: auto;
   height: auto;
 }
+/* a picture lies over the sign; one that fails (or is still being drawn) draws nothing, and the sign shows */
+.fz-th {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 7px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--c) 10%, var(--k2-surface));
+  color: color-mix(in srgb, var(--c) 88%, var(--k2-ink-mix, #000));
+}
+.fz-th > i {
+  font-size: 18px;
+  width: auto;
+  height: auto;
+}
+.fz-face > img,
+.fz-th > img,
+.fz-pic > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+}
+/* a thin edge over the picture, so a white page keeps its outline on the white surface */
+.fz-face::after,
+.fz-th::after,
+.fz-pic::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: var(--k2-hairline-subtle);
+  border-radius: inherit;
+  pointer-events: none;
+}
 .fz-kind {
   position: absolute;
+  z-index: 1;
   left: 6px;
   bottom: 6px;
   padding: 3px 5px;
@@ -162,7 +202,7 @@
 }
 .fz-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) 44px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr) 104px 44px;
   align-items: center;
   column-gap: 12px;
   min-height: 44px;
@@ -185,7 +225,15 @@
   font-weight: 500;
   overflow-wrap: anywhere;
 }
-.fz-row .fz-place {
+.fz-tx {
+  display: grid;
+  min-width: 0;
+}
+.fz-meta {
+  display: none;
+}
+.fz-row .fz-place,
+.fz-row .fz-what {
   color: var(--k2-subtle);
   white-space: nowrap;
   overflow: hidden;
@@ -225,6 +273,28 @@
   font: var(--k2-t-meta);
   line-height: 20px;
 }
+/* the pictures of several uploads under their line: three and the rest as "+n" */
+.fz-strip {
+  display: flex;
+  gap: 6px;
+  padding-top: 8px;
+}
+.fz-pic {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 42px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--c) 10%, var(--k2-surface));
+  color: color-mix(in srgb, var(--c) 88%, var(--k2-ink-mix, #000));
+}
+.fz-rest {
+  background: var(--k2-n100);
+  color: var(--k2-muted);
+  font: var(--k2-t-meta);
+}
 .fz-sys {
   display: inline-grid;
   place-items: center;
@@ -240,29 +310,34 @@
   text-underline-offset: 3px;
 }
 
-/* phone: two-line rows of 56 px, two tiles a row, the place under the name */
+/* phone: rows of 56 px with one line of what, when and where under the name; two tiles a row */
 @container fz (max-width: 560px) {
   .fz-tiles {
     grid-template-columns: 1fr 1fr;
     gap: 8px;
   }
-  /* two tiles a row: the fifth of the first row would stand alone (look: never one tile alone on the phone) */
-  .fz-tiles > .fz-tile:nth-child(5):last-child {
-    display: none;
-  }
+  /* one line under the name says what, when and where: "geöffnet · 10:02 · Küche Lindqvist" */
   .fz-row {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
     min-height: 56px;
-    row-gap: 2px;
     padding-block: 8px;
   }
-  .fz-row .fz-place {
-    grid-row: 2;
-    font: var(--k2-t-meta);
-    padding-left: 34px;
-  }
+  .fz-row .fz-place,
+  .fz-row .fz-what,
   .fz-row .fz-time {
-    grid-row: 1;
-    grid-column: 2;
+    display: none;
+  }
+  .fz-th {
+    width: 40px;
+    height: 40px;
+    border-radius: 9px;
+  }
+  .fz-meta {
+    display: block;
+    font: var(--k2-t-meta);
+    color: var(--k2-subtle);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }

@@ -10,11 +10,13 @@ export const startMessages = i18n.define({
       recent: "Recent",
       activity: "Activity",
       shares: "Shares",
+      trash: "Trash",
+      create: "New",
       storage: "Storage",
       personal: "Personal",
       folders: "Folders",
       favorites: "Favorites",
-      showAllFavorites: "Show all",
+      showAllFavorites: (count: number) => `Show all ${count}`,
       showFewerFavorites: "Show fewer",
       removeFavorite: (name: string) => `Remove ${name} from favorites`,
       favoriteRemoved: "Removed from favorites.",
@@ -35,6 +37,7 @@ export const startMessages = i18n.define({
       someone: "Someone",
       visitor: "A link visitor",
       system: "Files",
+      /** The words before the thing's name, such as "overwrote". */
       did: (action: string) =>
         (
           ({
@@ -46,11 +49,35 @@ export const startMessages = i18n.define({
             "item.rename": "renamed",
             "item.move": "moved",
             "item.copy": "copied",
-            "item.trash": "moved to the trash",
+            "item.trash": "moved",
             "item.restore": "restored",
             "share.create": "shared",
-            "share.revoke": "revoked a link for",
+            "share.revoke": "revoked the link to",
             "version.restore": "restored a version of",
+          }) as Record<string, string>
+        )[action] ?? "changed",
+      /** The words after the thing, where the language puts some there. */
+      didAfter: (action: string): string => (action === "item.trash" ? "to the trash" : ""),
+      /** Several uploads into one folder, before the folder's name. */
+      uploadedMany: (upload: { count: number; photos: boolean }) => `uploaded ${upload.count} ${upload.photos ? "photos" : "files"} to`,
+      uploadedManyAfter: "",
+      morePictures: (count: number) => `and ${count} more`,
+      /** What this person did with a thing of their list, in its row. */
+      what: (action: string) =>
+        (
+          ({
+            opened: "opened",
+            "file.create": "created",
+            "folder.create": "created",
+            "file.upload": "uploaded",
+            "file.overwrite": "overwritten",
+            "file.edit": "edited",
+            "item.rename": "renamed",
+            "item.move": "moved",
+            "item.copy": "copied",
+            "item.restore": "restored",
+            "version.restore": "restored",
+            "share.create": "shared",
           }) as Record<string, string>
         )[action] ?? "changed",
     },
@@ -59,11 +86,13 @@ export const startMessages = i18n.define({
       recent: "Zuletzt",
       activity: "Aktivität",
       shares: "Freigaben",
+      trash: "Papierkorb",
+      create: "Neu",
       storage: "Ablagen",
       personal: "Persönlich",
       folders: "Ordner",
       favorites: "Favoriten",
-      showAllFavorites: "Alle anzeigen",
+      showAllFavorites: (count: number) => `Alle ${count} anzeigen`,
       showFewerFavorites: "Weniger anzeigen",
       removeFavorite: (name: string) => `${name} aus den Favoriten entfernen`,
       favoriteRemoved: "Aus den Favoriten entfernt.",
@@ -87,21 +116,60 @@ export const startMessages = i18n.define({
       did: (action: string) =>
         (
           ({
-            "file.create": "hat angelegt:",
-            "folder.create": "hat angelegt:",
-            "file.upload": "hat hochgeladen:",
-            "file.overwrite": "hat überschrieben:",
-            "file.edit": "hat bearbeitet:",
-            "item.rename": "hat umbenannt:",
-            "item.move": "hat verschoben:",
-            "item.copy": "hat kopiert:",
-            "item.trash": "hat in den Papierkorb gelegt:",
-            "item.restore": "hat wiederhergestellt:",
-            "share.create": "hat geteilt:",
-            "share.revoke": "hat einen Link widerrufen:",
-            "version.restore": "hat eine Version wiederhergestellt:",
+            "file.create": "hat",
+            "folder.create": "hat",
+            "file.upload": "hat",
+            "file.overwrite": "hat",
+            "file.edit": "hat",
+            "item.rename": "hat",
+            "item.move": "hat",
+            "item.copy": "hat",
+            "item.trash": "hat",
+            "item.restore": "hat",
+            "share.create": "hat",
+            "share.revoke": "hat den Link zu",
+            "version.restore": "hat eine Version von",
           }) as Record<string, string>
-        )[action] ?? "hat geändert:",
+        )[action] ?? "hat",
+      /** The words after the thing, where the language puts some there. */
+      didAfter: (action: string) =>
+        (
+          ({
+            "file.create": "angelegt",
+            "folder.create": "angelegt",
+            "file.upload": "hochgeladen",
+            "file.overwrite": "überschrieben",
+            "file.edit": "bearbeitet",
+            "item.rename": "umbenannt",
+            "item.move": "verschoben",
+            "item.copy": "kopiert",
+            "item.trash": "in den Papierkorb gelegt",
+            "item.restore": "wiederhergestellt",
+            "share.create": "geteilt",
+            "share.revoke": "widerrufen",
+            "version.restore": "wiederhergestellt",
+          }) as Record<string, string>
+        )[action] ?? "geändert",
+      uploadedMany: (upload: { count: number; photos: boolean }) => `hat ${upload.count} ${upload.photos ? "Fotos" : "Dateien"} in`,
+      uploadedManyAfter: "hochgeladen",
+      morePictures: (count: number) => `und ${count} weitere`,
+      what: (action: string) =>
+        (
+          ({
+            opened: "geöffnet",
+            "file.create": "angelegt",
+            "folder.create": "angelegt",
+            "file.upload": "hochgeladen",
+            "file.overwrite": "überschrieben",
+            "file.edit": "bearbeitet",
+            "item.rename": "umbenannt",
+            "item.move": "verschoben",
+            "item.copy": "kopiert",
+            "item.restore": "wiederhergestellt",
+            "version.restore": "wiederhergestellt",
+            "share.create": "geteilt",
+          }) as Record<string, string>
+        )[action] ?? "geändert",
     },
   },
 });
