@@ -1700,9 +1700,11 @@ For a button whose only deed is its menu, use `Menu` with words or an
   `StatusRow selection` in a list.
 - The floating bars (`SelectionBar`, `UnsavedBar`, `ActionBar`) share one
   look: in light the app's colour with an edge a step darker, in dark a
-  light grey; their words, symbols and keys take the ink that reads on that
-  surface (white or black, 4.5:1 for any app colour), and the filled action
-  is that ink with the surface's colour as its words. Each is concentric:
+  light grey. In light their words, count, dot and text buttons are white:
+  the app's colour is darkened until white reads on it at 4.5:1 or more, and
+  a yellow, ochre or brown colour gives way to the neutral dark surface
+  (`--k2-n800`). In dark the ink is the darkest grey. The filled action is
+  the ink with the surface's colour as its words. Each is concentric:
   its radius is that of the button in its corner plus the room around it.
   An app's own floating toolbar (an editor's formatting pill) takes the
   same look with the class `k2-floatbar`: surface, edge, shadow and the

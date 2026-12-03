@@ -9673,8 +9673,9 @@
 /* The one look of the floating bars (SelectionBar, UnsavedBar, ActionBar, and an app's own floating toolbar with the
    class `k2-floatbar`; approved mockup cloud-dev/selection-bar v8 and the maintainer's decision of 02.12.): light, the
    app's colour with a 1 px edge a step darker and the float shadow; dark, a light grey (n600) with the darkest ink
-   (n50). Their words, symbols and keys take the ink that reads on the surface, white or black by its luminance, so any
-   app colour keeps 4.5:1; the filled action is that ink with the surface's colour as its words. Each bar is
+   (n50). In light their words, count, dot, symbols and keys are white (rule bar-white-ink of 03.12.): the app's colour
+   is darkened until white reads on it at 4.5:1 or more, and a yellow, ochre or brown one gives way to C's neutral
+   surface (n800); the filled action is white with the surface's colour as its words. Each bar is
    concentric: its radius is that of the button in its corner plus the room around it (16, 14 or 12 px).
    Surface and ink come only together: the bar's colours stand in the donut scope below, with its controls' (`@scope`).
    A browser without it shows the bar as the page shows it, its surface, words, a line and the float shadow, so its
@@ -9706,24 +9707,31 @@
     --k2-bar-edge: var(--k2-n800);
     --k2-bar-hover: color-mix(in srgb, var(--k2-bar-ink) 14%, var(--k2-bar-bg));
   }
-  /* The app's colour, and the ink that reads on it: white below the relative luminance (WCAG) where black reads better,
-     black above it, so both stand at 4.5:1 or more at the turn (Y 0.179). Only black or white: `sign` picks one, never a
-     grey between them near the turn. */
-  @supports (color: color(from red srgb r g b)) {
+  /* The app's colour under white ink. A yellow, ochre or brown colour (OKLCH hue between 55° and 115°, chroma above 0.03) turns
+     dark only into olive, so it gives way to C's neutral surface: its alpha is 0 here, and the mix with n800 below keeps
+     n800 alone where the colour is transparent (premultiplied) and the colour alone where it is whole. Any other colour
+     is darkened in linear light, its hue kept, until its luminance (WCAG) is 0.17 at most: white then reads at 4.77:1
+     or more. The query asks for every part the colours use (relative OKLCH and linear sRGB, `sign()`): a browser that
+     has relative colours but not `sign()` would make the surface invalid, transparent under white words, and keeps C. */
+  @supports (color: oklch(from red l c h / sign(h))) and (color: color(from red srgb-linear r g b)) {
     :scope:is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar) {
-      --k2-bar-bg: var(--k2-app, var(--k2-blue));
-      /* shadow-tokens: allow a colour reckoned from the surface's channels, not a shadow */
-      --k2-bar-ink: color(
-        from var(--k2-bar-bg) srgb
-          max(0, sign(0.1791 - 0.2126 * pow((r + 0.055) / 1.055, 2.4) - 0.7152 * pow((g + 0.055) / 1.055, 2.4) - 0.0722 * pow((b + 0.055) / 1.055, 2.4)))
-          max(0, sign(0.1791 - 0.2126 * pow((r + 0.055) / 1.055, 2.4) - 0.7152 * pow((g + 0.055) / 1.055, 2.4) - 0.0722 * pow((b + 0.055) / 1.055, 2.4)))
-          max(0, sign(0.1791 - 0.2126 * pow((r + 0.055) / 1.055, 2.4) - 0.7152 * pow((g + 0.055) / 1.055, 2.4) - 0.0722 * pow((b + 0.055) / 1.055, 2.4)))
+      /* shadow-tokens: allow a colour reckoned from the app colour's channels, not a shadow */
+      --k2-bar-tone: oklch(
+        from var(--k2-app, var(--k2-blue)) l c h / calc(1 - max(0, sign(h - 55)) * max(0, sign(115 - h)) * max(0, sign(c - 0.03)))
       );
+      /* shadow-tokens: allow a colour reckoned from the tone's channels, not a shadow */
+      --k2-bar-dark: color(
+        from var(--k2-bar-tone) srgb-linear calc(r * min(1, 0.17 / max(0.0001, 0.2126 * r + 0.7152 * g + 0.0722 * b)))
+          calc(g * min(1, 0.17 / max(0.0001, 0.2126 * r + 0.7152 * g + 0.0722 * b)))
+          calc(b * min(1, 0.17 / max(0.0001, 0.2126 * r + 0.7152 * g + 0.0722 * b))) / alpha
+      );
+      /* shadow-tokens: allow a colour reckoned from the mix's channels, not a shadow */
+      --k2-bar-bg: color(from color-mix(in srgb, var(--k2-bar-dark) 99.9%, var(--k2-n800)) srgb r g b / 1);
+      --k2-bar-ink: #ffffff;
       --k2-bar-bad: var(--k2-bar-ink);
       --k2-bar-edge: color-mix(in srgb, var(--k2-bar-bg) 80%, #000000);
-      /* away from the ink (darker under white words, lighter under black ones), so the words keep their contrast */
-      /* shadow-tokens: allow a colour reckoned from the ink's channels, not a shadow */
-      --k2-bar-hover: color-mix(in srgb, var(--k2-bar-bg) 82%, color(from var(--k2-bar-ink) srgb calc(1 - r) calc(1 - g) calc(1 - b)));
+      /* darker under the white words, so they keep their contrast */
+      --k2-bar-hover: color-mix(in srgb, var(--k2-bar-bg) 82%, #000000);
     }
   }
   :scope .k2-btn.k2-btn.k2-btn:not([data-variant="primary"]) {
