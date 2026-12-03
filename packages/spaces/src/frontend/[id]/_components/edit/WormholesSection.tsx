@@ -143,38 +143,28 @@ export function WormholesSection(props: {
     refreshWormholes();
   };
 
-  const createDeletion = (wormhole: SpaceWormhole) => {
-    const remove = mutations.create({
-      mutation: async (_: void, { abortSignal }) => {
-        const response = await apiClient[":id"].wormholes[":wormholeId"].$delete(
-          {
-            param: { id: props.spaceId, wormholeId: wormhole.id },
-          },
-          { init: { signal: abortSignal } },
-        );
-        if (!response.ok) throw new Error(await readErrorMessage(response, m.deleteWormholeFailed));
-        if (editingId() === wormhole.id) setEditingId(null);
-        refreshWormholes();
-      },
-      onError: (error, _context, run) => toast(error.message, { status: "bad", retry: () => void run.retry() }),
-    });
-    const ask = async () => {
-      if (remove.loading()) return;
-      const current = wormholes().find((entry) => entry.id === wormhole.id) ?? wormhole;
-      const label = current.target ? `${current.target.spaceName} / ${current.target.columnName}` : m.unavailableDestinationArticle;
-      if (await confirm({ title: m.deleteWormhole, description: m.deleteWormholeConfirm({ destination: label }), confirm: m.delete }))
-        await remove.mutate();
-    };
-    return { remove, ask };
-  };
-  const deletions = new Map<string, ReturnType<typeof createDeletion>>();
-  const deletionFor = (wormhole: SpaceWormhole) => {
-    let deletion = deletions.get(wormhole.id);
-    if (!deletion) {
-      deletion = createDeletion(wormhole);
-      deletions.set(wormhole.id, deletion);
-    }
-    return deletion;
+  // Rows come and go with every refresh; a row's deletion belongs to the list, so a row drawn again keeps it.
+  const removals = mutations.keyed((wormholeId: string) => ({
+    mutation: async (_: void, { abortSignal }) => {
+      const response = await apiClient[":id"].wormholes[":wormholeId"].$delete(
+        {
+          param: { id: props.spaceId, wormholeId },
+        },
+        { init: { signal: abortSignal } },
+      );
+      if (!response.ok) throw new Error(await readErrorMessage(response, m.deleteWormholeFailed));
+      if (editingId() === wormholeId) setEditingId(null);
+      refreshWormholes();
+    },
+    onError: (error, _context, run) => toast(error.message, { status: "bad", retry: () => void run.retry() }),
+  }));
+  const askDelete = async (wormhole: SpaceWormhole) => {
+    const removal = removals(wormhole.id);
+    if (removal.loading()) return;
+    const current = wormholes().find((entry) => entry.id === wormhole.id) ?? wormhole;
+    const label = current.target ? `${current.target.spaceName} / ${current.target.columnName}` : m.unavailableDestinationArticle;
+    if (await confirm({ title: m.deleteWormhole, description: m.deleteWormholeConfirm({ destination: label }), confirm: m.delete }))
+      await removal.mutate();
   };
 
   const reorderMutation = mutations.create<void, { ids: string[] }>({
@@ -269,7 +259,7 @@ export function WormholesSection(props: {
       <Show when={wormholes().length > 0} fallback={<Empty icon="arrow-bounce" text={m.noWormholes} />}>
         <For each={wormholes()}>
           {(wormhole, index) => {
-            const deletion = deletionFor(wormhole);
+            const removal = removals(wormhole.id);
             return (
               <Row
                 mark={{ icon: "arrow-bounce", color: wormhole.color }}
@@ -302,8 +292,8 @@ export function WormholesSection(props: {
                         label: m.deleteWormhole,
                         icon: "trash",
                         danger: true,
-                        disabled: deletion.remove.loading(),
-                        onClick: () => void deletion.ask(),
+                        disabled: removal.loading(),
+                        onClick: () => void askDelete(wormhole),
                       },
                     ]}
                   />

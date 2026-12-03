@@ -166,22 +166,26 @@ export default function TaskAttachmentsSection(props: {
     }
   };
 
-  const DeleteAttachment = (row: { attachment: SpaceItemAttachment }) => {
+  // Attachment rows are drawn again when the list changes; a deletion belongs to the task.
+  const attachmentRemovals = mutation.keyed((attachmentId: string) => {
     const itemId = props.itemId;
-    const remove = mutation.create({
+    return {
       mutation: async (_: void, { abortSignal }) => {
         const response = await apiClient[":id"].items[":itemId"].attachments[":attachmentId"].$delete(
           {
-            param: { id: props.spaceId, itemId, attachmentId: row.attachment.id },
+            param: { id: props.spaceId, itemId, attachmentId },
           },
           { init: { signal: abortSignal } },
         );
         if (!response.ok) throw new Error(await readResponseError(response, t.deleteAttachmentFailed));
-        if (props.itemId === itemId) setAttachments((current) => current.filter((entry) => entry.id !== row.attachment.id));
+        if (props.itemId === itemId) setAttachments((current) => current.filter((entry) => entry.id !== attachmentId));
         props.onChanged();
       },
       onError: (error, _context, run) => toast(error.message, { status: "bad", retry: () => void run.retry() }),
-    });
+    };
+  });
+  const DeleteAttachment = (row: { attachment: SpaceItemAttachment }) => {
+    const remove = attachmentRemovals(row.attachment.id);
     const ask = async () => {
       if (remove.loading()) return;
       if (

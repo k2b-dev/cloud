@@ -79,7 +79,8 @@
 /* What the editor's tools will take, so the pill the server draws already has its width. */
 .nb-note .nb-pill-tools-room {
   flex: none;
-  width: 404px;
+  /* the live tools in a v2 page: their row with the comments button (v2 Tools, 45 px with its count) */
+  width: 406px;
   height: 32px;
 }
 .nb-note[data-detail-open] .nb-pill-tools-room {
@@ -376,4 +377,10 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* The attach dialog's drop area (AttachmentPicker.tsx): the v1 dropzone, drawn in a Canvas of the v2 dialog, stands on
+   the dialog's text edge like the fields and rows around it. The dialog stands outside `.nb-note`. */
+.nb-attach-drop {
+  padding-inline: var(--k2-edge);
 }
