@@ -12,7 +12,6 @@ import AssistantFrameV2 from "./AssistantFrameV2";
 import AssistantPrefsV2 from "./AssistantPrefsV2";
 import AssistantProjectV2 from "./AssistantProjectV2";
 import AssistantWaitingV2 from "./AssistantWaitingV2";
-import { createAssistantChatDeeds } from "./assistant-chat-deeds";
 
 /** Loaded when someone opens All chats. */
 const AllChats = lazy(() => import("./AssistantAllChatsDialogV2"));
@@ -32,25 +31,7 @@ export default function AssistantPageFrame(frame: { w: AssistantWorkspaceParts }
   w.setTabsBackToChat(false);
   // The tabs say each title once (on the chip) and show the chat's context in v2's rows.
   w.setV2Tabs(true);
-  const deeds = createAssistantChatDeeds({
-    basePath: w.basePath,
-    locale: w.locale,
-    live: w.liveHub,
-    projects: w.projects,
-    conversations: w.conversations,
-    activeConversationId: w.chat.activeConversationId,
-    archiveBlocker: w.archiveBlocker,
-    queuedMessageCount: (conversation) =>
-      conversation.id === w.chat.activeConversationId() &&
-      !w.queuedMessages.loading() &&
-      !w.queuedMessages.stale() &&
-      !w.queuedMessages.error()
-        ? w.queuedMessages.data()?.length
-        : undefined,
-    openConversation: w.openAndFocusConversation,
-    onUpdated: w.updateConversation,
-    onArchived: w.archiveConversation,
-  });
+  const deeds = w.chatDeeds;
   // All chats is a v2 dialog of this page, loaded when someone opens it.
   const [allChats, setAllChats] = createSignal<"all" | "done" | null>(null);
   return (

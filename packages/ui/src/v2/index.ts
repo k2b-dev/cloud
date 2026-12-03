@@ -52,6 +52,7 @@ export {
   RecordHead,
   type RecordHeadProps,
   type RecordId,
+  type RecordNote,
   type StatusFact,
   StatusRow,
   type StatusRowProps,
@@ -176,6 +177,8 @@ export {
   type ChipProps,
   Cover,
   type CoverProps,
+  Dot,
+  type DotProps,
   Icon,
   type IconProps,
   Mark,
@@ -195,8 +198,11 @@ export {
 // Overlays: a menu, a popover (panel or tip) and toasts; their behaviour comes from the behaviour layer.
 export {
   Menu,
+  type MenuChoiceItem,
+  type MenuChoiceSection,
   type MenuContextProps,
   type MenuEntry,
+  type MenuGroupSection,
   type MenuItem,
   type MenuPanel,
   type MenuProps,
@@ -227,6 +233,8 @@ export { Popover, type PopoverPanelProps, type PopoverProps, type PopoverTipProp
 export { type Reaction, type ReactionChoices, type ReactionPicker, Reactions, type ReactionsProps } from "./reactions";
 // a few values side by side, one chosen (a format, a unit): a module of its own, so a page without it loads none of it
 export { SegmentedControl, type SegmentedControlProps, type SegmentOption } from "./segmented";
+// The floating bar of what is chosen in a list: its count, its deeds, "…" and "Aufheben".
+export { type SelectionAction, SelectionBar, type SelectionBarProps } from "./selection-bar";
 // A main action with a menu of its other ways beside it.
 export { SplitButton, type SplitButtonProps } from "./split-button";
 export { Empty, type EmptyProps, Loading, type LoadingProps } from "./states";

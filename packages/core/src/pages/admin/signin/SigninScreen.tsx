@@ -118,6 +118,7 @@ export type SigninFormScreenProps = Frame & {
   groups: string[];
   sections: RegistryFormSection[];
   entries: SettingFieldDef[];
+  sourceManagedAdmins?: boolean;
   /** Sign-in only: the app sign-in state and where sign-ins come from. */
   approvalState?: ApprovalAvailability;
   signInLocations?: { status: GeoIpAdminStatus | null; actorId: string };
@@ -130,6 +131,7 @@ export function SigninFormScreen(props: SigninFormScreenProps) {
   const locale = useLocale();
 
   const n = () => adminToasts.resolve([locale()]).t;
+  const t = () => signinAreaMessages.resolve([locale()]).t;
   const [failure, setFailure] = createSignal<string | null>(null);
   return (
     <SigninFrame
@@ -151,6 +153,7 @@ export function SigninFormScreen(props: SigninFormScreenProps) {
         groups={props.groups}
         sections={props.sections}
         entries={props.entries}
+        readOnlyHints={props.sourceManagedAdmins ? { "freeipa.admin_groups": t().adminSourceManaged } : undefined}
         // The app sign-in state below the form comes from the server and follows a saved change.
         reloadAfter={
           props.approvalState ? ["user.app_approval.enabled", "user.app_approval.origin", "user.app_approval.admin_pairing"] : undefined

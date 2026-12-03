@@ -1,9 +1,10 @@
 import { type BoundNotificationMap, lazySync, listApps, notification, sql } from "@k2b/cloud";
 import { AI_SHORT_ID_PATTERN, aiApprovalUnwatched } from "@k2b/cloud/ai";
 import { APPROVALS_PAGE_PATH } from "@k2b/cloud/contracts/approvals";
-import { coreSettings, getFreeIpaConfig, logger, notifications, trace } from "@k2b/cloud/services";
+import { coreSettings, logger, notifications, trace } from "@k2b/cloud/services";
+import { adminSql } from "@k2b/cloud/services/accounts/identity";
 import { listPending, loadApprovalActionPolicies, pendingApprovalCard } from "@k2b/cloud/services/approvals";
-import { toPgTextArray, toPgUuidArray } from "@k2b/cloud/services/postgres";
+import { toPgUuidArray } from "@k2b/cloud/services/postgres";
 import { resolveAppIdentityPresentation } from "@k2b/cloud/shared";
 import { i18n } from "@k2b/stdlib";
 import type { Worker } from "@k2b/sync";
@@ -236,12 +237,10 @@ export const createAiNotificationService = (definitions: AiNotificationDefinitio
   };
 
   const recoverCostAlerts = async (): Promise<AiNotificationRecoverySummary> => {
-    const groups = (await getFreeIpaConfig()).groupsAdmin;
     const candidates = await sql<{ id: string; user_id: string; kind: "warning" | "stop"; cost: number; unit: string }[]>`
       SELECT a.id,u.id AS user_id,a.kind,a.cost::float8 AS cost,a.unit FROM ai.cost_alerts a CROSS JOIN auth.users u
       JOIN notifications.definitions d ON d.id=${definitions.backgroundCosts.id}
-      WHERE a.created_at>=d.first_seen_at AND (CASE WHEN u.provider='local' THEN u.admin ELSE EXISTS(
-        SELECT 1 FROM auth.ipa_user_effective_groups g WHERE g.user_id=u.id AND g.group_name=ANY(${toPgTextArray(groups)}::text[])) END)
+      WHERE a.created_at>=d.first_seen_at AND ${adminSql("u")}
       AND NOT EXISTS(SELECT 1 FROM notifications.events e WHERE e.definition_id=d.id AND e.idempotency_key='cost:'||a.id::text||':'||u.id::text)
       ORDER BY a.created_at,a.id,u.id LIMIT ${RECOVERY_BATCH_SIZE}`;
     const locale = await coreSettings.get<string>("app.locale");

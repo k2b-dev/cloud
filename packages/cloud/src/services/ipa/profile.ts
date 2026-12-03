@@ -8,6 +8,7 @@
 import { sql } from "../../runtime/clients";
 
 import { calculateIpaProfileFromGroupNames } from "../account-model";
+import { withAccountAdminTransaction } from "../accounts/admin-guard";
 import { ordinaryAccountIdentity } from "../accounts/identity";
 import { getFreeIpaConfig } from "../freeipa-config";
 
@@ -43,7 +44,7 @@ export const getEffectiveUserGroups = async (userId: string): Promise<string[]> 
   const rows: DbRow[] = await sql`
     SELECT group_name
     FROM auth.ipa_user_effective_groups
-    WHERE user_id = ${userId}::uuid
+    WHERE user_id = ${userId}::uuid AND group_name <> 'cloud:admin'
     ORDER BY group_name
   `;
 
@@ -102,11 +103,15 @@ const getEffectiveUserGroupsWithMirrorFallback = async (userId: string): Promise
 export const updateUserIpaProfile = async (userId: string): Promise<void> => {
   const groups = await getEffectiveUserGroupsWithMirrorFallback(userId);
   const profile = await calculateIpaProfile(groups);
-  await sql`
+  await withAccountAdminTransaction(
+    userId,
+    { action: "accounts.source.profile", target: { type: "user", id: userId }, forced: true },
+    (tx) => tx`
     UPDATE auth.users
-    SET ${ordinaryAccountIdentity({ provider: "ipa", profile })}
+    SET ${ordinaryAccountIdentity({ source: "freeipa", profile })}
     WHERE id = ${userId} AND provider = 'ipa'
-  `;
+  `,
+  );
 };
 
 /**

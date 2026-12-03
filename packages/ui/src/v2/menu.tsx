@@ -85,24 +85,53 @@ export type MenuItem = {
 };
 
 /**
- * Entries under a heading, such as "Antwortart". With `choice` the section is one choice: its entries are options,
- * the one whose `value` (or `label`) is `choice` carries the tick, and choosing one closes the menu and calls
- * `onChoose` with its value; choosing the ticked one only closes it. The menu draws a line between a section and what
- * stands around it.
+ * An option of a choice (`MenuChoiceSection`): its words, its look and its `value`. Choosing it calls the section's
+ * `onChoose`, so it has no deed, address, tick, submenu or panel of its own: the menu would drop them without a word,
+ * and the types refuse them, also on entries made elsewhere and handed over.
  */
-export type MenuSection = {
+export type MenuChoiceItem = Omit<MenuItem, "onClick" | "href" | "onNavigate" | "checked" | "page" | "items" | "panel"> & {
+  onClick?: never;
+  href?: never;
+  onNavigate?: never;
+  checked?: never;
+  page?: never;
+  items?: never;
+  panel?: never;
+};
+
+/** What a section of entries and a choice share. */
+type SectionHead = {
   /**
    * The quiet heading over the entries, such as "Sortieren nach". "" leaves it out, for a choice whose entries say
    * enough by themselves (offered times, with the one set now ticked).
    */
   title: string;
+};
+
+/** Entries under a heading, such as "Ablage": each entry does its own deed. */
+export type MenuGroupSection = SectionHead & {
   /** The entries under the heading. */
   items: readonly MenuItem[];
-  /** Makes the section one choice: the value of the chosen entry, which carries the tick. */
-  choice?: string;
-  /** Called with the value of the entry chosen in a section with `choice`; choosing closes the menu. */
-  onChoose?: (value: string) => void;
+  choice?: undefined;
+  onChoose?: never;
 };
+
+/**
+ * A section that is one choice, such as "Antwortart": its entries are options, the one whose `value` (or `label`) is
+ * `choice` carries the tick, and choosing one closes the menu and calls `onChoose` with its value; choosing the ticked
+ * one only closes it.
+ */
+export type MenuChoiceSection = SectionHead & {
+  /** The options. */
+  items: readonly MenuChoiceItem[];
+  /** The value of the chosen option, which carries the tick; "" when none is chosen yet. */
+  choice: string;
+  /** Called with the value of the option chosen; choosing closes the menu. */
+  onChoose: (value: string) => void;
+};
+
+/** Entries under a heading, or one choice. The menu draws a line between a section and what stands around it. */
+export type MenuSection = MenuGroupSection | MenuChoiceSection;
 
 /** An entry, a section of entries under a heading, or a line between groups of entries. */
 export type MenuEntry = MenuItem | MenuSection | "separator";
@@ -504,6 +533,12 @@ const MenuRoot = (props: MenuRootProps) => {
     return folded.length ? [...folded, "separator", ...props.items] : props.items;
   };
   const [align, setAlign] = createSignal<"start" | "end">("end");
+  // Where the popup opens, as plain reads: the behaviour reads these props from its key handlers, outside any owner,
+  // and a condition written in the JSX would make a memo there on every read.
+  const popup = () =>
+    props.side
+      ? { class: "k2-menu k2-nav-rail-menu", side: props.side, align: "start" as const, offset: 8 }
+      : { class: "k2-menu", side: "bottom" as const, align: align(), offset: 4 };
   const phone = usePhone();
   const level = useMenuLevels(() => ({
     presentation: phone() ? "sheet" : "popover",
@@ -541,11 +576,11 @@ const MenuRoot = (props: MenuRootProps) => {
         <TriggerFace icon={props.icon ?? (iconOnly() ? "dots" : undefined)} label={words()} iconOnly={iconOnly()} chevron={!iconOnly()} />
       </level.Trigger>
       <level.Popup
-        class={props.side ? "k2-menu k2-nav-rail-menu" : "k2-menu"}
+        class={popup().class}
         data-k2-part="Menu"
-        side={props.side ?? "bottom"}
-        align={props.side ? "start" : align()}
-        sideOffset={props.side ? 8 : 4}
+        side={popup().side}
+        align={popup().align}
+        sideOffset={popup().offset}
         collisionPadding={edgeRoom}
       >
         <Entries level={level} entries={items()} />

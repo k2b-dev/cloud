@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import * as cloud from "@k2b/cloud";
 import { sql } from "@k2b/cloud";
-import { getFreeIpaConfig } from "@k2b/cloud/services";
 import { registerNotificationDefinitions } from "@k2b/cloud/services/notifications/catalog";
 import * as platform from "@k2b/cloud/services/notifications/platform";
 import * as deliveryRuntime from "@k2b/cloud/services/notifications/runtime";
@@ -44,8 +43,7 @@ suiteFor("database", "valkey")("background cost alert recovery", () => {
       RETURNING id,uid`;
     const localAdmin = users.find((user) => user.uid === "local-admin")!;
     const ipaAdmin = users.find((user) => user.uid === "ipa-admin")!;
-    const adminGroup = (await getFreeIpaConfig()).groupsAdmin[0]!;
-    await sql`INSERT INTO auth.ipa_user_effective_groups(user_id,group_name) VALUES(${ipaAdmin.id}::uuid,${adminGroup})`;
+    await sql`UPDATE auth.users SET is_admin=true WHERE id=${ipaAdmin.id}::uuid`;
     await sql`INSERT INTO ai.cost_alerts(id,kind,cost,unit) VALUES(${crypto.randomUUID()}::uuid,'warning',2.5,'EUR'),(${crypto.randomUUID()}::uuid,'stop',5,'EUR')`;
     let sendFailure: ReturnType<typeof spyOn<typeof platform, "sendTypedNotification">> | undefined;
     try {

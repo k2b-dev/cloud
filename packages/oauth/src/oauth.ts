@@ -2,7 +2,6 @@ import { sql } from "@k2b/cloud";
 import { type AuthContext, auth, jsonResponse, rateLimit, v } from "@k2b/cloud/server";
 import { accounts, get, isAccountAllowed, logger, oauthTokens } from "@k2b/cloud/services";
 import { isAccountExpired } from "@k2b/cloud/services/account-model";
-import { getIdentityRuntimeConfig } from "@k2b/cloud/services/identity/runtime-config";
 import * as settings from "@k2b/cloud/services/settings";
 import { createLoginRedirectUrl, publicCloudOrigin } from "@k2b/cloud/shared";
 import { type Context, Hono } from "hono";
@@ -1047,8 +1046,7 @@ const app = new Hono<AuthContext>()
         const audiences = Array.isArray(payload.aud) ? payload.aud : typeof payload.aud === "string" ? [payload.aud] : [];
         if (!audiences.includes(payload.client_id)) return c.json({ message: "Invalid token audience" }, 401);
 
-        const { groupsAdmin } = await getIdentityRuntimeConfig();
-        const actor = await oauthTokens.resolveOAuthTokenActor(payload, groupsAdmin);
+        const actor = await oauthTokens.resolveOAuthTokenActor(payload);
         if (actor?.kind !== "user" || actor.user.id !== payload.id) return c.json({ message: "Invalid token" }, 401);
 
         const userInfo = await oauth.tokens.createUserInfo({

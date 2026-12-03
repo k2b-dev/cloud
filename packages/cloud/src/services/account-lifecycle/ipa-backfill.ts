@@ -3,6 +3,7 @@ import { sql } from "../../runtime/clients";
 
 import { freeipa } from "../../server/services/freeipa";
 import { getConfiguredExpiryDays } from "../account-model";
+import { listUsableAdmins, lockAdmins, losesAdminInvariant, withAdminTransaction } from "../accounts/admin-guard";
 import { getFreeIpaConfig } from "../freeipa-config";
 import { logger } from "../logging";
 
@@ -69,7 +70,8 @@ export const processIpaBackfillAccount = async ({
   // it must not checkpoint unfinished directory effects as successful.
   if (!config.enabled || !config.configured) throw new Error("FreeIPA backfill requires an enabled, configured provider");
   const minimumExpiry = new Date(input.minimumExpiry);
-  await sql.begin(async (tx) => {
+  const prepared = await sql.begin(async (tx) => {
+    await lockAdmins(tx);
     const [account] = await tx<{ account_expires: Date | null }[]>`
         SELECT account_expires
         FROM auth.users
@@ -79,56 +81,67 @@ export const processIpaBackfillAccount = async ({
     signal.throwIfAborted();
     // The durable item identifies the original account, never a replacement
     // with the same username. A later local expiry needs no backfill.
-    if (!account || (account.account_expires && account.account_expires >= minimumExpiry)) return;
-    const ipaSession = await freeipa.session.getServiceSession({ ...config, signal });
-    const remote = await freeipa.client.call({
+    if (!account || (account.account_expires && account.account_expires >= minimumExpiry)) return null;
+    const before = await listUsableAdmins(tx);
+    const after = before.map((row) => (row.id === input.userId ? { ...row, account_expires: minimumExpiry } : row));
+    // Both expiry backfills share this check: leave the protected set permanent rather than selecting a survivor.
+    if (losesAdminInvariant(before, after)) return null;
+    const [clock] = await tx<{ at: string }[]>`SELECT clock_timestamp()::text AS at`;
+    return { observedAt: clock!.at };
+  });
+  if (!prepared) return;
+  // Neither the global admin lock nor an account row lock spans directory I/O.
+  const ipaSession = await freeipa.session.getServiceSession({ ...config, signal });
+  const remote = await freeipa.client.call({
+    url: config.url,
+    ipaSession,
+    method: "user_show",
+    args: [input.uid],
+    options: { all: true },
+    signal,
+  });
+  if (remote.error) throw new Error(`IPA backfill read failed for ${input.uid}: ${remote.error.message}`);
+  const record = remote.result?.result;
+  if (!record || typeof record !== "object" || Array.isArray(record) || !("uid" in record) || freeipa.util.str(record.uid) !== input.uid) {
+    throw new Error(`IPA backfill received an invalid account for ${input.uid}`);
+  }
+  const expiryValue = "krbprincipalexpiration" in record ? record.krbprincipalexpiration : undefined;
+  const remoteExpiry = freeipa.util.parseGeneralizedTime(expiryValue);
+  if (freeipa.util.str(expiryValue) && !remoteExpiry) {
+    throw new Error(`IPA backfill received an invalid expiry for ${input.uid}`);
+  }
+  signal.throwIfAborted();
+  const target = remoteExpiry && remoteExpiry >= minimumExpiry ? remoteExpiry : minimumExpiry;
+  if (target === minimumExpiry) {
+    const response = await freeipa.client.call({
       url: config.url,
       ipaSession,
-      method: "user_show",
+      method: "user_mod",
       args: [input.uid],
-      options: { all: true },
+      options: { krbprincipalexpiration: freeipa.util.toGeneralizedTime(target) },
       signal,
     });
-    if (remote.error) throw new Error(`IPA backfill read failed for ${input.uid}: ${remote.error.message}`);
-    const record = remote.result?.result;
-    if (
-      !record ||
-      typeof record !== "object" ||
-      Array.isArray(record) ||
-      !("uid" in record) ||
-      freeipa.util.str(record.uid) !== input.uid
-    ) {
-      throw new Error(`IPA backfill received an invalid account for ${input.uid}`);
-    }
-    const expiryValue = "krbprincipalexpiration" in record ? record.krbprincipalexpiration : undefined;
-    const remoteExpiry = freeipa.util.parseGeneralizedTime(expiryValue);
-    if (freeipa.util.str(expiryValue) && !remoteExpiry) {
-      throw new Error(`IPA backfill received an invalid expiry for ${input.uid}`);
-    }
-    signal.throwIfAborted();
-    const target = remoteExpiry && remoteExpiry >= minimumExpiry ? remoteExpiry : minimumExpiry;
-    if (target === minimumExpiry) {
-      const response = await freeipa.client.call({
-        url: config.url,
-        ipaSession,
-        method: "user_mod",
-        args: [input.uid],
-        options: { krbprincipalexpiration: freeipa.util.toGeneralizedTime(target) },
-        signal,
-      });
-      if (response.error) throw new Error(`IPA backfill failed for ${input.uid}: ${response.error.message}`);
-    }
-    signal.throwIfAborted();
-    await tx`
-        UPDATE auth.users SET account_expires = ${target} WHERE id = ${input.userId}::uuid
+    if (response.error) throw new Error(`IPA backfill failed for ${input.uid}: ${response.error.message}`);
+  }
+  signal.throwIfAborted();
+  await withAdminTransaction(
+    { action: "accounts.lifecycle.backfill", target: { type: "user", id: input.userId }, forced: true },
+    async (tx) => {
+      const [current] =
+        await tx`SELECT id FROM auth.users WHERE id=${input.userId}::uuid AND uid=${input.uid} AND source='freeipa' FOR UPDATE`;
+      if (!current) return;
+      await tx`
+        UPDATE auth.users SET account_expires = ${target},account_expires_observed_at=${prepared.observedAt}::timestamptz
+        WHERE id = ${input.userId}::uuid AND account_expires_observed_at<=${prepared.observedAt}::timestamptz
       `;
-    await tx`
+      await tx`
         INSERT INTO auth.user_ipa_data (user_id, synced_at)
         VALUES (${input.userId}::uuid, now())
         ON CONFLICT (user_id) DO UPDATE SET synced_at = EXCLUDED.synced_at
       `;
-    signal.throwIfAborted();
-  });
+      signal.throwIfAborted();
+    },
+  );
   log.info("IPA expiry backfill account complete", { userId: input.userId, uid: input.uid, minimumExpiry: input.minimumExpiry });
 };
 

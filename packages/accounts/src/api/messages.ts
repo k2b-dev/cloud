@@ -1,3 +1,4 @@
+import { adminAuthorityErrorMessage } from "@k2b/cloud/shared";
 import { i18n } from "@k2b/stdlib";
 import { linuxAccountMessages } from "../shared/linux-messages";
 
@@ -63,6 +64,15 @@ export const accountsApiMessages = (locale?: string | null) => catalog.resolve(l
 export const checkAccountsApiMessages = () => catalog.check();
 
 export const accountsApiErrorMessage = (status: number, locale?: string | null, baseMessage?: string, code?: string): string => {
+  const adminMessage = adminAuthorityErrorMessage(code, locale);
+  if (adminMessage) {
+    // Older group service results carry the affected names in their message.
+    // Preserve those names when translating the safeguard's explanation.
+    const scopePrefix = "Remove administrator authority through its owner before changing directory scope for: ";
+    return code === "ADMIN_REMOVE_FIRST" && baseMessage?.startsWith(scopePrefix)
+      ? `${adminMessage} ${baseMessage.slice(scopePrefix.length)}`
+      : adminMessage;
+  }
   const linuxMessage = Object.entries(linuxAccountMessages.resolve(locale ? [locale] : []).t).find(([key]) => key === code)?.[1];
   if (typeof linuxMessage === "string") return linuxMessage;
   const resolved = catalog.resolve(locale ? [locale] : []);

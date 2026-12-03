@@ -14,6 +14,7 @@ import { getFreeIpaConfig } from "../freeipa-config";
 import { readCompleteIpaList } from "../ipa/sync-planning";
 import * as settings from "../settings";
 import { decryptValue } from "../settings/crypto";
+import { type AdminChange, AdminGuardError, withAdminTransaction } from "./admin-guard";
 import { create as createLocalGroup } from "./local-groups";
 
 const CONFIG_KEY = "linux.identity_config";
@@ -232,7 +233,7 @@ export const createPosixRuntime = (injectedDb?: typeof sql, readRanges = readIpa
     const uidNumber = await allocate(tx, "uid", id, config);
     const groupId = crypto.randomUUID();
     const gidNumber = await allocate(tx, "gid", groupId, config);
-    await tx`INSERT INTO auth.groups(id, cn, provider, name, gid_number) VALUES (${groupId}::uuid, ${`local:${row.uid}`}, 'local', ${row.uid}, ${gidNumber})`;
+    await tx`INSERT INTO auth.groups(id, cn, source, name, gid_number) VALUES (${groupId}::uuid, ${`local:${row.uid}`}, 'core', ${row.uid}, ${gidNumber})`;
     await tx`INSERT INTO auth.user_groups_v2(user_id, group_id) VALUES (${id}::uuid, ${groupId}::uuid)`;
     await tx`INSERT INTO auth.user_posix(user_id, managed_by, uid_number, primary_gid_number, primary_group_id, home_directory, login_shell)
       VALUES (${id}::uuid, 'local', ${uidNumber}, ${gidNumber}, ${groupId}::uuid, ${paths.data.homeDirectory}, ${paths.data.loginShell})`;
@@ -255,9 +256,10 @@ export const createPosixRuntime = (injectedDb?: typeof sql, readRanges = readIpa
   const writeLocalAccount = async (
     write: (tx: typeof sql) => Promise<MutationResult<{ id: string; assignIdentity?: boolean }>>,
     actor?: AuditActor,
+    adminChange?: AdminChange,
   ): Promise<MutationResult<{ id: string }>> => {
     try {
-      return await db().begin(async (tx) => {
+      const run = async (tx: typeof sql): Promise<MutationResult<{ id: string }>> => {
         await lock(tx);
         const result = await write(tx);
         if (!result.ok) return result;
@@ -269,8 +271,10 @@ export const createPosixRuntime = (injectedDb?: typeof sql, readRanges = readIpa
           if (config.enabled) await assign(tx, result.data.id, config, actor);
         }
         return { ok: true, data: { id: result.data.id } };
-      });
+      };
+      return adminChange ? await withAdminTransaction(adminChange, run, db()) : await db().begin(run);
     } catch (error) {
+      if (error instanceof AdminGuardError) return { ok: false, error: error.message, code: error.code, status: error.status };
       if (error instanceof PosixError) return { ok: false, error: `Linux identity assignment failed: ${error.code}`, status: error.status };
       throw error;
     }

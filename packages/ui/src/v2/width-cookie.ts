@@ -61,11 +61,12 @@ export const widthCookieAttrs = (persist: WidthPersistence | undefined, index: n
   "data-k2-width-max": persist?.max,
 });
 
-export const writeWidthCookie = (key: string, index: number, value: number) => {
+/** `null` forgets the width of the slot: the column stands at its own again. */
+export const writeWidthCookie = (key: string, index: number, value: number | null) => {
   const name = nameOf(key);
-  if (!name || index < 0 || index >= 64 || !Number.isInteger(index) || !Number.isFinite(value)) return;
+  if (!name || index < 0 || index >= 64 || !Number.isInteger(index) || (value !== null && !Number.isFinite(value))) return;
   const widths = [...(readWidthCookie(document.cookie, key) ?? [])];
   while (widths.length <= index) widths.push(null);
-  widths[index] = Math.round(value);
+  widths[index] = value === null ? null : Math.round(value);
   if (encodeURIComponent(JSON.stringify(widths)).length <= limit) writeJsonCookie(name, widths);
 };

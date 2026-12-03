@@ -225,7 +225,7 @@ suite("share create/revoke atomic history and security audit", () => {
   beforeAll(async () => {
     await assertPrivateDatabase();
     await sql`CREATE SCHEMA auth`.simple();
-    await sql`CREATE TABLE auth.users(id uuid PRIMARY KEY,uid text,provider text,profile text,admin boolean,account_expires timestamptz)`.simple();
+    await sql`CREATE TABLE auth.users(id uuid PRIMARY KEY,uid text,provider text,profile text,status text NOT NULL DEFAULT 'active',is_admin boolean,account_expires timestamptz)`.simple();
     await sql`CREATE TABLE auth.access(id uuid PRIMARY KEY DEFAULT gen_random_uuid())`.simple();
     await migrate();
     await migrateAudit();

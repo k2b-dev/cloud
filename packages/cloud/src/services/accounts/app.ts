@@ -20,6 +20,7 @@ import type {
 } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import type { ServiceAccountRequestActor } from "../../server/middleware/auth";
+import { ratelimit } from "../../server/ratelimit";
 import {
   err,
   fail,
@@ -152,9 +153,54 @@ const toServiceError = (status: MutationErrorStatus, message: string): ServiceEr
   return err.internal(message);
 };
 
+/**
+ * How many sign-in links an administrator may send. A link lives five minutes, so the window is its lifetime: an account
+ * gets the first link and two more while a mail is slow, and one administrator onboards a team of thirty in one sitting.
+ * Beyond that, a repeated press or a script mails nobody until the window has passed.
+ */
+export const LOGIN_LINK_WINDOW_SECONDS = 300;
+export const LOGIN_LINKS_PER_ACCOUNT = 3;
+export const LOGIN_LINKS_PER_ADMINISTRATOR = 30;
+const loginLinksPerAccount = ratelimit({
+  id: "accounts-login-link-account",
+  limit: LOGIN_LINKS_PER_ACCOUNT,
+  windowSecs: LOGIN_LINK_WINDOW_SECONDS,
+});
+const loginLinksPerAdministrator = ratelimit({
+  id: "accounts-login-link-administrator",
+  limit: LOGIN_LINKS_PER_ADMINISTRATOR,
+  windowSecs: LOGIN_LINK_WINDOW_SECONDS,
+});
+/**
+ * Counts a sign-in link against both budgets; a refusal says when the next one can go. The keys are the ids as Postgres
+ * returns them, so another spelling of the same id counts against the same budget. Fails closed: when the count cannot
+ * be taken, no link goes out.
+ */
+const loginLinkBudget = async (administrator: string, account: string): Promise<ServiceError | null> => {
+  for (const [limiter, key] of [
+    [loginLinksPerAdministrator, administrator.toLowerCase()],
+    [loginLinksPerAccount, account.toLowerCase()],
+  ] as const) {
+    let result: Awaited<ReturnType<typeof limiter.check>>;
+    try {
+      result = await limiter.check(key);
+    } catch (error) {
+      appLog.error("Sign-in link budget unavailable; no link sent", { error: error instanceof Error ? error.message : String(error) });
+      return { code: "UNAVAILABLE", message: "Sign-in links cannot be sent right now. Try again shortly.", status: 503 };
+    }
+    if (result.limited)
+      return {
+        code: "TOO_MANY_REQUESTS",
+        message: `Too many sign-in links. Try again in ${Math.max(1, Math.ceil(result.resetIn / 60_000))} min.`,
+        status: 429,
+      };
+  }
+  return null;
+};
+
 const fromMutationResult = <T>(result: MutationResult<T>): Result<T> => {
   if (result.ok) return ok(result.data);
-  return fail(toServiceError(result.status, result.error));
+  return fail({ ...toServiceError(result.status, result.error), ...(result.code ? { code: result.code } : {}) });
 };
 
 const fromGroupMutation = async <T>(operation: () => Promise<MutationResult<T>>): Promise<Result<T>> => {
@@ -246,7 +292,14 @@ const recordCompletedMutation = <T>(params: {
   target?: AuditTarget | null;
   metadata?: Record<string, unknown> | null;
   result: Result<T>;
-}) => (params.result.ok ? audit.recordResultAfterSideEffect(params) : audit.recordResult(params));
+}) =>
+  !params.result.ok &&
+  (params.result.error.code === "LAST_ADMIN" ||
+    (params.action.startsWith("accounts.group.") && ["ADMIN_REMOVE_FIRST", "ADMIN_SCOPE_UNCERTAIN"].includes(params.result.error.code)))
+    ? Promise.resolve(params.result)
+    : params.result.ok
+      ? audit.recordResultAfterSideEffect(params)
+      : audit.recordResult(params);
 
 const requireAdminActor = async <T>(params: {
   actor: AccountsActor | null | undefined;
@@ -777,12 +830,22 @@ export const accountsAppService = {
         result,
       });
     },
+    setLocked: async (config: { actor: AccountsActor; id: string; locked: boolean }) => {
+      const target = userTarget(await users.getMinimal({ id: config.id }));
+      const denied = await requireAdminActor<void>({ actor: config.actor, action: "accounts.user.set_locked", target });
+      if (denied) return denied;
+      return fromMutationResult(
+        await users.setLocked({ id: config.id, locked: config.locked, actor: auditActor(config.actor) ?? undefined }),
+      );
+    },
     setAdmin: async (config: { actor: AccountsActor; id: string; admin: boolean }) => {
       const target = await users.getMinimal({ id: config.id });
       const targetInfo = userTarget(target);
       const adminError = await requireAdminActor<void>({ actor: config.actor, action: "accounts.user.set_admin", target: targetInfo });
       if (adminError) return adminError;
-      const result = fromMutationResult(await users.setAdmin(config));
+      const result = fromMutationResult(await users.setAdmin({ ...config, actor: auditActor(config.actor) ?? undefined }));
+      // Success shares the field's commit; LAST_ADMIN was audited after its rollback.
+      if (result.ok || result.error.code === "LAST_ADMIN") return result;
       return recordCompletedMutation({
         action: "accounts.user.set_admin",
         actor: auditActor(config.actor),
@@ -855,7 +918,9 @@ export const accountsAppService = {
         target: userTarget(target),
       });
       if (adminError) return adminError;
-      const result = fromMutationResult(await users.sendLoginLink(config));
+      // an unknown account is refused below without counting; a known one counts under its stored id
+      const refused = target ? await loginLinkBudget(config.actor.userId, target.id) : null;
+      const result = refused ? fail(refused) : fromMutationResult(await users.sendLoginLink(config));
       return recordCompletedMutation({
         action: "accounts.user.send_login_link",
         actor: auditActor(config.actor),
@@ -1132,6 +1197,7 @@ export const accountsAppService = {
         if (accessError) return accessError;
         const result = fromMutationResult(
           await groups.removeMember({
+            actor: config.actor,
             id: config.id,
             provider: config.provider,
             user: config.userId,

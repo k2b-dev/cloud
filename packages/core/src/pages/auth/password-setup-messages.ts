@@ -1,6 +1,6 @@
 import { i18n } from "@k2b/stdlib";
 
-/** The words of the new-password fields, on v1 (`PasswordSetupFields`) and v2 (`PasswordSetupFieldsV2`). */
+/** The words of the new-password fields. */
 export const passwordSetupMessages = i18n.define({
   baseLocale: "en",
   messages: {

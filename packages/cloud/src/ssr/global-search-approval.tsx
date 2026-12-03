@@ -48,6 +48,7 @@ export default function GlobalSearchApproval(props: {
           },
         },
         current: props.phase === "open" ? "running" : props.phase,
+        own: props.phase === "done",
       }}
     />
   );

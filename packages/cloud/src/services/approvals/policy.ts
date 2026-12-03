@@ -2,9 +2,7 @@ import type { SQL } from "bun";
 import { sql } from "../../runtime/clients";
 import { isAccountCategoryAllowed } from "../account-category-policy";
 import { accountLockedSql } from "../account-lock";
-import { emergencyIdentitySql } from "../accounts/identity";
-import { getFreeIpaAdminGroups } from "../freeipa-config";
-import { toPgTextArray } from "../postgres";
+import { adminSql, emergencyIdentitySql } from "../accounts/identity";
 
 /** Active admin recipients/readers, including the emergency identity unless selecting independent reviewers. Never exposed to ordinary users. */
 export const listApprovalAdminRecipients = async (
@@ -13,7 +11,6 @@ export const listApprovalAdminRecipients = async (
 ): Promise<string[]> => {
   const local = await isAccountCategoryAllowed({ provider: "local", profile: "user" }, db);
   const ipa = await isAccountCategoryAllowed({ provider: "ipa", profile: "user" }, db);
-  const groups = await getFreeIpaAdminGroups(db);
   const rows = await db<{ id: string }[]>`SELECT u.id
     FROM auth.users u WHERE u.profile='user' AND (${page.after ?? null}::uuid IS NULL OR u.id>${page.after ?? null}::uuid)
       AND (NOT ${page.independentReviewer ?? false} OR NOT ${emergencyIdentitySql("u")})
@@ -21,9 +18,7 @@ export const listApprovalAdminRecipients = async (
       AND (${page.excludeUserId ?? null}::uuid IS NULL OR u.id<>${page.excludeUserId ?? null}::uuid)
       AND (${page.userId ?? null}::uuid IS NULL OR u.id=${page.userId ?? null}::uuid)
       AND (u.account_expires IS NULL OR u.account_expires > statement_timestamp())
-      AND ((u.provider='local' AND ${local} AND u.admin)
-        OR (u.provider='ipa' AND ${ipa} AND EXISTS (SELECT 1 FROM auth.ipa_user_effective_groups eg
-          WHERE eg.user_id=u.id AND eg.group_name=ANY(${toPgTextArray(groups)}::text[]))))
+      AND ${adminSql("u")} AND ((u.provider='local' AND ${local}) OR (u.provider='ipa' AND ${ipa}))
       ORDER BY u.id LIMIT ${Math.max(1, Math.min(page.limit ?? 50, 50))}`;
   return rows.map((row) => row.id);
 };
@@ -53,7 +48,7 @@ export const lockCodeAdminPopulation = async (tx: SQL, userId: string): Promise<
       WHEN current_setting('statement_timeout')::interval = interval '0'
         OR current_setting('statement_timeout')::interval > interval '2 seconds' THEN '2s'
       ELSE current_setting('statement_timeout') END, true)`;
-    await tx`LOCK TABLE auth.users, settings.entries, auth.ipa_user_effective_groups, auth.user_ipa_data IN SHARE ROW EXCLUSIVE MODE`;
+    await tx`LOCK TABLE auth.users, settings.entries, auth.user_ipa_data IN SHARE ROW EXCLUSIVE MODE`;
     await tx`SELECT id FROM auth.users WHERE id=${userId}::uuid FOR SHARE NOWAIT`;
     await tx`SELECT set_config('lock_timeout', ${isolation.lockTimeout}, true),
       set_config('statement_timeout', ${isolation.statementTimeout}, true)`;

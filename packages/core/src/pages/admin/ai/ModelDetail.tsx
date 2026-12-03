@@ -1,4 +1,4 @@
-import { PrincipalPicker, principalLabel } from "@k2b/cloud/access/ui";
+import { PrincipalPicker } from "@k2b/cloud/access/v2";
 import type { AccessEntry, Principal } from "@k2b/cloud/contracts";
 import { AccessEntrySchema } from "@k2b/cloud/contracts";
 import {
@@ -11,6 +11,7 @@ import {
   type AiModelVariant,
   type AiProvider,
   AiVariantSchema,
+  principalLabel,
 } from "@k2b/cloud/shared";
 import { mutation } from "@k2b/stdlib/solid";
 import { EmojiPicker } from "@k2b/ui";
@@ -718,17 +719,24 @@ export default function ModelDetail(props: {
                 />
               )}
             </For>
-            {/* k2b-ui gap: no person and group picker in v2; the v1 picker stands in */}
-            <Field label={t().addPrincipalLabel}>
-              <PrincipalPicker
-                existing={draft().grants.map((grant) => grant.principal)}
-                placeholder={t().addPrincipal}
-                allowServiceAccounts
-                onSelect={(principal, display) =>
-                  update({ grants: [...draft().grants, { principal, displayName: display.displayName, avatarHash: display.avatarHash }] })
-                }
-              />
-            </Field>
+            {/* one pick adds one row above; the picker holds nothing itself */}
+            <PrincipalPicker
+              label={t().addPrincipalLabel}
+              single
+              value={[]}
+              existing={draft().grants.map((grant) => grant.principal)}
+              allowServiceAccounts
+              disabled={saving()}
+              onChange={([picked]) => {
+                if (picked)
+                  update({
+                    grants: [
+                      ...draft().grants,
+                      { principal: picked.principal, displayName: picked.display.displayName, avatarHash: picked.display.avatarHash },
+                    ],
+                  });
+              }}
+            />
           </Show>
         </Show>
       </Section>

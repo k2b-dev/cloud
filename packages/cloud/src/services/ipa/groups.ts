@@ -1,9 +1,13 @@
 import type { BaseGroup, GroupMember, MutationResult } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
+import { adminMutation } from "../accounts/admin-guard";
+import type { AuditActor } from "../audit";
 import { toPgUuidArray } from "../postgres";
+import { guardIpaAdminGroupChange } from "./admin-scope";
 import { ensureFreeIpaMutationAvailable, getIpaUrl } from "./guard";
 import { updateProfileForAffectedUsers, updateUserIpaProfile } from "./profile";
+import { ipaEntryId } from "./reactivation";
 
 type DbRow = Record<string, unknown>;
 
@@ -365,10 +369,13 @@ export const add = async (params: {
 
   const gidnumber = freeipa.util.num((response.result?.result as Record<string, unknown> | undefined)?.gidnumber);
   const [row] = await sql<DbRow[]>`
-    INSERT INTO auth.groups (id, cn, name, provider, description, gid_number, synced_at)
-    VALUES (gen_random_uuid(), ${params.cn}, ${params.cn}, 'ipa', ${params.description ?? null}, ${gidnumber}, now())
+    INSERT INTO auth.groups (id, cn, name, source, external_id, description, gid_number, synced_at)
+    VALUES (gen_random_uuid(), ${params.cn}, ${params.cn}, 'freeipa',
+      ${ipaEntryId((response.result?.result as Record<string, unknown> | undefined) ?? {})},
+      ${params.description ?? null}, ${gidnumber}, now())
     ON CONFLICT (provider, name) DO UPDATE
       SET cn = EXCLUDED.cn,
+          external_id = COALESCE(EXCLUDED.external_id, auth.groups.external_id),
           description = EXCLUDED.description,
           gid_number = EXCLUDED.gid_number,
           synced_at = now()
@@ -408,11 +415,17 @@ export const update = async (params: { ipaSession: string; id: string; descripti
   return { ok: true, data: undefined };
 };
 
-export const del = async (params: { ipaSession: string; id: string }): Promise<MutationResult<void>> => {
+export const del = async (params: { actor?: AuditActor; ipaSession: string; id: string }): Promise<MutationResult<void>> => {
   const unavailable = await ensureFreeIpaMutationAvailable();
   if (unavailable) return unavailable;
   const group = await getIpaGroupById(params.id);
   if (!group) return { ok: false, error: "IPA group not found", status: 404 };
+
+  const allowed = await adminMutation(
+    { action: "accounts.group.remove", actor: params.actor, target: { type: "group", id: group.id } },
+    (tx) => guardIpaAdminGroupChange(tx, { groupId: group.id, deleting: true, actor: params.actor }),
+  );
+  if (!allowed.ok) return allowed;
 
   const response = await freeipa.client.call({
     url: await getIpaUrl(),
@@ -502,6 +515,7 @@ export const addMember = async (params: {
 };
 
 export const removeMember = async (params: {
+  actor?: AuditActor;
   ipaSession: string;
   id: string;
   user?: string;
@@ -528,6 +542,12 @@ export const removeMember = async (params: {
   const options: Record<string, unknown> = {};
   if (userUid) options.user = userUid;
   if (childGroup) options.group = childGroup.cn;
+
+  const allowed = await adminMutation(
+    { action: "accounts.group.member.remove", actor: params.actor, target: { type: "group", id: group.id } },
+    (tx) => guardIpaAdminGroupChange(tx, { groupId: group.id, userId: params.user, childGroupId: childGroup?.id, actor: params.actor }),
+  );
+  if (!allowed.ok) return allowed;
 
   const response = await freeipa.client.call({
     url: await getIpaUrl(),
