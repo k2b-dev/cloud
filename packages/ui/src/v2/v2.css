@@ -8553,6 +8553,29 @@
   }
 }
 
+/* A task for a wide screen only (`Pane wideOnly`, `Button wideOnly`), such as setting up a table: on the phone the column
+   shows one sentence in place of its content, under its head, and such a deed is not there. Server and phone draw the
+   same; only this stylesheet chooses, so nothing moves when the page comes alive. */
+/* the sentence stands beside the column, so the column keeps its own order (its last part, a centred start) */
+.k2-ui .k2-pane > .k2-wide-note {
+  display: none;
+}
+@media not all and (min-width: 768px) {
+  /* the whole column gives way, its loose words too */
+  .k2-ui .k2-pane[data-wide-only] > .k2-scroll {
+    display: none;
+  }
+  .k2-ui .k2-pane[data-wide-only] > .k2-wide-note {
+    display: block;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .k2-ui .k2-btn[data-wide-only] {
+    display: none;
+  }
+}
+
 /* A head that scrolls away (`Pane headScrolls`; mockup warenfluss/waren-app-grob v46, approved as a v2 pattern on
    03.12.): the record's head stands first in the column and scrolls with it; its line (56 px, 44 on the phone) stands
    over the pane's top, unseen and out of reach until no more of the head is in sight than the line covers
