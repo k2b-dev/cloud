@@ -20,7 +20,6 @@ import { clipboard, files } from "@k2b/stdlib/browser";
 import { query } from "@k2b/stdlib/solid";
 import { Button, type DropdownItem, InlineGuidance, prompts, ScrollArea, TextInput, toast, useLocale } from "@k2b/ui";
 import { TextEditor } from "@k2b/ui/text-editor";
-import { FileDropTarget } from "@k2b/ui/v2";
 import { type Accessor, createEffect, createSignal, type JSX, on, onCleanup, onMount, Show } from "solid-js";
 import { yCollab, ySyncAnnotation } from "y-codemirror.next";
 import { Awareness } from "y-protocols/awareness";
@@ -99,7 +98,7 @@ import { formatBytes, insertAttachment, MAX_ATTACHMENT_SIZE_BYTES, maybeShrinkOv
 import EditorToolbar, { formattingKeymap, pillScrollPadding } from "./EditorToolbar";
 import { EmptyNoteTemplates } from "./EmptyNoteTemplates";
 import { caretFormat, sameCaretFormat, startTagAtEnd } from "./editor-actions";
-import { EditorNotice } from "./editor-controls";
+import { EditorNotice, NoteDropTarget } from "./editor-controls";
 import { createLinkedHeadingJump, type LinkedHeading } from "./linked-heading";
 import { createNoteNavigationCoordinator, headingFromHash, resolveSameNotebookNoteTarget } from "./note-navigation";
 import { NOTE_PREVIEW_ID } from "./note-preview";
@@ -1574,7 +1573,7 @@ function EditorInstance(
       {comments.toolbar(() => scrollPort)}
       {/* Files dropped anywhere on the note's page upload and land at the cursor; while they are dragged, the note's
           frame shows where they go. */}
-      <FileDropTarget
+      <NoteDropTarget
         label={t().dropToInsert}
         disabled={props.readOnly || !deviceReady() || !!syncEnded.ended()}
         onFiles={(files) => void uploadFilesSequentially(files)}

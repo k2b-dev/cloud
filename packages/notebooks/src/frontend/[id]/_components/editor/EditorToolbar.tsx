@@ -4,8 +4,7 @@ import { asUndoStep, type EditorAction, type EditorHandle, Toolbar, type Toolbar
 import { indentListItems, outdentListItems, setListKind } from "@k2b/editor/markdown";
 import { type DictationSource, type DropdownChoice, type DropdownItem, useLocale } from "@k2b/ui";
 import { type InlineFormat, TableSizePicker, type TextEditorControls } from "@k2b/ui/text-editor";
-import { Menu } from "@k2b/ui/v2";
-import { children, createEffect, createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
+import { children, createEffect, createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { ariaShortcut, isApple, shortcutLabel } from "../../../lib/shortcut-label";
 import { notebookWorkspaceMessages } from "../../messages";
 import { commentMessages } from "../comments/messages";
@@ -22,7 +21,7 @@ import {
   toggleHeadingLevel,
   toggleInlineMark,
 } from "./editor-actions";
-import { PillCommentsButton } from "./editor-controls";
+import { PillCommentsButton, TextStyleMenu } from "./editor-controls";
 
 type Props = {
   connected: boolean;
@@ -211,8 +210,8 @@ export default function EditorToolbar(props: Props) {
     });
   });
 
-  // The text style is a choice in a menu that leaves the focus in the note (`Menu keepFocus`): a press or a tap opens it
-  // and picks a style while the caret, the selection and a phone's keyboard stay, and the pill stays lifted over the
+  // The text style is a choice in a menu that leaves the focus in the note (editor-controls.tsx): a press or a tap opens
+  // it and picks a style while the caret, the selection and a phone's keyboard stay, and the pill stays lifted over the
   // keyboard. Keys on its button still move the focus into it.
   const headingLevels = [0, 1, 2, 3] as const;
   const styleMenu: ToolbarCustom = {
@@ -222,39 +221,22 @@ export default function EditorToolbar(props: Props) {
       <Show
         when={inCell()}
         fallback={
-          <Menu
-            keepFocus
-            variant="ghost"
-            items={[
-              {
-                title: t().textStyle,
-                choice: String(props.format.heading),
-                onChoose: (value) => {
-                  const level = headingLevels.find((one) => String(one) === value) ?? 0;
-                  void props.editor.run(action(`heading${level}`, "", "", (view) => setHeadingLevel(view, level)));
-                },
-                items: headingLevels.map((level) => ({
-                  value: String(level),
-                  label: level === 0 ? t().normalText : level === 1 ? t().heading1 : level === 2 ? t().heading2 : t().heading3,
-                  // macOS takes ⇧⌘3 for screenshots, so Mac users pick Heading 3 here.
-                  meta: level && !(level === 3 && isApple()) ? keys(`Mod-Shift-${level}`) : undefined,
-                })),
-              },
-            ]}
-          >
-            {/* Its name is "Text style: Normal": the words name the menu, the style shows. */}
-            <span class="sr-only">{`${t().textStyle}: `}</span>
-            {/* Every label shares one grid cell, so the widest one sets the width and a new style never moves a button. */}
-            <span class="notebooks-editor-toolbar__style">
-              <For each={styleLabels()}>
-                {(label) => (
-                  <span data-current={label === style() ? "true" : undefined} aria-hidden={label !== style()}>
-                    {label}
-                  </span>
-                )}
-              </For>
-            </span>
-          </Menu>
+          <TextStyleMenu
+            title={t().textStyle}
+            current={style()}
+            labels={styleLabels()}
+            choice={String(props.format.heading)}
+            onChoose={(value) => {
+              const level = headingLevels.find((one) => String(one) === value) ?? 0;
+              void props.editor.run(action(`heading${level}`, "", "", (view) => setHeadingLevel(view, level)));
+            }}
+            options={headingLevels.map((level) => ({
+              value: String(level),
+              label: level === 0 ? t().normalText : level === 1 ? t().heading1 : level === 2 ? t().heading2 : t().heading3,
+              // macOS takes ⇧⌘3 for screenshots, so Mac users pick Heading 3 here.
+              keys: level && !(level === 3 && isApple()) ? keys(`Mod-Shift-${level}`) : undefined,
+            }))}
+          />
         }
       >
         {props.table?.TableMenu({ class: "text-dimmed", size: "xs", position: "top-left", text: t().table })}
