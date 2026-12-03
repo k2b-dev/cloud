@@ -8357,10 +8357,11 @@
 .k2-ui .k2-ohead-line > .k2-mk > .k2-icon {
   font-size: 16px;
 }
+/* the name wins over the facts: they take only the room it leaves and go whole first; the name is cut only when it is
+   longer than the line beside its deeds */
 .k2-ui .k2-ohead-line-name {
   flex: 0 1 auto;
   min-width: 6ch;
-  max-width: 60%;
   font: 600 15px/20px var(--k2-font);
   overflow: hidden;
   text-overflow: ellipsis;

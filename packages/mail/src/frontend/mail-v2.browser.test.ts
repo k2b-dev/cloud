@@ -17,8 +17,9 @@ const mockup: Record<number, Record<string, [selector: string, box: string]>> = 
     status: ['[data-k2-part="StatusRow"]', "250,125 432x52"],
     row: ['[data-k2-part="List"] > [data-k2-part="Row"]', "250,177 432x73"],
     hero: ['[data-k2-part="Pane"]:not([data-detail]) > [data-slot="head"] .mhero', "250,57 432x68"],
-    readerHead: ['[data-k2-part="Pane"][data-detail] > [data-slot="head"] .ohead', "683,57 692x136"],
-    brief: ['[data-k2-part="Pane"][data-detail] .brief', "703,207 652x82"],
+    // the reader head is `RecordHead` (its measures; it scrolls away with the thread, cloud-dev/mail-composer-v4 v2)
+    readerHead: ['[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]', "683,57 692x152"],
+    brief: ['[data-k2-part="Pane"][data-detail] .brief', "703,223 652x82"],
     listGrip: ['[data-k2-part="Pane.Split"] .k2-grip', "677,460 11x20"],
   },
   390: {
@@ -215,7 +216,10 @@ describe("Mail on the v2", () => {
       await page.evaluate(() => Object.assign(window, { stayed: true }));
       await row(page, "Holzwerk Brandt").click();
       await page.waitForURL(/conversation=Demo01/);
-      await page.locator('[data-k2-part="Pane"][data-detail]').getByText("Angebot Eichenplatten – Liefertermin").first().waitFor();
+      await page
+        .locator('[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]')
+        .getByText("Angebot Eichenplatten – Liefertermin")
+        .waitFor();
       expect(await page.evaluate(() => "stayed" in window)).toBe(true);
       expect(await row(page, "Holzwerk Brandt").getAttribute("aria-current")).toBe("true");
       await page.locator("body").press("Escape");
@@ -470,7 +474,7 @@ describe("Mail on the v2", () => {
   test("the reader's Later and More and each message's More offer v1's entries", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
     try {
-      const head = page.locator('[data-k2-part="Pane"][data-detail] > [data-slot="head"]');
+      const head = page.locator('[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]');
       await head.getByRole("button", { name: "Später" }).click();
       await page.getByRole("menuitem", { name: "Erinnere mich", exact: true }).waitFor();
       await page.keyboard.press("Escape");
@@ -839,7 +843,7 @@ describe("Mail on the v2", () => {
   test("Forward in the reader's More opens Mail's reply box as a forward", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
     try {
-      const head = page.locator('[data-k2-part="Pane"][data-detail] > [data-slot="head"]');
+      const head = page.locator('[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]');
       await head.getByRole("button", { name: "Weitere Aktionen" }).click();
       await page.getByRole("menuitem", { name: "Weiterleiten" }).click();
       await page.locator('[data-k2-part="Canvas"] [contenteditable="true"]').first().waitFor();
@@ -848,6 +852,52 @@ describe("Mail on the v2", () => {
       await page.close();
     }
   }, 60_000);
+
+  // The conversation's head scrolls away with the thread (`Pane headScrolls`, cloud-dev/mail-composer-v4 v2): its line
+  // shows the whole subject, the facts only where they fit beside it, and the same deeds; nothing jumps.
+  // `MAIL_V2_SCREENSHOTS=<dir>` keeps light pictures for review.
+  for (const width of [1440, 390] as const)
+    test(`at ${width} px the reader's head scrolls away and its line keeps the whole subject`, async () => {
+      const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, width);
+      const shots = process.env.MAIL_V2_SCREENSHOTS;
+      try {
+        const pane = '[data-k2-part="Pane"][data-detail]';
+        await page.locator(`${pane}[data-head-scrolls] [data-k2-part="RecordHead"]`).waitFor();
+        await settled(page);
+        if (shots) await page.screenshot({ path: `${shots}/head-top-light-${width}.png` });
+        const scrolled = await page.evaluate(async (pane) => {
+          const root = document.querySelector<HTMLElement>(pane)!;
+          const scroll = root.querySelector<HTMLElement>(":scope > .k2-scroll")!;
+          const height = scroll.scrollHeight;
+          scroll.scrollTop = 600;
+          await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+          const line = root.querySelector<HTMLElement>(".k2-ohead-line")!;
+          const name = line.querySelector<HTMLElement>(".k2-ohead-line-name")!;
+          return {
+            rolled: root.hasAttribute("data-head-rolled"),
+            shown: getComputedStyle(line).visibility,
+            line: Math.round(line.getBoundingClientRect().height),
+            name: name.textContent,
+            whole: name.scrollWidth <= name.clientWidth + 0.5,
+            // nothing changes a height while the head goes
+            same: scroll.scrollHeight === height,
+          };
+        }, pane);
+        expect(scrolled).toEqual({
+          rolled: true,
+          shown: "visible",
+          line: width < 768 ? 44 : 56,
+          name: "Angebot Eichenplatten – Liefertermin",
+          whole: width >= 768,
+          same: true,
+        });
+        await settled(page);
+        if (shots) await page.screenshot({ path: `${shots}/head-scrolled-light-${width}.png` });
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
 
   test("the reply rests as the mockup's composer and starts Mail's reply box on a click", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);

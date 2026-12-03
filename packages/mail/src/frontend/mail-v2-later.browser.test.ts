@@ -74,8 +74,9 @@ const open = async (width = 1440, options: { clock?: boolean } = {}) => {
   return { page, errors, sent };
 };
 
-const head = (page: Page) => page.locator('[data-k2-part="Pane"][data-detail] > [data-slot="head"]');
-/** On the phone the head keeps ✓ and "…"; "Später" stands in the reader's foot, beside Antworten and Archivieren. */
+/** The reader's head (`RecordHead`), which scrolls away with the thread; its line repeats it unseen until then. */
+const head = (page: Page) => page.locator('[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]');
+/** "Später" stands in the reader's foot too, beside Antworten and Archivieren. */
 const foot = (page: Page) => page.getByRole("toolbar", { name: "Antworten" });
 /** The open menus, outermost first (a submenu is a menu of its own). */
 const menus = (page: Page) => page.locator('[role="menu"]');
@@ -395,13 +396,13 @@ describe("Mail v2: Später and Erinnere mich offer times", () => {
       await panel(page).waitFor({ state: "detached" });
       await sheetAtRest(page);
       expect(await page.getByRole("menuitem", { name: /^Montag, 8:00/ }).isVisible()).toBe(true);
-      // the phone's "…" offers "Später anzeigen" with its times, found by its deed, not its words
+      // the phone's head keeps "Später" as its symbol (RecordHead keeps every deed), with the same times
       await page.keyboard.press("Escape");
       await page.keyboard.press("Escape");
       await openMenus(page, 0);
-      await head(page).getByRole("button", { name: "Weitere Aktionen" }).tap();
+      await head(page).getByRole("button", { name: "Später" }).tap();
       await sheetAtRest(page);
-      expect(await page.getByRole("menuitem", { name: "Später anzeigen" }).getAttribute("aria-haspopup")).toBe("menu");
+      expect(await page.getByRole("menuitem", { name: "Erinnere mich" }).isVisible()).toBe(true);
       expect(errors).toEqual([]);
     } finally {
       await page.close();

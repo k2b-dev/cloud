@@ -189,7 +189,9 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   line, that line fades in over the pane's top (56 px; 44 px on the phone
   in the place of the way back): the sign, the name, the problem's sign,
   the quiet line and the facts that fit (from the first; the rest goes
-  whole), and the same deeds (on the phone their symbols). The head's
+  whole), and the same deeds (on the phone their symbols). The name wins
+  over the facts: they take only the room it leaves, and the name is cut
+  only when it is longer than the line beside its deeds. The head's
   `tabs` stick under the line. Nothing changes a height, so nothing jumps.
   The server draws the full head and the line unseen and `inert` (no Tab
   stop before any script). While the line shows, its deeds are there to
