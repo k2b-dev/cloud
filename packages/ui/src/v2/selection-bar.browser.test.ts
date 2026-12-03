@@ -25,7 +25,8 @@ afterAll(async () => {
 });
 
 /** `before`: the fixture's settings on `window` before it mounts (`__selNested`, `__selHead`, `__selStart`). */
-const withPage = async (width: number, run: (page: Page) => Promise<void>, height = 900, before: Partial<Window> = {}) => {
+type Before = { __selNested?: boolean; __selHead?: boolean; __selStart?: { chosen: number; unsaved: boolean } };
+const withPage = async (width: number, run: (page: Page) => Promise<void>, height = 900, before: Before = {}) => {
   const phone = width < 768;
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: phone, isMobile: phone });
   const page = await context.newPage();

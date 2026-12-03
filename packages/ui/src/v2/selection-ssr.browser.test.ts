@@ -99,11 +99,12 @@ for (const width of [1440, 390])
       await page.setContent(
         `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${sent.script}<style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui"><div id="root">${sent.html}</div></body></html>`,
       );
-      // the server's picture: the count, at least the first deed, "…" and the way out
+      // the count, at least the first deed, "…" and the way out
+      // settled: the server's picture before the page is alive is the subject here
       const server = await overlaps(page);
       expect(server.found).toEqual([]);
       expect(server.shown).toBeGreaterThanOrEqual(4);
-      await page.evaluate(() => Object.assign(window, { __k2Chosen: true }));
+      await page.evaluate(() => Object.assign(window, { __k2SelChosen: true }));
       await page.addScriptTag({ content: client });
       await page.waitForFunction(() => window.__k2Hydrated === true);
       await settled(page);
