@@ -19,9 +19,15 @@ const testCss =
 
 let browser: Browser;
 let bundle: string;
+let delayedSheetBundle: string;
 let markup: string;
 beforeAll(async () => {
-  [bundle, markup, browser] = await Promise.all([demoBundle("../v2-menus"), serverMarkup("../v2-menus"), launchBrowser()]);
+  [bundle, delayedSheetBundle, markup, browser] = await Promise.all([
+    demoBundle("../v2-menus"),
+    demoBundle("../v2-menus", { delaySheet: true }),
+    serverMarkup("../v2-menus"),
+    launchBrowser(),
+  ]);
 }, launchHookMs);
 afterAll(async () => {
   await browser?.close();
@@ -36,14 +42,6 @@ declare global {
     __k2LoadSheet?: () => void;
   }
 }
-const sheetImport = "loading ??= Promise.resolve().then(() => (init_sheet_presentation()";
-const slowSheetBundle = () => {
-  expect(bundle.split(sheetImport).length).toBe(2);
-  return bundle.replace(
-    sheetImport,
-    "loading ??= new Promise((done) => { window.__k2LoadSheet = done; }).then(() => (init_sheet_presentation()",
-  );
-};
 
 const withPage = async (
   run: (page: Page) => Promise<void>,
@@ -62,7 +60,7 @@ const withPage = async (
     await page.setContent(
       `<!doctype html><html lang="de"${theme === "dark" ? ' class="dark"' : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
-    await page.addScriptTag({ content: slowSheet ? slowSheetBundle() : bundle });
+    await page.addScriptTag({ content: slowSheet ? delayedSheetBundle : bundle });
     await page.waitForFunction(() => window.__mounted === true);
     await settled(page);
     await run(page);
