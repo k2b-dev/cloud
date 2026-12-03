@@ -45,7 +45,9 @@ const pieces = (many: boolean): ProgressTrayRow[] => {
         label: `Scan ${index + 1} mit einem sehr langen Namen aus dem Archiv der Werkstatt.pdf`,
         mark: { icon: "file-type-pdf", color: "#dc2626" },
         state: index % 3 === 0 ? "failed" : "waiting",
-        ...(index % 3 === 0 ? { error: "Kein Platz mehr in der Ablage" } : { detail: "wartet" }),
+        ...(index % 3 === 0
+          ? { error: "Kein Platz mehr in der Ablage. Leere den Papierkorb oder frag die Verwaltung nach mehr Speicher." }
+          : { detail: "wartet" }),
       }),
     ),
   ];

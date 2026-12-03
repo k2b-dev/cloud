@@ -107,23 +107,31 @@ export const ProgressTray = (props: ProgressTrayProps) => {
             {(row) => (
               <li class="k2-tray-row" data-state={row.state}>
                 <Mark icon={row.mark?.icon ?? "file"} color={row.mark?.color} image={row.mark?.image} kind={row.mark?.kind} />
-                <span class="k2-tray-name">{row.label}</span>
                 <Show
                   when={row.state === "failed"}
                   fallback={
-                    <Show
-                      when={row.detail}
-                      fallback={
-                        <Show when={row.state === "done"}>
-                          <Icon name="check" />
-                        </Show>
-                      }
-                    >
-                      <span class="k2-tray-detail">{row.detail}</span>
-                    </Show>
+                    <>
+                      <span class="k2-tray-name">{row.label}</span>
+                      <Show
+                        when={row.detail}
+                        fallback={
+                          <Show when={row.state === "done"}>
+                            <Icon name="check" />
+                          </Show>
+                        }
+                      >
+                        <span class="k2-tray-detail">{row.detail}</span>
+                      </Show>
+                    </>
                   }
                 >
-                  <span class="k2-tray-error">{row.error}</span>
+                  {/* a reason is what the person must read: its own line under the name, two lines before "…" */}
+                  <span class="k2-tray-text">
+                    <span class="k2-tray-name">{row.label}</span>
+                    <span class="k2-tray-error" title={row.error}>
+                      {row.error}
+                    </span>
+                  </span>
                   <Show when={row.onRetry}>
                     {(retry) => (
                       // its words say "Erneut", its name which piece it tries again

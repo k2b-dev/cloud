@@ -10661,7 +10661,7 @@
   flex: 1;
   min-width: 0;
 }
-.k2-ui :is(.k2-tray-title, .k2-tray-summary, .k2-tray-name, .k2-tray-detail, .k2-tray-error, .k2-tray-left) {
+.k2-ui :is(.k2-tray-title, .k2-tray-summary, .k2-tray-name, .k2-tray-detail, .k2-tray-left) {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -10721,22 +10721,40 @@
 .k2-ui .k2-tray-row > .k2-mk {
   flex: none;
 }
-/* the name keeps its whole word where it can: a reason gives way first, the name only below 40 % of the row */
+/* the name takes the row; a quiet note keeps its words at the end. A failed row says its reason in a line of its own
+   under the name (two lines before "…"), and "Erneut" stays beside the name's line. */
 .k2-ui .k2-tray-name {
-  flex: 1 1 auto;
-  min-width: min(40%, max-content);
+  flex: 1;
 }
 .k2-ui .k2-tray-detail {
   flex: none;
-  margin-left: auto;
 }
-.k2-ui .k2-tray-error {
-  flex: 0 1 auto;
-  margin-left: auto;
+.k2-ui .k2-tray-row[data-state="failed"] {
+  height: auto;
+  min-height: 40px;
+  align-items: flex-start;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  box-sizing: border-box;
+}
+.k2-ui .k2-tray-row[data-state="failed"] > :is(.k2-mk, .k2-btn) {
+  margin-top: 0;
+}
+.k2-ui .k2-tray-text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
 }
 .k2-ui .k2-tray-error {
   font: var(--k2-t-meta);
   color: var(--k2-bad);
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 .k2-ui .k2-tray-row > .k2-btn {
   flex: none;

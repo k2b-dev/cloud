@@ -142,7 +142,7 @@ test("it takes no focus when it comes, Escape folds its list, and it says how fa
 });
 
 for (const width of [1440, 390])
-  test(`${width}: many files keep the list short and every row whole in its line`, async () => {
+  test(`${width}: many files keep the list short, a row in one line, and a failure's reason whole under its name`, async () => {
     await withPage(
       width,
       async (page) => {
@@ -151,13 +151,32 @@ for (const width of [1440, 390])
         const pane = await box(page, ".k2-pane");
         // the card stays within its pane and the list scrolls inside it
         expect(tray.bottom - (await box(page, ".k2-tray-head")).top).toBeLessThanOrEqual(pane.bottom - pane.top);
-        const rows = await page
-          .locator(".k2-tray-row")
-          .evaluateAll((all) =>
-            all.map((row) => ({ height: row.getBoundingClientRect().height, wide: row.scrollWidth <= row.clientWidth + 1 })),
-          );
+        const rows = await page.locator(".k2-tray-row").evaluateAll((all) =>
+          all.map((row) => {
+            const reason = row.querySelector<HTMLElement>(".k2-tray-error");
+            const name = row.querySelector<HTMLElement>(".k2-tray-name")!;
+            return {
+              failed: row.getAttribute("data-state") === "failed",
+              height: row.getBoundingClientRect().height,
+              wide: row.scrollWidth <= row.clientWidth + 1,
+              // the reason stands whole, or fills its two lines before "…" (the whole of it is its title); the name has its
+              // own line
+              reason: reason
+                ? (reason.scrollHeight <= reason.clientHeight + 1 ||
+                    reason.clientHeight >= 2 * Number.parseFloat(getComputedStyle(reason).lineHeight) - 1) &&
+                  reason.title === reason.textContent
+                : null,
+              nameAboveReason: reason ? name.getBoundingClientRect().bottom <= reason.getBoundingClientRect().top + 1 : null,
+            };
+          }),
+        );
         expect(rows.length).toBe(12);
-        expect(rows.every((row) => row.height === 40 && row.wide)).toBe(true);
+        // a row without a failure keeps one line of 40 px
+        expect(rows.filter((row) => !row.failed).every((row) => row.height === 40 && row.wide)).toBe(true);
+        // a failed one says its reason under the name, whole, never cut to one line
+        const failed = rows.filter((row) => row.failed);
+        expect(failed.length).toBe(4);
+        expect(failed.every((row) => row.reason === true && row.nameAboveReason === true && row.wide && row.height > 40)).toBe(true);
         expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
       },
       "?many",
