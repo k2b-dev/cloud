@@ -1,4 +1,4 @@
-import { createEffect, createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, type JSX, onCleanup, onMount, children as resolveChildren, Show } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
 import { createQuestion, type Question, quietFocus, useDialog } from "./behavior/overlays";
@@ -89,6 +89,9 @@ export const usePhone = () => {
 const DialogRoot = (incoming: DialogProps) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
   const props = safeProps(incoming);
+  // made once and read from here: a `Show` that read the prop again would make it again, and a hydrating browser
+  // would look for nodes the server never sent
+  const status = resolveChildren(() => props.status);
   const t = useUiMessages();
   const phone = usePhone();
   const dialog = useDialog(() => ({
@@ -197,9 +200,9 @@ const DialogRoot = (incoming: DialogProps) => {
       <div class="k2-slot" data-slot="foot" ref={foot}>
         <div class="k2-bar">
           {/* rendered also when empty, so the first change of its words is announced */}
-          <Show when={props.status !== undefined}>
+          <Show when={status() !== undefined}>
             <div class="k2-bar-start k2-dialog-status" role="status">
-              {props.status}
+              {status()}
             </div>
           </Show>
           <div class="k2-bar-end">{props.foot}</div>
