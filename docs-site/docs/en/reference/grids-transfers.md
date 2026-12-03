@@ -141,7 +141,13 @@ or open-slot budget returns 429 with
 
 Deploy the transfer schema with Grids. NATS JetStream runs the transfer job;
 Postgres stores its durable intent, progress and bounded file chunks. Domain
-state commits before submission. A maintenance-aware recovery pass examines
+state commits before submission. Upgrading from the import-core schema adds
+the dispatch and reservation columns, initializes retained-file reservations
+and preserves existing uploaded chunks. Older intents retain their known user
+identity; a missing historical actor UID is never inferred from their owner.
+Completed imports from that earlier schema still reserve their retained input
+until expiry; imports without input chunks remain unreserved.
+A maintenance-aware recovery pass examines
 at most 100 stale claims and 100 expired files each minute, then dispatches
 one job. A durable dispatch slot selects the least recently served owner,
 then that owner's oldest job. One owner cannot queue all its jobs ahead of
@@ -230,6 +236,22 @@ directory. Both must have at least the configured byte budget available to
 classify the failure as `import_too_large`. Less or unknown headroom returns
 the retryable `unavailable` error. This deliberately keeps an ambiguous
 storage failure retryable; it does not reserve disk space against other work.
+
+A Linux/Bun 1.4.4 measurement used a 1,073,655,808-byte SQLite input under the
+default 1 GiB budget, with 60 KiB text rows and no search index. The rebuilt
+file was 1,073,668,096 bytes. Sampled combined parent and child RSS peaked at
+208,306,176 bytes (198.7 MiB), with a 130,396,160-byte parent baseline;
+rebuilding took 5.32 seconds and the main-thread sampler ran 503 times.
+Summed RSS can count shared pages more than once; it is not a container-memory
+measurement. This is a measured fixture,
+not an upper bound: row shape, formulas, history and search indexes change
+memory use and output size. RSS excludes filesystem cache accounting and
+the disk space occupied by scratch files. Provision headroom and measure
+representative data before increasing the default budget.
+
+The same row shape under a 32 MiB budget used a 33,468,416-byte input and
+peaked at 206,548,992 bytes combined RSS (197.0 MiB), taking 0.39 seconds.
+Both sizes therefore had a similar combined memory peak for this fixture.
 
 RSQL requests use the Grids budgets: 30 seconds per statement, 1 MiB per query
 response and 120 seconds per export/import request. The server may apply
