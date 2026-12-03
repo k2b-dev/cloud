@@ -1,5 +1,5 @@
 import { IconButton, prompts } from "@k2b/ui";
-import { createSignal, Show } from "solid-js";
+import { createSignal, onCleanup, Show } from "solid-js";
 import { AssistantSkillEditor, type AssistantSkillEditorRequest, AssistantSkillsSettings } from "./AssistantSkillsSettings";
 import { assistantBrowserText } from "./ui-copy";
 
@@ -26,11 +26,15 @@ export const openAssistantSkillLink = (skillId: string): Promise<void> =>
       });
       // Whether the person acted in the dialog since the current view began to load: then the focus stays theirs.
       let acted = false;
-      /** Focuses `target` once its view is ready, unless the person acted meanwhile or another dialog holds the focus. */
+      /**
+       * Focuses `target` once its view is ready: when the focus rests on nothing or on an element that went away (the
+       * pressed Cancel, Save or Retry), or when it is still inside this frame and the person did not act meanwhile.
+       * Nested prompts share the native <dialog>, so a prompt on top holds a focus outside the frame and keeps it.
+       */
       const focusReady = (target: HTMLElement | null | undefined) => {
         const active = document.activeElement;
-        const ours = !active || active === document.body || !active.isConnected || active.closest("dialog") === frame?.closest("dialog");
-        if (target && !acted && ours) target.focus();
+        const free = !active || active === document.body || !active.isConnected;
+        if (target && (free || (!acted && frame?.contains(active)))) target.focus();
       };
       const openEditor = (request: AssistantSkillEditorRequest) => {
         acted = false;
@@ -43,14 +47,19 @@ export const openAssistantSkillLink = (skillId: string): Promise<void> =>
         if (changed) setRefresh((value) => value + 1);
       };
       let back: string | undefined;
+      // Whether the person acts while a view loads: a key or the pointer anywhere, also a Tab from a focus that rested on
+      // nothing (its key reaches the page, not the frame). The dialog only listens; it handles nothing itself.
+      const act = () => {
+        acted = true;
+      };
+      for (const type of ["keydown", "pointerdown"]) document.addEventListener(type, act, { capture: true });
+      onCleanup(() => {
+        for (const type of ["keydown", "pointerdown"]) document.removeEventListener(type, act, { capture: true });
+      });
       return (
         <div class="dialog-fixed-frame flex min-h-0 flex-col overflow-hidden">
           <div
-            // The dialog only listens whether the person acts inside it while a view loads; it handles nothing itself.
-            ref={(element) => {
-              frame = element;
-              for (const type of ["keydown", "pointerdown"]) element.addEventListener(type, () => (acted = true), { capture: true });
-            }}
+            ref={frame}
             class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[var(--ui-radius-frame)] bg-[var(--k2b-surface)] [box-shadow:var(--ui-shadow-float)]"
           >
             <Show
