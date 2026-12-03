@@ -11233,6 +11233,7 @@
   --k2-ill-tint: color-mix(in srgb, var(--k2-ill-hue) 8%, var(--k2-surface));
   --k2-ill-back: color-mix(in srgb, var(--k2-ill-hue) 16%, var(--k2-surface));
   --k2-ill-line: color-mix(in srgb, var(--k2-ill-hue) 25%, var(--k2-line));
+  --k2-ill-ink: var(--k2-app-text);
   display: block;
   flex: none;
   width: 160px;
@@ -11278,11 +11279,34 @@
   fill: var(--k2-ill-line);
 }
 .k2-ui .k2-ill-accent {
-  stroke: var(--k2-app-text);
+  stroke: var(--k2-ill-ink);
   stroke-width: 4;
 }
 .k2-ui .k2-ill-spark {
-  fill: var(--k2-app-text);
+  fill: var(--k2-ill-ink);
+}
+/* The one strong element keeps 3:1 against the surface and the tints it stands on with any app colour, also a yellow,
+   an ochre or a pale grey that an app sets alone, without the platform's readable ink: its lightness is held at most
+   0.55 in light and at least 0.72 in dark (OKLCH), hue and chroma stay the app's. Measured in illustration.browser.test.
+   A browser without relative colours keeps the app's ink as text. */
+@supports (color: oklch(from red l c h)) {
+  .k2-ui .k2-ill {
+    --k2-ill-ink: oklch(from var(--k2-app-text) min(l, 0.55) c h);
+  }
+  @media screen {
+    .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-ill,
+    .k2-ui.dark .k2-ill,
+    .k2-ui[data-theme="dark"] .k2-ill {
+      --k2-ill-ink: oklch(from var(--k2-app-text) max(l, 0.72) c h);
+    }
+  }
+}
+/* Forced colours: the picture is decoration and its tones would merge into one system colour; it leaves, and the
+   title, the sentence and the way out stand alone in the system's colours. */
+@media (forced-colors: active) {
+  .k2-ui .k2-ill {
+    display: none;
+  }
 }
 /* Loading: square placeholders, each exactly one text line of its place high (20 in a row, 16 for a quiet line), so a
    placeholder row is as high as the row that replaces it; the bar of 12 px sits in the middle of that line */

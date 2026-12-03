@@ -102,9 +102,9 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // The head block (look rule 30) is always on in every pane with a head and a toolbar, so its measured bytes count
 // exactly, without a reserve of their own: 294 in `Pane`/`Bar` and 11 in `status-toolbar` (#4537). The head search
 // adds nothing here: it comes with `HeadSearch` (see below). `Empty` (in `states.tsx`, which this island loads) takes a
-// spot illustration and a title in place of its sign; that slot counts exactly too: 186 bytes, measured 03.12.2026 as
-// `states.tsx` before (594) and after (780). The drawings themselves come only with `Illustration`.
-const leanBudget = Math.ceil(64_453 * 1.1) + 305 /* head block, measured 28.11.2026 on 1574c0a269 */ + 186; /* Empty's illustration slot */
+// spot illustration and a title (a heading with its level) in place of its sign; that slot counts exactly too: 240
+// bytes, measured 03.12.2026 as `states.tsx` before (594) and after (834). The drawings come only with `Illustration`.
+const leanBudget = Math.ceil(64_453 * 1.1) + 305 /* head block, measured 28.11.2026 on 1574c0a269 */ + 240; /* Empty's illustration slot */
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);

@@ -30,6 +30,7 @@ export type EmptyProps = EmptyCommon &
         tone?: "bad" | "warn";
         illustration?: never;
         title?: never;
+        titleLevel?: never;
       }
     | {
         /**
@@ -38,8 +39,13 @@ export type EmptyProps = EmptyCommon &
          * toolbar or a dialog.
          */
         illustration: JSX.Element;
-        /** A few words above the sentence, such as "Dieser Ordner ist leer". */
+        /** A few words above the sentence, such as "Dieser Ordner ist leer"; a heading for assistive technology. */
         title?: string;
+        /**
+         * The title's heading level: 2 (the default) where the state fills a page under its head, 3 where it fills a
+         * column under a heading of level 2.
+         */
+        titleLevel?: 2 | 3 | 4;
         icon?: never;
         tone?: never;
       }
@@ -58,7 +64,11 @@ export const Empty = (props: EmptyProps) => (
         <Icon name={props.icon ?? ""} />
       </span>
     )}
-    {props.title && <span class="k2-state-title">{props.title}</span>}
+    {props.title && (
+      <span class="k2-state-title" role="heading" aria-level={props.titleLevel ?? 2}>
+        {props.title}
+      </span>
+    )}
     <span class="k2-state-text">{props.text}</span>
     <Show when={props.action || props.secondary}>
       <span class="k2-state-ways">

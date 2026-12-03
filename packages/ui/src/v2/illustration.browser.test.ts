@@ -125,35 +125,78 @@ test("every role has a colour in light and dark, follows the app's colour, and t
         if (role !== "k2-ill-paper") expect(teal[role]).not.toBe(light[role]);
         expect(tealDark[role]).not.toBe(teal[role]);
       }
-      // the one strong element: a contrast of at least 3:1 to the surface, as any graphic that carries meaning
-      const contrast = await page.evaluate(
-        (scopes) => {
-          const channel = (value: number) => {
-            const c = value / 255;
-            return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-          };
-          // a mixed colour computes as `color(srgb …)`: one pixel of a canvas gives its 0–255 channels in any notation
-          const pixel = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
-          const luminance = (colour: string) => {
-            pixel.clearRect(0, 0, 1, 1);
-            pixel.fillStyle = colour;
-            pixel.fillRect(0, 0, 1, 1);
-            const [r = 0, g = 0, b = 0] = pixel.getImageData(0, 0, 1, 1).data;
-            return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
-          };
-          return scopes.map((scope) => {
-            const svg = document.querySelector(`${scope} svg.k2-ill`)!;
-            const accent = getComputedStyle(svg.querySelector(".k2-ill-accent")!).stroke;
-            const surface = getComputedStyle(svg.closest(".k2-ui")!).getPropertyValue("--k2-surface");
-            const [a, b] = [luminance(accent), luminance(surface)].sort((x, y) => y - x) as [number, number];
-            return (a + 0.05) / (b + 0.05);
-          });
-        },
-        ["#light", "#dark", "#teal", "#teal-dark"],
-      );
-      for (const ratio of contrast) expect(ratio).toBeGreaterThanOrEqual(3);
     },
   );
+});
+
+// App colours an app may set alone, without the platform's readable ink: the blue of v2 (none set), dark and mid tones,
+// and the hard ones, yellow, ochre, pale greys and a pale yellow, whose own ink as text falls under 3:1 in light.
+const appColours = ["", "#0f766e", "#1e1b4b", "#eab308", "#a16207", "#d4d4d8", "#cbd5e1", "#fef08a", "#ffffff"];
+
+test("the one strong element stands 3:1 apart from every place it stands on, with any app colour, in light and dark", async () => {
+  const folder = art("folder");
+  await withPage(
+    appColours
+      .map(
+        (colour) =>
+          `<div style="${colour ? `--k2-app: ${colour}` : ""}"><div class="k2-ui" data-app="${colour || "none"}">${folder}</div><div class="k2-ui" data-theme="dark" data-app="${colour || "none"}">${folder}</div></div>`,
+      )
+      .join(""),
+    async (page) => {
+      const below = await page.evaluate(() => {
+        const channel = (value: number) => {
+          const c = value / 255;
+          return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        };
+        // a mixed or relative colour computes as `color(srgb …)` or `oklch(…)`: one pixel of a canvas gives its 0–255
+        // channels in any notation, mapped into sRGB as the page paints it
+        const pixel = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+        const luminance = (colour: string) => {
+          pixel.clearRect(0, 0, 1, 1);
+          pixel.fillStyle = colour;
+          pixel.fillRect(0, 0, 1, 1);
+          const [r = 0, g = 0, b = 0] = pixel.getImageData(0, 0, 1, 1).data;
+          return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+        };
+        const ratio = (one: string, other: string) => {
+          const [a, b] = [luminance(one), luminance(other)].sort((x, y) => y - x) as [number, number];
+          return (a + 0.05) / (b + 0.05);
+        };
+        return [...document.querySelectorAll<SVGElement>("svg.k2-ill")].flatMap((svg) => {
+          const scope = svg.closest<HTMLElement>(".k2-ui")!;
+          const accent = getComputedStyle(svg.querySelector(".k2-ill-accent")!).stroke;
+          // the places it stands on: the surface (paper), the tint of a front shape and the tint of a back shape
+          const places = {
+            surface: getComputedStyle(scope).getPropertyValue("--k2-surface").trim(),
+            front: getComputedStyle(svg.querySelector(".k2-ill-front")!).fill,
+            back: getComputedStyle(svg.querySelector(".k2-ill-back")!).fill,
+          };
+          const theme = scope.dataset.theme ?? "light";
+          return Object.entries(places).flatMap(([place, colour]) => {
+            const value = ratio(accent, colour);
+            return value >= 3 ? [] : [`${scope.dataset.app} ${theme} on ${place}: ${value.toFixed(2)}:1`];
+          });
+        });
+      });
+      expect(below).toEqual([]);
+    },
+  );
+});
+
+test("in forced colours the picture leaves, and the title, the sentence and the way out stay", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    await page.emulateMedia({ forcedColors: "active" });
+    await page.setContent(
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body><div class="k2-ui" style="position: fixed; inset: 0; display: flex; flex-direction: column">${empty}</div></body></html>`,
+    );
+    await settled(page);
+    expect(await page.locator("svg.k2-ill").isVisible()).toBe(false);
+    for (const words of ["Dieser Ordner ist leer", "Zieh Dateien hierher oder lade sie hoch.", "Hochladen"])
+      expect(await page.getByText(words, { exact: true }).isVisible()).toBe(true);
+  } finally {
+    await page.close();
+  }
 });
 
 for (const width of [1440, 390])
@@ -167,7 +210,8 @@ for (const width of [1440, 390])
         expect(Math.abs(picture!.x + 80 - (own!.x + own!.width / 2))).toBeLessThanOrEqual(1);
         expect(own!.height).toBeGreaterThan(600);
         const heard = await state.ariaSnapshot();
-        expect(heard).toContain("Dieser Ordner ist leer");
+        // the title is a heading of level 2 by default, so a screen reader finds the state by its headings
+        expect(heard).toContain('heading "Dieser Ordner ist leer" [level=2]');
         expect(heard).toContain('link "Hochladen"');
         expect(heard).not.toMatch(/img|graphics|svg/i);
       },

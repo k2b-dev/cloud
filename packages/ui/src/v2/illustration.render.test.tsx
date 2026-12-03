@@ -69,9 +69,12 @@ describe("the stylesheet", () => {
     expect(own).toContain("--k2-ill-hue: var(--k2-app, var(--k2-blue));");
     for (const token of ["tint", "back", "line"])
       expect(own).toMatch(new RegExp(`--k2-ill-${token}: color-mix\\(in srgb, var\\(--k2-ill-hue\\) \\d+%, var\\(--k2-[a-z-]+\\)\\);`));
-    // the one strong element is the app's ink as text, the same the platform keeps readable in both themes
-    expect(rule(".k2-ui .k2-ill-accent")).toContain("stroke: var(--k2-app-text);");
-    expect(rule(".k2-ui .k2-ill-spark")).toContain("fill: var(--k2-app-text);");
+    // the one strong element is the app's ink as text, its lightness held for 3:1 in each theme (measured in the browser)
+    expect(own).toContain("--k2-ill-ink: var(--k2-app-text);");
+    expect(css).toContain("--k2-ill-ink: oklch(from var(--k2-app-text) min(l, 0.55) c h);");
+    expect(css).toContain("--k2-ill-ink: oklch(from var(--k2-app-text) max(l, 0.72) c h);");
+    expect(rule(".k2-ui .k2-ill-accent")).toContain("stroke: var(--k2-ill-ink);");
+    expect(rule(".k2-ui .k2-ill-spark")).toContain("fill: var(--k2-ill-ink);");
   });
   test("dark mixes its own shares through the three ways in, and a light island stays light", () => {
     const dark =
@@ -96,15 +99,19 @@ describe("Empty and Failed with an illustration", () => {
     expect(empty).not.toContain("k2-sign");
     expect(empty.indexOf("k2-state-title")).toBeLessThan(empty.indexOf("k2-state-text"));
     expect(empty.match(/k2-ill"/g)).toHaveLength(1);
+    // the title is a heading, of level 2 unless the place says otherwise
+    expect(empty).toMatch(/<span class="k2-state-title" role="heading" aria-level="2">Dieser Ordner ist leer<\/span>/);
 
     const failed = renderToString(() =>
       createComponent(Failed, {
         illustration: createComponent(Illustration, { name: "error" }),
         title: "Konnte nicht geladen werden",
+        titleLevel: 3,
         text: "Die Verbindung ist unterbrochen.",
         onRetry: () => {},
       }),
     );
+    expect(failed).toMatch(/<span class="k2-state-title" role="heading" aria-level="3">Konnte nicht geladen werden<\/span>/);
     expect(failed).toMatch(/^<div class="k2-state" data-k2-part="Failed" role="alert">\s*<svg class="k2-ill"/);
     expect(failed).toContain('role="alert"');
     expect(failed).not.toContain("k2-sign");

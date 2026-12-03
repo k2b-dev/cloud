@@ -20,8 +20,16 @@ export type FailedProps = {
    * stands in the middle of the place with a title above its sentence. Never in a dense list, a toolbar or a dialog.
    */
   illustration?: JSX.Element;
-  /** With an illustration, a few words above the sentence, such as "Konnte nicht geladen werden". */
+  /**
+   * With an illustration, a few words above the sentence, such as "Konnte nicht geladen werden"; a heading for assistive
+   * technology.
+   */
   title?: string;
+  /**
+   * The title's heading level: 2 (the default) where the state fills a page under its head, 3 where it fills a column
+   * under a heading of level 2.
+   */
+  titleLevel?: 2 | 3 | 4;
 };
 
 /**
@@ -43,7 +51,11 @@ export const Failed = (props: FailedProps) => {
           <Icon name="alert-circle" />
         </span>
       )}
-      {props.title && <span class="k2-state-title">{props.title}</span>}
+      {props.title && (
+        <span class="k2-state-title" role="heading" aria-level={props.titleLevel ?? 2}>
+          {props.title}
+        </span>
+      )}
       <span class="k2-state-text">{props.text}</span>
       {/* the markup of a `Button` with its icon and words, written out: the button module would bring the marks */}
       <button
