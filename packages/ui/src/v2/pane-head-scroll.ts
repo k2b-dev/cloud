@@ -9,6 +9,27 @@
  */
 
 const watched = new WeakSet<HTMLElement>();
+const controls = "a[href], button, input, select, textarea, [tabindex]:not([tabindex='-1'])";
+
+/**
+ * The deeds that show now, in the line or in the head, are the only ones within reach: the others are `inert` (no Tab
+ * stop, nothing for assistive technology), so each deed is there once. A deed that has the focus hands it to its twin
+ * on the other side (the same place among the deeds; the way back to the way back) before it leaves reach.
+ */
+const swap = (pairs: readonly (readonly [HTMLElement | null, HTMLElement | null])[], rolled: boolean) => {
+  for (const [inHead, inLine] of pairs) {
+    if (!inHead || !inLine) continue;
+    const [leaving, coming] = rolled ? [inHead, inLine] : [inLine, inHead];
+    const focused = document.activeElement;
+    coming.inert = false;
+    if (focused instanceof HTMLElement && leaving.contains(focused)) {
+      const index = [...leaving.querySelectorAll(controls)].indexOf(focused);
+      const twin = [...coming.querySelectorAll<HTMLElement>(controls)][Math.max(0, index)];
+      twin?.focus({ preventScroll: true });
+    }
+    leaving.inert = true;
+  }
+};
 
 export const watchHeadScroll = (pane: HTMLElement): (() => void) => {
   const scroll = pane.querySelector<HTMLElement>(":scope > .k2-scroll");
@@ -33,14 +54,29 @@ export const watchHeadScroll = (pane: HTMLElement): (() => void) => {
       pane.removeAttribute("data-head-rolled");
       return;
     }
-    const shown = line;
+    const [shown, block] = [line, head];
     observer = new IntersectionObserver(
       (entries) => {
         const entry = entries[entries.length - 1];
         if (!entry) return;
-        pane.toggleAttribute("data-head-rolled", !entry.isIntersecting);
-        // unseen, the line is out of reach: no Tab stop, no press, nothing for assistive technology
-        shown.inert = entry.isIntersecting;
+        const rolled = !entry.isIntersecting;
+        pane.toggleAttribute("data-head-rolled", rolled);
+        // the line's deeds and the head's, and its way back and the pane's (which the line covers), are within reach
+        // one side at a time; unseen, the whole line is out of reach
+        const back = shown.querySelector<HTMLElement>(".k2-ohead-line-back");
+        // the line comes within reach before a deed hands it the focus, and leaves it only after
+        if (rolled) shown.inert = false;
+        swap(
+          [
+            [
+              block.querySelector<HTMLElement>(":scope > .k2-ohead-top > .k2-ohead-end"),
+              shown.querySelector<HTMLElement>(".k2-ohead-line-end"),
+            ],
+            [back ? pane.querySelector<HTMLElement>(":scope > .k2-pane-back") : null, back],
+          ],
+          rolled,
+        );
+        if (!rolled) shown.inert = true;
       },
       { root: scroll, rootMargin: `-${covered}px 0px 0px 0px` },
     );
@@ -86,5 +122,9 @@ export const watchHeadScroll = (pane: HTMLElement): (() => void) => {
     pane.removeAttribute("data-head-rolled");
     pane.removeAttribute("data-head-watched");
     if (line) line.inert = true;
+    const end = head?.querySelector<HTMLElement>(":scope > .k2-ohead-top > .k2-ohead-end");
+    if (end) end.inert = false;
+    const back = pane.querySelector<HTMLElement>(":scope > .k2-pane-back");
+    if (back) back.inert = false;
   };
 };

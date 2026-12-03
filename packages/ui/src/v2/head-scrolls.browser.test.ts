@@ -31,7 +31,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
-type Live = "server" | "render" | "attach";
+type Live = "server" | "render" | "attach" | "sheet";
 const withPage = async (width: number, live: Live, run: (page: Page) => Promise<void>, motion: "reduce" | "no-preference" = "reduce") => {
   const page = await browser.newPage({ viewport: { width, height: 700 }, reducedMotion: motion });
   page.setDefaultTimeout(3000);
@@ -51,8 +51,9 @@ const withPage = async (width: number, live: Live, run: (page: Page) => Promise<
           throw new Error(`not live: ${errors.join(" | ")}`, { cause: error });
         });
       // the watcher loads on its own: the pane says its state once it watches
-      // the watch has started: the pane says so once it observes its head
-      await page.waitForFunction(() => document.querySelector(".k2-pane[data-head-scrolls][data-head-watched]") !== null);
+      // the watch has started: the pane says so once it observes its head (a sheet takes no head that scrolls away)
+      if (live !== "sheet")
+        await page.waitForFunction(() => document.querySelector(".k2-pane[data-head-scrolls][data-head-watched]") !== null);
     }
     await settled(page);
     await run(page);
@@ -262,5 +263,90 @@ test("the line fades in 140 ms; with reduced motion it is there at once", async 
     expect(await page.locator(`${pane} .k2-ohead-line`).evaluate((line) => getComputedStyle(line).transitionDuration)).toBe("0s");
     await scrollTo(page, 400);
     expect(await page.locator(`${pane} .k2-ohead-line`).evaluate((line) => getComputedStyle(line).transitionDuration)).toBe("0s");
+  });
+});
+
+/** The deeds of the head, its line and the way back within reach, by name: in sight, and in no `inert` part of the page. */
+const reachable = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>(":is(.k2-ohead .k2-ohead-end, .k2-ohead-line, .k2-pane-back) :is(a[href], button)")]
+      .filter((control) => !control.closest("[inert]") && control.checkVisibility({ visibilityProperty: true }))
+      .map((control) => (control.getAttribute("aria-label") ?? control.textContent ?? "").trim()),
+  );
+const once = (names: readonly string[], name: string) => names.filter((found) => found === name).length;
+const rolledNow = (page: Page, rolled: boolean) =>
+  page.waitForFunction(({ pane, rolled }) => document.querySelector(pane)?.hasAttribute("data-head-rolled") === rolled, { pane, rolled });
+
+for (const width of [1440, 390]) {
+  test(`${width}: each deed is within reach once, with the head and with its line`, async () => {
+    await withPage(width, "render", async (page) => {
+      for (const top of [0, 400]) {
+        await scrollTo(page, top);
+        await rolledNow(page, top > 0);
+        const names = await reachable(page);
+        expect([once(names, "Laufzettel"), once(names, "Weitere Aktionen"), once(names, "Einlieferungen")]).toEqual([
+          1,
+          1,
+          width < 768 ? 1 : 0,
+        ]);
+      }
+    });
+  });
+
+  test(`${width}: a deed keeps the focus while the head scrolls away and back`, async () => {
+    await withPage(width, "render", async (page) => {
+      const where = () =>
+        page.evaluate(() => {
+          const focused = document.activeElement;
+          return {
+            name: (focused?.getAttribute("aria-label") ?? focused?.textContent ?? "").trim(),
+            place: focused?.closest(".k2-ohead-line")
+              ? "line"
+              : focused?.closest(".k2-ohead")
+                ? "head"
+                : focused?.closest(".k2-pane-back")
+                  ? "back"
+                  : "elsewhere",
+          };
+        });
+      await page.locator(`${pane} .k2-ohead .k2-ohead-end .k2-btn`).first().focus();
+      expect(await where()).toEqual({ name: "Laufzettel", place: "head" });
+      await scrollTo(page, 400);
+      await rolledNow(page, true);
+      expect(await where()).toEqual({ name: "Laufzettel", place: "line" });
+      await scrollTo(page, 0);
+      await rolledNow(page, false);
+      expect(await where()).toEqual({ name: "Laufzettel", place: "head" });
+      if (width < 768) {
+        // the line's way back hands the focus to the pane's way back it covered
+        await scrollTo(page, 400);
+        await rolledNow(page, true);
+        await page.locator(`${pane} .k2-ohead-line-back .k2-btn`).focus();
+        await scrollTo(page, 0);
+        await rolledNow(page, false);
+        expect(await where()).toEqual({ name: "Einlieferungen", place: "back" });
+      }
+    });
+  });
+}
+
+test("a phone's sheet takes no head that scrolls away, on the desktop and the phone, and when the window changes", async () => {
+  await withPage(1440, "sheet", async (page) => {
+    const look = () =>
+      page.evaluate(() => {
+        const sheet = document.querySelector<HTMLElement>(".k2-pane[data-detail]")!;
+        return {
+          scrolls: sheet.hasAttribute("data-head-scrolls"),
+          line: sheet.querySelector(".k2-ohead-line") !== null,
+          above: sheet.querySelector(':scope > [data-slot="head"] > .k2-ohead') !== null,
+        };
+      });
+    expect(await look()).toEqual({ scrolls: false, line: false, above: true });
+    await page.setViewportSize({ width: 390, height: 700 });
+    await settled(page);
+    expect(await look()).toEqual({ scrolls: false, line: false, above: true });
+    await page.setViewportSize({ width: 1440, height: 700 });
+    await settled(page);
+    expect(await look()).toEqual({ scrolls: false, line: false, above: true });
   });
 });
