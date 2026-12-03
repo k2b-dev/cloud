@@ -25,11 +25,15 @@ export const openAssistantSkillLink = (skillId: string): Promise<void> =>
         else close();
       });
       // The focus follows each view once its data is there (`focusReady` of @k2b/ui's dialogs): never while the person
-      // took it in the dialog meanwhile, never from a prompt on top.
+      // took it in the dialog since that view began (`focusPending`), never from a prompt on top.
       const focusReady = (target: HTMLElement | null | undefined) => context.focusReady(target);
-      const openEditor = (request: AssistantSkillEditorRequest) => setEditor(request);
+      const openEditor = (request: AssistantSkillEditorRequest) => {
+        context.focusPending();
+        setEditor(request);
+      };
       const toList = (changed: boolean) => {
         requestEditorClose = undefined;
+        context.focusPending();
         setEditor(undefined);
         if (changed) setRefresh((value) => value + 1);
       };

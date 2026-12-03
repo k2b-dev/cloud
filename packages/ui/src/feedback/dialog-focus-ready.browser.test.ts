@@ -5,9 +5,11 @@ import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors } from "../../test/browser";
 
 // A dialog whose content is there only after it opened (a list or a form behind a request) hands the focus to its
-// first field with `focusReady` once that content is there, once per call, and never takes it from the person: not
-// after they pressed a key or the pointer in it, not from a dialog stacked on top. `prompts.dialog` passes
-// `initialFocus` through. The content loads when the test says so (`window.load()`), never after a time.
+// first field with `focusReady` once that content is there, and never takes it from the person: not after they pressed
+// a key or the pointer, typed, dictated or composed text while it was on top (also a Tab on the frame of a phone's
+// sheet), in any later call of the same loading, until `focusPending` starts a new view; not from a dialog stacked on
+// top. A value a script sets is no action. `prompts.dialog` passes `initialFocus` through. The content loads when the
+// test says so (`window.load()`), never after a time.
 const ui = resolve(import.meta.dir, "../..");
 const css = readFileSync(resolve(ui, "dist/styles.css"), "utf8");
 const entry = resolve(import.meta.dir, "dialog-focus-ready.fixture.ts");
@@ -22,7 +24,10 @@ window.load = () => release();
 /** A second dialog on top of the first, from the same core. */
 window.openOnTop = () => void prompts.alert("Gespeichert", { title: "Oben" });
 
-/** A dialog with a button at once and two fields once its content loaded; \`second\` makes the second its first focus. */
+/**
+ * A dialog with a button at once (and with \`note\` a field "Notiz") and two fields once its content loaded; \`second\`
+ * makes the second its first focus. \`window.ready(selector)\` and \`window.pending()\` call the context again.
+ */
 window.openDialog = (options = {}) =>
   void prompts.dialog(
     (close, context) => {
@@ -31,6 +36,13 @@ window.openDialog = (options = {}) =>
       early.type = "button";
       early.textContent = "Früh";
       body.append(early);
+      if (options.note) {
+        const note = document.createElement("input");
+        note.setAttribute("aria-label", "Notiz");
+        body.append(note);
+      }
+      window.ready = (selector) => context.focusReady(selector ? body.querySelector(selector) : undefined);
+      window.pending = () => context.focusPending();
       loaded.then(() => {
         for (const name of ["Name", "Ort"]) {
           const input = document.createElement("input");
@@ -61,15 +73,18 @@ afterAll(async () => {
   await browser?.close();
 });
 
-type Options = { second?: boolean; target?: string };
+type Options = { second?: boolean; target?: string; note?: boolean; phone?: boolean };
 const withDialog = async (options: Options, run: (page: Page) => Promise<void>) => {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const page = await browser.newPage(
+    options.phone ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : { viewport: { width: 1440, height: 900 } },
+  );
   page.setDefaultTimeout(5000);
   const errors = pageErrors(page);
   try {
     await page.setContent(`<!doctype html><html lang="de"><head><style>${css}</style></head><body class="k2b-ui"></body></html>`);
     await page.addScriptTag({ content: script });
-    await page.evaluate((value) => (window as unknown as { openDialog: (options: Options) => void }).openDialog(value), options);
+    const { phone: _phone, ...dialogOptions } = options;
+    await page.evaluate((value) => (window as unknown as { openDialog: (options: Options) => void }).openDialog(value), dialogOptions);
     await page.getByRole("dialog", { name: "Bearbeiten" }).waitFor();
     await page.getByRole("button", { name: "Früh" }).waitFor();
     await run(page);
@@ -144,5 +159,63 @@ test("a dialog stacked on top keeps its focus when the one below has loaded", as
     await load(page);
     expect(await focused(page)).toBe(before);
     expect(before).not.toBe("Name");
+  });
+});
+
+const call = (page: Page, name: "ready" | "pending", selector?: string) =>
+  page.evaluate(([fn, value]) => (window as unknown as Record<string, (selector?: string) => void>)[fn]!(value), [name, selector] as const);
+
+test("a later call in the same loading keeps the focus where the person put it, also after a first call that left it", async () => {
+  await withDialog({}, async (page) => {
+    await page.getByRole("button", { name: "Früh" }).focus();
+    await page.keyboard.press("Shift");
+    await load(page);
+    expect(await focused(page)).toBe("Früh");
+    // the same loading calls again: still the person's focus
+    await call(page, "ready");
+    await call(page, "ready", "[data-second]");
+    expect(await focused(page)).toBe("Früh");
+    // a new view begins: from then on, the call places the focus again
+    await call(page, "pending");
+    await call(page, "ready", "[data-second]");
+    expect(await focused(page)).toBe("Ort");
+  });
+});
+
+test("390 px, a phone's sheet: a Tab on the frame counts as the person's, so the content that loads leaves the focus", async () => {
+  await withDialog({ phone: true }, async (page) => {
+    // the focus on the frame itself, as a sheet without a field has it, and Tab from there
+    await page.evaluate(() => {
+      const frame = document.querySelector<HTMLDialogElement>("dialog[open]")!;
+      frame.tabIndex = -1;
+      frame.focus();
+    });
+    await page.keyboard.press("Tab");
+    const chosen = await focused(page);
+    expect(chosen).not.toBeNull();
+    await load(page);
+    expect(await focused(page)).toBe(chosen);
+  });
+});
+
+test("text written without a key (a screen keyboard, dictation, an input method) keeps the focus; a value a script sets does not", async () => {
+  await withDialog({ note: true }, async (page) => {
+    await page.getByRole("textbox", { name: "Notiz" }).focus();
+    // text arrives without a keydown, as dictation or a screen keyboard writes it
+    await page.keyboard.insertText("Rückruf");
+    await load(page);
+    await call(page, "ready", "[data-second]");
+    expect(await focused(page)).toBe("Notiz");
+  });
+  await withDialog({ note: true }, async (page) => {
+    // a script sets the value and announces it: no action of the person
+    await page.getByRole("textbox", { name: "Notiz" }).evaluate((input: HTMLInputElement) => {
+      input.focus();
+      input.value = "Rückruf";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await load(page);
+    await call(page, "ready", "[data-second]");
+    expect(await focused(page)).toBe("Ort");
   });
 });
