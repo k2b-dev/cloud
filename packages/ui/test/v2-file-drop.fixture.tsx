@@ -40,6 +40,8 @@ export const Fixture = () => {
             onFiles={note("page")}
             onReject={note("page-reject")}
             disabled={pageOff()}
+            // the page takes whole folders too, at most 150 entries in one drop (this test's own budget)
+            folders={{ maxEntries: 150, onTooMany: () => window.__k2Files.push("page-too-many") }}
           />
           <div class="zz-box" style={{ position: "relative", height: "120px", margin: "0 20px" }}>
             <Show when={boxThere()}>

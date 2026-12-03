@@ -273,6 +273,88 @@ test("a target that takes folders gets a dropped folder's files with their paths
   });
 });
 
+/**
+ * Drops a tree of made-up entries on `selector`, as the browser hands a folder drop over: `tree` describes it as nested
+ * arrays (`[name, children]` a folder, a string a file), read back in batches of `batch` names; a folder named "slow"
+ * answers after 300 ms, one named "silent" never.
+ */
+const dropFolders = (page: Page, selector: string, tree: unknown, batch: number) =>
+  page.evaluate(
+    ({ selector, tree, batch }) => {
+      type Node = string | [string, Node[]];
+      const make = (node: Node): object => {
+        if (typeof node === "string")
+          return {
+            name: node,
+            isFile: true,
+            isDirectory: false,
+            file: (ok: (file: File) => void) => ok(new File(["x"], node, { type: "image/jpeg" })),
+          };
+        const [name, children] = node;
+        return {
+          name,
+          isFile: false,
+          isDirectory: true,
+          createReader: () => {
+            let at = 0;
+            return {
+              readEntries: (ok: (entries: object[]) => void) => {
+                if (name === "silent") return;
+                const next = children.slice(at, at + batch).map(make);
+                at += batch;
+                if (name === "slow") setTimeout(() => ok(next), 300);
+                else ok(next);
+              },
+            };
+          },
+        };
+      };
+      const drop = new DragEvent("drop", { bubbles: true, cancelable: true });
+      Object.defineProperty(drop, "dataTransfer", {
+        value: { types: ["Files"], files: [], items: [{ kind: "file", webkitGetAsEntry: () => make(tree as Node) }] },
+      });
+      document.querySelector(selector)!.dispatchEvent(drop);
+    },
+    { selector, tree, batch },
+  );
+
+test("a folder of 120 files in three folders, read in batches, comes whole; one more than the budget takes nothing", async () => {
+  await withPage(false, async (page) => {
+    const folder = (name: string, count: number) => [name, Array.from({ length: count }, (_, index) => `${name}-${index + 1}.jpg`)];
+    // 1 + 3 folders and 120 files: 124 entries of the page's 150, each folder read in batches of 25 names
+    await dropFolders(page, ".k2-pane > .k2-scroll > .k2-text", ["Archiv", [folder("A", 40), folder("B", 40), folder("C", 40)]], 25);
+    await page.waitForFunction(() => window.__k2Files.length >= 2);
+    const [files, folders] = await received(page);
+    expect(files!.split(",")).toHaveLength(120);
+    expect(files!.startsWith("page:Archiv/A/A-1.jpg,")).toBe(true);
+    expect(folders).toBe("page-folders:Archiv,Archiv/A,Archiv/B,Archiv/C|");
+    await page.evaluate(() => {
+      window.__k2Files.length = 0;
+    });
+    // 1 + 3 folders and 147 files: 151 entries, one more than the budget
+    await dropFolders(page, ".k2-pane > .k2-scroll > .k2-text", ["Archiv", [folder("A", 49), folder("B", 49), folder("C", 49)]], 25);
+    await page.waitForFunction(() => window.__k2Files.length >= 1);
+    expect(await received(page)).toEqual(["page-too-many"]);
+  });
+}, 30_000);
+
+test("a target that leaves the page while a folder drop is read hands nothing over", async () => {
+  await withPage(false, async (page) => {
+    await dropFolders(page, ".zz-box", ["slow", ["1.jpg"]], 25);
+    await page.evaluate(() => window.__k2Off.removeBox());
+    await page.waitForTimeout(600);
+    expect(await received(page)).toEqual([]);
+  });
+});
+
+test("a folder that never answers counts as unreadable after the read's deadline, and the rest of the drop comes", async () => {
+  await withPage(false, async (page) => {
+    await dropFolders(page, ".k2-pane > .k2-scroll > .k2-text", ["Fotos", ["1.jpg", ["silent", ["2.jpg"]]]], 25);
+    await page.waitForFunction(() => window.__k2Files.length >= 2, undefined, { timeout: 15_000 });
+    expect(await received(page)).toEqual(["page:Fotos/1.jpg", "page-folders:Fotos,Fotos/silent|Fotos/silent"]);
+  });
+}, 30_000);
+
 test("the page's target rejects the kinds it does not take, wholly or in part", async () => {
   await withPage(false, async (page) => {
     // the box is off, so the page takes what lands on the page

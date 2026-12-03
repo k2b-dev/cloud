@@ -1,4 +1,4 @@
-import { createMemo, For, Show } from "solid-js";
+import { createMemo, For, onCleanup, onMount, Show } from "solid-js";
 import { ActionButton, Button } from "./button";
 import { custom, Icon, Mark, type MarkProps } from "./marks";
 import { useProgressMessages } from "./progress-messages";
@@ -64,8 +64,30 @@ export const ProgressTray = (props: ProgressTrayProps) => {
   const t = useProgressMessages();
   const percent = createMemo(() => Math.round(Math.min(1, Math.max(0, props.progress)) * 100));
   const failed = () => props.rows.some((row) => row.state === "failed");
+  let tray: HTMLElement | undefined;
+  // An on-screen keyboard shrinks only the visible part of the window: the tray stands above it (`--keyboard-inset`, the
+  // height it covers, as the behaviour layer writes it on a popup), so the work stays in sight while a field is typed in.
+  onMount(() => {
+    const view = tray?.ownerDocument.defaultView;
+    const visible = view?.visualViewport;
+    if (!view || !visible || !tray) return;
+    const own = tray;
+    const place = () => {
+      const covered = Math.max(0, Math.round(view.innerHeight - (visible.offsetTop + visible.height)));
+      if (covered > 0) own.style.setProperty("--keyboard-inset", `${covered}px`);
+      else own.style.removeProperty("--keyboard-inset");
+    };
+    place();
+    visible.addEventListener("resize", place);
+    visible.addEventListener("scroll", place);
+    onCleanup(() => {
+      visible.removeEventListener("resize", place);
+      visible.removeEventListener("scroll", place);
+    });
+  });
   return (
     <section
+      ref={tray}
       class="k2-tray"
       data-k2-part="ProgressTray"
       data-open={props.open ? "" : undefined}
@@ -74,7 +96,13 @@ export const ProgressTray = (props: ProgressTrayProps) => {
       onKeyDown={(event) => {
         if (event.key !== "Escape" || !props.open) return;
         event.stopPropagation();
+        // the list and its foot leave with the fold: a focus there goes to the head's button that brings them back
+        const held = [...(tray?.querySelectorAll(".k2-tray-rows, .k2-tray-foot") ?? [])].some((part) =>
+          part.contains(document.activeElement),
+        );
         props.onOpenChange(false);
+        // the head's first button is the fold
+        if (held) queueMicrotask(() => tray?.querySelector<HTMLElement>(".k2-tray-head > .k2-btn")?.focus());
       }}
     >
       <div class="k2-tray-head">

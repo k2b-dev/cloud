@@ -818,6 +818,19 @@ function measureInPage(options: InPage): DomResult {
             `${name(one)} "${labelOf(one)}" and ${name(other)} "${labelOf(other)}" lie over each other by ${round(across)} px`,
           );
       }
+    // The floating layers stand over the rows, never over each other: a ProgressTray stands above an active
+    // SelectionBar or UnsavedBar and above the floating main action, never on one of them.
+    const shown = (element: Element) =>
+      element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && element.getBoundingClientRect().width >= 1;
+    const layers = Array.from(root.querySelectorAll(".k2-selbar[data-on], .k2-scroll > .k2-unsaved, .k2-fab")).filter(shown);
+    for (const tray of Array.from(root.querySelectorAll(".k2-tray")).filter(shown))
+      for (const layer of layers) {
+        const a = tray.getBoundingClientRect();
+        const b = layer.getBoundingClientRect();
+        const across = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        const down = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        if (across > 1 && down > 1) sticksOut.push(`${name(tray)} and ${name(layer)} lie over each other by ${round(down)} px`);
+      }
     // Text that runs out of the box it stands in, where that box does not clip (by its overflow or a clip path), runs
     // under what stands beside it: a person sees it cut mid-word with no "…" (a lead under the chips at the end of its
     // row). It belongs cut with "…" in its own box. A box that is placed on its own (absolute, fixed) may stand outside

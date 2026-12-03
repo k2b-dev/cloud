@@ -10628,10 +10628,12 @@
   position: relative;
 }
 .k2-ui .k2-tray {
+  /* the room of a floating layer under it, with the gap between them */
+  --k2-tray-under: 0px;
   position: absolute;
   z-index: 3;
   right: 16px;
-  bottom: 22px;
+  bottom: calc(22px + var(--k2-tray-under));
   width: min(380px, calc(100% - 32px));
   box-sizing: border-box;
   display: flex;
@@ -10644,8 +10646,8 @@
   overflow: hidden;
   font: var(--k2-t-row);
 }
-.k2-ui .k2-scroll:has(> .k2-selbar[data-on]) > .k2-tray {
-  bottom: calc(22px + 44px + 8px);
+.k2-ui :is(.k2-scroll:has(> .k2-selbar[data-on]), .k2-scroll:has(> .k2-unsaved)) > .k2-tray {
+  --k2-tray-under: calc(44px + 8px);
 }
 .k2-ui .k2-tray-head {
   display: flex;
@@ -10776,20 +10778,23 @@
   flex: 1;
 }
 @media not all and (min-width: 768px) {
-  /* across the pane, 12 px from its edges, above the floating main action (16 + 48 + 8 px) or, while entries are
-     chosen, above the SelectionBar (16 + 56 + 8 px) */
+  /* across the pane, 12 px from its edges, above the floating main action (16 + 48 + 8 px), the UnsavedBar
+     (16 + 44 + 8 px) or, while entries are chosen, the SelectionBar (16 + 56 + 8 px); and above an open on-screen
+     keyboard (`--keyboard-inset`, which the tray writes from the visible part of the window), its height within what
+     stays in sight */
   .k2-ui .k2-tray {
     left: 12px;
     right: 12px;
     width: auto;
-    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
-    max-height: min(360px, calc(100% - 96px));
+    bottom: calc(16px + var(--k2-tray-under) + env(safe-area-inset-bottom, 0px) + var(--keyboard-inset, 0px));
+    max-height: min(360px, calc(100% - 96px - var(--keyboard-inset, 0px)));
   }
-  .k2-ui .k2-ws:has(> .k2-fab) .k2-tray {
-    bottom: calc(16px + 48px + 8px + env(safe-area-inset-bottom, 0px));
+  .k2-ui .k2-ws:has(> .k2-fab) :is(.k2-tray, .k2-scroll:has(> .k2-unsaved) > .k2-tray) {
+    --k2-tray-under: calc(48px + 8px);
   }
-  .k2-ui .k2-scroll:has(> .k2-selbar[data-on]) > .k2-tray {
-    bottom: calc(16px + 56px + 8px + env(safe-area-inset-bottom, 0px));
+  /* the floating main action gives way while entries are chosen: the SelectionBar is what the tray stands above */
+  .k2-ui .k2-pane > .k2-scroll:has(> .k2-selbar[data-on]) > .k2-tray {
+    --k2-tray-under: calc(56px + 8px);
   }
 }
 

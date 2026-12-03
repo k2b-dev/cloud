@@ -32,7 +32,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (width: number, run: (page: Page) => Promise<void>, search = "") => {
+const withPage = async (width: number, run: (page: Page) => Promise<void>, search = "", before?: (page: Page) => Promise<void>) => {
   const phone = width < 768;
   const page = await browser.newPage({ viewport: { width, height: phone ? 844 : 900 } });
   page.setDefaultTimeout(3000);
@@ -48,6 +48,7 @@ const withPage = async (width: number, run: (page: Page) => Promise<void>, searc
   });
   try {
     await page.goto(`http://tray.test/ordner${search}`);
+    await before?.(page);
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
     await settled(page);
@@ -116,6 +117,45 @@ for (const width of [1440, 390])
     });
   });
 
+for (const width of [1440, 390])
+  test(`${width}: with changes unsaved the tray stands above the UnsavedBar, and the layout check finds a tray on a bar`, async () => {
+    await withPage(width, async (page) => {
+      await page.evaluate(() => window.__tray.unsaved(true));
+      await page.locator(".k2-unsaved").waitFor();
+      await settled(page);
+      await shoot(page, "tray-unsaved");
+      const bar = await box(page, ".k2-unsaved");
+      expect((await box(page, ".k2-tray")).bottom).toBeLessThanOrEqual(bar.top - 8);
+      expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+      // a tray put on the bar is found: the check compares the floating layers with each other
+      await page.addStyleTag({ content: ".k2-ui .k2-tray { bottom: 22px !important; left: 30% !important; right: auto !important; }" });
+      await settled(page);
+      const problems = (await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems;
+      expect(problems.some((problem) => /k2-tray.*k2-unsaved.*lie over each other/.test(problem))).toBe(true);
+    });
+  });
+
+test("390: an open on-screen keyboard lifts the tray above it, within what stays in sight", async () => {
+  await withPage(
+    390,
+    async (page) => {
+      await settled(page);
+      await shoot(page, "tray-keyboard");
+      const tray = await box(page, ".k2-tray");
+      // the keyboard covers the lowest 300 px of the 844 px window
+      expect(tray.bottom).toBeLessThanOrEqual(844 - 300 - 8);
+      expect(tray.top).toBeGreaterThanOrEqual(0);
+    },
+    "",
+    // the visible part of the window as a phone's keyboard leaves it, before the tray comes
+    (page) =>
+      page.evaluate(() => {
+        const visible = Object.assign(new EventTarget(), { height: 844 - 300, offsetTop: 0, width: 390, offsetLeft: 0, scale: 1 });
+        Object.defineProperty(window, "visualViewport", { value: visible, configurable: true });
+      }),
+  );
+});
+
 test("it takes no focus when it comes, Escape folds its list, and it says how far it is in one polite sentence", async () => {
   await withPage(1440, async (page) => {
     expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
@@ -131,11 +171,12 @@ test("it takes no focus when it comes, Escape folds its list, and it says how fa
     expect(await page.evaluate(() => window.__tray.retried)).toEqual(["IMG_4471.jpg"]);
     await page.getByRole("button", { name: "Alle abbrechen" }).click();
     expect(await page.evaluate(() => window.__tray.cancelled)).toBe(1);
-    // Escape inside the tray folds its list; the head stays, and its button opens it again
+    // Escape inside the tray folds its list; the head stays, and the focus goes to its button, which opens it again
     await retry.focus();
     await page.keyboard.press("Escape");
     await page.locator(".k2-tray:not([data-open])").waitFor();
     expect(await page.locator(".k2-tray-rows").count()).toBe(0);
+    await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Liste einblenden");
     await page.getByRole("button", { name: "Liste einblenden" }).click();
     await page.locator(".k2-tray[data-open]").waitFor();
   });

@@ -49,36 +49,70 @@ const placed = (file: File, path: string) => {
 };
 
 /**
- * Reads what a drop holds, down every folder, at most `max` entries (files and folders): the files with their paths
- * from the drop, every folder, and the entries that could not be read. null when the drop holds more than `max`.
- * WebKit refuses to read a dropped file whose name starts with a dot; that one is unreadable too.
+ * How long one read of a dropped entry may take (a folder's next names, a file's handle). A browser answers either at
+ * once for a local entry; a slow network share still answers within this, and the drop shows nothing until it is read,
+ * so a person waiting longer takes it as stuck. An entry that has not answered by then counts as unreadable, and its
+ * late answer is ignored.
  */
-const readDrop = async (entries: readonly FileSystemEntry[], max: number) => {
+const ENTRY_READ_MS = 10_000;
+
+/** One callback read of an entry: its answer, or null when it failed or did not answer within ENTRY_READ_MS. */
+const readEntry = <T,>(start: (ok: (value: T) => void, failed: () => void) => void) =>
+  new Promise<T | null>((resolve) => {
+    // the first of answer, failure and deadline settles it; whatever comes after is ignored
+    const deadline = setTimeout(() => resolve(null), ENTRY_READ_MS);
+    const settle = (value: T | null) => {
+      clearTimeout(deadline);
+      resolve(value);
+    };
+    try {
+      start(settle, () => settle(null));
+    } catch {
+      settle(null);
+    }
+  });
+
+/**
+ * Reads what a drop holds, down every folder, at most `max` entries (files and folders): the files with their paths
+ * from the drop, every folder, and the entries that could not be read (also one that did not answer in time). "too
+ * many" when the drop holds more than `max`; "gone" when the target left the page meanwhile (`alive`), so nothing is
+ * handed over late. WebKit refuses to read a dropped file whose name starts with a dot; that one is unreadable too.
+ */
+const readDrop = async (entries: readonly FileSystemEntry[], max: number, alive: () => boolean) => {
   const files: File[] = [];
   const folders: string[] = [];
   const unreadable: string[] = [];
   let seen = 0;
-  const visit = async (entry: FileSystemEntry, path: string): Promise<boolean> => {
-    if (++seen > max) return false;
+  const visit = async (entry: FileSystemEntry, path: string): Promise<"ok" | "too many" | "gone"> => {
+    if (!alive()) return "gone";
+    if (++seen > max) return "too many";
     if (entry.isDirectory) {
       folders.push(path);
       const reader = (entry as FileSystemDirectoryEntry).createReader();
       for (;;) {
-        const batch = await new Promise<FileSystemEntry[] | null>((resolve) => reader.readEntries(resolve, () => resolve(null)));
+        const batch = await readEntry<FileSystemEntry[]>((ok, failed) => reader.readEntries(ok, failed));
+        if (!alive()) return "gone";
         if (batch === null) {
           unreadable.push(path);
-          return true;
+          return "ok";
         }
-        if (!batch.length) return true;
-        for (const child of batch) if (!(await visit(child, `${path}/${child.name}`))) return false;
+        if (!batch.length) return "ok";
+        for (const child of batch) {
+          const done = await visit(child, `${path}/${child.name}`);
+          if (done !== "ok") return done;
+        }
       }
     }
-    const file = await new Promise<File | null>((resolve) => (entry as FileSystemFileEntry).file(resolve, () => resolve(null)));
+    const file = await readEntry<File>((ok, failed) => (entry as FileSystemFileEntry).file(ok, failed));
+    if (!alive()) return "gone";
     if (file) files.push(path.includes("/") ? placed(file, path) : file);
     else unreadable.push(path);
-    return true;
+    return "ok";
   };
-  for (const entry of entries) if (!(await visit(entry, entry.name))) return null;
+  for (const entry of entries) {
+    const done = await visit(entry, entry.name);
+    if (done !== "ok") return done;
+  }
   return { files, folders, unreadable };
 };
 
@@ -308,6 +342,8 @@ export const FileDropTarget = (incoming: FileDropTargetProps) => {
   };
   onMount(() => {
     const own = zone!;
+    // false once the target leaves the page: a folder drop still being read then hands nothing over
+    let alive = true;
     const entry: Target = {
       zone: own,
       active,
@@ -339,8 +375,10 @@ export const FileDropTarget = (incoming: FileDropTargetProps) => {
           })
         : [];
       if (!folders || !entries.some((found) => found.isDirectory)) return entry.take([...(event.dataTransfer?.files ?? [])]);
-      void readDrop(entries, folders.maxEntries).then((read) => {
-        if (!read) return folders.onTooMany?.();
+      void readDrop(entries, folders.maxEntries, () => alive).then((read) => {
+        // a target that left the page while the drop was read hands nothing over
+        if (read === "gone" || !alive) return;
+        if (read === "too many") return folders.onTooMany?.();
         entry.take(read.files, { folders: read.folders, unreadable: read.unreadable });
       });
     };
@@ -352,6 +390,7 @@ export const FileDropTarget = (incoming: FileDropTargetProps) => {
     document.addEventListener("drop", drop);
     const ends = watchDragEnd(() => setDragging(false));
     onCleanup(() => {
+      alive = false;
       targets.delete(entry);
       document.removeEventListener("dragenter", enter);
       document.removeEventListener("dragover", over);

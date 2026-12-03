@@ -1,7 +1,7 @@
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import { LocaleProvider } from "../src/intl/locale";
-import { Pane, ProgressTray, type ProgressTrayRow, SelectionBar, Table, Workspace } from "../src/v2";
+import { Pane, ProgressTray, type ProgressTrayRow, SelectionBar, Table, UnsavedBar, Workspace } from "../src/v2";
 
 // A folder that uploads into itself while the person goes on (approved mockup cloud-dev/files-v2-mockup v4, image 06):
 // a list, a floating main action on the phone, the SelectionBar while rows are chosen, and the ProgressTray with the
@@ -14,6 +14,7 @@ declare global {
       choose: (count: number) => void;
       open: (on: boolean) => void;
       shown: (on: boolean) => void;
+      unsaved: (on: boolean) => void;
       many: (on: boolean) => void;
       retried: string[];
       cancelled: number;
@@ -59,12 +60,14 @@ render(() => {
   const [chosen, setChosen] = createSignal<readonly string[]>([]);
   const [open, setOpen] = createSignal(true);
   const [shown, setShown] = createSignal(true);
+  const [unsaved, setUnsaved] = createSignal(false);
   const [many, setMany] = createSignal(new URLSearchParams(location.search).has("many"));
   const retried: string[] = [];
   window.__tray = {
     choose: (count) => setChosen(files.slice(0, count).map((file) => file.id)),
     open: setOpen,
     shown: setShown,
+    unsaved: setUnsaved,
     many: setMany,
     retried,
     cancelled: 0,
@@ -89,6 +92,7 @@ render(() => {
             actions={[{ label: "Verschieben", icon: "folder-symlink", onClick: () => undefined }]}
             onClear={() => setChosen([])}
           />
+          {unsaved() && <UnsavedBar changes={{ count: () => 1, discard: () => setUnsaved(false), save: async () => setUnsaved(false) }} />}
           {shown() && (
             <ProgressTray
               title="Hochladen nach „Fotos Baustelle“"
