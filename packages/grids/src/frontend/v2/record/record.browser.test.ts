@@ -109,7 +109,8 @@ describe("Datensatz", () => {
       await tab.waitForFunction(() => document.activeElement?.closest('[data-gv-field="positionen"]') !== null);
       expect(await tab.locator(".gv-perr").innerText()).toContain("Zeile 4: Bezeichnung fehlt.");
       expect(await bar(tab).getByRole("button", { name: "Erneut versuchen" }).count()).toBe(0);
-      expect(await tab.locator(".gv-rec-err").count()).toBe(0);
+      // no note in the record's head: the problem stands at its field
+      expect(await tab.getByText("Nicht gespeichert.", { exact: true }).count()).toBe(0);
       expect(calls).toEqual([]);
       await cell(tab, "Bezeichnung", 4).fill("Schlauch 28 Zoll");
       await cell(tab, "Menge", 4).fill("1");
@@ -203,7 +204,8 @@ describe("Datensatz", () => {
       const problem = tab.locator("#gv-e-kunde");
       await problem.waitFor();
       expect(await problem.innerText()).toContain("Kunde fehlt noch.");
-      expect(await tab.locator(".gv-rec-err").count()).toBe(0);
+      // no note in the record's head: the problem stands at its field
+      expect(await tab.getByText("Nicht gespeichert.", { exact: true }).count()).toBe(0);
       expect(await bar(tab).getByRole("button", { name: "Erneut versuchen" }).count()).toBe(0);
       await tab.waitForFunction(() => document.activeElement?.closest('[data-gv-field="kunde"]') !== null);
       await shoot(tab, "record-c-light-1440");
@@ -378,7 +380,9 @@ describe("Datensatz", () => {
       await own.engine.update({ id: "account:ben" }, "rechnungen", own.ids.get("re-mia")!, { bestellnummer: "BN-1" });
       await tab.locator("#gv-f-bestellnummer").fill("BN-2");
       await bar(tab).getByRole("button", { name: "Speichern" }).click();
-      await tab.locator(".gv-rec-err").getByText("Jemand hat diesen Datensatz inzwischen geändert.", { exact: false }).waitFor();
+      // the head says it as its note
+      await tab.getByText("Nicht gespeichert.", { exact: true }).waitFor();
+      await tab.getByText("Jemand hat diesen Datensatz inzwischen geändert.", { exact: false }).first().waitFor();
       expect((await own.engine.get("rechnungen", own.ids.get("re-mia")!))?.bestellnummer).toBe("BN-1");
       expect(errors).toEqual([]);
     } finally {

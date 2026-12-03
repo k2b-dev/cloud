@@ -390,7 +390,7 @@ export {
   type AiSkillSummary,
   aiSkills,
 } from "./skills";
-export { type AiSkillsRoutes, aiSkillsRoutes, listPublicAiSkills } from "./skills-routes";
+export { type AiSkillsRoutes, aiSkillsRoutes, listPublicAiSkills, loadPublicAiSkill } from "./skills-routes";
 export { aiConversations } from "./store";
 export {
   aiStreamTopic,

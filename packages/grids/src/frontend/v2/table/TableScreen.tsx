@@ -136,28 +136,29 @@ export default function TableScreen(props: TableScreenProps) {
           : { cursor: props.liveCursor, records: props.table.id, refresh: () => records.invalidate() }
       }
       primary={props.table.canWrite ? { label: props.table.recordName, icon: "plus", href: newRecord() } : undefined}
-      head={
-        <Bar
-          start={
-            // the table's saved views come with slice 8; until then its one view is all records
-            <Tabs label={t().views} items={[{ label: t().all, icon: "table", count: first().total, href: tablePath, current: true }]} />
-          }
-          end={
-            <>
-              <Button variant="ghost" icon="settings" label={t().configureTable} href={v2Paths.config(props.base.id, props.table.id)} />
-              <Show when={props.table.canWrite}>
-                <Button variant="primary" icon="plus" href={newRecord()} floats>
-                  {props.table.recordName}
-                </Button>
-              </Show>
-            </>
-          }
-        />
-      }
     >
       <Pane
         label={props.table.name}
         scrollKey={`grids-table-${props.table.id}`}
+        // the views and the filters are one head block of the pane: one line under it, none between them
+        head={
+          <Bar
+            start={
+              // the table's saved views come with slice 8; until then its one view is all records
+              <Tabs label={t().views} items={[{ label: t().all, icon: "table", count: first().total, href: tablePath, current: true }]} />
+            }
+            end={
+              <>
+                <Button variant="ghost" icon="settings" label={t().configureTable} href={v2Paths.config(props.base.id, props.table.id)} />
+                <Show when={props.table.canWrite}>
+                  <Button variant="primary" icon="plus" href={newRecord()} floats>
+                    {props.table.recordName}
+                  </Button>
+                </Show>
+              </>
+            }
+          />
+        }
         status={
           <FilterBar
             query={listQuery()}

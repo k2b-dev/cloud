@@ -1,5 +1,5 @@
 import { type LiveSubscription, liveConnection } from "@k2b/cloud/browser/live";
-import { createEffect, createSignal, on, onCleanup } from "solid-js";
+import { createEffect, createMemo, createSignal, on, onCleanup } from "solid-js";
 import { GridsV2LiveEventSchema } from "../../../live-events";
 import { GRIDS_V2_BASE } from "../paths";
 
@@ -17,11 +17,12 @@ export type BaseLive = { cursor: string; schemaChanges?: boolean; records?: stri
 export function followBase(id: () => string, live: () => BaseLive | undefined) {
   const [failed, setFailed] = createSignal(false);
   let retry = () => {};
-  // what makes the subscription another one; the options' functions are read when they run
-  const key = () => {
+  // what makes the subscription another one, compared as text: a screen that sets new objects with the same base,
+  // cursor and kind (its data after a refresh) keeps its subscription; the options' functions are read when they run
+  const key = createMemo(() => {
     const options = live();
     return options ? `${id()}|${options.cursor}|${options.records ?? ""}|${options.schemaChanges ? 1 : 0}` : undefined;
-  };
+  });
   createEffect(
     on(key, (current) => {
       const options = live();

@@ -17,6 +17,8 @@ import {
   Menu,
   Pane,
   Popover,
+  type RecordFact,
+  RecordHead,
   Select,
   UnsavedBar,
   useLocale,
@@ -31,7 +33,7 @@ import GridsV2Frame from "../_frame/GridsV2Frame";
 import { v2Messages } from "../messages";
 import type { Base } from "../model";
 import { parseNumberInput } from "../number-input";
-import { v2Paths } from "../paths";
+import { GRIDS_ACCENT, v2Paths } from "../paths";
 import {
   computed,
   dateText,
@@ -243,9 +245,15 @@ export default function RecordScreen(props: RecordScreenProps) {
     return answer.message;
   };
 
-  // ── the record's facts: its state and its first and last number
+  // ── the record's facts in its head: its state and its first and last number
   const numbers = () => props.table.fields.filter(numeric);
   const facts = () => [...new Set([numbers()[0], numbers().at(-1)].filter((entry) => entry !== undefined))];
+  const headFacts = (): RecordFact[] => [
+    ...(props.table.finalise
+      ? [{ label: t().state, value: final() ? t().stateFinal : t().stateDraft, ...(final() ? { status: "ok" as const } : {}) }]
+      : []),
+    ...facts().map((fact) => ({ label: labelOf(fact), value: valueText(fact, preview()[fact.name], words()) || "–" })),
+  ];
 
   // ── lists
   const listItems = (list: string) => (Array.isArray(draft.value()[list]) ? (draft.value()[list] as Row[]) : []);
@@ -901,87 +909,60 @@ export default function RecordScreen(props: RecordScreenProps) {
             }
       }
     >
-      <Pane label={title()} scrollKey={`grids-record-${props.table.id}-${row()?.id ?? "neu"}`}>
+      <Pane
+        label={title()}
+        scrollKey={`grids-record-${props.table.id}-${row()?.id ?? "neu"}`}
+        // the record's tall head scrolls away with the column and leaves its line: name, facts and deeds (#5379)
+        headScrolls
+        head={
+          <RecordHead
+            name={title()}
+            mark={{ icon: "table", color: GRIDS_ACCENT }}
+            meta={
+              row()
+                ? t().createdBy({
+                    record: props.table.recordName,
+                    at: dateText(row()!.created_at, locale(), true, props.timeZone),
+                    by: by(row()!.created_by),
+                  })
+                : props.table.name
+            }
+            facts={fresh() ? undefined : headFacts()}
+            // a rule of the table that names no field stands in the head (mockup 5C); a field's problem at the field
+            note={
+              refusal() && !refusal()?.field
+                ? { tone: "bad", icon: "alert-circle", title: t().notSaved, text: refusal()!.message }
+                : undefined
+            }
+            actions={
+              <>
+                <Show when={!fresh()}>
+                  {/* without a record before or after, the arrow is a dimmed button, not a link without an address */}
+                  <Show when={props.neighbours.previous} fallback={<Button icon="chevron-up" label={t().previous} disabled />}>
+                    {(id) => <Button icon="chevron-up" label={t().previous} href={recordHref(id())} />}
+                  </Show>
+                  <Show when={props.neighbours.next} fallback={<Button icon="chevron-down" label={t().next} disabled />}>
+                    {(id) => <Button icon="chevron-down" label={t().next} href={recordHref(id())} />}
+                  </Show>
+                  <Show when={!locked()}>
+                    <Button icon="trash" busy={remove.loading()} onClick={() => void remove.mutate()}>
+                      {t().deleteRecord}
+                    </Button>
+                  </Show>
+                </Show>
+                <Menu
+                  label={t().recordActions}
+                  items={[
+                    { label: t().toTable({ table: props.table.name }), icon: "table", href: v2Paths.table(props.base.id, props.table.id) },
+                  ]}
+                />
+              </>
+            }
+          />
+        }
+      >
         <Canvas label={title()}>
           <div class="gv-rec">
-            <header class="gv-dhead">
-              <div class="gv-top">
-                <span class="gv-mark gv-m40">
-                  <i class="ti ti-table" aria-hidden="true" />
-                </span>
-                <div class="gv-dname">
-                  <h1>{title()}</h1>
-                  <p class="gv-ometa">
-                    <Show when={row()} fallback={props.table.name}>
-                      {(current) =>
-                        t().createdBy({
-                          record: props.table.recordName,
-                          at: dateText(current().created_at, locale(), true, props.timeZone),
-                          by: by(current().created_by),
-                        })
-                      }
-                    </Show>
-                  </p>
-                </div>
-                <div class="gv-acts2">
-                  <Show when={!fresh()}>
-                    {/* without a record before or after, the arrow is a dimmed button, not a link without an address */}
-                    <Show when={props.neighbours.previous} fallback={<Button icon="chevron-up" label={t().previous} disabled />}>
-                      {(id) => <Button icon="chevron-up" label={t().previous} href={recordHref(id())} />}
-                    </Show>
-                    <Show when={props.neighbours.next} fallback={<Button icon="chevron-down" label={t().next} disabled />}>
-                      {(id) => <Button icon="chevron-down" label={t().next} href={recordHref(id())} />}
-                    </Show>
-                    <Show when={!locked()}>
-                      <Button icon="trash" busy={remove.loading()} onClick={() => void remove.mutate()}>
-                        {t().deleteRecord}
-                      </Button>
-                    </Show>
-                  </Show>
-                  <Menu
-                    label={t().recordActions}
-                    items={[
-                      {
-                        label: t().toTable({ table: props.table.name }),
-                        icon: "table",
-                        href: v2Paths.table(props.base.id, props.table.id),
-                      },
-                    ]}
-                  />
-                </div>
-              </div>
-              <Show when={!fresh()}>
-                <dl class="gv-dfacts">
-                  <Show when={props.table.finalise}>
-                    <div>
-                      <dt>{t().state}</dt>
-                      <dd>
-                        <span class="gv-dot" data-ok={final() ? "" : undefined} />
-                        {final() ? t().stateFinal : t().stateDraft}
-                      </dd>
-                    </div>
-                  </Show>
-                  <For each={facts()}>
-                    {(fact) => (
-                      <div>
-                        <dt>{labelOf(fact)}</dt>
-                        <dd>{valueText(fact, preview()[fact.name], words()) || "–"}</dd>
-                      </div>
-                    )}
-                  </For>
-                </dl>
-              </Show>
-              <Show when={refusal() && !refusal()?.field ? refusal() : undefined}>
-                {(answer) => (
-                  <div class="gv-rec-err" role="alert">
-                    <i class="ti ti-alert-circle" aria-hidden="true" />
-                    <span>
-                      <b>{t().notSaved}</b> {answer().message}
-                    </span>
-                  </div>
-                )}
-              </Show>
-            </header>
             <div class="gv-dbody">
               <div class="gv-dmain">
                 <dl class="gv-fl">

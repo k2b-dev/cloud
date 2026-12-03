@@ -1,5 +1,5 @@
 import { Link } from "@k2b/ssr/nav";
-import { createEffect, createMemo, For, type JSX, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, For, type JSX, onCleanup, onMount, children as resolveChildren, Show } from "solid-js";
 import { isServer } from "solid-js/web";
 import { bindLongPress, dressDragCopies, useBoardOrder, useSizeChoice } from "./behavior/board";
 import { useBehaviorMessages } from "./behavior/messages";
@@ -94,6 +94,9 @@ const LONG_PRESS_MS = 550;
 export function Board<T extends BoardTile>(incoming: BoardProps<T>) {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
   const props = safeProps(incoming);
+  // made once and read from here: a `Show` that read the prop again would make it again, and a hydrating browser
+  // would look for nodes the server never sent
+  const foot = resolveChildren(() => props.foot);
   const t = useBoardMessages();
   const behavior = useBehaviorMessages();
   const byId = createMemo(() => new Map(props.tiles.map((tile) => [tile.id, tile])));
@@ -287,8 +290,8 @@ export function Board<T extends BoardTile>(incoming: BoardProps<T>) {
           {(state: { order?: string[] }) => <For each={state.order ?? ids()}>{(id) => <Tile id={id} />}</For>}
         </order.Root>
       </Show>
-      <Show when={props.foot}>
-        <div class="k2-board-foot">{props.foot}</div>
+      <Show when={foot()}>
+        <div class="k2-board-foot">{foot()}</div>
       </Show>
     </section>
   );

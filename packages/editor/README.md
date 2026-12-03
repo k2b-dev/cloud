@@ -20,6 +20,11 @@ opening callbacks, and Mermaid configuration. Import `@k2b/editor/styles.css`
 in the host's Tailwind stylesheet; the themes use `--editor-measure`
 for the reading column.
 
+`MarkdownField` from `@k2b/editor/field` shows Markdown formatted and loads
+the editor only when a person starts to edit, in the same place and at the
+same height; its entry imports only `Prose` from `@k2b/ui/v2`. Import its
+styles from `@k2b/editor/field.css`.
+
 The package builds on `@k2b/ui`'s text editor and does not depend on Cloud.
 It ships TypeScript and Solid JSX source; bundle it with a Solid compiler, as
 for `@k2b/ui` islands.
