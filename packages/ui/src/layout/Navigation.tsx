@@ -107,6 +107,7 @@ export default function Navigation(props: NavigationProps) {
                             type="button"
                             class="k2b-navigation__control"
                             disabled={disabled()}
+                            aria-label={item().spokenLabel}
                             aria-describedby={describedBy()}
                             aria-expanded={!item().action && item().disclosure !== false ? open() : undefined}
                             onClick={() => (item().action ? void activate(id, item().keepOpen) : toggle())}
@@ -123,6 +124,7 @@ export default function Navigation(props: NavigationProps) {
                         <Link
                           class="k2b-navigation__control"
                           href={href()}
+                          aria-label={item().spokenLabel}
                           aria-describedby={describedBy()}
                           aria-current={item().active ? "page" : undefined}
                           aria-disabled={disabled() || undefined}

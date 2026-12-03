@@ -43,6 +43,8 @@ export type LookupProps = {
   single?: boolean;
   /** Words in the empty search field, such as "Name oder Adresse"; the field keeps its name from `label`. */
   placeholder?: string;
+  /** Nothing can be searched or chosen now, such as while its form sends: the field and every entry are locked. */
+  disabled?: boolean;
 };
 
 /** How long typing must pause before a search loads, and how long a load may run before its placeholders show. */
@@ -198,7 +200,7 @@ export const Lookup = (props: LookupProps) => {
       class="k2-opt"
       value={item.value}
       label={item.label}
-      disabled={item.unavailable !== undefined && !props.value.includes(item.value)}
+      disabled={props.disabled || (item.unavailable !== undefined && !props.value.includes(item.value))}
       data-face={item.face ? "" : undefined}
     >
       <Show when={!props.single}>
@@ -252,6 +254,7 @@ export const Lookup = (props: LookupProps) => {
           aria-controls={hasOptions() ? listId() : undefined}
           autocomplete="off"
           spellcheck={false}
+          disabled={props.disabled}
           value={query()}
           onInput={(event) => search(event.currentTarget.value)}
           onKeyDown={(event) => {

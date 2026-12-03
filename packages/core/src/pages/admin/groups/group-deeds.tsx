@@ -158,7 +158,7 @@ export function AddEntriesDialog(props: {
         </>
       }
     >
-      <Lookup label={props.lookup} value={chosen()} onChange={setChosen} load={load} />
+      <Lookup label={props.lookup} value={chosen()} onChange={setChosen} load={load} disabled={busy()} />
       <Show when={props.hint}>{(hint) => <Notice tone="note">{hint()}</Notice>}</Show>
       <Show when={report()}>
         {(text) => (
@@ -185,6 +185,8 @@ export function NewGroupDialog(props: {
   const [error, setError] = createSignal<string | null>(null);
   // the group once it stands, and whom it could not take in yet: the dialog stays open for them
   const [made, setMade] = createSignal<string | null>(null);
+  // the name the group was made with: the notice names it, whatever the field showed meanwhile
+  const [sent, setSent] = createSignal("");
   const [refused, setRefused] = createSignal<{ role: "members" | "managers"; key: string; reason: string }[]>([]);
   const names = new Map<string, string>();
   const load = (kinds: readonly Entry["type"][]): LookupLoad => {
@@ -224,13 +226,15 @@ export function NewGroupDialog(props: {
     if (!short()) return setError(props.t.nameNeeded);
     if (description().length > DESCRIPTION_MAX) return setError(props.t.descriptionTooLong);
     setError(null);
+    const name = short();
     const response = await fetch(BASE, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: short(), description: description().trim() || undefined }),
+      body: JSON.stringify({ name, description: description().trim() || undefined }),
     }).catch(() => null);
     const body = (await response?.json().catch(() => null)) as { id?: string; message?: string } | null;
     if (!response?.ok || !body?.id) return setError(body?.message ?? props.t.notDone);
+    setSent(name);
     await fill(body.id, [
       ...members().map((key) => ({ role: "members" as const, key })),
       ...managers().map((key) => ({ role: "managers" as const, key })),
@@ -274,13 +278,19 @@ export function NewGroupDialog(props: {
               label={props.t.name}
               hint={short() && short() !== name().trim() ? props.t.storedAs({ name: short() }) : undefined}
             >
-              <Input value={name()} onInput={setName} />
+              <Input value={name()} onInput={setName} disabled={busy()} />
             </Field>
             <Field name="description" label={props.t.purpose} optional={props.t.optional}>
-              <Input value={description()} onInput={setDescription} />
+              <Input value={description()} onInput={setDescription} disabled={busy()} />
             </Field>
             <Field name="members" label={props.t.members} optional={props.t.optional}>
-              <Lookup label={props.t.members} value={members()} onChange={setMembers} load={load(["user", "group", "service_account"])} />
+              <Lookup
+                label={props.t.members}
+                value={members()}
+                onChange={setMembers}
+                load={load(["user", "group", "service_account"])}
+                disabled={busy()}
+              />
             </Field>
             <Field name="managers" label={props.t.managers} optional={props.t.optional} hint={props.t.managersHint}>
               <Lookup
@@ -288,12 +298,13 @@ export function NewGroupDialog(props: {
                 value={managers()}
                 onChange={setManagers}
                 load={load(["user", "group", "service_account"])}
+                disabled={busy()}
               />
             </Field>
           </>
         }
       >
-        <Notice tone="warn" icon="alert-triangle" title={props.t.madeNotAll({ group: short() })}>
+        <Notice tone="warn" icon="alert-triangle" title={props.t.madeNotAll({ group: sent() })}>
           {refused()
             .map((entry) =>
               props.t.refusedFor({
@@ -353,7 +364,7 @@ export function EditGroupDialog(props: {
       }
     >
       <Field name="description" label={props.t.purpose} optional={props.t.optional}>
-        <Input value={description()} onInput={setDescription} />
+        <Input value={description()} onInput={setDescription} disabled={busy()} />
       </Field>
       <Show when={error()}>
         {(text) => (

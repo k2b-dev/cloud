@@ -340,12 +340,14 @@ describe("Gruppen in the Cloud shell", () => {
     }
   }, 180_000);
 
-  test("a new group that could not take everyone in stays open, names who is missing and adds them on a second try", async () => {
+  test("a new group locks its fields while it sends, names who is missing under the name it was made with, and adds them on a second try", async () => {
     const { context, tab, errors } = await openGroups("", all, 1440, page(groups), membersPage([]), {
       "/api/accounts/entities": DIRECTORY,
     });
     const made = "0193f2a4-71c8-7000-9000-000000000999";
     const adds: number[] = [];
+    // the first answer about Hannah waits until the test has looked at the dialog
+    const slow = Promise.withResolvers<void>();
     try {
       // the group stands; Hannah is refused once, then taken in
       await tab.route("**/api/admin/core/groups", (route) =>
@@ -353,11 +355,13 @@ describe("Gruppen in the Cloud shell", () => {
           ? route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ id: made }) })
           : route.fallback(),
       );
-      await tab.route(`**/api/admin/core/groups/${made}/members`, (route) => {
+      await tab.route(`**/api/admin/core/groups/${made}/members`, async (route) => {
         adds.push(adds.length);
-        return adds.length === 1
-          ? route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ message: "Keine Berechtigung." }) })
-          : route.fulfill({ status: 201, contentType: "application/json", body: "{}" });
+        if (adds.length === 1) {
+          await slow.promise;
+          return route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ message: "Keine Berechtigung." }) });
+        }
+        return route.fulfill({ status: 201, contentType: "application/json", body: "{}" });
       });
       await tab.getByRole("button", { name: "Neue Gruppe" }).first().click();
       const dialog = tab.getByRole("dialog", { name: "Neue Gruppe" });
@@ -367,6 +371,19 @@ describe("Gruppen in the Cloud shell", () => {
         .first()
         .click();
       await dialog.getByRole("button", { name: "Gruppe anlegen" }).click();
+      // while the group is made and filled, nothing in the dialog can change what is being sent
+      await tab.waitForRequest((wanted) => wanted.url().endsWith(`/api/admin/core/groups/${made}/members`));
+      const name = dialog.getByRole("textbox", { name: "Gruppe" });
+      expect(await name.isDisabled()).toBe(true);
+      expect(await dialog.getByRole("textbox", { name: /Wofür/ }).isDisabled()).toBe(true);
+      for (const search of await dialog.getByRole("searchbox").all()) expect(await search.isDisabled()).toBe(true);
+      expect(
+        await dialog
+          .getByRole("option", { name: /Hannah Stein/ })
+          .first()
+          .getAttribute("aria-disabled"),
+      ).toBe("true");
+      slow.resolve();
       // no silent end: the dialog says the group stands and who is missing, and why
       // the notice comes with the names it is about, never before them
       const notice = dialog.locator('[data-k2-part="Notice"]').filter({ hasText: "einkauf ist angelegt, aber nicht alle sind dabei" });
