@@ -1,0 +1,101 @@
+import { createSignal, For, onCleanup, Show } from "solid-js";
+import { useUiMessages } from "../intl/messages";
+import { announce } from "./announce";
+import { Button } from "./button";
+import { custom } from "./marks";
+
+export type CodeProps = {
+  /**
+   * What the code is, such as "Befehl" or "Ausgabe des Tests": the name of the block for assistive technology and of
+   * its copy button ("Kopieren: Befehl").
+   */
+  label: string;
+  /** The code: a command or a line of code, or several lines (each on a line of its own), as written. */
+  children: string;
+  /**
+   * The copy button: what it copies and its name, such as the command alone beside its output; the code and `label`
+   * by default. `false`: no copy button.
+   */
+  copy?: false | { text: string; label: string };
+  /** A program's output: dark, `rows` lines high, scrolling by pointer and keys. */
+  terminal?: { rows: number };
+};
+
+/** How long "Kopiert" stays beside the button. */
+const SAID_MS = 2000;
+
+/**
+ * A command, a line of code or a program's output in monospace, with a button that copies it. Words break between
+ * words only, as a terminal writes them: a path, an address or a flag (`--json`) always stands whole, and a word wider
+ * than the line makes the block scroll sideways instead of breaking it, so nothing reads as two words. A line that
+ * wraps goes on a little further in, so a wrapped line never looks like a new one. The copy button says "Kopiert" (or
+ * "Nicht kopiert") above itself for two seconds and to assistive technology, in the inherited locale.
+ */
+export const Code = (props: CodeProps) => {
+  const lines = () => props.children.split("\n");
+  const copy = () => (props.copy === false ? undefined : (props.copy ?? { text: props.children, label: props.label }));
+  return (
+    <div
+      class="k2-codeline"
+      data-k2-part="Code"
+      data-terminal={props.terminal ? "" : undefined}
+      style={custom({ "--k2-codeline-rows": props.terminal ? String(props.terminal.rows) : undefined })}
+    >
+      {/* the block scrolls by keyboard too: a word wider than the line, a terminal's earlier lines */}
+      <pre class="k2-codeline-text" role="group" aria-label={props.label} tabindex="0">
+        <For each={lines()}>
+          {(line) => (
+            <span class="k2-codeline-line">
+              {/* each word whole in a span of its own: a browser would also break after a hyphen ("--json") */}
+              <For each={line.split(/(\s+)/).filter((part) => part !== "")}>
+                {(part) => (/^\s+$/.test(part) ? part : <span class="k2-codeline-word">{part}</span>)}
+              </For>
+              {/* an empty line keeps its height */}
+              <Show when={line === ""}>{"​"}</Show>
+            </span>
+          )}
+        </For>
+      </pre>
+      <Show when={copy()}>{(what) => <CopyCode text={what().text} label={what().label} />}</Show>
+    </div>
+  );
+};
+
+/** The copy button of a `Code`, with what became of the copy beside it and for assistive technology. */
+const CopyCode = (props: { text: string; label: string }) => {
+  const t = useUiMessages();
+  const [said, setSaid] = createSignal<"copied" | "failed">();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => clearTimeout(timer));
+  const copy = async () => {
+    let done = false;
+    try {
+      await navigator.clipboard.writeText(props.text);
+      done = true;
+    } catch {
+      done = false;
+    }
+    setSaid(done ? "copied" : "failed");
+    announce(`${done ? t().copied : t().notCopied}: ${props.label}`, { assertive: !done });
+    clearTimeout(timer);
+    timer = setTimeout(() => setSaid(), SAID_MS);
+  };
+  return (
+    <span class="k2-codeline-copy" data-said={said()}>
+      <Show when={said()}>
+        {(state) => (
+          // shown above the button, out of the flow: nothing moves; assistive technology hears `announce`
+          <span class="k2-codeline-said" aria-hidden="true">
+            {state() === "copied" ? t().copied : t().notCopied}
+          </span>
+        )}
+      </Show>
+      <Button
+        variant="ghost"
+        icon={said() === "copied" ? "check" : said() === "failed" ? "alert-triangle" : "copy"}
+        label={`${t().copy}: ${props.label}`}
+        onClick={() => void copy()}
+      />
+    </span>
+  );
+};

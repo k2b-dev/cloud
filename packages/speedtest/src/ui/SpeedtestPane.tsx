@@ -1,4 +1,4 @@
-import { Button, Canvas, Menu, Notice, Pane, SegmentedControl, useToast } from "@k2b/ui/v2";
+import { Button, Canvas, Code, Menu, Notice, Pane, SegmentedControl, useToast } from "@k2b/ui/v2";
 import { type JSX, Show } from "solid-js";
 import type { Mode } from "../engine";
 import { formatSpeedTestReading } from "./format";
@@ -57,11 +57,11 @@ export default function SpeedtestPane(
   const toast = useToast();
   const reading = (value: number | null) => formatSpeedTestReading(value, s.locale());
   const seconds = (ms: number) => new Intl.NumberFormat(s.locale(), { maximumFractionDigits: 1 }).format(ms / 1_000);
-  const copy = async (text: string, done = t().copied) => {
+  const copy = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text);
       s.setCopyFailed(false);
-      toast(done, { status: "ok" });
+      toast(t().copied, { status: "ok" });
     } catch {
       s.setCopyFailed(true);
       // the reason and the way out stand in the notice (copyFailed); the toast names the outcome
@@ -188,8 +188,11 @@ export default function SpeedtestPane(
           terminal={{
             title: t().terminalTitle,
             hint: t().terminalHint,
-            label: t().terminalOutput,
-            text: s.terminal(),
+            code: (
+              <Code label={t().terminalOutput} terminal={{ rows: 9 }} copy={{ text: s.snippet(), label: t().command }}>
+                {s.terminal()}
+              </Code>
+            ),
             actions: (
               <>
                 <Button variant="text" onClick={() => s.setJson(!s.json())}>
@@ -217,9 +220,6 @@ export default function SpeedtestPane(
                 >
                   {`${t().runtime} ${RUNTIMES.find((runtime) => runtime.value === s.cliVariant())?.label ?? ""}`}
                 </Menu>
-                <Button variant="text" icon="copy" onClick={() => void copy(s.snippet(), t().commandCopied)}>
-                  {t().copyCommand}
-                </Button>
               </>
             ),
           }}

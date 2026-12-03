@@ -29,6 +29,7 @@ export { Board, type BoardArrange, type BoardProps, type BoardSize, BoardSizes, 
 export { Button, type ButtonMutation, type ButtonProps } from "./button";
 // Layer 1: the primitives.
 export { Canvas, type CanvasProps } from "./canvas";
+export { Code, type CodeProps } from "./code";
 // Layer 2: components made of the primitives.
 export {
   type ActivityEntry,
