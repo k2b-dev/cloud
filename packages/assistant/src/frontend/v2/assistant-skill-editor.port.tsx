@@ -95,6 +95,9 @@ export const createSkillEditor = (options: {
   const [reads, setReads] = createSignal<number | false>(creating || complete ? false : 0);
   const [loaded] = createResource(reads, () => read(options.skillId));
   const [current, setCurrent] = createSignal<SkillEditorSeed | undefined>(options.seed);
+  // The revision the draft stands on: a save writes against it. A newer one from a read moves it only while the draft is
+  // clean; a dirty draft keeps its base, so its save meets the server's conflict instead of writing over the newer Skill.
+  let base = options.seed && options.seed.skill.permission !== "read" ? options.seed.skill.revision : undefined;
   // A resource in error throws when read: every read asks for the error first.
   createEffect(() => {
     const value = loaded.error ? undefined : loaded();
@@ -104,6 +107,11 @@ export const createSkillEditor = (options: {
     setCurrent(
       now && now.skill.id === value.skill.id && now.skill.revision > value.skill.revision ? { ...value, skill: now.skill } : value,
     );
+    const form = untrack(draft);
+    if (form && base !== undefined && value.skill.revision > base && !untrack(form.dirty)) {
+      form.saved(formOf(value.skill));
+      base = value.skill.revision;
+    }
   });
   const blank: SkillForm = { name: "", description: "", instructions: "", manualOnly: false, references: [] };
   const [draft, setDraft] = createSignal<Draft<SkillForm> | undefined>(
@@ -132,7 +140,10 @@ export const createSkillEditor = (options: {
   }
   createEffect(() => {
     const value = current();
-    if (value && !draft() && value.skill.permission !== "read") setDraft(createDraft(formOf(value.skill)));
+    if (value && !draft() && value.skill.permission !== "read") {
+      base = value.skill.revision;
+      setDraft(createDraft(formOf(value.skill)));
+    }
   });
   return {
     creating,
@@ -140,7 +151,10 @@ export const createSkillEditor = (options: {
     current,
     loading: () => loaded.loading,
     failed: () => Boolean(loaded.error),
-    retry: () => setReads((count) => (count === false ? 0 : count) + 1),
+    /** Reads again; a read that runs takes no second one. */
+    retry: () => {
+      if (!loaded.loading) setReads((count) => (count === false ? 0 : count) + 1);
+    },
     draft,
     readOnly: () => current()?.skill.permission === "read",
     /** The UnsavedBar's save: create or update; resolves with what is stored now. */
@@ -154,8 +168,9 @@ export const createSkillEditor = (options: {
         references: value.references,
       };
       const saved = existing
-        ? await assistantApi.updateSkill(existing.id, existing.revision, fields)
+        ? await assistantApi.updateSkill(existing.id, base ?? existing.revision, fields)
         : await assistantApi.createSkill(fields);
+      base = saved.revision;
       setCurrent({ skill: saved, access: current()?.access ?? null, projects: current()?.projects ?? null });
       const form = draft();
       options.onSaved(saved, !existing, form ? { now: form.value(), sent: value } : undefined);
@@ -379,7 +394,13 @@ export function SkillEditorView(props: { editor: SkillEditor }) {
           <p class="gs-none" role={e.failed() ? "alert" : undefined}>
             {e.failed() ? text("Could not load skill") : text("Loading skill")}{" "}
             <Show when={e.failed()}>
-              <button type="button" class="gs-link" onClick={() => e.retry()}>
+              <button
+                type="button"
+                class="gs-link"
+                disabled={e.loading()}
+                aria-busy={e.loading() ? "true" : undefined}
+                onClick={() => e.retry()}
+              >
                 {text("Retry")}
               </button>
             </Show>
@@ -617,11 +638,18 @@ export function SkillEditorView(props: { editor: SkillEditor }) {
                 )}
               </For>
             </ul>
-            {/* A Skill the person manages whose grants could not be read: says so, with a retry. */}
-            <Show when={e.failed() && e.current()?.skill.permission === "admin" && !e.current()?.access}>
+            {/* A Skill the person manages whose grants could not be read (again): says so beside what it shows, with a
+                retry that runs once at a time. */}
+            <Show when={e.failed() && e.current()?.skill.permission === "admin"}>
               <p class="gs-none" role="alert">
                 {text("Could not load access")}{" "}
-                <button type="button" class="gs-link" onClick={() => e.retry()}>
+                <button
+                  type="button"
+                  class="gs-link"
+                  disabled={e.loading()}
+                  aria-busy={e.loading() ? "true" : undefined}
+                  onClick={() => e.retry()}
+                >
                   {text("Retry")}
                 </button>
               </p>

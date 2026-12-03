@@ -11,6 +11,7 @@ const { createSkillEditor, SkillEditorView } = await import("./assistant-skill-e
 const { LocaleProvider } = await import("@k2b/ui");
 const { Canvas, Pane, UnsavedBar } = await import("@k2b/ui/v2");
 const { assistantApi } = await import("../../api/client");
+const accessDialog = await import("@k2b/cloud/access/v2");
 bootstrap.cleanup();
 
 const cleanups: (() => void | Promise<void>)[] = [];
@@ -211,4 +212,107 @@ test("grants that could not be read say so in place, with a retry that reads the
   [...h.root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Retry")!.click();
   await waitFor(() => h.text().includes("Manage access"));
   expect(h.text()).not.toContain("Could not load access");
+});
+
+test("a newer revision read while the draft has changes stays the server's: the save meets the conflict, never writes over it", async () => {
+  const read = deferred<AiSkill>();
+  const getSkill = spyOn(assistantApi, "getSkill").mockImplementation(() => read.promise);
+  const listSkillAccess = spyOn(assistantApi, "listSkillAccess").mockResolvedValue([]);
+  const linkedSkillProjects = spyOn(assistantApi, "linkedSkillProjects").mockResolvedValue([]);
+  const updateSkill = spyOn(assistantApi, "updateSkill").mockImplementation(async (_id, revision) => {
+    if (revision !== 3) throw new Error("The skill changed meanwhile.");
+    return stored({ revision: 4 });
+  });
+  cleanups.push(() => {
+    for (const spy of [getSkill, listSkillAccess, linkedSkillProjects, updateSkill]) spy.mockRestore();
+  });
+  const h = mount({
+    skillId: "SkL123",
+    seed: { skill: stored({ revision: 2 }), access: null, projects: null },
+    onSaved: () => {},
+    onDeleted: () => {},
+  });
+  await waitFor(() => getSkill.mock.calls.length === 1);
+  typeInto(h.root.querySelector("textarea")!, "My change.");
+  await waitFor(() => saveButton(h) !== undefined);
+  // someone else saved revision 3 meanwhile
+  read.resolve(stored({ revision: 3, description: "Their change." }));
+  await Bun.sleep(30);
+  expect(h.root.querySelector("textarea")!.value).toBe("My change.");
+  saveButton(h)!.click();
+  await waitFor(() => updateSkill.mock.calls.length === 1);
+  await Bun.sleep(30);
+  expect(updateSkill.mock.calls.map((call) => call[1])).toEqual([2]);
+  expect(h.root.querySelector("textarea")!.value).toBe("My change.");
+  expect(h.document.querySelector('[data-k2-part="UnsavedBar"]')?.hasAttribute("data-failed")).toBe(true);
+});
+
+test("a newer revision read while the draft is clean becomes the draft's, and the next save writes against it", async () => {
+  const getSkill = spyOn(assistantApi, "getSkill").mockResolvedValue(stored({ revision: 3, description: "Their change." }));
+  const listSkillAccess = spyOn(assistantApi, "listSkillAccess").mockResolvedValue([]);
+  const linkedSkillProjects = spyOn(assistantApi, "linkedSkillProjects").mockResolvedValue([]);
+  const updateSkill = spyOn(assistantApi, "updateSkill").mockImplementation(async (_id, revision, input) =>
+    stored({ ...input, extraFrontmatter: input.extraFrontmatter ?? {}, references: input.references ?? [], revision: revision + 1 }),
+  );
+  cleanups.push(() => {
+    for (const spy of [getSkill, listSkillAccess, linkedSkillProjects, updateSkill]) spy.mockRestore();
+  });
+  const h = mount({
+    skillId: "SkL123",
+    seed: { skill: stored({ revision: 2 }), access: null, projects: null },
+    onSaved: () => {},
+    onDeleted: () => {},
+  });
+  await waitFor(() => h.root.querySelector("textarea")?.value === "Their change.");
+  expect(saveButton(h)).toBeUndefined();
+  typeInto(h.root.querySelector("textarea")!, "My change.");
+  await waitFor(() => saveButton(h) !== undefined);
+  saveButton(h)!.click();
+  await waitFor(() => updateSkill.mock.calls.length === 1);
+  expect(updateSkill.mock.calls[0]?.[1]).toBe(3);
+});
+
+test("a retry while its read runs starts no second read", async () => {
+  let attempt = 0;
+  const pending = deferred<[]>();
+  const getSkill = spyOn(assistantApi, "getSkill").mockResolvedValue(stored());
+  const listSkillAccess = spyOn(assistantApi, "listSkillAccess").mockImplementation(() => {
+    attempt++;
+    return attempt === 1 ? Promise.reject(new Error("offline")) : pending.promise;
+  });
+  const linkedSkillProjects = spyOn(assistantApi, "linkedSkillProjects").mockResolvedValue([]);
+  cleanups.push(() => {
+    for (const spy of [getSkill, listSkillAccess, linkedSkillProjects]) spy.mockRestore();
+  });
+  const h = mount({ skillId: "SkL123", seed: { skill: stored(), access: null, projects: null }, onSaved: () => {}, onDeleted: () => {} });
+  await waitFor(() => h.text().includes("Could not load access"));
+  const retry = [...h.root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Retry")!;
+  retry.click();
+  retry.click();
+  await Bun.sleep(30);
+  expect(getSkill.mock.calls.length).toBe(2);
+  expect(listSkillAccess.mock.calls.length).toBe(2);
+  pending.resolve([]);
+  await waitFor(() => h.text().includes("Manage access"));
+});
+
+test("grants that cannot be read again say so beside those already shown", async () => {
+  let fail = false;
+  const dialog = spyOn(accessDialog, "openAccessDialog").mockResolvedValue(false);
+  const getSkill = spyOn(assistantApi, "getSkill").mockResolvedValue(stored());
+  const listSkillAccess = spyOn(assistantApi, "listSkillAccess").mockImplementation(async () => {
+    if (fail) throw new Error("offline");
+    return [];
+  });
+  const linkedSkillProjects = spyOn(assistantApi, "linkedSkillProjects").mockResolvedValue([]);
+  cleanups.push(() => {
+    for (const spy of [dialog, getSkill, listSkillAccess, linkedSkillProjects]) spy.mockRestore();
+  });
+  const h = mount({ skillId: "SkL123", seed: { skill: stored(), access: [], projects: [] }, onSaved: () => {}, onDeleted: () => {} });
+  fail = true;
+  [...h.root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.includes("Manage access"))!.click();
+  await waitFor(() => h.text().includes("Could not load access"));
+  // the grants read before stay, with the way to read them again
+  expect(h.text()).toContain("Manage access");
+  expect([...h.root.querySelectorAll<HTMLButtonElement>("button")].some((button) => button.textContent?.trim() === "Retry")).toBe(true);
 });
