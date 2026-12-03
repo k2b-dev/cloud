@@ -1,11 +1,39 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import ICAL from "ical.js";
 import { calendarDateInTimeZone } from "./calendar-timezones";
+import { MAX_OCCURRENCE_LOOKUP_STEPS } from "./recurrence";
 
 const exchangeInvitation = readFileSync(
   new URL("../../../../scripts/fixtures/exchange-invitation.ics", import.meta.url),
   "utf8",
 ).replaceAll("\n", "\r\n");
+
+test("time zone rules accept only yearly observances", () => {
+  const zone = "Custom Partner Time";
+  const calendar = exchangeInvitation
+    .replaceAll("W. Europe Standard Time", zone)
+    .replaceAll(/RRULE:[^\r\n]+/gu, "RRULE:FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30");
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--no-env-file",
+      "-e",
+      `import { calendarDateInTimeZone } from ${JSON.stringify(new URL("./calendar-timezones.ts", import.meta.url).pathname)};
+      try {
+        calendarDateInTimeZone(Date.UTC(2026, 11, 10, 9), ${JSON.stringify(zone)}, await Bun.stdin.text());
+        process.exit(1);
+      } catch (error) {
+        console.log(error instanceof Error ? error.message : String(error));
+      }`,
+    ],
+    { input: calendar, encoding: "utf8", timeout: 2_000, killSignal: "SIGKILL" },
+  );
+  expect(result.error).toBeUndefined();
+  expect(result.status).toBe(0);
+  expect(result.stdout.trim()).toBe("Calendar time zone definition is invalid");
+}, 5_000);
 
 test("maps common Windows zones through CLDR with winter and summer offsets", () => {
   for (const [zone, winter, summer] of [
@@ -36,10 +64,72 @@ test("uses an unknown TZID's VTIMEZONE transitions without leaking between invit
 test("bounds custom time zone expansion and rejects incomplete definitions", () => {
   const zone = "Custom Partner Time";
   const calendar = exchangeInvitation.replaceAll("W. Europe Standard Time", zone);
-  const dense = calendar.replaceAll(/RRULE:[^\r\n]+/gu, "RRULE:FREQ=SECONDLY");
+  const dense = calendar.replaceAll(
+    /RRULE:[^\r\n]+/gu,
+    `RDATE:${Array.from({ length: MAX_OCCURRENCE_LOOKUP_STEPS + 1 }, () => "20261025T030000").join(",")}`,
+  );
   expect(() => calendarDateInTimeZone(Date.UTC(2026, 11, 10, 9), zone, dense)).toThrow("Calendar time zone recurrence is too complex");
   const incomplete = calendar.replaceAll(/TZOFFSETTO:[^\r\n]+\r?\n/gu, "");
   expect(() => calendarDateInTimeZone(Date.UTC(2026, 11, 10, 9), zone, incomplete)).toThrow("Calendar time zone definition is invalid");
+});
+
+test("rejects unsupported observance frequencies and rule parts", () => {
+  const zone = "Custom Partner Time";
+  const calendar = exchangeInvitation.replaceAll("W. Europe Standard Time", zone);
+  for (const rule of [
+    "FREQ=SECONDLY",
+    "FREQ=MINUTELY",
+    "FREQ=HOURLY",
+    "FREQ=DAILY",
+    "FREQ=WEEKLY",
+    "FREQ=MONTHLY",
+    "FREQ=YEARLY;BYHOUR=2",
+    "FREQ=YEARLY;BYMINUTE=0",
+    "FREQ=YEARLY;BYSECOND=0",
+    "FREQ=YEARLY;BYSETPOS=1",
+    "FREQ=YEARLY;BYYEARDAY=1",
+    "FREQ=YEARLY;BYWEEKNO=2",
+    "FREQ=YEARLY;X-RULE=value",
+  ]) {
+    expect(() => calendarDateInTimeZone(Date.UTC(2026, 11, 10, 9), zone, calendar.replaceAll(/RRULE:[^\r\n]+/gu, `RRULE:${rule}`))).toThrow(
+      "Calendar time zone definition is invalid",
+    );
+  }
+});
+
+test("reports invalid custom definitions consistently", () => {
+  const zone = "Custom Partner Time";
+  const calendar = exchangeInvitation.replaceAll("W. Europe Standard Time", zone);
+  for (const invalid of [
+    calendar.replace("BEGIN:STANDARD", "not-a-property\r\nBEGIN:STANDARD"),
+    calendar.replaceAll(/RRULE:[^\r\n]+/gu, "RRULE:FREQ=INVALID"),
+    calendar.replaceAll(/RRULE:[^\r\n]+/gu, "RRULE:FREQ=YEARLY;BYMONTH=13"),
+  ]) {
+    expect(() => calendarDateInTimeZone(Date.UTC(2026, 11, 10, 9), zone, invalid)).toThrow("Calendar time zone definition is invalid");
+  }
+}, 5_000);
+
+test("reports time zone iterator errors as invalid definitions", () => {
+  const zone = "Custom Partner Time";
+  const calendar = exchangeInvitation.replaceAll("W. Europe Standard Time", zone);
+  const iterator = spyOn(ICAL.Recur.prototype, "iterator").mockImplementation(() => {
+    throw new Error("Fixture iterator detail");
+  });
+  try {
+    expect(() => calendarDateInTimeZone(Date.UTC(2026, 11, 10, 9), zone, calendar)).toThrow("Calendar time zone definition is invalid");
+  } finally {
+    iterator.mockRestore();
+  }
+});
+
+test("accepts yearly month days, limits, intervals and week starts", () => {
+  const zone = "Custom Partner Time";
+  const calendar = exchangeInvitation
+    .replaceAll("W. Europe Standard Time", zone)
+    .replace("BYDAY=-1SU;BYMONTH=10", "BYMONTHDAY=25;BYMONTH=10;INTERVAL=1;COUNT=1000;WKST=MO")
+    .replace("BYDAY=-1SU;BYMONTH=3", "BYMONTHDAY=29;BYMONTH=3;INTERVAL=1;UNTIL=20300331T010000Z");
+  expect(calendarDateInTimeZone(Date.UTC(2026, 11, 10, 9), zone, calendar).toISOString()).toBe("2026-12-10T08:00:00.000Z");
+  expect(calendarDateInTimeZone(Date.UTC(2026, 7, 10, 9), zone, calendar).toISOString()).toBe("2026-08-10T07:00:00.000Z");
 });
 
 test("honors every onset in a custom time zone's multi-value RDATEs", () => {

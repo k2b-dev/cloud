@@ -2,6 +2,8 @@ import ICAL from "ical.js";
 import { findIana } from "windows-iana";
 import { MAX_OCCURRENCE_LOOKUP_STEPS } from "./recurrence";
 
+const observanceRuleParts = new Set(["freq", "bymonth", "byday", "bymonthday", "until", "count", "interval", "wkst"]);
+
 const boundedTimeZone = (component: ICAL.Component, year: number): ICAL.Timezone => {
   let remaining = MAX_OCCURRENCE_LOOKUP_STEPS;
   for (const observance of component.getAllSubcomponents()) {
@@ -24,15 +26,18 @@ const boundedTimeZone = (component: ICAL.Component, year: number): ICAL.Timezone
     }
     const rules = observance.getAllProperties("rrule");
     for (const property of rules) {
+      const parts: unknown = property.toJSON()[3];
+      if (!parts || typeof parts !== "object" || Object.keys(parts).some((part) => !observanceRuleParts.has(part))) {
+        throw new Error("Calendar time zone definition is invalid");
+      }
       const rule = property.getFirstValue();
-      if (!(rule instanceof ICAL.Recur)) throw new Error("Calendar time zone definition is invalid");
+      if (!(rule instanceof ICAL.Recur) || rule.freq !== "YEARLY") throw new Error("Calendar time zone definition is invalid");
       if (rule.until?.zone === ICAL.Timezone.utcTimezone) {
         rule.until.adjust(0, 0, 0, offsetFrom.toSeconds());
         rule.until.zone = ICAL.Timezone.localTimezone;
       }
       const iterator = rule.iterator(start);
-      // ICAL.Timezone expands RRULEs without a work limit. Materialize only the
-      // needed coverage, sharing Spaces' existing occurrence lookup budget.
+      // Materialize only the needed coverage, sharing Spaces' occurrence lookup budget.
       for (;;) {
         if (remaining-- <= 0) throw new Error("Calendar time zone recurrence is too complex");
         const occurrence = iterator.next();
@@ -81,24 +86,34 @@ export const calendarDateInTimeZone = (wallClock: number, timeZone: string, cale
     if (!(error instanceof RangeError)) throw error;
   }
 
-  const component = new ICAL.Component(ICAL.parse(calendar))
-    .getAllSubcomponents("vtimezone")
-    .find((zone) => zone.getFirstPropertyValue("tzid") === timeZone);
+  let component: ICAL.Component | undefined;
+  try {
+    component = new ICAL.Component(ICAL.parse(calendar))
+      .getAllSubcomponents("vtimezone")
+      .find((zone) => zone.getFirstPropertyValue("tzid") === timeZone);
+  } catch {
+    throw new Error("Calendar time zone definition is invalid");
+  }
   if (!component || !component.getAllSubcomponents().some((part) => part.name === "standard" || part.name === "daylight")) {
     throw new Error(`Unsupported calendar time zone: ${timeZone}`);
   }
-  // Keep the zone local to this invitation: TimezoneService is process-global.
-  const date = new Date(wallClock);
-  return ICAL.Time.fromData(
-    {
-      year: date.getUTCFullYear(),
-      month: date.getUTCMonth() + 1,
-      day: date.getUTCDate(),
-      hour: date.getUTCHours(),
-      minute: date.getUTCMinutes(),
-      second: date.getUTCSeconds(),
-      isDate: false,
-    },
-    boundedTimeZone(component, date.getUTCFullYear()),
-  ).toJSDate();
+  try {
+    // Keep the zone local to this invitation: TimezoneService is process-global.
+    const date = new Date(wallClock);
+    return ICAL.Time.fromData(
+      {
+        year: date.getUTCFullYear(),
+        month: date.getUTCMonth() + 1,
+        day: date.getUTCDate(),
+        hour: date.getUTCHours(),
+        minute: date.getUTCMinutes(),
+        second: date.getUTCSeconds(),
+        isDate: false,
+      },
+      boundedTimeZone(component, date.getUTCFullYear()),
+    ).toJSDate();
+  } catch (error) {
+    if (error instanceof Error && error.message === "Calendar time zone recurrence is too complex") throw error;
+    throw new Error("Calendar time zone definition is invalid");
+  }
 };

@@ -234,6 +234,26 @@ suite("Mail Exchange invitations through the Spaces capability contract", () => 
     }
   });
 
+  test("reports invalid custom time zone definitions for preview, import and response", async () => {
+    const calendar = exchangeInvitation.replaceAll("W. Europe Standard Time", "Custom Partner Time");
+    for (const invalid of [
+      calendar.replaceAll(/RRULE:[^\r\n]+/gu, "RRULE:FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30"),
+      calendar.replace("BEGIN:STANDARD", "not-a-property\r\nBEGIN:STANDARD"),
+    ]) {
+      const params = await message(invalid);
+      for (const result of [
+        await preview(params),
+        await importToSpace({ ...params, spaceId: spacePublicId }),
+        await createResponseDraft({ ...params, participationStatus: "accepted", idempotencyKey: crypto.randomUUID() }),
+      ]) {
+        expect(result).toMatchObject({
+          ok: false,
+          error: { status: 400, message: "Die Zeitzonendefinition der Kalendereinladung ist ungültig." },
+        });
+      }
+    }
+  });
+
   test("rechecks write access when following an invitation's existing Space", async () => {
     const params = await message(exchangeInvitation.replace("exchange-teams-fixture@example.test", "revoked-space@example.test"));
     value(await importToSpace({ ...params, spaceId: spacePublicId }));
