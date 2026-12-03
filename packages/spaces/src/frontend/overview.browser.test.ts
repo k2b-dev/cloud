@@ -399,6 +399,58 @@ for (const view of [wide, phone]) {
   }, 60_000);
 }
 
+// The rows of the work reach the pane's edges; what stands in their place keeps the text edge of a row.
+for (const view of [wide, phone])
+  test(`${view.name}: the empty state and a failed read of the work start on the rows' text edge`, async () => {
+    let phase: "empty" | "failed" = "empty";
+    const { context, tab, errors } = await screen.open(view, "/app/spaces", {
+      pages: ["/app/spaces"],
+      now: OVERVIEW_NOW,
+      api: (url) => {
+        if (url.pathname === "/api/spaces/overview/activity") return { data: [], nextCursor: null };
+        if (url.pathname !== "/api/spaces/overview/work") return undefined;
+        return phase === "failed"
+          ? Response.json({ message: "Read refused" }, { status: 500 })
+          : { ...overviewWorkFor("mine"), items: [], nextOffset: null };
+      },
+    });
+    try {
+      const pane = tab.locator(".xp-lpane");
+      const row = await pane
+        .locator(".xp-gh")
+        .first()
+        .evaluate((head) => Number.parseFloat(getComputedStyle(head).paddingLeft));
+      const left = async (part: string) => {
+        await pane.locator(`[data-k2-part=${part}]`).waitFor();
+        await settled(tab);
+        return pane.evaluate(
+          (element, part) =>
+            element.querySelector(`[data-k2-part=${part}] > .k2-sign`)!.getBoundingClientRect().left - element.getBoundingClientRect().left,
+          part,
+        );
+      };
+      const change = () =>
+        tab.evaluate(() => {
+          window.dispatchEvent(
+            new CustomEvent("spaces-data-invalidated", {
+              detail: { domains: ["view"], itemId: null, cursor: null, cover: () => undefined },
+            }),
+          );
+        });
+      await change();
+      expect(Math.abs((await left("Empty")) - row)).toBeLessThanOrEqual(1);
+      phase = "failed";
+      await tab
+        .getByRole("link", { name: /^Upcoming/ })
+        .first()
+        .click();
+      expect(Math.abs((await left("Failed")) - row)).toBeLessThanOrEqual(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
 test("retrying a failed server activity read keeps its side column and shows a loading row", async () => {
   let finish!: (response: Response) => void;
   let reads = 0;

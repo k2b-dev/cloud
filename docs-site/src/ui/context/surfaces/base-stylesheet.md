@@ -23,7 +23,7 @@ it owns.
 
 ```css
 @import "@k2b/ui/base.css";
-@import "@k2b/ui/fonts/plex.css"; /* optional: IBM Plex instead of the system font */
+@import "@k2b/ui/fonts/onest.css"; /* optional: Onest instead of the system font */
 ```
 
 Or read the file as text and put it into a `<style>` element, for example in

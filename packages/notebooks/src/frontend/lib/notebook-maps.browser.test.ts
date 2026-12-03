@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GeoMapSnapshotManifestSchema } from "@k2b/cloud/contracts/geo-snapshot";
 import type { Browser, Page } from "playwright";
-import { launchBrowser } from "../../../../ui/test/browser";
+import { launchBrowser, settled } from "../../../../ui/test/browser";
 import { notebookMapRevision, parseNotebookMapBlocks } from "../../lib/map-blocks";
 import { createNotebookMapFixtureServer } from "./notebook-maps.browser-server";
 
@@ -379,20 +379,20 @@ test("PDF preview waits for complete map PNGs, preserves sources and uploads ima
     // Read the completed preview atomically; remote browsers need one transport
     // round trip for this snapshot, not one for every independent style assertion.
     const rendered = await preview.evaluate((sheet) => {
-      const frame = sheet.closest(".notebook-map-preview-frame")!;
-      const header = frame.querySelector(".k2b-panel-dialog__header")!;
-      const guidance = frame.querySelector(".notebook-map-export__guidance")!;
+      const frame = sheet.closest('[role="dialog"]')!;
       const images = [...sheet.querySelectorAll(".notebook-map__image")];
-      const print = [...header.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Drucken");
+      const print = [...frame.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Drucken");
+      // The guidance stands above the sheet, in the dialog's own words.
+      const guidance = [...frame.querySelectorAll('[data-k2-part="Text"]')].find((text) => text.textContent?.includes("Im PDF"));
       return {
         count: images.length,
         text: sheet.textContent,
         frameWidth: frame.getBoundingClientRect().width,
-        headerText: header.textContent,
-        guidanceGap: guidance.getBoundingClientRect().y - header.getBoundingClientRect().bottom,
+        title: document.getElementById(frame.getAttribute("aria-labelledby") ?? "")?.textContent,
+        guidanceAbove: !!guidance && guidance.getBoundingClientRect().bottom <= sheet.getBoundingClientRect().top,
         printEnabled: !!print && !print.disabled,
         templateVisible: [...frame.querySelectorAll('[role="combobox"]')].some((node) => node.getBoundingClientRect().height > 0),
-        guidanceText: guidance.textContent,
+        guidanceText: guidance?.textContent,
         sheet: {
           background: getComputedStyle(sheet).backgroundColor,
           width: sheet.getBoundingClientRect().width,
@@ -402,13 +402,14 @@ test("PDF preview waits for complete map PNGs, preserves sources and uploads ima
     });
     expect(rendered.count).toBe(2);
     expect(rendered.text).toContain("OpenMapTiles");
-    expect(rendered.frameWidth).toBe(640);
-    expect(rendered.headerText).toContain("PDF-Vorschau");
-    expect(rendered.guidanceGap).toBe(14);
+    // The wide v2 dialog; the sheet stands on its 20 px text edges.
+    expect(rendered.frameWidth).toBe(720);
+    expect(rendered.title).toBe("PDF-Vorschau");
+    expect(rendered.guidanceAbove).toBe(true);
     expect(rendered.printEnabled).toBe(true);
     expect(rendered.templateVisible).toBe(false);
     expect(rendered.guidanceText).toContain("Im PDF stehen Karte und Route als Bild.");
-    expect(rendered.sheet).toEqual({ background: "rgb(255, 255, 255)", width: 576, images: [186, 150] });
+    expect(rendered.sheet).toEqual({ background: "rgb(255, 255, 255)", width: 680, images: [186, 150] });
     const download = page.getByRole("button", { name: "PDF laden", exact: true }).last();
     await download.click();
     await page.waitForFunction(() => !document.querySelector(".notebook-map-export__preview"));
@@ -441,11 +442,16 @@ test("phone PDF keeps its guidance visible and the entire document inside a whit
   try {
     const preview = page.locator(".notebook-map-export__preview");
     await preview.locator(".notebook-map--route img.notebook-map__image").waitFor();
-    await page.waitForFunction(() => !document.querySelector(".notebook-map-preview-frame button:disabled"));
+    await page.waitForFunction(() => !document.querySelector('[role="dialog"] button:disabled'));
     const geometry = await preview.evaluate((sheet) => {
       const box = sheet.getBoundingClientRect();
-      const body = sheet.closest(".k2b-panel-dialog__body")!;
-      const guidance = body.querySelector(".notebook-map-export__guidance")!.getBoundingClientRect();
+      // The dialog's scrolling content, found as the app finds it: the nearest ancestor that scrolls.
+      let body = sheet.parentElement!;
+      while (!["auto", "scroll"].includes(getComputedStyle(body).overflowY)) body = body.parentElement!;
+      const dialog = sheet.closest('[role="dialog"]')!;
+      const guidance = [...dialog.querySelectorAll('[data-k2-part="Text"]')]
+        .find((text) => text.textContent?.includes("Im PDF"))!
+        .getBoundingClientRect();
       return {
         width: box.width,
         background: getComputedStyle(sheet).backgroundColor,
@@ -468,8 +474,7 @@ test("phone PDF keeps its guidance visible and the entire document inside a whit
       containsAllContent: true,
       overflow: false,
     });
-    const header = page.locator(".notebook-map-preview-frame .k2b-panel-dialog__header");
-    expect(await header.getByRole("button", { name: "PDF laden", exact: true }).isVisible()).toBe(true);
+    expect(await page.getByRole("dialog").getByRole("button", { name: "PDF laden", exact: true }).isVisible()).toBe(true);
     await page.keyboard.press("Escape");
     await preview.waitFor({ state: "detached" });
   } finally {
@@ -482,14 +487,21 @@ test("ordinary notes retain the existing PDF format-first dialog", async () => {
   const page = await context.newPage();
   try {
     await page.goto(`${server.url}?pdf=1&ordinary=1`);
-    const dialog = page.locator(".notebook-pdf-dialog");
+    const dialog = page.getByRole("dialog", { name: "PDF herunterladen" });
     await dialog.waitFor();
-    expect(await dialog.getAttribute("data-map-document")).toBeNull();
+    expect(await dialog.locator("[data-map-document]").count()).toBe(0);
     expect(await dialog.getByRole("combobox", { name: "Vorlage", exact: true }).isVisible()).toBe(true);
     expect(await dialog.getByRole("button", { name: "PDF herunterladen", exact: true }).isVisible()).toBe(true);
     expect(await dialog.getByRole("button", { name: "Drucken", exact: true }).count()).toBe(0);
     expect(await dialog.locator(".notebook-map-export__preview").count()).toBe(0);
-    await dialog.getByRole("button", { name: "Abbrechen", exact: true }).click();
+    // what the PDF left out takes the room the dialog kept for it: the buttons stay where they were
+    const download = dialog.getByRole("button", { name: "PDF herunterladen", exact: true });
+    const before = await download.boundingBox();
+    await download.click();
+    await dialog.locator("[data-pdf-omissions]").waitFor();
+    await settled(page);
+    expect(await download.boundingBox()).toEqual(before);
+    await dialog.getByRole("button", { name: "Schließen", exact: true }).last().click();
     await dialog.waitFor({ state: "detached" });
   } finally {
     await context.close();
@@ -507,12 +519,16 @@ test("PDF no-key preview keeps lists and sources, offers retry and exports fallb
     expect(await page.getByRole("button", { name: "PDF laden", exact: true }).last().isDisabled()).toBe(true);
     await page.getByRole("button", { name: "Mit Quellenlisten fortfahren", exact: true }).click();
     await page.locator("[data-pdf-omissions]").waitFor();
-    expect(await page.locator(".notebook-map-export__guidance [data-pdf-omissions]").isVisible()).toBe(true);
+    expect(await page.locator("[data-pdf-omissions]").isVisible()).toBe(true);
+    // The report stands in view above the sheet, not below the preview.
     expect(
       await page.locator("[data-pdf-omissions]").evaluate((report) => {
         const box = report.getBoundingClientRect();
-        const body = report.closest(".k2b-panel-dialog__body")!.getBoundingClientRect();
-        return box.top >= body.top && box.bottom <= body.bottom;
+        let body = report.parentElement!;
+        while (!["auto", "scroll"].includes(getComputedStyle(body).overflowY)) body = body.parentElement!;
+        const scroll = body.getBoundingClientRect();
+        const sheet = document.querySelector(".notebook-map-export__preview")!.getBoundingClientRect();
+        return box.top >= scroll.top && box.bottom <= scroll.bottom && box.bottom <= sheet.top;
       }),
     ).toBe(true);
     expect(await page.getByRole("button", { name: "Erneut versuchen", exact: true }).last().isVisible()).toBe(true);
@@ -561,10 +577,13 @@ test("pending map export gates both actions; closing cancels preparation without
     expect(
       await page.locator(".notebook-map-export__slot").evaluateAll((slots) => slots.map((slot) => slot.getBoundingClientRect().height)),
     ).toEqual([186, 150]);
-    expect(await page.locator(".notebook-map-export__guidance").innerText()).toBe(
-      "Die Kartenbilder entstehen gerade. Drucken und PDF warten, bis sie da sind.",
-    );
-    expect(await page.locator(".notebook-map-export__guidance [data-pdf-omissions]").count()).toBe(0);
+    expect(
+      await page
+        .getByRole("dialog")
+        .getByText("Die Kartenbilder entstehen gerade. Drucken und PDF warten, bis sie da sind.", { exact: true })
+        .count(),
+    ).toBe(1);
+    expect(await page.locator("[data-pdf-omissions]").count()).toBe(0);
     await page.getByRole("button", { name: "Abbrechen", exact: true }).last().click();
     await page.locator(".notebook-map-export__preview").waitFor({ state: "detached" });
     release();

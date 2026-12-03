@@ -7,6 +7,7 @@ import { writeDeletedAccountAudit } from "../account-lifecycle/audit";
 import { resolveProviderProfile } from "../accounts/base-user";
 import { emailAlreadyUsed, findAccountsByEmail, lockAccountEmail, normalizeAccountEmail } from "../accounts/email-write";
 import { ordinaryAccountIdentity } from "../accounts/identity";
+import { transitionIpaUserToLocal } from "../accounts/switching";
 import { getFreeIpaConfig } from "../freeipa-config";
 import { logger } from "../logging";
 import { EMERGENCY_ADMIN_UID } from "../providers/local/constants";
@@ -468,7 +469,7 @@ export const addIpa = async (params: {
         const guestId = existingLocalRows[0]!.id as string;
         const updateRows: DbRow[] = await tx`
         UPDATE auth.users SET
-          ${ordinaryAccountIdentity({ provider: "ipa", profile: targetProfile })},
+          ${ordinaryAccountIdentity({ source: "freeipa", profile: targetProfile })},
           admin = false,
           given_name = ${givenname},
           sn = ${sn},
@@ -496,10 +497,10 @@ export const addIpa = async (params: {
       } else {
         // New user: insert
         const insertRows: DbRow[] = await tx`
-        INSERT INTO auth.users (uid, provider, profile, admin, given_name, sn, display_name, mail, account_expires)
-        VALUES (${uid}, 'ipa', ${targetProfile}, false, ${givenname}, ${sn}, ${displayName}, ${email}, ${accountExpiry})
+        INSERT INTO auth.users (uid, source, profile, admin, given_name, sn, display_name, mail, account_expires)
+        VALUES (${uid}, 'freeipa', ${targetProfile}, false, ${givenname}, ${sn}, ${displayName}, ${email}, ${accountExpiry})
         ON CONFLICT (uid) DO UPDATE SET
-          ${ordinaryAccountIdentity({ provider: "ipa", profile: targetProfile })},
+          ${ordinaryAccountIdentity({ source: "freeipa", profile: targetProfile })},
           admin = false,
           given_name = EXCLUDED.given_name,
           sn = EXCLUDED.sn,
@@ -866,24 +867,7 @@ export const demoteToGuest = async (params: {
   log.info("FreeIPA user deleted, updating local DB", { uid, userId: id });
   try {
     await sql.begin(async (tx) => {
-      await tx`
-        UPDATE auth.users
-        SET ${ordinaryAccountIdentity({ provider: "local", profile: "guest" })}, admin = false,
-            account_expires = ${accountExpires}
-        WHERE id = ${id}
-      `;
-      await tx`DELETE FROM auth.user_ipa_data WHERE user_id = ${id}`;
-
-      await tx`
-        DELETE FROM auth.user_groups_v2
-        WHERE user_id = ${id}
-          AND group_id IN (SELECT id FROM auth.groups WHERE provider = 'ipa')
-      `;
-      await tx`
-        DELETE FROM auth.group_manager_users_v2
-        WHERE user_id = ${id}
-          AND group_id IN (SELECT id FROM auth.groups WHERE provider = 'ipa')
-      `;
+      await transitionIpaUserToLocal({ userId: id, targetProfile: "guest", accountExpires, db: tx });
       await writeDeletedAccountAudit({
         db: tx,
         userId: id,

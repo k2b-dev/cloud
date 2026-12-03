@@ -1,4 +1,4 @@
-import { children, For, type JSX, Show } from "solid-js";
+import { children, createMemo, For, type JSX, Show } from "solid-js";
 
 /**
  * PORT of the approved mockup cloud-dev/core-besucherseiten-v2, Empfang direction A, motifs 20 (datei), 21 (ordner), 22
@@ -70,7 +70,16 @@ export function PublicRow(props: {
   meta: string;
   end: JSX.Element;
   onOpen?: () => void;
+  loading?: boolean;
 }) {
+  let loadedRow: HTMLLIElement | undefined;
+  const endWidth = createMemo<number>(
+    (previous) => {
+      props.loading;
+      return loadedRow?.isConnected ? (loadedRow.lastElementChild?.getBoundingClientRect().width ?? previous) : previous;
+    },
+    props.onOpen ? 16 : 32,
+  );
   const body = (
     <>
       <span class="fp-mark" style={{ "--fp-c": props.sign.color }} aria-hidden="true">
@@ -84,16 +93,32 @@ export function PublicRow(props: {
     </>
   );
   return (
-    <li class="fp-row">
-      <Show when={props.onOpen} fallback={<div class="fp-row-face">{body}</div>}>
-        {(open) => (
-          <button type="button" class="fp-row-face" onClick={() => open()()}>
-            {body}
-          </button>
-        )}
-      </Show>
-      {props.end}
-    </li>
+    <Show
+      when={!props.loading}
+      fallback={
+        <li class="fp-row" data-loading="" aria-hidden="true">
+          <div class="fp-row-face">
+            <span class="fp-mark" />
+            <span class="fp-row-text">
+              <span class="fp-row-name">&nbsp;</span>
+              <span class="fp-row-meta">&nbsp;</span>
+            </span>
+          </div>
+          <span class="fp-loading-end" style={{ width: `${endWidth()}px` }} />
+        </li>
+      }
+    >
+      <li ref={loadedRow} class="fp-row">
+        <Show when={props.onOpen} fallback={<div class="fp-row-face">{body}</div>}>
+          {(open) => (
+            <button type="button" class="fp-row-face" onClick={() => open()()}>
+              {body}
+            </button>
+          )}
+        </Show>
+        {props.end}
+      </li>
+    </Show>
   );
 }
 
@@ -108,28 +133,60 @@ export function PublicEntries(props: {
   back: JSX.Element;
   path: string;
   notices: JSX.Element;
+  failure?: JSX.Element;
   filled: boolean;
   rows: JSX.Element;
   empty: string;
   hasMore: boolean;
   more: JSX.Element;
+  status?: string;
 }) {
   return (
     <div class="fp-entries" aria-busy={props.loading ? "true" : undefined}>
       <Show when={props.open}>
-        <div class="fp-path">
-          {props.back}
-          <span>{props.path}</span>
+        <div
+          class="fp-path"
+          data-loading={props.loading ? "" : undefined}
+          aria-hidden={props.loading ? "true" : undefined}
+          inert={props.loading}
+        >
+          <Show when={!props.loading}>
+            {props.back}
+            <span>{props.path}</span>
+          </Show>
         </div>
       </Show>
       {props.notices}
-      <Show when={props.filled} fallback={<p class="fp-empty">{props.empty}</p>}>
-        <ul class="fp-rows" aria-label={props.label}>
-          {props.rows}
-        </ul>
-      </Show>
-      <Show when={props.hasMore}>
-        <div class="fp-more">{props.more}</div>
+      <Show
+        when={props.failure}
+        fallback={
+          <>
+            <Show when={props.status}>
+              {(label) => (
+                <span class="fp-loading-status" role="status">
+                  {label()}
+                </span>
+              )}
+            </Show>
+            <Show when={props.filled || props.loading} fallback={<p class="fp-empty">{props.empty}</p>}>
+              <ul class="fp-rows" aria-label={props.loading ? undefined : props.label}>
+                {props.rows}
+              </ul>
+            </Show>
+            <Show when={props.hasMore}>
+              <div
+                class="fp-more"
+                data-loading={props.loading ? "" : undefined}
+                aria-hidden={props.loading ? "true" : undefined}
+                inert={props.loading}
+              >
+                <Show when={!props.loading}>{props.more}</Show>
+              </div>
+            </Show>
+          </>
+        }
+      >
+        {(failure) => failure()}
       </Show>
     </div>
   );
@@ -187,11 +244,52 @@ export function PublicHint(props: { text: string }) {
   return <p class="fp-hint">{props.text}</p>;
 }
 
+/** Pending entries retain the current row count and reserve the same file mark. */
+export function PublicRowsLoading(props: { rows: number; meta?: boolean; end?: boolean }) {
+  return (
+    <>
+      <For each={Array.from({ length: props.rows }, (_, index) => index)}>
+        {() => (
+          <li class="fp-row" data-loading="" aria-hidden="true">
+            <div class="fp-row-face">
+              <span class="fp-mark" />
+              <span class="fp-row-text">
+                <span class="fp-row-name">&nbsp;</span>
+                <Show when={props.meta}>
+                  <span class="fp-row-meta">&nbsp;</span>
+                </Show>
+              </span>
+            </div>
+            <Show when={props.end}>
+              <span class="fp-loading-end" />
+            </Show>
+          </li>
+        )}
+      </For>
+    </>
+  );
+}
+
 /** A titled list of names under a line, with "load more" under it while there is more. */
-export function PublicNames(props: { title: string; names: readonly string[]; icon: string; hasMore?: boolean; more?: JSX.Element }) {
+export function PublicNames(props: {
+  title: string;
+  names: readonly string[];
+  icon: string;
+  hasMore?: boolean;
+  more?: JSX.Element;
+  loadingMore?: JSX.Element;
+  status?: string;
+}) {
   return (
     <section class="fp-names" aria-label={props.title}>
       <h2>{props.title}</h2>
+      <Show when={props.status}>
+        {(label) => (
+          <span class="fp-loading-status" role="status">
+            {label()}
+          </span>
+        )}
+      </Show>
       <ul class="fp-rows">
         <For each={props.names}>
           {(name) => (
@@ -207,6 +305,7 @@ export function PublicNames(props: { title: string; names: readonly string[]; ic
             </li>
           )}
         </For>
+        <Show when={props.loadingMore}>{props.loadingMore}</Show>
       </ul>
       <Show when={props.hasMore}>
         <div class="fp-more">{props.more}</div>

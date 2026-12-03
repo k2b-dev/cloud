@@ -39,11 +39,11 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 ### RecordHead
 
-As the `head` of a record's pane, `RecordHead` is the record's own head: on the app's tint, its sign of 40 px, the name in 18/600 with one quiet line under it, its deeds at the end, up to four facts with their label over their value (no box, no line between them), the record's one problem, and its tabs as the last line of the head, standing on its bottom edge. What follows the name starts where the name starts. On the phone the facts stand two by two and deeds with a symbol keep only the symbol. This is the default for a record's page; put no strip of figures under it.
+As the `head` of a record's pane, `RecordHead` is the record's own head: on the app's tint, its sign of 40 px, the name in 18/600 with one quiet line under it, its deeds at the end, up to four facts with their label over their value (no box, no line between them), the record's one problem, or a `note` (a problem or a fact to know first: what it is over what follows from it, with its one deed at the end), and its tabs as the last line of the head, standing on its bottom edge. What follows the name starts where the name starts. On the phone the facts stand two by two, deeds with a symbol keep only the symbol, and beside the pane's way back a `Button closes` leaves the head. This is the default for a record's page; put no strip of figures under it.
 
 In the head `Bar start`, such as a record opened beside a list, it is the identity in the bar's line: picture, name, kinds and identifiers that give way when room is short. A person leads with a round `avatar`; a place or thing, such as a venue, with a square `mark`: its symbol on its colour, or its logo. On the phone, picture, name and the head's actions stay in one row and the name is cut with "…". With `wrap`, a page whose name is its whole identity shows the full name on desktop and phone. The name breaks between words; a token breaks only when it cannot fit on a line. The head grows with the name, including in the server markup, so mounting does not move the content below. Renaming to a longer name can increase the head height. Kinds sum up; whatever a kind says also stands in the facts, because on the phone kinds give way to the name: a kind that finds no room beside the name leaves the head.
 
-<Props of="RecordHead RecordFact RecordId" />
+<Props of="RecordHead RecordFact RecordNote RecordId" />
 
 ### PaneName
 
@@ -92,6 +92,8 @@ One statement that stands out in a column, in a tone; free height and one line b
 ### Facts
 
 Labels with their values; `copy` for what people paste elsewhere, `mono` for keys and IDs, `inline` for one line. The sections of one record give their `Facts` `fixedLabels`, so all values stand on one edge; `quote` shows a person's own words, such as a customer's wish.
+
+`total` closes a calculation, such as net, VAT and gross: the sum stands strong under a line, and the amounts end on one edge.
 
 <Props of="Facts Fact" />
 

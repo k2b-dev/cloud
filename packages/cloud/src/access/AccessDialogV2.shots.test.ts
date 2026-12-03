@@ -6,7 +6,7 @@ import { launchBrowser, launchHookMs, settled } from "../../../ui/test/browser";
 import { html, installCompactShellHarness } from "../ssr/compact-shell.browser-harness";
 
 // Design-review images of the v2 access dialog (not part of the suite; see `shots` below): the dialog over a real Cloud
-// page with its shell (rail, header, the app's card), German, light, IBM Plex and Tabler icons, invented people. A
+// page with its shell (rail, header, the app's card), German, light, Onest and Tabler icons, invented people. A
 // notebook's dialog in each state, the base view of a space, its read-only view and the worst case, at 1440 and 390 px.
 // Run with CLOUD_SHOTS=<folder>.
 const shots = process.env.CLOUD_SHOTS;
@@ -81,7 +81,8 @@ const open = async (width: number, query: string) => {
     if (url.pathname === "/share") return route.fulfill({ contentType: "text/html; charset=utf-8", body: shell });
     if (url.pathname === "/branding/logo") return route.fulfill({ contentType: "image/svg+xml", body: LOGO });
     if (url.pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
-    if (url.pathname === "/public/fonts.css") return route.fulfill({ contentType: "text/css", body: readFileSync(join(dist, "plex.css")) });
+    if (url.pathname === "/public/fonts.css")
+      return route.fulfill({ contentType: "text/css", body: readFileSync(join(dist, "onest.css")) });
     if (url.pathname === "/public/tabler-icons.css")
       return route.fulfill({ contentType: "text/css", body: readFileSync(join(dist, "tabler.css")) });
     if (url.pathname.startsWith("/public/fonts/"))

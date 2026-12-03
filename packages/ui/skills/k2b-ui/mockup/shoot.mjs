@@ -111,11 +111,13 @@ try {
         // a frame in a fallback font measures differently: a family must have a face that really loaded (checking
         // `document.fonts.check` alone passes for a family nobody declared)
         const missing = await page.evaluate(async () => {
-          const needed = [
-            ['13px "IBM Plex Sans"', "IBM Plex Sans"],
-            ['12px "IBM Plex Mono"', "IBM Plex Mono"],
-            ["16px tabler-icons", "tabler-icons"],
-          ];
+          // the faces the page's own v2 tokens name first; a generic family (older versions: ui-monospace) loads nothing
+          const tokens = getComputedStyle(document.querySelector(".k2-ui") ?? document.body);
+          const named = ["--k2-font", "--k2-font-mono"]
+            .map((token) => tokens.getPropertyValue(token).split(",")[0].trim())
+            .filter((family) => /^["']/.test(family))
+            .map((family) => family.replace(/["']/g, ""));
+          const needed = [...named.map((family) => [`13px "${family}"`, family]), ["16px tabler-icons", "tabler-icons"]];
           await Promise.all(needed.map(([font]) => document.fonts.load(font).catch(() => [])));
           const loaded = new Set(
             [...document.fonts].filter((face) => face.status === "loaded").map((face) => face.family.replace(/["']/g, "")),

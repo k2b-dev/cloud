@@ -102,8 +102,8 @@ export const create = async (params: { name: string; description?: string }, db:
   const storedCn = `local:${params.name}`;
   try {
     const rows = await db<DbRow[]>`
-      INSERT INTO auth.groups (id, cn, provider, name, description, synced_at)
-      VALUES (gen_random_uuid(), ${storedCn}, 'local', ${params.name}, ${params.description ?? null}, now())
+      INSERT INTO auth.groups (id, cn, source, name, description, synced_at)
+      VALUES (gen_random_uuid(), ${storedCn}, 'core', ${params.name}, ${params.description ?? null}, now())
       RETURNING id, provider, name, description, gid_number
     `;
 

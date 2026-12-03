@@ -1,3 +1,4 @@
+import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Button, Chip, confirm, Inline, useToast } from "@k2b/ui/v2";
 import { createSignal, onCleanup, Show } from "solid-js";
@@ -23,58 +24,58 @@ export default function RunNow(props: Props) {
   const [runId, setRunId] = createSignal(props.lastRunId ?? null);
   const [outcome, setOutcome] = createSignal<z.infer<typeof outcomeSchema> | null>(null);
   const [requestId, setRequestId] = createSignal<string | null>(null);
-  const [busy, setBusy] = createSignal(false);
-  const controller = new AbortController();
-  onCleanup(() => controller.abort());
   const param = () => ({ app: props.appId, scheduler: props.schedulerId, id: props.scheduleId });
 
-  const check = async () => {
-    const id = runId();
-    if (!id) return;
-    const response = await syncApiClient.schedules[":app"][":scheduler"][":id"].runs[":runId"].$get(
-      { param: { ...param(), runId: id }, query: { timeoutMs: "5000" } },
-      { init: { signal: controller.signal } },
-    );
-    if (!response.ok) throw new Error(o().checkFailed);
-    const result = outcomeSchema.parse(await response.json());
-    if (!controller.signal.aborted) setOutcome(result);
-    if (result.error) toast(result.error, { status: "bad" });
-  };
-  const guarded = async (deed: () => Promise<void>, failed: string) => {
-    setBusy(true);
-    try {
-      await deed();
-    } catch (error) {
-      if (!controller.signal.aborted) toast(error instanceof Error ? error.message : failed, { status: "bad" });
-    } finally {
-      setBusy(false);
-    }
-  };
-  const run = () =>
-    guarded(async () => {
-      if (!(await confirm({ title: t().runNow, description: o().confirmRun, confirm: t().runNow }))) return;
-      const intentId = requestId() ?? crypto.randomUUID();
-      setRequestId(intentId);
+  const check = mutation.create({
+    mutation: async (id: string, { abortSignal }) => {
+      const response = await syncApiClient.schedules[":app"][":scheduler"][":id"].runs[":runId"].$get(
+        { param: { ...param(), runId: id }, query: { timeoutMs: "5000" } },
+        { init: { signal: abortSignal } },
+      );
+      if (!response.ok) throw new Error(o().checkFailed);
+      const result = outcomeSchema.parse(await response.json());
+      if (abortSignal.aborted) return;
+      setOutcome(result);
+      if (result.error) toast(result.error, { status: "bad" });
+    },
+  });
+  const start = mutation.create({
+    mutation: async (intentId: string, { abortSignal }) => {
       const response = await syncApiClient.schedules[":app"][":scheduler"][":id"]["run-now"].$post(
         { param: param(), json: { requestId: intentId } },
-        { init: { signal: controller.signal } },
+        { init: { signal: abortSignal } },
       );
       if (!response.ok) {
         const body = errorSchema.safeParse(await response.json().catch(() => null));
         throw new Error(body.success ? body.data.message : t().syncRunNowFailed);
       }
       const result = acceptedSchema.parse(await response.json());
-      if (controller.signal.aborted) return;
+      if (abortSignal.aborted) return;
       setRequestId(null);
       setRunId(result.runId);
       setOutcome({ completed: false, error: null });
       toast(t().syncRunAccepted({ scheduleId: props.scheduleId, runId: result.runId }), { status: "ok" });
-      await check();
-    }, t().syncRunNowFailed);
+      // Acceptance and the outcome read are separate: a failed check must never retry the accepted command.
+      await check.mutate(result.runId);
+    },
+  });
+  // A row that leaves the page ends its calls; nothing they find out later starts a read or says anything.
+  let left = false;
+  onCleanup(() => {
+    left = true;
+    start.abort();
+    check.abort();
+  });
+  const run = async () => {
+    if (!(await confirm({ title: t().runNow, description: o().confirmRun, confirm: t().runNow })) || left) return;
+    const intentId = requestId() ?? crypto.randomUUID();
+    setRequestId(intentId);
+    return start.mutate(intentId);
+  };
 
   const state = () => {
     const value = outcome();
-    if (requestId() && !busy()) return <Chip status="warn">{o().acceptUnclear}</Chip>;
+    if (requestId() && !start.loading()) return <Chip status="warn">{o().acceptUnclear}</Chip>;
     if (!value) return null;
     if (value.error) return <Chip status="bad">{o().failed}</Chip>;
     return value.completed ? <Chip status="ok">{o().completed}</Chip> : <Chip>{o().pending}</Chip>;
@@ -83,11 +84,20 @@ export default function RunNow(props: Props) {
     <Inline>
       {state()}
       <Show when={runId()}>
-        <Button variant="text" disabled={busy()} onClick={() => void guarded(check, o().checkFailed)}>
+        <Button
+          variant="text"
+          mutation={check}
+          disabled={start.loading()}
+          failed={(error) => error.message}
+          action={() => {
+            const id = runId();
+            if (id) return check.mutate(id);
+          }}
+        >
           {o().check}
         </Button>
       </Show>
-      <Button variant="text" busy={busy()} onClick={() => void run()}>
+      <Button variant="text" mutation={start} disabled={check.loading()} failed={(error) => error.message} action={() => void run()}>
         {t().runNow}
       </Button>
     </Inline>

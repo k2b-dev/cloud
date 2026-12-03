@@ -23,7 +23,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (options: { width: number; split?: boolean }, run: (page: Page) => Promise<void>) => {
+const withPage = async (options: { width: number; split?: boolean; reader?: boolean }, run: (page: Page) => Promise<void>) => {
   const page = await browser.newPage({ viewport: { width: options.width, height: options.width < 768 ? 844 : 900 } });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
@@ -32,6 +32,7 @@ const withPage = async (options: { width: number; split?: boolean }, run: (page:
       `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
     if (options.split) await page.evaluate(() => Object.assign(window, { __k2Split: true }));
+    if (options.reader) await page.evaluate(() => Object.assign(window, { __k2EmptyReader: true }));
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
     await settled(page);
@@ -73,9 +74,9 @@ const atEnd = async (page: Page) => {
   });
 };
 
-for (const split of [false, true])
-  test(`on the phone the last row of ${split ? "a split" : "a pane"} stands above the floating main action`, async () => {
-    await withPage({ width: 390, split }, async (page) => {
+for (const shape of ["pane", "split", "reader"] as const)
+  test(`on the phone the last row of ${shape === "pane" ? "a pane" : shape === "split" ? "a split" : "a list beside the empty place of its reader"} stands above the floating main action`, async () => {
+    await withPage({ width: 390, split: shape === "split", reader: shape === "reader" }, async (page) => {
       const end = await atEnd(page);
       expect(end.fabShown).toBe(true);
       // 8 px of air between the last row and the button

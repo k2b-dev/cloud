@@ -37,7 +37,6 @@
   font-weight: 600;
   line-height: 34px;
   color: var(--k2-app-text);
-  font-variant-numeric: tabular-nums;
 }
 .mail-rp.mhero .what {
   display: flex;
@@ -205,6 +204,11 @@
 .mail-rp .brief .deeds :disabled {
   opacity: 0.5;
   cursor: default;
+}
+/* a deed whose dialog is on its way: quiet, at its width, the pointer says it waits */
+.mail-rp .brief .deeds [aria-busy="true"] {
+  opacity: 0.6;
+  cursor: progress;
 }
 .mail-rp .brief :is(.next, .sub) {
   display: block;

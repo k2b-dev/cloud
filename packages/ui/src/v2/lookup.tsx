@@ -35,6 +35,14 @@ export type LookupProps = {
   limit?: number;
   /** Characters a search needs before it loads; 0 by default, so an empty search shows the first values. */
   minChars?: number;
+  /**
+   * One value at most, such as the one person a form adds: the list is a single choice (no box before a value, a tick
+   * at its end), Enter, Space or a press chooses, and moving or extending the highlight never does. `value` holds at
+   * most one code; a choice calls `onChange` with that one.
+   */
+  single?: boolean;
+  /** Words in the empty search field, such as "Name oder Adresse"; the field keeps its name from `label`. */
+  placeholder?: string;
 };
 
 /** How long typing must pause before a search loads, and how long a load may run before its placeholders show. */
@@ -157,13 +165,19 @@ export const Lookup = (props: LookupProps) => {
   const showList = () => phase() === "done" || ((phase() === "loading" || phase() === "waiting") && !slow() && answered());
 
   const list = useListbox(() => ({
-    multiple: true,
-    value: [...props.value],
+    multiple: !props.single,
+    // a single choice is chosen by Enter, Space or a press, never by moving the highlight
+    ...(props.single ? { activation: "manual" as const } : {}),
+    value: props.single ? (props.value[0] ?? null) : [...props.value],
     loop: false,
     onValueChange: (value) => props.onChange(Array.isArray(value) ? value : value ? [value] : []),
   }));
 
   const [listId, setListId] = createSignal<string>();
+  // a listbox is there only while it holds options; the matches' head stays in sight in every state
+  const offeredShown = () => showList() && offered().length > 0;
+  const hasOptions = () => chosen().length > 0 || offeredShown();
+  const heading = () => (loadedFor() && showList() ? t().resultsFor({ query: loadedFor() }) : t().results);
   // core names a group by its label through the group's id, which a label is handed here (no renderer context does it)
   const chosenGroup = createUniqueId();
   const offeredGroup = createUniqueId();
@@ -187,11 +201,13 @@ export const Lookup = (props: LookupProps) => {
       disabled={item.unavailable !== undefined && !props.value.includes(item.value)}
       data-face={item.face ? "" : undefined}
     >
-      <span class="k2-check" data-checked={props.value.includes(item.value) ? "" : undefined} aria-hidden="true">
-        <Show when={props.value.includes(item.value)}>
-          <Icon name="check" />
-        </Show>
-      </span>
+      <Show when={!props.single}>
+        <span class="k2-check" data-checked={props.value.includes(item.value) ? "" : undefined} aria-hidden="true">
+          <Show when={props.value.includes(item.value)}>
+            <Icon name="check" />
+          </Show>
+        </span>
+      </Show>
       <Show when={item.face}>
         {(face) =>
           "avatar" in face() ? (
@@ -213,6 +229,14 @@ export const Lookup = (props: LookupProps) => {
       <Show when={counts()[item.value] !== undefined}>
         <span class="k2-opt-count">{counts()[item.value]}</span>
       </Show>
+      {/* a single choice's tick stands at the end of its row, as in a menu's choice */}
+      <Show when={props.single}>
+        <span class="k2-opt-tick" aria-hidden="true">
+          <Show when={props.value.includes(item.value)}>
+            <Icon name="check" />
+          </Show>
+        </span>
+      </Show>
     </list.Item>
   );
 
@@ -224,7 +248,8 @@ export const Lookup = (props: LookupProps) => {
           ref={field}
           type="search"
           aria-label={t().search({ field: props.label })}
-          aria-controls={listId()}
+          placeholder={props.placeholder}
+          aria-controls={hasOptions() ? listId() : undefined}
           autocomplete="off"
           spellcheck={false}
           value={query()}
@@ -252,30 +277,50 @@ export const Lookup = (props: LookupProps) => {
           }
         }}
       >
-        <list.Root
-          ref={(element: HTMLElement) => queueMicrotask(() => setListId(element.id || undefined))}
-          class="k2-lookup-list"
-          aria-label={props.label}
-          aria-busy={phase() === "loading" ? "true" : undefined}
+        {/* A list holds options: with none (loading, empty, failed) its head stands alone, in the same place, and the
+            state below says what is the matter. */}
+        <Show
+          when={hasOptions()}
+          fallback={
+            <div class="k2-lookup-list">
+              <div class="k2-opt-head" aria-hidden="true">
+                {heading()}
+              </div>
+            </div>
+          }
         >
-          <Show when={chosen().length > 0}>
-            <list.Group class="k2-opt-group" id={chosenGroup}>
-              <list.GroupLabel class="k2-opt-head" id={chosenGroup} group={chosenGroup}>
-                {t().chosen}
-              </list.GroupLabel>
-              <For each={chosen()}>{Option}</For>
-            </list.Group>
-          </Show>
-          <list.Group class="k2-opt-group" id={offeredGroup}>
-            <list.GroupLabel class="k2-opt-head" id={offeredGroup} group={offeredGroup}>
-              {loadedFor() && showList() ? t().resultsFor({ query: loadedFor() }) : t().results}
-            </list.GroupLabel>
-            <Show when={showList() && offered().length > 0}>
-              <For each={offered()}>{Option}</For>
+          <list.Root
+            ref={(element: HTMLElement) => queueMicrotask(() => setListId(element.id || undefined))}
+            class="k2-lookup-list"
+            aria-label={props.label}
+            aria-busy={phase() === "loading" ? "true" : undefined}
+          >
+            <Show when={chosen().length > 0}>
+              <list.Group class="k2-opt-group" id={chosenGroup}>
+                <list.GroupLabel class="k2-opt-head" id={chosenGroup} group={chosenGroup}>
+                  {t().chosen}
+                </list.GroupLabel>
+                <For each={chosen()}>{Option}</For>
+              </list.Group>
             </Show>
-          </list.Group>
-        </list.Root>
-        <Show when={!(showList() && offered().length > 0)}>
+            <Show
+              when={offeredShown()}
+              fallback={
+                <div class="k2-opt-head" aria-hidden="true">
+                  {heading()}
+                </div>
+              }
+            >
+              <list.Group class="k2-opt-group" id={offeredGroup}>
+                <list.GroupLabel class="k2-opt-head" id={offeredGroup} group={offeredGroup}>
+                  {heading()}
+                </list.GroupLabel>
+                <For each={offered()}>{Option}</For>
+              </list.Group>
+            </Show>
+          </list.Root>
+        </Show>
+        <Show when={!offeredShown()}>
           <div class="k2-lookup-state">
             <Show when={phase() === "error"}>
               <Failed text={t().loadFailed} onRetry={() => run(query().trim())} />

@@ -2,7 +2,7 @@ import { Prec } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { asUndoStep, type EditorAction, type EditorHandle, Toolbar, type ToolbarCustom, type ToolbarMenu } from "@k2b/editor";
 import { indentListItems, outdentListItems, setListKind } from "@k2b/editor/markdown";
-import { Button, type DictationSource, Dropdown, type DropdownChoice, type DropdownItem, Tooltip, useLocale } from "@k2b/ui";
+import { type DictationSource, Dropdown, type DropdownChoice, type DropdownItem, useLocale } from "@k2b/ui";
 import { type InlineFormat, TableSizePicker, type TextEditorControls } from "@k2b/ui/text-editor";
 import { children, createEffect, createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { ariaShortcut, isApple, shortcutLabel } from "../../../lib/shortcut-label";
@@ -21,6 +21,7 @@ import {
   toggleHeadingLevel,
   toggleInlineMark,
 } from "./editor-actions";
+import { PillCommentsButton } from "./editor-controls";
 
 type Props = {
   connected: boolean;
@@ -195,6 +196,9 @@ export default function EditorToolbar(props: Props) {
     });
   });
 
+  // k2b-ui gap: the v2 Menu cannot open from a tap and leave the focus (and a phone's keyboard) in the note, and on the
+  // phone it is a sheet from the bottom instead of a menu above the bar that stands over the keyboard. The text style
+  // menu therefore stays the v1 Dropdown, as the pill's "⋮" beside it (@k2b/editor's Toolbar) does.
   const styleMenu: ToolbarCustom = {
     kind: "custom",
     id: "text-style",
@@ -374,21 +378,13 @@ export default function EditorToolbar(props: Props) {
     render: () => (
       <Show when={props.comments}>
         {(comments) => (
-          <Tooltip.Anchor content={commentMessages.resolve([locale()]).t.commentsShortcut}>
-            <Button
-              size="xs"
-              variant="ghost"
-              class="text-dimmed notebook-comments-button"
-              aria-label={commentMessages.resolve([locale()]).t.commentsButton({ count: comments().open })}
-              aria-keyshortcuts={ariaShortcut("Mod-Alt-m")}
-              onClick={() => comments().onOpen()}
-            >
-              <i class="ti ti-message-circle text-sm" aria-hidden="true" />
-              <Show when={comments().open}>
-                <span class="tabular-nums font-semibold">{comments().open}</span>
-              </Show>
-            </Button>
-          </Tooltip.Anchor>
+          <PillCommentsButton
+            label={commentMessages.resolve([locale()]).t.commentsButton({ count: comments().open })}
+            tip={commentMessages.resolve([locale()]).t.commentsShortcut}
+            keys={ariaShortcut("Mod-Alt-m")}
+            open={comments().open}
+            onOpen={() => comments().onOpen()}
+          />
         )}
       </Show>
     ),
