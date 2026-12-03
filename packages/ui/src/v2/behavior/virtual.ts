@@ -108,18 +108,21 @@ export const virtualTailHeight = (rowHeight: number, failed: boolean) => (failed
 
 export type VirtualOptions = {
   /**
-   * Stable within the URL; stores offset and loaded count, never domain data, for reload/back. The place belongs to the
-   * address of the list shown: the app changing it in place (another chat opened, a filter chosen) moves the list to the
-   * new one; Back or Forward does not, as the list shown until it goes is still the one of the address it was shown
-   * for. Session storage keeps the places of the 50 latest addresses.
+   * Names what the list shows, and the list keeps its place (offset and loaded count, never domain data) under it for
+   * reload and Back. Derive it from everything that changes the rows, such as the route, a folder's ID or a filter: two
+   * lists, or two states of one list, with the same key share one place. When it changes, the list keeps its last look
+   * under the old key and comes back to the place under the new one. Session storage keeps the latest 50 places.
    */
   restoreKey: string;
 };
 
-/** Session storage of the places: one entry per address, `{ [restoreKey]: place }`, and the addresses' order. */
+/** Session storage of the places: one entry per `restoreKey`, and the keys from the oldest to the latest. */
 const PLACES = "k2-virtual";
-/** A place is of use while its address is in the tab's Back and Forward history, which browsers keep to 50 entries. */
-const KEPT_ADDRESSES = 50;
+/**
+ * A place is of use while what it belongs to can come back with Back and Forward, and browsers keep a tab's history to
+ * 50 entries.
+ */
+const KEPT_PLACES = 50;
 type Place = { offset: number; count: number };
 const isPlace = (value: unknown): value is Place =>
   typeof value === "object" &&
@@ -132,23 +135,18 @@ const isPlace = (value: unknown): value is Place =>
   typeof value.count === "number" &&
   Number.isSafeInteger(value.count) &&
   value.count >= 0;
-const placesAt = (at: string): Record<string, Place> => {
-  const places: Record<string, Place> = {};
-  const stored: unknown = JSON.parse(sessionStorage.getItem(`${PLACES}:${at}`) ?? "null");
-  if (typeof stored === "object" && stored !== null)
-    for (const [key, value] of Object.entries(stored)) if (isPlace(value)) places[key] = { offset: value.offset, count: value.count };
-  return places;
+const placeOf = (key: string): Place | undefined => {
+  const stored: unknown = JSON.parse(sessionStorage.getItem(`${PLACES}:${key}`) ?? "null");
+  return isPlace(stored) ? { offset: stored.offset, count: stored.count } : undefined;
 };
-const keepPlace = (at: string, key: string, place: Place) => {
-  sessionStorage.setItem(`${PLACES}:${at}`, JSON.stringify({ ...placesAt(at), [key]: place }));
+const keepPlace = (key: string, place: Place) => {
+  sessionStorage.setItem(`${PLACES}:${key}`, JSON.stringify(place));
   const stored: unknown = JSON.parse(sessionStorage.getItem(PLACES) ?? "[]");
-  const order = Array.isArray(stored) ? stored.filter((entry): entry is string => typeof entry === "string" && entry !== at) : [];
-  order.push(at);
-  for (const old of order.splice(0, Math.max(0, order.length - KEPT_ADDRESSES))) sessionStorage.removeItem(`${PLACES}:${old}`);
+  const order = Array.isArray(stored) ? stored.filter((entry): entry is string => typeof entry === "string" && entry !== key) : [];
+  order.push(key);
+  for (const old of order.splice(0, Math.max(0, order.length - KEPT_PLACES))) sessionStorage.removeItem(`${PLACES}:${old}`);
   sessionStorage.setItem(PLACES, JSON.stringify(order));
 };
-/** The address the page shows now. */
-const here = () => `${location.pathname}${location.search}`;
 
 /** Solid adapter for ui-sdk's one virtualizer; adds restoration, sticky heads and fixed-distance paging. */
 export const useVirtualRows = (options: {
@@ -213,39 +211,40 @@ export const useVirtualRows = (options: {
   let scroller: HTMLElement | undefined;
   let core: ReturnType<typeof createVirtualizer> | undefined;
   let frame = 0;
-  /** The list's last look: its offset and how many rows it held. */
+  /** The list's last look: its offset and how many rows it held, and the `restoreKey` it was shown under. */
   let saved: Place | undefined;
-  /**
-   * The address of the list shown, and the address last looked at. An address that changed without Back or Forward
-   * changed in place (`history.pushState`), and the list stands on it. After Back or Forward (`popstate`, or
-   * `ssr:nav-popstate` when the page swap of `@k2b/ssr/nav` takes the traversal) the list shown is still the one of its
-   * address, also while the next page loads and the person clicks or scrolls, until it goes or what it shows arrives:
-   * its rows are replaced (another first row or `restoreKey`), or the page swap put new content around it.
-   */
-  let address = "";
-  let seen = "";
-  let traversal = false;
-  const follow = () => {
-    const now = here();
-    if (now === seen) return;
-    seen = now;
-    address = now;
-    traversal = false;
+  let shownKey: string | undefined;
+  /** Keeps the list's last look under `key`. */
+  const keepUnder = (key: string | undefined) => {
+    if (!key || !saved || restore()) return;
+    try {
+      keepPlace(key, saved);
+    } catch {
+      /* Storage is optional. */
+    }
   };
-  const traversed = () => {
-    seen = here();
-    traversal = true;
-  };
-  const arrived = () => {
-    if (!traversal) return;
-    traversal = false;
-    // the last look of the rows that go stays with their address
-    save();
-    address = seen = here();
-  };
-  /** Which rows the list shows: its `restoreKey` and its first row; more pages at its end do not change it. */
-  const dataset = createMemo(() => `${options.restoreKey?.() ?? ""}\u0000${options.count() ? String(options.key?.(0)) : ""}`);
-  createComputed(on(dataset, () => untrack(arrived), { defer: true }));
+  // The app names what the list shows: the last look stays with the old name, and the list comes back to the new one's.
+  createComputed(
+    on(
+      () => options.restoreKey?.(),
+      (key) => {
+        if (!mounted()) return;
+        // (`on` with `defer` gives no previous value on its first change, so the list keeps its own)
+        keepUnder(shownKey);
+        shownKey = key;
+        saved = undefined;
+        let place: Place | undefined;
+        try {
+          place = key ? placeOf(key) : undefined;
+        } catch {
+          /* An unavailable snapshot keeps the list where it is. */
+        }
+        // the old name's restore, if one still runs, is over
+        setRestore(place);
+      },
+      { defer: true },
+    ),
+  );
   let recycling = false;
   let recycleVersion = 0;
   let retainedFocus: HTMLElement | undefined;
@@ -311,23 +310,13 @@ export const useVirtualRows = (options: {
     frame = 0;
     if (!scroller) return;
     setView({ top: Math.max(0, scroller.scrollTop - origin), height: scroller.clientHeight });
-    follow();
     saved = { offset: scroller.scrollTop, count: options.count() };
     sync();
   };
   const schedule = () => {
     if (!frame) frame = requestAnimationFrame(read);
   };
-  const save = () => {
-    const key = options.restoreKey?.();
-    if (!key || !saved || restore()) return;
-    follow();
-    try {
-      keepPlace(address, key, saved);
-    } catch {
-      /* Storage is optional. */
-    }
-  };
+  const save = () => keepUnder(options.restoreKey?.());
   onMount(() => {
     // An initially empty Table has no root yet. Its later client-only rows must start bounded,
     // rather than constructing the whole dataset before the new root can connect.
@@ -401,12 +390,11 @@ export const useVirtualRows = (options: {
         connect(chooseScroller());
         place();
       };
-      // set once, as the list mounts in the browser
-      if (!address) address = seen = here();
       const key = untrack(() => options.restoreKey?.());
+      shownKey = key;
       if (key) {
         try {
-          const place = placesAt(address)[key];
+          const place = placeOf(key);
           if (place) setRestore(place);
         } catch {
           /* An unavailable snapshot starts at the server's first page. */
@@ -416,13 +404,6 @@ export const useVirtualRows = (options: {
       measure();
       setMounted(true);
       window.addEventListener("pagehide", save);
-      window.addEventListener("popstate", traversed);
-      window.addEventListener("ssr:nav-popstate", traversed);
-      // a page swap that kept this list (its root is still in the page) brought what the list now shows
-      const swapped = () => {
-        if (root.isConnected) arrived();
-      };
-      window.addEventListener("ssr:nav-swapped", swapped);
       window.addEventListener("resize", measure);
       document.addEventListener("click", save, true);
       // Connecting observes the new scroller. Begun inside a delivery, a scroller above the delivered boxes stays
@@ -477,9 +458,6 @@ export const useVirtualRows = (options: {
         target?.removeEventListener("scroll", onScroll);
         target?.removeEventListener("scrollend", save);
         window.removeEventListener("pagehide", save);
-        window.removeEventListener("popstate", traversed);
-        window.removeEventListener("ssr:nav-popstate", traversed);
-        window.removeEventListener("ssr:nav-swapped", swapped);
         window.removeEventListener("resize", measure);
         document.removeEventListener("click", save, true);
         document.removeEventListener("focusin", focusIn);
