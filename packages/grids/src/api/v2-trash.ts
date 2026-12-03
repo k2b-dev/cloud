@@ -128,7 +128,7 @@ const v2TrashApi = new Hono<AuthContext>()
   )
   .delete(
     "/bases/:id/tables/:table/records/:record",
-    info("Permanently delete a trashed draft (Manage); historical audit images and backups remain", z.null()),
+    info("Remove a draft from trash (Manage); historical audit images and backups remain", z.null()),
     v("param", Record),
     v("query", z.object({ revision: z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER) }).strict()),
     async (c) => {

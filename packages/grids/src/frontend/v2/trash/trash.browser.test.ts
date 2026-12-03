@@ -49,9 +49,9 @@ const serve = async (tab: Page, initial: TrashView, answer?: (call: Call) => { s
   return calls;
 };
 const row = (tab: Page, name: string) => tab.locator(".k2-row").filter({ has: tab.getByText(name, { exact: true }) });
-const purge = async (tab: Page, name: string) => {
+const purge = async (tab: Page, name: string, base = false) => {
   await tab.getByRole("button", { name: `Weitere Aktionen: ${name}`, exact: true }).click();
-  await tab.getByRole("menuitem", { name: "Endgültig löschen", exact: true }).click();
+  await tab.getByRole("menuitem", { name: base ? "Endgültig löschen" : "Aus Papierkorb entfernen", exact: true }).click();
   return tab.getByRole("alertdialog");
 };
 
@@ -194,37 +194,43 @@ describe("Grids v2 trash", () => {
     }
   }, 60_000);
 
-  test("permanent deletion requires confirmation, preserves its fence and leaves guard failure retryable", async () => {
-    const page = trashFixture();
-    let calls: Call[] = [];
-    let deny = true;
-    const { context, tab, errors } = await openV2(phone, RECORDS, async (tab) => {
-      calls = await serve(tab, page, (call) =>
-        call.method === "DELETE" && deny ? { status: 503, json: { code: "PURGE_GUARD_UNAVAILABLE", message: "Unavailable" } } : undefined,
-      );
-    });
-    try {
-      const entry = page.entries[0]!;
-      let dialog = await purge(tab, entry.name);
-      expect(await dialog.innerText()).toContain("Historische Audit-Inhalte und Sicherungen");
-      await dialog.getByRole("button", { name: "Abbrechen", exact: true }).click();
-      expect(calls).toEqual([]);
-      dialog = await purge(tab, entry.name);
-      await shoot(tab, "trash-confirm-light-390");
-      await dialog.getByRole("button", { name: "Endgültig löschen", exact: true }).click();
-      await tab.getByText("Endgültiges Löschen ist derzeit nicht verfügbar.", { exact: false }).waitFor();
-      await row(tab, entry.name).waitFor();
-      await shoot(tab, "trash-error-light-390");
-      deny = false;
-      await tab.getByRole("button", { name: "Erneut versuchen", exact: true }).click();
-      await row(tab, entry.name).waitFor({ state: "detached" });
-      const writes = calls.filter((call) => call.method === "DELETE");
-      expect(writes).toHaveLength(2);
-      expect(writes[0]).toEqual(writes[1]);
-      expect(writes[0]?.query).toBe("?revision=3");
-      expect(errors).toEqual([]);
-    } finally {
-      await context.close();
+  test("removal from trash requires confirmation, keeps audit images explicit and leaves guard failure retryable", async () => {
+    for (const view of [wide, phone]) {
+      const page = trashFixture();
+      let calls: Call[] = [];
+      let deny = true;
+      const { context, tab, errors } = await openV2(view, RECORDS, async (tab) => {
+        calls = await serve(tab, page, (call) =>
+          call.method === "DELETE" && deny ? { status: 503, json: { code: "PURGE_GUARD_UNAVAILABLE", message: "Unavailable" } } : undefined,
+        );
+      });
+      try {
+        const entry = page.entries[0]!;
+        let dialog = await purge(tab, entry.name);
+        expect(await dialog.innerText()).toContain("Historische Audit-Inhalte und Sicherungen bleiben erhalten.");
+        expect(await dialog.innerText()).not.toContain("endgültig");
+        expect(await dialog.getByRole("heading").innerText()).toBe("Entwurf aus Papierkorb entfernen?");
+        expect(await dialog.innerText()).toContain(entry.name);
+        await dialog.getByRole("button", { name: "Abbrechen", exact: true }).click();
+        expect(calls).toEqual([]);
+        dialog = await purge(tab, entry.name);
+        await shoot(tab, `trash-confirm-light-${view.name}`);
+        await dialog.getByRole("button", { name: "Aus Papierkorb entfernen", exact: true }).click();
+        await tab.getByText("Das Entfernen ist derzeit nicht verfügbar.", { exact: false }).waitFor();
+        await row(tab, entry.name).waitFor();
+        await shoot(tab, `trash-error-light-${view.name}`);
+        deny = false;
+        await tab.getByRole("button", { name: "Erneut versuchen", exact: true }).click();
+        await row(tab, entry.name).waitFor({ state: "detached" });
+        await tab.getByText(`„${entry.name}“ wurde aus dem Papierkorb entfernt.`, { exact: true }).waitFor();
+        const writes = calls.filter((call) => call.method === "DELETE");
+        expect(writes).toHaveLength(2);
+        expect(writes[0]).toEqual(writes[1]);
+        expect(writes[0]?.query).toBe("?revision=3");
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
     }
   }, 60_000);
 
@@ -407,7 +413,7 @@ describe("Grids v2 trash", () => {
       });
     });
     try {
-      const dialog = await purge(tab, entry.name);
+      const dialog = await purge(tab, entry.name, true);
       expect(await dialog.innerText()).toContain("alle ihre Datensätze, Sicherungen und Generationen");
       await dialog.getByRole("button", { name: "Endgültig löschen", exact: true }).click();
       await row(tab, entry.name).getByText("Das Löschen wurde begonnen", { exact: false }).waitFor();

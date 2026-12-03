@@ -16,8 +16,12 @@ restore them. The **Drafts** and **Deleted bases** tabs switch between the
 two lists. The drafts tab keeps table selection in a menu below it.
 **Deleted bases** remains reachable when no active base remains; the drafts tab
 is then hidden. Each entry names who deleted it and
-when. Manage grants access to **Delete permanently**, which asks for
-confirmation and remains unavailable without a working retention guard.
+when. Manage grants access to **Remove from trash** for drafts and
+**Delete permanently** for bases. Both require confirmation and a working
+retention guard. Removing a draft prevents trash restoration; its audit
+images and backups remain. Erasing those contents requires a separate
+retention selection, an elapsed table period, hold checks and administrator
+confirmation. Expiration alone never erases them; audit metadata stays.
 
 ## HTTP routes
 

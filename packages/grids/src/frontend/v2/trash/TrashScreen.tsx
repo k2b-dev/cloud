@@ -45,6 +45,7 @@ export type TrashScreenProps = {
 export default function TrashScreen(props: TrashScreenProps) {
   const locale = useLocale();
   const t = () => trashMessages.resolve([locale()]).t;
+  const purgeLabel = () => (props.base ? t().removeDraft : t().purge);
   const [enabled, setEnabled] = createSignal(props.page !== null);
   const toast = useToast();
   const source = () => `${props.base?.id ?? "bases"}/${props.table?.name ?? ""}/${props.after ?? ""}`;
@@ -70,9 +71,9 @@ export default function TrashScreen(props: TrashScreenProps) {
       if (
         operation === "purge" &&
         !(await Dialog.confirm({
-          title: t().purgeQuestion({ name: entry.name }),
-          description: props.base ? t().purgeRecord : t().purgeBase,
-          confirm: t().purge,
+          title: props.base ? t().removeDraftQuestion : t().purgeQuestion({ name: entry.name }),
+          description: props.base ? t().purgeRecord({ name: entry.name }) : t().purgeBase,
+          confirm: purgeLabel(),
           cancel: t().cancel,
           danger: true,
         }))
@@ -86,10 +87,17 @@ export default function TrashScreen(props: TrashScreenProps) {
     ) => changeTrash(props.base?.id, props.table?.name, entry, operation, abortSignal),
     onSuccess: (_done, context) => {
       if (!context) return;
-      toast(context.operation === "restore" ? t().restored({ name: context.entry.name }) : t().purged({ name: context.entry.name }), {
-        status: "ok",
-        action: context.operation === "restore" ? { label: t().open, href: entryHref(context.entry) } : undefined,
-      });
+      toast(
+        context.operation === "restore"
+          ? t().restored({ name: context.entry.name })
+          : props.base
+            ? t().removedDraft({ name: context.entry.name })
+            : t().purged({ name: context.entry.name }),
+        {
+          status: "ok",
+          action: context.operation === "restore" ? { label: t().open, href: entryHref(context.entry) } : undefined,
+        },
+      );
       void items.refresh();
     },
     onError: (error, _context, run) => {
@@ -232,7 +240,7 @@ export default function TrashScreen(props: TrashScreenProps) {
                                     disabled={action.loading()}
                                     items={[
                                       {
-                                        label: t().purge,
+                                        label: purgeLabel(),
                                         icon: "trash",
                                         danger: true,
                                         disabled: action.loading(),
