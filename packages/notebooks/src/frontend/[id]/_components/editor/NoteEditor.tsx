@@ -18,7 +18,7 @@ import {
 import { extractNamedBlockSummaries, type NamedBlockSummary } from "@k2b/editor/markdown/lib/named-blocks";
 import { clipboard, files } from "@k2b/stdlib/browser";
 import { query } from "@k2b/stdlib/solid";
-import { Button, type DropdownItem, InlineGuidance, prompts, ScrollArea, TextInput, toast, useLocale } from "@k2b/ui";
+import { type DropdownItem, prompts, ScrollArea, TextInput, toast, useLocale } from "@k2b/ui";
 import { TextEditor } from "@k2b/ui/text-editor";
 import { type Accessor, createEffect, createSignal, type JSX, on, onCleanup, onMount, Show } from "solid-js";
 import { yCollab, ySyncAnnotation } from "y-codemirror.next";
@@ -98,7 +98,7 @@ import { formatBytes, insertAttachment, MAX_ATTACHMENT_SIZE_BYTES, maybeShrinkOv
 import EditorToolbar, { formattingKeymap, pillScrollPadding } from "./EditorToolbar";
 import { EmptyNoteTemplates } from "./EmptyNoteTemplates";
 import { caretFormat, sameCaretFormat, startTagAtEnd } from "./editor-actions";
-import { EditorNotice, NoteDropTarget } from "./editor-controls";
+import { DeviceNotice, EditorNotice, NoteDropTarget } from "./editor-controls";
 import { createLinkedHeadingJump, type LinkedHeading } from "./linked-heading";
 import { createNoteNavigationCoordinator, headingFromHash, resolveSameNotebookNoteTarget } from "./note-navigation";
 import { NOTE_PREVIEW_ID } from "./note-preview";
@@ -1587,77 +1587,65 @@ function EditorInstance(
         <Show when={deviceReady() && device().recovery && (props.readOnly || provider?.recoveryInput().text !== currentText())}>
           <TextInput multiline readOnly label={t().deviceCopyLabel} value={deviceReady() ? (provider?.recoveryInput().text ?? "") : ""} />
         </Show>
-        {/* Once sync ended, the red pill holds the device copy's actions; only a failing device store keeps this row.
-            k2b-ui gap: a v2 Notice holds at most two deeds, and this row offers up to four (retry, edit in this tab,
-            copy, keep or discard); v2 Input has no read-only mode for the device copy above, which must stay
-            selectable. The row and its field stay v1. */}
+        {/* Once sync ended, the red pill holds the device copy's actions; only a failing device store keeps this notice.
+            k2b-ui gap: v2 Input has no read-only mode for the device copy above, which must stay selectable, so its
+            field stays v1. */}
         <Show when={device().failed || (!syncEnded.ended() && (tabOnly() || device().recovery))}>
-          <div class="flex flex-wrap items-center gap-2 px-2 py-2" data-notebook-device-state>
-            <InlineGuidance
-              role={device().failed ? "alert" : "status"}
-              tone={device().failed ? "danger" : "warning"}
-              class="min-w-0 flex-1"
-            >
-              {deviceOpenError() === "access"
-                ? t().deviceAccessChanged
-                : tabOnly()
-                  ? t().deviceTabOnly
-                  : device().failed
-                    ? deviceOpenError() === "network"
-                      ? t().deviceOffline
-                      : deviceReady()
-                        ? t().deviceFailed
-                        : t().deviceOpeningFailed
-                    : deviceKept()
-                      ? t().deviceKept
-                      : t().deviceRecovery}
-            </InlineGuidance>
-            <Show when={tabOnly() && device().failed && deviceOpenError() !== "access"}>
-              <InlineGuidance role="alert" tone="warning">
-                {t().deviceTabRetryFailed}
-              </InlineGuidance>
-            </Show>
-            <Show when={device().failed}>
-              <Button
-                size="xs"
-                variant="ghost"
-                disabled={deviceOpening()}
-                onClick={() => void (documentClient ? documentClient.retry() : initializeDevice())}
-              >
-                {t().deviceRetry}
-              </Button>
-            </Show>
-            <Show when={device().failed && !deviceReady() && !props.readOnly && props.canWrite && deviceOpenError() !== "access"}>
-              <Button size="xs" variant="ghost" disabled={deviceOpening()} onClick={() => void editInTab()}>
-                {t().deviceEditInTab}
-              </Button>
-            </Show>
-            <Show when={!syncEnded.ended() && (tabOnly() || (deviceReady() && (device().pending || device().failed)))}>
-              <Button
-                size="xs"
-                variant="ghost"
-                onClick={() => void clipboard.copy((collabActive() ? provider?.recoveryInput().text : undefined) ?? currentText())}
-              >
-                {t().copyText}
-              </Button>
-            </Show>
-            <Show when={device().recovery}>
-              <Button
-                size="xs"
-                variant="ghost"
-                disabled={deviceKept() || !device().saved}
-                onClick={() =>
-                  void documentClient?.flush().then((saved) => {
-                    if (saved) setDeviceKept(true);
-                  })
-                }
-              >
-                {t().deviceKeep}
-              </Button>
-              <Button size="xs" variant="ghost" onClick={() => void discardDeviceInput()}>
-                {t().deviceDiscard}
-              </Button>
-            </Show>
+          <div data-notebook-device-state>
+            <DeviceNotice
+              bad={device().failed}
+              text={
+                deviceOpenError() === "access"
+                  ? t().deviceAccessChanged
+                  : tabOnly()
+                    ? t().deviceTabOnly
+                    : device().failed
+                      ? deviceOpenError() === "network"
+                        ? t().deviceOffline
+                        : deviceReady()
+                          ? t().deviceFailed
+                          : t().deviceOpeningFailed
+                      : deviceKept()
+                        ? t().deviceKept
+                        : t().deviceRecovery
+              }
+              note={tabOnly() && device().failed && deviceOpenError() !== "access" ? t().deviceTabRetryFailed : undefined}
+              deeds={[
+                ...(device().failed
+                  ? [
+                      {
+                        label: t().deviceRetry,
+                        disabled: deviceOpening(),
+                        onClick: () => void (documentClient ? documentClient.retry() : initializeDevice()),
+                      },
+                    ]
+                  : []),
+                ...(device().failed && !deviceReady() && !props.readOnly && props.canWrite && deviceOpenError() !== "access"
+                  ? [{ label: t().deviceEditInTab, disabled: deviceOpening(), onClick: () => void editInTab() }]
+                  : []),
+                ...(device().recovery
+                  ? [
+                      {
+                        label: t().deviceKeep,
+                        disabled: deviceKept() || !device().saved,
+                        onClick: () =>
+                          void documentClient?.flush().then((saved) => {
+                            if (saved) setDeviceKept(true);
+                          }),
+                      },
+                    ]
+                  : []),
+                ...(!syncEnded.ended() && (tabOnly() || (deviceReady() && (device().pending || device().failed)))
+                  ? [
+                      {
+                        label: t().copyText,
+                        onClick: () => void clipboard.copy((collabActive() ? provider?.recoveryInput().text : undefined) ?? currentText()),
+                      },
+                    ]
+                  : []),
+                ...(device().recovery ? [{ label: t().deviceDiscard, onClick: () => void discardDeviceInput() }] : []),
+              ]}
+            />
           </div>
         </Show>
         <Show

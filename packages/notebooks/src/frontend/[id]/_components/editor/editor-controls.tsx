@@ -1,4 +1,4 @@
-import { announce, Button, FileDropTarget, Notice, Popover, Tools } from "@k2b/ui/v2";
+import { type Action, announce, Button, FileDropTarget, type FourActions, Notice, Popover, Tools } from "@k2b/ui/v2";
 import { children, createEffect, type JSX, onMount, Show } from "solid-js";
 
 /**
@@ -90,4 +90,26 @@ const EditorNoticeBand = (props: {
  */
 export const NoteDropTarget = (props: { label: string; disabled: boolean; onFiles: (files: File[]) => void }) => (
   <FileDropTarget label={props.label} disabled={props.disabled} onFiles={(files) => props.onFiles(files)} />
+);
+
+/** Up to four deeds as a notice takes them; none gives none. */
+const upToFour = (list: readonly Action[]): FourActions | undefined => {
+  const [first, second, third, fourth] = list;
+  if (!first) return undefined;
+  if (!second) return [first];
+  if (!third) return [first, second];
+  if (!fourth) return [first, second, third];
+  return [first, second, third, fourth];
+};
+
+/**
+ * What this device could not save or still holds of the note: what went wrong (`bad`, an alert) or what waits, and up
+ * to four ways on, the first the one thing to do (try again, edit in this tab, keep the copy), then copy the text or
+ * discard. The device copy's text itself stands in its field above it.
+ */
+export const DeviceNotice = (props: { bad: boolean; text: string; note?: string; deeds: readonly Action[] }) => (
+  <Notice tone={props.bad ? "bad" : "warn"} deeds={upToFour(props.deeds)}>
+    {props.text}
+    <Show when={props.note}>{(note) => ` ${note()}`}</Show>
+  </Notice>
 );
