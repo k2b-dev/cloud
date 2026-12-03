@@ -40,13 +40,13 @@ export async function loadShares(
           (open.kind === "inbox" ? [open.scope] : open.items).slice(0, CONTENT_SHOWN).map((path) =>
             service
               .entry(call, { baseId: open.base.id, path })
-              .then((result) => [path, result.entry] as const)
+              .then((result) => result.entry)
               .catch(() => null),
           ),
         ),
       ])
     : [null, []];
-  const openEntries: Record<string, FileEntry> = Object.fromEntries(entries.flatMap((found) => (found ? [found] : [])));
+  const openEntries: FileEntry[] = entries.flatMap((found) => (found ? [found] : []));
   return {
     bases: bases.items,
     issues: bases.issues,

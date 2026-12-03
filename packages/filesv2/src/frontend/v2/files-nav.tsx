@@ -31,20 +31,23 @@ export function FilesNav(props: { bases: readonly BaseSummary[]; shareCount: num
   const t = useStartMessages();
   const locale = useLocale();
   const label = (base: BaseSummary) => baseLabel(base, { personal: t().personal }, locale());
-  const [children, setChildren] = createSignal<Record<string, { items: FileEntry[]; next: string | null }>>({});
+  // loaded folders by tree key; a Map, so no name of a folder can reach an inherited property
+  const [children, setChildren] = createSignal<ReadonlyMap<string, { items: FileEntry[]; next: string | null }>>(new Map());
   const loadFolders = async (key: string, after?: string) => {
     const { baseId, path } = splitKey(key);
     const response = await apiClient.bases[":baseId"].entries.$get({ param: { baseId }, query: { path, after, type: "directories" } });
     if (!response.ok) throw new Error(String(response.status));
     const page = await response.json();
-    setChildren((current) => ({
-      ...current,
-      [key]: { items: [...(after ? (current[key]?.items ?? []) : []), ...page.items.filter((entry) => entry.directory)], next: page.next },
-    }));
+    setChildren((current) =>
+      new Map(current).set(key, {
+        items: [...(after ? (current.get(key)?.items ?? []) : []), ...page.items.filter((entry) => entry.directory)],
+        next: page.next,
+      }),
+    );
   };
   const node = (baseId: string, entry: FileEntry): NavTreeNode => {
     const key = treeKey(baseId, entry.path);
-    const loaded = children()[key];
+    const loaded = children().get(key);
     return {
       key,
       label: entry.name,
@@ -56,7 +59,7 @@ export function FilesNav(props: { bases: readonly BaseSummary[]; shareCount: num
   const tree = () =>
     props.bases.map((base): NavTreeNode => {
       const key = treeKey(base.id, "");
-      const loaded = children()[key];
+      const loaded = children().get(key);
       return {
         key,
         label: label(base),
@@ -98,7 +101,7 @@ export function FilesNav(props: { bases: readonly BaseSummary[]; shareCount: num
             items: tree(),
             load: (key) => loadFolders(key),
             loadMore: (key) => {
-              const next = key ? children()[key]?.next : null;
+              const next = key ? children().get(key)?.next : null;
               return key && next ? loadFolders(key, next) : Promise.resolve();
             },
           }),

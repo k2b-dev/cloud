@@ -119,8 +119,10 @@ export default function FilesShares(props: FilesSharesProps) {
    * Whether a shared thing is a folder, from the data only: as it is now where it was read, else as recorded when the
    * link was made; an inbox fills a folder. undefined where neither says (older links): it then has no link.
    */
+  /** A shared thing as it was read now, by its path; a list, so no path can reach an inherited property. */
+  const readNow = (path: string) => props.openEntries.find((entry) => entry.path === path);
   const isFolder = (share: ShareView, path: string): boolean | undefined =>
-    props.openEntries[path]?.directory ??
+    readNow(path)?.directory ??
     share.targets?.find((target) => target.path === path)?.directory ??
     (share.kind === "inbox" ? true : undefined);
   /** What a link shares in one line: its one file or folder, several entries, or the folder an inbox fills. */
@@ -158,6 +160,23 @@ export default function FilesShares(props: FilesSharesProps) {
     ...(share.state === "active" ? [{ label: t().revoke, icon: "link-off", danger: true, onClick: () => askRevoke(share) }] : []),
   ];
 
+  /** A link's title, with a lock where it needs a password: in its row on every width. */
+  const titled = (share: ShareView) => (
+    <>
+      {share.title}
+      <Show when={share.passwordProtected}>
+        {" "}
+        <Icon name="lock" tone="muted" label={t().passwordProtected} />
+      </Show>
+    </>
+  );
+  /** A link's "…", at the small size of a row's deeds. */
+  const rowMenu = (share: ShareView) => (
+    <Tools>
+      <Menu variant="ghost" label={t().moreFor(share.title)} items={deeds(share)} />
+    </Tools>
+  );
+
   const columns: Column<ShareView>[] = [
     {
       title: t().link,
@@ -165,16 +184,7 @@ export default function FilesShares(props: FilesSharesProps) {
       width: { min: 200, default: 240 },
       mark: (share) => ({ icon: kindIcon(share), color: kindColor(share) }),
       cell: (share) => ({
-        lines: [
-          <>
-            {share.title}
-            <Show when={share.passwordProtected}>
-              {" "}
-              <Icon name="lock" tone="muted" label={t().passwordProtected} />
-            </Show>
-          </>,
-          `${kindWord(share)} · ${t().byYou}`,
-        ],
+        lines: [titled(share), `${kindWord(share)} · ${t().byYou}`],
       }),
     },
     {
@@ -190,11 +200,7 @@ export default function FilesShares(props: FilesSharesProps) {
       title: "",
       width: { fixed: 52 },
       align: "end",
-      cell: (share) => (
-        <Tools>
-          <Menu variant="ghost" label={t().moreFor(share.title)} items={deeds(share)} />
-        </Tools>
-      ),
+      cell: rowMenu,
     },
   ];
 
@@ -254,7 +260,7 @@ export default function FilesShares(props: FilesSharesProps) {
         <For each={pathsOf(share).slice(0, CONTENT_SHOWN)}>
           {(path) => {
             // the thing as it is now, with its picture and size where the server could read it
-            const found = props.openEntries[path];
+            const found = readNow(path);
             const sign = entrySign({ name: nameOf(path, share.base.name), directory: isFolder(share, path) ?? false });
             return (
               <Row
@@ -362,10 +368,12 @@ export default function FilesShares(props: FilesSharesProps) {
                 icon: "world-share",
                 text: search() ? t().noMatch(search()) : props.tab === "ended" ? t().emptyEnded : t().emptyActive,
               }}
+              // on the phone too, with its lock and its "…" (mockup v4, image 18 at 390)
               phone={(share) => ({
-                lines: [share.title, `${kindWord(share)} · ${content(share).name}`],
+                lines: [titled(share), `${kindWord(share)} · ${content(share).name}`],
                 mark: { icon: kindIcon(share), color: kindColor(share) },
                 time: expiry(share),
+                marks: rowMenu(share),
               })}
             />
           </Show>

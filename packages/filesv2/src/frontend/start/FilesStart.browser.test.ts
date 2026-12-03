@@ -293,6 +293,9 @@ const pageExpectations: Record<string, (page: Page, width: number) => Promise<vo
     if (width >= 600) await page.getByText("2 laufen in 3 Tagen ab").first().waitFor({ state: "visible" });
     // the ended links stand under their own tab
     expect(await page.getByText("Aufmaß für Monteur").filter({ visible: true }).count()).toBe(0);
+    // every row keeps its "…" and a link with a password its lock, on the phone too
+    await page.getByRole("button", { name: "Weitere Aktionen für Front für Kundin" }).first().waitFor({ state: "visible" });
+    await page.locator('[aria-label="Mit Passwort geschützt"]').filter({ visible: true }).first().waitFor({ state: "visible" });
   },
   "freigabe-offen": async (page) => {
     await page.getByText("Notiz für Besucher").filter({ visible: true }).first().waitFor({ state: "visible" });

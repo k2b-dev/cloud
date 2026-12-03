@@ -16,8 +16,8 @@ export type FilesSharesProps = {
   open: ShareView | null;
   /** Its accesses of the last 30 days; null when they could not be read. */
   access: ShareAccessCounts | null;
-  /** The first things it shares as they are now (name, size, preview), by path; a missing one is not there. */
-  openEntries: Record<string, FileEntry>;
+  /** The first things it shares as they are now (name, size, preview); one that could not be read is not there. */
+  openEntries: FileEntry[];
   /** The search over the links, from the address (`q`). */
   q: string;
   /** The server's time and zone, so the server and the browser show the same days and times. */

@@ -116,7 +116,7 @@ describe("the trash and the shares on v2", () => {
       { shareId: "s2", from: "2026-11-03", to: "2026-12-02" },
       { baseId: "werkstatt", path: "Projekte/Küche Lindqvist/Ansicht Front Eiche.jpg" },
     ]);
-    expect(Object.keys(open?.openEntries ?? {})).toEqual(["Projekte/Küche Lindqvist/Ansicht Front Eiche.jpg"]);
+    expect(open?.openEntries.map((entry) => entry.path)).toEqual(["Projekte/Küche Lindqvist/Ansicht Front Eiche.jpg"]);
     expect(ShareAccessInput.safeParse({ ...(asked[0] as object), shareId: crypto.randomUUID() }).success).toBe(true);
     expect((await loadShares(call, { ...options, open: null }, service()))?.access).toBeNull();
     const failed = await loadShares(call, { ...options, open: "s2" }, service(true));
@@ -170,7 +170,7 @@ describe("the trash and the shares on v2", () => {
       ...pages.sharesStates["freigabe-offen"]!(),
       page: { items: [share], next: null },
       open: share,
-      openEntries: {},
+      openEntries: [],
     });
     // a file without a dot opens beside its folder, a folder with a dot opens as a folder
     expect(html).toContain('href="/app/filesv2?base=werkstatt&amp;path=Doku&amp;file=Doku%2FREADME"');
@@ -178,6 +178,30 @@ describe("the trash and the shares on v2", () => {
     // what no data names gets no link at all
     expect(html).not.toContain("ohne+Art.txt");
     expect(html).toContain("ohne Art.txt");
+  });
+
+  test("a thing named like an inherited property of an object is looked up as itself", () => {
+    const base = pages.shareItems[1]!;
+    const share = { ...base, id: "s-proto", items: ["__proto__", "constructor"], targets: [{ path: "__proto__", directory: false }] };
+    const proto = {
+      name: "__proto__",
+      path: "__proto__",
+      directory: false,
+      size: 4_200_000,
+      modified: "2026-12-01T08:00:00Z",
+      revision: "r-proto",
+    };
+    const html = de(FilesShares, {
+      ...pages.sharesStates["freigabe-offen"]!(),
+      page: { items: [share], next: null },
+      open: share,
+      openEntries: [proto],
+    });
+    // the one read now opens as a file with its size; the other, known to no data, stands without a link
+    expect(html).toMatch(/href="\/app\/filesv2\?base=werkstatt[^"]*&amp;file=__proto__"/);
+    expect(html).toContain("4,2 MB");
+    expect(html).not.toContain("file=constructor");
+    expect(html).toContain("constructor");
   });
 
   test("a first page of links the server could not read waits for the browser instead of claiming a failure", () => {
