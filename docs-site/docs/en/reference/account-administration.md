@@ -5,7 +5,7 @@ section: Reference
 order: 1276
 description: Display account categories, manage Linux identities, and pair or remove a person's Cloud app devices through supported APIs.
 tags: [accounts, api, linux]
-updated: 2026-12-02
+updated: 2026-12-03
 ---
 
 # Account administration API
@@ -79,6 +79,20 @@ Core settings writes use the protected bulk
 route refuses `PUT /api/admin/core/settings/env/core/:key` with
 `400 CORE_SETTINGS_REQUIRED`; internal settings operations also refuse
 sign-in and administrator mapping keys with that code.
+
+Both refusals return this JSON body:
+
+```json
+{
+  "code": "CORE_SETTINGS_REQUIRED",
+  "message": "Use PUT /api/admin/core/settings with an updates object for Core settings."
+}
+```
+
+For other application-owned settings, the internal generic settings route
+keeps its existing `400` response,
+`{ "message": "This setting must be changed through its application API" }`.
+Write those settings through their owning application's API.
 
 `cld admin accounts sources list` reads the same state; JSON output includes
 the individual protected reports and warnings. It does not change ownership.

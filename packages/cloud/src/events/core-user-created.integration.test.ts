@@ -1,8 +1,11 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { suiteFor, testInfra, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
+import { migrateAccountAdmins } from "../../../core/src/migrate/core/account-admins";
+import { migrate as migrateAudit } from "../../../core/src/migrate/core/audit";
 import { migrate as migrateAuth } from "../../../core/src/migrate/core/auth";
 import { migrate as migrateEvents } from "../../../core/src/migrate/core/events";
 import { migrate as migrateLogging } from "../../../core/src/migrate/core/logging";
+import { migrate as migrateSettings } from "../../../core/src/migrate/core/settings";
 import type { AppEventEnvelope } from "../contracts/app-events";
 import { sql } from "../runtime/clients";
 import { freeipa } from "../server/services";
@@ -21,8 +24,9 @@ beforeAll(async () => {
   await migrateAuth();
   await migrateEvents();
   await migrateLogging();
-  await sql`CREATE SCHEMA settings`.simple();
-  await sql`CREATE TABLE settings.entries(key TEXT PRIMARY KEY,value TEXT NOT NULL)`.simple();
+  await migrateSettings();
+  await migrateAudit();
+  await migrateAccountAdmins();
 }, 30000);
 afterAll(async () => {
   if (database) {

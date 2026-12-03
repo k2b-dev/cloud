@@ -8,7 +8,7 @@ test("administrator readers use the account field, never directory groups or the
     if (/\.(?:test|integration|browser|behavior)\.|(?:test-)?fixture|\/migrate\//.test(path)) continue;
     const source = await Bun.file(`${root}/${path}`).text();
     // The setting remains registered, and its API explicitly refuses legacy writes.
-    if (!/\/(?:core-settings|admin-core-settings)\.ts$/.test(path) && /freeipa\.groups\.admin|groupsAdmin/.test(source))
+    if (!/\/(?:core-settings|admin-core-settings|settings-ops)\.ts$/.test(path) && /freeipa\.groups\.admin|groupsAdmin/.test(source))
       violations.push(path);
     if (/\b(?:u|users|row)\.admin\b/.test(source) || /SELECT\s+(?:(?:provider|profile|uid|id|mail)\s*,\s*)*admin\b/i.test(source))
       violations.push(path);

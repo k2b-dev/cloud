@@ -172,6 +172,8 @@ export const withAccountAdminTransaction = async <T>(
 ): Promise<T> => {
   try {
     return await db.begin(async (tx) => {
+      // Preserve FK key-share reads while device mutations hold their device rows.
+      // Non-key updates still serialize grants and the role check on these accounts.
       const users = await tx<{ is_admin: boolean; profile: string }[]>`SELECT u.is_admin,u.profile FROM auth.users u
         WHERE u.id=${userId}::uuid ${
           directoryMail === undefined
@@ -181,7 +183,7 @@ export const withAccountAdminTransaction = async <T>(
             (SELECT 1 FROM auth.users target WHERE target.id=${userId}::uuid AND target.source='freeipa'
               AND lower(trim(target.mail))=lower(trim(u.mail)))))`
         }
-        ORDER BY u.id FOR UPDATE`;
+        ORDER BY u.id FOR NO KEY UPDATE`;
       if (users.some((user) => user.is_admin && user.profile === "user")) throw new RetryAdminTransaction();
       return write(tx);
     });

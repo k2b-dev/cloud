@@ -10,6 +10,7 @@ import { readStates } from "../settings/store";
 import { adminMutation, listUsableAdmins, lockAdminsShared } from "./admin-guard";
 import { adminRolloutError } from "./admins";
 import { adminSql } from "./identity";
+import { applyConfirmedSourceAdmins } from "./source-admins";
 
 export type AdminSourcePreview = { granted: string[]; revoked: string[] };
 
@@ -155,11 +156,7 @@ export const changeSourceAdminOwner = async (
             // cannot reintroduce the previous mapping's claims afterwards.
             // The group projection can finish rebuilding without this lock. Do not
             // read it a second time and grant someone absent from the confirmation.
-            await tx`UPDATE auth.users u SET is_admin=d.admin,admin_claim=d.admin,
-              admin_observed_at=GREATEST(u.admin_observed_at,clock_timestamp())
-              FROM (SELECT id,(is_admin OR id=ANY(${sql.array(preview.granted, "uuid")}))
-                AND NOT id=ANY(${sql.array(preview.revoked, "uuid")} ) AS admin
-                FROM auth.users WHERE source='freeipa' FOR UPDATE) d WHERE u.id=d.id`;
+            await applyConfirmedSourceAdmins(tx, source, preview);
           } else await tx`UPDATE auth.users SET is_admin=admin_claim WHERE source=${source} AND is_admin IS DISTINCT FROM admin_claim`;
           for (const [action, ids] of [
             ["accounts.admin.granted", preview.granted],

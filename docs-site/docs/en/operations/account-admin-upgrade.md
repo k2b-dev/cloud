@@ -2,7 +2,7 @@
 title: Upgrade account administrator authority
 navTitle: Administrator upgrade
 section: Operations
-order: 1252
+order: 1261
 description: Preserve administrator access while rolling out account administrator fields.
 tags: [operations, accounts, migrations, freeipa]
 updated: 2026-12-02

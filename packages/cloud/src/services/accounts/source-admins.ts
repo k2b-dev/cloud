@@ -4,6 +4,21 @@ import { listUsableAdmins, lockAdmins, losesAdminInvariant } from "./admin-guard
 
 export type SourceAdminReport = { id: string; admin: boolean; observedAt: string };
 
+/** Caller holds the administrator lock and has confirmed this ownership preview.
+ * Stamp every claim so a delayed report cannot restore the previous mapping.
+ */
+export const applyConfirmedSourceAdmins = async (
+  tx: SQL,
+  source: string,
+  confirmed: { granted: string[]; revoked: string[] },
+): Promise<void> => {
+  await tx`UPDATE auth.users u SET is_admin=d.admin,admin_claim=d.admin,
+    admin_observed_at=GREATEST(u.admin_observed_at,clock_timestamp())
+    FROM (SELECT id,(is_admin OR id=ANY(${tx.array(confirmed.granted, "uuid")}))
+      AND NOT id=ANY(${tx.array(confirmed.revoked, "uuid")} ) AS admin
+      FROM auth.users WHERE source=${source} FOR UPDATE) d WHERE u.id=d.id`;
+};
+
 /** Caller owns a READ COMMITTED transaction. No directory calls belong inside it. */
 export const applySourceAdmins = async (tx: SQL, source: string, reports: SourceAdminReport[]): Promise<{ protected: string[] }> => {
   if (source === "core") throw new Error("Core administrator authority is managed on the account");
