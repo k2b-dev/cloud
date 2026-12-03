@@ -5,7 +5,7 @@ section: Operations
 order: 1163
 description: Check whether a mailbox server offers JMAP and which protocols Mail uses.
 tags: [mail, operations, protocols]
-updated: 2026-11-21
+updated: 2026-12-03
 ---
 
 # Mail connectors
@@ -21,7 +21,8 @@ minute. When the server limits requests (HTTP 429), every JMAP request of the
 account, body downloads included, waits as long as the server asks, up to
 15 minutes. A refused login (401) asks for a new login, and a refused account
 (403) asks for a new connection; neither repeats until the connection is checked
-again. Only tests queue this job.
+again. Only tests queue this job. Without a queued account job, its worker
+makes no database queries or provider requests.
 
 Each provider connection has an empty `jmap_origin` column for the JMAP server
 an operator approves later. Mail sends credentials only to that origin and

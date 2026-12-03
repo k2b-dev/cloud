@@ -276,7 +276,35 @@ suite("JMAP account job", () => {
     return { woken, restore: () => onParkedProviderWaiterWake(replaced) };
   };
 
-  // First in the file: the hydration runtime it starts finds no other account's work yet.
+  test("idle: starting and stopping without account jobs adds no SQL or provider work to a Mail read", async () => {
+    const messageId = crypto.randomUUID();
+    const loader = spyOn(accountAccess, "loadJmapAccountAccess");
+    const meter = await meterSql();
+    const read = async () => {
+      expect(await syncRuntime.canHydrateMessage(messageId), "ordinary Mail read: no matching message").toBeFalse();
+    };
+    try {
+      const baseline = await meter.during(read);
+      const withWorker = await meter.during(async () => {
+        await jmapAccountRuntime.start();
+        try {
+          await read();
+        } finally {
+          await jmapAccountRuntime.stop();
+        }
+      });
+      expect(baseline, "the ordinary read reaches Postgres").toHaveLength(1);
+      expect(withWorker, "an idle worker adds no SQL during startup, the read or shutdown").toEqual(baseline);
+      expect(loader.mock.calls, "no account access without a submitted job").toHaveLength(0);
+      expect(source.f.requests, "no provider traffic without a submitted job").toHaveLength(0);
+    } finally {
+      await jmapAccountRuntime.stop();
+      await meter.close();
+      loader.mockRestore();
+    }
+  }, 30_000);
+
+  // Before the remaining cases: the hydration runtime finds no earlier account's pending work.
   test("drain: submissions of one account join one turn; stopping waits for it, frees the lease and queues nothing after", async () => {
     source.f.close();
     source = await setup({ syncState: { version: 2, emailState: "Email:1", mailboxState: "Mailbox:1", scan: null } });
@@ -547,6 +575,8 @@ suite("JMAP account job", () => {
   }, 30_000);
 
   test("DATA-13: statements of a quiet turn, turns with one and seven new messages and a busy turn", async () => {
+    // Other cases retain the three-object limit to exercise continuation paging.
+    source.f.session.capabilities[JMAP_CORE].maxObjectsInGet = 7;
     await initialize();
     const measured: Record<keyof typeof JOB_STATEMENT_BUDGET, number> = { quiet: 0, newMail: 0, newMail7: 0, busy: 0 };
     const meter = await meterSql();
@@ -555,7 +585,16 @@ suite("JMAP account job", () => {
       change(message("SINGLE", "30"));
       measured.newMail = (await meter.during(() => turn("delta"))).length;
       for (let index = 0; index < 7; index++) change(message(`SEVEN${index}`, "40"));
-      measured.newMail7 = (await meter.during(() => turn("delta"))).length;
+      measured.newMail7 = (
+        await meter.during(async () => {
+          const batch = await turn("delta");
+          expect(batch.result, "budget: all seven arrivals fit in this turn").toMatchObject({
+            kind: "delta",
+            result: { status: "committed", hasMore: false, stats: { imported: 7 } },
+          });
+          expect(batch.next, "budget: no remaining page reserves the account lease").toBeNull();
+        })
+      ).length;
       const holder = await acquireProviderLease({
         resource: source.remoteResourceId,
         waiter: "commands:holder",
