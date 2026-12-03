@@ -2348,6 +2348,36 @@
   align-items: center;
   margin-right: -8px;
 }
+/* The search of a section's head (`SectionSearch`): its magnifier stands at the start of the head's end; open, its field
+   lies over the head's row from the head's text edge to its end, as high as a control, on the section's surface, so
+   the head keeps its height and nothing below moves. */
+.k2-ui .k2-sh {
+  position: relative;
+}
+.k2-ui .k2-sh-search {
+  display: flex;
+}
+.k2-ui .k2-sh-search-field {
+  position: absolute;
+  z-index: 1;
+  inset: 8px calc(var(--k2-edge) - 8px) 0 var(--k2-edge);
+  display: flex;
+  align-items: center;
+  background: var(--k2-surface);
+}
+.k2-ui .k2-sh-search-field > .k2-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+/* "Clear" is its own: the browser's second cross stays away */
+.k2-ui .k2-sh-search-field input::-webkit-search-cancel-button {
+  display: none;
+}
+/* what the open field covers is out of sight and out of the keyboard's way, in its place, so nothing moves: the
+   head's symbol, title, count and note, its deeds, the fold and the magnifier, never the field's own parts */
+.k2-ui .k2-sh:has(> .k2-sh-end > .k2-sh-search[data-open]) :is(h2, h3, .k2-icon, .k2-stile, .k2-sh-count, .k2-sh-meta, .k2-btn):not(.k2-sh-search-field *) {
+  visibility: hidden;
+}
 /* A section that can fold: its content stands in a body without a box of its own, so its rhythm and lines are those of
    any section; folded, the body is out of the page and the head stands alone above the section's line. The chevron
    points down while the section is open and turns while it is folded. */
@@ -2703,8 +2733,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Line 2 stays inside the row as the title does: words break where they may, and only a token wider than the line (a
+   code, an address without a break) breaks inside, so no text runs past the row's end. */
 .k2-ui .k2-row-l2 {
   grid-area: l2;
+  overflow-wrap: anywhere;
 }
 /* Line 2 reaches the end of the row while nothing stands beside it: only an end beside line 2 (a row with a time and
    two or three lines), or the marks of a row of two lines, keep it in its column. */
@@ -8568,6 +8601,42 @@
    keeps the phone's whole width */
 .k2-ui .k2-dialog[data-wide]:not([data-presentation="sheet"]) {
   width: 720px;
+}
+/* A dialog that is a whole task in columns (choosing files: places, a folder, what is open beside it). One fixed size,
+   so a folder that opens or a preview that loads moves nothing; the content lays out its columns and fills the body,
+   and each column scrolls on its own. The head and the foot stand over and under columns, so each gets its clear line
+   (rule 9: a head from its content). On the phone the sheet takes the window's height. */
+.k2-ui .k2-dialog[data-stage]:not([data-presentation="sheet"]) {
+  width: min(1120px, calc(100vw - 64px));
+  max-width: none;
+  height: min(720px, calc(100dvh - 64px));
+}
+.k2-ui .k2-dialog[data-stage][data-presentation="sheet"] {
+  height: calc(100dvh - 48px);
+}
+.k2-ui .k2-dialog[data-stage] > .k2-dialog-body {
+  flex: 1 1 auto;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+.k2-ui .k2-dialog[data-stage] > .k2-dialog-body > * {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.k2-ui .k2-dialog[data-stage] > [data-slot="head"] {
+  border-bottom: var(--k2-hairline);
+}
+.k2-ui .k2-dialog[data-stage] > [data-slot="foot"] {
+  border-top: var(--k2-hairline);
+}
+/* The foot's status: one quiet line before the buttons, which give it the room they do not need. */
+.k2-ui .k2-dialog-status {
+  flex: 1 1 auto;
+  min-width: 0;
+  font: var(--k2-t-row);
+  color: var(--k2-muted);
+  overflow-wrap: anywhere;
 }
 .k2-ui .k2-dialog > .k2-slot > .k2-bar {
   border-bottom: 0;

@@ -50,6 +50,11 @@ export type SectionProps = {
   meta?: string;
   /** At most two text buttons in the head; on the phone they keep only their symbol. */
   actions?: TwoActions;
+  /**
+   * A search of the section's rows in its head: a `SectionSearch`, a magnifier at the start of the head's end whose
+   * field opens in the head's row itself.
+   */
+  search?: JSX.Element;
   /** One sentence under the head that sums the section up. */
   summary?: JSX.Element;
   /**
@@ -89,6 +94,8 @@ export const Section = (incoming: SectionProps) => {
   const context = useContext(SectionLevel);
   const heading = () => `h${props.level ?? context}` as const;
   const summary = resolveChildren(() => props.summary);
+  // made once: read twice (whether the head has an end, and in it), the slot would make its search twice
+  const search = resolveChildren(() => props.search);
   // a section folds only where the caller holds its state; the others stay as they were, without a toggle or a body
   const fold = props.onOpenChange
     ? useDisclosure(() => ({
@@ -127,8 +134,9 @@ export const Section = (incoming: SectionProps) => {
             {props.meta}
           </span>
         </Show>
-        <Show when={props.actions?.length || fold}>
+        <Show when={search() || props.actions?.length || fold}>
           <span class="k2-sh-end">
+            {search()}
             <HeadActions actions={props.actions} />
             {fold && (
               <fold.Trigger

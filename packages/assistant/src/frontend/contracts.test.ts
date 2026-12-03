@@ -143,13 +143,13 @@ describe("Assistant frontend contracts", () => {
     const [page, tabs, activity, client] = await Promise.all([
       read("./v2/AssistantPrefsV2.tsx"),
       read("./v2/assistant-prefs-tabs.port.tsx"),
-      read("./AssistantMemoryLearningActivity.tsx"),
+      read("./v2/AssistantLearningActivityV2.tsx"),
       read("../api/client.ts"),
     ]);
 
     expect(page).toContain('label: text("Personalization")');
     expect(page).toContain("createPersonalization()");
-    expect(page).toContain("openAssistantMemoryLearningActivity");
+    expect(page).toContain("openLearningActivity");
     expect(page).toContain("<UnsavedBar");
     expect(page).toContain("confirmDiscardIfDirty");
     // Adding, editing and deleting an entry ask in v2 dialogs, never in v1's prompts.
@@ -162,8 +162,9 @@ describe("Assistant frontend contracts", () => {
     expect(activity).toContain("Personalization learning activity");
     expect(activity).toContain("Repeated workflow");
     expect(activity).toContain("Cloud resource");
-    expect(activity).toContain("View learning run details");
-    expect(activity).toContain("<DataTable");
+    expect(activity).toContain("Learning run details");
+    expect(activity).toContain("<List");
+    expect(activity).not.toContain("<Table");
     expect(client).toContain("listMemoryLearningRuns");
     expect(client).toContain("createMemory");
     expect(client).toContain("updateMemory");

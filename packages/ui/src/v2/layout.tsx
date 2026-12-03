@@ -83,15 +83,20 @@ const SeamGrip = (props: { grip: SeamGrip }) => {
     get rest() {
       return props.grip.rest;
     },
+    get onReset() {
+      return props.grip.onReset;
+    },
     direction: () => props.grip.direction(),
     measure: (element) => props.grip.measure(element),
     // read where it is used: a sidebar that becomes collapsible keeps its grip
     get collapse() {
       return props.grip.collapse;
     },
-    // the row of columns around the seam and every column in it
+    // the row of columns around the seam and every column in it; a `Seam` stands in a root of its own, whose parent is
+    // that row (a host of 1 px never changes size, so watching it would leave the grip's value behind its column)
     observe: (element) => {
-      const row = element.parentElement?.parentElement;
+      const seam = element.parentElement;
+      const row = seam?.parentElement?.classList.contains("k2-seam-host") ? seam.parentElement.parentElement : seam?.parentElement;
       return row ? [row, ...row.children] : [];
     },
   });
@@ -119,8 +124,13 @@ const PaneSeam = (props: { grip?: SeamGrip }) => (
 export type SeamProps = {
   /** The grip's name, such as the column's: "Breite der Trefferliste". */
   label: string;
-  /** The width of the column before the seam, in px. */
+  /** The width of the column before the seam, in px; with `after`, of the column after it. */
   value: number;
+  /**
+   * The width belongs to the column after the seam, such as a preview at the end of a row: it grows as the grip moves
+   * towards the start, and the arrow keys move the grip the way they point.
+   */
+  after?: boolean;
   /** Called with the new width while the grip moves, and with `reset` on Enter or a double click. */
   onChange: (px: number) => void;
   /** The narrowest the column gets. */
@@ -150,11 +160,11 @@ export const Seam = (incoming: SeamProps) => {
           width: { min: props.min, default: props.reset },
           value: () => props.value,
           onChange: (px) => props.onChange(px),
-          direction: () => 1,
+          direction: () => (props.after ? -1 : 1),
           measure: (grip) => {
             // grip → seam → this root, which stands between the two columns of the row
             const host = grip.parentElement?.parentElement;
-            const column = host?.previousElementSibling;
+            const column = props.after ? host?.nextElementSibling : host?.previousElementSibling;
             const row = host?.parentElement;
             if (!column || !row) return undefined;
             const now = column.getBoundingClientRect().width;
@@ -1005,6 +1015,9 @@ const SplitBody = (props: {
       width,
       value: () => moving.size?.() ?? width.default,
       onChange: (px) => moving.resize?.(px),
+      // where the width is kept (`persist`): back to the default, and the kept width is forgotten; elsewhere Enter puts
+      // the default back within the room there is
+      onReset: moving.persistence ? () => moving.resize?.(undefined) : undefined,
       rest: width.narrow === undefined ? undefined : { on: () => moving.size?.() === undefined, back: () => moving.resize?.(undefined) },
       direction: () => (moving === right ? -1 : 1),
       measure: () => {
