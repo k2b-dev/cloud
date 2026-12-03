@@ -21,8 +21,8 @@ const words = i18n.define({
   },
 });
 
-/** Address parameters the table's pages own beside the query: the view's kind, the week, the page of tiles. */
-export const VIEW_PAGE_PARAMS = ["art", "woche", "seite"] as const;
+/** Address parameters the table's pages own beside the query: the view's kind, the week, where the next tiles begin. */
+export const VIEW_PAGE_PARAMS = ["art", "woche", "nach"] as const;
 /** Names `defineListQuery` keeps for itself, and the page's own; a field of one of these names cannot be a filter. */
 const TAKEN = new Set<string>(["view", "q", "sort", "group", ...VIEW_PAGE_PARAMS]);
 

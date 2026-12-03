@@ -10,7 +10,7 @@ import type { ViewKind } from "./view-kind";
 export type ViewConfig = {
   /**
    * The view's filters, search, order and grouping as address text of the table's list query (`tableListQuery`), as
-   * `@k2b/ui` keeps a saved view: `lagerort=Regal%20B&sort=name:asc`. Empty: everything, newest first.
+   * `@k2b/ui` keeps a saved view: `lagerort=Regal%20B&sort=name.asc`. Empty: everything, newest first.
    */
   query?: string;
   /** The table's columns in this view, in order; without it every field shows. */

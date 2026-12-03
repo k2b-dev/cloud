@@ -31,6 +31,11 @@ const PageQuerySchema = z
       .optional(),
     group: name.optional(),
     offset: z.number().int().min(0).max(100_000).optional(),
+    /** The page after this record of the page before (`cursorOf` in engine/page.ts); records written meanwhile move nothing. */
+    after: z
+      .object({ sort: scalar, group: scalar.optional(), id: z.number().int().min(1) })
+      .strict()
+      .optional(),
     limit: z.number().int().min(1).max(1000).optional(),
   })
   .strict();

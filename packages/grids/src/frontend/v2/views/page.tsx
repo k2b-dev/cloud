@@ -4,8 +4,7 @@ import type { Context } from "hono";
 import { ssr } from "../../../config";
 import type { GridsBase, Row } from "../../../engine/base";
 import type { Table } from "../../../engine/model";
-import { type PageFilter, tablePage } from "../../../engine/page";
-import { gridsLive } from "../../../service/live";
+import { cursorOf, type PageCursor, type PageFilter, tablePage } from "../../../engine/page";
 import type { BaseCaller } from "../../../v2/access";
 import { getBase, openEngine, type V2Base } from "../../../v2/bases";
 import { people } from "../../../v2/people";
@@ -80,7 +79,7 @@ export async function resolveView<E extends AuthContext>(c: Context<E>): Promise
   const list = tableListQuery(table, locale);
   const viewQuery = view?.config.query ?? "";
   // the address's own query wins; an address that names only the view opens the view's query
-  const owned = [...params.keys()].some((name) => !["view", "art", "woche", "seite"].includes(name) && !name.startsWith("_"));
+  const owned = [...params.keys()].some((name) => !["view", "art", "woche", "nach"].includes(name) && !name.startsWith("_"));
   const state = list.parse(owned ? params : viewQuery).state;
   return {
     base: base.data,
@@ -106,6 +105,20 @@ const personIds = (table: Table, rows: Row[]) =>
     ),
   ) as string[];
 
+/** The cursor an address names (`nach`), as JSON text; anything else names none. */
+const cursorParam = (text: string | null): PageCursor | undefined => {
+  if (!text) return undefined;
+  try {
+    const value = JSON.parse(text) as Partial<PageCursor>;
+    const scalar = (v: unknown) => v === null || ["string", "number", "boolean"].includes(typeof v);
+    return typeof value.id === "number" && scalar(value.sort) && (value.group === undefined || scalar(value.group))
+      ? { sort: value.sort ?? null, ...(value.group === undefined ? {} : { group: value.group }), id: value.id }
+      : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 /** The days of the week that holds `day`, Monday first, as `YYYY-MM-DD`. */
 const weekOf = (day: string) => {
   const date = new Date(`${day}T12:00:00Z`);
@@ -118,8 +131,11 @@ const weekOf = (day: string) => {
   return { start: shift(0), end: shift(6), before: shift(-1), after: shift(7) };
 };
 
-/** A view of tiles or a calendar, from the records of its first page or its week. */
-export async function viewScreen<E extends AuthContext>(c: Context<E>, opened: OpenedView) {
+/**
+ * A view of tiles or a calendar, from the records of its first page or its week. `liveCursor`: where the base's live
+ * changes stand now (`gridsLive.cursor()`), taken by the page before it reads, so no change in between is lost.
+ */
+export async function viewScreen<E extends AuthContext>(c: Context<E>, opened: OpenedView, liveCursor?: string) {
   const locale = getLocale(c);
   const { t } = viewMessages.resolve([locale]);
   const params = new URL(c.req.url).searchParams;
@@ -127,7 +143,6 @@ export async function viewScreen<E extends AuthContext>(c: Context<E>, opened: O
   const summaries: ViewSummary[] = opened.views.length
     ? opened.views.map((view) => ({ id: view.id, name: view.name, kind: view.kind }))
     : [{ id: "", name: t.wholeTable, kind: "table" }];
-  const liveCursor = await gridsLive.cursor();
   const context = (page: { titles: RecordsContext["titles"] }, named: Map<string, { name: string }>): RecordsContext => ({
     baseId: opened.base.id,
     table: opened.table,
@@ -149,10 +164,18 @@ export async function viewScreen<E extends AuthContext>(c: Context<E>, opened: O
   };
 
   if (opened.kind === "tiles") {
-    const seite = Math.max(1, Math.trunc(Number(params.get("seite")) || 1));
-    const page = await tablePage(opened.engine, opened.table.name, { ...query, offset: (seite - 1) * TILE_PAGE, limit: TILE_PAGE });
+    // "Weitere zeigen" in a new tab: the page after the record the address names (`nach`)
+    const after = cursorParam(params.get("nach"));
+    const page = await tablePage(opened.engine, opened.table.name, { ...query, ...(after ? { after } : {}), limit: TILE_PAGE });
     const named = await people(personIds(opened.table, page.rows));
-    const tiles = { records: page.rows.map((row) => tileOf(row, context(page, named))), matching: page.matching, total: page.total, size: TILE_PAGE };
+    const last = page.rows.at(-1);
+    const tiles = {
+      records: page.rows.map((row) => tileOf(row, context(page, named))),
+      matching: page.matching,
+      total: page.total,
+      size: TILE_PAGE,
+      ...(last && page.rows.length === TILE_PAGE ? { next: cursorOf(query, last) } : {}),
+    };
     return () => (
       <Layout c={c} fullWidth ui="v2" title={opened.table.label}>
         <ViewScreen {...common} kind="tiles" tiles={tiles} />

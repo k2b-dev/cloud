@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { GridsBase } from "./base";
 import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
-import { tablePage } from "./page";
+import { cursorOf, type PageQuery, tablePage } from "./page";
+import type { BaseSchema } from "./model";
 import { GridsDbError, type Host } from "./store";
 
 const code = async (p: Promise<unknown>) =>
@@ -70,6 +71,89 @@ export function pageSuite(host: Host) {
       const many = Array.from({ length: 21 }, () => ({ field: "kind", in: ["invoice"] }));
       expect(await code(tablePage(base, "invoice", { filters: many }))).toBe("query");
       expect((await tablePage(base, "invoice", { limit: 5000 })).rows.length).toBeLessThanOrEqual(1000);
+    });
+    // parts with equal counts, without a count and without a kind, so every tie and empty value has to keep its place
+    const partsSchema: BaseSchema = {
+      version: 1,
+      tables: [
+        {
+          name: "part",
+          label: "Teile",
+          fields: [
+            { name: "name", type: "text" },
+            { name: "qty", type: "integer" },
+            { name: "kind", type: "select", options: ["a", "b"] },
+          ],
+          rules: {},
+        },
+      ],
+    };
+    const parts = async () => {
+      const base = await GridsBase.create(host, `pc${n++}`, partsSchema, frozenClock());
+      for (const [qty, kind] of [
+        [3, "a"],
+        [null, "b"],
+        [1, null],
+        [3, "b"],
+        [null, null],
+        [2, "a"],
+        [3, "a"],
+        [1, "b"],
+        [null, "a"],
+      ] as const)
+        await base.insert(anna, "part", { name: `p${qty}${kind}`, qty, kind });
+      return base;
+    };
+    /** Every page after the one before, by its last record, until none is left. */
+    const walk = async (base: GridsBase, query: PageQuery) => {
+      const ids: unknown[] = [];
+      let page = await tablePage(base, "part", { ...query, limit: 2 });
+      for (let pages = 0; page.rows.length && pages < 20; pages++) {
+        ids.push(...page.rows.map((row) => row.id));
+        page = await tablePage(base, "part", { ...query, limit: 2, after: cursorOf(query, page.rows.at(-1)!) });
+      }
+      return ids;
+    };
+
+    test("a page continues after the record the page before ended with, also over ties, empty values and groups", async () => {
+      const base = await parts();
+      for (const query of [
+        { sort: { field: "qty", direction: "asc" } },
+        { sort: { field: "qty", direction: "desc" } },
+        { sort: { field: "qty", direction: "asc" }, group: "kind" },
+        { sort: { field: "qty", direction: "desc" }, group: "kind" },
+        { sort: { field: "name", direction: "asc" } },
+        {},
+      ] satisfies PageQuery[]) {
+        const whole = await tablePage(base, "part", { ...query, limit: 100 });
+        expect(await walk(base, query)).toEqual(whole.rows.map((row) => row.id));
+      }
+      // empty values stand last in either direction, in the groups as in the order
+      const down = await tablePage(base, "part", { sort: { field: "qty", direction: "desc" }, limit: 100 });
+      const up = await tablePage(base, "part", { sort: { field: "qty", direction: "asc" }, group: "kind", limit: 100 });
+      expect(down.rows.slice(-3).map((row) => row.qty)).toEqual([null, null, null]);
+      expect(up.rows.at(-1)?.kind).toBeNull();
+      expect(up.groups.at(-1)?.key).toBeNull();
+    });
+
+    test("a record written between two pages moves nothing: no record twice, none left out", async () => {
+      const base = await parts();
+      const query: PageQuery = { sort: { field: "qty", direction: "desc" } };
+      const first = await tablePage(base, "part", { ...query, limit: 3 });
+      await base.insert(anna, "part", { name: "new", qty: 9, kind: "a" });
+      const next = await tablePage(base, "part", { ...query, limit: 100, after: cursorOf(query, first.rows.at(-1)!) });
+      const seen = [...first.rows, ...next.rows].map((row) => row.id);
+      expect(new Set(seen).size).toBe(seen.length);
+      expect(seen).toHaveLength(9);
+    });
+
+    test("a cursor names its group exactly when the page is grouped, and never comes with an offset", async () => {
+      const base = await parts();
+      const sort = { field: "qty", direction: "asc" } as const;
+      expect(await code(tablePage(base, "part", { sort, offset: 2, after: { sort: 1, id: 1 } }))).toBe("query");
+      expect(await code(tablePage(base, "part", { sort, group: "kind", after: { sort: 1, id: 1 } }))).toBe("query");
+      expect(await code(tablePage(base, "part", { sort, after: { sort: 1, group: "a", id: 1 } }))).toBe("query");
+      expect(await code(tablePage(base, "part", { sort, after: { sort: 1, id: 0 } }))).toBe("query");
     });
   });
 }

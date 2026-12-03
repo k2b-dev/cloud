@@ -12,7 +12,7 @@ import { v } from "./validator";
 const name = z.string().regex(/^[a-z][a-z0-9_]{0,62}$/);
 /**
  * A view keeps its filters, search, order and grouping as the address text of the table's page
- * (`lagerort=Regal%20B&sort=name:asc`); fields are named by their identifiers with `-` for `_`.
+ * (`lagerort=Regal%20B&sort=name.asc`); fields are named by their identifiers with `-` for `_`.
  */
 const ConfigSchema = z
   .object({

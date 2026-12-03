@@ -1,6 +1,7 @@
 import { type AuthContext, getLocale } from "@k2b/cloud/server";
 import { Layout } from "@k2b/cloud/ssr";
 import { ssr } from "../../../config";
+import { gridsLive } from "../../../service/live";
 import { INVOICE_VIEWS } from "../_fixtures/rechnungen";
 import { TABLE_CONFIGS, WERKSTATT } from "../_fixtures/werkstatt";
 import { invoicePage } from "./data";
@@ -17,7 +18,8 @@ export default ssr<AuthContext>(async (c) => {
   // a real base's view: tiles and calendars render here; the table kind waits for the engine's table view (slice 6b)
   const opened = await resolveView(c);
   if (opened instanceof Response) return opened;
-  if (opened && opened.kind !== "table") return viewScreen(c, opened);
+  // the live cursor before the records are read, so a change in between reaches the screen
+  if (opened && opened.kind !== "table") return viewScreen(c, opened, await gridsLive.cursor());
   const locale = getLocale(c);
   const config = c.req.param("baseId") === WERKSTATT.id && c.req.param("tableId") === "rechnungen" ? TABLE_CONFIGS.rechnungen : undefined;
   if (!config) return ssr.error(c, 404);

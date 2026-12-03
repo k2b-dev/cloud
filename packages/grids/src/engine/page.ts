@@ -23,8 +23,23 @@ export type PageQuery = {
   /** Records of the same value stand together, the groups in the order of their values. */
   group?: string;
   offset?: number;
+  /**
+   * The page after this record: its value in the sort field, its group's value when grouped, and its id, as the last
+   * row of the page before gave them. Records written in between do not move what comes next. Not with `offset`.
+   */
+  after?: PageCursor;
   limit?: number;
 };
+
+export type PageCursor = { sort: Scalar; group?: Scalar; id: number };
+type Scalar = string | number | boolean | null;
+
+/** Where the next page begins after `row` of a page asked with `query`. */
+export const cursorOf = (query: Pick<PageQuery, "sort" | "group">, row: Row): PageCursor => ({
+  sort: (row[query.sort?.field ?? "id"] ?? null) as Scalar,
+  ...(query.group ? { group: (row[query.group] ?? null) as Scalar } : {}),
+  id: Number(row.id),
+});
 
 export type PageGroup = { key: unknown; count: number; sums: Record<string, number> };
 export type Page = {
@@ -138,15 +153,44 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
   const offset = Math.trunc(query.offset ?? 0);
   if (!Number.isSafeInteger(offset) || offset < 0 || offset > OFFSET_MAX) refuse(`an offset lies between 0 and ${OFFSET_MAX}`);
 
+  // Empty values stand last in either direction, in groups as in the order, so a cursor's place is always defined.
+  const keys: { expr: string; asc: boolean; value: Scalar }[] = [];
+  const after = query.after;
+  if (after !== undefined) {
+    if (query.offset) refuse("a page continues after a record or at an offset, not both");
+    if (!Number.isSafeInteger(after.id) || after.id < 1) refuse("a cursor names a record id");
+    if (!!group !== (after.group !== undefined)) refuse("a cursor names its group exactly when the page is grouped");
+    const key = (column: string, asc: boolean, value: Scalar) => {
+      keys.push({ expr: `(${q(column)} IS NULL)`, asc: true, value: value === null ? 1 : 0 });
+      if (value !== null) keys.push({ expr: q(column), asc, value });
+    };
+    if (group) key(group.name, true, after.group ?? null);
+    key(sortColumn.name, direction === "ASC", after.sort);
+    keys.push({ expr: "id", asc: direction === "ASC", value: after.id });
+  }
+  const continues = keys.length
+    ? `(${keys
+        .map((k, i) =>
+          [...keys.slice(0, i).map((e) => `${e.expr} = ${bind(e.value)}`), `${k.expr} ${k.asc ? ">" : "<"} ${bind(k.value)}`].join(" AND "),
+        )
+        .join(" OR ")})`
+    : "";
+
   const numbers = [...cols.values()].filter((c) => c.kind === "number" && c.name !== "revision");
-  const order = [group ? `${q(group.name)} ASC` : "", `${q(sortColumn.name)} ${direction}`, `id ${direction}`].filter(Boolean).join(", ");
+  const order = [
+    group ? `(${q(group.name)} IS NULL), ${q(group.name)} ASC` : "",
+    `(${q(sortColumn.name)} IS NULL), ${q(sortColumn.name)} ${direction}`,
+    `id ${direction}`,
+  ]
+    .filter(Boolean)
+    .join(", ");
   const rowObject = [...cols.values()]
     .map((c) => `'${c.name.replace(/'/g, "''")}', ${c.kind === "json" ? `json(${q(c.name)})` : q(c.name)}`)
     .join(", ");
   const groups = group
     ? `json((SELECT json_group_array(json_object('key', g, 'count', n${numbers.map((c) => `, 's_${c.name}', ${q(`s_${c.name}`)}`).join("")}))
         FROM (SELECT ${q(group.name)} AS g, count(*) AS n${numbers.map((c) => `, coalesce(sum(${q(c.name)}), 0) AS ${q(`s_${c.name}`)}`).join("")}
-          FROM f GROUP BY g ORDER BY g)))`
+          FROM f GROUP BY g ORDER BY (g IS NULL), g)))`
     : "json('[]')";
   // Titles of the records the page points to, for every reference field whose table has a title.
   const titles = t.fields.flatMap((f) => {
@@ -161,7 +205,7 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
   });
   // rsql's SQLite drops the JSON mark of a value that comes out of a subquery; json(…) sets it again, so the parts nest.
   const sql = `WITH b AS (${base.selectSql(table)}), f AS (SELECT * FROM b${where.length ? ` WHERE ${where.join(" AND ")}` : ""}),
-    pg AS (SELECT * FROM f ORDER BY ${order} LIMIT ${bind(limit)} OFFSET ${bind(offset)})
+    pg AS (SELECT * FROM f${continues ? ` WHERE ${continues}` : ""} ORDER BY ${order} LIMIT ${bind(limit)} OFFSET ${bind(offset)})
     SELECT json_object(
       'total', (SELECT count(*) FROM ${q(table)}),
       'matching', (SELECT count(*) FROM f),

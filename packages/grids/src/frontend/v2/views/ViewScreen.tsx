@@ -2,6 +2,7 @@ import { type FilterBarViews, ListOrder, useLocale, useToast } from "@k2b/ui/v2"
 import type { SavedListView, ViewStore } from "@k2b/ui/v2/list-query";
 import { createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import type { Table } from "../../../engine/model";
+import { cursorOf, type PageCursor } from "../../../engine/page";
 import GridsV2Frame from "../_frame/GridsV2Frame";
 import CalendarScreen from "../calendar/CalendarScreen";
 import { type CalendarEntry, dayOf } from "../calendar/calendar-model";
@@ -32,7 +33,7 @@ export type ViewScreenProps = {
   /** May change views and records (Write). */
   writable: boolean;
   liveCursor?: string;
-  tiles?: { records: TileRecord[]; matching: number; total: number; size: number };
+  tiles?: { records: TileRecord[]; matching: number; total: number; size: number; next?: PageCursor };
   calendar?: { week: string; now: string; timeZone: string; entries: CalendarEntry[] };
 };
 
@@ -52,9 +53,11 @@ export default function ViewScreen(props: ViewScreenProps) {
   const [state, setState] = createSignal<TableListState>(list().parse(props.query).state);
   const [tiles, setTiles] = createSignal(props.tiles?.records ?? []);
   const [matching, setMatching] = createSignal(props.tiles?.matching ?? 0);
+  const [next, setNext] = createSignal(props.tiles?.next);
   const [entries, setEntries] = createSignal(props.calendar?.entries ?? []);
   const tablePath = v2Paths.table(props.base.id, props.table.name);
   const viewState = () => list().parse(props.viewQuery).state;
+  const size = () => props.tiles?.size ?? 48;
 
   const savedKind = () => props.views.find((view) => view.id === props.view)?.kind ?? "table";
   /** The address of a state of this view; `art` stays while the view shows another kind than its own. */
@@ -79,21 +82,24 @@ export default function ViewScreen(props: ViewScreenProps) {
 
   // the tiles: a state's first page, then the pages after it
   let loading: AbortController | undefined;
-  const load = async (next: TableListState, size = props.tiles?.size ?? 48, offset = 0) => {
+  const load = async (state: TableListState, opts: { limit?: number; after?: PageCursor } = {}) => {
     loading?.abort();
     const controller = new AbortController();
     loading = controller;
+    const query = pageQueryOf(props.table, state);
     try {
       const page = await viewsApi.page(
         props.base.id,
         props.table.name,
-        { ...pageQueryOf(props.table, next), offset, limit: size },
+        { ...query, ...(opts.after ? { after: opts.after } : {}), limit: opts.limit ?? size() },
         t().loadFailed,
         controller.signal,
       );
       const records = page.rows.map((row) => tileOf(row, context(page.people, page.titles)));
-      setTiles((current) => (offset === 0 ? records : [...current, ...records]));
+      setTiles((current) => (opts.after ? [...current, ...records] : records));
       setMatching(page.matching);
+      const last = page.rows.at(-1);
+      setNext(last ? cursorOf(query, last) : undefined);
     } catch (error) {
       if (!controller.signal.aborted) toast(error instanceof Error ? error.message : t().loadFailed, { status: "bad" });
     }
@@ -189,7 +195,6 @@ export default function ViewScreen(props: ViewScreenProps) {
     newRecord: `${tablePath}/neu`,
     ...(props.writable ? { newView: () => void newView() } : {}),
   };
-  const size = () => props.tiles?.size ?? 48;
   return (
     <GridsV2Frame
       base={props.base}
@@ -202,7 +207,7 @@ export default function ViewScreen(props: ViewScreenProps) {
               cursor: props.liveCursor,
               // what shows now, again: the tiles loaded so far, or the calendar's week from the server
               refresh: async () => {
-                if (props.kind === "tiles") await load(state(), Math.min(Math.max(tiles().length, size()), 1000));
+                if (props.kind === "tiles") await load(state(), { limit: Math.min(Math.max(tiles().length, size()), 1000) });
                 else location.reload();
               },
             }
@@ -235,8 +240,11 @@ export default function ViewScreen(props: ViewScreenProps) {
           views={views}
           tiles={tiles()}
           shown={matching()}
-          more={tiles().length < matching() ? address(state(), { seite: String(Math.floor(tiles().length / size()) + 1) }) : undefined}
-          onMore={() => void load(state(), size(), tiles().length)}
+          more={(() => {
+            const after = next();
+            return after && tiles().length < matching() ? address(state(), { nach: JSON.stringify(after) }) : undefined;
+          })()}
+          onMore={() => void load(state(), { after: next() })}
         />
       ) : (
         <CalendarScreen
