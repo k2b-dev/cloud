@@ -1417,8 +1417,8 @@ describe("Assistant on v2", () => {
         await context.close();
       }
     }, 60_000);
-  // The Skill link's dialog keeps the focus as it moves between the editor and the list, can be closed from the list,
-  // and asks before Escape throws away a change, on the page and in the side panel.
+  // The Skill link's dialog places the focus once the next view's data is there, leaves it where the person moved it
+  // while that loaded, can be closed from its list, and asks before Escape throws away a change; page and panel.
   for (const [view, path] of [
     [wide, "/app/assistant"],
     [panelViews[1]!, "/app/assistant/panel"],
@@ -1427,7 +1427,23 @@ describe("Assistant on v2", () => {
       const { context, page, errors } = await open(view, `${path}?skill=skill-0`, {});
       try {
         let saves = 0;
-        await page.route(`${ORIGIN}/api/ai/skills/skill-0`, (route) => {
+        // Reads the test holds back: the list's, and the editor's when it opens from the list.
+        let holdList = false;
+        let holdEditor = false;
+        let releaseList = () => {};
+        let releaseEditor = () => {};
+        await page.route(`${ORIGIN}/api/ai/skills`, async (route) => {
+          if (route.request().method() === "GET" && holdList)
+            await new Promise<void>((resolve) => {
+              releaseList = resolve;
+            });
+          return route.fallback();
+        });
+        await page.route(`${ORIGIN}/api/ai/skills/skill-0`, async (route) => {
+          if (route.request().method() === "GET" && holdEditor)
+            await new Promise<void>((resolve) => {
+              releaseEditor = resolve;
+            });
           if (route.request().method() !== "PUT") return route.fallback();
           saves++;
           const body = route.request().postDataJSON() as { name: string; description: string; instructions: string };
@@ -1437,10 +1453,15 @@ describe("Assistant on v2", () => {
         });
         const dialog = page.locator("dialog[open], [role=dialog]").last();
         const name = dialog.locator("input").first();
-        await page.waitForFunction(() =>
-          [...document.querySelectorAll<HTMLInputElement>("dialog input, [role=dialog] input")].some(
-            (field) => field.value === "angebote-pruefen",
-          ),
+        const focused = () =>
+          page.evaluate(() => ({
+            skill: document.activeElement?.getAttribute("data-skill") ?? null,
+            value: (document.activeElement as HTMLInputElement | null)?.value ?? null,
+            tag: document.activeElement?.tagName ?? null,
+          }));
+        // Opened by the link: the focus is in the name field before anyone types.
+        await page.waitForFunction(
+          () => document.activeElement?.tagName === "INPUT" && (document.activeElement as HTMLInputElement).value === "angebote-pruefen",
         );
         // Escape with a change asks first; keeping the change keeps the editor and the words.
         await name.fill("angebote-pruefen-neu");
@@ -1453,15 +1474,34 @@ describe("Assistant on v2", () => {
         await question.getByRole("button", { name: "Abbrechen" }).click();
         await question.waitFor({ state: "detached" });
         expect(await name.inputValue()).toBe("angebote-pruefen-neu");
-        // Cancel (after discarding the change) leads to the list, with the focus on the Skill that was open.
+        // Cancel (after discarding the change) leads to the list; the focus waits for the list's answer and then lands on
+        // the Skill that was open.
+        holdList = true;
         await dialog.getByRole("button", { name: "Abbrechen", exact: true }).click();
         await page.getByRole("button", { name: "Verwerfen" }).click();
+        await dialog.getByRole("heading", { name: "Skills" }).waitFor();
+        await page.waitForTimeout(300);
+        expect((await focused()).skill).toBeNull();
+        holdList = false;
+        releaseList();
         await page.waitForFunction(() => document.activeElement?.getAttribute("data-skill") === "skill-0");
-        // The list's Skill opens the editor again, with the focus in its first field.
+        // The list's Skill opens the editor again. While it loads the person moves the focus to the close button; when the
+        // editor stands, the focus stays where they put it.
+        holdEditor = true;
         await page.locator('[data-skill="skill-0"]').click();
-        await page.waitForFunction(
-          () => document.activeElement?.tagName === "INPUT" && (document.activeElement as HTMLInputElement).value === "angebote-pruefen",
+        await page.waitForTimeout(200);
+        await dialog.locator("button").first().focus();
+        await page.keyboard.press("Shift+Tab");
+        const moved = await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 80) ?? null);
+        holdEditor = false;
+        releaseEditor();
+        await page.waitForFunction(() =>
+          [...document.querySelectorAll<HTMLInputElement>("dialog input, [role=dialog] input")].some(
+            (field) => field.value === "angebote-pruefen",
+          ),
         );
+        await page.waitForTimeout(300);
+        expect(await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 80) ?? null)).toBe(moved);
         // Save leads to the list too, with the focus on the saved Skill.
         await name.fill("angebote-pruefen");
         const description = dialog.locator("textarea, input").nth(1);
