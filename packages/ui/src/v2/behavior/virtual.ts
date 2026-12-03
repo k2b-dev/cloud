@@ -316,7 +316,9 @@ export const useVirtualRows = (options: {
   const schedule = () => {
     if (!frame) frame = requestAnimationFrame(read);
   };
-  const save = () => keepUnder(options.restoreKey?.());
+  // under the key its last look was shown under: a new key and the list's end can come in one batch, and the cleanup
+  // then already reads the new key
+  const save = () => keepUnder(shownKey);
   onMount(() => {
     // An initially empty Table has no root yet. Its later client-only rows must start bounded,
     // rather than constructing the whole dataset before the new root can connect.
