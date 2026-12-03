@@ -18,7 +18,8 @@ const mockup: Record<number, Record<string, [selector: string, box: string]>> = 
     row: ['[data-k2-part="List"] > [data-k2-part="Row"]', "250,177 432x73"],
     hero: ['[data-k2-part="Pane"]:not([data-detail]) > [data-slot="head"] .mhero', "250,57 432x68"],
     readerHead: ['[data-k2-part="Pane"][data-detail] > [data-slot="head"] .ohead', "683,57 692x136"],
-    brief: ['[data-k2-part="Pane"][data-detail] .brief', "703,207 652x82"],
+    // "Kurz gesagt" as the band of cloud-dev/mail-composer-v4 v2: right under the reader's head, its whole width
+    brief: ['[data-k2-part="Pane"][data-detail] .brief', "683,193 692x100"],
     listGrip: ['[data-k2-part="Pane.Split"] .k2-grip', "677,460 11x20"],
   },
   390: {
@@ -1636,6 +1637,63 @@ describe("Mail on the v2", () => {
       }
     }, 60_000);
   }
+
+  // Composer v4 (cloud-dev/mail-composer-v4 v2): "Kurz gesagt" is a flat band in Gustav's plum across the reader, and
+  // the reply's band stands right under it. `MAIL_V2_SCREENSHOTS=<dir>` keeps light pictures for review.
+  for (const width of [1440, 390] as const)
+    test(`at ${width} px the summary is a flat band in Gustav's plum, the reply right under it`, async () => {
+      const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, width);
+      const shots = process.env.MAIL_V2_SCREENSHOTS;
+      try {
+        const brief = page.locator('[data-k2-part="Canvas"] .brief');
+        await brief.waitFor();
+        await settled(page);
+        if (shots) await page.screenshot({ path: `${shots}/brief-light-${width}.png` });
+        const band = await page.evaluate(() => {
+          const element = document.querySelector<HTMLElement>('[data-k2-part="Canvas"] .brief')!;
+          const box = element.getBoundingClientRect();
+          const thread = element.closest(".mail-rp.thread")!.getBoundingClientRect();
+          const style = getComputedStyle(element);
+          // the AI's colours as the v2 tokens resolve them on this page
+          const probe = document.createElement("span");
+          probe.style.cssText = "color: var(--k2-ai); background: var(--k2-ai-tint)";
+          element.append(probe);
+          const ai = getComputedStyle(probe);
+          const tokens = { ink: ai.color, tint: ai.backgroundColor };
+          probe.remove();
+          const title = element.querySelector(".bh b")!;
+          const reply = document.querySelector('[data-k2-part="Canvas"] .reply');
+          return {
+            tone: element.classList.contains("ai"),
+            left: box.left - thread.left,
+            width: box.width - thread.width,
+            radius: style.borderTopLeftRadius,
+            side: style.borderLeftWidth,
+            under: style.borderBottomWidth,
+            tint: style.backgroundColor === tokens.tint,
+            ink: getComputedStyle(title).color === tokens.ink,
+            // the reply's band begins where the summary's ends
+            // (on the phone the resting reply gives way to the reader's foot)
+            replyUnder:
+              reply && getComputedStyle(reply).display !== "none" ? Math.round(reply.getBoundingClientRect().top - box.bottom) : null,
+          };
+        });
+        expect(band).toEqual({
+          tone: true,
+          left: 0,
+          width: 0,
+          radius: "0px",
+          side: "0px",
+          under: "1px",
+          tint: true,
+          ink: true,
+          replyUnder: width < 768 ? null : 0,
+        });
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
 
   // Composer v4 (cloud-dev/mail-composer-v4 v2): the reply is a band across the reader with no frame; it grows with
   // its text, the reader scrolls, and the foot with Send stays at the bottom of the view with only a 1 px line.
