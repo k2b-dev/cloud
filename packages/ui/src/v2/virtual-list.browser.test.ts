@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { resolve } from "node:path";
+import type { Page } from "playwright";
 import { browserName, settled } from "../../test/browser";
 import { scroll, scroller, server, withPage } from "../../test/virtual-list.browser-harness";
 import { checkVirtualScrollBudget } from "../../test/virtual-list-scroll.browser-harness";
