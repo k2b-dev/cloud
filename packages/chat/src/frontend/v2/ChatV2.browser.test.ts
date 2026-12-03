@@ -424,6 +424,26 @@ const placeWithDiscussions = (name: string) => {
   return { place, threads };
 };
 
+test("choosing a discussion in a place's menu opens it and puts the focus on its way back", async () => {
+  const { place, threads } = placeWithDiscussions("Ausstellung Menü");
+  const { page, errors, close } = await load(`/app/chat/c/${place}/t/general`, 1440, 900);
+  try {
+    const head = page.locator('[data-k2-part="Pane"][data-detail] [data-slot="head"]');
+    await head.getByRole("button", { name: "General", exact: true }).click();
+    await settled(page);
+    await page.getByRole("menuitemradio", { name: /^Besichtigung/ }).press("Enter");
+    await page.waitForURL(new RegExp(`/app/chat/c/${place}/t/${threads[1]}$`));
+    // The menu went with the stream it stood in; the focus is on the discussion's way back, not on the page.
+    await page.waitForFunction(() => {
+      const active = document.activeElement;
+      return active !== document.body && active?.closest('[data-k2-part="Pane"][data-detail]') !== null;
+    });
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
 // B (study v2-chat-threads-study, Valentin's v8 comment on the discussions column): a place has no column of its own.
 // Its "General" stream holds its discussions as cards at their last activity; a card opens the discussion as a page
 // of its own in the stream's place, on every screen, whose way back leads to the place.

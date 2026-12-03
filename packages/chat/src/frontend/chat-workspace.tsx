@@ -1730,6 +1730,22 @@ export function ChatWorkspaceView(
     else navigate(viewHref(threadsPageHref(id)), { scroll: "preserve" });
   };
   /** Opens another part of the open chat, from the list, the picker, a thread chip, or a new thread. */
+  /**
+   * After a choice whose menu went with the page it opened (a place's discussion): the focus left on the page moves to
+   * the way back of the open detail, once the detail drew it.
+   */
+  const focusOpened = (frames = 10) =>
+    requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (active && active !== document.body && active instanceof HTMLElement && active.checkVisibility()) return;
+      const back = [
+        ...document.querySelectorAll<HTMLElement>(
+          '[data-k2-part="Pane"][data-detail] > :is(.k2-pane-back, [data-slot="head"]) :is(a[href], button)',
+        ),
+      ].find((element) => element.checkVisibility());
+      if (back) back.focus({ preventScroll: true });
+      else if (frames > 0) focusOpened(frames - 1);
+    });
   const openView = async (id: string, view: ThreadView, navigation?: LinkNavigateEvent, message?: string) => {
     // A thread opened from the directory traverses back to that entry, also with Info above the thread.
     const options = { scroll: "preserve" as const, state: { threadFromPage: route().threads && route().panel === null } };
@@ -3618,8 +3634,9 @@ export function ChatWorkspaceView(
       {
         title: t().systemChats,
         choice: view,
-        // a choice's entries are options, which follow no link of their own
-        onChoose: (value: string) => void openView(current.id, value),
+        // a choice's entries are options, which follow no link of their own; the discussion takes the menu's place, so
+        // the focus moves to its way back
+        onChoose: (value: string) => void openView(current.id, value).then(() => focusOpened()),
         items: [
           {
             label: viewName("general", openChat()?.threads ?? null, t()),
