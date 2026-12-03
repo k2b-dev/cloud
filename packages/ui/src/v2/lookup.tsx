@@ -1,4 +1,5 @@
 import { createEffect, createMemo, createSignal, createUniqueId, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
+import { useCoreBehaviorMessages } from "./behavior/core-messages";
 import { useListbox } from "./behavior/lists";
 import { useBehaviorMessages } from "./behavior/messages";
 import { useFilterMessages } from "./filter-messages";
@@ -66,6 +67,7 @@ export const Lookup = (incoming: LookupProps) => {
   const props = safeProps(incoming);
   const t = useFilterMessages();
   const said = useBehaviorMessages();
+  const shared = useCoreBehaviorMessages();
   const limit = () => Math.min(Math.max(props.limit ?? 8, 1), 50);
   const [query, setQuery] = createSignal("");
   const [phase, setPhase] = createSignal<Phase>("idle");
@@ -194,7 +196,7 @@ export const Lookup = (incoming: LookupProps) => {
     target?.focus();
   };
   const announcement = () => {
-    if (phase() === "loading" && slow()) return said().loading;
+    if (phase() === "loading" && slow()) return shared().loading;
     if (phase() !== "done") return "";
     return offered().length ? said().listResults({ count: offered().length }) : said().listEmpty;
   };
