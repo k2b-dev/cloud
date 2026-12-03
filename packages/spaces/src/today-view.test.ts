@@ -1,9 +1,12 @@
-import { expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { bindView, blocksText, validateBlocks } from "@k2b/cloud/blocks";
 import type { DashboardWidgetSize } from "@k2b/cloud/contracts";
 import { type SpacesToday, spacesTodayAnswer } from "./today-view";
 
 const now = new Date("2026-12-02T10:12:00Z");
+// the answer reads the time it is given; the clock stands at the same moment, so nothing depends on the day of the run
+beforeEach(() => setSystemTime(now));
+afterEach(() => setSystemTime());
 const dateConfig = { locale: "de", timeZone: "Europe/Berlin", firstDayOfWeek: 1 as const };
 const event = (index: number, change: Partial<SpacesToday["events"][number]> = {}): SpacesToday["events"][number] => ({
   id: `ev${index}`,
@@ -106,4 +109,12 @@ test("an entry leads to its Space, and a day with nothing on says so in one sent
   expect(blocksText(blocks, { locale: "de" })).toBe("Heute steht nichts an. Keine Termine und keine offenen Aufgaben.");
   expect(answer.widget).toEqual({ icon: "ti ti-checklist" });
   expect(blocksText(draw({ todos: [todo(1)] }, "medium").blocks, { locale: "de" })).toContain("/app/spaces/sp1?item=td1");
+});
+
+test("a deadline is overdue by the time the answer is given, not by the clock of the run", () => {
+  setSystemTime(new Date("2027-01-10T10:00:00Z"));
+  const [list] = draw({ todos: [todo(1, { deadline: "2026-12-05" })] }, "medium").blocks;
+  if (list?.kind !== "List") throw new Error("no rows");
+  expect(list.items[0]).toMatchObject({ title: "Aufgabe 1" });
+  expect(list.items[0]).not.toMatchObject({ meta: "überfällig" });
 });
