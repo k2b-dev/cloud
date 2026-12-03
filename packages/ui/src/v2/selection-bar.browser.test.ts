@@ -243,7 +243,6 @@ test("390 and 1440: a line in the bar stands right beside what it parts, never b
           .map((element) => ({ line: element.classList.contains("k2-selbar-sep"), box: element.getBoundingClientRect() }))
           .sort((a, b) => a.box.left - b.box.left);
         return {
-          actions: document.querySelectorAll(".k2-selbar-item:not([data-folded])").length,
           lines: parts.filter((part) => part.line).length,
           // the room on each side of a line, to what stands beside it
           rooms: parts.flatMap((part, index) =>
@@ -253,10 +252,11 @@ test("390 and 1440: a line in the bar stands right beside what it parts, never b
           ),
         };
       });
-      if (width === 390) expect(bar.actions).toBe(0);
-      else expect(bar.actions).toBeGreaterThan(0);
+      const actions = await page.locator(".k2-selbar-acts .k2-btn:visible").count();
+      if (width === 390) expect(actions).toBe(0);
+      else expect(actions).toBeGreaterThan(0);
       // no action in sight: only the line before the way out; else also the one before the actions
-      expect({ width, lines: bar.lines }).toEqual({ width, lines: bar.actions ? 2 : 1 });
+      expect({ width, lines: bar.lines }).toEqual({ width, lines: actions ? 2 : 1 });
       // 6 px of the line's margin and 2 px of the bar's gap: no empty room beside a line
       for (const room of bar.rooms) expect({ width, room: room <= 8 }).toEqual({ width, room: true });
     });
