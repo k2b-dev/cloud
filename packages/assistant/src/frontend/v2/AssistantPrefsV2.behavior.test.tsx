@@ -149,6 +149,7 @@ test("searching personalization keeps the field, its focus and the previous resu
   const h = mount({ tab: "personalization" });
   const rows = () => [...h.root.querySelectorAll(".gs-memories > .gs-r")].map((row) => row.textContent ?? "");
   await waitFor(() => pending.has(""));
+  expect(h.text()).toContain("Loading personalization");
   // More than ten memories give the list its search.
   pending.get("")!(Array.from({ length: 11 }, (_, index) => memory(`m${index}`, index === 3 ? "Prefer short answers" : `Answer ${index}`)));
   await waitFor(() => rows().length === 11);
@@ -271,4 +272,103 @@ test("API access shows only while the operator offers the OpenAI-compatible API"
   const hidden = mount({ tab: "personalization", access: null });
   await waitFor(() => hidden.root.querySelector(".gp-tabs a") !== null);
   expect([...hidden.root.querySelectorAll(".gp-tabs a")].map((link) => link.textContent?.trim())).not.toContain("API access");
+});
+
+test("the server's settings stand on the first render: no read of them and no loader", async () => {
+  const getPrefs = spyOn(assistantApi, "getPrefs").mockResolvedValue(prefs);
+  spyOn(assistantApi, "listMemories").mockResolvedValue([]);
+  cleanups.push(() => getPrefs.mockRestore());
+  const h = mount({ tab: "chat" });
+  // Right after the first render and a while later: the page and its tab, never the loader in their place.
+  expect(h.root.querySelector("h1")).not.toBeNull();
+  expect(h.root.querySelector('[data-k2-part="Loading"]')).toBeNull();
+  expect(h.root.querySelector('button[aria-label="Suggest next message"]')).not.toBeNull();
+  await Bun.sleep(50);
+  expect(h.root.querySelector('[data-k2-part="Loading"]')).toBeNull();
+  expect(getPrefs).not.toHaveBeenCalled();
+});
+
+test("a system prompt that could not be read says so, and Retry reads it", async () => {
+  spyOn(assistantApi, "listMemories").mockResolvedValue([]);
+  let fail = true;
+  const preview = spyOn(assistantApi, "getSystemPromptPreview").mockImplementation(async () => {
+    if (fail) throw new Error("offline");
+    return { prompt: "Du bist Gustav.", renderedAt: new Date(0).toISOString() };
+  });
+  cleanups.push(() => preview.mockRestore());
+  const h = mount({ tab: "system-prompt" });
+  const alert = () => h.root.querySelector<HTMLElement>('[role="alert"]');
+  await waitFor(() => alert()?.textContent?.includes("Could not load system prompt") === true);
+  fail = false;
+  alert()!.querySelector("button")!.click();
+  await waitFor(() => h.root.querySelector("pre")?.textContent === "Du bist Gustav.");
+  expect(alert()).toBeNull();
+  expect(preview).toHaveBeenCalledTimes(2);
+});
+
+test("a revoke that is done is never offered again: a failed read after it says so in place and only reads again", async () => {
+  spyOn(assistantApi, "listMemories").mockResolvedValue([]);
+  let reads = 0;
+  const h = mount({
+    tab: "approvals",
+    answer: (url, init) => {
+      if (url.pathname === "/api/ai/approval-preferences") {
+        reads++;
+        // The read after the revoke fails once; the one after it answers.
+        if (reads === 2) return Response.json({ message: "unavailable" }, { status: 503 });
+        return Response.json({ approvals: reads === 1 ? [approval] : [] });
+      }
+      if (url.pathname === "/api/ai/approval-preferences/ap1" && init?.method === "DELETE") return Response.json({ ok: true });
+      return Response.json([]);
+    },
+  });
+  await waitFor(() => h.text().includes("Mail senden"));
+  [...h.root.querySelectorAll<HTMLButtonElement>(".gs-r button")]
+    .find((element) => (element.getAttribute("aria-label") ?? "").includes("Mail senden"))!
+    .click();
+  const alert = () => h.root.querySelector<HTMLElement>('[role="alert"]');
+  await waitFor(() => alert()?.textContent?.includes("Could not load remembered approvals") === true);
+  await waitFor(() => h.text().includes("Mail senden will ask for approval again"));
+  expect(h.text()).not.toContain("Failed to revoke approval");
+  alert()!.querySelector("button")!.click();
+  await waitFor(() => h.text().includes("No remembered approvals. Actions will ask before they run."));
+  expect(h.requests.filter((request) => request === "DELETE /api/ai/approval-preferences/ap1")).toHaveLength(1);
+  expect(reads).toBe(3);
+});
+
+test("an entry that is added is never added again: a failed read after it says so in place and only reads again", async () => {
+  let reads = 0;
+  const listMemories = spyOn(assistantApi, "listMemories").mockImplementation(async () => {
+    reads++;
+    if (reads === 2) throw new Error("offline");
+    return reads === 1 ? [] : [memory("new", "Answer in German")];
+  });
+  const createMemory = spyOn(assistantApi, "createMemory").mockImplementation(async (input) => ({
+    ...memory("new", input.content),
+    ...input,
+  }));
+  cleanups.push(() => {
+    listMemories.mockRestore();
+    createMemory.mockRestore();
+  });
+  const h = mount({ tab: "personalization" });
+  const add = () => [...h.root.querySelectorAll<HTMLButtonElement>("button.gs-btn")].find((button) => button.textContent?.includes("Add"));
+  await waitFor(() => add() !== undefined && reads === 1);
+  add()!.click();
+  const dialog = () => h.document.querySelector<HTMLElement>('[data-k2-part="Dialog"]');
+  await waitFor(() => dialog() !== null);
+  const field = dialog()!.querySelector<HTMLTextAreaElement>("textarea")!;
+  field.value = "Answer in German";
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  const confirm = () =>
+    [...dialog()!.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Add personalization");
+  await waitFor(() => confirm()?.disabled === false);
+  confirm()!.click();
+  const alert = () => h.root.querySelector<HTMLElement>('[role="alert"]');
+  await waitFor(() => alert()?.textContent?.includes("Could not load personalization") === true);
+  expect(h.text()).not.toContain("Failed to add personalization");
+  alert()!.querySelector("button")!.click();
+  await waitFor(() => [...h.root.querySelectorAll(".gs-memories > .gs-r")].some((row) => row.textContent?.includes("Answer in German")));
+  expect(createMemory).toHaveBeenCalledTimes(1);
+  expect(reads).toBe(3);
 });

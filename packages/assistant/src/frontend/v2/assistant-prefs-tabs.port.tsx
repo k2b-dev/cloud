@@ -120,7 +120,7 @@ export function SystemPromptTab() {
         wide
       >
         <Show
-          when={prompt()?.prompt}
+          when={!prompt.error && prompt()?.prompt}
           fallback={
             <ReadState
               loading={prompt.loading}
@@ -153,13 +153,15 @@ export function ApprovalsTab() {
     setRevokingId(approval.id);
     try {
       await assistantApi.revokeApprovalPreference(approval.id);
-      await refetch();
-      toast(copy().approvalAgain({ title: approval.title }), { status: "ok" });
     } catch {
-      toast(text("Failed to revoke approval"), { status: "bad", retry: () => revoke(approval) });
-    } finally {
       setRevokingId(null);
+      toast(text("Failed to revoke approval"), { status: "bad", retry: () => revoke(approval) });
+      return;
     }
+    toast(copy().approvalAgain({ title: approval.title }), { status: "ok" });
+    // The revoke is done: a failed read again says so in the list's place, whose retry only reads.
+    await Promise.resolve(refetch()).catch(() => undefined);
+    setRevokingId(null);
   };
   return (
     <div class="gs" data-port="">
@@ -170,7 +172,7 @@ export function ApprovalsTab() {
         wide
       >
         <Show
-          when={approvals.state === "ready" || approvals.state === "refreshing" ? approvals() : undefined}
+          when={!approvals.error && (approvals.state === "ready" || approvals.state === "refreshing") ? approvals() : undefined}
           fallback={
             <ReadState
               loading={approvals.loading}
@@ -355,19 +357,25 @@ export const createPersonalization = () => {
   const [memories, { refetch }] = createResource(query, (q) => assistantApi.listMemories({ q: q.trim() || undefined, limit: 50 }));
   const [busyId, setBusyId] = createSignal<string | null>(null);
   const busy = () => Boolean(busyId());
-  /** Runs one change of the list, then reads it again; a failure says so and offers to run it again. */
+  /**
+   * Runs one change of the list, then reads it again. A failed change says so and offers to run it again; a change that
+   * is done is never offered again: a failed read after it says so in the list's place, whose retry only reads.
+   */
   const change = async (id: string, run: () => Promise<unknown>, saved: string, failed: string): Promise<void> => {
     setBusyId(id);
     try {
       await run();
-      await refetch();
-      toast(saved, { status: "ok" });
     } catch {
-      toast(failed, { status: "bad", retry: () => change(id, run, saved, failed) });
-    } finally {
       setBusyId(null);
+      toast(failed, { status: "bad", retry: () => change(id, run, saved, failed) });
+      return;
     }
+    toast(saved, { status: "ok" });
+    await Promise.resolve(refetch()).catch(() => undefined);
+    setBusyId(null);
   };
+  /** The list as read, or nothing while it loads or after a failed read (a resource in error throws when read). */
+  const items = () => (memories.error ? undefined : memories());
   const addMemory = async () => {
     if (busyId()) return;
     const value = await openMemoryDialog(locale());
@@ -411,5 +419,5 @@ export const createPersonalization = () => {
       text("Failed to delete personalization"),
     );
   };
-  return { query, setQuery, memories, refetch, busyId, busy, addMemory, editMemory, togglePinned, removeMemory };
+  return { query, setQuery, memories, items, refetch, busyId, busy, addMemory, editMemory, togglePinned, removeMemory };
 };

@@ -16,6 +16,5 @@ type ChatSettingsModule = typeof import("./v2/AssistantChatSettingsV2");
 export const openAssistantChatSettingsV2 = (...args: Parameters<ChatSettingsModule["openChatSettingsV2"]>) =>
   chatSettings(pageLocale(), (module) => module.openChatSettingsV2(...args));
 
-/** A Skill's Cloud link: that Skill's editor over the page; Back runs `onBack`. */
-export const openAssistantSkillLink = (skillId: string, onBack: () => void) =>
-  skillLink(pageLocale(), (module) => module.openAssistantSkillLink(skillId, onBack));
+/** A Skill's Cloud link: that Skill's editor over the page or the panel, with the list of Skills behind it. */
+export const openAssistantSkillLink = (skillId: string) => skillLink(pageLocale(), (module) => module.openAssistantSkillLink(skillId));

@@ -1394,7 +1394,7 @@ describe("Assistant on v2", () => {
     [wide, "/app/assistant"],
     [panelViews[1]!, "/app/assistant/panel"],
   ] as const)
-    test(`${view.name}: a Skill's link opens that Skill's editor once, and the address forgets it`, async () => {
+    test(`${view.name}: a Skill's link opens that Skill's editor once, the address forgets it, and Cancel leads to the Skills`, async () => {
       const { context, page, errors } = await open(view, `${path}?skill=skill-0`, {});
       try {
         // Its editor, with that Skill's own name.
@@ -1406,6 +1406,12 @@ describe("Assistant on v2", () => {
           ].some((field) => field.value === "angebote-pruefen"),
         );
         expect(new URL(page.url()).searchParams.has("skill")).toBe(false);
+        // Cancel leaves the editor for the list of Skills in the same dialog, also in the side panel, where no settings
+        // page stands behind it; the list opens a Skill again.
+        const dialog = page.locator("dialog[open], [role=dialog]").last();
+        await dialog.getByRole("button", { name: "Abbrechen", exact: true }).click();
+        await dialog.getByRole("searchbox", { name: "Skills durchsuchen" }).or(dialog.getByLabel("Skills durchsuchen")).first().waitFor();
+        expect(await dialog.getByText("angebote-pruefen", { exact: false }).count()).toBeGreaterThan(0);
         expect(errors).toEqual([]);
       } finally {
         await context.close();

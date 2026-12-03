@@ -57,15 +57,16 @@ export default function AssistantPrefsV2(props: {
 }) {
   const text = useAssistantText();
   const locale = useLocale();
-  // Each read is one number: 0 while the server's settings stand, so the page reads nothing on its first picture.
-  const [reads, setReads] = createSignal(props.initial ? 0 : 1);
+  // Each read is one number; `false` while the server's settings stand, so the page reads nothing on its first picture
+  // and shows no loader (a resource whose source is 0 still loads).
+  const [reads, setReads] = createSignal<number | false>(props.initial ? false : 1);
   const [read] = createResource(reads, async (): Promise<AssistantPrefsSeed> => {
     // The optional tab is known before the tabs show, so the list never shifts; a failed lookup only hides it.
     const [prefs, access] = await Promise.all([assistantApi.getPrefs(), loadOpenAiApiAccess().catch(() => null)]);
     return { prefs, access };
   });
-  const data = () => (reads() === 0 ? (props.initial ?? undefined) : read());
-  const refetch = () => setReads((count) => count + 1);
+  const data = () => (reads() === false ? (props.initial ?? undefined) : read.error ? undefined : read());
+  const refetch = () => setReads((count) => (count === false ? 0 : count) + 1);
   const v2 = () => assistantV2Messages.resolve([locale()]).t;
   const [dirty, setDirty] = createSignal(false);
   // Personalization: the list and its deeds, and the two switches as the page's draft.
@@ -91,7 +92,7 @@ export default function AssistantPrefsV2(props: {
   // The head's facts (mockup screen 4): how many memories, the person's own Skills, the model new chats start with.
   const [memoryCount, setMemoryCount] = createSignal<number>();
   createEffect(() => {
-    const items = memory.memories();
+    const items = memory.items();
     if (items && !memory.query().trim()) setMemoryCount(items.length);
   });
   const [skills] = createResource(async () => {
@@ -218,7 +219,7 @@ export default function AssistantPrefsV2(props: {
                             <div class="gs-shead">
                               <h2 id="gs-memories">
                                 {v2().prefsMemories}
-                                <Show when={!memory.query().trim() && memory.memories()?.length}>{(count) => <em>{count()}</em>}</Show>
+                                <Show when={!memory.query().trim() && memory.items()?.length}>{(count) => <em>{count()}</em>}</Show>
                               </h2>
                               <p class="gs-desc">{v2().prefsMemoriesHint}</p>
                             </div>
@@ -278,7 +279,7 @@ export default function AssistantPrefsV2(props: {
                                 </label>
                               </Show>
                               <Show
-                                when={memory.memories()}
+                                when={memory.items()}
                                 fallback={
                                   <Show when={memory.memories.error} fallback={<p class="gs-none">{text("Loading personalization")}</p>}>
                                     <p class="gs-none" role="alert">
