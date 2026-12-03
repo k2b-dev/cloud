@@ -635,6 +635,26 @@ export default function RecordScreen(props: RecordScreenProps) {
       return typeof value === "number" ? (chosen()?.id === value ? chosen()!.title : `#${value}`) : undefined;
     };
     const target = () => ({ table: cell.field.table, ...props.table.tables[cell.field.table] });
+    // the search of the target table, the same behind both buttons
+    const search = () => (
+      <Lookup
+        label={labelOf(cell.field)}
+        single
+        value={typeof draft.value()[cell.field.name] === "number" ? [String(draft.value()[cell.field.name])] : []}
+        known={chosen() ? [{ value: String(chosen()!.id), label: chosen()!.title }] : []}
+        load={async (search, context) => {
+          const items = await recordsApi.titles(props.base.id, target(), search, context.limit, context.signal);
+          for (const item of items) found.set(item.value, item.label);
+          return { items };
+        }}
+        onChange={([picked]) => {
+          if (refusal()?.field === cell.field.name) setRefusal(undefined);
+          if (picked) setChosen({ id: Number(picked), title: found.get(picked) ?? `#${picked}` });
+          draft.set(cell.field.name, picked ? Number(picked) : null);
+          setOpen(false);
+        }}
+      />
+    );
     return (
       <dd data-gv-field={cell.field.name}>
         <Show when={current()}>
@@ -646,33 +666,24 @@ export default function RecordScreen(props: RecordScreenProps) {
           )}
         </Show>
         <Show when={!locked()}>
-          <Popover
-            variant="ghost"
-            label={current() ? t().changeReference({ field: labelOf(cell.field) }) : t().chooseReference({ field: labelOf(cell.field) })}
-            icon={current() ? "pencil" : "plus"}
-            title={labelOf(cell.field)}
-            open={open()}
-            onOpenChange={setOpen}
-            content={
-              <Lookup
-                label={labelOf(cell.field)}
-                single
-                value={typeof draft.value()[cell.field.name] === "number" ? [String(draft.value()[cell.field.name])] : []}
-                known={chosen() ? [{ value: String(chosen()!.id), label: chosen()!.title }] : []}
-                load={async (search, context) => {
-                  const items = await recordsApi.titles(props.base.id, target(), search, context.limit, context.signal);
-                  for (const item of items) found.set(item.value, item.label);
-                  return { items };
-                }}
-                onChange={([picked]) => {
-                  if (refusal()?.field === cell.field.name) setRefusal(undefined);
-                  if (picked) setChosen({ id: Number(picked), title: found.get(picked) ?? `#${picked}` });
-                  draft.set(cell.field.name, picked ? Number(picked) : null);
-                  setOpen(false);
-                }}
-              />
+          <Show
+            when={current()}
+            fallback={
+              <Popover variant="ghost" icon="plus" title={labelOf(cell.field)} open={open()} onOpenChange={setOpen} content={search()}>
+                {t().chooseReference({ field: labelOf(cell.field) })}
+              </Popover>
             }
-          />
+          >
+            <Popover
+              variant="ghost"
+              label={t().changeReference({ field: labelOf(cell.field) })}
+              icon="pencil"
+              title={labelOf(cell.field)}
+              open={open()}
+              onOpenChange={setOpen}
+              content={search()}
+            />
+          </Show>
         </Show>
         <Show when={locked() && !current()}>
           <span class="gv-muted">–</span>

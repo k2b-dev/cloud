@@ -4,6 +4,7 @@ import type { Row } from "../../../engine/base";
 import type { Field } from "../../../engine/model";
 import type { PageGroup } from "../../../engine/page";
 import {
+  computed,
   initialsOf,
   labelOf,
   numberText,
@@ -90,8 +91,12 @@ export default function RecordsTable(props: RecordsTableProps) {
     fields()
       .filter((field) => field !== lead() && !numeric(field) && text(field, row))
       .slice(0, 2);
+  // the phone's amount: the last number a person or Code entered (a finalised invoice's Brutto), else the first number
+  // Grids computed (a draft's Netto)
   const amount = (row: Row) => {
-    const field = fields().find((entry) => numeric(entry) && typeof row[entry.name] === "number");
+    const held = (entry: Field) => numeric(entry) && typeof row[entry.name] === "number" && row[entry.name] !== 0;
+    const field =
+      [...fields()].reverse().find((entry) => held(entry) && !computed(entry)) ?? fields().find((entry) => held(entry) && computed(entry));
     return field ? numberText(field, row[field.name], props.words.locale) : "";
   };
   const groupField = () =>
