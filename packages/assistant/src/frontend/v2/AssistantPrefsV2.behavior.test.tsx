@@ -64,11 +64,17 @@ const approval: AiApprovalPreferenceView = {
 };
 const access: OpenAiApiAccess = {
   baseUrl: "https://cloud.example/api/ai/openai/v1",
-  models: [{ id: "flash", label: "Flash", description: "Everyday work", icon: { kind: "mark", text: "AI", color: "0" }, classes: ["balanced"] }],
+  models: [
+    { id: "flash", label: "Flash", description: "Everyday work", icon: { kind: "mark", text: "AI", color: "0" }, classes: ["balanced"] },
+  ],
 };
 
 /** The page on `tab`, with the server's settings; every read the page makes answers from `answer`. */
-const mount = (start: { tab: AssistantPrefsTab; access?: OpenAiApiAccess | null; answer?: (url: URL, init?: RequestInit) => Response | Promise<Response> }) => {
+const mount = (start: {
+  tab: AssistantPrefsTab;
+  access?: OpenAiApiAccess | null;
+  answer?: (url: URL, init?: RequestInit) => Response | Promise<Response>;
+}) => {
   const dom = createDomTestHarness();
   const originalFetch = globalThis.fetch;
   const requests: string[] = [];
@@ -84,12 +90,7 @@ const mount = (start: { tab: AssistantPrefsTab; access?: OpenAiApiAccess | null;
   const dispose = render(
     () => (
       <LocaleProvider locale="en">
-        <AssistantPrefsV2
-          basePath="/app/assistant"
-          tab={tab()}
-          onTab={setTab}
-          initial={{ prefs, access: start.access ?? null }}
-        />
+        <AssistantPrefsV2 basePath="/app/assistant" tab={tab()} onTab={setTab} initial={{ prefs, access: start.access ?? null }} />
       </LocaleProvider>
     ),
     dom.root,
@@ -120,7 +121,10 @@ test("saving one personalization switch does not record a choice for learning", 
   const switches = () => [...h.root.querySelectorAll<HTMLButtonElement>('button[role="switch"]')];
   await waitFor(() => switches().length === 2);
   expect(switches().map((element) => element.getAttribute("aria-checked"))).toEqual(["true", "true"]);
-  const save = () => [...h.root.querySelectorAll<HTMLButtonElement>('[data-k2-part="UnsavedBar"] button')].find((button) => button.textContent?.trim() === "Save");
+  const save = () =>
+    [...h.root.querySelectorAll<HTMLButtonElement>('[data-k2-part="UnsavedBar"] button')].find(
+      (button) => button.textContent?.trim() === "Save",
+    );
 
   switches()[0]!.click();
   await waitFor(() => save() !== undefined);
@@ -169,7 +173,10 @@ test("searching personalization keeps the field, its focus and the previous resu
 
 test("adding a personalization asks in a v2 dialog and saves it pinned", async () => {
   spyOn(assistantApi, "listMemories").mockResolvedValue([]);
-  const createMemory = spyOn(assistantApi, "createMemory").mockImplementation(async (input) => ({ ...memory("new", input.content), ...input }));
+  const createMemory = spyOn(assistantApi, "createMemory").mockImplementation(async (input) => ({
+    ...memory("new", input.content),
+    ...input,
+  }));
   cleanups.push(() => createMemory.mockRestore());
   const h = mount({ tab: "personalization" });
   const add = () => [...h.root.querySelectorAll<HTMLButtonElement>("button.gs-btn")].find((button) => button.textContent?.includes("Add"));
@@ -180,7 +187,8 @@ test("adding a personalization asks in a v2 dialog and saves it pinned", async (
   const field = dialog()!.querySelector<HTMLTextAreaElement>("textarea")!;
   field.value = "Answer in German";
   field.dispatchEvent(new Event("input", { bubbles: true }));
-  const confirm = () => [...dialog()!.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Add personalization");
+  const confirm = () =>
+    [...dialog()!.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Add personalization");
   await waitFor(() => confirm()?.disabled === false);
   confirm()!.click();
   await waitFor(() => createMemory.mock.calls.length === 1);
@@ -264,4 +272,3 @@ test("API access shows only while the operator offers the OpenAI-compatible API"
   await waitFor(() => hidden.root.querySelector(".gp-tabs a") !== null);
   expect([...hidden.root.querySelectorAll(".gp-tabs a")].map((link) => link.textContent?.trim())).not.toContain("API access");
 });
-

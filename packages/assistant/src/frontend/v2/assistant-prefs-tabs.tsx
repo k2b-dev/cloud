@@ -1,7 +1,7 @@
 import type { AiApprovalPreferenceView, AiMemory, AiMemoryKind, AiPeopleModels, AiUserPrefs } from "@k2b/cloud/ai";
 import { coreClient } from "@k2b/cloud/clients/core";
 import { LocaleProvider, useLocale } from "@k2b/ui";
-import { Button, Dialog, Facts, Field, Input, confirm, overlayParent, Select, useToast } from "@k2b/ui/v2";
+import { Button, confirm, Dialog, Facts, Field, Input, overlayParent, Select, useToast } from "@k2b/ui/v2";
 import { createResource, createSignal, For, type JSX, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { assistantApi } from "../../api/client";
@@ -139,7 +139,7 @@ export function SystemPromptTab() {
           }
         >
           {(value) => (
-            <pre class="gs-pre" tabindex="0" aria-label={text("Effective instructions")}>
+            <pre class="gs-pre" role="region" tabindex="0" aria-labelledby="gs-prompt">
               {value()}
             </pre>
           )}
@@ -196,7 +196,10 @@ export function ApprovalsTab() {
           }
         >
           {(items) => (
-            <Show when={items().length > 0} fallback={<p class="gs-none">{text("No remembered approvals. Actions will ask before they run.")}</p>}>
+            <Show
+              when={items().length > 0}
+              fallback={<p class="gs-none">{text("No remembered approvals. Actions will ask before they run.")}</p>}
+            >
               <ul class="gs-rows" aria-busy={Boolean(revokingId())}>
                 <For each={items()}>
                   {(approval) => (
@@ -208,7 +211,9 @@ export function ApprovalsTab() {
                         <span class="gs-nm" title={approval.title}>
                           {approval.title}
                         </span>
-                        <span class="gs-meta">{approval.website ? text("Website approval") : (approval.app?.name ?? text("Cloud AI tool"))}</span>
+                        <span class="gs-meta">
+                          {approval.website ? text("Website approval") : (approval.app?.name ?? text("Cloud AI tool"))}
+                        </span>
                       </span>
                       <Button
                         variant="ghost"
@@ -262,7 +267,9 @@ export function ApiAccessTab(props: { access: OpenAiApiAccess }) {
       >
         <Show
           when={props.access.models.length > 0}
-          fallback={<p class="gs-none">{text("No AI model is available to you. An administrator can grant model access in the AI settings.")}</p>}
+          fallback={
+            <p class="gs-none">{text("No AI model is available to you. An administrator can grant model access in the AI settings.")}</p>
+          }
         >
           <Facts items={props.access.models.map((model) => ({ label: model.label, value: model.id, mono: true, copy: model.id }))} />
         </Show>
@@ -412,7 +419,12 @@ export const createPersonalization = () => {
       danger: true,
     });
     if (!agreed) return;
-    await change(memory.id, () => assistantApi.deleteMemory(memory.id), text("Personalization deleted"), text("Failed to delete personalization"));
+    await change(
+      memory.id,
+      () => assistantApi.deleteMemory(memory.id),
+      text("Personalization deleted"),
+      text("Failed to delete personalization"),
+    );
   };
   return { query, setQuery, memories, refetch, busyId, busy, addMemory, editMemory, togglePinned, removeMemory };
 };
