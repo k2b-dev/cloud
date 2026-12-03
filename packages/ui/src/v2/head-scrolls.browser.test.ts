@@ -275,7 +275,11 @@ for (const width of [1440, 390]) {
           return {
             name: line.querySelector(".k2-ohead-line-name")!.textContent,
             back: shown(".k2-ohead-line-back .k2-btn"),
-            sign: shown(".k2-ohead-line-sign"),
+            // no sign beside the name (the problem stays in the head): a symbol stands only in the mark, the deeds and
+            // the way back
+            signs: [...line.querySelectorAll<HTMLElement>(".k2-icon")].filter(
+              (icon) => icon.checkVisibility() && !icon.closest(".k2-mk, .k2-av, .k2-ohead-line-end, .k2-ohead-line-back"),
+            ).length,
             facts: [...line.querySelectorAll<HTMLElement>(".k2-ohead-line-fact")].filter((fact) => {
               const box = fact.getBoundingClientRect();
               const room = line.querySelector(".k2-ohead-line-facts")!.getBoundingClientRect();
@@ -288,10 +292,25 @@ for (const width of [1440, 390]) {
           };
         }, pane);
         expect(line.name).toBe("Einlieferung EL-2611-00038");
-        expect(line.sign).toBe(1);
+        expect(line.signs).toBe(0);
         expect(line.inert).toBe(false);
         expect(line.repeats).toEqual(["true", "true"]);
         expect(line.deeds).toBe(2);
+        // a name that fills the line still keeps the deeds at a distance: at least as far as the deeds from each other
+        const room = await page.evaluate((pane) => {
+          const line = document.querySelector<HTMLElement>(`${pane} .k2-ohead-line`)!;
+          const name = line.querySelector<HTMLElement>(".k2-ohead-line-name")!;
+          const before = name.textContent;
+          name.textContent = "Einlieferung EL-2611-00038 – Erika Brandl, Kundin 10482, Abholung in der Werkstatt Nord ".repeat(3);
+          const deeds = [...line.querySelectorAll<HTMLElement>(".k2-ohead-line-end > .k2-btn")].map((deed) => deed.getBoundingClientRect());
+          const found = {
+            name: Math.round(deeds[0]!.left - name.getBoundingClientRect().right),
+            deeds: Math.round(deeds[1]!.left - deeds[0]!.right),
+          };
+          name.textContent = before;
+          return found;
+        }, pane);
+        expect(room.name).toBeGreaterThanOrEqual(Math.max(room.deeds, 16));
         // the line's first deed takes the focus and stands in sight
         await page.locator(`${pane} .k2-ohead-line-end .k2-btn`).first().focus();
         expect(await page.evaluate(() => document.activeElement?.closest(".k2-ohead-line") !== null)).toBe(true);

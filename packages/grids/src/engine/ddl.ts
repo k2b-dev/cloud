@@ -1,3 +1,4 @@
+import { fileHashSql, fileIndexes, fileTables, fileTableTriggers, invalidFileNameSql } from "./files";
 import { conditionSql, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, stored, type Table } from "./model";
 import type { Statement } from "./store";
@@ -55,11 +56,28 @@ export const metaTables: string[] = [
   `CREATE TRIGGER grids_audit_no_delete BEFORE DELETE ON grids_audit BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
   schemaGuard(),
   retiredGuard(),
+  ...fileTables,
 ];
 
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
 const lit = (text: string) => `'${text.replace(/'/g, "''")}'`;
 const ctx = (col: string) => `(SELECT ${col} FROM grids_context WHERE id = 1)`;
+
+/** A restore reserves every retired record ID, including tables absent from the restored file. */
+export const recordIdFloor = (table: string) =>
+  `max(coalesce((SELECT max(row_id) FROM grids_audit WHERE table_name = ${lit(table)}), 0), coalesce((SELECT CAST(value AS INTEGER) FROM grids_meta WHERE key = 'record_floor'), 0))`;
+
+/**
+ * Caller SQL may choose a new ID, but never a historical one. For an omitted ID SQLite exposes -1 here; its
+ * automatic choice is max(live IDs) + 1. Refuse when that would reuse a retired ID, before any insert side effect.
+ */
+export function recordIdGuard(table: string, ifNotExists = "") {
+  const live = `(SELECT coalesce(max(id), 0) FROM ${q(table)})`;
+  return `CREATE TRIGGER ${ifNotExists}${q(`grids_${table}_record_id`)} BEFORE INSERT ON ${q(table)} WHEN
+    (NEW.id > 0 AND NEW.id <= ${recordIdFloor(table)} AND NOT EXISTS (SELECT 1 FROM ${q(table)} WHERE id = NEW.id)) OR
+    (NEW.id = -1 AND (${live} < ${recordIdFloor(table)} OR ${live} = 9223372036854775807))
+    BEGIN SELECT RAISE(ABORT, 'grids:record_id'); END`;
+}
 
 /** Columns every table has. `revision` counts writes, so a write based on an older read is refused. */
 export const systemColumns = ["id", "created_at", "created_by", "updated_at", "updated_by", "revision"];
@@ -250,6 +268,13 @@ export function importChecks(t: Table): { name: string; sql: string }[] {
       sql: `SELECT (SELECT count(*) FROM ${T} WHERE state = 'final') IS NOT (SELECT next - 1 FROM ${s}) OR EXISTS (SELECT 1 FROM ${T} r, ${s} g WHERE r.state = 'final' AND r.${seq} IS NOT g.prefix || printf('%0' || g.width || 'd', CAST(substr(r.${seq}, length(g.prefix) + 1) AS INTEGER)) OR CAST(substr(r.${seq}, length(g.prefix) + 1) AS INTEGER) NOT BETWEEN 1 AND g.next - 1) AS n`,
     });
   }
+  for (const f of t.fields.filter((f) => f.type === "file")) {
+    const hash = fileHashSql(`r.${q(f.name)}`);
+    out.push(
+      count(`${t.name}.${f.name} file`, `(${hash}) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM grids_files WHERE sha256 = (${hash}))`),
+      count(`${t.name}.${f.name} filename`, invalidFileNameSql(`r.${q(f.name)}`)),
+    );
+  }
   if (t.rules.reversal) out.push(count(`${t.name} reversals`, reversalBad(t, "r")));
   return out;
 }
@@ -278,6 +303,8 @@ export function tableTriggers(t: Table, schema: BaseSchema): { name: string; sql
     out.push({ name: `grids_${t.name}_${purpose}`, sql: sql.replace("$N", q(`grids_${t.name}_${purpose}`)) });
   const actor = ctx("actor");
   const now = ctx("now");
+
+  out.push({ name: `grids_${t.name}_record_id`, sql: recordIdGuard(t.name) });
 
   // Who and when: every write path must declare its actor; stamps cannot be forged.
   add(
@@ -397,6 +424,8 @@ export function tableTriggers(t: Table, schema: BaseSchema): { name: string; sql
     );
   }
 
+  out.push(...fileTableTriggers(t));
+
   // Append-only audit with full before/after images, in the same transaction.
   const cols = storedColumns(t);
   const image = (row: "NEW" | "OLD") => `json_object(${cols.map((c) => `${lit(c)}, ${row}.${q(c)}`).join(", ")})`;
@@ -451,6 +480,7 @@ export function storedColumns(t: Table): string[] {
  */
 export function tableIndexes(t: Table): string[] {
   return [
+    ...fileIndexes(t),
     `CREATE INDEX ${q(`grids_${t.name}_updated_at`)} ON ${q(t.name)} (updated_at)`,
     ...t.fields
       .filter((f) => f.type === "reference" && f.table !== t.name)
@@ -492,6 +522,9 @@ export function bootstrap(schema: BaseSchema): Statement[] {
     }
     for (const tr of tableTriggers(t, schema)) s.push({ sql: tr.sql });
   }
-  s.push({ sql: `INSERT INTO grids_meta (key, value) VALUES ('format', '1'), ('schema', ?)`, params: [JSON.stringify(schema)] });
+  s.push({
+    sql: `INSERT INTO grids_meta (key, value) VALUES ('format', '1'), ('files', '3'), ('schema', ?)`,
+    params: [JSON.stringify(schema)],
+  });
   return s;
 }

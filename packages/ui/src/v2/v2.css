@@ -8031,6 +8031,70 @@
 .k2-ui .k2-notice[data-tone="ai"] .k2-notice-text {
   font: var(--k2-t-row);
 }
+/* Notice deeds (approved Notebooks proposal A of 03.12.): up to four deeds on a line of their own under the words, on
+   their edge, of one size (a small framed first, quiet text after it on its baseline), wrapping two to a line on a
+   phone; the band then has as much room above and below as at its side, and room before what follows. */
+.k2-ui .k2-notice[data-deeds] {
+  padding-block: var(--k2-edge);
+  margin-bottom: 16px;
+}
+.k2-ui .k2-notice[data-deeds] > .k2-icon {
+  grid-row: 1;
+  align-self: start;
+  margin-top: 2px;
+}
+.k2-ui .k2-notice > .k2-notice-deeds {
+  grid-column: 2 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 12px;
+}
+.k2-ui .k2-notice-deeds > .k2-btn {
+  height: var(--k2-h-control-small);
+  font: var(--k2-t-row);
+  font-weight: 500;
+  /* never wider than its line: a long name wraps to a second line, and the deed grows from its 28 px with it; only a
+     name longer than two lines ends in "…", its title says it whole */
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  min-height: var(--k2-h-control-small);
+  /* one line of 20 px in the 28 px of a framed deed, its 1 px edge included */
+  padding-block: 3px;
+}
+.k2-ui .k2-notice-deeds > .k2-btn > .k2-btn-label {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  min-width: 0;
+  overflow: hidden;
+  white-space: normal;
+  text-align: start;
+}
+/* a notice without a sign: its deeds stand on a line of their own across it, from its inner edge */
+.k2-ui .k2-notice[data-bare] > .k2-notice-deeds {
+  grid-column: 1 / -1;
+}
+/* on a phone two to a line, in two columns, whatever the length of their names */
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-notice > .k2-notice-deeds {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    justify-items: start;
+    /* a deed of two lines makes its line taller; the deed beside it keeps its own height */
+    align-items: start;
+  }
+}
+.k2-ui .k2-notice-deeds > .k2-btn:not([data-variant]) {
+  padding-inline: 10px;
+}
+.k2-ui .k2-notice-deeds > .k2-btn[data-variant="text"] {
+  padding-inline: 0;
+}
 .k2-ui .k2-notice > .k2-notice-end {
   padding-left: 4px;
   grid-column: 3;
@@ -8543,17 +8607,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.k2-ui .k2-ohead-line-sign {
-  flex: none;
-  display: grid;
-  color: var(--k2-warn-ink);
-}
-.k2-ui .k2-ohead-line-sign[data-tone="bad"] {
-  color: var(--k2-bad);
-}
-.k2-ui .k2-ohead-line-sign > .k2-icon {
-  font-size: 16px;
-}
 /* the quiet line and the facts as far as they fit: what has no room goes whole, from the last (a second row of
    their own that the line does not show); the name and the deeds stay */
 .k2-ui .k2-ohead-line-facts {
@@ -8576,6 +8629,11 @@
   width: 0;
   /* as tall as the row, so the row it holds is the shown one */
   height: 20px;
+}
+/* the deeds keep their distance from the name and from the last fact: 16 px where the name fills the line (the facts'
+   row then stands empty, 6 px into the name's gap), more than the 6 px between the deeds (Valentin 03.12.: crowded) */
+.k2-ui .k2-ohead-line-end {
+  margin-inline-start: 12px;
 }
 .k2-ui .k2-ohead-line-fact {
   /* a fact never shrinks: it stands whole or goes whole */
@@ -8644,7 +8702,7 @@
     pointer-events: none;
     transition: none;
   }
-  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > :is(.k2-ohead-line-back, .k2-av, .k2-mk, .k2-ohead-line-name, .k2-ohead-line-sign, .k2-ohead-line-facts) {
+  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > :is(.k2-ohead-line-back, .k2-av, .k2-mk, .k2-ohead-line-name, .k2-ohead-line-facts) {
     display: none;
   }
   .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end {
@@ -12151,6 +12209,10 @@
   border-bottom: var(--k2-hairline);
   min-width: 0;
   flex: none;
+}
+/* nothing to filter now (`off`): the bar keeps its place, unseen, so the head does not move when the list comes */
+.k2-ui .k2-fbar[data-off] {
+  visibility: hidden;
 }
 .k2-ui .k2-fbar-flow {
   display: flex;

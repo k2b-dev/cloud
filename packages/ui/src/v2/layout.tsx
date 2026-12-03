@@ -668,11 +668,11 @@ export type PaneProps = {
   /**
    * The head scrolls away with the column: for a record's page whose `RecordHead` (the pane's `head`) is tall, with its
    * facts. The full head stands first in the column and scrolls like the rest; once no more of it is in sight than its
-   * line, that line fades in over the pane's top (56 px): its sign, its name (whole: the facts give way first), its
-   * problem's sign, its facts as far as they fit beside it (from the first) and the same deeds. The head's `tabs` stick
-   * under the line. On the phone the head scrolls away whole, its tabs with it, and no line comes: the way back
-   * (`back`) stays and carries the head's deeds at its end, room for two and "…" (`Button drop` leaves one out there);
-   * without a way back the deeds go with the head.
+   * line, that line fades in over the pane's top (56 px): its sign, its name (whole: the facts give way first; no sign
+   * of a problem or a note beside it), its facts as far as they fit beside it (from the first) and the same deeds. The
+   * head's `tabs` stick under the line. On the phone the head scrolls away whole, its tabs with it, and no line comes:
+   * the way back (`back`) stays and carries the head's deeds at its end, room for two and "…" (`Button drop` leaves one
+   * out there); without a way back the deeds go with the head.
    * Nothing changes its height, so nothing moves while it scrolls. The server draws the full head
    * and the line unseen and out of reach; while it shows, its deeds are there to press and to reach with the Tab key,
    * and what repeats the head is hidden from assistive technology. A fact repeats in the line only with a text or a
