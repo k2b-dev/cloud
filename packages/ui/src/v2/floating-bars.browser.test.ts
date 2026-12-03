@@ -2,6 +2,8 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
+import postcss from "postcss";
+import { shippedV2Css } from "../../scripts/v2-island-css";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-floating-bars.client";
@@ -26,13 +28,13 @@ afterAll(async () => {
 
 const read = (page: Page) => readFloatingBars(page);
 
-const open = async (width: number, theme: "light" | "dark", app: string, run: (page: Page) => Promise<void>) => {
+const open = async (width: number, theme: "light" | "dark", app: string, run: (page: Page) => Promise<void>, sheet = css) => {
   const page = await browser.newPage({ viewport: { width, height: 700 } });
   page.setDefaultTimeout(3000);
   const errors = pageErrors(page);
   try {
     await page.setContent(
-      `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss} .k2-ui { --k2-app: ${app}; }</style></head><body class="k2-ui"${theme === "dark" ? ' data-theme="dark"' : ""}><div id="root"></div></body></html>`,
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${sheet}</style><style>${testCss} .k2-ui { --k2-app: ${app}; }</style></head><body class="k2-ui"${theme === "dark" ? ' data-theme="dark"' : ""}><div id="root"></div></body></html>`,
     );
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
@@ -168,3 +170,75 @@ for (const theme of ["light", "dark"] as const)
         expect({ app, theme, ...found }).toEqual({ app, theme, ink: true, height: 32 });
       });
   }, 60_000);
+
+// The shipped sheet (island wrappers, scripts/v2-island-css.ts) and a browser without `@scope` (Firefox before 146):
+// the bars' colours stand in their scopes, so without it every bar is the page's surface with the page's words, and
+// each word on it still reads; a bar whose root crosses an island wrapper still starts its scope.
+const shipped = shippedV2Css(css);
+const unscoped = (() => {
+  const root = postcss.parse(shipped);
+  root.walkAtRules("scope", (scope) => void scope.remove());
+  return root.toString();
+})();
+
+for (const theme of ["light", "dark"] as const)
+  test(`1440 ${theme}: without @scope every floating bar is the page's surface, its words and symbols readable`, async () => {
+    for (const app of ["#0f766e", "#eab308"])
+      await open(
+        1440,
+        theme,
+        app,
+        async (page) => {
+          for (const one of await read(page)) {
+            const surface = await page.evaluate(() => {
+              const probe = document.createElement("span");
+              probe.style.background = "var(--k2-surface)";
+              document.querySelector(".k2-ui")!.append(probe);
+              const value = getComputedStyle(probe).backgroundColor;
+              probe.remove();
+              return value;
+            });
+            expect({ app, theme, bar: one.bar, ground: one.look[0] }).toEqual({ app, theme, bar: one.bar, ground: surface });
+            expect({ app, theme, bar: one.bar, words: one.words >= 4.5, marks: one.marks >= 3, filled: (one.filled ?? 9) >= 4.5 }).toEqual({
+              app,
+              theme,
+              bar: one.bar,
+              words: true,
+              marks: true,
+              filled: true,
+            });
+          }
+        },
+        unscoped,
+      );
+  }, 60_000);
+
+test("1440: a save bar behind an island wrapper keeps its colours on its own buttons, in the shipped sheet", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 700 } });
+  try {
+    await page.setContent(
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${shipped}</style><style>body{margin:0} solid-island{display:contents}</style></head><body class="k2-ui" style="--k2-app: #0f766e"><div class="k2-scroll"><solid-island><div class="k2-unsaved"><span class="k2-unsaved-text">1 Änderung</span><button type="button" class="k2-btn" data-variant="ghost"><span class="k2-btn-label">Verwerfen</span></button><button type="button" class="k2-btn" data-variant="primary"><span class="k2-btn-label">Speichern</span></button></div></solid-island></div></body></html>`,
+    );
+    await settled(page);
+    const found = await page.evaluate(() => {
+      const bar = document.querySelector<HTMLElement>(".k2-unsaved")!;
+      const probe = (value: string, property: "color" | "backgroundColor") => {
+        const span = document.createElement("span");
+        span.style[property] = value;
+        bar.append(span);
+        const computed = getComputedStyle(span)[property];
+        span.remove();
+        return computed;
+      };
+      const [ghost, primary] = [...bar.querySelectorAll<HTMLElement>(".k2-btn")];
+      return {
+        app: getComputedStyle(bar).backgroundColor === probe("#0f766e", "backgroundColor"),
+        ghost: getComputedStyle(ghost!).color === probe("var(--k2-bar-ink)", "color"),
+        primary: getComputedStyle(primary!).backgroundColor === probe("var(--k2-bar-ink)", "backgroundColor"),
+      };
+    });
+    expect(found).toEqual({ app: true, ghost: true, primary: true });
+  } finally {
+    await page.close();
+  }
+});
