@@ -72,7 +72,7 @@ test("1440: three sections stand side by side in one row, each named by its tile
     const meta = page.getByRole("menuitem", { name: /Bearbeiten/ }).locator(".k2-mi-meta");
     expect(await meta.textContent()).toBe("E");
     // the sections' headings name their groups
-    expect(await page.getByRole("group", { name: "Versand und Geld" }).count()).toBe(1);
+    for (const name of ["Bestellung", "Versand und Geld", "Ansehen"]) expect(await page.getByRole("group", { name }).count()).toBe(1);
   });
 });
 

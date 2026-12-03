@@ -362,6 +362,9 @@ const Section = (props: {
     return (
       <props.level.Group
         id={props.name}
+        // core names only the last group by its heading when several come at once; each names its own here, as a
+        // choice does below
+        aria-labelledby={headingId()}
         class="k2-mgroup"
         data-row={props.place?.row}
         data-row-start={props.place?.start && props.place.row > 0 ? "" : undefined}
