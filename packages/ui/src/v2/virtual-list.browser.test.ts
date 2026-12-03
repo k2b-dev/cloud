@@ -573,14 +573,13 @@ test("a list left by a client-side Back keeps its place under its own address, a
 // The page swap of @k2b/ssr/nav takes Back for itself (it stops the popstate) and passes it on as `ssr:nav-popstate`;
 // here it has no shell to swap, so it loads the page anew: until that page arrives, the list shown is still its own.
 test("a list left by a Back that the page swap takes keeps its place under its own address", async () => {
-  await withPage({ mode: "list", initial: 100, total: 100 }, async (page) => {
+  await withPage({ mode: "list", initial: 100, total: 100, pageSwap: true }, async (page) => {
     await page.evaluate(() => {
       history.replaceState(null, "", "/list?group=b");
       sessionStorage.setItem("k2-virtual:/list?group=b", JSON.stringify({ entries: { offset: 600, count: 100 } }));
       history.pushState(null, "", "/list?group=a");
     });
     await scroll(page, 1500);
-    await page.evaluate(() => window.__virtualSwap());
     const reloaded = page.waitForEvent("load");
     await page.evaluate(() => {
       // while the next page loads, the person clicks the list still shown

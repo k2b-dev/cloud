@@ -27,6 +27,8 @@ export type VirtualScene = {
   rows?: boolean;
   /** A two-line row's second line says its place ("Place N"), as its maker got it. */
   showIndex?: boolean;
+  /** The page runs the page swap of `@k2b/ssr/nav`, installed before the list hydrates. */
+  pageSwap?: boolean;
 };
 type Entry = { id: string; name: string; index: number };
 const entry = (index: number): Entry => ({ id: `row-${index}`, name: `Entry ${index}`, index });
@@ -67,8 +69,6 @@ declare global {
     };
     __virtualHydrated: boolean;
     __virtualDev: boolean;
-    /** Installs the page swap of `@k2b/ssr/nav`. */
-    __virtualSwap: () => () => void;
     __virtualCacheProbe?: { start: () => void; done: boolean; maxGap: number; tasks: number[] };
     __virtualSSRFirst?: Element;
     __virtualSSRBox?: { top: number; height: number };
