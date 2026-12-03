@@ -1,30 +1,13 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { useLocale } from "@k2b/ui";
-import {
-  Bar,
-  Button,
-  Chip,
-  confirm,
-  Empty,
-  Facts,
-  Failed,
-  List,
-  Menu,
-  type NavProps,
-  Notice,
-  Pane,
-  RecordHead,
-  Row,
-  Text,
-  useToast,
-} from "@k2b/ui/v2";
+import { Bar, Button, Chip, confirm, Empty, Failed, List, Menu, type NavProps, Pane, RecordHead, Row, Text, useToast } from "@k2b/ui/v2";
 import { For, Show } from "solid-js";
 import { apiClient } from "../../../api/client";
 import { type HealthApp, type HealthWebhook, responseErrorMessage } from "../../../frontend/health-webhook-queries";
 import { gatewayOpsMessages } from "../../../messages";
 import { afterMenu } from "../../_components/after-menu";
 import { areaMessages } from "../../_components/area-messages";
-import { SettingsSaveBar } from "../../_components/SettingsSaveBar";
+import { SettingsSaveBar, SettingsSaveDeeds, useSettingsSaveFact } from "../../_components/SettingsSaveBar";
 import WebhookForm, { ALERTS_PATH, webhookHref } from "../WebhookForm";
 import { SettingsTabs } from "./SettingsTabs";
 
@@ -60,6 +43,8 @@ export default function SettingsScreen(props: SettingsScreenProps) {
   const t = () => areaMessages.resolve([locale()]).t;
   const g = () => gatewayOpsMessages.resolve([locale()]).t;
   const toast = useToast();
+  // an open alert saves from its record's head: the draft's state stands first among its facts
+  const saveFact = useSettingsSaveFact();
   const add = () => ({ label: t().addWebhook, icon: "plus", href: webhookHref("new") });
   const selected = () =>
     props.open && props.open !== "new" ? (props.webhooks?.find((row) => row.id === props.open) ?? props.openWebhook) : null;
@@ -143,33 +128,57 @@ export default function SettingsScreen(props: SettingsScreenProps) {
         <Show when={props.open}>
           <Pane
             detail
+            // an open alert is a record whose head scrolls away; a new one has no record yet and keeps its bar
+            headScrolls={Boolean(selected())}
             label={selected()?.name ?? t().addWebhook}
             back={{ label: t().alerts, href: ALERTS_PATH }}
             head={
-              <Bar
-                start={
-                  // k2b-ui gap: tinted object head (look.md rule 5); until it lands the open alert names itself and its host
-                  <Show when={selected()} fallback={<Text type="lead">{t().addWebhook}</Text>}>
-                    {(webhook) => <RecordHead name={webhook().name} ids={[{ value: hostOf(webhook().url), icon: "link" }]} />}
-                  </Show>
+              <Show
+                when={selected()}
+                fallback={
+                  <Bar
+                    start={<Text type="lead">{t().addWebhook}</Text>}
+                    end={
+                      <>
+                        <Show when={props.open === "new"}>
+                          <SettingsSaveBar primary={false} />
+                        </Show>
+                        <Button variant="ghost" icon="x" label={g().close} href={ALERTS_PATH} closes />
+                      </>
+                    }
+                  />
                 }
-                end={
-                  <>
-                    <Show when={props.open === "new" || selected()}>
-                      <SettingsSaveBar primary={false} />
-                    </Show>
-                    <Show when={selected()}>
-                      {(webhook) => (
+              >
+                {(webhook) => (
+                  <RecordHead
+                    mark={{ icon: "webhook" }}
+                    name={webhook().name}
+                    meta={hostOf(webhook().url)}
+                    facts={[
+                      saveFact(),
+                      { label: g().apps, value: appsOf(webhook()) },
+                      { label: g().minimumStatus, value: minimumOf(webhook()) },
+                      { label: g().method, value: webhook().method },
+                    ]}
+                    // a problem stands in the head, in red, with the reason the target gave
+                    note={
+                      webhook().enabled && webhook().lastError
+                        ? { tone: "bad", icon: "alert-triangle", title: t().alertFailing, text: webhook().lastError ?? undefined }
+                        : undefined
+                    }
+                    actions={
+                      <>
+                        <SettingsSaveDeeds />
                         <Menu
                           label={g().actions}
                           items={[{ label: t().deleteAlert, icon: "trash", danger: true, onClick: afterMenu(() => remove(webhook())) }]}
                         />
-                      )}
-                    </Show>
-                    <Button variant="ghost" icon="x" label={g().close} href={ALERTS_PATH} />
-                  </>
-                }
-              />
+                        <Button variant="ghost" icon="x" label={g().close} href={ALERTS_PATH} closes />
+                      </>
+                    }
+                  />
+                )}
+              </Show>
             }
           >
             <Show
@@ -182,28 +191,6 @@ export default function SettingsScreen(props: SettingsScreenProps) {
                 />
               }
             >
-              <Show when={selected()}>
-                {(webhook) => (
-                  <>
-                    {/* a problem stands first, in red, with the reason the target gave */}
-                    <Show when={webhook().enabled && webhook().lastError}>
-                      {(error) => (
-                        <Notice tone="bad" title={t().alertFailing}>
-                          {error()}
-                        </Notice>
-                      )}
-                    </Show>
-                    <Facts
-                      inline
-                      items={[
-                        { label: g().apps, value: appsOf(webhook()) },
-                        { label: g().minimumStatus, value: minimumOf(webhook()) },
-                        { label: g().method, value: webhook().method },
-                      ]}
-                    />
-                  </>
-                )}
-              </Show>
               <WebhookForm webhook={selected()} apps={props.apps} timeZone={props.timeZone} />
             </Show>
           </Pane>
