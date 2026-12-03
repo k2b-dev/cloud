@@ -117,3 +117,24 @@ test("diagnose includes both snapshots and removes payload previews from support
   expect(bundle.nats.data.inventory.status).toBe("partial");
   expect(JSON.stringify(bundle.sync)).not.toContain("user payload");
 });
+
+test("schedule output preserves valid entries and adds invalid definitions separately", async () => {
+  const valid = { id: "valid", nextRunAt: "2026-09-08T12:05:00Z" };
+  const invalid = { id: "invalid", configurationError: "[redacted]" };
+  const response = { ...snapshot, schedules: [valid], invalidSchedules: [invalid] };
+  const json = await invoke(["sync", "schedules", "list"], {}, "json", response);
+  expect(JSON.parse(json.lines[0]!)).toEqual({
+    sampledAt: snapshot.sampledAt,
+    apps: snapshot.apps,
+    items: [valid],
+    invalidSchedules: [invalid],
+  });
+  const jsonl = await invoke(["sync", "schedules", "list"], {}, "jsonl", response);
+  expect(jsonl.lines.map((line) => JSON.parse(line))).toEqual([
+    { type: "snapshot", sampledAt: snapshot.sampledAt, apps: snapshot.apps },
+    { type: "entry", ...valid },
+    { type: "invalid_schedule", ...invalid },
+  ]);
+  const legacy = await invoke(["sync", "schedules", "list"], {}, "json", snapshot);
+  expect(JSON.parse(legacy.lines[0]!)).toMatchObject({ items: [], invalidSchedules: [] });
+});
