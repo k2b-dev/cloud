@@ -128,6 +128,8 @@ describe("Code list on v2", () => {
     expect(failed).toContain("Your automations could not be loaded.");
     expect(failed).toContain("Loading does not change them.");
     expect(visible(list("laedt", "en"))).toContain("Loading Code …");
+    // The loading line says so to assistive technology, as Waiting's loading rows do.
+    expect(list("laedt")).toMatch(/<p[^>]*role="status"[^>]*>Code wird geladen …<\/p>/);
   });
 
   test("further pages: the count says there are more and a button loads them", () => {

@@ -156,6 +156,15 @@ describe("Waiting for you on v2", () => {
       for (const part of [short, meaning, action]) expect(visible(html)).toContain(part);
       expect(html).toContain(`href="${entry.href!.replace(/&/g, "&amp;")}"`);
       for (const part of [english, englishAction]) expect(visible(page("en"))).toContain(part);
+      // Its action is named by its words and its automation (`aria-labelledby` lists both), as "Ansehen" alone is not.
+      const named = /<a[^>]*aria-labelledby="([^" ]+) ([^"]+)"[^>]*>/.exec(html);
+      expect(named).not.toBeNull();
+      const words = (id: string) => {
+        const start = html.indexOf(">", html.indexOf(`id="${id}"`)) + 1;
+        return visible(html.slice(start, start + 300)).trim();
+      };
+      expect(words(named![1]!)).toStartWith(action);
+      expect(words(named![2]!)).toStartWith(short);
     },
   );
 
