@@ -791,8 +791,9 @@ test("390: a panel that drops away, which its caller opens on the phone itself, 
     await page.evaluate(() => window.__openPanel?.(true));
     await page.getByRole("dialog").waitFor();
     await settled(page);
-    // only the turn to the phone closes it, not its caller opening it there
-    expect(await page.getByRole("dialog").isVisible()).toBe(true);
+    // only the turn to the phone closes it, not its caller opening it there: once the page settled, it is still open
+    await page.getByRole("dialog").waitFor({ state: "visible" });
+    expect(await page.evaluate(() => document.querySelector("[role='dialog']")?.checkVisibility() === true)).toBe(true);
   });
 });
 
