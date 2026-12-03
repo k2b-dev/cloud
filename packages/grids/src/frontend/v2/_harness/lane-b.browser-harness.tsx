@@ -6,15 +6,6 @@ import { DISPLAY_CONFIGS, DISPLAY_SETTINGS, PREVIEW_RECORDS } from "../_fixtures
 import { ERSATZTEILE, ersatzteileQuery, type TilesVariant, tilesFixture } from "../_fixtures/ersatzteile";
 import { type CalendarVariant, calendarFixture, TERMINE } from "../_fixtures/termine";
 import { exportFixture, importFailedFixture, importReadyFixture, importRunningFixture, type TransferVariant } from "../_fixtures/transfer";
-import { WERKSTATT } from "../_fixtures/werkstatt";
-import CalendarScreen from "../calendar/CalendarScreen";
-import DisplayScreen from "../config/DisplayScreen";
-import TilesScreen from "../tiles/TilesScreen";
-import ExportDialog from "../transfer/ExportDialog";
-import ImportDialog from "../transfer/ImportDialog";
-import ViewBar from "../views/ViewBar";
-import ViewScreen from "../views/ViewScreen";
-import { entryOf, type RecordsContext, tileOf } from "../views/view-records";
 import {
   APPOINTMENT_ROWS,
   APPOINTMENTS,
@@ -25,7 +16,16 @@ import {
   PARTS,
   PARTS_DISPLAY,
 } from "../_fixtures/views";
+import { WERKSTATT } from "../_fixtures/werkstatt";
+import CalendarScreen from "../calendar/CalendarScreen";
+import DisplayScreen from "../config/DisplayScreen";
+import TilesScreen from "../tiles/TilesScreen";
+import ExportDialog from "../transfer/ExportDialog";
+import ImportDialog from "../transfer/ImportDialog";
+import ViewBar from "../views/ViewBar";
+import ViewScreen from "../views/ViewScreen";
 import type { ViewKind } from "../views/view-kind";
+import { entryOf, type RecordsContext, tileOf } from "../views/view-records";
 import HarnessFrame from "./HarnessFrame";
 
 /**
@@ -247,7 +247,9 @@ const RealCalendarPage = () => (
       week: "2026-11-30",
       now: "2026-11-30T09:18:00.000Z",
       timeZone: "Europe/Berlin",
-      entries: (variant === "empty" ? [] : APPOINTMENT_ROWS).flatMap((row) => entryOf(row, realContext(APPOINTMENTS, APPOINTMENTS_DISPLAY)) ?? []),
+      entries: (variant === "empty" ? [] : APPOINTMENT_ROWS).flatMap(
+        (row) => entryOf(row, realContext(APPOINTMENTS, APPOINTMENTS_DISPLAY)) ?? [],
+      ),
     }}
   />
 );

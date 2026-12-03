@@ -1,8 +1,8 @@
 import { ErrorResponseSchema } from "@k2b/cloud/contracts";
 import { type AuthContext, jsonResponse, respond } from "@k2b/cloud/server";
+import { LIST_QUERY_MAX_LENGTH } from "@k2b/ui/v2/list-query";
 import type { Context } from "hono";
 import { Hono } from "hono";
-import { LIST_QUERY_MAX_LENGTH } from "@k2b/ui/v2/list-query";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import { VIEW_KINDS } from "../frontend/v2/views/view-kind";
@@ -40,7 +40,10 @@ const errors = {
   400: jsonResponse(ErrorResponseSchema, "The settings name a field the table does not have, or one of the wrong type"),
   403: jsonResponse(ErrorResponseSchema, "Views need Write, the display needs Manage"),
   404: jsonResponse(ErrorResponseSchema, "Not found, or Grids v2 is switched off"),
-  409: jsonResponse(ErrorResponseSchema, "A view of that name exists, the table keeps no more views, the fields changed, or the base is being restored"),
+  409: jsonResponse(
+    ErrorResponseSchema,
+    "A view of that name exists, the table keeps no more views, the fields changed, or the base is being restored",
+  ),
 };
 
 const caller = (c: Context<AuthContext>) => ({ actor: c.get("actor"), accessSubject: c.get("accessSubject") });

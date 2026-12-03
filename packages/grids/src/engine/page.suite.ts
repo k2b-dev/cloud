@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { GridsBase } from "./base";
 import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
-import { cursorOf, type PageQuery, tablePage } from "./page";
 import type { BaseSchema } from "./model";
+import { cursorOf, type PageQuery, tablePage } from "./page";
 import { GridsDbError, type Host } from "./store";
 
 const code = async (p: Promise<unknown>) =>

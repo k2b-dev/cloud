@@ -55,7 +55,14 @@ export const PART_ROWS: Row[] = [
 /** The worst case: unbreakable and non-Latin names, empty fields, huge numbers. */
 export const PART_ROWS_WORST: Row[] = [
   ...PART_ROWS.slice(0, 2),
-  part(9, "ZweiradwerkstattBodenseeErsatzteilversorgungMitÜberlangemNamen", "ERSATZTEILNUMMER00000000000000000001", 999_999_999, 99_999_999_999, true),
+  part(
+    9,
+    "ZweiradwerkstattBodenseeErsatzteilversorgungMitÜberlangemNamen",
+    "ERSATZTEILNUMMER00000000000000000001",
+    999_999_999,
+    99_999_999_999,
+    true,
+  ),
   part(10, "Ремонтный комплект 李明 🚲", "RU-1", -3, 0, false, false),
   { id: 11, revision: 1 },
 ];

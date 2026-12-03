@@ -26,7 +26,12 @@ export const viewsApi = {
     if (!response.ok) throw await refusal(response, failed);
     return (await response.json()) as RecordsPage;
   },
-  create: async (base: string, table: string, view: { name: string; kind: ViewKind; config: ViewConfig }, failed: string): Promise<V2View> => {
+  create: async (
+    base: string,
+    table: string,
+    view: { name: string; kind: ViewKind; config: ViewConfig },
+    failed: string,
+  ): Promise<V2View> => {
     const response = await client[":id"].tables[":table"].views.$post({ param: { id: base, table }, json: view });
     if (!response.ok) throw await refusal(response, failed);
     return response.json();

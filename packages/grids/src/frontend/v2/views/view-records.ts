@@ -40,7 +40,9 @@ const unscaled = (value: number, scale: number) => {
 /** A day ("2026-12-03") or a moment ("2026-12-03T09:15:00Z") as the page writes it. */
 const dateText = (value: string, locale: string) =>
   value.length <= 10
-    ? new Intl.DateTimeFormat(locale, { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" }).format(new Date(`${value}T00:00:00Z`))
+    ? new Intl.DateTimeFormat(locale, { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" }).format(
+        new Date(`${value}T00:00:00Z`),
+      )
     : new Intl.DateTimeFormat(locale, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(
         new Date(value),
       );
@@ -67,7 +69,10 @@ export function valueText(f: Field, value: unknown, ctx: RecordsContext): string
     case "reference":
       return ctx.titles[f.name]?.[String(value)] ?? `#${String(value)}`;
     case "person":
-      return (Array.isArray(value) ? value : [value]).map((id) => ctx.people[String(id)]?.name ?? "").filter(Boolean).join(", ");
+      return (Array.isArray(value) ? value : [value])
+        .map((id) => ctx.people[String(id)]?.name ?? "")
+        .filter(Boolean)
+        .join(", ");
     case "list":
     case "file":
     case "app":
@@ -92,7 +97,12 @@ export function tileOf(row: Row, ctx: RecordsContext): TileRecord {
   const [meta, start, end] = shown;
   const foot = (entry?: { f: Field; text: string }) =>
     // a count at nothing reads red, as "0 Stück" in the mockup
-    entry?.text ? { text: entry.text, ...((entry.f.type === "integer" || entry.f.type === "decimal") && Number(row[entry.f.name]) <= 0 ? { tone: "bad" as const } : {}) } : undefined;
+    entry?.text
+      ? {
+          text: entry.text,
+          ...((entry.f.type === "integer" || entry.f.type === "decimal") && Number(row[entry.f.name]) <= 0 ? { tone: "bad" as const } : {}),
+        }
+      : undefined;
   const picture = fieldOf(ctx.table, tiles.picture);
   const choice = fieldOf(ctx.table, tiles.choice);
   const chosen = choice ? valueText(choice, row[choice.name], ctx) : "";

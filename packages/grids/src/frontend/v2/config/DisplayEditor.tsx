@@ -4,8 +4,8 @@ import type { Base, TableConfig } from "../model";
 import { viewsApi } from "../views/api";
 import { viewMessages } from "../views/messages";
 import type { V2Display } from "../views/view-model";
-import type { DisplaySettings } from "./display-model";
 import DisplayScreen, { type DisplayScreenProps } from "./DisplayScreen";
+import type { DisplaySettings } from "./display-model";
 
 export type DisplayEditorProps = {
   base: Base;
@@ -39,7 +39,12 @@ export default function DisplayEditor(props: DisplayEditorProps) {
       await viewsApi.display(props.base.id, props.config.id, display, t().saveFailed);
       const name = settings.recordName.trim();
       if (name && name !== savedName) {
-        version = await viewsApi.recordName(props.base.id, props.config.id, { version, name: props.config.name, recordName: name }, t().saveFailed);
+        version = await viewsApi.recordName(
+          props.base.id,
+          props.config.id,
+          { version, name: props.config.name, recordName: name },
+          t().saveFailed,
+        );
         savedName = name;
       }
     } catch (error) {

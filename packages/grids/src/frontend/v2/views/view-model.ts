@@ -28,11 +28,9 @@ export type V2Display = {
 /** A table's views in the order they were made, and its display. */
 export type V2TableViews = { views: V2View[]; display: V2Display };
 
-
 /** How many fields a tile shows (title aside) and how many facts a record's head shows. */
 export const TILE_FIELDS = 3;
 export const HEAD_FACTS = 3;
-
 
 // --- what a setting may choose ------------------------------------------------------------------------------------
 

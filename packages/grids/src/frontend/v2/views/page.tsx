@@ -9,16 +9,16 @@ import type { BaseCaller } from "../../../v2/access";
 import { getBase, openEngine, type V2Base } from "../../../v2/bases";
 import { people } from "../../../v2/people";
 import { readTableViews } from "../../../v2/views";
-import { dayOf } from "../calendar/calendar-model";
 import { frameBase } from "../bases/frame-base";
 import { basesMessages } from "../bases/messages";
+import { dayOf } from "../calendar/calendar-model";
 import type { Base } from "../model";
 import { viewMessages } from "./messages";
 import { pageQueryOf, type TableListQuery, type TableListState, tableListQuery } from "./table-query";
+import ViewScreen from "./ViewScreen.island";
 import type { ViewKind, ViewSummary } from "./view-kind";
 import type { V2Display, V2View } from "./view-model";
 import { entryOf, type RecordsContext, tileOf } from "./view-records";
-import ViewScreen from "./ViewScreen.island";
 
 /**
  * A table's address in Grids v2 (`/:baseId/:tableId`) opens one of its views: the saved view the address names
@@ -101,7 +101,9 @@ export async function resolveView<E extends AuthContext>(c: Context<E>): Promise
 const personIds = (table: Table, rows: Row[]) =>
   rows.flatMap((row) =>
     table.fields.flatMap((field) =>
-      field.type === "person" ? (Array.isArray(row[field.name]) ? (row[field.name] as unknown[]) : [row[field.name]]).filter((id) => typeof id === "string") : [],
+      field.type === "person"
+        ? (Array.isArray(row[field.name]) ? (row[field.name] as unknown[]) : [row[field.name]]).filter((id) => typeof id === "string")
+        : [],
     ),
   ) as string[];
 
@@ -215,7 +217,12 @@ export async function viewScreen<E extends AuthContext>(c: Context<E>, opened: O
   });
   return () => (
     <Layout c={c} fullWidth ui="v2" title={opened.table.label}>
-      <ViewScreen {...common} views={summaries({ total: page.total })} kind="calendar" calendar={{ week: week.start, now, timeZone, entries }} />
+      <ViewScreen
+        {...common}
+        views={summaries({ total: page.total })}
+        kind="calendar"
+        calendar={{ week: week.start, now, timeZone, entries }}
+      />
     </Layout>
   );
 }

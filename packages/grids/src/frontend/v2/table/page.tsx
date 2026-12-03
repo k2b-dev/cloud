@@ -4,9 +4,9 @@ import { ssr } from "../../../config";
 import { gridsLive } from "../../../service/live";
 import { INVOICE_VIEWS } from "../_fixtures/rechnungen";
 import { TABLE_CONFIGS, WERKSTATT } from "../_fixtures/werkstatt";
+import { resolveView, viewScreen } from "../views/page";
 import { invoicePage } from "./data";
 import { invoiceQuery } from "./query";
-import { resolveView, viewScreen } from "../views/page";
 import TableScreen from "./TableScreen.island";
 
 /**

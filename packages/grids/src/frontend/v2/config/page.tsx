@@ -14,8 +14,8 @@ import { v2Messages } from "../messages";
 import { CONFIG_TABS, type ConfigTab } from "../paths";
 import ConfigPending from "./ConfigPending.island";
 import DisplayEditor from "./DisplayEditor.island";
-import { displayEditorProps } from "./display-tab";
 import DisplayScreen from "./DisplayScreen.island";
+import { displayEditorProps } from "./display-tab";
 import FieldsScreen from "./FieldsScreen.island";
 import { tableConfigOf } from "./fields-store";
 

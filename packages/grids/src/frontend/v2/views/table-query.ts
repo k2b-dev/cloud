@@ -37,9 +37,13 @@ const NUMBERS = new Set<Field["type"]>(["integer", "decimal", "money", "sum", "r
 /** Fields whose values a page can order by: everything but lists and several persons. */
 const sortable = (f: Field) => f.type !== "list" && !(f.type === "person" && f.multiple);
 /** Fields a page can group by: one of a few known values. */
-const groupable = (f: Field) => f.type === "select" || f.type === "boolean" || f.type === "reference" || (f.type === "person" && !f.multiple);
+const groupable = (f: Field) =>
+  f.type === "select" || f.type === "boolean" || f.type === "reference" || (f.type === "person" && !f.multiple);
 
-const filterOf = (f: Field, t: (typeof words)["resolve"] extends (...args: never[]) => { t: infer T } ? T : never): ListQueryField | null => {
+const filterOf = (
+  f: Field,
+  t: (typeof words)["resolve"] extends (...args: never[]) => { t: infer T } ? T : never,
+): ListQueryField | null => {
   const label = f.label || f.name;
   switch (f.type) {
     case "select":

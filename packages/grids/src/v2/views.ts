@@ -165,7 +165,12 @@ export const createView = async (baseId: string, table: string, input: ViewInput
       },
     ]);
     if (!inserted?.changes) return fail({ code: "VIEWS_FULL", message: `A table keeps at most ${VIEWS_MAX} views.`, status: 409 });
-    return ok({ id: String(inserted.lastInsertRowid), name: input.name.trim(), kind: input.kind, config: configOf(t, JSON.parse(storedConfig(t, input.config))) });
+    return ok({
+      id: String(inserted.lastInsertRowid),
+      name: input.name.trim(),
+      kind: input.kind,
+      config: configOf(t, JSON.parse(storedConfig(t, input.config))),
+    });
   } catch (error) {
     return refused(error);
   }
@@ -186,7 +191,11 @@ export const updateView = async (
   try {
     const current = (await readTableViews(base, t)).views.find((entry) => entry.id === view);
     if (!current) return fail(err.notFound("View"));
-    const next: ViewInput = { name: change.name ?? current.name, kind: change.kind ?? current.kind, config: change.config ?? current.config };
+    const next: ViewInput = {
+      name: change.name ?? current.name,
+      kind: change.kind ?? current.kind,
+      config: change.config ?? current.config,
+    };
     const issue = await viewIssue(base, t, next);
     if (issue) return fail(err.badInput(issue));
     const [updated] = await settingsWrite(base, actorOf(caller), [
@@ -218,7 +227,11 @@ export const deleteView = async (baseId: string, table: string, view: string, ca
 };
 
 /** What the tab "Darstellung" shows: the display, how many views the table has, and its newest record for the preview. */
-export type V2DisplayTab = V2TableViews & { table: Table; sample: { row: Row; titles: Record<string, Record<string, string>> } | null; people: Record<string, V2Person> };
+export type V2DisplayTab = V2TableViews & {
+  table: Table;
+  sample: { row: Row; titles: Record<string, Record<string, string>> } | null;
+  people: Record<string, V2Person>;
+};
 
 /** The tab "Darstellung" in one opening of the base; Read is required. */
 export const displayTab = async (baseId: string, table: string, caller: BaseCaller): Promise<Result<V2DisplayTab>> => {
@@ -228,7 +241,9 @@ export const displayTab = async (baseId: string, table: string, caller: BaseCall
   try {
     const [read, page] = await Promise.all([readTableViews(base, t), tablePage(base, t.name, { limit: 1 })]);
     const row = page.rows[0];
-    const ids = row ? t.fields.flatMap((f) => (f.type === "person" ? [row[f.name]].flat().filter((id): id is string => typeof id === "string") : [])) : [];
+    const ids = row
+      ? t.fields.flatMap((f) => (f.type === "person" ? [row[f.name]].flat().filter((id): id is string => typeof id === "string") : []))
+      : [];
     return ok({ ...read, table: t, sample: row ? { row, titles: page.titles } : null, people: Object.fromEntries(await people(ids)) });
   } catch (error) {
     return refused(error);

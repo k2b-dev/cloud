@@ -77,7 +77,9 @@ describe("Grids v2 views and display", () => {
   const workshop = async () => {
     const base = must(await createBase({ name: "Werkstatt" }, anna.caller));
     created.push(base.id);
-    let version = must(await addTable(base.id, { version: base.schemaVersion, name: "Teile", recordName: "Teil" }, anna.caller)).schemaVersion;
+    let version = must(
+      await addTable(base.id, { version: base.schemaVersion, name: "Teile", recordName: "Teil" }, anna.caller),
+    ).schemaVersion;
     version = must(
       await changeFields(
         base.id,
@@ -100,7 +102,9 @@ describe("Grids v2 views and display", () => {
       ["Bremsbelag", 0, "Regal B"],
     ] as const)
       must(await createRecord(base.id, "teile", { name, bestand, lagerort, lieferung: "2026-12-03" }, anna.caller));
-    must(await grantBaseAccess({ baseId: base.id, principal: { type: "user", userId: ben.user.id }, permission: "read", caller: anna.caller }));
+    must(
+      await grantBaseAccess({ baseId: base.id, principal: { type: "user", userId: ben.user.id }, permission: "read", caller: anna.caller }),
+    );
     return { id: base.id, version };
   };
 
@@ -110,11 +114,22 @@ describe("Grids v2 views and display", () => {
     expect(empty.views).toEqual([]);
     expect(empty.display.title).toBe("name");
 
-    const katalog = must(await createView(id, "teile", { name: " Katalog ", kind: "tiles", config: { query: "lagerort=Regal%20B&sort=name.asc&view=9" } }, anna.caller));
+    const katalog = must(
+      await createView(
+        id,
+        "teile",
+        { name: " Katalog ", kind: "tiles", config: { query: "lagerort=Regal%20B&sort=name.asc&view=9" } },
+        anna.caller,
+      ),
+    );
     expect(katalog).toMatchObject({ name: "Katalog", kind: "tiles", config: { query: "lagerort=Regal+B&sort=name.asc" } });
     expect(status(await createView(id, "teile", { name: "Katalog", kind: "table", config: {} }, anna.caller))).toBe(409);
-    expect(status(await createView(id, "teile", { name: "Falsch", kind: "table", config: { query: "gibts=nicht" } }, anna.caller))).toBe(400);
-    expect(status(await createView(id, "teile", { name: "Spalten", kind: "table", config: { columns: ["name", "name"] } }, anna.caller))).toBe(400);
+    expect(status(await createView(id, "teile", { name: "Falsch", kind: "table", config: { query: "gibts=nicht" } }, anna.caller))).toBe(
+      400,
+    );
+    expect(
+      status(await createView(id, "teile", { name: "Spalten", kind: "table", config: { columns: ["name", "name"] } }, anna.caller)),
+    ).toBe(400);
 
     // Ben reads the views, but changes neither views nor the display
     expect(must(await listViews(id, "teile", ben.caller)).views.map((view) => view.name)).toEqual(["Katalog"]);
@@ -130,7 +145,12 @@ describe("Grids v2 views and display", () => {
     must(await setDisplay(id, "teile", display, anna.caller));
     expect(status(await setDisplay(id, "teile", { ...display, title: "bestand" }, anna.caller))).toBe(400);
     const renamed = must(await updateView(id, "teile", katalog.id, { name: "Lager B", kind: "calendar" }, anna.caller));
-    expect(renamed).toMatchObject({ id: katalog.id, name: "Lager B", kind: "calendar", config: { query: "lagerort=Regal+B&sort=name.asc" } });
+    expect(renamed).toMatchObject({
+      id: katalog.id,
+      name: "Lager B",
+      kind: "calendar",
+      config: { query: "lagerort=Regal+B&sort=name.asc" },
+    });
     const read = must(await listViews(id, "teile", ben.caller));
     expect(read.views).toEqual([renamed]);
     expect(read.display).toEqual(display);
@@ -146,9 +166,23 @@ describe("Grids v2 views and display", () => {
 
   baseTest("a field a schema change removes leaves the views and the display that named it", async () => {
     const { id, version } = await workshop();
-    must(await createView(id, "teile", { name: "Regal B", kind: "tiles", config: { query: "lagerort=Regal%20B", columns: ["name", "lagerort"] } }, anna.caller));
+    must(
+      await createView(
+        id,
+        "teile",
+        { name: "Regal B", kind: "tiles", config: { query: "lagerort=Regal%20B", columns: ["name", "lagerort"] } },
+        anna.caller,
+      ),
+    );
     const before = must(await listViews(id, "teile", anna.caller));
-    must(await setDisplay(id, "teile", { ...before.display, tiles: { picture: null, fields: ["bestand", "lagerort"], choice: "lagerort" } }, anna.caller));
+    must(
+      await setDisplay(
+        id,
+        "teile",
+        { ...before.display, tiles: { picture: null, fields: ["bestand", "lagerort"], choice: "lagerort" } },
+        anna.caller,
+      ),
+    );
     must(
       await changeFields(
         id,
@@ -174,7 +208,14 @@ describe("Grids v2 views and display", () => {
     const { id } = await workshop();
     const tiles = must(await createView(id, "teile", { name: "Katalog", kind: "tiles", config: { query: "sort=name.asc" } }, anna.caller));
     const week = must(await createView(id, "teile", { name: "Woche", kind: "calendar", config: {} }, anna.caller));
-    must(await setDisplay(id, "teile", { ...must(await listViews(id, "teile", anna.caller)).display, calendar: { start: "lieferung", end: null, color: "lagerort" } }, anna.caller));
+    must(
+      await setDisplay(
+        id,
+        "teile",
+        { ...must(await listViews(id, "teile", anna.caller)).display, calendar: { start: "lieferung", end: null, color: "lagerort" } },
+        anna.caller,
+      ),
+    );
     const opened: { kind?: string; records?: number } = {};
     const pages = new Hono<AuthContext>()
       .use("*", async (c, next) => {

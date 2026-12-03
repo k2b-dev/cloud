@@ -125,8 +125,19 @@ export default function ViewScreen(props: ViewScreenProps) {
     list: async () => props.views.map((view) => ({ key: view.id, label: view.name, query: view.id === props.view ? props.viewQuery : "" })),
     save: async (view): Promise<SavedListView> => {
       const saved = view.key
-        ? await viewsApi.update(props.base.id, props.table.name, view.key, { name: view.label, config: { query: view.query } }, t().saveFailed)
-        : await viewsApi.create(props.base.id, props.table.name, { name: view.label, kind: props.kind, config: { query: view.query } }, t().saveFailed);
+        ? await viewsApi.update(
+            props.base.id,
+            props.table.name,
+            view.key,
+            { name: view.label, config: { query: view.query } },
+            t().saveFailed,
+          )
+        : await viewsApi.create(
+            props.base.id,
+            props.table.name,
+            { name: view.label, kind: props.kind, config: { query: view.query } },
+            t().saveFailed,
+          );
       return { key: saved.id, label: saved.name, query: saved.config.query ?? "" };
     },
     remove: (key) => viewsApi.remove(props.base.id, props.table.name, key, t().saveFailed),

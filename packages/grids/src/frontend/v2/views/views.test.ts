@@ -30,7 +30,9 @@ describe("a table's list query", () => {
     const list = tableListQuery(parts, "de");
     expect(Object.keys(list.fields)).toEqual(["name", "art-nr", "bestand", "preis", "lagerort", "lieferung", "annahme", "bestellt"]);
     expect(Object.keys(list.group ?? {})).toEqual(["lagerort", "monteur", "bestellt"]);
-    const { state, issues } = list.parse("lagerort=Regal%20B,Keller%252C%20hinten&preis=10..25.5&lieferung=2026-12-01..2026-12-07&q=Kette&sort=name.asc");
+    const { state, issues } = list.parse(
+      "lagerort=Regal%20B,Keller%252C%20hinten&preis=10..25.5&lieferung=2026-12-01..2026-12-07&q=Kette&sort=name.asc",
+    );
     expect(issues).toEqual([]);
     expect(pageQueryOf(parts, state)).toEqual({
       filters: [
@@ -83,7 +85,7 @@ describe("a table's display", () => {
 });
 
 /** Values as a reader sees them: the narrow and the fixed spaces of number formats as plain spaces. */
-const plain = <T,>(value: T): T => JSON.parse(JSON.stringify(value).replace(/[\u00a0\u202f]/g, " "));
+const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value).replace(/[\u00a0\u202f]/g, " "));
 
 describe("records as tiles and calendar entries", () => {
   const ctx: RecordsContext = {
