@@ -404,6 +404,16 @@ describe("Datensatz", () => {
       ]);
       await chooser.setFiles({ name: "rechnung-mia.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7 Mia") });
       await field.getByText("rechnung-mia.pdf").waitFor();
+      // the base has no room for files right now: the page says that, not that the file is too large
+      await tab.route("**/tables/rechnungen/files?**", (route) =>
+        route.request().method() === "POST"
+          ? route.fulfill({ status: 413, json: { code: "FILE_BUDGET", message: "budget" } })
+          : route.fallback(),
+      );
+      const [again] = await Promise.all([tab.waitForEvent("filechooser"), field.getByRole("button", { name: "Ersetzen" }).click()]);
+      await again.setFiles({ name: "noch-eine.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7 2") });
+      await tab.locator("#gv-e-pdf").getByText("Die Base nimmt gerade keine weiteren Dateien an.").waitFor();
+      await tab.unroute("**/tables/rechnungen/files?**");
       // the upload's claim is gone before the save (it expired): the base refuses the file, the page says why at it
       await claims.redeem([...claims.keys]);
       await bar(tab).getByRole("button", { name: "Speichern" }).click();

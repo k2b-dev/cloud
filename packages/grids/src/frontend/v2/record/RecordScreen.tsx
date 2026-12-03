@@ -684,23 +684,18 @@ export default function RecordScreen(props: RecordScreenProps) {
         if (refusal()?.field === name) setRefusal(undefined);
         draft.set(name, file.ref);
       },
-      onError: (error) =>
-        setRefusal({
-          message: !(error instanceof RecordsApiError)
-            ? t().uploadFailed
-            : error.status === 413
-              ? t().fileTooLarge
-              : error.code === "FILE_CONFLICT"
-                ? t().fileConflict
-                : error.code === "FILE_NAME"
-                  ? t().fileNameless
-                  : error.code === "FILE_CHANGED"
-                    ? t().fileChanged
-                    : error.code === "FILE_BUDGET"
-                      ? t().fileBudget
-                      : t().uploadFailed,
-          field: name,
-        }),
+      onError: (error) => {
+        // each refusal by its own code: "too large" only for a file over the installation's limit
+        const words: Record<string, string> = {
+          FILE_TOO_LARGE: t().fileTooLarge,
+          BASE_FULL: t().baseFull,
+          FILE_BUDGET: t().fileBudget,
+          FILE_CONFLICT: t().fileConflict,
+          FILE_NAME: t().fileNameless,
+          FILE_CHANGED: t().fileChanged,
+        };
+        setRefusal({ message: (error instanceof RecordsApiError && words[error.code]) || t().uploadFailed, field: name });
+      },
     });
     const choose = async () => {
       const file = await showFileDialog({}).catch(() => undefined);

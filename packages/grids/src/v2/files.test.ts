@@ -222,6 +222,31 @@ describe("Grids v2 files", () => {
     expect([reads, (await base.readFile(again.ref.split(":")[1]!))?.size]).toEqual([2, other.bytes.byteLength]);
   });
 
+  test("the same bytes published by another upload while these blocks are staged are the file, claimed", async () => {
+    const base = await open();
+    const input = {
+      table: "belege",
+      field: "scan",
+      name: "d.pdf",
+      type: "application/pdf",
+      bytes: bytesOf(FILE_CHUNK + 3),
+      maxBytes: LIMIT,
+    };
+    const stage = base.stageFileChunk.bind(base);
+    let first = true;
+    base.stageFileChunk = async (actor, block) => {
+      if (first) {
+        first = false;
+        // another person's upload of the same bytes publishes them first
+        base.stageFileChunk = stage;
+        must(await storeFile(base, { ...input, name: "other.pdf" }, "account:ben"));
+      }
+      return stage(actor, block);
+    };
+    const file = must(await storeFile(base, input, anna.id));
+    expect([file.name, file.size]).toEqual(["d.pdf", input.bytes.byteLength]);
+  });
+
   test("a publish whose answer was lost finds its file: file_immutable is the file, claimed", async () => {
     const base = await open();
     const publish = base.publishFile.bind(base);

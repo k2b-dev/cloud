@@ -209,7 +209,14 @@ export async function storeFile(
             { sha256, n, bytes: input.bytes.subarray(n * FILE_CHUNK, (n + 1) * FILE_CHUNK), maxBytes: input.maxBytes },
           );
       } catch (error) {
-        if (!(error instanceof GridsDbError && error.code === "file_conflict")) throw error;
+        if (!(error instanceof GridsDbError)) throw error;
+        // another upload published the same bytes while these blocks were staged: the file is there, claimed for this one
+        if (error.code === "file_immutable") {
+          const there = await reused();
+          if (there) return ok(there);
+          continue;
+        }
+        if (error.code !== "file_conflict") throw error;
         await discard(base, actor, sha256, chunks);
         return fail(conflict);
       }
