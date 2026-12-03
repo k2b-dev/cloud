@@ -7,6 +7,7 @@ import {
   getLiveDictationStatus,
   listPublicAiSkills,
   loadAiStreamState,
+  loadPublicAiSkill,
   peopleAiModels,
 } from "@k2b/cloud/ai";
 import { buildAiMessageTimeline, collectAiWakeupLines } from "@k2b/cloud/ai/browser";
@@ -30,7 +31,7 @@ import { loadAssistantSidebarSnapshot, openQuestionsCaller, placeAppsFromCatalog
 import { loadWaitingAutomations } from "../waiting-automations";
 import AssistantPanel from "./AssistantPanel.island";
 import AssistantWorkspace from "./AssistantWorkspace.island";
-import { assistantPrefsTabFromHref } from "./assistant-navigation";
+import { assistantPrefsSkillFromHref, assistantPrefsTabFromHref } from "./assistant-navigation";
 import { readAssistantPlace } from "./assistant-place";
 import { loadCodeOverview } from "./code-overview";
 import { assistantMessages } from "./messages";
@@ -62,6 +63,7 @@ export default ssr<AuthContext>(async (c) => {
     (!approvalsOpen && url.searchParams.get("code") === "1" && !requestedConversationId && !requestedProjectId);
   // Gustav's settings, a view of the page only (the panel keeps its dialog).
   const prefsTab = embedded || detailCodeId !== undefined ? null : assistantPrefsTabFromHref(url.href);
+  const prefsSkill = prefsTab ? assistantPrefsSkillFromHref(url.href) : null;
   const panelContext = embedded ? readPanelContext(c) : null;
   // Gustav reads Code through Core's public queries with the person's own credentials, like any application.
   const codeCaller = {
@@ -125,6 +127,7 @@ export default ssr<AuthContext>(async (c) => {
       placeState,
       prefsRead,
       prefsSkills,
+      prefsSkillRead,
     ],
   ] = await Promise.all([
     // The panel names its place from the first paint, and knows whether that place could have Code at all.
@@ -160,7 +163,9 @@ export default ssr<AuthContext>(async (c) => {
       // unreadable now, so the page reads them itself and says so.
       prefsTab ? Promise.all([aiUserPrefs.get(user.id), coreSettings.get<boolean>("ai.openai_api_enabled")]).catch(() => null) : null,
       // The Skills tab's first picture: the list its browser read would answer. Null: unreadable now, the tab reads it.
-      prefsTab === "skills" ? listPublicAiSkills(c).catch(() => null) : null,
+      prefsTab === "skills" && !prefsSkill ? listPublicAiSkills(c).catch(() => null) : null,
+      // A Skill's editor: the Skill, its grants and Projects. Null: unreadable now, the editor reads it and says so.
+      prefsSkill && prefsSkill !== "new" ? loadPublicAiSkill(c, prefsSkill).catch(() => null) : null,
     ]),
   ]);
   const initialPrefs = prefsRead
@@ -168,6 +173,7 @@ export default ssr<AuthContext>(async (c) => {
         prefs: prefsRead[0],
         access: prefsRead[1] ? { baseUrl: `${publicCloudOrigin(appUrl)}/api/ai/openai/v1`, models: settings.options } : null,
         ...(prefsSkills ? { skills: prefsSkills } : {}),
+        ...(prefsSkillRead ? { skillEditor: prefsSkillRead } : {}),
       }
     : null;
   // An app that does not answer right now leaves the place to the panel, which shows "Try again" in the bar.
@@ -310,6 +316,7 @@ export default ssr<AuthContext>(async (c) => {
     initialProjectContext: projectContext,
     approvals: { ...(approvals !== undefined ? { page: approvals } : {}), open: approvalsOpen },
     initialPrefsTab: prefsTab,
+    initialPrefsSkill: prefsSkill,
     initialPrefs,
     // A Project's settings are its administrators' page on v2; the panel and everyone else get the Project.
     initialProjectSettings: projectSettingsOpen,

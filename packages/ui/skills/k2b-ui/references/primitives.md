@@ -189,7 +189,9 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   line, that line fades in over the pane's top (56 px; 44 px on the phone
   in the place of the way back): the sign, the name, the problem's sign,
   the quiet line and the facts that fit (from the first; the rest goes
-  whole), and the same deeds (on the phone their symbols). The head's
+  whole), and the same deeds (on the phone their symbols). The name wins
+  over the facts: they take only the room it leaves, and the name is cut
+  only when it is longer than the line beside its deeds. The head's
   `tabs` stick under the line. Nothing changes a height, so nothing jumps.
   The server draws the full head and the line unseen and `inert` (no Tab
   stop before any script). While the line shows, its deeds are there to
@@ -243,7 +245,12 @@ A column that scrolls, with no padding: everything in it reaches both edges.
 ### Pane.Split
 
 Panes side by side (list | reader, main | side). One hairline between, a
-grip where a pane has `width`. A `Pane.Split` may stand inside a `Pane`
+grip where a pane has `width`. Between two panes that both have a
+`width={{ min, default }}`, the grip moves exactly those two: one grows as the
+other gives way, each within its limits, and the other panes keep their width;
+Enter or a double click puts both back to their defaults (and forgets both kept
+widths). Elsewhere the grip moves the one pane with a width against the
+flexible ones. A `Pane.Split` may stand inside a `Pane`
 under that pane's `Tabs` head, after content that spans both columns (see
 `record.tsx`).
 
@@ -442,6 +449,11 @@ asks for no height of its own (a chat column) takes the whole height, and
 what is taller (its history) scrolls inside it, the composer stays in sight.
 No absolute positioning is needed. A fill `Canvas` holds one child, the
 drawing: a second child stands in a row of its own under it and is cut away.
+`sticky` (only without `height`): parts of the drawing may hold on the
+pane's scroll with `position: sticky`, such as the foot of a letter being
+written in a thread (Mail's reply band), which stays at the bottom of the
+view while the text runs below it. The drawing is still cut at its edges
+but is no scroll box of its own, and its column draws no fade at its end.
 
 ### Cover
 
@@ -832,7 +844,9 @@ entry (a row's line, a comment drawn in a `Canvas`) it takes none of its
 own and starts on the entry's text edge. Opening a pane under its head (a
 page of Markdown), it keeps the edge's air above its first words; in a
 dialog or a sheet it stands on the title's edge. Put it there directly, no
-wrapper and no `Section`.
+wrapper and no `Section`. Markdown a person may edit in a form, such as
+instructions in a settings dialog, is a `MarkdownField` from
+`@k2b/editor/field`: it reads as `Prose` and loads the editor only to edit.
 
 ### Inline
 
@@ -1596,7 +1610,14 @@ For a button whose only deed is its menu, use `Menu` with words or an
 - `Menu`: `items`, the button's look like `Button` (`label`, `icon`,
   `variant`, `disabled`; children are the words). Without words it is the
   quiet "…" (`dots`) named by `label` ("Weitere Aktionen" by default); in a
-  head it stays on the phone. An entry: `label`, `icon` or `color` (a data
+  head it stays on the phone. `keepFocus`: the menu leaves the focus where
+  it is, such as a text style in an editor's toolbar: a press on its button
+  or an entry takes no focus, so the caret stays in the text and a phone's
+  keyboard stays open; it opens beside its button also on the phone (no
+  sheet). Only the pointer's way holds the focus: keys open and walk it as
+  any menu's, also keys used after the pointer opened it. It holds flat
+  menus and choices; a submenu or a panel takes the focus (a warning while
+  building). An entry: `label`, `icon` or `color` (a data
   colour as a dot before the words, such as an area; it goes through the
   colour guard and adds nothing to the name), `onClick` (a
   Promise keeps the menu open and the entry busy), `href`, `danger`,

@@ -1,8 +1,9 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, mock, spyOn, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, watch, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { installPackedConsumer, packedConsumerCommandError } from "./packed-consumer-command";
+import * as installer from "../ci-install";
+import { installPackedConsumer, packedConsumerCommandError, runPackedConsumerCommand } from "./packed-consumer-command";
 
 const blocked = "error: No version matching ^7.29.16 for @babel/traverse (blocked by minimum-release-age: 259200)";
 const install = ["/usr/local/bin/bun", "install", "--ignore-scripts", "--registry=https://registry.npmjs.org"];
@@ -132,6 +133,7 @@ ${failure ? `console.error(${JSON.stringify(failure)}); process.exit(3);` : ""}
               expect(error).toBeInstanceOf(Error);
               if (!(error instanceof Error)) throw new Error("install did not fail");
               if (stalled) {
+                expect(error.message).toStartWith("PACKED_CONSUMER_INSTALL_STALLED:");
                 expect(error.message).toContain(
                   `stalled: ${ci ? "both CI attempts" : "the local attempt"} exceeded ${limit / 1000} seconds`,
                 );
@@ -160,4 +162,61 @@ ${failure ? `console.error(${JSON.stringify(failure)}); process.exit(3);` : ""}
       }
     }
   }
+});
+
+describe("packed artifact command bounds", () => {
+  test("terminates a hanging child with a named timeout instead of blocking the shard", async () => {
+    const cmd = [process.execPath, "-e", 'process.on("SIGTERM", () => {}); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0)'];
+    await expect(runPackedConsumerCommand(cmd, tmpdir(), process.env, 100)).rejects.toThrow(
+      `PACKED_CONSUMER_COMMAND_TIMEOUT: ${cmd.join(" ")} exceeded 100 ms`,
+    );
+  });
+
+  test("caps each diagnostic stream at its final 64 KiB", () => {
+    const error = packedConsumerCommandError({
+      cmd: ["bun", "check"],
+      code: 1,
+      stdout: "START" + "x".repeat(80_000) + "OUT_END",
+      stderr: "START" + "y".repeat(80_000) + "ERR_END",
+    });
+    expect(error.message).not.toContain("START");
+    expect(error.message).toContain("OUT_END");
+    expect(error.message).toEndWith("ERR_END");
+    expect(Buffer.byteLength(error.message)).toBeLessThan(2 * 64 * 1024 + 128);
+  });
+
+  test("commands share the signal-aware group runner without an install retry", async () => {
+    const call = spyOn(installer, "install").mockResolvedValue({ code: 1, stalled: true, stdout: "", stderr: "" });
+    try {
+      await expect(runPackedConsumerCommand(["npm", "pack"], tmpdir())).rejects.toThrow("PACKED_CONSUMER_COMMAND_TIMEOUT");
+      expect(call).toHaveBeenCalledWith(
+        expect.objectContaining({ command: ["npm", "pack"], captureOutput: true, limitMs: 120_000, retryStall: false, killAfterMs: 0 }),
+      );
+    } finally {
+      call.mockRestore();
+    }
+  });
+
+  test("keeps stdout and stderr with the timeout diagnostic", async () => {
+    const call = spyOn(installer, "install").mockResolvedValue({
+      code: 1,
+      stalled: true,
+      stdout: "partial output\n",
+      stderr: "registry stalled\n",
+    });
+    try {
+      await expect(runPackedConsumerCommand(["npm", "pack"], tmpdir())).rejects.toThrow(
+        /PACKED_CONSUMER_COMMAND_TIMEOUT: npm pack exceeded 120000 ms[\s\S]*partial output\n\nregistry stalled/,
+      );
+    } finally {
+      call.mockRestore();
+    }
+  });
+
+  test("keeps successful output and ordinary command failures distinct from timeouts", async () => {
+    expect(await runPackedConsumerCommand([process.execPath, "-e", 'console.log("packed")'], tmpdir())).toBe("packed\n");
+    await expect(
+      runPackedConsumerCommand([process.execPath, "-e", 'console.error("broken package"); process.exit(3)'], tmpdir()),
+    ).rejects.toThrow("failed (3)\n\nbroken package");
+  });
 });
