@@ -20,6 +20,8 @@ export const demoBundle = async (name: string): Promise<string> => {
     entrypoints: [resolve(here, `${name}.entry.tsx`)],
     target: "browser",
     format: "iife",
+    // Fresh pages parse the fixture again; minify like the production island build (#5310).
+    minify: true,
     conditions: ["browser"],
     plugins: [
       {
