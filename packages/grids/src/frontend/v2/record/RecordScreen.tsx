@@ -183,7 +183,8 @@ export default function RecordScreen(props: RecordScreenProps) {
   /** A refusal: at its field when it names one, else under the head (a rule of the table). */
   const [refusal, setRefusal] = createSignal<{ message: string; field?: string }>();
   /** Names of the people and groups the page knows, also those picked since it was read. */
-  const [named, setNamed] = createSignal<Record<string, V2Person>>(props.people);
+  const [pickedPeople, setPickedPeople] = createSignal<Record<string, V2Person>>({});
+  const named = (): Record<string, V2Person> => ({ ...props.people, ...pickedPeople() });
   const [triedSave, setTriedSave] = createSignal(false);
   const fresh = () => row() === null;
   const final = () => row()?.state === "final";
@@ -610,6 +611,8 @@ export default function RecordScreen(props: RecordScreenProps) {
     onError: (error) =>
       setRefusal(error instanceof RecordsApiError && error.code !== "REVERSAL" ? refused(error) : { message: t().reverseFailed }),
   });
+  /** A finalised record that may be reversed: not itself a reversal, in a table with a reversal rule. */
+  const reversible = () => final() && props.table.reversal && props.table.canWrite && empty(row()?.reverses_id);
   /** A finalised record's name leads with its number. */
   const numberOf = () => {
     const sequence = props.table.finalise?.sequence;
@@ -884,7 +887,7 @@ export default function RecordScreen(props: RecordScreenProps) {
             allowAuthenticated={false}
             onChange={(next) => {
               // the picker knows the names of what it picked: the page keeps them, so a new pick is named at once
-              setNamed((current) => ({
+              setPickedPeople((current) => ({
                 ...current,
                 ...Object.fromEntries(
                   next.flatMap((entry) => {
@@ -979,7 +982,7 @@ export default function RecordScreen(props: RecordScreenProps) {
             name={heading()}
             mark={{ icon: "table", color: GRIDS_ACCENT }}
             meta={
-              final() && row()?.finalised_at
+              final() && row()?.finalised_at && named()[String(row()!.finalised_by)]
                 ? t().finalisedBy({
                     record: props.table.recordName,
                     at: dateText(row()!.finalised_at, locale(), true, props.timeZone),
@@ -1000,7 +1003,7 @@ export default function RecordScreen(props: RecordScreenProps) {
               refusal() && !refusal()?.field
                 ? { tone: "bad", icon: "alert-circle", title: t().notSaved, text: refusal()!.message }
                 : final()
-                  ? { tone: "note", icon: "lock", title: t().locked, text: props.table.reversal ? t().lockedReverse : t().lockedFinal }
+                  ? { tone: "note", icon: "lock", title: t().locked, text: reversible() ? t().lockedReverse : t().lockedFinal }
                   : undefined
             }
             actions={
@@ -1015,7 +1018,7 @@ export default function RecordScreen(props: RecordScreenProps) {
                     </Button>
                   </Show>
                 </Show>
-                <Show when={final() && props.table.reversal && props.table.canWrite}>
+                <Show when={reversible()}>
                   <Button icon="arrow-back-up" busy={reverse.loading()} onClick={() => void reverse.mutate()}>
                     {t().reverse}
                   </Button>
@@ -1132,17 +1135,21 @@ export default function RecordScreen(props: RecordScreenProps) {
                 {t().nextNumberFailed}
               </Notice>
             </Match>
-            <Match when={finalising()?.number}>
-              {(number) => (
+            <Match when={finalising()}>
+              {(open) => (
                 <>
-                  <Show when={finalising()?.changed}>
+                  <Show when={open().changed}>
                     <Notice tone="warn" inset>
                       {t().numberChanged}
                     </Notice>
                   </Show>
-                  <Text type="body">
-                    {t().finaliseNumber({ number: number() })} {props.table.reversal ? t().finaliseThenReverse : t().finaliseThenLocked}
+                  {/* the number stands on a line of its own, "…" while it loads: the sentences never wrap differently, and the
+                      dialog keeps its size */}
+                  <Text type="body">{t().finaliseNumber}</Text>
+                  <Text type="body" weight="strong">
+                    {open().number ?? "…"}
                   </Text>
+                  <Text type="body">{props.table.reversal ? t().finaliseThenReverse : t().finaliseThenLocked}</Text>
                 </>
               )}
             </Match>

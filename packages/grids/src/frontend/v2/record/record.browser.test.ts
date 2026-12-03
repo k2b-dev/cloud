@@ -488,7 +488,7 @@ describe("Datensatz", () => {
         await tab.locator("#gv-f-brutto").press("Tab");
         const number = await own.engine.nextNumber("rechnungen");
         await tab.getByRole("button", { name: "Finalisieren" }).click();
-        await dialog.getByText(`Der Datensatz bekommt die Nummer ${number} und wird gesperrt.`, { exact: false }).waitFor();
+        await dialog.getByText(number, { exact: true }).waitFor();
         await settled(tab);
         await shoot(tab, `finalise-dialog-light-${view.name}`);
 
@@ -499,7 +499,7 @@ describe("Datensatz", () => {
         const next = await own.engine.nextNumber("rechnungen");
         await dialog.getByRole("button", { name: "Finalisieren" }).click();
         await dialog.getByText("Ein anderer Datensatz hat die Nummer inzwischen bekommen.", { exact: false }).waitFor();
-        await dialog.getByText(`Der Datensatz bekommt die Nummer ${next} und wird gesperrt.`, { exact: false }).waitFor();
+        await dialog.getByText(next, { exact: true }).waitFor();
         await dialog.getByRole("button", { name: "Finalisieren" }).click();
         await dialog.waitFor({ state: "hidden" });
 
@@ -509,7 +509,7 @@ describe("Datensatz", () => {
         // the history shows the finalising at once, without a reload
         const history = tab.getByRole("complementary", { name: "Verlauf" });
         await history.getByText("hat Änderungen gemacht").waitFor();
-        expect(await history.getByRole("listitem").count()).toBe(2);
+        expect(await history.getByRole("listitem").filter({ visible: true }).count()).toBe(2);
         expect(await bar(tab).count()).toBe(0);
         const stored = await own.engine.get("rechnungen", own.ids.get("re-mia")!);
         expect([stored?.state, stored?.nr, stored?.ust, stored?.brutto]).toEqual(["final", next, 4_129, 25_861]);
@@ -541,6 +541,75 @@ describe("Datensatz", () => {
       }
     }
   }, 90_000);
+
+  test("someone the record did not name yet finalises it and is named; a finalised reversal is not reversed again", async () => {
+    const own = await werkstattEngine();
+    const miaId = own.ids.get("re-mia")!;
+    const ben = { id: "account:ben" };
+    const first = await openV2(wide, mia(own.ids), (tab) => serveWerkstatt(tab, own.engine, [], undefined, undefined, ben));
+    try {
+      const { tab, errors } = first;
+      await tab.locator("#gv-f-ust").fill("41,29");
+      await tab.locator("#gv-f-brutto").fill("258,61");
+      await tab.locator("#gv-f-brutto").press("Tab");
+      await tab.getByRole("button", { name: "Finalisieren" }).click();
+      const dialog = tab.getByRole("dialog", { name: "Rechnung finalisieren?" });
+      await dialog.getByText(/^RE-2026-\d{5}$/).waitFor();
+      await dialog.getByRole("button", { name: "Finalisieren" }).click();
+      await tab.getByText("finalisiert am 30.11.2026, 10:00 von Ben Roth", { exact: false }).filter({ visible: true }).waitFor();
+      expect(await tab.getByText("Gelöschte Person").filter({ visible: true }).count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await first.context.close();
+    }
+
+    // the reversal of it, finalised: it names the invoice it cancels by its number and offers no reversal of its own
+    const original = await own.engine.get("rechnungen", miaId);
+    const reversal = await own.engine.reverse({ id: "account:anna" }, "rechnungen", miaId);
+    await own.engine.finalise({ id: "account:anna" }, "rechnungen", reversal);
+    const second = await open(`${TABLE}/${reversal}`, wide, own.engine);
+    try {
+      const { tab, errors } = second;
+      await tab.getByText("Ein finalisierter Datensatz lässt sich nicht mehr ändern.").waitFor();
+      await tab.getByText(String(original?.nr), { exact: true }).waitFor();
+      expect(await tab.getByRole("button", { name: "Stornieren" }).filter({ visible: true }).count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await second.context.close();
+    }
+  }, 60_000);
+
+  test("the finalise dialog keeps its size while the next number loads", async () => {
+    const own = await werkstattEngine();
+    const { context, tab, errors } = await open(mia(own.ids), wide, own.engine);
+    try {
+      await tab.locator("#gv-f-ust").fill("41,29");
+      await tab.locator("#gv-f-brutto").fill("258,61");
+      await tab.locator("#gv-f-brutto").press("Tab");
+      // the next number answers only when the test lets it
+      let answer = () => {};
+      const answered = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      await tab.route("**/records/next-number", async (route) => {
+        await answered;
+        await route.fallback();
+      });
+      await tab.getByRole("button", { name: "Finalisieren" }).click();
+      const dialog = tab.getByRole("dialog", { name: "Rechnung finalisieren?" });
+      await dialog.getByText("…", { exact: true }).waitFor();
+      await settled(tab);
+      const loading = (await dialog.boundingBox())!.height;
+      expect(await dialog.getByRole("button", { name: "Finalisieren" }).isDisabled()).toBe(true);
+      answer();
+      await dialog.getByText(await own.engine.nextNumber("rechnungen"), { exact: true }).waitFor();
+      await settled(tab);
+      expect((await dialog.boundingBox())!.height).toBe(loading);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
 
   test("on the phone the rows are a list; a row opens to edit and Fertig applies it", async () => {
     const { context, tab, errors } = await open(mia(), phone);

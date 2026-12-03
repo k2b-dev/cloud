@@ -89,7 +89,7 @@ export const recordsMessages = i18n.define({
       // finalising and reversing
       finalise: "Finalise",
       finaliseQuestion: ({ record }: { record: string }) => `Finalise ${record}?`,
-      finaliseNumber: ({ number }: { number: string }) => `The record gets the number ${number} and is locked.`,
+      finaliseNumber: "The record gets this number and is locked:",
       finaliseThenReverse: "After that it can only be corrected with a reversal.",
       finaliseThenLocked: "After that it can no longer be changed.",
       finaliseMissing: ({ fields }: { fields: string }) => `To finalise it, ${fields} still need a value.`,
@@ -184,7 +184,7 @@ export const recordsMessages = i18n.define({
       rowIncomplete: ({ list }: { list: string }) => `In einer Zeile von ${list} fehlt ein Wert, den ihre Beträge brauchen.`,
       finalise: "Finalisieren",
       finaliseQuestion: ({ record }: { record: string }) => `${record} finalisieren?`,
-      finaliseNumber: ({ number }: { number: string }) => `Der Datensatz bekommt die Nummer ${number} und wird gesperrt.`,
+      finaliseNumber: "Der Datensatz bekommt diese Nummer und wird gesperrt:",
       finaliseThenReverse: "Danach lässt er sich nur noch mit einem Storno korrigieren.",
       finaliseThenLocked: "Danach lässt er sich nicht mehr ändern.",
       finaliseMissing: ({ fields }: { fields: string }) => `Zum Finalisieren fehlen noch ${fields}.`,
