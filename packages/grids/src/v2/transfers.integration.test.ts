@@ -513,6 +513,7 @@ describe("Grids v2 transfers", () => {
     await runTransfer(imported.id, 3, context());
     const ready = await getTransfer(imported.id, caller);
     expect(ready.ok && ready.data.status).toBe("ready");
+    expect(await host.copies(cancelled.target_base_id!)).toHaveLength(1);
     if (ready.ok && ready.data.baseId) created.push(ready.data.baseId);
   });
 

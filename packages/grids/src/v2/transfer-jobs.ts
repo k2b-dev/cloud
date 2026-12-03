@@ -211,6 +211,16 @@ async function importTransfer(row: TransferRow, token: string, signal: AbortSign
     return;
   }
   await checkpoint("validate", [{ code: "is-base", state: "running" }]);
+  // A fresh build cannot retain older attempts indefinitely. One current candidate plus the bounded
+  // stale takeovers fits this page; a full page is drained before another explicit retry creates one.
+  const cleanupLimit = TRANSFER_MAX_RECOVERIES + 1;
+  const previous = await connectRsql(GRIDS_RSQL_BUDGETS).objects(`${row.target_base_id}:g0.`, { limit: cleanupLimit, signal });
+  for (const candidate of previous) {
+    await checkpoint();
+    await host.remove(candidate, { backup: false, signal });
+  }
+  if (previous.length === cleanupLimit)
+    throw new GridsDbError("Old import attempts were removed; retry to continue.", "import_cleanup_pending");
   await withTransferFiles(async ({ input, output }) => {
     // Only one Postgres chunk is resident; SQLite and the RSQL upload work from caller-owned files.
     const file = await open(input, "r+");
