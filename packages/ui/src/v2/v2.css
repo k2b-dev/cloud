@@ -4061,6 +4061,28 @@
 .k2-ui .k2-facts[data-fixed] > .k2-fact-pair > dt {
   max-width: none;
 }
+/* a calculation (Facts total): the amounts stand at the end of one column, the block is as wide as they need, and the
+   sum stands strong under a line across both columns */
+.k2-ui .k2-facts[data-total] {
+  grid-template-columns: minmax(80px, max-content) minmax(0, max-content);
+  column-gap: 0;
+}
+.k2-ui .k2-facts[data-total][data-fixed] {
+  grid-template-columns: 116px minmax(0, max-content);
+}
+.k2-ui .k2-facts[data-total] > .k2-fact-pair > dd {
+  padding-left: 24px;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.k2-ui .k2-fact-pair[data-total] > :is(dt, dd) {
+  margin-top: 4px;
+  border-top: var(--k2-hairline);
+  font: var(--k2-t-row);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--k2-text);
+}
 /* a person's own words (Fact quote): a quiet line at their start */
 .k2-ui .k2-fact-value[data-quote] {
   border-left: 2px solid var(--k2-n200);
@@ -5331,6 +5353,12 @@
   border-color: var(--k2-primary-edge, var(--k2-primary));
   color: var(--k2-primary-ink);
 }
+/* the agreeing button of a question before a deed that destroys (Dialog.confirm danger): the colour of wrong */
+.k2-ui .k2-btn[data-variant="primary"][data-danger] {
+  background: var(--k2-bad);
+  border-color: var(--k2-bad);
+  color: var(--k2-surface);
+}
 /* An app whose main colour is the assistant's (appearance.primary "ai", which the platform puts on the page as
    data-k2b-primary): its primary action is plum, never blue. One token; no app brings CSS of its own. */
 .k2-ui:is([data-k2b-primary="ai"] .k2-ui, [data-k2b-primary="ai"]) {
@@ -5875,10 +5903,24 @@
   color: var(--k2-subtle);
 }
 .k2-ui .k2-field-message[data-error] {
-  display: flex;
-  align-items: flex-start;
-  gap: 4px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  column-gap: 4px;
   color: var(--k2-bad);
+}
+.k2-ui .k2-field-message[data-error] > .k2-icon {
+  grid-area: 1 / 1;
+}
+.k2-ui .k2-field-message[data-error] > :not(.k2-icon) {
+  grid-area: 1 / 2;
+}
+/* The hint the error replaced holds its room under the error's words: the field keeps its height. */
+.k2-ui .k2-field-message[data-error][data-hint]::before {
+  content: attr(data-hint);
+  grid-row: 1;
+  grid-column: 1 / -1;
+  visibility: hidden;
 }
 /* the error's sign, on the first line of its words */
 .k2-ui .k2-field-message[data-error] > .k2-icon {
@@ -9888,7 +9930,7 @@
   /* A host that offers the page's search in a bar of its own (the Cloud shell's phone bar) marks the v2 scope with
      `data-k2-host-search` and focuses the field from there. The folded search then leaves the head, so its tabs keep
      the room, but stays in reach of the focus; it opens over the head as above. A head with a path and a search gives
-     way as a head with only a path does, also while its search is open: the field then lies over the content's first
+     way as a head with only a path does (or only a quiet line, such as "12 Gruppen"), also while its search is open: the field then lies over the content's first
      row, so nothing below moves. Only a head that holds nothing else gives way: a control at its end (a menu "…", an
      action) keeps the head at its height, the path leaves and the folded search stays in reach. The main action the
      floating button repeats (`Button floats`) is not such a control; on the phone it leaves the head. A head search's
@@ -9912,25 +9954,25 @@
     overflow: hidden;
     clip-path: inset(50%);
   }
-  .k2-ui[data-k2-host-search] [data-slot="head"]:not([data-block]) > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))) {
+  .k2-ui[data-k2-host-search] [data-slot="head"]:not([data-block]) > .k2-bar:has(> .k2-bar-start > :is(.k2-path, .k2-text.k2-muted:not(.k2-link):only-child)):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))) {
     height: 0;
     padding-block: 0;
     border-bottom: 0;
   }
-  .k2-ui[data-k2-host-search] [data-slot="head"]:not([data-block]) > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))):not(:focus-within) {
+  .k2-ui[data-k2-host-search] [data-slot="head"]:not([data-block]) > .k2-bar:has(> .k2-bar-start > :is(.k2-path, .k2-text.k2-muted:not(.k2-link):only-child)):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))):not(:focus-within) {
     overflow: hidden;
   }
-  .k2-ui[data-k2-host-search] [data-slot="head"][data-block=""] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))) {
+  .k2-ui[data-k2-host-search] [data-slot="head"][data-block=""] > .k2-bar:has(> .k2-bar-start > :is(.k2-path, .k2-text.k2-muted:not(.k2-link):only-child)):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))) {
     grid-template-rows: 0 auto;
   }
-  .k2-ui[data-k2-host-search] [data-slot="head"][data-block=""] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))):not(:focus-within) > :is(.k2-bar-start, .k2-bar-end) {
+  .k2-ui[data-k2-host-search] [data-slot="head"][data-block=""] > .k2-bar:has(> .k2-bar-start > :is(.k2-path, .k2-text.k2-muted:not(.k2-link):only-child)):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))):not(:focus-within) > :is(.k2-bar-start, .k2-bar-end) {
     min-height: 0;
     overflow: hidden;
   }
-  .k2-ui[data-k2-host-search] [data-slot="head"] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))):has(> .k2-bar-end > .k2-input[data-search])::after {
+  .k2-ui[data-k2-host-search] [data-slot="head"] > .k2-bar:has(> .k2-bar-start > :is(.k2-path, .k2-text.k2-muted:not(.k2-link):only-child)):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))):has(> .k2-bar-end > .k2-input[data-search])::after {
     content: none;
   }
-  .k2-ui[data-k2-host-search] [data-slot="head"] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))) > .k2-bar-end > .k2-input[data-search]:is(:focus-within, [data-filled], [data-held]) {
+  .k2-ui[data-k2-host-search] [data-slot="head"] > .k2-bar:has(> .k2-bar-start > :is(.k2-path, .k2-text.k2-muted:not(.k2-link):only-child)):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))) > .k2-bar-end > .k2-input[data-search]:is(:focus-within, [data-filled], [data-held]) {
     top: calc((var(--k2-h-status) - var(--k2-h-control)) / 2);
   }
   /* a head block keeps its own height: its toolbar stands under the tabs (#4537) */
@@ -10113,9 +10155,9 @@
   }
   /* the page leaves room under its end for the floating main action (16 + 48 + 16 px), so the last row stays readable
      when scrolled to the end: the outermost pane of a workspace with that action ends in a spacer, and so does the
-     last pane of a split that stands in its place */
+     last pane of a split that stands in its place that the phone shows (the empty place of a detail is not there) */
   .k2-ui .k2-ws:has(> .k2-fab) > .k2-ws-main > .k2-pane > .k2-scroll::after,
-  .k2-ui .k2-ws:has(> .k2-fab) > .k2-ws-main > .k2-split > .k2-pane:not(:has(~ .k2-pane)) > .k2-scroll::after {
+  .k2-ui .k2-ws:has(> .k2-fab) > .k2-ws-main > .k2-split > .k2-pane:not([data-detail-empty], :has(~ .k2-pane:not([data-detail-empty]))) > .k2-scroll::after {
     content: "";
     flex: none;
     height: 80px;
@@ -12081,6 +12123,16 @@
   }
   .k2-ui .k2-facts[data-fixed] > .k2-fact-pair > dd > .k2-btn {
     margin: -4px -6px -4px 0;
+  }
+  .k2-ui .k2-facts[data-total][data-fixed] {
+    grid-template-columns: 104px minmax(0, max-content);
+  }
+  /* a calculation keeps label and amount on one line, as on the desktop, its amounts 24 px from their labels */
+  .k2-ui .k2-facts[data-total] > .k2-fact-pair > :is(dt, dd) {
+    padding-block: 6px;
+  }
+  .k2-ui .k2-facts[data-total] > .k2-fact-pair > dd {
+    padding-left: 24px;
   }
 }
 

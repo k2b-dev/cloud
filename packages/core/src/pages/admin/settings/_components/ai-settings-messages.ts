@@ -17,8 +17,6 @@ export const aiSettingsMessages = i18n.define({
       openJobs: "Open jobs",
       enrichmentFailed: "AI enrichment run failed.",
       enrichmentDone: "Enrichment complete.",
-      enrichmentSummary: ({ enriched, failed, scanned }: { enriched: number; failed: number; scanned: number }) =>
-        `Enrichment complete: ${enriched} enriched, ${failed} failed (${scanned} scanned).`,
       running: "Running",
       runNow: "Run now",
       cloudAi: "Cloud AI",
@@ -139,8 +137,6 @@ export const aiSettingsMessages = i18n.define({
       openJobs: "Aufgaben öffnen",
       enrichmentFailed: "Die KI-Anreicherung ist fehlgeschlagen.",
       enrichmentDone: "Anreicherung abgeschlossen.",
-      enrichmentSummary: ({ enriched, failed, scanned }) =>
-        `Anreicherung abgeschlossen: ${enriched} verarbeitet, ${failed} fehlgeschlagen (${scanned} geprüft).`,
       running: "Ausführung läuft",
       runNow: "Jetzt ausführen",
       cloudAi: "Cloud-KI",

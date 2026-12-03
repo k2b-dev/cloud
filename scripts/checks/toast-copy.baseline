@@ -97,10 +97,6 @@ packages/contacts/src/frontend/_components/ContactNotesSection.tsx | untitled | 
 packages/contacts/src/frontend/_components/ContactsBulkActions.tsx | untitled | error instanceof Error ? error.message : t().couldNotPrepareBulkAction
 packages/contacts/src/frontend/_components/ContactsBulkActions.tsx | untitled | error.message
 packages/contacts/src/frontend/_components/ContactsLiveEvents.island.tsx | untitled | t().liveUpdatesStopped
-packages/core/src/pages/admin/settings/_components/CoreSettingsForm.island.tsx | untitled | error instanceof Error ? error.message : t().enrichmentFailed
-packages/core/src/pages/admin/settings/_components/CoreSettingsForm.island.tsx | untitled | summary ? t().enrichmentSummary(summary) : t().enrichmentDone
-packages/core/src/pages/admin/settings/_components/CoreSettingsForm.island.tsx | untitled | t().freeIpaReachable
-packages/core/src/pages/admin/settings/_components/LegacySettingsSection.tsx | untitled | t().legacyDeleted({ count: result.deleted.length })
 packages/editor/src/markdown/mermaid-viewport.tsx | untitled | t().exportFailed
 packages/editor/src/markdown/notebook-charts.tsx | untitled | t().copyFailed
 packages/filesv2/src/frontend/Browser.tsx | untitled | [b().opCreated(result.entry.name), operation.summary].filter(Boolean).join(" · ")
@@ -183,7 +179,6 @@ packages/mail/src/frontend/_components/mail-cloud-id.tsx | untitled | copied
 packages/mail/src/frontend/_components/mail-cloud-id.tsx | untitled | copied
 packages/mail/src/frontend/_components/mail-cloud-id.tsx | untitled | t().copyFailed
 packages/mail/src/frontend/_components/mail-composer-attachment-manager.ts | untitled | t().publicLinkInserted
-packages/mail/src/frontend/_components/mail-conversation-links.ts | untitled | await readApiError(response, t().couldNotLinkSpaceItem)
 packages/mail/src/frontend/_components/mail-conversation-links.ts | untitled | await readApiError(response, t().couldNotUnlinkSpaceItem)
 packages/mail/src/frontend/_components/mail-conversation-links.ts | untitled | error instanceof Error ? error.message : t().couldNotLoadSpaces
 packages/mail/src/frontend/_components/mail-conversation-links.ts | untitled | error instanceof Error ? error.message : t().linkedSpacesRefreshFailed
@@ -213,13 +208,10 @@ packages/mail/src/frontend/mail-workspace.tsx | untitled | t().openViewFailed
 packages/mail/src/frontend/mail-workspace.tsx | untitled | t().restoreViewFailed
 packages/mail/src/frontend/mail-workspace.tsx | untitled | t().restoreViewFailed
 packages/mail/src/frontend/mail-workspace.tsx | untitled | t().settingsRefreshFailed
-packages/notebooks/src/frontend/[id]/_components/comments/CommentCard.tsx | untitled | t().actionFailed
 packages/notebooks/src/frontend/[id]/_components/comments/comments-ui.ts | untitled | error instanceof CommentRequestError ? error.message : options.t().actionFailed
 packages/notebooks/src/frontend/[id]/_components/comments/comments-ui.ts | untitled | options.t().actionFailed
 packages/notebooks/src/frontend/[id]/_components/comments/comments-ui.ts | untitled | options.t().undoFailed
 packages/notebooks/src/frontend/[id]/_components/detail/duplicate-note.ts | untitled | err.message
-packages/notebooks/src/frontend/[id]/_components/detail/save-as-template.tsx | untitled | t().templateReplaced({ name: saved.name })
-packages/notebooks/src/frontend/[id]/_components/detail/save-as-template.tsx | untitled | t().templateSaved({ name: saved.name })
 packages/notebooks/src/frontend/[id]/_components/editor/page-templates.ts | untitled | error instanceof Error ? error.message : messages(locale).failedApplyTemplate
 packages/notebooks/src/frontend/[id]/_components/editor/sync-ended.tsx | untitled | t().contentCopied
 packages/notebooks/src/frontend/[id]/_components/editor/sync-ended.tsx | untitled | t().contentCopyFailed

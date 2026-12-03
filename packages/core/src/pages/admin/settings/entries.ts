@@ -1,5 +1,5 @@
 import { settingsService } from "@k2b/cloud/services";
-import type { SettingFieldDef } from "./_components/CoreSettingsForm.island";
+import type { SettingFieldDef } from "./_components/setting-field";
 
 /**
  * Pull one group, or the whole global settings registry when group is undefined.
