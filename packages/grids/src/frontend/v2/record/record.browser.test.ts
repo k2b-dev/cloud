@@ -266,6 +266,8 @@ describe("Datensatz", () => {
     try {
       await tab.locator("#gv-f-datum").fill("01.12.2026");
       await bar(tab).getByText("1 Änderung").waitFor();
+      await settled(tab);
+      await shoot(tab, "record-date-typed-light-1440");
       await bar(tab).getByRole("button", { name: "Verwerfen" }).click();
       await bar(tab).waitFor({ state: "detached" });
       expect(await tab.locator("#gv-f-datum").inputValue()).toBe("30.11.2026");

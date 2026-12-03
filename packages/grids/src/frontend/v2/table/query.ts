@@ -27,12 +27,19 @@ export const nameOf = (code: string) => code.replaceAll("-", "_");
 
 /** The record's state as a filter and a group (only for a table that finalises). */
 export const STATE = "state";
+/** Address parameters the table's pages own beside the query (the views' kind, week, next page, own state). */
+export const VIEW_PAGE_PARAMS = ["art", "woche", "nach", "stand"] as const;
+/** Names the list query keeps for itself and the page's own: a field of one of these names sorts and groups, but filters not. */
+const TAKEN = new Set<string>(["view", "q", "sort", "group", STATE, ...VIEW_PAGE_PARAMS]);
+
 /** The newest records first: the order of a table without one chosen. */
 const CREATED = "created_at";
 
-/** Options of a choice as codes in the address: the option itself, unless it holds the list's separator. */
+/** A choice's option as a code of the address, with `%` and the list's separator `,` escaped, and back. */
+const optionCode = (option: string) => option.replaceAll("%", "%25").replaceAll(",", "%2C");
+const optionOf = (code: string) => code.replaceAll("%2C", ",").replaceAll("%25", "%");
 const choiceOptions = (options: readonly string[]) =>
-  options.filter((option) => option && !option.includes(",")).map((option) => ({ value: option, label: option }));
+  options.filter(Boolean).map((option) => ({ value: optionCode(option), label: option }));
 
 /** A reference filter searches the target table by its title through the records API. */
 const referenceLookup = (base: string, target: { table: string; title?: string }, label: string, titles: Record<string, string>) =>
@@ -55,7 +62,17 @@ const sortable = (field: Field) =>
 export const groupable = (field: Field) =>
   field.type === "select" || field.type === "boolean" || field.type === "reference" || (field.type === "person" && !field.multiple);
 
-export const tableQuery = (base: string, table: ViewTable, locale: string, titles: Record<string, Record<string, string>> = {}) => {
+/**
+ * `groups: false` for a kind of view that shows no groups (tiles, calendar); `titles` names the records the address's
+ * reference filters point to, for the first picture.
+ */
+export const tableQuery = (
+  base: string,
+  table: ViewTable,
+  locale: string,
+  titles: Record<string, Record<string, string>> = {},
+  opts: { groups?: boolean } = {},
+) => {
   const { t } = recordsMessages.resolve([locale]);
   const fields: Record<string, ListQueryField> = {};
   if (table.finalise)
@@ -68,6 +85,7 @@ export const tableQuery = (base: string, table: ViewTable, locale: string, title
       ],
     });
   for (const field of table.fields) {
+    if (TAKEN.has(codeOf(field.name))) continue;
     const label = labelOf(field);
     switch (field.type) {
       case "select":
@@ -115,8 +133,10 @@ export const tableQuery = (base: string, table: ViewTable, locale: string, title
   sort[codeOf("updated_at")] = { label: t.changed, directions: ["desc", "asc"] };
   const firstDate = table.fields.find((field) => field.type === "date");
   const group: Record<string, { label: string }> = {};
-  if (table.finalise) group[STATE] = { label: t.state };
-  for (const field of table.fields) if (groupable(field)) group[codeOf(field.name)] = { label: labelOf(field) };
+  if (opts.groups !== false) {
+    if (table.finalise) group[STATE] = { label: t.state };
+    for (const field of table.fields) if (groupable(field)) group[codeOf(field.name)] = { label: labelOf(field) };
+  }
   return defineListQuery({
     key: `grids.v2.${base}.${table.id}`,
     fields,
@@ -124,8 +144,7 @@ export const tableQuery = (base: string, table: ViewTable, locale: string, title
     // newest first: by the table's first date (the mockup's "Datum ↓"), else by when a record was made
     sort: { options: sort, default: { field: codeOf(firstDate?.name ?? CREATED), direction: "desc" } },
     ...(Object.keys(group).length ? { group } : {}),
-    // the kind of the view ("art=kacheln"), which the tiles and calendar screens of slice 8 read
-    pageParams: ["art"],
+    pageParams: VIEW_PAGE_PARAMS,
   });
 };
 
@@ -154,7 +173,7 @@ export const pageQueryOf = (table: ViewTable, state: TableListState, offset = 0,
     }
     const field = table.fields.find((entry) => entry.name === key);
     if (!field) continue;
-    if (field.type === "select" && Array.isArray(value)) filters.push({ field: key, in: value as string[] });
+    if (field.type === "select" && Array.isArray(value)) filters.push({ field: key, in: value.map((code) => optionOf(String(code))) });
     else if (field.type === "reference" && Array.isArray(value)) filters.push({ field: key, in: value.map(Number) });
     else if (field.type === "boolean" && typeof value === "boolean") filters.push({ field: key, in: [value] });
     else if ((field.type === "text" || field.type === "sequence") && typeof value === "string")

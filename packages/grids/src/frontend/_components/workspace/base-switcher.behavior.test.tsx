@@ -160,6 +160,8 @@ describe("grids container switcher loader", () => {
                 setPosition: () => {},
                 setDismissHandler: () => {},
                 requestDismiss: async () => {},
+                focusReady: () => {},
+                focusPending: () => {},
               }),
             dom.root,
           );

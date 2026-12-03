@@ -223,6 +223,7 @@ describe("Tabelle", () => {
           .getByRole("link", { name: /Notiz 3/ })
           .first()
           .waitFor({ state: "visible" });
+        await shoot(tab, `table-empty-light-${view.name}`);
         expect(errors).toEqual([]);
       } finally {
         await context.close();

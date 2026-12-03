@@ -1,10 +1,11 @@
-import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { getProcessSync, type ProcessSync, sql, startProcessSync } from "@k2b/cloud";
-import { UserSchema } from "@k2b/cloud/contracts";
+import { type CloudRuntime, UserSchema } from "@k2b/cloud/contracts";
 import type { AppEventEnvelope } from "@k2b/cloud/events";
-import { type Principal, type RequestActor, resolveDisplayNames } from "@k2b/cloud/server";
+import { type AuthContext, type Principal, type RequestActor, resolveDisplayNames } from "@k2b/cloud/server";
 import { accountIdentities, previews, secrets } from "@k2b/cloud/services";
 import { type ExecutionIdentity, Filegate, FilegateError, type Node, type WriteOptions } from "@k2b/filegate";
+import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
@@ -1643,6 +1644,132 @@ suite("Files service and durable bindings", () => {
       });
     } finally {
       await body.cancel();
+    }
+  });
+  test("a folder lists no FreeIPA entry the person cannot read, on any page, through the old page, the API and a capability", async () => {
+    const actor = await user("alice", "ipa");
+    directory("freeipa", "users/alice");
+    directory("freeipa", "users/alice/Projekte");
+    directory("freeipa", "users/alice/Fremd-Geheim", 999, 999, "0700");
+    // three pages of 50 folders: readable ones, then only unreadable ones, then one more readable one
+    const two = (index: number) => String(index).padStart(2, "0");
+    for (let index = 0; index < 50; index++) directory("freeipa", `users/alice/Projekte/d-${two(index)}`);
+    for (let index = 0; index < 50; index++) directory("freeipa", `users/alice/Projekte/x-Fremd-${two(index)}`, 999, 999, "0700");
+    directory("freeipa", "users/alice/Projekte/y-Lesbar");
+    const names = (items: { name: string }[]) => items.map((item) => item.name);
+    const readable = Array.from({ length: 50 }, (_, index) => `d-${two(index)}`);
+    const baseId = (await service.bases(testCall(actor))).items[0]!.id;
+    expect(names((await service.list(testCall(actor), { baseId })).items)).toEqual(["Projekte"]);
+    // the middle page is filtered out entirely and still goes on to the readable one after it
+    const first = await service.list(testCall(actor), { baseId, path: "Projekte", type: "directories" });
+    expect(names(first.items)).toEqual(readable);
+    const second = await service.list(testCall(actor), { baseId, path: "Projekte", type: "directories", after: first.next! });
+    expect(second.items).toEqual([]);
+    expect(second.next).toBeString();
+    const third = await service.list(testCall(actor), { baseId, path: "Projekte", type: "directories", after: second.next! });
+    expect(third).toMatchObject({ items: [expect.objectContaining({ name: "y-Lesbar" })], next: null });
+
+    // The callers read through the same service: the browser's listing API, a capability and the old folder page.
+    const shared = (await import(".")).filesService;
+    const spies: { mockRestore: () => void }[] = [
+      spyOn(shared, "bases").mockImplementation((call) => service.bases(call)),
+      spyOn(shared, "list").mockImplementation((call, input) => service.list(call, input)),
+    ];
+    const hidden = (text: string) => {
+      expect(text).not.toContain("Fremd-Geheim");
+      expect(text).not.toContain("x-Fremd-");
+    };
+    try {
+      const call = testCall(actor);
+      // the browser's listing API, page by page (rate limit and role check stand aside here)
+      const cloudServer = await import("@k2b/cloud/server");
+      const pass: MiddlewareHandler = async (_c, next) => next();
+      mock.module("@k2b/cloud/server", () => ({
+        ...cloudServer,
+        auth: { ...cloudServer.auth, requireRole: () => pass },
+        rateLimit: () => pass,
+      }));
+      const { default: routes } = await import("../api");
+      const api = new Hono<AuthContext>()
+        .use("*", async (c, next) => {
+          c.set("actor", actor);
+          c.set("accessSubject", call.accessSubject);
+          c.set("credentialKind", "session");
+          await next();
+        })
+        .route("/", routes);
+      const Page = z.object({ items: z.array(z.object({ name: z.string() })), next: z.string().nullable() });
+      const entries = async (query: Record<string, string>) => {
+        const response = await api.request(`/bases/${encodeURIComponent(baseId)}/entries?${new URLSearchParams(query)}`);
+        expect(response.status).toBe(200);
+        const text = await response.text();
+        hidden(text);
+        return Page.parse(JSON.parse(text));
+      };
+      expect(names((await entries({})).items)).toEqual(["Projekte"]);
+      const apiFirst = await entries({ path: "Projekte", type: "directories" });
+      expect(names(apiFirst.items)).toEqual(readable);
+      const apiSecond = await entries({ path: "Projekte", type: "directories", after: apiFirst.next! });
+      expect(apiSecond.items).toEqual([]);
+      expect(apiSecond.next).toBeString();
+      const apiThird = await entries({ path: "Projekte", type: "directories", after: apiSecond.next! });
+      expect(apiThird).toEqual({ items: [expect.objectContaining({ name: "y-Lesbar" })], next: null });
+
+      // a capability that lists the top of each storage
+      const { filesCapabilities } = await import("../capabilities");
+      const user = actor.kind === "user" ? actor.user : null;
+      const listed = JSON.stringify(
+        await filesCapabilities.queries["entry.search"].run(
+          { query: "", tags: [], limit: 50 },
+          {
+            actor,
+            accessSubject: call.accessSubject,
+            user: user!,
+            locale: "en",
+            requestId: "test",
+            origin: "app",
+            signal: new AbortController().signal,
+          },
+        ),
+      );
+      expect(listed).toContain("Projekte");
+      hidden(listed);
+
+      // the old folder page, as the server renders it, with all three pages of the folder
+      const { resolve } = await import("node:path");
+      const { registerSsrTestPlugin } = await import("../../../ui/test/ssr-test-plugin");
+      registerSsrTestPlugin({ dev: true, rootDir: resolve(import.meta.dir, "../.."), componentRoots: [] });
+      const { stubRailSnapshot } = await import("../../../../tests/fixtures/rail-snapshot");
+      const settings = await import("@k2b/cloud/server/middleware/settings");
+      const consent = await import("@k2b/cloud/ssr/panel-consent");
+      spies.push(
+        stubRailSnapshot(),
+        spyOn(settings, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
+        spyOn(consent, "preloadPanelConsent").mockResolvedValue(undefined),
+      );
+      const { default: page } = await import("../frontend/page");
+      const pages = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>()
+        .use(async (c, next) => {
+          c.set("runtime", { apps: [] });
+          if (user) c.set("user", user);
+          c.set("actor", actor);
+          c.set("accessSubject", call.accessSubject);
+          await next();
+        })
+        .get("/app/filesv2", ...page);
+      const render = async (query: Record<string, string>) => {
+        const response = await pages.request(`/app/filesv2?${new URLSearchParams({ base: baseId, ...query })}`);
+        expect(response.status).toBe(200);
+        const html = await response.text();
+        hidden(html);
+        return html;
+      };
+      expect(await render({ path: "" })).toContain("Projekte");
+      const folder = await render({ path: "Projekte", pages: "3" });
+      expect(folder).toContain("d-01");
+      expect(folder).toContain("y-Lesbar");
+    } finally {
+      for (const spy of spies) spy.mockRestore();
     }
   });
   test("file chooser pages show readable children per base and path, and saves create once and conflict by name", async () => {
