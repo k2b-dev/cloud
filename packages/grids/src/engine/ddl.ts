@@ -96,18 +96,19 @@ export function columnDef(f: Field, table: Table): string | null {
 }
 
 /** A JSON array in a column; anything else is no list. */
-const jsonArray = (x: string) => `(json_valid(${x}) AND json_type(${x}) = 'array')`;
+const jsonArray = (x: string) => `(CASE WHEN json_valid(${x}) THEN json_type(${x}) = 'array' ELSE 0 END)`;
 
 /**
  * Every rule of a row as `bad`, an expression true when the row breaks it, with the code the write is refused
  * with. Triggers raise them (`row` = NEW) and import counts them over stored rows (`row` = r), from the same text.
  * As with CHECK, a rule whose expression is NULL (an empty field) does not refuse the row.
  */
-export function rowRules(t: Table, row: string, state?: "draft"): { code: string; bad: string }[] {
+export function rowRules(t: Table, row: string, state?: "draft"): { code: string; bad: string; listRow?: string }[] {
   const col = (name: string) => (name === "state" && state === "draft" ? "'draft'" : `${row}.${q(name)}`);
-  const out: { code: string; bad: string }[] = [];
+  const out: { code: string; bad: string; listRow?: string }[] = [];
   for (const f of t.fields) {
     if (!stored(t, f)) continue;
+    const first = out.length;
     const c = col(f.name);
     if (f.required) out.push({ code: "required", bad: `${c} IS NULL` });
     switch (f.type) {
@@ -144,7 +145,8 @@ export function rowRules(t: Table, row: string, state?: "draft"): { code: string
       case "list":
         out.push({
           code: `list_${f.name}`,
-          bad: `CASE WHEN ${jsonArray(c)} AND json_array_length(${c}) <= ${f.maxItems} THEN (${listElementChecks(f, row).join(" OR ")}) ELSE 1 END`,
+          bad: `CASE WHEN ${jsonArray(c)} AND json_array_length(${c}) <= ${f.maxItems} THEN EXISTS (SELECT 1 FROM json_each(${c}) j WHERE ${listElementBad(f)}) ELSE 1 END`,
+          listRow: `CASE WHEN ${jsonArray(c)} AND json_array_length(${c}) <= ${f.maxItems} THEN (SELECT min(CAST(j.key AS INTEGER)) + 1 FROM json_each(${c}) j WHERE ${listElementBad(f)}) END`,
         });
         break;
     }
@@ -153,6 +155,7 @@ export function rowRules(t: Table, row: string, state?: "draft"): { code: string
       const expr = formulaSql(f, t.fields as (Field | ListField)[], col);
       if (expr) out.push({ code: "check", bad: `${c} IS NOT ${expr}` });
     }
+    for (let at = first; at < out.length; at++) out[at]!.code += `:field_${f.name}`;
   }
   for (const rule of t.rules.checks ?? [])
     out.push({ code: `check:rule_${rule.name}`, bad: `NOT ${conditionSql(rule.when, t.fields, col)}` });
@@ -168,15 +171,15 @@ export function rowRules(t: Table, row: string, state?: "draft"): { code: string
   return out;
 }
 
-/** One JSON-list element check per declared sub-field, evaluated over json_each. */
-function listElementChecks(list: { name: string; fields: ListField[] }, row = "NEW"): string[] {
+/** One JSON-list element's violations, evaluated over json_each, shared by validation and its error position. */
+function listElementBad(list: { fields: ListField[] }): string {
   const at = (name: string) => `json_extract(j.value, ${lit(`$.${name}`)})`;
   // List-row formulas compiled to integer SQL: a wrong or overflowing value is refused.
   const formulas = list.fields.flatMap((f) => {
     const expr = formulaSql(f, list.fields, at);
-    return expr ? [`EXISTS (SELECT 1 FROM json_each(${row}.${q(list.name)}) j WHERE ${at(f.name)} IS NOT ${expr})`] : [];
+    return expr ? [`${at(f.name)} IS NOT ${expr}`] : [];
   });
-  return [
+  const bad = [
     ...formulas,
     ...list.fields.map((f) => {
       const v = `json_extract(j.value, ${lit(`$.${f.name}`)})`;
@@ -188,9 +191,10 @@ function listElementChecks(list: { name: string; fields: ListField[] }, row = "N
           : f.type === "select"
             ? `${v} NOT IN (${f.options.map(lit).join(", ")})`
             : `${t} IS NOT 'integer'`;
-      return `EXISTS (SELECT 1 FROM json_each(${row}.${q(list.name)}) j WHERE json_type(j.value) IS NOT 'object' OR ${req}(${typed}))`;
+      return `(${req}(${typed}))`;
     }),
   ];
+  return `CASE WHEN j.type IS NOT 'object' THEN 1 ELSE (${bad.join(" OR ") || "0"}) END`;
 }
 
 const personOk = (x: string) =>
@@ -297,7 +301,12 @@ export function tableTriggers(t: Table, schema: BaseSchema): { name: string; sql
   // Every row rule in one insert and one update trigger: the first broken rule names the refusal.
   const rules = rowRules(t, "NEW");
   if (rules.length) {
-    const raise = `SELECT CASE ${rules.map((r) => `WHEN ${r.bad} THEN RAISE(ABORT, ${lit(`grids:${r.code}`)})`).join(" ")} END;`;
+    const raise = `SELECT CASE ${rules
+      .map(
+        (r) =>
+          `WHEN ${r.bad} THEN RAISE(ABORT, ${lit(`grids:${r.code}`)}${r.listRow ? ` || coalesce(':row_' || (${r.listRow}), '')` : ""})`,
+      )
+      .join(" ")} END;`;
     add("rules_ins", `CREATE TRIGGER $N BEFORE INSERT ON ${T} BEGIN ${raise} END`);
     add("rules_upd", `CREATE TRIGGER $N BEFORE UPDATE ON ${T} BEGIN ${raise} END`);
   }
@@ -358,7 +367,7 @@ export function tableTriggers(t: Table, schema: BaseSchema): { name: string; sql
     if (fin.requires?.length)
       add(
         "fin_requires",
-        `CREATE TRIGGER $N BEFORE UPDATE OF state ON ${T} WHEN OLD.state = 'draft' AND NEW.state = 'final' AND (${fin.requires.map((r) => `NEW.${q(r)} IS NULL`).join(" OR ")}) BEGIN SELECT RAISE(ABORT, 'grids:required_before_finalise'); END`,
+        `CREATE TRIGGER $N BEFORE UPDATE OF state ON ${T} WHEN OLD.state = 'draft' AND NEW.state = 'final' BEGIN SELECT CASE ${fin.requires.map((r) => `WHEN NEW.${q(r)} IS NULL THEN RAISE(ABORT, ${lit(`grids:required_before_finalise:field_${r}`)})`).join(" ")} END; END`,
       );
     add(
       "fin_advance",

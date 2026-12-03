@@ -83,6 +83,47 @@ export function writePathsSuite(host: Host) {
     };
     const raw = (base: GridsBase, sql: string, params: (string | number | null)[] = []) => code(base.tx(anna, [{ sql, params }]));
 
+    test("database rule errors identify the field and the first failing list row", async () => {
+      const base = await GridsBase.create(
+        host,
+        `wp${n++}`,
+        {
+          version: 1,
+          tables: [
+            {
+              name: "entry",
+              label: "Entry",
+              rules: {},
+              fields: [
+                { name: "title", type: "text", required: true },
+                { name: "items", type: "list", maxItems: 3, fields: [{ name: "name", type: "text", required: true }] },
+              ],
+            },
+          ],
+        },
+        frozenClock(),
+      );
+      await expect(base.insert(anna, "entry", {})).rejects.toMatchObject({ code: "required", details: { field: "title" } });
+      const id = await base.insert(anna, "entry", { title: "Kept" });
+      for (const [items, row] of [
+        ['[{"name":"First"},{}]', 2],
+        ['[{"name":"First"},"not an object"]', 2],
+        ["not JSON", undefined],
+        [JSON.stringify(Array.from({ length: 4 }, () => ({}))), undefined],
+      ] as const) {
+        await expect(
+          base.tx(anna, [
+            {
+              sql: "UPDATE entry SET items = ?, revision = revision + 1, updated_at = (SELECT now FROM grids_context), updated_by = (SELECT actor FROM grids_context) WHERE id = ?",
+              params: [items, id],
+            },
+          ]),
+        ).rejects.toMatchObject({ code: "list_items", details: { field: "items", ...(row ? { row } : {}) } });
+      }
+      expect((await base.get("entry", id))!.items).toEqual([]);
+      expect(await base.audit("entry", id)).toHaveLength(1);
+    });
+
     test("a reversal keeps negating its original when its lines change", async () => {
       const { base, invoice } = await fresh();
       await base.finalise(ben, "invoice", invoice, issued);

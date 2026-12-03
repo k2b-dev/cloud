@@ -25,7 +25,7 @@ const MAX_STATEMENTS = 97;
 
 /** What one schema change does, table by table. */
 export type SchemaStep =
-  | { kind: "add_table" | "remove_table" | "edit_table"; table: string }
+  | { kind: "add_table" | "remove_table" | "edit_table" | "edit_rules"; table: string }
   | { kind: "add_field" | "remove_field" | "change_type" | "edit_field"; table: string; field: string }
   /** The whole base went back to its backup from before version `before`. */
   | { kind: "restore"; before: number };
@@ -231,7 +231,8 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
         sequenceRow(t),
       );
     }
-    if (!sameShape({ ...old, fields: [] }, { ...t, fields: [] }) || !sameShape([...was.keys()], [...is.keys()]))
+    if (!sameShape(old.rules, t.rules)) steps.push({ kind: "edit_rules", table: name });
+    if (!sameShape({ ...old, fields: [], rules: {} }, { ...t, fields: [], rules: {} }) || !sameShape([...was.keys()], [...is.keys()]))
       steps.push({ kind: "edit_table", table: name });
     recheck.push(t);
   }
@@ -336,7 +337,7 @@ function checkableNow(current: Table, next: Table): Table {
     [...JSON.stringify(c.when).matchAll(/"ref":"([^"]+)"/g)].every((m) => names.has(m[1]!)),
   );
   const finalise =
-    current.rules.finalise && next.rules.finalise && names.has(next.rules.finalise.sequenceField)
+    next.rules.finalise && names.has(next.rules.finalise.sequenceField)
       ? { ...next.rules.finalise, requires: next.rules.finalise.requires?.filter((name) => names.has(name)) }
       : undefined;
   const rev = next.rules.reversal;
@@ -345,8 +346,11 @@ function checkableNow(current: Table, next: Table): Table {
   return { ...next, fields, rules: { checks, finalise, reversal } };
 }
 const violationSql = (t: Table, draft = false) => {
-  const bad = rowRules(t, "r", draft ? "draft" : undefined).map((rule) => rule.bad);
-  const required = t.rules.finalise?.requires ?? [];
+  // Before the first finalisation rule, state and finalisation stamps have no physical columns yet.
+  const checkable = draft ? { ...t, rules: { ...t.rules, finalise: undefined } } : t;
+  const bad = rowRules(checkable, "r", draft ? "draft" : undefined).map((rule) => rule.bad);
+  if (draft && t.rules.finalise) bad.push(`r.${q(t.rules.finalise.sequenceField)} IS NOT NULL`);
+  const required = draft ? [] : (t.rules.finalise?.requires ?? []);
   if (required.length) bad.push(`r.state = 'final' AND (${required.map((name) => `r.${q(name)} IS NULL`).join(" OR ")})`);
   if (t.rules.reversal) bad.push(draft ? "r.reverses_id IS NOT NULL" : reversalBad(t, "r"));
   return bad.length ? `(${bad.map((sql) => `(${sql})`).join(" OR ")})` : "0";

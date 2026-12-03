@@ -376,12 +376,25 @@ The same configuration contains `finalise` (`sequenceField`, optional
 `requires`), `reversal` (`negate`, `invert.list`, `invert.column`) and `search`
 (field identifiers). Reversal requires finalization and at least one numeric
 field to negate. A table that can finalize keeps that mode and its number
-field. When finalization is first enabled, existing records become drafts.
+field. When finalization is first enabled, existing records become drafts and
+their sequence field must be empty; the preview identifies records that already
+hold a number. New rules must also be satisfied by existing finalized records;
+otherwise saving returns `SCHEMA_SCHEMA_ROWS` (HTTP 409), and the preview shows
+the affected record IDs.
 New requirements and reversal rules also check existing final records and
 links. A failed check returns HTTP 409 and preserves the previous schema and
 records. The engine repeats these checks under its writer lock; an open
 preview grants no exception. Open screens receive the existing schema-change
 invalidation after a successful save.
+Rule changes appear as `edit_rules` in schema history.
+
+A record write refused by a table rule returns HTTP 400 with `code: "CHECK"`,
+the rule's configured `message`, and `details: { "rule": "positive" }`.
+Other validation errors keep their stable code and include available
+`details.field` and `details.row` values. Field and rule values are stable schema
+identifiers; `row` is a one-based position in a list field. An invalid list
+shape or a list exceeding its maximum length has no row position. Failed writes
+leave the record, history and number sequence unchanged.
 
 ### Finalize a record through the v2 API (preview)
 
