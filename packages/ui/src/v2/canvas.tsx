@@ -14,10 +14,16 @@ export type CanvasProps = {
    * it scrolls itself, and below 240 px the pane scrolls instead. It asks its pane for those 240 px only, never for
    * what the drawing holds: one drawing that asks for no height of its own takes the whole height, and what is taller
    * scrolls inside it. Give it one child, the drawing: a second child stands in a row of its own under the first and
-   * is cut away. Without a height the drawing stands in its pane's flow and scrolls with the pane: what sticks inside
-   * it (a ported list's head) sticks to the pane's column, under the line of a head that scrolls away.
+   * is cut away.
    */
   height?: number | "fill";
+  /**
+   * Parts of the drawing may hold on the pane's scroll (`position: sticky`), such as the foot of a letter being
+   * written in a thread, which stays at the bottom of the view while the text runs below it. The drawing is still cut
+   * at its edges, but it is no scroll box of its own, and its column draws no fade at its end (it would wash out what
+   * holds there). Only without `height`: a drawing with a height scrolls itself.
+   */
+  sticky?: boolean;
   /** The drawing: an SVG, a map, a chart of `@k2b/ui`; inside it, CSS is free. */
   children: JSX.Element;
 };
@@ -36,6 +42,7 @@ export const Canvas = (props: CanvasProps) => (
     aria-label={props.label}
     data-height={props.height !== undefined ? "" : undefined}
     data-fill={props.height === "fill" ? "" : undefined}
+    data-sticky={props.sticky && props.height === undefined ? "" : undefined}
     style={custom({ "--k2-canvas-h": typeof props.height === "number" ? `${props.height}px` : undefined })}
   >
     {props.children}

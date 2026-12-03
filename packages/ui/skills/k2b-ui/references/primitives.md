@@ -189,7 +189,9 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   line, that line fades in over the pane's top (56 px; 44 px on the phone
   in the place of the way back): the sign, the name, the problem's sign,
   the quiet line and the facts that fit (from the first; the rest goes
-  whole), and the same deeds (on the phone their symbols). The head's
+  whole), and the same deeds (on the phone their symbols). The name wins
+  over the facts: they take only the room it leaves, and the name is cut
+  only when it is longer than the line beside its deeds. The head's
   `tabs` stick under the line. Nothing changes a height, so nothing jumps.
   The server draws the full head and the line unseen and `inert` (no Tab
   stop before any script). While the line shows, its deeds are there to
@@ -243,7 +245,12 @@ A column that scrolls, with no padding: everything in it reaches both edges.
 ### Pane.Split
 
 Panes side by side (list | reader, main | side). One hairline between, a
-grip where a pane has `width`. A `Pane.Split` may stand inside a `Pane`
+grip where a pane has `width`. Between two panes that both have a
+`width={{ min, default }}`, the grip moves exactly those two: one grows as the
+other gives way, each within its limits, and the other panes keep their width;
+Enter or a double click puts both back to their defaults (and forgets both kept
+widths). Elsewhere the grip moves the one pane with a width against the
+flexible ones. A `Pane.Split` may stand inside a `Pane`
 under that pane's `Tabs` head, after content that spans both columns (see
 `record.tsx`).
 
@@ -442,9 +449,11 @@ asks for no height of its own (a chat column) takes the whole height, and
 what is taller (its history) scrolls inside it, the composer stays in sight.
 No absolute positioning is needed. A fill `Canvas` holds one child, the
 drawing: a second child stands in a row of its own under it and is cut away.
-Without a `height` it stands in its pane's flow and scrolls with the pane:
-what sticks inside it (a ported list's head) sticks to the pane's column,
-under the line of a head that scrolls away (`Pane headScrolls`).
+`sticky` (only without `height`): parts of the drawing may hold on the
+pane's scroll with `position: sticky`, such as the foot of a letter being
+written in a thread (Mail's reply band), which stays at the bottom of the
+view while the text runs below it. The drawing is still cut at its edges
+but is no scroll box of its own, and its column draws no fade at its end.
 
 ### Cover
 
@@ -661,8 +670,10 @@ Row keys must be unique. For a repeated key, the first row wins and development 
 
 Unbounded rows use `VirtualList` for a list, or `Table virtual={{ restoreKey, lines? }}` for a table. Both use the same
 ui-sdk virtualizer. `VirtualList` replaces `List`/`For`: `items` is the app's flattened rows, including the server page, `rowKey` is stable,
-`label` names it, `restoreKey` is stable within the URL, `lines` matches the child `Row` (and `marked` reserves its
-one-line mark/avatar; each row is exactly its slot, every line cut to one with "…"), `children(row, index)` makes only mounted rows. `group(row) => { key, label, count?, action? }` groups
+`label` names it, `restoreKey` names what it shows, `lines` matches the child `Row` (and `marked` reserves its
+one-line mark/avatar; each row is exactly its slot, every line cut to one with "…"). Rows come from `row={(item, index) => …}`
+(accessors; a row stays by its `rowKey` with its focus and an open menu, recommended for focus, menus and live data) or
+`children(row, index)` (made again for a new object or place); either makes only mounted rows. `group(row) => { key, label, count?, action? }` groups
 consecutive rows with sticky heads; `action` is one quiet text action at the end of the head's line, and a head follows a
 changed label, count or action. Every entry, a head too, is an item of the list and says where it stands among all of them. Ordinary `List` loads none of the virtualization code.
 
@@ -674,12 +685,13 @@ from `@k2b/stdlib/solid`. Use its query pattern; the UI owns no cursor or page s
 ```tsx
 const q = query.createInfinite({
   source: () => props.filter,
-  initial: { source: props.filter, pages: [props.firstPage] },
-  loadPage: (filter, { cursor, abortSignal }) => readRows({ filter, cursor, signal: abortSignal }),
+  initial: { source: props.filter, pages: [{ ...props.firstPage, filter: props.filter }] },
+  loadPage: async (filter, { cursor, abortSignal }) => ({ ...(await readRows({ filter, cursor, signal: abortSignal })), filter }),
   getNextCursor: (page) => page.nextCursor,
 });
 const rows = createMemo(() => q.pages().flatMap((page) => page.items));
-<Table rows={rows()} columns={columns} rowKey={(row) => row.id} virtual={{ restoreKey: "entries" }} paging={q} />
+const shown = () => q.pages()[0]?.filter ?? props.filter;
+<Table rows={rows()} columns={columns} rowKey={(row) => row.id} virtual={{ restoreKey: `entries:${shown()}` }} paging={q} />
 ```
 
 For `VirtualList`, pass the same rows as `items={rows()}` and the same `paging={q}`. The app owns deduplication and
@@ -691,7 +703,9 @@ SSR sends the first page; hydration keeps its visible elements. Four overscan ro
 one sticky head bound the mounted range. Fixed row shapes only: no wrapping or expanding content. Virtual `Row`
 titles stay on one line with “…”; their full text still names the row. Row indices and
 list positions describe the loaded sequence; unknown totals are -1. Arrow keys/Home/End reach recycled rows.
-Reload/back save only offset and loaded count under URL/restoreKey and re-request pages up to that count.
+Reload/back save only offset and loaded count under `restoreKey` alone (no address), so derive it from what changes the
+rows (route, folder, filter), taken from the pages shown (each page carries its source), not from the request; a new key
+keeps the old look and restores its own. Pages are re-requested up to that count.
 A failed page ends restoration at the loaded range with retry in view. Restore tree expansion through the route or `tree.expanded`. Browser find-in-page sees only mounted rows: offer server
 search/filtering. Export/print from the dataset, not the DOM. Measured budgets and the full contract live in
 [Lists and tables](/en/ui/v2/lists-and-tables#virtuallist).

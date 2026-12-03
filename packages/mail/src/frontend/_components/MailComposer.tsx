@@ -2940,6 +2940,7 @@ export default function MailComposer(props: {
                 run: () => void discardDraft(),
               },
               // While an attachment uploads the handover would wait for it, so the control waits and says why.
+              focusEnd: focusEditorAtEnd,
               writeLarge: {
                 label: () => (uploadsInProgress() ? r().writeLargeWaits : r().writeLarge),
                 disabled: () => !editable() || uploadsInProgress(),

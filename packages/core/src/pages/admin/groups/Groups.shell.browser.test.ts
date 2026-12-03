@@ -8,7 +8,7 @@ import { accountsAppService } from "@k2b/cloud/services";
 import { openShellPage, type ShellAssets } from "@k2b/cloud/ssr/shell-page.test-fixture";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import { Hono } from "hono";
-import type { Browser } from "playwright";
+import type { Browser, Page } from "playwright";
 import { stubRailSnapshot } from "../../../../../../tests/fixtures/rail-snapshot";
 import { launchBrowser, launchHookMs, settled } from "../../../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
@@ -476,11 +476,26 @@ describe("Gruppen in the Cloud shell", () => {
     }
   }, 60_000);
 
+  /**
+   * The visible group heads once they say `want`, or what they say when 5 s (Playwright's expect timeout) have passed:
+   * the list draws a group's head with its rows, not before them, so one read can come too early (#5373).
+   */
+  const headsOnceThey = async (tab: Page, want: readonly string[]) => {
+    const heads = tab.locator(".k2-list-group:visible");
+    const until = performance.now() + 5_000;
+    let said = await heads.allInnerTexts();
+    while (JSON.stringify(said) !== JSON.stringify(want) && performance.now() < until) {
+      await tab.evaluate(() => new Promise(requestAnimationFrame));
+      said = await heads.allInnerTexts();
+    }
+    return said;
+  };
+
   test("a search goes to the server and to the address, and back returns to every group", async () => {
     const { context, tab, errors } = await openGroups("", all, 1440, page(groups.filter((group) => group.name === "lager")));
     try {
-      const heads = tab.locator(".k2-list-group:visible");
-      expect(await heads.allInnerTexts()).toEqual(["Core\n9", "FreeIPA\n3\nIn FreeIPA verwalten"]);
+      const every = ["Core\n9", "FreeIPA\n3\nIn FreeIPA verwalten"];
+      expect(await headsOnceThey(tab, every)).toEqual(every);
       const search = tab.getByRole("searchbox", { name: "Gruppe suchen" });
       await search.focus();
       await search.fill("lager");
@@ -489,7 +504,7 @@ describe("Gruppen in the Cloud shell", () => {
       await request;
       await tab.getByRole("list", { name: "Gruppen" }).getByText("werkstatt").waitFor({ state: "detached" });
       expect(new URL(tab.url()).searchParams.get("q")).toBe("lager");
-      expect(await heads.allInnerTexts()).toEqual(["Core\n1"]);
+      expect(await headsOnceThey(tab, ["Core\n1"])).toEqual(["Core\n1"]);
       const again = tab.waitForRequest(
         (wanted) => new URL(wanted.url()).pathname === "/api/admin/core/groups" && !wanted.url().includes("q="),
       );
