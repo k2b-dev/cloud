@@ -24,6 +24,49 @@ export function trashSuite(host: Host) {
     let n = 0;
     const fresh = () => GridsBase.create(host, `trash${n++}`, schema, frozenClock());
 
+    test("trash file references survive import and preview upgrade independently of audit images", async () => {
+      const base = await GridsBase.create(
+        host,
+        `trashfiles${n++}`,
+        {
+          ...schema,
+          tables: schema.tables.map((t) => (t.name === "parent" ? { ...t, fields: [...t.fields, { name: "scan", type: "file" }] } : t)),
+        },
+        frozenClock(),
+      );
+      const bytes = new Uint8Array([1, 2]);
+      const sha256 = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+      await base.stageFileChunk(anna, { sha256, n: 0, bytes, maxBytes: 2 });
+      await base.publishFile(anna, { sha256, type: "application/pdf", size: 2, chunks: 1 });
+      const id = await base.insert(anna, "parent", { title: "Retained snapshot", scan: `file:${sha256}:scan.pdf` });
+      await base.delete(anna, "parent", id);
+      // Import may have metadata-only history; the trash snapshot is still a retained record.
+      const db = Database.deserialize(await base.store.exportFile());
+      let file: Uint8Array;
+      try {
+        db.run("DROP TRIGGER grids_audit_no_update");
+        db.run("UPDATE grids_audit SET before = NULL, after = NULL");
+        file = db.serialize();
+      } finally {
+        db.close();
+      }
+      const copy = await importBase(host, `trashfiles${n++}`, file, frozenClock(), { bytes: 64 * 1024 * 1024 });
+      expect(await copy.collectUnusedFiles(anna)).toEqual({ after: null, removed: 0 });
+      await copy.store.transaction([
+        { sql: "DROP TRIGGER grids_file_trash_insert" },
+        { sql: "DROP TRIGGER grids_file_trash_delete" },
+        { sql: "DROP TABLE grids_file_trash_refs" },
+        { sql: "UPDATE grids_meta SET value = '2' WHERE key = 'trash'" },
+      ]);
+      const opened = await GridsBase.open(copy.store, frozenClock());
+      expect(await opened.store.query("SELECT sha256 FROM grids_file_trash_refs")).toEqual([{ sha256 }]);
+      expect(await opened.collectUnusedFiles(anna)).toEqual({ after: null, removed: 0 });
+      await opened.purge(ben, "parent", id, { expectRevision: 1 });
+      expect(await opened.store.query("SELECT sha256 FROM grids_file_trash_refs")).toEqual([]);
+      expect(await opened.collectUnusedFiles(anna)).toEqual({ after: null, removed: 1 });
+      expect(await opened.readFileChunk(sha256, 0)).toBeNull();
+    });
+
     test("delete hides every active reader; restore keeps identity and creation stamps with a new revision", async () => {
       const base = await fresh();
       const id = await base.insert(anna, "parent", { title: "Needle" });
@@ -266,7 +309,7 @@ export function trashSuite(host: Host) {
       const history = await opened.audit("parent", id);
       expect(JSON.parse(String(history[1]!.after)).title).toBeUndefined();
       expect(JSON.parse(String(history.at(-1)!.before)).title).toBeUndefined();
-      expect(await opened.store.query("SELECT value FROM grids_meta WHERE key = 'trash'")).toEqual([{ value: "2" }]);
+      expect(await opened.store.query("SELECT value FROM grids_meta WHERE key = 'trash'")).toEqual([{ value: "3" }]);
     });
 
     test("final records refuse every delete with the reversal error, while a trashed reversal draft frees the original", async () => {

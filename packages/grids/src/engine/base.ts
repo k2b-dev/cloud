@@ -147,7 +147,7 @@ export class GridsBase {
       ]);
       await store.transaction([
         { sql: "DROP TRIGGER IF EXISTS grids_trash_purge" },
-        ...trashTables(AUDIT_ID).map((sql) => ({ sql: sql.replace(/^CREATE (TABLE|TRIGGER) /, "CREATE $1 IF NOT EXISTS ") })),
+        ...trashTables(AUDIT_ID).map((sql) => ({ sql: sql.replace(/^CREATE (TABLE|INDEX|TRIGGER) /, "CREATE $1 IF NOT EXISTS ") })),
       ]);
       for (const t of schema.tables) {
         const changed = tableTriggers(t, schema).filter((tr) =>
@@ -1128,7 +1128,6 @@ export async function rebuildImport(
         out.run(auditFileRefs("1"));
         out.run(trashFileRefs("1"));
         out.run("INSERT INTO grids_meta (key, value) VALUES ('files', '2') ON CONFLICT (key) DO UPDATE SET value = '2'");
-        out.run("INSERT INTO grids_meta (key, value) VALUES ('trash', '3') ON CONFLICT (key) DO UPDATE SET value = '3'");
         for (const t of schema.tables) copy(t.name, storedColumns(t));
         for (const t of schema.tables) {
           if (out.query(`SELECT 1 FROM grids_trash d JOIN ${q(t.name)} r ON r.id = d.row_id WHERE d.table_name = ? LIMIT 1`).get(t.name))
