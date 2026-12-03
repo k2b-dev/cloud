@@ -14,7 +14,7 @@ import { viewsApi } from "./api";
 import { viewMessages } from "./messages";
 import { pageQueryOf, type TableListState, tableListQuery } from "./table-query";
 import ViewBar from "./ViewBar";
-import type { ViewKind, ViewSummary } from "./view-kind";
+import { kindIcon, type ViewKind, type ViewSummary } from "./view-kind";
 import type { V2Display } from "./view-model";
 import { legendOf, type RecordsContext, tileOf } from "./view-records";
 
@@ -211,6 +211,20 @@ export default function ViewScreen(props: ViewScreenProps) {
       base={props.base}
       current={props.table.name}
       primary={{ label: record, icon: "plus", href: paths.newRecord }}
+      // the phone's head names the table; the kind switch it lets go waits in the phone bar's "…" (the settings stay in the head)
+      menu={{
+        label: t().tableMenu({ table: props.table.label }),
+        items: [
+          ...(["table", "tiles", "calendar"] as const)
+            // the other kinds this table can show
+            .filter((kind) => kind !== props.kind && (kind !== "calendar" || props.display.calendar.start))
+            .map((kind) => ({
+              label: { table: t().kindTable, tiles: t().kindTiles, calendar: t().kindCalendar }[kind],
+              icon: kindIcon[kind],
+              href: kindHref(kind),
+            })),
+        ],
+      }}
       live={
         props.liveCursor === undefined
           ? undefined

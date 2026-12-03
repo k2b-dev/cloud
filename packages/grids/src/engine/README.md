@@ -9,6 +9,7 @@ Bases as SQLite files in rsql. Plan: `cloud-dev/grids-sqlite` (slice 1). No rout
 | `formula.ts` | Exact formula kernel; formulas and rules compiled to SQL |
 | `ddl.ts` | Tables, `grids_*` tables and generated triggers from metadata |
 | `base.ts` | `GridsBase`: write path, finalise, reversal, schema change, export and import |
+| `page.ts` | `tablePage`: a page of a table, filtered, ordered, grouped and summed in one statement; `cursorOf` continues it |
 | `store.ts` | The seam: one base = atomic transactions plus export, import, duplicate |
 | `memory-store.ts`, `rsql-store.ts` | SQLite in process (tests), rsql through `@k2b/rsql` |
 
@@ -19,6 +20,7 @@ Rules that hold here:
 - Import opens the file read-only with `trusted_schema=OFF`, reads only real tables, and rebuilds DDL and triggers from the parsed schema.
 - Round trips per operation are pinned in `guards.test.ts`: insert 1, read 1, update 2, finalise 2.
 - Exact numbers stay bounded (stdlib decimal review): formula and rule trees at most 8 levels and 64 nodes, cell numbers are safe integers, sums add stored rounded values, rounding only half-up, half-even and toward-zero.
+- A page orders by its group, then its sort field, then the record id, each in the page's direction; empty values stand last in either direction, in the groups as in the order. `after` (from `cursorOf`) continues after a record, so records written between two pages move nothing; `offset` stays for older callers.
 - A write based on an older read is refused (`revision`); conflicts that INSERT OR REPLACE would resolve by deleting are refused.
 
 Tests: `engine.test.ts` runs the suites (`*.suite.ts`) against SQLite in process; `engine.integration.test.ts` runs them against rsql when `CLOUD_TEST_RSQL_URL` is set. The suites need rsql 1.2.1 (triggers, FTS5, ALTER on STRICT tables, hardened import).

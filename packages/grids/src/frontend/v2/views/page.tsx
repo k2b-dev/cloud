@@ -187,7 +187,7 @@ export async function viewScreen<E extends AuthContext>(c: Context<E>, opened: O
       ...(last && page.rows.length === TILE_PAGE ? { next: cursorOf(query, last) } : {}),
     };
     return () => (
-      <Layout c={c} fullWidth ui="v2" title={opened.table.label}>
+      <Layout c={c} fullWidth ui="v2" headTitle="page" title={opened.table.label}>
         <ViewScreen {...common} views={summaries({ total: page.total, open: page.matching })} kind="tiles" tiles={tiles} />
       </Layout>
     );
@@ -216,7 +216,7 @@ export async function viewScreen<E extends AuthContext>(c: Context<E>, opened: O
     return day >= week.start && day <= week.end ? [entry] : [];
   });
   return () => (
-    <Layout c={c} fullWidth ui="v2" title={opened.table.label}>
+    <Layout c={c} fullWidth ui="v2" headTitle="page" title={opened.table.label}>
       <ViewScreen
         {...common}
         views={summaries({ total: page.total })}

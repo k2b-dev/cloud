@@ -27,6 +27,8 @@ describe("a real table's views", () => {
           expect(await first.locator(".gk-chip").textContent()).toBe("Bestellt");
           expect(words(await first.locator(".gk-foot [data-tone=bad]").textContent())).toBe("0 Stück");
           if (variant === "worst") expect(words(await cards.nth(4).innerText())).toBe("#11");
+          // the phone's head names the table, as the mockup does
+          if (view === phone) expect(words(await tab.locator("header").first().innerText())).toContain("Ersatzteile");
           // the views of the table are the head's tabs; "Neue Ansicht" makes one in place
           expect(await tab.getByRole("link", { name: /Katalog/ }).getAttribute("aria-current")).toBeTruthy();
           if (view === wide) expect(await tab.getByRole("button", { name: "Neue Ansicht", exact: true }).innerText()).toBe("");
