@@ -4,7 +4,7 @@ import { MemoryHost } from "../../../engine/memory-store";
 import type { BaseSchema } from "../../../engine/model";
 import { type PageQuery, tablePage } from "../../../engine/page";
 import { GridsDbError } from "../../../engine/store";
-import { checkFileRefs, fileOfRecord, readUpload, storeFile } from "../../../v2/files";
+import { checkFileRefs, fileOfRecord, readUpload, storeFile, type UploadClaims } from "../../../v2/files";
 import type { V2Person } from "../../../v2/people";
 import { readRecord } from "../../../v2/record-views";
 import { viewTable } from "../record-values";
@@ -18,6 +18,23 @@ import { CUSTOMERS, INVOICES } from "./rechnungen";
  */
 
 export const BASE = "werkstatt";
+
+/** Upload claims in memory, as Valkey keeps them for the service (`v2/files.ts`). */
+export const memoryClaims = (): UploadClaims & { keys: Set<string> } => {
+  const keys = new Set<string>();
+  return {
+    keys,
+    grant: async (key) => {
+      keys.add(key);
+    },
+    held: async (wanted) => wanted.map((key) => keys.has(key)),
+    redeem: async (used) => {
+      for (const key of used) keys.delete(key);
+    },
+  };
+};
+/** The claim key of an upload, as the service writes it. */
+export const claimOf = (table: string, field: string, sha256: string) => `grids:v2:upload:${BASE}:account:anna:${table}:${field}:${sha256}`;
 /** The largest file the fixture's base takes: 1 MiB, standing in for the admin setting `grids.max_file_size_mb`. */
 export const FIXTURE_FILE_LIMIT = 1024 * 1024;
 
@@ -195,14 +212,22 @@ export async function recordProps(engine: GridsBase, path: string) {
 }
 
 /** What a request of the records API changes or answers, by the engine (the Read/Write checks are the service's). */
-async function answer(engine: GridsBase, method: string, path: string, search: URLSearchParams, body: unknown) {
+async function answer(engine: GridsBase, method: string, path: string, search: URLSearchParams, body: unknown, claims: UploadClaims) {
   const [table = "", , record] = path.split("/").slice(7);
   const values = (body as { values?: Row })?.values ?? {};
   try {
     if (method === "POST" && record === "query")
       return { status: 200, json: { ...(await tablePage(engine, table, body as PageQuery)), people: PEOPLE } };
     const t = engine.schema.tables.find((x) => x.name === table);
-    const refs = t && (method === "POST" || method === "PATCH") ? await checkFileRefs(engine, t, values) : undefined;
+    const refs =
+      t && (method === "POST" || method === "PATCH")
+        ? await checkFileRefs(engine, t, values, {
+            baseId: BASE,
+            actor: anna.id,
+            claims,
+            ...(method === "PATCH" ? { current: () => engine.get(table, Number(record)) } : {}),
+          })
+        : undefined;
     if (refs && !refs.ok) return { status: refs.error.status, json: { code: refs.error.code, message: refs.error.message } };
     if (method === "POST") {
       const id = await engine.insert(anna, table, values);
@@ -240,6 +265,8 @@ export async function serveWerkstatt(
   hold?: () => Promise<void>,
   /** Hears every address whose page props the harness reads. */
   onView?: (path: string) => void,
+  /** Who may set which uploaded file, as Valkey holds it for the service. */
+  claims: UploadClaims = memoryClaims(),
 ) {
   await tab.route("**/__grids-view/**", async (route) => {
     const url = new URL(route.request().url());
@@ -270,6 +297,7 @@ export async function serveWerkstatt(
           { table, field: fileField, name, type: (request.headers()["content-type"] ?? "").split(";")[0]!, ...read.data },
           anna.id,
         );
+        if (stored.ok) await claims.grant(claimOf(table, fileField, read.data.sha256), 60);
         return route.fulfill(stored.ok ? { json: stored.data } : { status: stored.error.status, json: { message: stored.error.message } });
       }
       const read = await fileOfRecord(engine, { table, record: record ?? "", field: field ?? "" });
@@ -282,7 +310,7 @@ export async function serveWerkstatt(
     const body = request.postData() ? JSON.parse(request.postData()!) : null;
     if (request.method() !== "POST" || !url.pathname.endsWith("/query")) calls.push({ method: request.method(), path: url.pathname, body });
     if (request.method() !== "POST" || !url.pathname.endsWith("/query")) await hold?.();
-    const { status, json } = await answer(engine, request.method(), url.pathname, url.searchParams, body);
+    const { status, json } = await answer(engine, request.method(), url.pathname, url.searchParams, body, claims);
     return route.fulfill({ status, json });
   });
 }

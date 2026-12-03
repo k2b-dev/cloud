@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import { err, fail, ok, type Result, type ServiceError } from "@k2b/stdlib";
+import { createRedis } from "@k2b/cloud";
+import type { RedisClient } from "bun";
 import { app } from "../config";
 import type { GridsBase, Row } from "../engine/base";
 import { FILE_CHUNK } from "../engine/files";
@@ -89,7 +91,10 @@ export async function readUpload(
   if (body) {
     const reader = body.getReader();
     for (;;) {
-      const { done, value } = await reader.read();
+      // a body the sender broke off ends the upload as such, never as a server error
+      const next = await reader.read().catch(() => undefined);
+      if (!next) return fail({ code: "UPLOAD_ABORTED", message: "The upload was broken off.", status: 400 });
+      const { done, value } = next;
       if (done) break;
       size += value.byteLength;
       if (size > limit) {
@@ -117,6 +122,7 @@ export async function uploadFile(
   baseId: string,
   input: { table: string; field: string; name: string; type: string; body: ReadableStream<Uint8Array> | null },
   caller: BaseCaller,
+  claims?: UploadClaims,
 ): Promise<Result<V2File>> {
   if (!cleanFileName(input.name)) return fail(err.badInput("A file needs a name."));
   const opened = await openBase(baseId, caller, "write");
@@ -124,7 +130,15 @@ export async function uploadFile(
   if (!fileFieldOf(tableOf(opened.data, input.table), input.field)) return fail(err.notFound("File field"));
   const read = await readUpload(input.body, await maxFileBytes());
   if (!read.ok) return read;
-  return storeFile(opened.data, { ...input, ...read.data }, actorIdOf(caller.actor));
+  const actor = actorIdOf(caller.actor);
+  const stored = await storeFile(opened.data, { ...input, ...read.data }, actor);
+  if (!stored.ok) return stored;
+  // the claim that lets this person set this file in this table's field
+  const granted = await (claims ?? valkeyClaims)
+    .grant(claimKey({ baseId, actor, table: input.table, field: input.field, sha256: read.data.sha256 }), CLAIM_SECONDS)
+    .then(() => true)
+    .catch(() => false);
+  return granted ? stored : fail(err.unavailable("The file was stored but cannot be set right now. Try again."));
 }
 
 /**
@@ -168,31 +182,87 @@ export async function storeFile(
 }
 
 /**
- * The file references a record write sets must name files the base has, each in a file field: a write sets no file
- * it did not upload to this base. One read of the base, and only when the write sets a file.
+ * Who may set which file: an upload leaves a claim for its person, base, table, field and file, which the record write
+ * that sets the file redeems. A claim lives a working day (`CLAIM_SECONDS`): an upload belongs to the draft it was
+ * made for, and a later save uploads again. Kept in Valkey, which holds the platform's short-lived state.
  */
-export async function checkFileRefs(base: GridsBase, table: Table, values: Row): Promise<Result<void>> {
+export type UploadClaims = {
+  grant(key: string, seconds: number): Promise<void>;
+  held(keys: readonly string[]): Promise<boolean[]>;
+  redeem(keys: readonly string[]): Promise<void>;
+};
+const CLAIM_SECONDS = 24 * 60 * 60;
+const claimKey = (input: { baseId: string; actor: string; table: string; field: string; sha256: string }) =>
+  `grids:v2:upload:${input.baseId}:${input.actor}:${input.table}:${input.field}:${input.sha256}`;
+
+let valkey: RedisClient | undefined;
+const connected = async () => {
+  valkey ??= createRedis({ enableOfflineQueue: false });
+  if (!valkey.connected) await valkey.connect();
+  return valkey;
+};
+/** The claims in Valkey; a claim that cannot be read is no claim (a write without one is refused, never let through). */
+export const valkeyClaims: UploadClaims = {
+  grant: async (key, seconds) => {
+    await (await connected()).send("SET", [key, "1", "EX", String(seconds)]);
+  },
+  held: async (keys) => {
+    const values = (await (await connected()).send("MGET", [...keys])) as (string | null)[];
+    return keys.map((_, index) => values[index] === "1");
+  },
+  redeem: async (keys) => {
+    await (await connected()).send("DEL", [...keys]);
+  },
+};
+
+/**
+ * The file references a record write sets: each names a file of this base, in a file field, and its origin is bound —
+ * the file was uploaded by this person for this table and field (a claim the write redeems), or the same reference
+ * stood in this record and field before. A known hash alone sets no file. Answers the claims to redeem once the write
+ * committed; one read of the base and one of Valkey, and only when the write sets a file.
+ */
+export async function checkFileRefs(
+  base: GridsBase,
+  table: Table,
+  values: Row,
+  ctx: { baseId: string; actor: string; current?: () => Promise<Row | null>; claims?: UploadClaims },
+): Promise<Result<string[]>> {
   const refs = table.fields.flatMap((field) => {
     const value = values[field.name];
     return field.type === "file" && value !== null && value !== undefined ? [{ field: field.name, value }] : [];
   });
-  if (!refs.length) return ok();
-  const hashes: string[] = [];
+  if (!refs.length) return ok([]);
+  const parsed: { field: string; ref: string; sha256: string }[] = [];
   for (const { field, value } of refs) {
     const parts = typeof value === "string" ? REF.exec(value) : null;
     if (!parts || cleanFileName(parts[2] ?? "") !== parts[2])
       return fail({ code: "FILE", message: `${field} holds no file reference of this base.`, status: 400 });
-    hashes.push(parts[1]!);
+    parsed.push({ field, ref: parts[0], sha256: parts[1]! });
   }
   try {
+    // a reference that stays where it stood needs no claim
+    const before = ctx.current ? await ctx.current() : null;
+    const fresh = parsed.filter((entry) => before?.[entry.field] !== entry.ref);
+    if (!fresh.length) return ok([]);
+    const hashes = fresh.map((entry) => entry.sha256);
     const found = await base.store.query(`SELECT sha256 FROM grids_files WHERE sha256 IN (${hashes.map(() => "?").join(", ")})`, hashes);
     const known = new Set(found.map((row) => String(row.sha256)));
-    const missing = refs.find((_, index) => !known.has(hashes[index]!));
-    return missing ? fail({ code: "FILE_MISSING", message: `${missing.field} names a file this base does not have.`, status: 400 }) : ok();
+    const missing = fresh.find((entry) => !known.has(entry.sha256));
+    if (missing) return fail({ code: "FILE_MISSING", message: `${missing.field} names a file this base does not have.`, status: 400 });
+    const keys = fresh.map((entry) => claimKey({ baseId: ctx.baseId, actor: ctx.actor, table: table.name, field: entry.field, sha256: entry.sha256 }));
+    const held = await (ctx.claims ?? valkeyClaims).held(keys).catch(() => keys.map(() => false));
+    const unclaimed = fresh.find((_, index) => !held[index]);
+    if (unclaimed)
+      return fail({ code: "FILE_UNCLAIMED", message: `${unclaimed.field} names a file that was not uploaded for it.`, status: 403 });
+    return ok(keys);
   } catch (error) {
     return refused(error);
   }
 }
+
+/** After the write committed: its claims are used up (best effort; they also expire). */
+export const redeemFileClaims = (keys: readonly string[], claims: UploadClaims = valkeyClaims) =>
+  keys.length ? claims.redeem(keys).catch(() => undefined) : Promise.resolve();
 
 /**
  * The file a record's file field names, for a caller who may read the base: its name, type and size, and its bytes as

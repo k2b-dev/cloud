@@ -10,7 +10,7 @@ import type { BaseCaller } from "./access";
 import { grantBaseAccess } from "./access";
 import { createBase, deleteBase } from "./bases";
 import { readFile, uploadFile } from "./files";
-import { createRecord, getRecord } from "./records";
+import { createRecord, getRecord, updateRecord } from "./records";
 import { addTable, changeFields } from "./tables";
 
 // Files of Grids v2 on rsql: a file larger than one rsql request goes in blocks and comes back byte for byte through
@@ -50,6 +50,7 @@ describe("Grids v2 files", () => {
   const created: string[] = [];
   const anna = person(testUuid(), "Anna");
   const ben = person(testUuid(), "Ben");
+  const carl = person(testUuid(), "Carl");
   let database: Awaited<ReturnType<typeof useMigratedDatabase>> | undefined;
 
   beforeAll(async () => {
@@ -62,7 +63,7 @@ describe("Grids v2 files", () => {
     await writeKey("rsql.api_token", process.env.RSQL_API_TOKEN ?? "cloud-code-test-token");
     await writeKey("rsql.allowed_targets", [url.hostname]);
     await invalidateSettingsCache(["rsql.url", "rsql.api_token", "rsql.allowed_targets"]);
-    for (const { user } of [anna, ben])
+    for (const { user } of [anna, ben, carl])
       await sql`INSERT INTO auth.users (id, uid, provider, profile, display_name, given_name, sn)
         VALUES (${user.id}::uuid, ${user.uid}, 'local', 'user', ${user.displayName}, ${user.givenname}, ${user.sn})`;
   }, 120_000);
@@ -117,6 +118,15 @@ describe("Grids v2 files", () => {
     expect(touched).toBe(false);
     expect(denied.ok ? 200 : denied.error.status).toBe(403);
     expect(must(await getRecord(base.id, "belege", String(record.id), ben.caller)).record.scan).toBe(file.ref);
+
+    // The upload's claim was redeemed by the record that set the file: another record cannot take its hash.
+    const copied = await createRecord(base.id, "belege", { titel: "Kopie", scan: file.ref }, anna.caller);
+    expect(copied.ok ? 200 : [copied.error.status, copied.error.code]).toEqual([403, "FILE_UNCLAIMED"]);
+    // The record keeps its file when it changes something else.
+    must(await updateRecord(base.id, "belege", String(record.id), { revision: Number(record.revision), values: { titel: "Taxi 2", scan: file.ref } }, anna.caller));
+    // Without Read the file does not exist for the caller.
+    const hidden = await readFile(base.id, { table: "belege", record: String(record.id), field: "scan" }, carl.caller);
+    expect(hidden.ok ? 200 : hidden.error.status).toBe(404);
 
     // A record write sets only a file of its base.
     const foreign = await createRecord(base.id, "belege", { scan: `file:${"0".repeat(64)}:fremd.pdf` }, anna.caller);
