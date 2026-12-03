@@ -571,7 +571,7 @@ test("a list left by a client-side Back keeps its place under its own address, a
 });
 
 // The page swap of @k2b/ssr/nav takes Back for itself (it stops the popstate) and passes it on as `ssr:nav-popstate`;
-// here it has no shell to swap, so it loads the page anew: until that page answers, the list shown is still its own.
+// here it has no shell to swap, so it loads the page anew: until that page arrives, the list shown is still its own.
 test("a list left by a Back that the page swap takes keeps its place under its own address", async () => {
   await withPage({ mode: "list", initial: 100, total: 100 }, async (page) => {
     await page.evaluate(() => {
@@ -581,24 +581,12 @@ test("a list left by a Back that the page swap takes keeps its place under its o
     });
     await scroll(page, 1500);
     await page.evaluate(() => window.__virtualSwap());
-    // the next page's answer waits, and meanwhile the person clicks the list still shown
-    let answer = () => {};
-    const held = new Promise<void>((done) => {
-      answer = done;
-    });
-    await page.route(
-      (url) => url.search === "?group=b",
-      async (route) => {
-        await held;
-        await route.continue();
-      },
-    );
-    const asked = page.waitForRequest((request) => new URL(request.url()).search === "?group=b");
     const reloaded = page.waitForEvent("load");
-    await page.evaluate(() => history.back());
-    await asked;
-    await page.evaluate(() => document.body.click());
-    answer();
+    await page.evaluate(() => {
+      // while the next page loads, the person clicks the list still shown
+      addEventListener("ssr:nav-popstate", () => document.body.click(), { once: true });
+      history.back();
+    });
     await reloaded;
     await page.waitForFunction(() => window.__virtualHydrated);
     const place = (at: string) => page.evaluate((key) => JSON.parse(sessionStorage.getItem(key) ?? "null")?.entries, at);
