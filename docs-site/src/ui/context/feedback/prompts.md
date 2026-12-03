@@ -392,6 +392,10 @@ type DialogRender<T> = (
     setPosition: (position: { x: number; y: number } | null) => void;
     requestDismiss: () => Promise<void>;
     setDismissHandler: (handler: () => void | Promise<void>) => void;
+    /** Content that arrives after opening is there: focus `target` or `initialFocus`, unless the person took it. */
+    focusReady: (target?: HTMLElement | null) => void;
+    /** A new view begins to load: the person's earlier actions no longer hold the focus for `focusReady`. */
+    focusPending: () => void;
   },
 ) => JSX.Element;
 

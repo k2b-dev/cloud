@@ -183,6 +183,24 @@ A column that scrolls, with no padding: everything in it reaches both edges.
 - `wideBack`: the way back shows on a wide screen too, for a page that
   stands in the place of another one, not beside a list (a discussion in
   the place of its room's stream: "‹ Frühlingsausstellung").
+- `headScrolls`: the head scrolls away with the column, for a record's
+  page whose `RecordHead` is tall (its facts, its problem). The full head
+  stands first in the column; once no more of it is in sight than its
+  line, that line fades in over the pane's top (56 px; 44 px on the phone
+  in the place of the way back): the sign, the name, the problem's sign,
+  the quiet line and the facts that fit (from the first; the rest goes
+  whole), and the same deeds (on the phone their symbols). The head's
+  `tabs` stick under the line. Nothing changes a height, so nothing jumps.
+  The server draws the full head and the line unseen and `inert` (no Tab
+  stop before any script). While the line shows, its deeds are there to
+  press and to reach with the Tab key; what repeats the head is hidden
+  from assistive technology, and what takes the focus never stands
+  behind the line. A fact repeats in the line only with a text or a
+  number as its value; a fact with a link stays in the head alone. Pass
+  the head's `actions` in place, not as an element made beforehand: the
+  line draws its own copy. Not for a pane whose content scrolls itself (a
+  large table), and not in a phone's sheet (`phone="sheet"`), whose head
+  stays with its grip. Recipe: `record-scroll.tsx`.
 - `scrollKey` (such as "mail-list"): back and forward bring the column
   back to where it was scrolled.
 - `side`: the context column (the info column of a record, what a form
@@ -696,7 +714,8 @@ onOpen }` makes each row open its entry. A column's `mark(row)` leads its
 cell with the thing's `Mark` (a base's symbol 24 px; a file's thumbnail
 or type 32, and every mark of that table with it; the table's rows are
 then 44 px, as the mockup's lists), its
-`avatar(row)` with a person (the name in the cell names it); `phone(row)`
+`avatar(row)` with a person (where the cell's words hold the name, the avatar is
+decoration; where they say only when, it carries the name for screen readers); `phone(row)`
 takes a `mark` as well.
 
 A large table (Grids, a work list) adds, all optional: `rowKey(row)` (needed

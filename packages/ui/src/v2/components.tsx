@@ -25,6 +25,7 @@ import { ActionButton } from "./button";
 import { RailContext } from "./columns-context";
 import { RowOpen } from "./content";
 import { Input, MarkCheck } from "./controls";
+import { HeadScrollsContext } from "./head-scrolls";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Dot, Icon, Mark, type MarkProps, RecordMark } from "./marks";
 import { Menu, type MenuEntry, type MenuItem, MenuTab } from "./menu";
@@ -1609,13 +1610,110 @@ export type RecordHeadProps = {
  */
 export const RecordHead = (props: RecordHeadProps) => (useContext(InBarStart) ? <RecordLine {...props} /> : <RecordBlock {...props} />);
 
-/** A record's own head: the tinted block of a pane's head. */
+/**
+ * A record's own head: the tinted block of a pane's head. In a pane whose head scrolls away (`Pane headScrolls`) its
+ * line stands over the pane's top as well, and its tabs stand after the block, where they can stick under that line.
+ */
 const RecordBlock = (props: RecordHeadProps) => {
+  const scrolls = useContext(HeadScrollsContext);
   // Each slot that takes JSX is made once and read from here: a `Show` that read the prop again would make it again,
-  // and a hydrating browser would look for nodes the server never sent (#5378).
-  const actions = resolveChildren(() => props.actions);
+  // and a hydrating browser would look for nodes the server never sent (#5378). The line and the block each make their
+  // own deeds, once.
   const problem = resolveChildren(() => props.problem);
   const tabs = resolveChildren(() => props.tabs);
+  return (
+    <>
+      <Show when={scrolls}>{(scrolls) => <RecordHeadLine {...props} problem={problem()} back={scrolls().back()} />}</Show>
+      <RecordHeadBlock {...props} problem={problem()} tabs={tabs()} tabsAfter={scrolls !== undefined} />
+      <Show when={scrolls && tabs()}>
+        <div class="k2-ohead-tabs" data-sticks="">
+          {tabs()}
+        </div>
+      </Show>
+    </>
+  );
+};
+
+/**
+ * The line of a head that has scrolled away: its sign, its name, its problem's sign, its quiet line and the facts that
+ * fit, which repeat the head and stay hidden from assistive technology, and the same deeds (its own copies of them; on
+ * the phone their symbols), which are there to press and to reach while the line shows. Unseen it is `inert`, from
+ * the server on, so nothing in it is a stop of the Tab key (pane-head-scroll.ts takes `inert` while it shows).
+ * A fact stands here only with a value that can be said twice, a text or a number; a fact with other content stays in
+ * the head alone.
+ */
+const RecordHeadLine = (props: RecordHeadProps & { back?: Action }) => {
+  // its own copy of the deeds, made once (#5378)
+  const actions = resolveChildren(() => props.actions);
+  // the record's one problem, or a note that is one, as its sign in its tone
+  const trouble = () =>
+    props.problem ? { icon: "alert-triangle", tone: "warn" } : props.note && props.note.tone !== "note" ? props.note : undefined;
+  // its pane says when the head has scrolled away (pane-head-scroll.ts), loaded only for such a pane; a server page
+  // that only attaches its workspace starts the same watch from there (attach.tsx)
+  let line: HTMLDivElement | undefined;
+  onMount(() => {
+    const pane = line?.closest<HTMLElement>(".k2-pane[data-head-scrolls]");
+    if (!pane) return;
+    let stop: (() => void) | undefined;
+    let gone = false;
+    void import("./pane-head-scroll").then(({ watchHeadScroll }) => {
+      if (!gone) stop = watchHeadScroll(pane);
+    });
+    onCleanup(() => {
+      gone = true;
+      stop?.();
+    });
+  });
+  return (
+    <div ref={line} class="k2-ohead-line" inert>
+      <Show when={props.back}>
+        {(back) => (
+          <span class="k2-ohead-line-back">
+            <ActionButton action={{ icon: "chevron-left", ...back() }} variant="ghost" iconOnly />
+          </span>
+        )}
+      </Show>
+      <Show when={props.avatar}>{(person) => <Avatar {...person()} decorative />}</Show>
+      <Show when={props.mark}>{(mark) => <RecordMark {...mark()} />}</Show>
+      <b class="k2-ohead-line-name" aria-hidden="true">
+        {props.name}
+      </b>
+      <Show when={trouble()}>
+        {(sign) => (
+          <span class="k2-ohead-line-sign" data-tone={sign().tone} aria-hidden="true">
+            <Icon name={sign().icon} />
+          </span>
+        )}
+      </Show>
+      <span class="k2-ohead-line-facts" aria-hidden="true">
+        <Show when={props.meta}>
+          <span class="k2-ohead-line-fact k2-ohead-line-meta">{props.meta}</span>
+        </Show>
+        <For each={props.facts?.slice(0, 4).filter((fact) => typeof fact.value === "string" || typeof fact.value === "number")}>
+          {(fact) => (
+            <span class="k2-ohead-line-fact">
+              <Show when={fact.status} fallback={<span class="k2-ohead-line-label">{fact.label}</span>}>
+                {(status) => <Dot status={status()} />}
+              </Show>
+              <span class="k2-ohead-line-value">{fact.value}</span>
+            </span>
+          )}
+        </For>
+      </span>
+      <Show when={actions()}>
+        <span class="k2-ohead-line-end k2-ohead-end">{actions()}</span>
+      </Show>
+    </div>
+  );
+};
+
+/**
+ * The tinted block itself; with `tabsAfter` its tabs stand after it (a head that scrolls away). Its `problem` and
+ * `tabs` come made once from `RecordBlock`.
+ */
+const RecordHeadBlock = (props: RecordHeadProps & { tabsAfter: boolean }) => {
+  // its own deeds, made once (#5378)
+  const actions = resolveChildren(() => props.actions);
   return (
     <header class="k2-ohead" data-k2-part="RecordHead" data-sign={props.avatar || props.mark ? "" : undefined}>
       <div class="k2-ohead-top">
@@ -1650,10 +1748,10 @@ const RecordBlock = (props: RecordHeadProps) => {
           </For>
         </dl>
       </Show>
-      <Show when={problem()}>
+      <Show when={props.problem}>
         <p class="k2-ohead-problem">
           <Icon name="alert-triangle" />
-          <span>{problem()}</span>
+          <span>{props.problem}</span>
         </p>
       </Show>
       <Show when={props.note}>
@@ -1668,8 +1766,8 @@ const RecordBlock = (props: RecordHeadProps) => {
           </div>
         )}
       </Show>
-      <Show when={tabs()}>
-        <div class="k2-ohead-tabs">{tabs()}</div>
+      <Show when={props.tabs && !props.tabsAfter}>
+        <div class="k2-ohead-tabs">{props.tabs}</div>
       </Show>
     </header>
   );
