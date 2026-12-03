@@ -177,8 +177,7 @@ for (const width of [1440, 390]) {
               const box = fact.getBoundingClientRect();
               return box.top < room.bottom && box.right > room.right + 0.5;
             }).length;
-            const detail = [room.left, room.right, room.top, room.bottom, ...[...line.querySelectorAll<HTMLElement>(".k2-ohead-line-fact")].map((fact) => { const b = fact.getBoundingClientRect(); return [fact.textContent, b.left, b.right, b.top].join("|"); })];
-            return { cut: title.scrollWidth > title.clientWidth + 0.5, facts, halves, detail };
+            return { cut: title.scrollWidth > title.clientWidth + 0.5, facts, halves };
           },
           { pane, name },
         );
@@ -186,14 +185,14 @@ for (const width of [1440, 390]) {
         // a name that fills most of the line: whole, and the facts that no longer fit beside it are gone
         const long = await measure("Angebot Eichenplatten – Liefertermin für die Werkstatt Nord, Haus am Hang und Café Linde");
         expect(long.cut).toBe(false);
-        expect(long).toMatchObject({ halves: 0 });
+        expect(long.halves).toBe(0);
       }
       // a name longer than the line: cut, and no fact stands beside it
       const endless = await measure("Angebot Eichenplatten – Liefertermin ".repeat(12));
-      expect(endless).toMatchObject({ cut: true, facts: 0, halves: 0 });
+      expect(endless).toEqual({ cut: true, facts: 0, halves: 0 });
       // name lengths between: whatever stands beside the name stands whole
       for (const words of ["Angebot Eichenplatten – Liefertermin", "Angebot Eichenplatten – Liefertermin für die Werkstatt Nord"])
-        expect(await measure(words)).toMatchObject({ halves: 0 });
+        expect((await measure(words)).halves).toBe(0);
     });
   });
 

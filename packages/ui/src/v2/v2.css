@@ -8398,6 +8398,8 @@
   content: "";
   flex: none;
   width: 0;
+  /* as tall as the row, so the row it holds is the shown one */
+  height: 20px;
 }
 .k2-ui .k2-ohead-line-fact {
   /* a fact never shrinks: it stands whole or goes whole */
@@ -8434,12 +8436,6 @@
   /* on the phone the line takes the place of the way back: one bar, never two */
   .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) {
     --k2-head-stick: 0px;
-  }
-  /* there the line stands over the way back, above the column, and a column's end fade (a mask, in a split) would cut
-     away everything of the column drawn outside it, the line too: the fade gives way */
-  .k2-ui .k2-split > .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll {
-    -webkit-mask-image: none;
-    mask-image: none;
   }
   .k2-ui .k2-ohead:has(+ .k2-ohead-tabs[data-sticks]) {
     padding-bottom: 12px;
