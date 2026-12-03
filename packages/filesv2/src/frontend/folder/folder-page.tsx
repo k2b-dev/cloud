@@ -86,7 +86,7 @@ export async function loadFolder(
   const q = options.state.search?.trim() ?? "";
   const sort = options.state.sort;
   const type: "all" | "directories" | "files" = options.state.filters.type ?? "all";
-  // a folder or a search below it that does not exist or may not be read is no page of its own: the old page says so
+  // a search below a folder that does not exist or may not be read is no page of its own: the old page says so
   const refuse = (error: unknown) => {
     if ((error instanceof FilesError || error instanceof FilegateError) && [403, 404].includes(error.status)) throw error;
     return null;
@@ -138,8 +138,14 @@ export async function loadFolder(
   ]);
   const read = (result: PromiseSettledResult<DirectoryResult> | undefined) => (result?.status === "fulfilled" ? result.value : null);
   const own = folderRead ? lists[0] : undefined;
-  // a folder that does not exist or may not be read is no page of its own: the old page says so
-  const directory = own?.status === "rejected" ? refuse(own.reason) : read(own);
+  // a folder that may not be read or is not there says so in its place; a storage the person cannot use at all (its
+  // area is off, a home is missing) is no page of its own, the old page says why; any other failure the browser tries
+  // again
+  const reason = own?.status === "rejected" ? own.reason : null;
+  const known = reason instanceof FilesError || reason instanceof FilegateError ? reason : null;
+  const missing = known?.status === 404 ? "gone" : known?.status === 403 && known.code === "forbidden" ? "denied" : null;
+  if (known?.status === 403 && !missing) throw known;
+  const directory = read(own);
   const listed = sidebar.map((_, index) => {
     const page = read(lists[(folderRead ? 1 : 0) + index]);
     return page && { items: page.items.filter((entry) => entry.directory), next: page.next };
@@ -174,6 +180,7 @@ export async function loadFolder(
     base,
     path: options.path,
     directory,
+    missing,
     search,
     refused: options.refused ?? null,
     open: opened,

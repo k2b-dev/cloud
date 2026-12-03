@@ -352,8 +352,32 @@ const pageExpectations: Record<string, (page: Page, width: number) => Promise<vo
     if (width >= 600) await page.getByText("Skizze Ecke.png").filter({ visible: true }).first().waitFor({ state: "visible" });
   },
   "suche-leer": async (page) => {
-    await page.getByText("Keine Treffer für „Wendeltreppe“ in diesem Ordner.").first().waitFor({ state: "visible" });
+    await page.getByRole("heading", { name: "Nichts gefunden für „Wendeltreppe“" }).waitFor({ state: "visible" });
     await page.getByRole("link", { name: "Im Verlauf suchen" }).first().waitFor({ state: "visible" });
+    expect(await page.locator(".k2-ill[data-name=search]").count()).toBe(1);
+  },
+  "ordner-leer": async (page) => {
+    await page.getByRole("heading", { name: "Dieser Ordner ist leer" }).waitFor({ state: "visible" });
+    expect(await page.locator(".k2-ill[data-name=folder]").count()).toBe(1);
+    // the line of facts never repeats what the state says
+    expect(await page.getByText("0 Einträge").count()).toBe(0);
+  },
+  // a kind that leaves nothing keeps the list's round sign, and leads back to everything
+  "ordner-leer-art": async (page) => {
+    await page.getByText("Hier liegt nichts dieser Art.").first().waitFor({ state: "visible" });
+    await page.getByRole("link", { name: "Alles zeigen" }).waitFor({ state: "visible" });
+    expect(await page.locator(".k2-ill").count()).toBe(0);
+  },
+  "ordner-gesperrt": async (page) => {
+    await page.getByRole("heading", { name: "Kein Zugriff auf diesen Ordner" }).waitFor({ state: "visible" });
+    await page.getByRole("link", { name: "Zu Werkstatt" }).waitFor({ state: "visible" });
+    expect(await page.locator(".k2-ill[data-name=lock]").count()).toBe(1);
+    // nothing to filter, order or lay out
+    expect(await page.locator(".k2-fbar").count()).toBe(0);
+  },
+  "ordner-weg": async (page) => {
+    await page.getByRole("heading", { name: "Diesen Ordner gibt es hier nicht" }).waitFor({ state: "visible" });
+    await page.getByRole("link", { name: "Im Verlauf suchen" }).waitFor({ state: "visible" });
   },
   papierkorb: async (page, width) => {
     await page.getByText("Papierkorb von Werkstatt").first().waitFor({ state: "visible" });
@@ -466,6 +490,22 @@ test("a search the server could not read asks again, shows its hits with their f
         scope: "tree",
         facts: "1",
       });
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+test("a storage that does not answer says so by its name, with its picture, and tries again", async () => {
+  failing.add(`entries:${folders.folderPath}:`);
+  const { page, context, errors } = await liveFolder("ordner-fehler");
+  try {
+    await page.getByRole("heading", { name: "Werkstatt ist gerade nicht erreichbar" }).waitFor({ state: "visible" });
+    await shown(page, "Der Dateiserver antwortet nicht. Deine Dateien sind nicht weg.");
+    expect(await page.locator(".k2-ill[data-name=error]").count()).toBe(1);
+    await shoot(page, "page-ordner-fehler", 1440);
+    await page.getByRole("button", { name: "Erneut versuchen" }).click();
+    await shown(page, "Ansicht Front Eiche.jpg");
     expect(errors).toEqual([]);
   } finally {
     await context.close();

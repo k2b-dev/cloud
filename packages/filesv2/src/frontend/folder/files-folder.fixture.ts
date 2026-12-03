@@ -50,6 +50,7 @@ const props = (layout: FolderLayout, patch: Partial<FilesFolderProps> = {}): Fil
   base: werkstatt,
   path: folder,
   directory: { base: werkstatt, path: folder, items: folderEntries, next: null, actions: { create: true }, readme: null },
+  missing: null,
   search: null,
   refused: null,
   open: [],
@@ -165,6 +166,18 @@ export const folderStates: Record<string, () => FilesFolderProps> = {
     }),
   // levels open in the address: the server read their first pages, so a reload shows them open again
   "ordner-baum-offen": () => props("tree", { open: [[`${folder}/Aufmaß`, { items: levelFirst, next: "c2" }]] }),
+  // the states of the place (images 11 and 12): an empty folder, a kind that leaves nothing, a folder the person may not
+  // read, one that is not there, and one whose storage does not answer (the browser asks again and fails)
+  "ordner-leer": () =>
+    props("list", { directory: { base: werkstatt, path: folder, items: [], next: null, actions: { create: true }, readme: null } }),
+  "ordner-leer-art": () =>
+    props("list", {
+      directory: { base: werkstatt, path: folder, items: [], next: null, actions: { create: true }, readme: null },
+      state: { ...folderQuery("de").reset(), filters: { type: "files" } },
+    }),
+  "ordner-gesperrt": () => props("list", { directory: null, missing: "denied" }),
+  "ordner-weg": () => props("list", { directory: null, missing: "gone" }),
+  "ordner-fehler": () => props("list", { directory: null }),
   // a level open in the address that the server could not read: it stands open and loads its start in the browser
   "ordner-baum-offen-fehler": () => props("tree", { open: [[`${folder}/Aufmaß`, { items: [], next: TREE_RESTART }]] }),
   // a search Files does not take (more than eight words): the folder shows itself whole and says why

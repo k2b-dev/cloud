@@ -4,10 +4,13 @@ import { useLocale } from "@k2b/ui";
 import {
   Bar,
   type Column,
+  Empty,
+  type EmptyProps,
   Failed,
   FilterBar,
   HeadSearch,
   Icon,
+  Illustration,
   ListOrder,
   Notice,
   Pane,
@@ -106,7 +109,8 @@ export default function FilesFolder(props: FilesFolderProps) {
   };
 
   // ── the first page came with the page; later ones load as the list reaches its end ──
-  const first = (): FolderPage | null => (props.search ? props.search.result : props.directory);
+  // a folder that may not be read or is not there has no things to load: its page says so instead
+  const first = (): FolderPage | null => (props.missing ? { items: [], next: null } : props.search ? props.search.result : props.directory);
   const pages = queries.createInfinite({
     source: () => href(props.state),
     initial: first() ? { source: href(props.state), pages: [first()!] } : undefined,
@@ -273,15 +277,44 @@ export default function FilesFolder(props: FilesFolderProps) {
   const layoutWord = (layout: FolderLayout) => (layout === "grid" ? t().grid : layout === "tree" ? t().tree : t().list);
   // a search lists its hits; levels would only repeat the folders they lie in
   const layout = () => (props.search && props.layout === "tree" ? "list" : props.layout);
-  const empty = () =>
+  // ── the states of the place: a picture where the folder or the search has nothing, or could not be read; a filter
+  // that leaves nothing keeps the list's round sign and its way back to everything ──
+  const empty = (): EmptyProps =>
     props.search
       ? {
-          icon: "search",
-          text: t().noHits(props.search.q),
+          illustration: <Illustration name="search" />,
+          title: t().noHitsTitle(props.search.q),
+          text: t().noHitsText,
           // a name that was deleted, moved or renamed is still in the history
           action: { label: t().inHistory, icon: "history", href: activityUrl({ baseId: props.base.id, q: props.search.q }) },
         }
-      : { icon: "folder", text: t().empty };
+      : props.state.filters.type
+        ? { icon: "filter-off", text: t().emptyKind, action: { label: t().showAll, href: href(listState(listQuery().reset())) } }
+        : { illustration: <Illustration name="folder" />, title: t().emptyTitle, text: t().emptyText };
+  const missing = (): EmptyProps =>
+    props.missing === "denied"
+      ? {
+          illustration: <Illustration name="lock" />,
+          title: t().deniedTitle,
+          text: t().deniedText(label(props.base)),
+          ...(props.path ? { action: { label: t().toStorage(label(props.base)), href: folderHref("") } } : {}),
+        }
+      : {
+          illustration: <Illustration name="folder" />,
+          title: t().goneTitle,
+          text: t().goneText,
+          action: { label: t().inHistory, icon: "history", href: activityUrl({ baseId: props.base.id, q: props.path.split("/").at(-1) }) },
+          ...(props.path ? { secondary: { label: t().toStorage(label(props.base)), href: folderHref("") } } : {}),
+        };
+  /** A storage that does not answer says so by its name; any other failure says what could not be loaded. */
+  const failure = () => {
+    const error = pages.error();
+    const unreachable = !(error instanceof FilesApiError) || error.code === "unavailable";
+    if (props.search) return { title: t().searchFailedTitle, text: t().searchFailed };
+    return unreachable
+      ? { title: t().unreachableTitle(label(props.base)), text: t().unreachableText }
+      : { title: t().failedTitle, text: t().failed };
+  };
 
   /** How the folder lays out its things: one choice, kept in the address; a search lists its hits, or shows them as tiles. */
   const display = () => [
@@ -333,8 +366,9 @@ export default function FilesFolder(props: FilesFolderProps) {
           />
         }
         status={
-          // the same bar for the folder and its search; each reads the address with its own orders
-          props.search ? (
+          // the same bar for the folder and its search; each reads the address with its own orders. A folder that may
+          // not be read or is not there has nothing to filter, order or lay out; an empty one never counts its nothing
+          props.missing ? undefined : props.search ? (
             <FilterBar
               query={searchQuery()}
               state={props.state}
@@ -342,7 +376,7 @@ export default function FilesFolder(props: FilesFolderProps) {
               // the search is the page's own, no filter: it has no "Zurücksetzen"
               base={{ ...searchQuery().reset(), search: props.state.search }}
               icons={{ type: "category" }}
-              results={loaded() ? results() : undefined}
+              results={loaded() && entries().length > 0 ? results() : undefined}
               end={<ListOrder query={searchQuery()} state={props.state} onChange={go} />}
               display={display()}
             />
@@ -353,7 +387,7 @@ export default function FilesFolder(props: FilesFolderProps) {
               onChange={(state) => go(listState(state))}
               base={listQuery().reset()}
               icons={{ type: "category" }}
-              results={loaded() ? results() : undefined}
+              results={loaded() && entries().length > 0 ? results() : undefined}
               end={<ListOrder query={listQuery()} state={folderState(props.state)} onChange={(state) => go(listState(state))} />}
               display={display()}
             />
@@ -364,8 +398,14 @@ export default function FilesFolder(props: FilesFolderProps) {
           <Notice tone="warn">{t().searchRefused}</Notice>
         </Show>
         <Switch>
+          <Match when={props.missing}>
+            <Empty {...missing()} />
+          </Match>
           <Match when={pages.error() && !loaded()}>
-            <Failed text={props.search ? t().searchFailed : t().failed} onRetry={() => void pages.refresh()} />
+            <Failed illustration={<Illustration name="error" />} {...failure()} onRetry={() => void pages.refresh()} />
+          </Match>
+          <Match when={loaded() && entries().length === 0 && !pages.hasMore()}>
+            <Empty {...empty()} />
           </Match>
           <Match when={layout() === "grid"}>
             <Tiles
@@ -422,7 +462,6 @@ export default function FilesFolder(props: FilesFolderProps) {
                     },
                   }
                 : { group: groupOf })}
-              empty={empty()}
               phone={(entry) => ({ lines: [entry.name, meta(entry)], mark: mark(entry) })}
             />
           </Match>

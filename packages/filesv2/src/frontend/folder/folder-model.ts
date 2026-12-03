@@ -26,6 +26,11 @@ export type FilesFolderProps = {
   path: string;
   /** The first page of its things with their listing facts; null when it could not be read. */
   directory: DirectoryResult | null;
+  /**
+   * The folder may not be read (`denied`) or is not there (`gone`, also where the storage hides an entry the person may
+   * not read): the page says so in its place, with a way on. null when it was read, or failed otherwise.
+   */
+  missing: "denied" | "gone" | null;
   /** A search below the folder, from the address (`q`); null without one, and when it could not be read. */
   search: { q: string; result: SearchResult | null } | null;
   /** The start of a search the address asked for that Files does not take (too long): the folder shows itself and says why. */
@@ -72,7 +77,11 @@ export function keptLevels(folder: string, opened: readonly string[]): string[] 
   const shown = new Set<string>();
   for (const path of [...opened].sort(byPath)) if (parentOf(path) === folder || shown.has(parentOf(path))) shown.add(path);
   const kept = opened.filter((path) => shown.has(path));
-  while (kept.length > OPEN_LEVELS) kept.splice(kept.findIndex((path) => !kept.some((other) => parentOf(other) === path)), 1);
+  while (kept.length > OPEN_LEVELS)
+    kept.splice(
+      kept.findIndex((path) => !kept.some((other) => parentOf(other) === path)),
+      1,
+    );
   return kept.sort(byPath);
 }
 /** Characters of a README the folder's side shows; the whole file opens beside its folder. */

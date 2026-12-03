@@ -93,7 +93,12 @@ test("the address keeps whole branches at the budget: a level never stands there
   expect(keptLevels(top, at("A/Kind", "B"))).toEqual(at("B"));
   // what the address keeps, the server reads again whole
   for (const kept of [nested, chain.slice(0, OPEN_LEVELS)])
-    expect(openLevels(top, kept.map((path) => path.slice(top.length + 1)))).toEqual(kept);
+    expect(
+      openLevels(
+        top,
+        kept.map((path) => path.slice(top.length + 1)),
+      ),
+    ).toEqual(kept);
 });
 
 test("an open level the server could not read stays open, without its things, so the browser loads its start", async () => {

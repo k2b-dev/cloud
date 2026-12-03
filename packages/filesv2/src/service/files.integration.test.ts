@@ -1844,6 +1844,32 @@ suite("Files service and durable bindings", () => {
       expect(shown).not.toContain("Fremd-Geheim");
       expect(shown).not.toContain("zz-Fremd-Spaeter");
     }
+    // a folder the person may not read answers on the v2 page as one that is not there: its page never tells the two
+    // apart, as the listings leave it out
+    const hidden = await loadFolder(
+      testCall(actor),
+      {
+        baseId,
+        path: "Projekte/zz-Fremd-Spaeter",
+        state: folderQuery("de").reset(),
+        now: new Date().toISOString(),
+        timeZone: "Europe/Berlin",
+      },
+      service,
+    );
+    const absent = await loadFolder(
+      testCall(actor),
+      {
+        baseId,
+        path: "Projekte/gibt-es-nicht",
+        state: folderQuery("de").reset(),
+        now: new Date().toISOString(),
+        timeZone: "Europe/Berlin",
+      },
+      service,
+    );
+    expect([hidden?.missing, hidden?.directory, hidden?.readme, hidden?.news ?? []]).toEqual(["gone", null, null, []]);
+    expect(absent?.missing).toBe("gone");
   });
   test("a folder in levels, six folders deep with six open levels, reads with a fixed number of statements", async () => {
     const actor = await user("alice", "ipa");

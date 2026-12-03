@@ -8,6 +8,7 @@ import { stubRailSnapshot } from "../../../../../tests/fixtures/rail-snapshot";
 import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
 import { testActor, testCall } from "../../../test/files-call";
 import type { DirectoryResult } from "../../contracts";
+import { FilesError } from "../../service/errors";
 
 // The folder's address through the real page handler: the v2 list reads its own contract (kind, search, order,
 // layout) before the old page's options, which know none of it; what it cannot read falls back to its defaults, and
@@ -141,6 +142,31 @@ test("a storage the page cannot serve falls back to the old page with only its s
   expect(response.status).not.toBe(400);
   // the old page read no v2 option
   expect(listed.every((input) => input.sort !== "modified")).toBe(true);
+});
+
+test("a folder that is not there, or may not be read, says so on the v2 page in its place, with a way on", async () => {
+  for (const [status, code, heading] of [
+    [404, "not_found", "Diesen Ordner gibt es hier nicht"],
+    [403, "forbidden", "Kein Zugriff auf diesen Ordner"],
+  ] as const) {
+    const list = spies[4]!;
+    list.mockImplementationOnce(async () => {
+      throw new FilesError(code, status);
+    });
+    const response = await request(own());
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain(heading);
+    expect(html).toContain("Zu Werkstatt");
+    // its things are not asked again in the browser: the page's first picture is its last
+    expect(html).not.toContain("Ansicht Front Eiche.jpg");
+  }
+  // a storage the person cannot use at all is no folder of the v2 page: the old page says why
+  spies[4]!.mockImplementationOnce(async () => {
+    throw new FilesError("area_disabled", 403);
+  });
+  const html = await (await request(own())).text();
+  expect(html).not.toContain("Kein Zugriff auf diesen Ordner");
 });
 
 test("a search Files does not take shows the whole folder in its own order and says why, never a 400", async () => {
