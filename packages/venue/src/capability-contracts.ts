@@ -87,7 +87,12 @@ export const VenueTodayDataSchema = z
       )
       .max(6)
       .describe("Today's shifts the venue plans people for."),
-    freeSpots: z.number().int().nonnegative().describe("People still needed over the coming two weeks."),
+    freeSpots: z
+      .number()
+      .int()
+      .nonnegative()
+      .nullable()
+      .describe("People still needed over the coming two weeks; null when the venue has more than 100 shifts then."),
     nextShift: z
       .object({ startsAt: TimestampSchema, endsAt: TimestampSchema })
       .strict()

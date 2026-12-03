@@ -42,7 +42,7 @@ import type { ShiftAssignment, Venue } from "./contracts";
 import { venueMessages } from "./messages";
 import { type UpcomingSlotSummary, venueService } from "./service";
 import { notifyShiftCancelled } from "./shift-notices";
-import { TODAY_SHIFTS_LIMIT, todayHours, venueTodayAnswer } from "./today-view";
+import { TODAY_SHIFTS_LIMIT, TODAY_SHIFTS_READ, todayHours, venueTodayAnswer } from "./today-view";
 
 const venueTargetId = (context: CapabilityExecutionContext) => (context.target?.type === "venue.venue" ? context.target.id : "");
 
@@ -244,9 +244,12 @@ const runVenueToday = async (
     venue.publicEnabled ? venueService.status(venue, now, false, context.locale) : null,
     size === "small"
       ? []
-      : venueService.templates
-          .listRange(venue, { days: 14, limit: 100 })
-          .then((templates) => venueService.shifts.listSummary(venue, { days: 14, templates })),
+      : // as Venue shift lists, the tile reads at most 100 shifts; with more it says so instead of a partial sum
+        venueService.templates
+          .listRange(venue, { days: 14, limit: TODAY_SHIFTS_READ + 1 })
+          .then((templates) =>
+            templates.length > TODAY_SHIFTS_READ ? null : venueService.shifts.listSummary(venue, { days: 14, templates }),
+          ),
     size === "large"
       ? venueService.assignments.mine(context.user.id, {
           venueId: venue.id,
@@ -257,7 +260,7 @@ const runVenueToday = async (
       : [],
   ]);
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: venue.timezone }).format(now);
-  const shifts = slots
+  const shifts = (slots ?? [])
     .filter((slot) => slot.date === today && slot.minPeople > 0)
     .slice(0, TODAY_SHIFTS_LIMIT.large)
     .map((slot) => ({
@@ -270,7 +273,7 @@ const runVenueToday = async (
   const next = mine[0];
   const facts = {
     shifts,
-    freeSpots: slots.reduce((sum, slot) => sum + slot.missingPeople, 0),
+    freeSpots: slots ? slots.reduce((sum, slot) => sum + slot.missingPeople, 0) : null,
     nextShift: next ? { startsAt: next.startsAt, endsAt: next.endsAt } : null,
   };
   const publicId = published!.id;

@@ -33,6 +33,7 @@ test("every answer stands in its tile, in a result and in a search preview", () 
     for (const change of [
       {},
       { status: null, freeSpots: 0, nextShift: null },
+      { freeSpots: null },
       { shifts: Array.from({ length: 6 }, (_, index) => shift(index, 99, 99)), name: "x".repeat(160), icon: "<b>" },
     ]) {
       const { blocks, answer } = draw(change, size);
@@ -71,6 +72,20 @@ test("open wins: the hours are the window that is open, and a closed venue says 
   const unknown = draw({ status: null }, "small");
   expect(unknown.blocks[0]).toEqual({ kind: "Status", items: [{ tone: "neutral", text: "Status nicht verfügbar" }] });
   expect(unknown.answer.widget?.note).toBe("Kein öffentlicher Status");
+});
+
+test("with more than 100 shifts in two weeks the tile says so instead of a sum of some of them", () => {
+  const { blocks } = draw({ freeSpots: null }, "medium");
+  expect(blocks).toEqual([
+    {
+      kind: "Status",
+      items: [
+        { tone: "ok", text: "Geöffnet" },
+        { tone: "neutral", text: "Mehr als 100 Schichten in zwei Wochen" },
+      ],
+    },
+  ]);
+  expect(draw({ freeSpots: null }, "small").blocks).toEqual(draw({}, "small").blocks);
 });
 
 test("planned shifts take the place of the status, with their staff, and the headline names the first one that is short", () => {

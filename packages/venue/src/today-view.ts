@@ -4,6 +4,8 @@ import { formatVenueDateTime } from "./time-format";
 
 /** Today's shifts the answer lists: three fit the medium tile, six the large one and every other caller. */
 export const TODAY_SHIFTS_LIMIT: Readonly<Record<DashboardWidgetSize, number>> = { small: 0, medium: 3, large: 6 };
+/** The most shifts of two weeks the tile reads, as many as a Venue shift list returns at once. */
+export const TODAY_SHIFTS_READ = 100;
 
 export type VenueToday = {
   name: string;
@@ -14,8 +16,8 @@ export type VenueToday = {
   status: { open: boolean; label: string; todayLabel: string; activeWindowLabel: string | null } | null;
   /** Today's shifts the venue plans people for. */
   shifts: readonly { title: string; startsAt: string; endsAt: string; assigned: number; needed: number }[];
-  /** People still needed over the coming two weeks. */
-  freeSpots: number;
+  /** People still needed over the coming two weeks; `null` with more than {@link TODAY_SHIFTS_READ} shifts then. */
+  freeSpots: number | null;
   nextShift: { startsAt: string } | null;
 };
 type Answer = Pick<CapabilityResult<unknown>, "summary" | "links" | "view" | "widget">;
@@ -41,7 +43,11 @@ export const venueTodayAnswer = (
     );
   const status: Block = {
     kind: "Status",
-    items: [{ tone: venue.status?.open ? "ok" : "neutral", text: venue.status?.label ?? t.widgetStatusUnavailable }],
+    items: [
+      { tone: venue.status?.open ? "ok" : "neutral", text: venue.status?.label ?? t.widgetStatusUnavailable },
+      // too many shifts to count: the tile says so, never a sum of some of them
+      ...(venue.freeSpots === null && size !== "small" ? [{ tone: "neutral" as const, text: t.widgetTooManyShifts }] : []),
+    ],
   };
   const planned = size !== "small" && venue.shifts.length > 0;
   const blocks: Block[] = planned
@@ -59,7 +65,7 @@ export const venueTodayAnswer = (
         },
       ]
     : [status];
-  if (size !== "small" && !planned)
+  if (size !== "small" && !planned && venue.freeSpots !== null)
     blocks.push({ kind: "Figure", value: String(venue.freeSpots), text: t.widgetFreeSpots({ count: venue.freeSpots }) });
   if (size === "large")
     blocks.push({

@@ -3,6 +3,7 @@ import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext, DashboardWidgetSize, User } from "@k2b/cloud/contracts";
 import { meterSql } from "../../../scripts/fixtures/sql-meter";
 import { databaseSuite } from "../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../scripts/fixtures/test-short-id";
 import { timingUser } from "../../../scripts/fixtures/widget-timing";
 import { venueCapabilities } from "./capabilities";
 import { newShortId } from "./lib/short-id";
@@ -104,5 +105,22 @@ suite("the venue tile", () => {
     } finally {
       await meter.close();
     }
+  });
+
+  test("with more than 100 shifts in two weeks it names that instead of summing some of them (#5297)", async () => {
+    for (let index = 1; index <= 101; index++)
+      await sql`INSERT INTO venue.shift_templates (short_id, venue_id, weekday, title, start_time, end_time, min_people)
+        VALUES (${testShortId()}, ${venueIds[0]!}::uuid, ${index % 7}, ${`Schicht ${index}`}, '08:00', '09:00', 1)`;
+    const { data, view } = await read("medium");
+    expect(data).toMatchObject({ venueId: short, shifts: [], freeSpots: null });
+    expect(view?.blocks).toEqual([
+      {
+        kind: "Status",
+        items: [
+          { tone: "ok", text: "Jetzt geöffnet" },
+          { tone: "neutral", text: "Mehr als 100 Schichten in zwei Wochen" },
+        ],
+      },
+    ]);
   });
 });
