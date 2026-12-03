@@ -6,6 +6,7 @@ import type { Draft } from "./draft";
 import { Dot } from "./marks";
 import { confirm } from "./overlays";
 import { PaneFloatContext } from "./pane-float";
+import { safeProps } from "./safe-props";
 import { useUnsavedMessages } from "./unsaved-messages";
 
 /**
@@ -60,7 +61,9 @@ const ownedEscape = '[role="dialog"], [role="alertdialog"], [role="menu"], [role
  * - Leaving the page with changes asks first: a page swap with `Dialog.confirm`, a document load with the browser's
  *   own question.
  */
-export const UnsavedBar = <T extends object>(props: UnsavedBarProps<T>) => {
+export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const t = useUnsavedMessages();
   const [saving, setSaving] = createSignal(false);
   const [failure, setFailure] = createSignal<string>();

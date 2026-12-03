@@ -46,7 +46,7 @@ export const recent: StartRow[] = [
   row("share.create", mark("werkstatt", "Projekte/Küche Lindqvist/Angebot 2026-118.pdf", "2026-12-02T07:31:00Z")),
   row("file.edit", mark("werkstatt", "Projekte/Küche Lindqvist/Notizen Kundentermin.md", "2026-12-01T16:40:00Z")),
   row("opened", mark("buero", "Einkauf/Lieferplan KW 50.pdf", "2026-12-01T12:00:00Z")),
-  row("opened", mark("buero", "Personal/Arbeitsvertrag Vorlage.docx", "2026-12-01T10:12:00Z")),
+  row("downloaded", mark("buero", "Personal/Arbeitsvertrag Vorlage.docx", "2026-12-01T10:12:00Z")),
   row("opened", mark("werkstatt", "Projekte/Küche Lindqvist/Fotos Baustelle", "2026-12-01T08:30:00Z", true)),
   row("opened", mark("werkstatt", "Projekte/Küche Lindqvist/Bestand Küche vorher.jpg", "2026-11-30T15:20:00Z")),
   row("file.upload", mark("home", "Belege November.zip", "2026-11-30T07:05:00Z")),

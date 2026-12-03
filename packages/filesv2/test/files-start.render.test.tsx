@@ -9,7 +9,8 @@ import { current, entry } from "./history-fixtures";
 
 await import("./solid-ssr-preload");
 
-const { default: FilesStart, entrySign } = await import("../src/frontend/start/FilesStart.island");
+const { default: FilesStart } = await import("../src/frontend/start/FilesStart.island");
+const { entrySign } = await import("../src/frontend/v2/entry-sign");
 const { FAVORITES_ROW } = await import("../src/frontend/start/start-model");
 const { loadStart, recentRows, startOfYesterday, toNews, toNewsList } = await import("../src/frontend/start/start-page");
 const { leavesWorkspace, parseActivityFilters, showsStart, startRedirect } = await import("../src/frontend/urls");
@@ -197,9 +198,9 @@ describe("Zuletzt, the start of Files", () => {
 
   test("the sidebar names the start current and lists the storages; Activity of everyone opens without 400", () => {
     const html = render({ shareCount: 12 });
-    // "Neu" and the trash lead to the person's own storage; the shares carry their count
+    // "Neu" leads to the person's own storage, the trash to the trash of every storage; the shares carry their count
     expect(html).toContain('href="/app/filesv2?base=b-home"');
-    expect(html).toContain('href="/app/filesv2?base=b-home&amp;view=trash"');
+    expect(html).toContain('href="/app/filesv2?view=trash"');
     expect(html).toContain("data-primary");
     expect(html).toContain("Papierkorb");
     expect(bare(html)).toMatch(/Freigaben[\s\S]{0,200}>12</);
@@ -211,13 +212,13 @@ describe("Zuletzt, the start of Files", () => {
     expect(parseActivityFilters(new URL(all!, "https://files.test").searchParams)).toEqual({});
   });
 
-  test("without a personal storage there is no 'Neu' and no trash, never another storage in its place", () => {
+  test("without a personal storage there is no 'Neu', never another storage in its place; the trash stays", () => {
     const machine: BaseSummary = { ...base("b-robot", "robot", "users"), owner: { name: "Scanner", kind: "agent" } };
     for (const bases of [[werkstatt], [machine, werkstatt]]) {
       const html = render({ bases });
-      expect(html).not.toContain("Papierkorb");
-      expect(html).not.toContain("view=trash");
       expect(html).not.toContain("data-primary");
+      // the trash shows the trash of the storages there are, one at a time
+      expect(html).toContain('href="/app/filesv2?view=trash"');
     }
   });
 
@@ -284,6 +285,11 @@ describe("Zuletzt, the start of Files", () => {
       ["Angebote/a.pdf", "file.edit"],
     ]);
     expect(recentRows([opened], [older], [vertrieb]).map((item) => item.what)).toEqual(["opened"]);
+    // a saved file reads as downloaded, in its row and in the phone's line
+    const saved = { ...opened, kind: "downloaded" as const };
+    expect(recentRows([saved], [older], [vertrieb]).map((item) => item.what)).toEqual(["downloaded"]);
+    const html = render({ recent: recentRows([saved], [], [vertrieb]) });
+    expect(html).toContain('<span class="fz-what">heruntergeladen</span>');
     // a change in a storage the person no longer reaches has no row
     expect(recentRows([], [edited], [werkstatt])).toEqual([]);
   });

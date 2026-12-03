@@ -25,11 +25,15 @@ import { filesMessages } from "./messages";
 import { filesPageScope } from "./page-scope";
 import { FAVORITES_PREVIEW } from "./StorageOverview";
 import { searchRequest, searchState } from "./search-state";
+import FilesShares from "./shares/FilesShares.island";
+import { loadShares } from "./shares/shares-page";
 import FilesStart from "./start/FilesStart.island";
 import { startMessages } from "./start/start-messages";
 import { loadStart } from "./start/start-page";
 import { snapshotTitle } from "./trail";
-import { activityUrl, filesUrl, parseActivityFilters, showsOverview, showsStart, startRedirect } from "./urls";
+import FilesTrash from "./trash/FilesTrash.island";
+import { loadTrash } from "./trash/trash-page";
+import { activityUrl, filesUrl, parseActivityFilters, showsOverview, showsStart, startRedirect, v2View } from "./urls";
 import Workspace from "./Workspace.island";
 import type { DirectoryView, WorkspaceSnapshot } from "./workspace-state";
 
@@ -98,6 +102,50 @@ export default ssr<AuthContext>(async (c) => {
           title={[{ title: t.files }, { title: startMessages.resolve([getLocale(c)]).t.recent }]}
         >
           <FilesStart {...start} />
+        </Layout>
+      );
+  }
+  // the trash and the shares are v2 pages of their own, with the same fallback
+  const v2Page = v2View(new URL(c.req.url).searchParams);
+  if (v2Page === "trash") {
+    const trashed = await loadTrash(requestCall(c), {
+      baseId: requestedBase ?? null,
+      now: new Date().toISOString(),
+      timeZone: getTimeZone(c),
+    }).catch(() => null);
+    if (trashed)
+      return () => (
+        <Layout
+          c={c}
+          fullWidth
+          fullPage
+          ui="v2"
+          headTitle="page"
+          title={[{ title: t.files }, { title: startMessages.resolve([getLocale(c)]).t.trash }]}
+        >
+          <FilesTrash {...trashed} />
+        </Layout>
+      );
+  }
+  if (v2Page === "shares") {
+    const shared = await loadShares(requestCall(c), {
+      tab: c.req.query("tab") === "ended" ? "ended" : "active",
+      open: c.req.query("share") ?? null,
+      q: c.req.query("q") ?? "",
+      now: new Date().toISOString(),
+      timeZone: getTimeZone(c),
+    }).catch(() => null);
+    if (shared)
+      return () => (
+        <Layout
+          c={c}
+          fullWidth
+          fullPage
+          ui="v2"
+          headTitle="page"
+          title={[{ title: t.files }, { title: startMessages.resolve([getLocale(c)]).t.shares }]}
+        >
+          <FilesShares {...shared} />
         </Layout>
       );
   }

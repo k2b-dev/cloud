@@ -63,7 +63,7 @@ import { activityRecoveryRecord } from "../data/activity-recovery";
 import { type Binding, bindings, type NewBinding } from "../data/bases";
 import { homeProvisioning } from "../data/home-provisioning";
 import { machineStorage } from "../data/machine-storage";
-import { favorites, recent } from "../data/marks";
+import { favorites, type RecentKind, recent } from "../data/marks";
 import { operations, rootLockWait, withRootLock, withUploadLock } from "../data/operations";
 import { entryRef, persistedEntryRefId, resolveEntryRefId } from "../data/references";
 import { maintainShareAccess } from "../data/share-access";
@@ -1184,7 +1184,7 @@ export function createFilesService(
     (error instanceof FilegateError && [403, 404].includes(error.status));
   async function markedEntries(
     actor: RequestActor,
-    rows: { base_id: string; path: string; name: string; directory: boolean; marked_at: Date }[],
+    rows: { base_id: string; path: string; name: string; directory: boolean; marked_at: Date; kind?: RecentKind }[],
     /** Stop once this many entries are authorized; a preview never checks the whole list. */
     limit = Number.POSITIVE_INFINITY,
     scope?: MarkScope,
@@ -1223,6 +1223,7 @@ export function createFilesService(
           base: { id, name: item.owner?.name ?? item.name, kind: item.kind, area: item.area, ...(item.owner ? { owner: item.owner } : {}) },
           entry: fileEntry(current.inspection.summary, current.relative, current.node),
           markedAt: row.marked_at.toISOString(),
+          ...(row.kind ? { kind: row.kind } : {}),
         });
       } catch (error) {
         if (unreachable(error)) continue;
@@ -1231,12 +1232,13 @@ export function createFilesService(
     }
     return output;
   }
-  async function downloadLease(current: Awaited<ReturnType<typeof authorized>>, remember = true): Promise<DownloadLease> {
-    if (remember) void rememberOpened(current);
+  /** `remember` says what the person's recent entries keep of this lease: opened, downloaded, or nothing (false). */
+  async function downloadLease(current: Awaited<ReturnType<typeof authorized>>, remember: RecentKind | false): Promise<DownloadLease> {
+    if (remember) void rememberRecent(current, remember);
     const lease = await current.root.directDownload(current.target, { expiresIn: 60, fileName: current.relative.split("/").at(-1)! });
     return { url: lease.url, method: "GET", expires: lease.expires };
   }
-  const rememberOpened = (current: Awaited<ReturnType<typeof authorized>>) =>
+  const rememberRecent = (current: Awaited<ReturnType<typeof authorized>>, kind: RecentKind) =>
     recent
       .touch({
         user_id: current.state.self.user.id,
@@ -1244,6 +1246,7 @@ export function createFilesService(
         path: current.relative,
         name: current.relative.split("/").at(-1)!,
         directory: current.node.directory,
+        kind,
       })
       .catch(() => {});
   const forgetMarks = async (current: { state: { self: { user: { id: string } } }; inspection: Inspection }, relative: string) => {
@@ -1586,66 +1589,80 @@ export function createFilesService(
     connect: deps.connect,
     publicOrigin: deps.publicOrigin,
   });
-  const trashLifecycle = createTrashLifecycle(async (actor, baseId, path, access) => {
-    const current =
-      access === "move"
-        ? await movable(actor, baseId, path)
-        : access === "write-parent"
-          ? await writableParent(actor, baseId, path)
-          : path === ""
-            ? await (async () => {
-                const base = await authorizedBase(actor, baseId);
-                if (!base.item.storage) return authorizedPath(base, path);
-                const node = await base.service.stat(base.item.path);
-                return { ...base, target: base.item.path, relative: "", node };
-              })()
-            : await authorized(actor, baseId, path);
-    const { candidate, binding } = current.inspection;
-    const trashRoot = candidate.storage ? guardedRoot(current.root, actor, candidate, current.state.config, undefined, true) : current.root;
-    return {
-      root: trashRoot,
-      rootName: candidate.root,
-      serverUrl: current.state.config.url,
-      basePath: candidate.path,
-      bindingId: binding!.id,
-      userId: current.state.self.user.id,
-      base: current.inspection.summary,
-      relative: current.relative,
-      node: current.node,
-      check: async (target, rights) => {
-        if (candidate.storage) {
-          const relative = target === candidate.path ? "" : target.slice(candidate.path.length + 1);
-          if (!(rights & 2) && (relative === "" || relative === "trash")) {
-            const fresh = await context(actor);
-            if (!fresh.candidates.some((item) => item.storage?.id === candidate.storage!.id)) throw new FilesError("forbidden", 403);
-          } else {
-            const parentMetadata =
-              target === candidate.path ||
-              target === joinPath(candidate.path, "trash") ||
-              target === current.target ||
-              target === current.target.split("/").slice(0, -1).join("/");
-            const selected = rights & 2 && parentMetadata ? current.relative : await storageTrashPath(candidate.storage.id, relative);
-            await checkStorage(actor, candidate.storage, selected, rights & 2 ? "write" : "read");
+  const trashDeleters = async (userIds: string[]) =>
+    new Map(
+      (await deps.displayNames(userIds.map((userId) => ({ principal: { type: "user" as const, userId } })))).flatMap((row) =>
+        row.principal.type === "user" && row.displayName ? [[row.principal.userId, row.displayName] as const] : [],
+      ),
+    );
+  const trashLifecycle = createTrashLifecycle(
+    async (actor, baseId, path, access) => {
+      const current =
+        access === "move"
+          ? await movable(actor, baseId, path)
+          : access === "write-parent"
+            ? await writableParent(actor, baseId, path)
+            : path === ""
+              ? await (async () => {
+                  const base = await authorizedBase(actor, baseId);
+                  if (!base.item.storage) return authorizedPath(base, path);
+                  const node = await base.service.stat(base.item.path);
+                  return { ...base, target: base.item.path, relative: "", node };
+                })()
+              : await authorized(actor, baseId, path);
+      const { candidate, binding } = current.inspection;
+      const trashRoot = candidate.storage
+        ? guardedRoot(current.root, actor, candidate, current.state.config, undefined, true)
+        : current.root;
+      return {
+        root: trashRoot,
+        rootName: candidate.root,
+        serverUrl: current.state.config.url,
+        basePath: candidate.path,
+        bindingId: binding!.id,
+        userId: current.state.self.user.id,
+        base: current.inspection.summary,
+        relative: current.relative,
+        node: current.node,
+        check: async (target, rights) => {
+          if (candidate.storage) {
+            const relative = target === candidate.path ? "" : target.slice(candidate.path.length + 1);
+            if (!(rights & 2) && (relative === "" || relative === "trash")) {
+              const fresh = await context(actor);
+              if (!fresh.candidates.some((item) => item.storage?.id === candidate.storage!.id)) throw new FilesError("forbidden", 403);
+            } else {
+              const parentMetadata =
+                target === candidate.path ||
+                target === joinPath(candidate.path, "trash") ||
+                target === current.target ||
+                target === current.target.split("/").slice(0, -1).join("/");
+              const selected = rights & 2 && parentMetadata ? current.relative : await storageTrashPath(candidate.storage.id, relative);
+              await checkStorage(actor, candidate.storage, selected, rights & 2 ? "write" : "read");
+            }
           }
-        }
-        if (candidate.area === "freeipa") await checkUnix(current.root, target, current.state.unix, rights);
-      },
-      ensureTrash: async () => {
-        const target = joinPath(candidate.path, "trash");
-        const root = candidate.storage ? deps.connect(current.state.config).root(candidate.root) : current.root;
-        if (candidate.storage) await checkStorage(actor, candidate.storage, current.relative, "write");
-        try {
-          const node = await root.stat(candidate.path);
-          await root.mkdir(target, { ownership: ownershipFor({ ...current, node }, true) });
-        } catch (error) {
-          if (!(error instanceof FilegateError && error.status === 409)) throw error;
-          if (!(await root.stat(target)).directory) throw new FilesError("not_directory", 409);
-        }
-        if (candidate.area === "freeipa") await checkUnix(current.root, target, current.state.unix, 3);
-      },
-      forget: (relative) => forgetMarks(current, relative),
-    };
-  });
+          if (candidate.area === "freeipa") await checkUnix(current.root, target, current.state.unix, rights);
+        },
+        ensureTrash: async () => {
+          const target = joinPath(candidate.path, "trash");
+          const root = candidate.storage ? deps.connect(current.state.config).root(candidate.root) : current.root;
+          if (candidate.storage) await checkStorage(actor, candidate.storage, current.relative, "write");
+          try {
+            const node = await root.stat(candidate.path);
+            await root.mkdir(target, { ownership: ownershipFor({ ...current, node }, true) });
+          } catch (error) {
+            if (!(error instanceof FilegateError && error.status === 409)) throw error;
+            if (!(await root.stat(target)).directory) throw new FilesError("not_directory", 409);
+          }
+          if (candidate.area === "freeipa") await checkUnix(current.root, target, current.state.unix, 3);
+        },
+        forget: (relative) => forgetMarks(current, relative),
+      };
+    },
+    undefined,
+    undefined,
+    undefined,
+    trashDeleters,
+  );
   const activityActions = createActivityActions({
     entry: (call, input) => activityReader.activityEntry(call, input),
     chain: (call, input) => activityReader.movementChain(call, input),
@@ -2598,7 +2615,7 @@ export function createFilesService(
       );
       const id = await persistedEntryRefId(input.baseId, current.relative);
       if (!id) throw new FilesError("invalid_path");
-      void rememberOpened(current);
+      void rememberRecent(current, "opened");
       const wopiSrc = `${collabora.wopiOrigin || (await deps.publicOrigin())}/api/filesv2/wopi/files/${id}`;
       const expiresAt = Date.now() + EDITOR_TOKEN_TTL_MS;
       return {
@@ -3108,10 +3125,11 @@ export function createFilesService(
         throw error;
       });
     },
-    async download(call: UserFilesCall, input: { baseId: string; path: string }): Promise<DownloadLease> {
+    /** A lease to read one file; `intent` `download` (saving it) is the only way a recent entry reads as downloaded. */
+    async download(call: UserFilesCall, input: { baseId: string; path: string; intent?: "open" | "download" }): Promise<DownloadLease> {
       const actor = call.actor;
       if (!input.path) throw new FilesError("not_file");
-      return downloadLease(await authorized(actor, input.baseId, input.path, false));
+      return downloadLease(await authorized(actor, input.baseId, input.path, false), input.intent === "download" ? "downloaded" : "opened");
     },
     /**
      * Leases stay path-based: the file ID was checked against the authorized path just before. `remember: false` keeps
@@ -3119,7 +3137,7 @@ export function createFilesService(
      */
     async downloadById(call: UserFilesCall, id: string, options: { remember?: boolean } = {}): Promise<DownloadLease> {
       const actor = call.actor;
-      return downloadLease(await located(actor, id, false), options.remember !== false);
+      return downloadLease(await located(actor, id, false), options.remember === false ? false : "downloaded");
     },
     /** A PDF for the browser's own viewer: the same read right as a download, and only for a PDF by name and content. */
     async inlinePdf(

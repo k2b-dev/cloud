@@ -159,6 +159,10 @@ chat's head, **All chats**, opens the chat list inside the panel. The list's
 head holds the view menu (all, unread, archive, channels, read all), **For
 you**, the search, and **New chat**; the resource's discussion stands first in
 the list as **This page**. The panel has no link to the full view.
+An open chat's head keeps only **Chat info**; adding people, unsubscribing,
+and leaving stand in the info, and renaming or archiving a thread in the thread
+picker. A discussion's head keeps only its menu, with following it, opening
+its element, and **Chat info**.
 To appear there, an application reports its page's place and declares that
 place's type in its `discussions` role, as the container or the item;
 Chat needs no application-specific code.

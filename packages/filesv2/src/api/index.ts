@@ -36,7 +36,7 @@ import {
   DirectoryIdentitySchema,
   DirectoryInputSchema,
   DirectoryTargetSchema,
-  DownloadInputSchema,
+  DownloadLeaseInputSchema,
   EntryIdSchema,
   EntryQuerySchema,
   ErrorSchema,
@@ -143,7 +143,7 @@ const api = new Hono<AuthContext>()
         403: jsonResponse(ErrorSchema, "Denied"),
       },
     }),
-    v("json", DownloadInputSchema),
+    v("json", DownloadLeaseInputSchema),
     async (c) =>
       respond(c, ok(await filesService.download(requestCall(c), { baseId: c.req.param("baseId") ?? "", ...c.req.valid("json") }))),
   )

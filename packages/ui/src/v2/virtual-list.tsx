@@ -3,6 +3,7 @@ import { useVirtualPaging, useVirtualRows, type VirtualOptions, type VirtualPagi
 import { chooseInRange } from "./content";
 import { Failed } from "./failed";
 import { ListGroupHead, type ListGroupProps } from "./list-group";
+import { safeProps } from "./safe-props";
 import { Loading } from "./states";
 import { useVirtualMessages } from "./virtual-messages";
 
@@ -47,7 +48,9 @@ const sameHead = (before: ListGroupProps, now: ListGroupProps) => {
 };
 
 /** A List for unbounded data. The ordinary List loads none of this component or its behaviour. */
-export const VirtualList = <T,>(props: VirtualListProps<T>) => {
+export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const t = useVirtualMessages();
   const continuation = createMemo(() => props.paging);
   type Entry = { row: T; position: number; key: string } | { group: ListGroupProps & { key: string } };
