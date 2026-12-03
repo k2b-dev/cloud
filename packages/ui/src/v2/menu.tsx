@@ -701,7 +701,7 @@ const MenuRoot = (incoming: MenuRootProps) => {
       <level.Popup
         class={popup().class}
         data-k2-part="Menu"
-        data-columns={columns() === undefined ? undefined : ""}
+        data-columns={columns() === undefined ? undefined : String(columns())}
         style={noMemo(() => (columns() === undefined ? undefined : { "--k2-menu-columns": String(columns()) }))}
         onKeyDown={(event: KeyboardEvent) => {
           if (columns() !== undefined) acrossColumns(event);

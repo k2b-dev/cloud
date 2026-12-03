@@ -47,7 +47,7 @@ const open = async (page: Page, name: string) => {
   await settled(page);
 };
 const groups = (page: Page) =>
-  page.$$eval(".k2-menu[data-columns] > .k2-mgroup", (all) =>
+  page.$$eval(".k2-menu > .k2-mgroup", (all) =>
     all.map((group) => {
       const box = group.getBoundingClientRect();
       return { x: Math.round(box.x), y: Math.round(box.y), width: Math.round(box.width), row: group.getAttribute("data-row") };
@@ -133,7 +133,7 @@ test("hovering an entry changes its fill only: nothing in the menu moves", async
   });
 });
 
-test("390: the sheet puts the sections under each other, with a line between each two", async () => {
+test("390: the sheet puts the sections under each other in one column, with a line between each two", async () => {
   await withPage(
     async (page) => {
       await page.getByRole("button", { name: "Mehr zum Artikel" }).click();
@@ -141,6 +141,8 @@ test("390: the sheet puts the sections under each other, with a line between eac
       await settled(page);
       const placed = await groups(page);
       expect(placed).toHaveLength(5);
+      // one column: the menu is no grid of columns there
+      expect(await page.locator(".k2-menu").getAttribute("data-columns")).toBeNull();
       expect(new Set(placed.map((group) => group.x)).size).toBe(1);
       for (let index = 1; index < placed.length; index++) expect(placed[index]!.y).toBeGreaterThan(placed[index - 1]!.y);
       expect(
