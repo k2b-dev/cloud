@@ -17,12 +17,14 @@ it explicitly.
 Unit tests must also pass with no `CLOUD_TEST_*` targets. CI supplies Valkey,
 so its infrastructure preload initializes the platform clients; without a
 target, it deliberately leaves them uninitialized. Tests that construct SQL
-fragments or spy on native client methods must call `initializeTestPlatform()`
-from `scripts/fixtures/platform.ts` in their setup and close their clients in
-teardown. This creates native handles without requiring a server; database
-executions still need a stub or a gated integration suite. Partial module mocks
-must preserve the real module's other exports instead of relying on the preload
-having loaded them. `scripts/fixtures/platform-offline.test.ts` checks these
+fragments or spy on native client methods can use `useUnitClients()` from
+`scripts/fixtures/unit-clients.ts`. It binds fresh native clients to a closed
+loopback port for each test, then restores the previous handles and lifecycle
+state without replacing the runtime module. Tests that need platform startup
+use `initializeTestPlatform()` from `scripts/fixtures/platform.ts` and close
+their clients in teardown. Database executions still need a stub or a gated
+integration suite. Isolated partial module mocks must preserve the real
+module's other exports instead of relying on the preload having loaded them. `scripts/fixtures/platform-offline.test.ts` checks these
 fixtures with all infrastructure targets removed, including in CI.
 
 ## Run every check
@@ -940,12 +942,16 @@ frames a second. The links test keeps the full click checks.
 `mock.module` replaces a module for the whole Bun process. Without
 `--isolate`, `bun test` runs all files of a suite in one process in
 file-system order, so a module mock leaks into every file loaded after it and
-the result depends on the machine. A test file that calls `mock.module` at the
-top level therefore needs a package `test` script with `--isolate`, or it runs
-the mocked part in a child process, as
+the result depends on the machine. A test or an imported helper that calls
+`mock.module`, including inside a hook or function, therefore needs a package
+`test` script with `--isolate`, or it runs the mocked part in a child process, as
 `packages/notebooks/src/ws-lifecycle.test.ts` does. Prefer the child process
 when `--isolate` would make the package suite much slower. `bun run check`
-fails on a top-level `mock.module` in a suite that shares one process.
+fails on `mock.module` in shared test files and their relative imports,
+including `.test-fixture` helpers. It recognizes explicit `*_CHILD === "1"`
+branches (and the `else` of `*_CHILD !== "1"`) as child-only code. A standalone
+child fixture and helpers imported only by isolated behavior tests are outside
+the shared suite.
 
 The same isolation rule applies when a test installs a top-level `spyOn`,
 imports a module, and restores the spy before running its tests. The imported

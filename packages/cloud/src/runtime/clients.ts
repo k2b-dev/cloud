@@ -67,6 +67,20 @@ export let redis: RedisClient = notStarted("redis");
 // Whether `sql` and `redis` hold native clients; teardown must not touch the placeholders.
 let live = false;
 
+/** Internal native binding shared by startup and scoped unit fixtures.
+ * Restoring a fixture also restores whether the previous handles need closing. */
+export const bindPlatformClients = (next: { sql: SQL; redis: RedisClient }) => {
+  const previous = { sql, redis, live };
+  sql = next.sql;
+  redis = next.redis;
+  live = true;
+  return () => {
+    sql = previous.sql;
+    redis = previous.redis;
+    live = previous.live;
+  };
+};
+
 /** Own pool and lifecycle; defaults to the installation URL and application name. */
 export const createSql = (options: SqlPoolOptions = {}): SQL => {
   const state = connections();
@@ -98,9 +112,7 @@ export const initializeClients = async (): Promise<void> => {
   }
   try {
     const valkey = createRedis();
-    sql = database;
-    redis = valkey;
-    live = true;
+    bindPlatformClients({ sql: database, redis: valkey });
   } catch {
     await database.close();
     throw new Error("Valkey client configuration is invalid; check REDIS_URL and native Redis options");
