@@ -778,3 +778,62 @@ test("tabs at 390 px whose menu count gains a digit measure again without a resi
     { width: 390 },
   );
 });
+
+// #5312: a narrow window with a mouse (a side panel's frame on a wide screen) shows a menu as a sheet; a click on an
+// entry as soon as it shows chooses it, also while the sheet fades in under reduced motion
+for (const reducedMotion of [true, false])
+  for (const [trigger, role, item, deed] of [
+    ["Weitere Aktionen", "menuitem", "Als Vorlage speichern", "template"],
+    ["Antwort", "menuitemradio", "Allen antworten", "kind:all"],
+  ] as const)
+    test(`a mouse in a narrow window: a click on "${item}" as soon as its sheet shows chooses it${reducedMotion ? ", with reduced motion" : ""}`, async () => {
+      await withPage(
+        async (page) => {
+          await page.getByRole("button", { name: trigger }).first().click();
+          await page.locator(menu).waitFor();
+          expect(await page.locator(menu).getAttribute("data-presentation")).toBe("sheet");
+          await page.getByRole(role, { name: item, exact: true }).click();
+          await closed(page, menu);
+          expect(await deeds(page)).toEqual([deed]);
+        },
+        { width: 390, reducedMotion },
+      );
+    });
+
+// #5321: the hold a mouse's press on an entry puts on the sheet ends with that press, however it ends
+const held = (page: Page) => page.evaluate(() => document.querySelector(".k2-menu[data-drawer-no-drag]") !== null);
+const pressEntry = async (page: Page, name: string) => {
+  await page.getByRole("button", { name: "Weitere Aktionen" }).first().click();
+  await page.locator(menu).waitFor();
+  await sheetAtRest(page);
+  const entry = await box(page.getByRole("menuitem", { name, exact: true }));
+  await page.mouse.move(entry.x + entry.width / 2, entry.y + entry.height / 2);
+  await page.mouse.down();
+  expect(await held(page)).toBe(true);
+};
+for (const [end, how] of [
+  ["its release on the entry", "up"],
+  ["its release beside the sheet", "outside"],
+  ["a cancel", "pointercancel"],
+  ["a lost capture", "lostpointercapture"],
+  ["the menu closing", "close"],
+] as const)
+  test(`a mouse's press on an entry holds the sheet still until ${end}`, async () => {
+    await withPage(
+      async (page) => {
+        // an entry that opens its submenu keeps the menu open after the release
+        await pressEntry(page, "Verschieben nach");
+        if (how === "up") await page.mouse.up();
+        if (how === "outside") {
+          await page.mouse.move(195, 40);
+          await page.mouse.up();
+        }
+        if (how === "pointercancel" || how === "lostpointercapture")
+          await page.evaluate((type) => document.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: "mouse" })), how);
+        if (how === "close") await page.keyboard.press("Escape");
+        expect(await held(page)).toBe(false);
+        if (how !== "up" && how !== "outside") await page.mouse.up();
+      },
+      { width: 390 },
+    );
+  });
