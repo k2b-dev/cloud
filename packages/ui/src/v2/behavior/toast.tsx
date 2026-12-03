@@ -133,7 +133,13 @@ export function useToaster(options: { duration?: number } = {}): ToasterParts {
     dismiss: (id) => core.dismiss(id),
   };
   const useRegion = (props: () => Props) =>
-    usePrimitive(toastRegion, () => ({ ...props(), toaster: core, placed: true, label: t().toasts, pendingAnnouncement: shared().loading }));
+    usePrimitive(toastRegion, () => ({
+      ...props(),
+      toaster: core,
+      placed: true,
+      label: t().toasts,
+      pendingAnnouncement: shared().loading,
+    }));
   const RegionContext = createContext<ReturnType<typeof useRegion>>();
   const handle = () => {
     const region = useContext(RegionContext);
