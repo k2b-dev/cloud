@@ -1,24 +1,22 @@
 import { expect, test } from "bun:test";
-import { symlink, unlink, writeFile } from "node:fs/promises";
-import { z } from "zod";
+import { symlink, unlink, utimes, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { sweepTransferFiles, withTransferFiles } from "./transfer-scratch";
 
-test("startup removes orphan scratch and sidecars while retaining active files and unrelated entries", async () => {
-  const source = [
-    `import { withTransferFiles } from ${JSON.stringify(import.meta.dir + "/transfer-scratch.ts")};`,
-    'import { writeFile } from "node:fs/promises";',
-    "await withTransferFiles(async (paths) => {",
-    'await writeFile(paths.output, "orphan", { mode: 0o600 });',
-    'await writeFile(paths.output + "-wal", "orphan", { mode: 0o600 });',
-    "console.log(JSON.stringify(paths)); process.exit(0);",
-    "});",
-  ].join("\n");
-  const child = Bun.spawn([process.execPath, "--no-env-file", "-e", source], { stdout: "pipe", stderr: "inherit" });
-  expect(await child.exited).toBe(0);
-  const orphan = z.object({ input: z.string(), output: z.string() }).parse(await new Response(child.stdout).json());
-  const unrelated = `${orphan.input}.unrelated`;
+test("startup removes old scratch even with its own reused PID, retaining fresh files and unrelated entries", async () => {
+  const stem = join(tmpdir(), `grids-transfer-${process.pid}-${crypto.randomUUID()}`);
+  const orphan = { input: `${stem}-input.sqlite`, output: `${stem}-output.sqlite` };
+  const unrelated = join(tmpdir(), `unrelated-${crypto.randomUUID()}`);
   const link = `${orphan.output}-shm`;
+  // Fixed historical time is older than both process start and the ten-minute grace period.
+  const old = new Date("2000-01-01T00:00:00Z");
+  for (const path of [orphan.input, orphan.output, `${orphan.output}-wal`]) {
+    await writeFile(path, "orphan", { mode: 0o600 });
+    await utimes(path, old, old);
+  }
   await writeFile(unrelated, "retain", { mode: 0o600 });
+  await utimes(unrelated, old, old);
   await symlink(unrelated, link);
   try {
     await withTransferFiles(async (active) => {

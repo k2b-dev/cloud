@@ -2,9 +2,12 @@ import { lstat, open, opendir, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+const PROCESS_STARTED_AT = Date.now() - process.uptime() * 1000;
+const STALE_MS = 10 * 60_000;
+
 /** Private scratch files contain no durable state; a retry always starts from the Postgres chunks. */
 export async function withTransferFiles<T>(run: (paths: { input: string; output: string }) => Promise<T>): Promise<T> {
-  const stem = join(tmpdir(), `grids-transfer-${process.pid}-${crypto.randomUUID()}`);
+  const stem = join(tmpdir(), `grids-transfer-${crypto.randomUUID()}`);
   const paths = { input: `${stem}-input.sqlite`, output: `${stem}-output.sqlite` };
   let owned = false;
   try {
@@ -30,22 +33,19 @@ export async function sweepTransferFiles(): Promise<void> {
   const uid = process.getuid?.();
   if (uid === undefined) return;
   const deadline = Date.now() + 2000;
+  const staleBefore = Date.now() - STALE_MS;
   let scanned = 0;
   let removed = 0;
   for await (const entry of await opendir(tmpdir())) {
     if (++scanned > 1000 || removed >= 100 || Date.now() >= deadline) break;
-    const match = /^grids-transfer-([1-9][0-9]*)-[0-9a-f-]{36}-(input|output)\.sqlite(?:-(?:journal|wal|shm))?$/.exec(entry.name);
-    if (!match || !entry.isFile()) continue;
-    try {
-      process.kill(Number(match[1]), 0);
-      continue; // An active parent still owns these files, including its rebuild subprocess.
-    } catch (error) {
-      if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) continue;
-    }
+    if (!entry.name.startsWith("grids-transfer-") || !entry.isFile()) continue;
     const path = join(tmpdir(), entry.name);
     try {
       const file = await lstat(path);
       if (!file.isFile() || file.uid !== uid || (file.mode & 0o777) !== 0o600) continue;
+      // PID 1 is reused after container restart. Age exceeds the rebuild deadline and also
+      // protects fresh scratch belonging to another replica on a shared temporary volume.
+      if (file.mtimeMs >= PROCESS_STARTED_AT || file.mtimeMs > staleBefore) continue;
       await unlink(path);
       removed++;
     } catch (error) {

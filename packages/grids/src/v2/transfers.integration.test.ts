@@ -24,6 +24,7 @@ import { attemptObject, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-stor
 import { TRANSFER_CHUNK_BYTES, TRANSFER_MAX_RECOVERIES } from "./transfer-contracts";
 import { checkTransferFile } from "./transfer-file";
 import { reconcileTransfers, runTransfer, startV2Transfers, stopV2Transfers, submitTransfer } from "./transfer-jobs";
+import * as rebuild from "./transfer-rebuild";
 import {
   cancelTransfer,
   createTransfer,
@@ -555,6 +556,32 @@ describe("Grids v2 transfers", () => {
       await meter.close();
     }
   });
+
+  for (const code of ["rebuild_timeout", "rebuild_killed"] as const)
+    transferTest(`${code} leaves retry available without falsely failing base validation`, async () => {
+      const source = await fixture();
+      const imported = await beginImport(await source.base.store.exportFile());
+      const failedRebuild = spyOn(rebuild, "rebuildTransferFile").mockRejectedValue(
+        new rebuild.TransferRebuildError(code, { exitCode: 137, signalCode: "SIGKILL", stderr: "process diagnostic" }),
+      );
+      try {
+        await runTransfer(imported.id, 1, context());
+        const failed = await getTransfer(imported.id, caller);
+        expect(failed.ok && failed.data).toMatchObject({ status: "failed", error: code, baseId: null, checks: [] });
+        expect((await loadTransfer(imported.id))?.candidate).toBeNull();
+        expect(
+          (await sql`SELECT part FROM grids.v2_transfer_chunks WHERE transfer_id=${imported.id}::uuid AND side='input'`).length,
+        ).toBeGreaterThan(0);
+        expect((await retryTransfer(imported.id, caller)).ok).toBe(true);
+      } finally {
+        failedRebuild.mockRestore();
+      }
+      await runTransfer(imported.id, 2, context());
+      const retried = await getTransfer(imported.id, caller);
+      if (!retried.ok || !retried.data.baseId) throw new Error(JSON.stringify(retried));
+      created.push(retried.data.baseId);
+      expect(retried.data.status).toBe("ready");
+    });
 
   transferTest("an oversized rebuilt search index leaves a visible failure with retained input and retry", async () => {
     const source = await fixture();
