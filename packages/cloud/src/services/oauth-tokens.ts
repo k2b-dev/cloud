@@ -3,6 +3,7 @@ import type { User } from "../contracts/shared";
 import { sql } from "../runtime/clients";
 import { isAccountAllowed } from "./account-category-policy";
 import { isAccountExpired } from "./account-model";
+import { hasReservedEmergencyUid } from "./accounts/identity";
 import { IDENTITY_JWKS_MAX_AGE_SECONDS } from "./identity/constants";
 import { getIdentityRuntimeConfig } from "./identity/runtime-config";
 import { type ServiceAccount, serviceAccountMayHoldCredentials } from "./service-accounts";
@@ -133,6 +134,7 @@ export const resolveOAuthTokenActor = async (payload: JWTPayload, query: typeof 
     const serviceAccount = mapServiceAccount(row);
     if (!serviceAccountMayHoldCredentials(serviceAccount.kind)) return null;
     const delegatedUser = serviceAccount.delegatedUserId ? buildProjectedUser(row) : null;
+    if (delegatedUser && hasReservedEmergencyUid(delegatedUser)) return null;
     if (serviceAccount.kind === "user_delegated" && !delegatedUser) return null;
     if (delegatedUser && isAccountExpired(delegatedUser.accountExpires)) return null;
     if (delegatedUser && !(await isAccountAllowed(delegatedUser, query))) return null;
@@ -154,7 +156,7 @@ export const resolveOAuthTokenActor = async (payload: JWTPayload, query: typeof 
   `;
   if (!rows[0] || !isOAuthTokenEpochCurrent(payload, rows[0].auth_epoch)) return null;
   const user = buildProjectedUser(rows[0]);
-  if (!user || isAccountExpired(user.accountExpires)) return null;
+  if (!user || hasReservedEmergencyUid(user) || isAccountExpired(user.accountExpires)) return null;
   if (!(await isAccountAllowed(user, query))) return null;
   return { kind: "user", payload, user, scopes };
 };

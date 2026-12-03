@@ -37,7 +37,7 @@ const refusedApp = async (
   const pending = await oauth.device.getPending(request);
   const client = pending ? await oauth.clients.getByClientId({ clientId: pending.clientId }) : null;
   if (!client || !mayBeNamed(client)) return undefined;
-  const allowed = await oauth.clients.canAuthorizeUser({ client, userId: actor.user.id, profile: actor.user.profile });
+  const allowed = await oauth.clients.canAuthorizeUser({ client, user: actor.user });
   return allowed ? undefined : client.name;
 };
 

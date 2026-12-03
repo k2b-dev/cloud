@@ -1,4 +1,5 @@
 import { For, Index, type JSX, children as resolveChildren, Show } from "solid-js";
+import { Dynamic } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
 import { ActionButton } from "./button";
 import { custom, Icon } from "./marks";
@@ -8,36 +9,75 @@ import type { Action } from "./types";
 // empty, loading and failed. None draws a box; each stands where the list, the table or the content would stand, so
 // the head and the status row above it never move.
 
-export type EmptyProps = {
-  /** A Tabler icon for the round sign, such as `inbox`. */
-  icon: string;
+type EmptyCommon = {
   /** One sentence that says what is the matter: "Noch keine Einlieferung." is not "Keine Treffer mit diesem Filter." */
   text: string;
-  /** The way out, such as "Einlieferung erfassen" or "Filter zurücksetzen". */
-  action?: Action;
+  /**
+   * The way out, such as "Einlieferung erfassen" or "Filter zurücksetzen". With `floats` it is the page's main action
+   * that `Workspace`'s `primary` repeats: on the phone the floating button stands for it and it leaves here (one main
+   * action per screen), as `Button floats` leaves a head.
+   */
+  action?: Action & { floats?: boolean };
   /** A second, quieter way out after the first, such as "Ganzes Notizbuch zeigen"; a text button. */
   secondary?: Action;
-  /**
-   * The sign in the colour of a state, for a place that holds nothing because something went wrong or waits and the
-   * person cannot retry it here, such as a server's error page: `bad` for wrong, `warn` for waiting. Without it the
-   * sign is neutral. Data that failed to load once and can be loaded again is `Failed`, with its retry.
-   */
-  tone?: "bad" | "warn";
 };
+
+export type EmptyProps = EmptyCommon &
+  (
+    | {
+        /** A Tabler icon for the round sign, such as `inbox`. */
+        icon: string;
+        /**
+         * The sign in the colour of a state, for a place that holds nothing because something went wrong or waits and
+         * the person cannot retry it here, such as a server's error page: `bad` for wrong, `warn` for waiting. Without
+         * it the sign is neutral. Data that failed to load once and can be loaded again is `Failed`, with its retry.
+         */
+        tone?: "bad" | "warn";
+        illustration?: never;
+        title?: never;
+        titleLevel?: never;
+      }
+    | {
+        /**
+         * An `Illustration` in place of the sign, for a main page that is empty or opened for the first time: the
+         * state then stands in the middle of the place with a title above its sentence. Never in a dense list, a
+         * toolbar or a dialog.
+         */
+        illustration: JSX.Element;
+        /** A few words above the sentence, such as "Dieser Ordner ist leer"; a heading for assistive technology. */
+        title?: string;
+        /**
+         * The title's heading level: 2 (the default) where the state fills a page under its head, 3 where it fills a
+         * column under a heading of level 2.
+         */
+        titleLevel?: 2 | 3 | 4;
+        icon?: never;
+        tone?: never;
+      }
+  );
 
 /**
  * Nothing here: a round sign, one sentence, a way out, without a box (mockup: Notice · Empty). A second way out stands
- * after the first, quieter; the first stays first, so it is the one a focus that comes to the state reaches.
+ * after the first, quieter; the first stays first, so it is the one a focus that comes to the state reaches. With an
+ * `illustration`, the picture, a title, the sentence and the way out stand in the middle of the place.
  */
 export const Empty = (props: EmptyProps) => (
   <div class="k2-state" data-k2-part="Empty">
-    <span class="k2-sign" data-tone={props.tone}>
-      <Icon name={props.icon} />
-    </span>
+    {/* the illustration is read once, in one place (it is JSX); the stylesheet sees it through `:has(> .k2-ill)` */}
+    {props.illustration ?? (
+      <span class="k2-sign" data-tone={props.tone}>
+        <Icon name={props.icon ?? ""} />
+      </span>
+    )}
+    {props.title && (
+      <Dynamic component={`h${props.titleLevel ?? 2}`} class="k2-state-title">
+        {props.title}
+      </Dynamic>
+    )}
     <span class="k2-state-text">{props.text}</span>
     <Show when={props.action || props.secondary}>
       <span class="k2-state-ways">
-        <Show when={props.action}>{(action) => <ActionButton action={action()} />}</Show>
+        <Show when={props.action}>{(action) => <ActionButton action={action()} floats={action().floats} />}</Show>
         <Show when={props.secondary}>{(secondary) => <ActionButton action={secondary()} variant="text" />}</Show>
       </span>
     </Show>

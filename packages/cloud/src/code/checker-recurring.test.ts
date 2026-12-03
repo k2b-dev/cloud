@@ -117,3 +117,19 @@ export default app;`,
   await runtime.__codeSdk.run("schedule-0");
   expect(calls).toBe(1);
 });
+
+test.each(["de", "en"])("descending weekday ranges have their own localized diagnostic (%s)", (locale) => {
+  const checked = analyzeCode({
+    sdk,
+    entry: "code.ts",
+    aiOperations: [],
+    locale,
+    files: { "code.ts": source('{ cron: "0 9 * * 5-1", name: "morning" }') },
+  });
+  const diagnostic = checked.diagnostics.find((item) => item.code === "code_descending_weekday_range");
+  expect(diagnostic).toBeDefined();
+  expect(diagnostic?.message).toContain("5-1");
+  expect(diagnostic?.message).toContain("5,6,0,1");
+  expect(diagnostic?.message).toContain(locale === "de" ? "Wochentagsbereich" : "weekday range");
+  expect(checked.diagnostics.some((item) => item.code === "code_invalid_cron")).toBe(false);
+});

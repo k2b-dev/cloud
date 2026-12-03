@@ -423,7 +423,9 @@ export type RowProps = {
   /**
    * … the mark of the thing the row stands for (a base, a file with its thumbnail, a table): its symbol on a tint of
    * its colour, or its picture; 24 px, and 32 px in a list that shows pictures of its things (a mark with `image` or
-   * `kind`); the row is then 44 px, on the phone 56 with a mark of 40 …
+   * `kind`); the row is then 44 px, on the phone 56 with a mark of 40. In a row of two or three lines among people (a
+   * list of conversations) and in a `VirtualList` of two or three lines the face is 32 px at every width, a mark's and
+   * a person's alike, and the row keeps its 52 or 72 px …
    */
   mark?: MarkProps;
   /** … or a person … */
@@ -845,6 +847,39 @@ export type CellLines = { lines: readonly [JSX.Element, JSX.Element] };
 /** What a cell shows: one line, or two lines named as such (`{ lines: [first, second] }`). */
 export type CellValue = JSX.Element | CellLines;
 
+/**
+ * The words of a cell where they are text (a string or a number, also in its lines or a list), else "": what decides
+ * whether a person's name already stands in the cell. The same on the server and in the browser, as made elements
+ * count as no text on both.
+ */
+const cellText = (value: CellValue): string => {
+  const text = (part: unknown): string =>
+    typeof part === "string" || typeof part === "number" ? String(part) : Array.isArray(part) ? part.map(text).join(" ") : "";
+  return value !== null && typeof value === "object" && "lines" in value ? value.lines.map(text).join(" ") : text(value);
+};
+
+/**
+ * The words of a text for comparing names: composed alike (NFC, so "José" typed either way is one word), split at
+ * whatever is no letter, mark or digit (spaces of any kind, punctuation), and lowered without a locale, so the server
+ * and every browser lower alike.
+ */
+const nameWords = (text: string): string[] =>
+  text
+    .normalize("NFC")
+    .toLowerCase()
+    .split(/[^\p{L}\p{M}\p{N}]+/u)
+    .filter(Boolean);
+
+/** Whether the person's whole name stands in the words, word for word: "Anna" is not in "Hanna Berg". */
+const holdsName = (words: string, name: string): boolean => {
+  const wanted = nameWords(name);
+  const found = nameWords(words);
+  if (!wanted.length) return false;
+  for (let start = 0; start + wanted.length <= found.length; start += 1)
+    if (wanted.every((word, offset) => found[start + offset] === word)) return true;
+  return false;
+};
+
 export type Column<T> = {
   /** The head of the column. */
   title: string;
@@ -857,7 +892,11 @@ export type Column<T> = {
    * mark of the table), rule: each thing its mark.
    */
   mark?: (row: T) => MarkProps;
-  /** The cell leads with a person, such as the owner; the name in the cell names the avatar. A row without one leads with nothing. */
+  /**
+   * The cell leads with a person, such as the owner. Where the cell's words hold the name, the avatar is decoration;
+   * where they do not (only a time, such as who changed a file and when), the avatar carries the name for assistive
+   * technology. A row without one leads with nothing.
+   */
   avatar?: (row: T) => Person | undefined;
   /**
    * A column that can be dragged wider or narrower: its minimum and default in px; `{ fixed }`: one width, no grip. The
@@ -1008,12 +1047,17 @@ const ColumnGrip = (props: {
   width: { min: number; default: number };
   value: number;
   onChange: (px: number) => void;
+  /** Only where the width is kept (`persist`): back to the default, and the kept width is forgotten. */
+  onReset?: () => void;
   max?: number;
 }) => {
   const grip = useGrip({
     label: () => props.label,
     value: () => props.value,
     onChange: (px) => props.onChange(px),
+    get onReset() {
+      return props.onReset;
+    },
     min: () => props.width.min,
     reset: () => props.width.default,
     direction: () => 1,
@@ -1787,10 +1831,16 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     // a cell that leads with the thing's mark or a person: the lead beside its lines, the lines cut as before
     const mark = createMemo(() => column.mark?.(row()));
     const person = createMemo(() => column.avatar?.(row()));
+    // the avatar is decoration where the cell's words already hold the person's name; else it carries the name for
+    // assistive technology, so "heute, 09:42" in a column of changes still says who changed it (#5364)
+    const named = createMemo(() => {
+      const name = person()?.name;
+      return !!name && holdsName(cellText(value()), name);
+    });
     return (
       <Show when={Boolean(mark() || person())} fallback={lines}>
         <span class="k2-cell-lead">
-          <Show when={mark()} fallback={<Show when={person()}>{(person) => <Avatar {...person()} decorative />}</Show>}>
+          <Show when={mark()} fallback={<Show when={person()}>{(person) => <Avatar {...person()} decorative={named()} />}</Show>}>
             {(mark) => <Mark {...mark()} />}
           </Show>
           <span class="k2-cell-lines">{lines}</span>
@@ -1971,6 +2021,16 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                             setSizes((sizes) => ({ ...sizes, [indexOf]: next }));
                             if (props.persist) writeWidthCookie(props.persist.key, indexOf, next);
                           }}
+                          onReset={
+                            props.persist
+                              ? () => {
+                                  // back to the default, and the kept width is forgotten
+                                  const indexOf = index() - 1;
+                                  setSizes((sizes) => ({ ...sizes, [indexOf]: width().default }));
+                                  if (props.persist) writeWidthCookie(props.persist.key, indexOf, null);
+                                }
+                              : undefined
+                          }
                         />
                       )}
                     </Show>

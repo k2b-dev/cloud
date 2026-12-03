@@ -34,7 +34,7 @@ bare look as the result.
 | --- | --- |
 | `frame`, `list-detail`, `mail`, `actions` | hero (1), marks and one data picture per row (3), tinted head of the open entry (5), two-column detail on a large screen (12) |
 | `table`, `filtered-table`, `states` | hero with its trend (1), marks and a data column (3), the screen filled with real data, a context column on a large screen (12) |
-| `record`, `record-groups` | tinted object head with sign and key facts (5), people beside what they did (3) |
+| `record`, `record-groups`, `record-scroll` | tinted object head with sign and key facts (5), people beside what they did (3) |
 | `form`, `form-detail`, `settings` | the object's tinted head (5); settings as `Setting` rows (10) |
 | `dialogs`, `content` | marks and people in rows (3), a large screen that uses its room (12) |
 
@@ -277,6 +277,22 @@ statements. Below them a `Pane.Split`: the main column with
 - States: `empty` (a new customer), `loading` and `failed` (the history,
   which loads on its own: its state stands in its section).
 
+## record-scroll.tsx: a record whose head scrolls away
+
+![record scroll at 1440 px](../images/record-scroll-1440.png)
+![record scroll at 390 px](../images/record-scroll-390.png)
+
+`Pane headScrolls detail back` with `RecordHead` (mark, name, `meta`, four
+`facts`, a `problem`, `actions`, `tabs`) as its `head`; `Section`s of rows
+and a `Section` with `Facts`. Scrolled down, the head goes with the column
+and its line stays over the pane's top with the tabs under it; on the
+phone the line takes the place of the way back.
+
+- For a tall head only: a head of one line stays a head `Bar`.
+- The head's facts in the order of their weight: the line keeps the first
+  ones that fit.
+- Pass `actions` in place: the line draws its own copy of them.
+
 ## record-groups.tsx: a record tab with groups
 
 ![record groups at 1440 px](../images/record-groups-1440.png)
@@ -497,6 +513,33 @@ later loads and their exact shapes, use `mockup/starter.html` and
 [the loading rules](look.md#loading-without-real-content).
 
 - The head and the status row never move between the states.
+
+## illustrated-states.tsx: empty and failed with an illustration
+
+![illustrated-states at 1440 px](../images/illustrated-states-1440.png)
+![illustrated-states at 390 px](../images/illustrated-states-390.png)
+
+A main page whose whole place is empty: `Empty` with
+`illustration={<Illustration name="folder" />}`, a `title` ("Dieser Ordner
+ist leer"), one sentence and one way out, in the middle of the pane, under
+the head and a quiet `Facts inline` line with who shares the folder; both
+stay in every state. Its
+`states` are `failed` (`Failed` with `error` and "Erneut versuchen"),
+`no results` (`search`), `no access` (`lock`) and `first start`
+(`welcome`).
+
+- Pick the motif that says what the place is; the picture takes the app's
+  colour and the theme by itself. Never draw, colour or scale one.
+- Only for a main page's whole place. A dense list, a section, a table, a
+  toolbar, a menu or a dialog keeps the round sign (`states.tsx`).
+- The way out is a plain button: the one filled button stays the head's or
+  the floating one.
+- One main action per screen. When the way out is the action
+  `Workspace primary` repeats ("Hochladen"), mark it `floats`: on the
+  phone only the floating button offers it; on a large screen the state
+  keeps its button.
+- Nothing above the state repeats it: no "0 Dateien" above "Dieser
+  Ordner ist leer", and nothing there is louder than its title.
 
 ## content.tsx: a page to read
 

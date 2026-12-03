@@ -2284,15 +2284,15 @@ export const count = () => produced;
       const listing = await listCodeAutomations(
         { codeId: code.codeId },
         context(),
-        async (codeId, entrypoint) => (await scheduler.get({ id: codeScheduleId(codeId, entrypoint) }))?.nextRunAt.toISOString() ?? null,
+        async (codeId, entrypoint) => (await scheduler.get({ id: codeScheduleId(codeId, entrypoint) }))?.nextRunAt?.toISOString() ?? null,
       );
       expect(listing.items[0]).toMatchObject({ cron: "* 7-20 * * *", nextRunAt: "2026-11-16T06:00:00.000Z", nextRunState: "planned" });
       setSystemTime(new Date("2026-11-16T19:58:00Z"));
-      expect((await scheduler.get({ id: codeScheduleId(code.codeId, code.entrypoint) }))?.nextRunAt.toISOString()).toBe(
+      expect((await scheduler.get({ id: codeScheduleId(code.codeId, code.entrypoint) }))?.nextRunAt?.toISOString()).toBe(
         "2026-11-16T19:59:00.000Z",
       );
       setSystemTime(new Date("2026-11-16T19:59:00Z"));
-      expect((await scheduler.get({ id: codeScheduleId(code.codeId, code.entrypoint) }))?.nextRunAt.toISOString()).toBe(
+      expect((await scheduler.get({ id: codeScheduleId(code.codeId, code.entrypoint) }))?.nextRunAt?.toISOString()).toBe(
         "2026-11-17T06:00:00.000Z",
       );
     } finally {

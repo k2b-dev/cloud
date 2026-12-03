@@ -1732,16 +1732,35 @@ its required version must reach the configured age, or the upstream dependency
 range must be corrected. The check stays failed because consumer validation is
 incomplete. It does not retry, skip validation, or relax the age policy.
 
-The Cloud consumer install uses `scripts/ci-install.ts` with its isolated
-environment and captured output. In CI (`CI=true`), it gets two minutes per
-attempt and one retry only after exceeding that total-time limit. Local runs
-keep the existing 300-second limit and do not retry. A CI retry removes that consumer's partial `node_modules`, retaining
-the tarballs, manifest, age policy and download cache. Ordinary failures,
-including age blocks, fail immediately. Eight recent green packed jobs measured
-p50 1.50 s and p95/max 5.60 s from the install label to the next step, including
-the intervening isolation checks. Other packed commands keep their existing
-bounds. After exhausting the permitted attempts, the error explicitly names
-the install stall and preserves the captured Bun output.
+Both packed-consumer installs use `scripts/ci-install.ts` with captured
+output. In CI (`CI=true`), each attempt gets two minutes and one retry only
+after exceeding that total-time limit. Local installs get 300 seconds and do
+not retry. A CI retry removes only that consumer's partial `node_modules`,
+retaining the tarballs, manifest, age policy and download cache. Ordinary
+failures, including age blocks, fail immediately. Eight recent green packed
+jobs measured p50 1.50 s and p95/max 5.60 s from the install label to the next
+step, including the intervening isolation checks. After exhausting the
+permitted attempts, `PACKED_CONSUMER_INSTALL_STALLED` names the install stall.
+The UI artifact stays outside `node_modules` until installation, including a
+retry, finishes. Before installation, `PACKED_CONSUMER_ARTIFACT_STAGED_EARLY`
+rejects a package staged where retry cleanup would delete it.
+On POSIX, stalled installs terminate the process group, including descendants
+holding captured output pipes open or using inherited output. Bounded commands
+forward SIGINT, SIGTERM and SIGHUP to the group, then remove the handlers.
+
+UI pack, extraction and runtime-smoke commands have a 120-second
+process deadline with forced termination. Recent green UI packed checks took
+about 12 seconds for the whole check, so this reuses the measured CI install
+bound with ample headroom. A timeout reports `PACKED_CONSUMER_COMMAND_TIMEOUT`,
+the command, working directory and the last 64 KiB of each output stream.
+This diagnostic limit applies per command, including an exhausted install;
+successful command output remains complete. POSIX timeout cleanup also kills
+the command's process group. The `packed-consumer-processes` check rejects raw
+`Bun.spawn` or `Bun.spawnSync` calls without an explicit timeout in consumer
+scripts (including `scripts/check-cloud-packed-consumer.ts`) and their command
+and disposable-infrastructure helpers. Cloud commands retain their existing
+five-minute limit while sharing
+the asynchronous runner, process-group cleanup and signal forwarding.
 
 The release checks parse with the `release-please` root devDependency, which
 `bun install` provides, so they need no download. The `release-please-version`
@@ -1811,6 +1830,22 @@ the tests, so the download runs outside the test's 60 s budget. When the test
 fails or comes within five seconds of its timeout, it prints a trace of every
 step and child process: pid, duration, exit status, output sizes, whether each
 stream ended, and the last output. This shows which step stalled.
+
+The Assistant CLI recovery and local-tool unit suites run in private child
+processes so their filesystem module instrumentation cannot leak into other
+package tests. Their parents have a 60-second bound; each real child test keeps
+its existing budget. These suites print
+`[assistant-cli-trace]` only when a test or its setup/cleanup fails or times
+out. The trace keeps the last 128 phase events, elapsed times and a dropped
+count. It includes filesystem calls, numbered handle operations (including
+each real `sync()`), stream reads and tool/download phases; it records no
+paths, file contents or request credentials. A cleanup timeout may print its
+trace before the next test or at the end of the file, because Bun can skip
+`onTestFinished` in that case. These diagnostics preserve the existing real
+filesystem operations. The added Promise boundaries can shift microtask
+ordering, so green runs with tracing cannot disprove an ordering race in
+#5354. The filesystem instrumentation is guarded against activation outside the
+private child process.
 
 Locally, run the typecheck and the focused tests of each package you touched,
 for example:

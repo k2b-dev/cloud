@@ -29,6 +29,7 @@ export { Board, type BoardArrange, type BoardProps, type BoardSize, BoardSizes, 
 export { Button, type ButtonMutation, type ButtonProps } from "./button";
 // Layer 1: the primitives.
 export { Canvas, type CanvasProps } from "./canvas";
+export { Code, type CodeProps } from "./code";
 // Layer 2: components made of the primitives.
 export {
   type ActivityEntry,
@@ -138,11 +139,16 @@ export { ErrorScreen, type ErrorScreenInviteProps, type ErrorScreenProps } from 
 export { Failed, type FailedProps } from "./failed";
 // the head of a page that answers with a number: a module of its own, so a page without it loads none of it
 export { type Figure, type FigureListProps, Figures, type FiguresProps } from "./figures";
+// A place to drop or pick files, and the whole page as one: a module of its own
+export { FileDrop, type FileDropProps, FileDropTarget, type FileDropTargetProps } from "./file-drop";
 // Lists people filter, sort and group: the statements of a `defineListQuery` declaration, and values that load.
 export { FilterBar, type FilterBarProps, type FilterBarViews, ListOrder, type ListOrderProps, viewIcon } from "./filter-bar";
 export { HeadSearch } from "./head-search";
 // A year of days as a picture: what happened per day, in tones of one colour.
 export { Heat, type HeatDay, type HeatProps } from "./heat";
+// spot illustrations above the sentence of a main page's Empty or Failed: a module of its own, so a page without one
+// loads none of them
+export { Illustration, type IllustrationName, type IllustrationProps } from "./illustration";
 export {
   Band,
   type BandProps,
@@ -231,6 +237,7 @@ export { PaneName, type PaneNameProps } from "./pane-name";
 export { Popover, type PopoverPanelProps, type PopoverProps, type PopoverTipProps } from "./popover";
 // Reactions to a thing: a chip per emoji with its count, and "+".
 export { type Reaction, type ReactionChoices, type ReactionPicker, Reactions, type ReactionsProps } from "./reactions";
+export { SectionSearch, type SectionSearchProps } from "./section-search";
 // a few values side by side, one chosen (a format, a unit): a module of its own, so a page without it loads none of it
 export { SegmentedControl, type SegmentedControlProps, type SegmentOption } from "./segmented";
 // The floating bar of what is chosen in a list: its count, its deeds, "…" and "Aufheben".

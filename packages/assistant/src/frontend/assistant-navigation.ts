@@ -116,6 +116,11 @@ export const assistantApprovalsOpenFromHref = (href: string): boolean => new URL
 export const ASSISTANT_PREFS_TABS = ["personalization", "chat", "skills", "system-prompt", "approvals", "api-access"] as const;
 export type AssistantPrefsTab = (typeof ASSISTANT_PREFS_TABS)[number];
 export const assistantPrefsHref = (basePath: string, tab: AssistantPrefsTab) => `${basePath}?prefs=${tab}`;
+/** One Skill's editor in the settings' Skills tab; `new` for a Skill that is not stored yet. */
+export const assistantSkillHref = (basePath: string, skillId: string) => `${basePath}?prefs=skills&skill=${encodeURIComponent(skillId)}`;
+/** The Skill whose editor the address opens: `?prefs=skills&skill=<id>`, or a Skill's Cloud link `?skill=<id>`. */
+export const assistantPrefsSkillFromHref = (href: string): string | null =>
+  assistantPrefsTabFromHref(href) === "skills" ? new URL(href, URL_BASE).searchParams.get("skill") || null : null;
 
 /**
  * Gustav's settings on v2's page: `?prefs=<tab>`, so reload and Back keep the tab. Same precedence as the server: a
@@ -124,7 +129,8 @@ export const assistantPrefsHref = (basePath: string, tab: AssistantPrefsTab) => 
 export const assistantPrefsTabFromHref = (href: string): AssistantPrefsTab | null => {
   const params = new URL(href, URL_BASE).searchParams;
   if (params.has("conversation") || params.has("project") || params.get("approvals") === "1" || params.get("code") === "1") return null;
-  const tab = params.get("prefs");
+  // A Skill's Cloud link (`?skill=<id>`) is that Skill's editor in the Skills tab.
+  const tab = params.get("prefs") ?? (params.get("skill") ? "skills" : null);
   return ASSISTANT_PREFS_TABS.find((entry) => entry === tab) ?? null;
 };
 

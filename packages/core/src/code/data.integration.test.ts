@@ -471,6 +471,36 @@ databaseSuite()("Core Code data and Query authorization", () => {
     }
   });
 
+  test("activity skips legacy-invalid entrypoints while retaining valid planned marks", async () => {
+    const automation = await createCode({ owner: { kind: "person", userId: ids.owner }, title: "Legacy schedule" }, ctx(ids.owner));
+    const version = await createCodeVersion(
+      {
+        codeId: automation.id,
+        sourceFiles: { "code.ts": "export default 1" },
+        bundle: "1",
+        baseVersionId: null,
+        manifest: {
+          ...codeReadModelFixtureManifest,
+          entrypoints: [
+            { kind: "schedule", entrypoint: "legacy", cron: "0 9 * * 5-1", timeZone: "UTC", file: "code.ts", line: 1 },
+            { kind: "schedule", entrypoint: "valid", cron: "0 10 * * *", timeZone: "UTC", file: "code.ts", line: 2 },
+          ],
+        },
+      },
+      ctx(ids.owner),
+    );
+    const timeZone = spyOn(coreSettings, "get").mockResolvedValue("UTC");
+    try {
+      await sql`UPDATE code.codes SET state='active',active_version_id=${version.id}::uuid WHERE id=${automation.id}`;
+      const activity = await loadCodeActivityReadModel({ codeId: automation.id, day: "2026-11-01", timeZone: "UTC" }, ctx(ids.owner));
+      expect(activity.timeline.total).toBe(1);
+      expect(activity.timeline.marks).toEqual([{ at: "2026-11-01T10:00:00.000Z", state: "planned", count: 1 }]);
+    } finally {
+      timeZone.mockRestore();
+      await sql`DELETE FROM code.codes WHERE id=${automation.id}`;
+    }
+  });
+
   test("the complete Code activity loader has three statements for a personal Code, independent of run volume", async () => {
     const empty = await createCode({ owner: { kind: "person", userId: ids.owner }, title: "Meter fixture" }, ctx(ids.owner));
     const meter = await meterSql();

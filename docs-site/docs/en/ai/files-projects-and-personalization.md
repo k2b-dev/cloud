@@ -272,6 +272,18 @@ An independent machine with an app-prefixed scope, such as `notebooks:read`,
 can also read that app's Skills with app access and a Skill grant. These broker
 permissions allow reads only, even with a write or admin grant or app scope.
 User and user-delegated requests retain the user's grants.
+A page that shows a person's Skills in its first server render calls
+`listPublicAiSkills(c)` from `@k2b/cloud/ai` with the request's authenticated
+Hono context. It answers what `GET /api/ai/skills` answers, so the browser's
+later read shows the same list: the Skills the request's actor may use, checked
+with the same grants and app-entry authority, at most 200, each with its public
+`id` (the Skill's short id) and its source app's name in the request's locale.
+For one Skill, `loadPublicAiSkill(c, id)` answers what `GET /api/ai/skills/:id`
+answers, and for a person who manages the Skill also what `/access` and
+`/projects` answer: its grants and the Projects that pass it on. It returns
+`null` when the person may not read the Skill. Call both only on a route that
+requires a signed-in person, as the Skill routes do.
+
 User, group, authenticated-audience, standalone-account, and agent admin grants
 can keep a resource manageable when another admin grant is removed. Delegated
 and resource-bound account grants cannot replace the last manager.
