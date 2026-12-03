@@ -372,9 +372,9 @@ describe("Grids v2 trash services", () => {
     }
     installPurgeGuard(async () => ok());
     expect(code(await purgeRecord(id, "entries", String(purged.id), { revision: 1 }, manager))).toBe("ok");
-    expect(await (await host.open(object)).query("SELECT 1 FROM grids_trash WHERE table_name='entries' AND row_id=?", [Number(purged.id)])).toEqual(
-      [],
-    );
+    expect(
+      await (await host.open(object)).query("SELECT 1 FROM grids_trash WHERE table_name='entries' AND row_id=?", [Number(purged.id)]),
+    ).toEqual([]);
     expect(must(await getRecord(id, "entries", record, reader)).record.title).toBe("New generation");
   });
 
