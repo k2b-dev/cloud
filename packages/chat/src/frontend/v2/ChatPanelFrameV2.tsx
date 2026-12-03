@@ -8,12 +8,12 @@ import {
   type MenuEntry,
   Notice,
   Pane,
+  RecordHead,
   Row,
-  Text,
   useLocale,
   Workspace,
 } from "@k2b/ui/v2";
-import { type Accessor, For, type JSX, Show, untrack } from "solid-js";
+import { type Accessor, createEffect, For, type JSX, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { chatMessages } from "../../messages";
 import type { ChatDetailV2, ChatFrameV2Props, ChatHeadButton } from "./ChatFrameV2";
 import { CHAT_COLOR } from "./ChatListV2";
@@ -67,6 +67,80 @@ export default function ChatPanelFrameV2(props: ChatPanelFrameV2Props): JSX.Elem
       onClick={action.onClick}
     />
   );
+  // One pane at a time: the list, an open chat, or its info, each deeper than the one before.
+  const front = () => (props.detail() ? (props.info() ? "info" : `chat:${props.detail()!.key}`) : "list");
+  const depth = (pane: string) => (pane === "list" ? 0 : pane === "info" ? 2 : 1);
+  const frontPane = () =>
+    document.querySelector<HTMLElement>('[data-k2-part="Pane"][data-detail]') ??
+    document.querySelector<HTMLElement>('[data-k2-part="Pane"]');
+  /** The pane's way back: the first control of its head's line. */
+  const wayBack = (pane: HTMLElement | null) => pane?.querySelector<HTMLElement>('[data-slot="head"] :is(a[href], button)') ?? null;
+  // The focus follows the pane in front: opening one moves it to the new pane's way back, going back returns it to
+  // what opened that pane, found again by its address or name where the list drew it anew.
+  type Opener = { element: HTMLElement | null; href: string | null; label: string | null };
+  const openers: Opener[] = [];
+  const describe = (element: HTMLElement | null): Opener => ({
+    element,
+    href: element?.getAttribute("href") ?? null,
+    label: element?.getAttribute("aria-label") ?? null,
+  });
+  // The pane in front may replace the one that held the focus before this runs (Info takes the chat's place), so the
+  // last focused control is kept as it was.
+  let lastFocused: Opener = describe(null);
+  onMount(() => {
+    const track = (event: FocusEvent) => {
+      if (event.target instanceof HTMLElement) lastFocused = describe(event.target);
+    };
+    document.addEventListener("focusin", track);
+    onCleanup(() => document.removeEventListener("focusin", track));
+  });
+  createEffect(
+    on(front, (next, previous) => {
+      if (previous === undefined || next === previous) return;
+      const active =
+        document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+      if (depth(next) > depth(previous)) {
+        openers.push(active ? describe(active) : lastFocused);
+        requestAnimationFrame(() => {
+          // what the pane focuses itself (a composer) stays; a focus left behind moves to the pane's way back
+          const pane = frontPane();
+          if (!pane?.contains(document.activeElement)) wayBack(pane)?.focus({ preventScroll: true });
+        });
+        return;
+      }
+      if (depth(next) === depth(previous)) return;
+      const opener = depth(next) === 0 ? openers.splice(0).at(0) : openers.pop();
+      const shown = (element: HTMLElement | null | undefined) => (element?.isConnected && element.checkVisibility() ? element : null);
+      const find = (pane: HTMLElement | null) =>
+        shown(opener?.element) ??
+        shown(opener?.href ? pane?.querySelector<HTMLElement>(`a[href="${CSS.escape(opener.href)}"]`) : null) ??
+        shown(opener?.label ? pane?.querySelector<HTMLElement>(`[aria-label="${CSS.escape(opener.label)}"]`) : null);
+      // the pane in front may draw its head a few frames later (a chat that comes back from its info)
+      const restore = (frames: number) =>
+        requestAnimationFrame(() => {
+          const pane = frontPane();
+          const again = find(pane);
+          if (again) again.focus({ preventScroll: true });
+          else if (frames > 0) restore(frames - 1);
+          else wayBack(pane)?.focus({ preventScroll: true });
+        });
+      restore(10);
+    }),
+  );
+  // Escape on an open chat or its info goes back one pane; on the list it is left to the panel, which closes.
+  onMount(() => {
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || front() === "list") return;
+      // an open menu, popover or dialog takes its own Escape first
+      if (document.querySelector(":popover-open, dialog[open]")) return;
+      const back = wayBack(frontPane());
+      if (!back) return;
+      event.preventDefault();
+      back.click();
+    };
+    document.addEventListener("keydown", escape);
+    onCleanup(() => document.removeEventListener("keydown", escape));
+  });
   return (
     <Workspace>
       <Pane.Split>
@@ -75,7 +149,7 @@ export default function ChatPanelFrameV2(props: ChatPanelFrameV2Props): JSX.Elem
           head={
             <Bar
               start={
-                <Menu label={t().filterChats} items={props.view.items}>
+                <Menu variant="text" label={t().filterChats} items={props.view.items}>
                   {props.view.label}
                 </Menu>
               }
@@ -133,13 +207,10 @@ export default function ChatPanelFrameV2(props: ChatPanelFrameV2Props): JSX.Elem
                     start={
                       <>
                         {back(detail().back)}
-                        <Text weight="strong" title={detail().head.name}>
-                          {detail().head.name}
-                        </Text>
-                        <Show when={detail().head.kinds?.[0]}>{(kind) => <Text type="meta">{kind()}</Text>}</Show>
+                        <RecordHead name={detail().head.name} kinds={detail().head.kinds} />
                         <Show when={detail().picker}>
                           {(picker) => (
-                            <Menu label={picker().label} items={picker().items}>
+                            <Menu variant="text" label={picker().label} items={picker().items}>
                               {picker().name}
                             </Menu>
                           )}
@@ -177,8 +248,7 @@ export default function ChatPanelFrameV2(props: ChatPanelFrameV2Props): JSX.Elem
                   start={
                     <>
                       {back(info().back)}
-                      <Text weight="strong">{v2().info}</Text>
-                      <Text type="meta">{props.detail()?.head.name}</Text>
+                      <RecordHead name={v2().info} kinds={props.detail() ? [props.detail()!.head.name] : undefined} />
                     </>
                   }
                   end={

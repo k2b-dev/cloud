@@ -125,6 +125,60 @@ for (const width of [1440, 390]) {
   }, 30_000);
 }
 
+test("Chat in the panel shows all chats again after Unread, moves the focus with the pane in front, and Escape goes back one pane", async () => {
+  fixture.backend.reset();
+  const read = fixture.backend.addChat({ members: [viewer, nora], name: "Project planning", count: 2, end: fixture.backend.now() });
+  fixture.backend.addChat({ members: [viewer, nora], name: "Werkstatt", count: 3, unread: 2, end: fixture.backend.now() });
+  const context = await newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+  const page = await context.newPage();
+  page.setDefaultTimeout(8_000);
+  const chatFrame = () => page.frames().find((frame) => frame.url().includes("/app/chat/panel"))!;
+  const focusOn = (name: string) =>
+    chatFrame().waitForFunction((name) => {
+      const active = document.activeElement;
+      return active?.getAttribute("aria-label") === name || active?.getAttribute("href")?.startsWith(name) === true;
+    }, name);
+  try {
+    await page.goto(fixture.url + "app/fixture");
+    await page.locator('html[data-fixture-ready="true"]').waitFor();
+    await page.locator("#open-chat").click();
+    const panel = page.frameLocator("[data-cloud-panel-frame]");
+    await panel.locator('html[data-fixture-ready="true"]').waitFor();
+    const row = panel.locator(`a[href^="/app/chat/panel/c/${read}"]:visible`);
+    await row.waitFor();
+    // The view "Unread" and back: "All chats" shows every chat again and drops the filter from the address.
+    const view = panel.locator('[data-k2-part="Pane"]:not([data-detail]) [data-slot="head"]').getByRole("button").first();
+    await view.click();
+    await settled(page);
+    await panel.getByRole("menuitemradio", { name: /^Unread/ }).press("Enter");
+    await row.waitFor({ state: "hidden" });
+    await view.click();
+    await settled(page);
+    await panel.getByRole("menuitemradio", { name: /^All chats/ }).press("Enter");
+    await row.waitFor();
+    expect(await panel.locator("html").evaluate(() => location.search)).not.toContain("filter=unread");
+    // Opening a chat moves the focus to its way back; its info, to the info's way back.
+    await row.focus();
+    await page.keyboard.press("Enter");
+    await shows(panel.locator(DETAIL_HEAD), "Project planning").waitFor();
+    await focusOn("All chats");
+    await panel.locator(DETAIL_HEAD).getByLabel("Chat info", { exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await shows(panel.locator(DETAIL_HEAD), "Info").waitFor();
+    await focusOn("Project planning");
+    // Escape goes back one pane, and the focus returns to what opened it; on the list Escape closes the panel.
+    await page.keyboard.press("Escape");
+    await focusOn("Chat info");
+    await page.keyboard.press("Escape");
+    await row.waitFor();
+    await focusOn(`/app/chat/panel/c/${read}`);
+    await page.keyboard.press("Escape");
+    await page.locator("[data-cloud-panel-frame]").waitFor({ state: "detached" });
+  } finally {
+    await context.close();
+  }
+}, 30_000);
+
 for (const width of [1440, 390]) {
   test(`Chat starts in the discussion about the host page's resource and follows its place at ${width}px`, async () => {
     fixture.backend.reset();

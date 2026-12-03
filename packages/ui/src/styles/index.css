@@ -13311,6 +13311,18 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   width: 100%;
 }
 
+/* A feed read from its end (a conversation) stands at its end while it is shorter than its viewport: a short history
+   sits right above what follows it, as in any chat. A longer one fills the viewport as before. */
+.k2b-ui .k2b-virtual-feed:not([data-anchor="start"]) > .k2b-virtual-feed__viewport {
+  display: flex;
+  flex-direction: column;
+}
+
+.k2b-ui .k2b-virtual-feed:not([data-anchor="start"]) > .k2b-virtual-feed__viewport > .k2b-virtual-feed__feed {
+  flex: none;
+  margin-top: auto;
+}
+
 /* Every item, its separator, and the marker share one reading column, centered in the feed; the scrollbar and the
    empty sides still scroll the whole feed. */
 .k2b-ui .k2b-virtual-feed__item {
@@ -13483,10 +13495,6 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 
 .k2b-ui .k2b-virtual-feed[data-server="end"] > .k2b-virtual-feed__viewport {
   flex-direction: column-reverse;
-}
-
-.k2b-ui .k2b-virtual-feed[data-server="end"] .k2b-virtual-feed__feed {
-  margin-bottom: auto;
 }
 
 .k2b-ui .k2b-virtual-feed__item[data-server] {
@@ -14725,8 +14733,9 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
     margin-top: 0.625rem;
   }
 
+  /* the line's 22 px retry takes 11 px below itself: the row holds that room, so the next row never takes its taps */
   .k2b-ui .k2b-message-row:has(> .k2b-message-row__body > :is(.k2b-message-row__thread, .k2b-message-row__footer):last-child) {
-    padding-bottom: 0.625rem;
+    padding-bottom: 0.75rem;
   }
 }
 

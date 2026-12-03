@@ -3497,15 +3497,9 @@ export function ChatWorkspaceView(
     const rest = listRows().filter((row) => row.pinnedRank === null && row.kind !== "system");
     // In the panel the discussion about the host page's place stands first, as "This page"; the list leaves it out.
     const here = props.embedded ? resourceChat()?.id : undefined;
-    if (here)
-      return {
-        rows: [...pinnedRows(), ...rest, ...systemRows()].filter((row) => row.id !== here),
-        empty: hasMore() || listLoading() ? undefined : filter() === "unread" ? t().noUnreadChats : t().noneYet,
-        more: more ? [more] : [],
-      };
     const systemMore = Object.values(systemList.page()?.cursors ?? {}).some(Boolean);
     return {
-      rows: [...pinnedRows(), ...rest, ...systemRows()],
+      rows: [...pinnedRows(), ...rest, ...systemRows()].filter((row) => row.id !== here),
       empty: hasMore() || listLoading() ? undefined : filter() === "unread" ? t().noUnreadChats : t().noneYet,
       more: [
         ...(more ? [more] : []),
@@ -3936,27 +3930,24 @@ export function ChatWorkspaceView(
   const V2 = props.v2;
   // The list's view in the panel's head: everything the full page's sidebar offers, as one menu.
   const panelView = () => {
-    const nav = v2Nav();
-    const entries = [...nav.groups[0]!.items.filter((item) => item.href !== `${basePath}/for-you`), ...nav.foot];
     const current = archiveOn() ? "archive" : unreadOn() ? "unread" : "all";
+    const channels = v2Nav().groups[0]!.items.find((item) => item.href === `${basePath}/channels`);
+    const unread = unreadTotal() ?? loadedUnread();
     return {
       label: current === "archive" ? t().archive : current === "unread" ? t().unreadChats : t().panelAllChats,
       items: [
         {
           title: t().filterChats,
+          // Each view is a choice: choosing it shows that list (choosing the shown one changes nothing), never a toggle.
           choice: current,
+          onChoose: (value: string) => void changeList(value as "all" | "unread" | "archive"),
           items: [
-            { label: t().panelAllChats, icon: "messages", value: "all", href: listHref(basePath), onNavigate: backToList },
-            ...entries.map((item) => ({
-              label: item.label,
-              icon: item.icon,
-              value: item.icon === "mail" ? "unread" : item.icon === "archive" ? "archive" : item.label,
-              meta: "count" in item && item.count ? String(item.count) : undefined,
-              href: item.href,
-              onNavigate: item.onNavigate,
-            })),
+            { label: t().panelAllChats, icon: "messages", value: "all" },
+            { label: t().unreadChats, icon: "mail", value: "unread", meta: unread ? String(unread) : undefined },
+            { label: t().archive, icon: "archive", value: "archive" },
           ],
         },
+        ...(channels ? [{ label: channels.label, icon: channels.icon, href: channels.href, onNavigate: channels.onNavigate }] : []),
         "separator",
         { label: t().markAllRead, icon: "checks", onClick: () => void readAll() },
       ] satisfies MenuEntry[],

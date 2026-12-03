@@ -5,7 +5,10 @@ such as messages, activity, or log events. It renders only the items near the
 visible area, loads more items at both ends, and keeps the reading position:
 while the reader is at the end, the feed stays there as items arrive and rows
 or the surrounding layout change size. A reader who scrolled up stays on the
-same item, to the pixel, whatever loads or grows around it.
+same item, to the pixel, whatever loads or grows around it. A feed shorter
+than its viewport stands at its end, so a short conversation sits right above
+its composer, on the server and in the browser alike; sticky separators show
+only once the feed scrolls.
 
 With `anchor="start"`, the same feed is a work list such as an inbox: it opens
 at the first item, loads more below, and never follows the end (see
