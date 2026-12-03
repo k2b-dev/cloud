@@ -158,7 +158,7 @@ describe("Grids v2 table rules", () => {
         code: "CHECK",
         status: 400,
         message: "Amount must be positive.",
-        details: { rule: "positive" },
+        details: { rule: "positive", fields: ["amount"] },
       });
     }
     const engine = must(await openEngine(id));
@@ -286,7 +286,7 @@ describe("Grids v2 table rules", () => {
             expect(await rejected.json()).toMatchObject({
               code: "CHECK",
               message: "Amount must be positive.",
-              details: { rule: "positive" },
+              details: { rule: "positive", fields: ["amount"] },
             });
             await writeKey("grids.v2_preview", false);
             await invalidateSettingsCache(["grids.v2_preview"]);

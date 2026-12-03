@@ -389,7 +389,11 @@ invalidation after a successful save.
 Rule changes appear as `edit_rules` in schema history.
 
 A record write refused by a table rule returns HTTP 400 with `code: "CHECK"`,
-the rule's configured `message`, and `details: { "rule": "positive" }`.
+the rule's configured `message`, and, for example,
+`details: { "rule": "positive", "fields": ["amount"] }`. `fields` lists the
+distinct fields referenced by the rule, in expression order; it is omitted
+when a rule references no fields. For compound conditions, these are all
+referenced fields, rather than a diagnosis of which branch failed.
 Other validation errors keep their stable code and include available
 `details.field` and `details.row` values. Field and rule values are stable schema
 identifiers; `row` is a one-based position in a list field. An invalid list

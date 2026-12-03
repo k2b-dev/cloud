@@ -157,8 +157,14 @@ export function rowRules(t: Table, row: string, state?: "draft"): { code: string
     }
     for (let at = first; at < out.length; at++) out[at]!.code += `:field_${f.name}`;
   }
-  for (const rule of t.rules.checks ?? [])
-    out.push({ code: `check:rule_${rule.name}`, bad: `NOT ${conditionSql(rule.when, t.fields, col)}` });
+  for (const rule of t.rules.checks ?? []) {
+    const fields = new Set<string>();
+    const check = conditionSql(rule.when, t.fields, (name) => {
+      fields.add(name);
+      return col(name);
+    });
+    out.push({ code: `check:rule_${rule.name}${[...fields].map((name) => `:fields_${name}`).join("")}`, bad: `NOT ${check}` });
+  }
   const fin = t.rules.finalise;
   if (fin) {
     const seq = col(fin.sequenceField);
