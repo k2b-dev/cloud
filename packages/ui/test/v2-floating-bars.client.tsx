@@ -56,6 +56,28 @@ render(
             <Button icon="bold" label="Fett" />
             <Popover label="Mehr" content={<Button>Im Popover</Button>} />
           </div>
+          {/* the same toolbar in a dialog: its own buttons keep the bar's colours, the popover in it keeps its own */}
+          <div role="dialog" aria-label="Dialog" style={{ display: "flex", "flex-direction": "column" }}>
+            <div
+              class="k2-floatbar"
+              role="toolbar"
+              aria-label="Werkzeuge im Dialog"
+              style={{
+                display: "inline-flex",
+                "align-self": "flex-start",
+                width: "max-content",
+                "align-items": "center",
+                gap: "2px",
+                height: "44px",
+                padding: "0 6px",
+                "box-sizing": "border-box",
+                "border-radius": "calc(var(--k2-r-control) + 6px)",
+              }}
+            >
+              <Button icon="italic" label="Kursiv" />
+              <Popover label="Mehr im Dialog" content={<Button>Im Dialog-Popover</Button>} />
+            </div>
+          </div>
           <ActionBar
             label="Aktionen für Angebot"
             actions={[

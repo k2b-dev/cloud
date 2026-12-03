@@ -70,10 +70,17 @@ const apps = [
 for (const width of [1440, 390])
   for (const theme of ["light", "dark"] as const)
     test(`${width} ${theme}: the floating bars share one look, read in every app colour, and are concentric`, async () => {
-      for (const app of theme === "dark" ? apps.slice(0, 1) : apps)
+      for (const app of theme === "dark" ? apps.slice(0, 3) : apps)
         await open(width, theme, app, async (page) => {
           const found = await read(page);
-          expect(found.map((one) => one.bar.split(" ")[0])).toEqual(["k2-selbar", "k2-unsaved", "k2-floatbar", "k2-actionbar"]);
+          // an app's toolbar twice: on the page and in a dialog, where its own buttons keep the bar's colours too
+          expect(found.map((one) => one.bar.split(" ")[0])).toEqual([
+            "k2-selbar",
+            "k2-unsaved",
+            "k2-floatbar",
+            "k2-floatbar",
+            "k2-actionbar",
+          ]);
           // one look: the same surface, ink and shadow
           expect(new Set(found.map((one) => one.look.join(" | "))).size).toBe(1);
           for (const one of found) {
@@ -98,10 +105,14 @@ for (const width of [1440, 390])
 
 for (const theme of ["light", "dark"] as const)
   test(`1440 ${theme}: a button in a popover from an app's floating toolbar keeps the popover's colours, also hovered`, async () => {
-    for (const app of theme === "dark" ? apps.slice(0, 1) : ["#0f766e", "#eab308", "#0079c9"])
+    for (const [app, more, words] of [
+      ...(theme === "dark" ? apps.slice(0, 3) : ["#0f766e", "#eab308", "#0079c9"]).map((app) => [app, "Mehr", "Im Popover"] as const),
+      // the same in a toolbar that stands in a dialog
+      ["#0f766e", "Mehr im Dialog", "Im Dialog-Popover"] as const,
+    ])
       await open(1440, theme, app, async (page) => {
-        await page.getByRole("button", { name: "Mehr" }).click();
-        const inner = page.locator(".k2-pop .k2-btn", { hasText: "Im Popover" });
+        await page.getByRole("button", { name: more, exact: true }).click();
+        const inner = page.locator(".k2-pop .k2-btn", { hasText: words });
         await inner.waitFor();
         await settled(page);
         const read = () =>
