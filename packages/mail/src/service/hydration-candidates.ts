@@ -1,4 +1,5 @@
 import type { sql } from "@k2b/cloud";
+import { ENVELOPE_BATCH_SIZE } from "./connectors/contract";
 
 /** Keep Postgres microseconds; converting the date to a JavaScript Date would lose progress. */
 export type HydrationPosition = { date: string; id: string };
@@ -12,8 +13,9 @@ export type HydrationCandidate = {
   remote_resource_id: string | null;
 };
 
-// Probe one normal source batch per worker turn, including bodies without a readable source.
 export const HYDRATION_BATCH_SIZE = 20;
+// Match the existing envelope I/O window, so interleaved folders can still fill a source batch.
+export const HYDRATION_PROBE_SIZE = ENVELOPE_BATCH_SIZE;
 
 /**
  * Bound the indexed body window before testing folder selection and provider rights. Keep
@@ -36,7 +38,7 @@ export const hydrationCandidatesQuery = (db: typeof sql, mailboxId: string, prob
             : db`AND mc.internal_date < ${probe.after?.date}::timestamptz`
       }
     ORDER BY mc.internal_date DESC, mc.id
-    LIMIT ${HYDRATION_BATCH_SIZE}
+    LIMIT ${HYDRATION_PROBE_SIZE}
   `;
   return db<HydrationCandidate[]>`
     WITH pending AS MATERIALIZED (
@@ -47,7 +49,7 @@ export const hydrationCandidatesQuery = (db: typeof sql, mailboxId: string, prob
           )
           .reduce((left, right) => db`${left} UNION ALL ${right}`)}
       ) candidate
-      ORDER BY candidate.internal_date DESC, candidate.id LIMIT ${HYDRATION_BATCH_SIZE}
+      ORDER BY candidate.internal_date DESC, candidate.id LIMIT ${HYDRATION_PROBE_SIZE}
     )
     SELECT pending.id, pending.mailbox_id, pending.hydration_attempt, pending.internal_date::text AS cursor_date,
       source.folder_id, source.remote_resource_id

@@ -38,7 +38,13 @@ import {
 import { deleteAbandonedDraftAttachmentUploads } from "./draft-uploads";
 import { resolveMailExecution } from "./execution";
 import { isAllMailFolder, isInboxFolder, isSentFolder, isTrashOrJunkFolder } from "./follow-up-scope";
-import { HYDRATION_BATCH_SIZE, type HydrationProbe, hydrationCandidatesQuery, hydrationPosition } from "./hydration-candidates";
+import {
+  HYDRATION_BATCH_SIZE,
+  HYDRATION_PROBE_SIZE,
+  type HydrationProbe,
+  hydrationCandidatesQuery,
+  hydrationPosition,
+} from "./hydration-candidates";
 import {
   beginMailboxHydration,
   finishMailboxHydration,
@@ -3320,12 +3326,14 @@ const requestedHydrationTarget = async (messageId: string): Promise<HydrationTar
   return target?.remote_id != null ? "unsupported" : (target ?? null);
 };
 
+const HYDRATION_JOB_HEARTBEAT_MS = 60_000;
+
 export const hydrateMessageBatch = async (
   ctx: Pick<JobContext<HydrationInput>, "input" | "heartbeat" | "resubmit">,
-): Promise<{ hydrated: boolean }> => {
+): Promise<{ hydrated: boolean; empty?: boolean }> => {
   let activeClaim: { messageId: string; claimId: string } | null = null;
   return withLeaseHeartbeat({
-    intervalMs: 60_000,
+    intervalMs: HYDRATION_JOB_HEARTBEAT_MS,
     heartbeat: async () => {
       try {
         await ctx.heartbeat();
@@ -3342,8 +3350,35 @@ export const hydrateMessageBatch = async (
       `;
     },
     work: async (assertJobLeaseActive, jobSignal) => {
-      const probe = "mailboxId" in ctx.input ? (ctx.input.probe ?? { retry: false }) : { retry: false };
-      const window = "mailboxId" in ctx.input ? await hydrationCandidatesQuery(sql, ctx.input.mailboxId, probe) : [];
+      let probe: HydrationProbe = "mailboxId" in ctx.input ? (ctx.input.probe ?? { retry: false }) : { retry: false };
+      let window: Awaited<ReturnType<typeof hydrationCandidatesQuery>> = [];
+      if ("mailboxId" in ctx.input) {
+        // Scan at most one existing reconciliation window (5,000 rows) per delivery, in
+        // envelope-sized I/O windows. Half the job heartbeat interval (60 s) leaves room
+        // for its next heartbeat; cursor continuations yield to the other mailboxes.
+        const deadline = performance.now() + HYDRATION_JOB_HEARTBEAT_MS / 2;
+        let reservedRows = 0;
+        while (reservedRows < RECONCILE_WINDOW_SIZE && performance.now() < deadline) {
+          jobSignal.throwIfAborted();
+          window = await hydrationCandidatesQuery(sql, ctx.input.mailboxId, probe);
+          // Reserve the entire window, including a short window at the fresh/retry boundary.
+          reservedRows += HYDRATION_PROBE_SIZE;
+          if (window.some((row) => row.folder_id !== null && row.remote_resource_id !== null)) break;
+          const last = window.at(-1);
+          if (last) probe = { ...probe, after: hydrationPosition(last) };
+          // A short window also proves exhaustion, without a separate empty query.
+          if (window.length < HYDRATION_PROBE_SIZE) {
+            if (!probe.retry && ctx.input.retryBodies !== false) {
+              probe = { retry: true };
+            } else return { hydrated: false, ...(probe.retry ? { empty: true } : {}) };
+          }
+          window = [];
+        }
+        if (window.length === 0) {
+          ctx.resubmit({ delayMs: 0, input: { ...ctx.input, probe } });
+          return { hydrated: false };
+        }
+      }
       const candidate = window.find((row) => row.folder_id !== null && row.remote_resource_id !== null);
       const message: HydrationTarget | "unsupported" | null =
         "mailboxId" in ctx.input
@@ -3351,12 +3386,6 @@ export const hydrateMessageBatch = async (
             ? { ...candidate, folder_id: candidate.folder_id, remote_resource_id: candidate.remote_resource_id }
             : null
           : await requestedHydrationTarget(ctx.input.messageId);
-      if ("mailboxId" in ctx.input && !message) {
-        const last = window.at(-1);
-        if (last) ctx.resubmit({ delayMs: 0, input: { ...ctx.input, probe: { ...probe, after: hydrationPosition(last) } } });
-        else if (!probe.retry && ctx.input.retryBodies !== false)
-          ctx.resubmit({ delayMs: 0, input: { ...ctx.input, probe: { retry: true } } });
-      }
       if (message === "unsupported") {
         if ("messageId" in ctx.input) {
           await sql`
@@ -3597,8 +3626,9 @@ const startHydrationJob = async (): Promise<void> => {
     let more = false;
     let continuation: { probe?: HydrationProbe; retryBodies?: boolean; foregroundBodies?: boolean } | undefined;
     let retrying = false;
+    let empty = false;
     try {
-      await hydrateMessageBatch({
+      const result = await hydrateMessageBatch({
         ...ctx,
         input: "mailboxId" in ctx.input && begun ? { ...ctx.input, ...begun } : ctx.input,
         resubmit: (options) => {
@@ -3608,6 +3638,7 @@ const startHydrationJob = async (): Promise<void> => {
           } else ctx.resubmit(options);
         },
       });
+      empty = result.empty === true;
     } catch (error) {
       const code = normalizeSyncErrorCode(error);
       if (code === "SYNC_JOB_LEASE_LOST") {
@@ -3639,7 +3670,12 @@ const startHydrationJob = async (): Promise<void> => {
       throw error;
     } finally {
       if (work && !retrying) {
-        await finishMailboxHydration(work, more, deliveryId, continuation);
+        // Rights/selection changes do not request hydration themselves. Recheck empty
+        // mailboxes at the existing folder-data-error cadence, rather than every minute.
+        await finishMailboxHydration(work, more, deliveryId, {
+          ...continuation,
+          quietForMs: empty ? SYNC_FOLDER_DATA_ERROR_RECHECK_MS : undefined,
+        });
         await publishMailboxHydration(work.mailbox_id);
       }
     }
@@ -3894,6 +3930,10 @@ export const submitDueHydrationWork = async (): Promise<number> => {
     FROM mail.mailboxes mailbox
     WHERE mailbox.sync_enabled = true
       AND mailbox.deleted_at IS NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM mail.hydration_work work WHERE work.mailbox_id = mailbox.id
+          AND work.job_id IS NULL AND (work.probe->>'quietUntil')::timestamptz > clock_timestamp()
+      )
       AND EXISTS (
         SELECT 1
         FROM mail.message_contents mc

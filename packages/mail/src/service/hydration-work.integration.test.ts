@@ -2,7 +2,13 @@ import { afterAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
-import { beginMailboxHydration, finishMailboxHydration, publishPendingHydrationWork, requestMailboxHydration } from "./hydration-work";
+import {
+  beginMailboxHydration,
+  finishMailboxHydration,
+  type MailboxHydrationWork,
+  publishPendingHydrationWork,
+  requestMailboxHydration,
+} from "./hydration-work";
 
 const suite = suiteFor("database", "nats", "valkey");
 
@@ -122,6 +128,20 @@ suite("mail durable hydration wake", () => {
     await finishMailboxHydration(next, false, "still-owned");
   });
 
+  test("a cursor from another generation is ignored after rollback and roll-forward", async () => {
+    const work = await requestMailboxHydration(sql, await mailbox());
+    const probe = { retry: false, after: { date: "2026-01-01 10:00:00.123456+00", id: crypto.randomUUID() } };
+    await beginMailboxHydration(work, "first");
+    await finishMailboxHydration(work, true, "first", { probe });
+    const [next] = await sql<MailboxHydrationWork[]>`SELECT mailbox_id, job_id FROM mail.hydration_work
+      WHERE mailbox_id = ${work.mailbox_id}::uuid`;
+    if (!next) throw new Error("continuation missing");
+    await sql`UPDATE mail.hydration_work SET probe = jsonb_set(probe, '{jobId}', to_jsonb(${work.job_id}::text))
+      WHERE mailbox_id = ${work.mailbox_id}::uuid`;
+    expect(await beginMailboxHydration(next, "roll-forward")).toEqual({ retryBodies: false, foregroundBodies: false });
+    await finishMailboxHydration(next, false, "roll-forward");
+  });
+
   test.each([false, true])("a new request resets a saved or in-flight cursor (in-flight: %s)", async (inFlight) => {
     const work = await requestMailboxHydration(sql, await mailbox());
     const probe = { retry: false, after: { date: "2026-01-01 10:00:00.123456+00", id: crypto.randomUUID() } };
@@ -163,6 +183,20 @@ suite("mail durable hydration wake", () => {
     const retried = await requestMailboxHydration(sql, work.mailbox_id, { retry: true, resume: true });
     expect(await beginMailboxHydration(retried, "idle-recovery")).toEqual({ retryBodies: true, foregroundBodies: false });
     await finishMailboxHydration(retried, false, "idle-recovery");
+  });
+
+  test.each([false, true])("a real request overrides empty-pass quiet, including at completion (in-flight: %s)", async (inFlight) => {
+    const work = await requestMailboxHydration(sql, await mailbox());
+    await beginMailboxHydration(work, "empty");
+    if (inFlight) await requestMailboxHydration(sql, work.mailbox_id, { retry: true });
+    await finishMailboxHydration(work, false, "empty", { quietForMs: 15 * 60_000 });
+    if (!inFlight) await requestMailboxHydration(sql, work.mailbox_id, { retry: true });
+    const [next] = await sql<MailboxHydrationWork[]>`SELECT mailbox_id, job_id FROM mail.hydration_work
+      WHERE mailbox_id = ${work.mailbox_id}::uuid`;
+    if (!next) throw new Error("new request missing");
+    expect(next.job_id).not.toBe(work.job_id);
+    expect(await beginMailboxHydration(next, "new-request")).toEqual({ retryBodies: true, foregroundBodies: false });
+    await finishMailboxHydration(next, false, "new-request");
   });
 
   test("rolling back the domain transaction rolls back the wake", async () => {

@@ -4,6 +4,8 @@ import { logger } from "@k2b/cloud/services";
 
 import type { HydrationProbe } from "./hydration-candidates";
 
+type StoredProbe = HydrationProbe & { jobId: string; quietUntil?: string };
+
 const log = logger("mail:hydration");
 
 /** One current generation and one merged trailing request per mailbox, including across restarts. */
@@ -38,7 +40,7 @@ export const beginMailboxHydration = async (
   work: MailboxHydrationWork,
   deliveryId: string,
 ): Promise<{ retryBodies: boolean; foregroundBodies: boolean; probe?: HydrationProbe } | null> => {
-  const [row] = await sql<{ retry_bodies: boolean; foreground_bodies: boolean; probe: HydrationProbe | null }[]>`
+  const [row] = await sql<{ retry_bodies: boolean; foreground_bodies: boolean; probe: StoredProbe | null }[]>`
     UPDATE mail.hydration_work SET
       delivery_id = ${deliveryId},
       started_at = COALESCE(started_at, clock_timestamp()),
@@ -52,7 +54,13 @@ export const beginMailboxHydration = async (
     RETURNING retry_bodies, foreground_bodies, probe
   `;
   return row
-    ? { retryBodies: row.retry_bodies, foregroundBodies: row.foreground_bodies, ...(row.probe ? { probe: row.probe } : {}) }
+    ? {
+        retryBodies: row.retry_bodies,
+        foregroundBodies: row.foreground_bodies,
+        ...(row.probe?.jobId === work.job_id
+          ? { probe: { retry: row.probe.retry, ...(row.probe.after ? { after: row.probe.after } : {}) } }
+          : {}),
+      }
     : null;
 };
 
@@ -64,13 +72,19 @@ export const finishMailboxHydration = async (
   work: MailboxHydrationWork,
   more: boolean,
   deliveryId: string,
-  continuation?: { probe?: HydrationProbe; retryBodies?: boolean; foregroundBodies?: boolean },
+  continuation?: { probe?: HydrationProbe; retryBodies?: boolean; foregroundBodies?: boolean; quietForMs?: number },
 ): Promise<void> => {
+  const nextJobId = randomUUID();
+  const storedProbe = continuation?.probe ? { ...continuation.probe, jobId: nextJobId } : null;
+  const quietProbe = continuation?.quietForMs
+    ? { retry: false, jobId: work.job_id, quietUntil: new Date(Date.now() + continuation.quietForMs).toISOString() }
+    : null;
   await sql`
     UPDATE mail.hydration_work SET
-      job_id = CASE WHEN requested_again_at IS NOT NULL OR ${more} THEN ${randomUUID()}::uuid ELSE NULL END,
+      job_id = CASE WHEN requested_again_at IS NOT NULL OR ${more} THEN ${nextJobId}::uuid ELSE NULL END,
       queued_at = CASE WHEN requested_again_at IS NOT NULL OR ${more} THEN COALESCE(requested_again_at, clock_timestamp()) ELSE NULL END,
-      probe = CASE WHEN requested_again_at IS NULL AND ${more} THEN ${continuation?.probe ?? null}::jsonb ELSE NULL END,
+      probe = CASE WHEN requested_again_at IS NOT NULL THEN NULL
+        WHEN ${more} THEN ${storedProbe}::jsonb ELSE ${quietProbe}::jsonb END,
       requested_again_at = NULL,
       retry_requested = retry_requested OR (requested_again_at IS NULL AND ${more} AND ${continuation?.retryBodies === true}),
       retry_bodies = false,

@@ -1,10 +1,10 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { encryptSecret } from "@k2b/cloud/services";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
-import { type HydrationProbe, hydrationCandidatesQuery, hydrationPosition } from "./hydration-candidates";
+import { HYDRATION_PROBE_SIZE, type HydrationProbe, hydrationCandidatesQuery, hydrationPosition } from "./hydration-candidates";
 import { beginMailboxHydration, finishMailboxHydration, requestMailboxHydration } from "./hydration-work";
 import { hydrateMessageBatch } from "./sync-runtime";
 
@@ -59,7 +59,7 @@ suite("hydration candidate plan", () => {
     await sql`ANALYZE mail.remote_message_refs`;
     await sql`ANALYZE mail.folders`;
     await sql`ANALYZE mail.binding_folder_refs`;
-    const measure = async (label: string, probe: HydrationProbe = { retry: false }) => {
+    const measure = async (label: string, probe: HydrationProbe = { retry: false }, expectedRows = HYDRATION_PROBE_SIZE) => {
       const meter = await meterSql();
       let rows: Awaited<ReturnType<typeof hydrationCandidatesQuery>> = [];
       try {
@@ -70,7 +70,7 @@ suite("hydration candidate plan", () => {
       } finally {
         await meter.close();
       }
-      expect(rows).toHaveLength(20);
+      expect(rows).toHaveLength(expectedRows);
       const [explained] = await sql<{ "QUERY PLAN": [{ Plan: Plan; "Execution Time": number }] }[]>`
         EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${hydrationCandidatesQuery(sql, mailboxId, probe)}`;
       const plan = explained?.["QUERY PLAN"][0];
@@ -99,8 +99,8 @@ suite("hydration candidate plan", () => {
       const bodyWork = all
         .filter((node) => node["Relation Name"] === "message_contents")
         .reduce((sum, node) => sum + ((node["Actual Rows"] ?? 0) + (node["Rows Removed by Filter"] ?? 0)) * (node["Actual Loops"] ?? 1), 0);
-      expect(bodyWork).toBeLessThanOrEqual(160);
-      expect((plan.Plan["Shared Hit Blocks"] ?? 0) + (plan.Plan["Shared Read Blocks"] ?? 0)).toBeLessThan(2_000);
+      expect(bodyWork).toBeLessThanOrEqual(HYDRATION_PROBE_SIZE * 4 * 2);
+      expect((plan.Plan["Shared Hit Blocks"] ?? 0) + (plan.Plan["Shared Read Blocks"] ?? 0)).toBeLessThan(HYDRATION_PROBE_SIZE * 100);
       expect(all.some((node) => node["Relation Name"] === "message_contents" && node["Node Type"] === "Seq Scan")).toBe(false);
       return rows;
     };
@@ -111,6 +111,21 @@ suite("hydration candidate plan", () => {
     await sql`ANALYZE mail.remote_message_refs`;
     const hidden = await measure("majority unreadable");
     expect(hidden.every((row) => row.folder_id === null)).toBe(true);
+    // A slow database must yield before the row bound too; no wall-clock wait in this guard.
+    let timedContinuation: { probe?: HydrationProbe } | undefined;
+    const clock = spyOn(performance, "now").mockReturnValueOnce(0).mockReturnValueOnce(0).mockReturnValue(30_001);
+    try {
+      await hydrateMessageBatch({
+        input: { mailboxId },
+        heartbeat: async () => {},
+        resubmit: (options) => {
+          if (options?.input && "mailboxId" in options.input) timedContinuation = options.input;
+        },
+      });
+    } finally {
+      clock.mockRestore();
+    }
+    expect(timedContinuation?.probe?.after).toEqual(hydrationPosition(hidden.at(-1)!));
     const work = await requestMailboxHydration(sql, mailboxId);
     const meter = await meterSql();
     let continuation: { probe?: HydrationProbe; retryBodies?: boolean; foregroundBodies?: boolean } | undefined;
@@ -130,20 +145,26 @@ suite("hydration candidate plan", () => {
         await finishMailboxHydration(work, continuation !== undefined, "scan-only", continuation);
       });
       console.info("IMAP_HYDRATION_SCAN_STATEMENTS", statements.length);
-      expect(statements).toHaveLength(3); // begin, bounded probe, durable continuation
+      expect(statements).toHaveLength(27); // begin + 5,000 / 200 bounded windows + durable continuation
     } finally {
       await meter.close();
     }
-    expect(continuation?.probe?.after).toEqual(hydrationPosition(hidden.at(-1)!));
+    const [turnBoundary] = await sql<{ id: string; date: string }[]>`SELECT id, internal_date::text AS date
+      FROM mail.message_contents WHERE mailbox_id = ${mailboxId}::uuid AND short_id = 'P04999'`;
+    expect(continuation?.probe?.after).toEqual(turnBoundary);
     const next = await measure("majority unreadable second window", { retry: false, after: hydrationPosition(hidden.at(-1)!) });
     expect(next[0]?.id).not.toBe(hidden[0]?.id);
     const [boundary] = await sql<{ id: string; cursor_date: string }[]>`SELECT id, internal_date::text AS cursor_date
       FROM mail.message_contents WHERE mailbox_id = ${mailboxId}::uuid AND short_id = 'P79979'`;
     if (!boundary) throw new Error("missing window boundary");
-    const readable = await measure("older readable window", {
-      retry: false,
-      after: hydrationPosition({ ...boundary, mailbox_id: mailboxId, hydration_attempt: 0, folder_id: null, remote_resource_id: null }),
-    });
+    const readable = await measure(
+      "older readable window",
+      {
+        retry: false,
+        after: hydrationPosition({ ...boundary, mailbox_id: mailboxId, hydration_attempt: 0, folder_id: null, remote_resource_id: null }),
+      },
+      20,
+    );
     expect(readable.every((row) => row.folder_id === readableId)).toBe(true);
     // Equal dates must seek by UUID, without walking a large timestamp group.
     await sql`UPDATE mail.message_contents SET internal_date = ${at}::timestamptz + interval '0.123456 seconds' WHERE mailbox_id = ${mailboxId}::uuid`;
@@ -157,7 +178,7 @@ suite("hydration candidate plan", () => {
     const [equalBoundary] = await sql<{ id: string; date: string }[]>`SELECT id, internal_date::text AS date FROM mail.message_contents
       WHERE mailbox_id = ${mailboxId}::uuid ORDER BY id OFFSET 79959 LIMIT 1`;
     if (!equalBoundary) throw new Error("missing equal-date boundary");
-    const equal = await measure("equal dates near end", { retry: false, after: equalBoundary });
+    const equal = await measure("equal dates near end", { retry: false, after: equalBoundary }, 40);
     expect(equal.every((row) => row.id > equalBoundary.id)).toBe(true);
     await sql`UPDATE mail.message_contents SET hydration_status = CASE substring(short_id FROM 2)::int % 4
       WHEN 0 THEN 'envelope' WHEN 1 THEN 'headers' WHEN 2 THEN 'body' ELSE 'failed' END
@@ -169,6 +190,47 @@ suite("hydration candidate plan", () => {
     const tried = await measure("already tried bodies in fresh pass");
     expect(tried.every((row) => row.folder_id === null)).toBe(true);
     await measure("retry pass", { retry: true });
+    // Carry both passes across real durable generations, including their phase boundary.
+    await sql`UPDATE mail.binding_folder_refs SET effective_rights = '{}'::text[] WHERE binding_id = ${bindingId}::uuid`;
+    await requestMailboxHydration(sql, mailboxId, { retry: true });
+    const passMeter = await meterSql();
+    let deliveries = 0;
+    let passStatements = 0;
+    try {
+      for (; deliveries < 40; deliveries++) {
+        const [current] = await sql<{ mailbox_id: string; job_id: string }[]>`SELECT mailbox_id, job_id FROM mail.hydration_work
+          WHERE mailbox_id = ${mailboxId}::uuid AND job_id IS NOT NULL`;
+        if (!current) break;
+        const statements = await passMeter.during(async () => {
+          const deliveryId = `all-unreadable-${deliveries}`;
+          const begun = await beginMailboxHydration(current, deliveryId);
+          if (!begun) throw new Error("generation missing during empty pass");
+          let next: { probe?: HydrationProbe; retryBodies?: boolean } | undefined;
+          const result = await hydrateMessageBatch({
+            input: { mailboxId, generation: current.job_id, ...begun },
+            heartbeat: async () => {},
+            resubmit: (options) => {
+              if (options?.input && "mailboxId" in options.input) next = options.input;
+            },
+          });
+          await finishMailboxHydration(current, next !== undefined, deliveryId, {
+            ...next,
+            quietForMs: result.empty ? 15 * 60_000 : undefined,
+          });
+        });
+        passStatements += statements.length;
+      }
+    } finally {
+      await passMeter.close();
+    }
+    console.info("IMAP_UNREADABLE_80000", { deliveries, statements: passStatements });
+    expect(deliveries).toBe(33);
+    expect(passStatements).toBe(868);
+    const [idle] = await sql<
+      { quiet: boolean }[]
+    >`SELECT job_id IS NULL AND (probe->>'quietUntil')::timestamptz > clock_timestamp() AS quiet
+      FROM mail.hydration_work WHERE mailbox_id = ${mailboxId}::uuid`;
+    expect(idle?.quiet).toBe(true);
     // The test runner drops this private database, including the 80,000 bodies.
   }, 120_000);
 });
