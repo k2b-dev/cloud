@@ -103,8 +103,8 @@ const jsonArray = (x: string) => `(json_valid(${x}) AND json_type(${x}) = 'array
  * with. Triggers raise them (`row` = NEW) and import counts them over stored rows (`row` = r), from the same text.
  * As with CHECK, a rule whose expression is NULL (an empty field) does not refuse the row.
  */
-export function rowRules(t: Table, row: string): { code: string; bad: string }[] {
-  const col = (name: string) => `${row}.${q(name)}`;
+export function rowRules(t: Table, row: string, state?: "draft"): { code: string; bad: string }[] {
+  const col = (name: string) => (name === "state" && state === "draft" ? "'draft'" : `${row}.${q(name)}`);
   const out: { code: string; bad: string }[] = [];
   for (const f of t.fields) {
     if (!stored(t, f)) continue;
@@ -206,7 +206,7 @@ export function scaled(text: string, scale: number): string {
 }
 
 /** A reversal must point at a finalised original that is not itself a reversal, and negate its declared totals. */
-function reversalBad(t: Table, row: string): string {
+export function reversalBad(t: Table, row: string): string {
   const T = q(t.name);
   const negated = t.rules
     .reversal!.negate.map((f) => `${row}.${q(f)} IS NOT -(SELECT ${q(f)} FROM ${T} WHERE id = ${row}.reverses_id)`)

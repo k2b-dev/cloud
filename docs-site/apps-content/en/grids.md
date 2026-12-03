@@ -336,6 +336,53 @@ retired generation can be removed once its drain committed with the switch
 and it is no longer the current backup; a lost cursor acknowledgement does
 not retain it indefinitely.
 
+### Configure Grids v2 table rules
+
+While `grids.v2_preview` is enabled, the table API exposes its rules at
+`/api/grids/v2/bases/:id/tables/:table/rules`. Read returns
+`{ "id": "entries", "schemaVersion": 3, "rules": {} }` and requires Read
+on the base. Rules refer to stable field identifiers.
+
+Send `{ "version": 3, "rules": { ... } }` to `POST …/rules/preview` to see
+the proposed schema version and any records that would fail the new rules.
+Preview changes nothing. `PUT …/rules` saves the whole rule configuration
+as one schema version and returns the saved rules. Both operations require
+Manage. A manager using read-only OAuth can preview; saving also requires
+the OAuth write or admin scope. A stale schema version returns HTTP 409.
+
+Rules use the same typed condition trees as the base schema, never SQL:
+
+```json
+{
+  "version": 3,
+  "rules": {
+    "checks": [{
+      "name": "positive",
+      "message": "Amount must be positive.",
+      "when": { "op": "gt", "args": [{ "ref": "amount" }, { "const": "0" }] }
+    }]
+  }
+}
+```
+
+Each condition tree has at most eight levels and 64 nodes, including numeric
+expressions inside comparisons. Unknown fields and invalid rule shapes
+return HTTP 400. Conditions support comparisons, `empty`, `and`, `or`, `not`
+and `draft`; `draft` requires finalization to be configured. A condition must
+hold on every write path. As in SQLite CHECK constraints, an empty comparison
+result passes; use required fields or an explicit emptiness check to reject it.
+
+The same configuration contains `finalise` (`sequenceField`, optional
+`requires`), `reversal` (`negate`, `invert.list`, `invert.column`) and `search`
+(field identifiers). Reversal requires finalization and at least one numeric
+field to negate. A table that can finalize keeps that mode and its number
+field. When finalization is first enabled, existing records become drafts.
+New requirements and reversal rules also check existing final records and
+links. A failed check returns HTTP 409 and preserves the previous schema and
+records. The engine repeats these checks under its writer lock; an open
+preview grants no exception. Open screens receive the existing schema-change
+invalidation after a successful save.
+
 ### Control record changes
 
 For Assistant discovery, `grids.gql.context` keeps the `fields` catalog compact. Request `kind: "list-columns"` with the parent `tableId` and `fieldId` to read an object list's column IDs, scalar settings, required flags and calculations. Follow the returned cursor; `data.list` contains its effective minimum and maximum row counts. Results use the same table permissions and byte budget as other context pages. An individual column that exceeds the result budget returns `BAD_INPUT`, not a silently truncated configuration. An optional `fieldId` also filters `kind: "fields"` to one field.

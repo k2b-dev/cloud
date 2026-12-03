@@ -5,7 +5,7 @@ import { anna, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fi
 import { compileSql, conditionSql, evaluate } from "./formula";
 import { MemoryHost } from "./memory-store";
 import type { BaseSchema, Field, Formula } from "./model";
-import { parseSchema } from "./schema";
+import { parseSchema, TableRulesSchema } from "./schema";
 import { type BaseStore, GridsDbError, type Host, type Result, type Statement } from "./store";
 
 const code = async (p: Promise<unknown>) =>
@@ -62,6 +62,24 @@ describe("a schema from outside cannot change generated SQL", () => {
   const good = JSON.parse(JSON.stringify(invoicesSchema)) as BaseSchema;
   test("the example schema parses", () => {
     expect(parseSchema(good).tables.map((t) => t.name)).toEqual(["customer", "invoice", "payment"]);
+  });
+  test("rule trees are bounded before recursive decoding, including malformed mixed branches", () => {
+    let deep: unknown = { op: "draft" };
+    for (let i = 0; i < 10_000; i++) deep = { op: "not", arg: deep };
+    for (const when of [deep, { op: "and", cond: { const: "1" }, args: [deep] }, { op: "and", args: Array(65).fill({ op: "draft" }) }]) {
+      const parsed = TableRulesSchema.safeParse({ checks: [{ name: "bounded", when, message: "Bounded." }] });
+      expect(parsed.success).toBe(false);
+      if (!parsed.success) expect(parsed.error.issues[0]!.message).toContain("64 nodes");
+    }
+  });
+  test("draft and reversal rules require finalisation and a reversal negates at least one amount", () => {
+    const table = good.tables.find((t) => t.name === "invoice")!;
+    for (const rules of [
+      { checks: [{ name: "draft_only", when: { op: "draft" }, message: "Draft." }] },
+      { reversal: table.rules.reversal },
+      { ...table.rules, reversal: { ...table.rules.reversal, negate: [] } },
+    ])
+      expect(() => parseSchema({ ...good, tables: good.tables.map((t) => (t === table ? { ...t, rules } : t)) })).toThrow(GridsDbError);
   });
   test("raw SQL rules, text where numbers go into DDL, and odd names are refused", () => {
     const withSql = { ...good, tables: [{ ...good.tables[2], rules: { checks: [{ name: "x", sql: "1=1", message: "x" }] } }] };
