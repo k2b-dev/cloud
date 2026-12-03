@@ -68,7 +68,7 @@ describe("Grids v2 base directory", () => {
   beforeAll(async () => {
     if (!testInfra.database || !testInfra.rsql) return;
     database = await useMigratedDatabase("grids_v2_bases");
-    installPurgeGuard(async () => ({ ok: true, data: undefined }));
+    installPurgeGuard();
     clearProcessApplicationId();
     bindProcessApplicationId("grids");
     createAppEventTestHarness("grids", gridsCapabilities);

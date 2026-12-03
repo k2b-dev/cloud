@@ -2,13 +2,14 @@ import { afterAll, beforeAll, describe, expect, setSystemTime, spyOn } from "bun
 import { sql } from "@k2b/cloud";
 import { ServiceAccountSchema, type User } from "@k2b/cloud/contracts";
 import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
+import { audit } from "@k2b/cloud/services";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
 import { fail, ok, type Result } from "@k2b/stdlib";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { gridsCapabilities } from "../capabilities";
-import type { Row } from "../engine/base";
+import { GridsBase, type Row } from "../engine/base";
 import { applySchema } from "../engine/schema-change";
 import { GridsDbError } from "../engine/store";
 import { tableLifetimes } from "../engine/table-lifetimes";
@@ -397,11 +398,41 @@ describe("Grids v2 trash services", () => {
     await cleanBaseBackups(id);
     expect(await host.copies(id)).toEqual(before);
     installPurgeGuard();
-    expect(code(await restoreBackup(id, { version: engine.schema.version, before: engine.schema.version }, manager))).toBe(
-      "PURGE_GUARD_UNAVAILABLE",
-    );
     await cleanBaseBackups(id);
-    expect(await host.copies(id)).toEqual(before);
+    expect(await host.copies(id)).toEqual([`${id}:backup:held_backup`]);
+    expect(must(await restoreBackup(id, { version: engine.schema.version, before: engine.schema.version }, manager))).toEqual({
+      schemaVersion: engine.schema.version + 1,
+    });
+  });
+
+  trashTest("record purge audits first and rolls the audit transaction back when storage fails", async () => {
+    const { id } = await fresh();
+    const row = must(await createRecord(id, "entries", { title: "Retained until audited" }, manager)).record;
+    const record = String(row.id);
+    must(await deleteRecord(id, "entries", record, { revision: 0 }, manager));
+    installPurgeGuard(async () => ok());
+    const auditFailure = spyOn(audit, "record").mockRejectedValue(new Error("audit offline"));
+    try {
+      await expect(purgeRecord(id, "entries", record, { revision: 1 }, manager)).rejects.toThrow("audit offline");
+    } finally {
+      auditFailure.mockRestore();
+    }
+    expect(must(await getTrashedRecord(id, "entries", record, manager)).record.title).toBe("Retained until audited");
+    const storageFailure = spyOn(GridsBase.prototype, "purge").mockRejectedValue(new GridsDbError("storage offline", "unavailable"));
+    try {
+      expect(status(await purgeRecord(id, "entries", record, { revision: 1 }, manager))).toBe(503);
+    } finally {
+      storageFailure.mockRestore();
+    }
+    const [afterFailure] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM audit.events
+      WHERE action='grids.v2_record.purge' AND target_id=${id}`;
+    expect(afterFailure!.count).toBe(0);
+    expect(must(await getTrashedRecord(id, "entries", record, manager)).record.title).toBe("Retained until audited");
+    must(await purgeRecord(id, "entries", record, { revision: 1 }, manager));
+    const [afterSuccess] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM audit.events
+      WHERE action='grids.v2_record.purge' AND target_id=${id}`;
+    expect(afterSuccess!.count).toBe(1);
+    expect(status(await getTrashedRecord(id, "entries", record, manager))).toBe(404);
   });
 
   trashTest(
