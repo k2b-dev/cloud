@@ -82,7 +82,7 @@ export const recordsApi = {
   },
   /**
    * Records of `table` whose title field holds `search`, ordered by it, as a reference filter or picker offers them;
-   * a table without a title field offers its newest records by number.
+   * a table without a title field offers its newest records by number. The server sends only their titles, cut.
    */
   titles: async (
     base: string,
@@ -92,14 +92,15 @@ export const recordsApi = {
     signal?: AbortSignal,
   ): Promise<LookupItem[]> => {
     const { table, title } = target;
-    const query: PageQuery = title
-      ? {
-          ...(search.trim() ? { filters: [{ field: title, contains: search.trim() }] } : {}),
-          sort: { field: title, direction: "asc" },
-          limit,
-        }
-      : { limit };
-    const page = await recordsApi.page(base, table, query, signal);
-    return page.rows.map((row) => ({ value: String(row.id), label: title && row[title] ? String(row[title]) : `#${row.id}` }));
+    const response = await client(base, table).titles.$get(
+      { param: { id: base, table }, query: { ...(title && search.trim() ? { search: search.trim() } : {}), limit: String(limit) } },
+      { init: { signal } },
+    );
+    if (!response.ok) return failed(response);
+    const { items } = await response.json();
+    return items.map((item) => ({
+      value: String(item.id),
+      label: item.title !== null && item.title !== "" ? String(item.title) : `#${item.id}`,
+    }));
   },
 };

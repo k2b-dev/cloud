@@ -1,6 +1,6 @@
 import type { GridsBase, Row } from "./base";
 import { type Field, readTime, stored, type Table } from "./model";
-import { GridsDbError } from "./store";
+import { GRIDS_QUERY_BYTES, GridsDbError } from "./store";
 
 /**
  * One page of a table as a table view shows it: filtered, ordered and grouped, with each group's count and the sums of
@@ -68,6 +68,21 @@ export const titleSql = (t: Table, value: (field: string) => string): string | u
   if (!name) return undefined;
   return t.fields.find((f) => f.name === name)?.type === "text" ? `substr(${value(name)}, 1, ${TITLE_CHARS})` : value(name);
 };
+
+/**
+ * What a JSON text costs in rsql's answer, in SQL: rsql writes its answer with Go's JSON encoder, which keeps UTF-8
+ * as it is, adds a backslash before `"` and `\`, and writes `<`, `>`, `&`, U+2028 and U+2029 as six-byte escapes.
+ */
+const wire = (x: string) => {
+  const count = (c: string) => `(length(${x}) - length(replace(${x}, ${c}, '')))`;
+  return `(length(CAST(${x} AS BLOB)) + ${count(`'"'`)} + ${count(`'\\'`)} + 5 * (${count("'<'")} + ${count("'>'")} + ${count("'&'")}) + 3 * (${count("char(8232)")} + ${count("char(8233)")}))`;
+};
+
+/**
+ * The room titles share in one answer, before its rows and groups take theirs: the answer's budget
+ * (`GRIDS_QUERY_BYTES`) less rsql's frame around the one value a list reads (`{"data":[{"<column>":…}]}`).
+ */
+const TITLE_ROOM = GRIDS_QUERY_BYTES - 64;
 
 type Column = { name: string; kind: "number" | "date" | "text" | "choice" | "json" | "id" };
 
@@ -162,27 +177,36 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
         FROM (SELECT ${q(group.name)} AS g, count(*) AS n${numbers.map((c) => `, coalesce(sum(${q(c.name)}), 0) AS ${q(`s_${c.name}`)}`).join("")}
           FROM f GROUP BY g ORDER BY g)))`
     : "json('[]')";
-  // Titles of the records the page points to, for every reference field whose table has a title.
-  const titles = t.fields.flatMap((f) => {
+  // Titles of the records the page points to, for every reference field whose table has a title: those of the page's
+  // rows first, then those of a reference group's keys (all the filtered records name). They take what the rows and
+  // groups leave of one answer (`TITLE_ROOM`); a title past it stays away, and the page names that record by its number.
+  const titled = t.fields.flatMap((f) => {
     if (f.type !== "reference") return [];
     const target = base.schema.tables.find((x) => x.name === f.table);
-    const title = target && titleSql(target, q);
+    const title = target && titleSql(target, (name) => `t.${q(name)}`);
     if (!title) return [];
-    const keys = group?.name === f.name ? ` UNION SELECT ${q(f.name)} FROM f` : "";
+    const keys = `SELECT ${q(f.name)} AS id, 0 AS rank FROM pg${group?.name === f.name ? ` UNION ALL SELECT ${q(f.name)}, 1 FROM f` : ""}`;
     return [
-      `'${f.name}', json((SELECT json_group_object(id, ${title}) FROM ${q(f.table)} WHERE id IN (SELECT ${q(f.name)} FROM pg${keys})))`,
+      `SELECT '${f.name.replace(/'/g, "''")}' AS field, t.id AS id, ${title} AS title, min(k.rank) AS rank FROM ${q(f.table)} t JOIN (${keys}) k ON k.id = t.id GROUP BY t.id`,
     ];
   });
+  const titles = titled.length
+    ? `, tt AS (SELECT field, id, title, sum(${wire(`json_quote(field) || json_quote(CAST(id AS TEXT)) || json_quote(title) || ':,{}'`)}) OVER (ORDER BY rank, field, id ROWS UNBOUNDED PRECEDING) AS used FROM (${titled.join(" UNION ALL ")}))`
+    : "";
   // rsql's SQLite drops the JSON mark of a value that comes out of a subquery; json(…) sets it again, so the parts nest.
   const sql = `WITH b AS (${base.selectSql(table)}), f AS (SELECT * FROM b${where.length ? ` WHERE ${where.join(" AND ")}` : ""}),
-    pg AS (SELECT * FROM f ORDER BY ${order} LIMIT ${bind(limit)} OFFSET ${bind(offset)})
-    SELECT json_object(
+    pg AS (SELECT * FROM f ORDER BY ${order} LIMIT ${bind(limit)} OFFSET ${bind(offset)}),
+    head AS (SELECT json_object(
       'total', (SELECT count(*) FROM ${q(table)}),
       'matching', (SELECT count(*) FROM f),
       'groups', ${groups},
-      'rows', json((SELECT json_group_array(json_object(${rowObject})) FROM pg)),
-      'titles', json_object(${titles.join(", ")})
-    ) AS page`;
+      'rows', json((SELECT json_group_array(json_object(${rowObject})) FROM pg))
+    ) AS j)${titles}
+    SELECT json_set(j, '$.titles', json(${
+      titled.length
+        ? `coalesce((SELECT json_group_object(field, json(per)) FROM (SELECT field, json_group_object(id, title) AS per FROM tt WHERE used <= ${bind(TITLE_ROOM)} - ${wire("j")} GROUP BY field)), '{}')`
+        : "'{}'"
+    })) AS page FROM head`;
   let raw: unknown;
   try {
     [raw] = (await base.store.query(sql, params)).map((row) => row.page);
@@ -212,4 +236,40 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
     }),
     titles: page.titles,
   };
+}
+
+export type TitleQuery = {
+  /** The title holds this, ignoring case. */
+  search?: string;
+  limit?: number;
+};
+/** A record by its title as a list offers it: a text cut to `TITLE_CHARS`, a running number, or none. */
+export type TitleItem = { id: number; title: string | number | null };
+
+/**
+ * Records of a table by their titles, as a reference picker or filter offers them: those whose title holds `search`,
+ * ordered by it; a table without a title offers its newest records by number. Only the titles, never the records,
+ * and no more of them than one answer holds (`TITLE_ROOM`): a title past it stays away with the rest of the list.
+ */
+export async function tableTitles(base: GridsBase, table: string, query: TitleQuery): Promise<TitleItem[]> {
+  const t = base.schema.tables.find((x) => x.name === table) ?? refuse(`unknown table ${table}`);
+  const limit = Math.min(Math.max(1, Math.trunc(query.limit ?? PAGE)), PAGE_MAX);
+  const field = titleField(t);
+  const params: (string | number)[] = [];
+  let where = "";
+  if (query.search !== undefined) {
+    if (!field) refuse(`${table} has no title`);
+    if (!query.search || query.search.length > TEXT_MAX) refuse(`a search has 1 to ${TEXT_MAX} characters`);
+    where = ` WHERE instr(lower(${q(field!)}), lower(?)) > 0`;
+    params.push(query.search);
+  }
+  const order = field ? `${q(field)} ASC, id ASC` : "id DESC";
+  const title = titleSql(t, q) ?? "NULL";
+  const sql = `SELECT json((SELECT json_group_array(json_array(id, title)) FROM (
+      SELECT id, title, sum(${wire("json_quote(id) || json_quote(title) || '[,],'")}) OVER (ORDER BY n ROWS UNBOUNDED PRECEDING) AS used
+      FROM (SELECT id, ${title} AS title, row_number() OVER (ORDER BY ${order}) AS n FROM ${q(table)}${where} ORDER BY ${order} LIMIT ?)
+      ORDER BY n
+    ) WHERE used <= ?)) AS items`;
+  const [row] = await base.store.query(sql, [...params, limit, TITLE_ROOM]);
+  return (JSON.parse(String(row?.items ?? "[]")) as [number, string | number | null][]).map(([id, title]) => ({ id, title }));
 }
