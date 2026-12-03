@@ -5,7 +5,7 @@ section: Operations
 order: 1125
 description: Choose Cloud applications and identify their infrastructure, secrets, feature dependencies, startup order, and verification checks.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-02
+updated: 2026-12-03
 ---
 
 # Deployment requirements
@@ -919,13 +919,17 @@ supplying data within that interval. RSQL also applies `max-import-bytes`
 server limit and the target quota. Failed or cancelled uploads keep the
 candidate private until the application verifies or removes it.
 
-Grids v2 transfer jobs require the packaged SQLite rebuild worker under
+Grids v2 transfer jobs require the packaged SQLite rebuild subprocess under
 `dist/assets/`, Postgres artifact storage and NATS JetStream. Rebuilds run in
-a Bun worker thread within the Grids process memory limit. Provide writable,
+a separate Bun process that shares the container memory limit with Grids.
+Cancellation and the rebuild deadline kill and reap that process before
+releasing the transfer slot. Provide writable, container-local,
 disk-backed temporary storage for the input, rebuilt output and SQLite work
 files; a memory-backed temporary directory counts toward container memory.
+Startup sweeps a bounded number of private orphan files, preserving live owner
+PIDs. Do not share scratch storage between PID namespaces.
 Before enabling large imports, run the memory benchmark and provision its
-measured peak plus headroom for ordinary traffic and filesystem caching.
+combined parent/child memory peak plus headroom for ordinary traffic and filesystem caching.
 Each requester can retain at most twice the
 configured base budget in transfer reservations. See
 [Grids transfers](/en/docs/reference/grids-transfers#operate-transfer-jobs)
