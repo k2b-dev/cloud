@@ -194,8 +194,18 @@ export default function RecordScreen(props: RecordScreenProps) {
     titles: Object.fromEntries(Object.entries(props.titles).map(([field, title]) => [field, { [String(row()?.[field] ?? "")]: title }])),
     people: named(),
   });
-  const title = () =>
-    fresh() ? t().newRecordTitle({ record: props.table.recordName }) : recordTitle(props.table, preview(), words().titles);
+  // the head is the stored record's identity: its title follows the draft only while the record was never stored
+  const draftTitle = () =>
+    props.table.fields
+      .filter((entry) => entry.type === "text")
+      .map((entry) => draft.value()[entry.name])
+      .find((value): value is string => typeof value === "string" && value.trim() !== "");
+  const title = () => {
+    const stored = row();
+    return stored
+      ? recordTitle(props.table, stored, words().titles)
+      : (draftTitle() ?? t().newRecordTitle({ record: props.table.recordName }));
+  };
   const field = (name: string) => props.table.fields.find((entry) => entry.name === name);
   const setTypedFor = (key: string, text: string | undefined) => {
     const next = { ...typed() };

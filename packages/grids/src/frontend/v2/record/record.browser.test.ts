@@ -437,6 +437,8 @@ describe("Datensatz", () => {
         await tab.locator("#gv-f-name").fill("?");
         await bar(tab).getByRole("button", { name: "Speichern" }).click();
         await tab.getByText("Nicht gespeichert.", { exact: true }).waitFor();
+        // the head names the stored record; the draft stands in its field
+        expect(await tab.getByRole("heading", { level: 1 }).innerText()).toBe("Mia Lindqvist");
         await settled(tab);
         await shoot(tab, `record-note-light-${view.name}`);
         expect(errors).toEqual([]);
