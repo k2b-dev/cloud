@@ -219,12 +219,10 @@ describe("Tabelle", () => {
           .locator("a.gv-cust")
           .evaluateAll((all) => all.map((link) => link.getAttribute("href")));
         expect(links).toEqual([3, 2, 1].map((id) => `/app/grids/v2/werkstatt/notizen/${id}`));
-        expect(
-          await tab
-            .getByRole("link", { name: /Notiz 3/ })
-            .first()
-            .isVisible(),
-        ).toBe(true);
+        await tab
+          .getByRole("link", { name: /Notiz 3/ })
+          .first()
+          .waitFor({ state: "visible" });
         expect(errors).toEqual([]);
       } finally {
         await context.close();
@@ -255,6 +253,7 @@ describe("Tabelle", () => {
             .first()
             .hover();
           // the row's deeds stand inside the screen at 1440, "…" included
+          await settled(tab);
           const deeds = await tab.getByRole("button", { name: "Aktionen für Mia Lindqvist" }).boundingBox();
           expect(deeds !== null && deeds.x + deeds.width <= 1440 - 16).toBe(true);
         }
