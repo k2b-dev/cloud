@@ -1,4 +1,4 @@
-import { PrincipalPicker, type PickedPrincipal } from "@k2b/cloud/access/v2";
+import { type PickedPrincipal, PrincipalPicker } from "@k2b/cloud/access/v2";
 import type { Principal } from "@k2b/cloud/contracts";
 import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
@@ -79,16 +79,29 @@ const valuesOf = (table: ViewTable, row: Row | null): Values =>
 
 /** A list row that holds nothing a person typed: left out when the record is saved. */
 const blank = (fields: ListField[], item: Row) =>
-  fields.every((field) => ("formula" in field && field.formula) || item[field.name] === null || item[field.name] === undefined || item[field.name] === "");
+  fields.every(
+    (field) =>
+      ("formula" in field && field.formula) || item[field.name] === null || item[field.name] === undefined || item[field.name] === "",
+  );
 
 /** A list row without its computed columns: the base computes them. */
 const typedOnly = (fields: ListField[], item: Row) =>
-  Object.fromEntries(Object.entries(item).filter(([name]) => !fields.some((field) => field.name === name && "formula" in field && field.formula)));
+  Object.fromEntries(
+    Object.entries(item).filter(([name]) => !fields.some((field) => field.name === name && "formula" in field && field.formula)),
+  );
 
 /** A moment stored in UTC as the wall time of `timeZone` ("2026-11-30T10:15"), and back. */
 const wallOf = (iso: string, timeZone: string) => {
   const parts = Object.fromEntries(
-    new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    })
       .formatToParts(new Date(iso))
       .map((part) => [part.type, part.value]),
   );
@@ -122,7 +135,8 @@ const idOf = (principal: Principal) =>
         : undefined;
 
 /** The field a refusal of the base names ("NOT NULL constraint failed: rechnung.kunde"). */
-const namedField = (message: string) => /(?:failed|constraint): \w+\.(\w+)/.exec(message)?.[1] ?? /^(\w+) (?:does not|is not)/.exec(message)?.[1];
+const namedField = (message: string) =>
+  /(?:failed|constraint): \w+\.(\w+)/.exec(message)?.[1] ?? /^(\w+) (?:does not|is not)/.exec(message)?.[1];
 
 /**
  * A record of Grids v2, ported from cloud-dev/grids-v2-neu v19 (part 5 A and C, approved: "flache Feldliste, Label
@@ -157,7 +171,8 @@ export default function RecordScreen(props: RecordScreenProps) {
     titles: Object.fromEntries(Object.entries(props.titles).map(([field, title]) => [field, { [String(row()?.[field] ?? "")]: title }])),
     people: props.people,
   });
-  const title = () => (fresh() ? t().newRecordTitle({ record: props.table.recordName }) : recordTitle(props.table, preview(), words().titles));
+  const title = () =>
+    fresh() ? t().newRecordTitle({ record: props.table.recordName }) : recordTitle(props.table, preview(), words().titles);
   const field = (name: string) => props.table.fields.find((entry) => entry.name === name);
   const setTypedFor = (key: string, text: string | undefined) =>
     setTyped((current) => {
@@ -213,8 +228,7 @@ export default function RecordScreen(props: RecordScreenProps) {
             column: column.name,
             text: parsed && !parsed.ok && parsed.reason === "places" ? t().cellPlaces({ ...words, places }) : t().notAValue(words),
           });
-        }
-        else if (
+        } else if (
           column.required &&
           (triedSave() || !blank(list.fields, item)) &&
           !blank(list.fields, item) &&
@@ -342,7 +356,10 @@ export default function RecordScreen(props: RecordScreenProps) {
       (entry) =>
         entry.required &&
         writable(entry) &&
-        (values[entry.name] === null || values[entry.name] === undefined || values[entry.name] === "" || (Array.isArray(values[entry.name]) && (values[entry.name] as unknown[]).length === 0)),
+        (values[entry.name] === null ||
+          values[entry.name] === undefined ||
+          values[entry.name] === "" ||
+          (Array.isArray(values[entry.name]) && (values[entry.name] as unknown[]).length === 0)),
     );
     if (missing) {
       const answer = { message: t().requiredMissing({ field: labelOf(missing) }), field: missing.name };
@@ -371,7 +388,9 @@ export default function RecordScreen(props: RecordScreenProps) {
   };
   const remove = mutation.create<void, void>({
     onBefore: async (_none, { cancel }) => {
-      if (!(await Dialog.confirm({ title: t().deleteQuestion({ name: title() }), description: t().deleteDetail, confirm: t().deleteRecord })))
+      if (
+        !(await Dialog.confirm({ title: t().deleteQuestion({ name: title() }), description: t().deleteDetail, confirm: t().deleteRecord }))
+      )
         return cancel();
     },
     mutation: async () => {
@@ -388,7 +407,10 @@ export default function RecordScreen(props: RecordScreenProps) {
       document.getElementById(`gv-f-${name}`) ??
       document.querySelector<HTMLElement>(`[data-gv-field="${name}"] :is(button, input, [tabindex]):not([disabled])`)
     )?.focus();
-  const by = (id: unknown) => (typeof id === "string" ? personName(id, { people: props.people, deletedPerson: t().deletedPerson, deletedGroup: t().deletedGroup }) : "");
+  const by = (id: unknown) =>
+    typeof id === "string"
+      ? personName(id, { people: props.people, deletedPerson: t().deletedPerson, deletedGroup: t().deletedGroup })
+      : "";
 
   const Value = (cell: { field: EngineField }) => {
     const name = cell.field.name;
@@ -426,7 +448,9 @@ export default function RecordScreen(props: RecordScreenProps) {
               maxLength={cell.field.type === "text" ? cell.field.maxLength : undefined}
               aria-invalid={invalid()}
               aria-describedby={typed()[name] !== undefined ? `gv-e-${name}` : undefined}
-              value={typed()[name] ?? (numeric(cell.field) ? numberText(cell.field, value(), locale()) : ((value() as string | null) ?? ""))}
+              value={
+                typed()[name] ?? (numeric(cell.field) ? numberText(cell.field, value(), locale()) : ((value() as string | null) ?? ""))
+              }
               onInput={(event) => {
                 if (cell.field.type === "text") draft.set(name, event.currentTarget.value === "" ? null : event.currentTarget.value);
                 if (refusal()?.field === name) setRefusal(undefined);
@@ -490,14 +514,23 @@ export default function RecordScreen(props: RecordScreenProps) {
         </Match>
         <Match when={cell.field.type === "boolean"}>
           <dd>
-            <Check label={labelOf(cell.field)} labelHidden checked={value() === true} disabled={locked()} onChange={(on) => draft.set(name, on)} />
+            <Check
+              label={labelOf(cell.field)}
+              labelHidden
+              checked={value() === true}
+              disabled={locked()}
+              onChange={(on) => draft.set(name, on)}
+            />
           </dd>
         </Match>
         <Match when={cell.field.type === "select"}>
           <dd>
             <Select
               label={labelOf(cell.field)}
-              options={[{ value: "", label: "–" }, ...(cell.field.type === "select" ? cell.field.options : []).map((option) => ({ value: option, label: option }))]}
+              options={[
+                { value: "", label: "–" },
+                ...(cell.field.type === "select" ? cell.field.options : []).map((option) => ({ value: option, label: option })),
+              ]}
               value={(value() as string | null) ?? ""}
               disabled={locked()}
               onChange={(choice) => draft.set(name, choice || null)}
@@ -525,6 +558,8 @@ export default function RecordScreen(props: RecordScreenProps) {
         : undefined,
     );
     const [open, setOpen] = createSignal(false);
+    // the titles the search found, so a pick shows its record's title at once
+    const found = new Map<string, string>();
     const current = () => {
       const value = draft.value()[cell.field.name];
       return typeof value === "number" ? (chosen()?.id === value ? chosen()!.title : `#${value}`) : undefined;
@@ -554,11 +589,14 @@ export default function RecordScreen(props: RecordScreenProps) {
                 single
                 value={typeof draft.value()[cell.field.name] === "number" ? [String(draft.value()[cell.field.name])] : []}
                 known={chosen() ? [{ value: String(chosen()!.id), label: chosen()!.title }] : []}
-                load={async (search, context) => ({
-                  items: await recordsApi.titles(props.base.id, target(), search, context.limit, context.signal),
-                })}
+                load={async (search, context) => {
+                  const items = await recordsApi.titles(props.base.id, target(), search, context.limit, context.signal);
+                  for (const item of items) found.set(item.value, item.label);
+                  return { items };
+                }}
                 onChange={([picked]) => {
                   if (refusal()?.field === cell.field.name) setRefusal(undefined);
+                  if (picked) setChosen({ id: Number(picked), title: found.get(picked) ?? `#${picked}` });
                   draft.set(cell.field.name, picked ? Number(picked) : null);
                   setOpen(false);
                 }}
@@ -579,7 +617,9 @@ export default function RecordScreen(props: RecordScreenProps) {
       personIdsOf(draft.value()[cell.field.name]).flatMap((id) => {
         const principal = principalOf(id);
         const person = props.people[id];
-        return principal ? [{ principal, display: { displayName: by(id), ...(person?.avatarHash ? { avatarHash: person.avatarHash } : {}) } }] : [];
+        return principal
+          ? [{ principal, display: { displayName: by(id), ...(person?.avatarHash ? { avatarHash: person.avatarHash } : {}) } }]
+          : [];
       });
     return (
       <dd data-gv-field={cell.field.name}>
@@ -598,6 +638,7 @@ export default function RecordScreen(props: RecordScreenProps) {
         >
           <PrincipalPicker
             label={labelOf(cell.field)}
+            target={{ type: "grids.v2_base", id: props.base.id }}
             single={!cell.field.multiple}
             value={picked()}
             allowAuthenticated={false}
@@ -629,7 +670,12 @@ export default function RecordScreen(props: RecordScreenProps) {
           onRemove={(index) => removeItem(cell.field.name, index)}
           onOpenRow={(index) => openRow(cell.field.name, index)}
           phone={(index) => {
-            const show = (id: string | undefined) => (id ? (columns().find((column) => column.id === id)?.show(index) ?? "") : "");
+            const show = (id: string | undefined) =>
+              id
+                ? (columns()
+                    .find((column) => column.id === id)
+                    ?.show(index) ?? "")
+                : "";
             return {
               name: show(nameColumn()?.name),
               amount: show(amountColumn()?.name),
@@ -697,7 +743,16 @@ export default function RecordScreen(props: RecordScreenProps) {
                       </Button>
                     </Show>
                   </Show>
-                  <Menu label={t().recordActions} items={[{ label: t().toTable({ table: props.table.name }), icon: "table", href: v2Paths.table(props.base.id, props.table.id) }]} />
+                  <Menu
+                    label={t().recordActions}
+                    items={[
+                      {
+                        label: t().toTable({ table: props.table.name }),
+                        icon: "table",
+                        href: v2Paths.table(props.base.id, props.table.id),
+                      },
+                    ]}
+                  />
                 </div>
               </div>
               <Show when={!fresh()}>
@@ -778,7 +833,8 @@ export default function RecordScreen(props: RecordScreenProps) {
                               <Avatar name={by(entry.by)} decorative />
                             </Show>
                             <span class="gv-vt">
-                              <b>{by(entry.by)}</b> {entry.op === "insert" ? t().historyCreated({ record: props.table.recordName }) : t().historyChanged}
+                              <b>{by(entry.by)}</b>{" "}
+                              {entry.op === "insert" ? t().historyCreated({ record: props.table.recordName }) : t().historyChanged}
                               <span>{dateText(entry.at, locale(), true)}</span>
                             </span>
                           </li>
@@ -838,4 +894,3 @@ export default function RecordScreen(props: RecordScreenProps) {
     </GridsV2Frame>
   );
 }
-

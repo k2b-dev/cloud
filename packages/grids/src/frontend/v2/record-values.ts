@@ -57,7 +57,11 @@ export const numeric = (field: Field | ListField) =>
 
 /** The currency of a money field or of a sum of money. */
 export const currencyOf = (field: Field | ListField) =>
-  field.type === "money" ? field.currency : (field.type === "sum" || field.type === "refsum") && field.currency ? field.currency : undefined;
+  field.type === "money"
+    ? field.currency
+    : (field.type === "sum" || field.type === "refsum") && field.currency
+      ? field.currency
+      : undefined;
 
 /** A stored number as the page writes it: places, group separators, currency or unit. */
 export const numberText = (field: Field | ListField, value: unknown, locale: string) => {

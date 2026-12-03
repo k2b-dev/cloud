@@ -127,7 +127,10 @@ export async function werkstattEngine(options: { names?: string[] } = {}): Promi
   const engine = await GridsBase.create(new MemoryHost(), BASE, werkstattSchema, () => now);
   const customers = new Map<string, number>();
   for (const [index, customer] of CUSTOMERS.entries())
-    customers.set(customer.id, await engine.insert(anna, "kunden", { name: options.names?.[index % options.names.length] ?? customer.name }));
+    customers.set(
+      customer.id,
+      await engine.insert(anna, "kunden", { name: options.names?.[index % options.names.length] ?? customer.name }),
+    );
   const ids = new Map<string, number>();
   for (const invoice of [...INVOICES].reverse()) {
     now = `${invoice.date}T09:00:00.000Z`;
@@ -135,7 +138,9 @@ export async function werkstattEngine(options: { names?: string[] } = {}): Promi
       kunde: customers.get(invoice.customer.id)!,
       datum: invoice.date,
       zustaendig: ["account:anna"],
-      positionen: LINES[invoice.id] ?? [{ bezeichnung: "Werkstattleistung", menge: 1_000, einzelpreis: invoice.net * 100, ust_satz: 1_900 }],
+      positionen: LINES[invoice.id] ?? [
+        { bezeichnung: "Werkstattleistung", menge: 1_000, einzelpreis: invoice.net * 100, ust_satz: 1_900 },
+      ],
     });
     ids.set(invoice.id, id);
     if (invoice.state === "draft" || invoice.gross === undefined) continue;
@@ -175,7 +180,8 @@ async function answer(engine: GridsBase, method: string, path: string, search: U
   const [table = "", , record] = path.split("/").slice(7);
   const values = (body as { values?: Row })?.values ?? {};
   try {
-    if (method === "POST" && record === "query") return { status: 200, json: { ...(await tablePage(engine, table, body as PageQuery)), people: PEOPLE } };
+    if (method === "POST" && record === "query")
+      return { status: 200, json: { ...(await tablePage(engine, table, body as PageQuery)), people: PEOPLE } };
     if (method === "POST") {
       const id = await engine.insert(anna, table, values);
       return { status: 200, json: { record: await engine.get(table, id) } };
@@ -191,7 +197,10 @@ async function answer(engine: GridsBase, method: string, path: string, search: U
     }
   } catch (error) {
     if (error instanceof GridsDbError)
-      return { status: error.code === "changed" ? 409 : 400, json: { code: error.code === "changed" ? "RECORD_CHANGED" : error.code.toUpperCase(), message: error.message } };
+      return {
+        status: error.code === "changed" ? 409 : 400,
+        json: { code: error.code === "changed" ? "RECORD_CHANGED" : error.code.toUpperCase(), message: error.message },
+      };
     throw error;
   }
   return { status: 404, json: { message: "Not found" } };

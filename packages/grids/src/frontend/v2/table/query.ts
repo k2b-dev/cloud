@@ -10,8 +10,8 @@ import { type Field, scaleOf } from "../../../engine/model";
 import type { PageFilter, PageQuery } from "../../../engine/page";
 import { parseNumberInput } from "../number-input";
 import { currencyOf, labelOf, type ViewTable } from "../record-values";
-import { recordsMessages } from "../records-messages";
 import { recordsApi } from "../records-api";
+import { recordsMessages } from "../records-messages";
 
 /**
  * The filters, orders and groups of a table, declared from its fields once for the server and the island: a choice,
@@ -35,12 +35,7 @@ const choiceOptions = (options: readonly string[]) =>
   options.filter((option) => option && !option.includes(",")).map((option) => ({ value: option, label: option }));
 
 /** A reference filter searches the target table by its title through the records API. */
-const referenceLookup = (
-  base: string,
-  target: { table: string; title?: string },
-  label: string,
-  titles: Record<string, string>,
-) =>
+const referenceLookup = (base: string, target: { table: string; title?: string }, label: string, titles: Record<string, string>) =>
   filter.lookup({
     label,
     common: true,
@@ -85,7 +80,12 @@ export const tableQuery = (base: string, table: ViewTable, locale: string, title
         fields[codeOf(field.name)] = filter.dateRange({ label, common: true });
         break;
       case "reference":
-        fields[codeOf(field.name)] = referenceLookup(base, { table: field.table, ...table.tables[field.table] }, label, titles[field.name] ?? {});
+        fields[codeOf(field.name)] = referenceLookup(
+          base,
+          { table: field.table, ...table.tables[field.table] },
+          label,
+          titles[field.name] ?? {},
+        );
         break;
       case "text":
       case "sequence":
@@ -98,8 +98,8 @@ export const tableQuery = (base: string, table: ViewTable, locale: string, title
       case "refsum": {
         const currency = currencyOf(field);
         const unit = currency
-          ? (new Intl.NumberFormat(locale, { style: "currency", currency }).formatToParts(0).find((part) => part.type === "currency")?.value ??
-            currency)
+          ? (new Intl.NumberFormat(locale, { style: "currency", currency }).formatToParts(0).find((part) => part.type === "currency")
+              ?.value ?? currency)
           : field.type === "decimal"
             ? field.unit
             : undefined;
@@ -113,6 +113,7 @@ export const tableQuery = (base: string, table: ViewTable, locale: string, title
     if (sortable(field))
       sort[codeOf(field.name)] = { label: labelOf(field), directions: field.type === "date" ? ["desc", "asc"] : ["asc", "desc"] };
   sort[codeOf("updated_at")] = { label: t.changed, directions: ["desc", "asc"] };
+  const firstDate = table.fields.find((field) => field.type === "date");
   const group: Record<string, { label: string }> = {};
   if (table.finalise) group[STATE] = { label: t.state };
   for (const field of table.fields) if (groupable(field)) group[codeOf(field.name)] = { label: labelOf(field) };
@@ -120,7 +121,8 @@ export const tableQuery = (base: string, table: ViewTable, locale: string, title
     key: `grids.v2.${base}.${table.id}`,
     fields,
     ...(table.search ? { search: { label: t.search } } : {}),
-    sort: { options: sort, default: { field: codeOf(CREATED), direction: "desc" } },
+    // newest first: by the table's first date (the mockup's "Datum ↓"), else by when a record was made
+    sort: { options: sort, default: { field: codeOf(firstDate?.name ?? CREATED), direction: "desc" } },
     ...(Object.keys(group).length ? { group } : {}),
     // the kind of the view ("art=kacheln"), which the tiles and calendar screens of slice 8 read
     pageParams: ["art"],
@@ -155,7 +157,8 @@ export const pageQueryOf = (table: ViewTable, state: TableListState, offset = 0,
     if (field.type === "select" && Array.isArray(value)) filters.push({ field: key, in: value as string[] });
     else if (field.type === "reference" && Array.isArray(value)) filters.push({ field: key, in: value.map(Number) });
     else if (field.type === "boolean" && typeof value === "boolean") filters.push({ field: key, in: [value] });
-    else if ((field.type === "text" || field.type === "sequence") && typeof value === "string") filters.push({ field: key, contains: value });
+    else if ((field.type === "text" || field.type === "sequence") && typeof value === "string")
+      filters.push({ field: key, contains: value });
     else if (field.type === "date" && typeof value === "object" && value !== null && "kind" in value && value.kind === "range")
       filters.push({
         field: key,
@@ -166,7 +169,8 @@ export const pageQueryOf = (table: ViewTable, state: TableListState, offset = 0,
       const range = value as { min?: number; max?: number };
       const min = scaled(field, range.min);
       const max = scaled(field, range.max);
-      if (min !== undefined || max !== undefined) filters.push({ field: key, ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}) });
+      if (min !== undefined || max !== undefined)
+        filters.push({ field: key, ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}) });
     }
   }
   return {

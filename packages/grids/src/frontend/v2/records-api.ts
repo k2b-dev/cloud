@@ -51,7 +51,10 @@ export const recordsApi = {
     return (await response.json()).record;
   },
   remove: async (base: string, table: string, record: string, revision: number): Promise<void> => {
-    const response = await client(base, table)[":record"].$delete({ param: { id: base, table, record }, query: { revision: String(revision) } });
+    const response = await client(base, table)[":record"].$delete({
+      param: { id: base, table, record },
+      query: { revision: String(revision) },
+    });
     if (!response.ok) return failed(response);
   },
   /**
@@ -67,7 +70,11 @@ export const recordsApi = {
   ): Promise<LookupItem[]> => {
     const { table, title } = target;
     const query: PageQuery = title
-      ? { ...(search.trim() ? { filters: [{ field: title, contains: search.trim() }] } : {}), sort: { field: title, direction: "asc" }, limit }
+      ? {
+          ...(search.trim() ? { filters: [{ field: title, contains: search.trim() }] } : {}),
+          sort: { field: title, direction: "asc" },
+          limit,
+        }
       : { limit };
     const page = await recordsApi.page(base, table, query, signal);
     return page.rows.map((row) => ({ value: String(row.id), label: title && row[title] ? String(row[title]) : `#${row.id}` }));

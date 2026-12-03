@@ -117,7 +117,9 @@ export default function TableScreen(props: TableScreenProps) {
       void records.refresh();
     },
     onError: (error) =>
-      toast(error instanceof RecordsApiError && error.code === "RECORD_CHANGED" ? t().changedMeanwhile : t().deleteFailed, { status: "bad" }),
+      toast(error instanceof RecordsApiError && error.code === "RECORD_CHANGED" ? t().changedBeforeDelete : t().deleteFailed, {
+        status: "bad",
+      }),
   });
   const filtered = () => first().matching !== first().total;
   const newRecord = () => v2Paths.record(props.base.id, props.table.id, "neu");
@@ -126,9 +128,7 @@ export default function TableScreen(props: TableScreenProps) {
       base={props.base}
       current={props.table.id}
       live={
-        props.liveCursor === undefined
-          ? undefined
-          : { cursor: props.liveCursor, records: props.table.id, refresh: () => records.refresh() }
+        props.liveCursor === undefined ? undefined : { cursor: props.liveCursor, records: props.table.id, refresh: () => records.refresh() }
       }
       primary={props.table.canWrite ? { label: props.table.recordName, icon: "plus", href: newRecord() } : undefined}
       head={

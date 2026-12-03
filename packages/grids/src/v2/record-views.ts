@@ -47,12 +47,17 @@ const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
 const refused = (error: unknown): Result<never> => {
   if (!(error instanceof GridsDbError)) throw error;
   if (error.code === "query" || error.code === "search") return fail(err.badInput(error.message));
-  if (error.code === "restoring") return fail({ code: "BASE_RESTORING", message: "The base is being restored. Try again in a moment.", status: 409 });
+  if (error.code === "restoring")
+    return fail({ code: "BASE_RESTORING", message: "The base is being restored. Try again in a moment.", status: 409 });
   return fail(err.unavailable("The base cannot be read right now."));
 };
 
 /** The base (Read, as the frame shows it) and its engine with the table. */
-async function opened(baseId: string, table: string, caller: BaseCaller): Promise<Result<{ base: V2Base; engine: GridsBase; table: Table }>> {
+async function opened(
+  baseId: string,
+  table: string,
+  caller: BaseCaller,
+): Promise<Result<{ base: V2Base; engine: GridsBase; table: Table }>> {
   const base = await getBase(baseId, caller);
   if (!base.ok) return base;
   const engine = await openEngine(baseId);
@@ -125,7 +130,8 @@ export const personIds = (t: Table, rows: Row[], more: string[] = []) => {
   };
   for (const row of rows) {
     for (const name of ["created_by", "updated_by", "finalised_by"]) add(row[name]);
-    for (const f of t.fields) if (f.type === "person") for (const value of Array.isArray(row[f.name]) ? row[f.name] as unknown[] : [row[f.name]]) add(value);
+    for (const f of t.fields)
+      if (f.type === "person") for (const value of Array.isArray(row[f.name]) ? (row[f.name] as unknown[]) : [row[f.name]]) add(value);
   }
   return ids;
 };
@@ -152,7 +158,12 @@ export const tableView = async (
 };
 
 /** A record's page, or a new record's (`record` null), for a caller who may read the base. */
-export const recordView = async (baseId: string, table: string, record: string | null, caller: BaseCaller): Promise<Result<V2RecordView>> => {
+export const recordView = async (
+  baseId: string,
+  table: string,
+  record: string | null,
+  caller: BaseCaller,
+): Promise<Result<V2RecordView>> => {
   if (record !== null && !RECORD_ID.test(record)) return fail(err.notFound("Record"));
   const open = await opened(baseId, table, caller);
   if (!open.ok) return open;
@@ -161,7 +172,13 @@ export const recordView = async (baseId: string, table: string, record: string |
   try {
     const read = await readRecord(engine, t, Number(record));
     if (!read) return fail(err.notFound("Record"));
-    const named = await people(personIds(t, [read.record], read.history.map((change) => change.by)));
+    const named = await people(
+      personIds(
+        t,
+        [read.record],
+        read.history.map((change) => change.by),
+      ),
+    );
     return ok({ ...frame(open.data), ...read, people: Object.fromEntries(named) });
   } catch (error) {
     return refused(error);

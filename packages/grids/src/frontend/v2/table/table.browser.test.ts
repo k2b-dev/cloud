@@ -121,7 +121,9 @@ describe("Tabelle", () => {
       await tab.getByRole("button", { name: "Löschen", exact: true }).last().click();
       await tab.getByText("Mia Lindqvist gelöscht").waitFor();
       await tab.waitForFunction(() => document.querySelectorAll("table.gv-tbl tbody tr:not(.gv-grp, .gv-more)").length === 2);
-      expect(calls).toEqual([{ method: "DELETE", path: `/api/grids/v2/bases/werkstatt/tables/rechnungen/records/${own.ids.get("re-mia")}`, body: null }]);
+      expect(calls).toEqual([
+        { method: "DELETE", path: `/api/grids/v2/bases/werkstatt/tables/rechnungen/records/${own.ids.get("re-mia")}`, body: null },
+      ]);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -158,7 +160,10 @@ describe("Tabelle", () => {
     });
     try {
       for (const width of [1280, 1080, 1024]) {
-        await Promise.all([tab.setViewportSize({ width, height: 900 }), tab.getByRole("checkbox", { name: "Mia Lindqvist auswählen" }).check()]);
+        await Promise.all([
+          tab.setViewportSize({ width, height: 900 }),
+          tab.getByRole("checkbox", { name: "Mia Lindqvist auswählen" }).check(),
+        ]);
         await tab.locator(".gv-count").filter({ hasText: "1 ausgewählt" }).waitFor({ state: "visible" });
         await settled(tab);
         expect(await tab.evaluate(() => window.__gridsResizeWrites)).toEqual([]);

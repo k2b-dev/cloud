@@ -28,7 +28,9 @@ const settingsTab = tableId === "einstellungen" ? BASE_SETTINGS_TABS.find((tab) 
 const config = baseId === WERKSTATT.id ? TABLE_CONFIGS[tableId ?? ""] : undefined;
 // The table and record pages read a real engine in the test (_fixtures/werkstatt-engine.ts): it serves their props.
 const records = baseId === WERKSTATT.id && tableId !== undefined && tableId !== "einstellungen" && area !== "konfiguration";
-const view = records ? await fetch(`/__grids-view${location.pathname}${location.search}`).then((response) => (response.ok ? response.json() : undefined)) : undefined;
+const view = records
+  ? await fetch(`/__grids-view${location.pathname}${location.search}`).then((response) => (response.ok ? response.json() : undefined))
+  : undefined;
 
 render(
   () => (

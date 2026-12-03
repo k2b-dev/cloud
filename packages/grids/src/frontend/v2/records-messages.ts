@@ -45,7 +45,8 @@ export const recordsMessages = i18n.define({
       deleteQuestion: ({ name }: { name: string }) => `Delete ${name}?`,
       deleteDetail: "This cannot be undone.",
       deleted: ({ name }: { name: string }) => `${name} deleted`,
-      deleteFailed: "The record could not be deleted. Try again.",
+      deleteFailed: "The record could not be deleted",
+      changedBeforeDelete: "Not deleted: someone changed it meanwhile",
       // record
       newRecordTitle: ({ record }: { record: string }) => `New ${record}`,
       createdBy: ({ record, at, by }: { record: string; at: string; by: string }) => `${record} · created on ${at} by ${by}`,
@@ -122,7 +123,8 @@ export const recordsMessages = i18n.define({
       deleteQuestion: ({ name }: { name: string }) => `${name} löschen?`,
       deleteDetail: "Das lässt sich nicht rückgängig machen.",
       deleted: ({ name }: { name: string }) => `${name} gelöscht`,
-      deleteFailed: "Der Datensatz konnte nicht gelöscht werden. Versuche es noch einmal.",
+      deleteFailed: "Der Datensatz konnte nicht gelöscht werden",
+      changedBeforeDelete: "Nicht gelöscht: inzwischen von jemandem geändert",
       newRecordTitle: ({ record }: { record: string }) => `Neu: ${record}`,
       createdBy: ({ record, at, by }: { record: string; at: string; by: string }) => `${record} · angelegt am ${at} von ${by}`,
       previous: "Vorheriger Datensatz",
@@ -141,7 +143,9 @@ export const recordsMessages = i18n.define({
       notANumber: "Das ist keine Zahl.",
       notAValue: ({ row, column }: { row: number; column: string }) => `Zeile ${row}: ${column} ist keine Zahl.`,
       cellPlaces: ({ row, column, places }: { row: number; column: string; places: number }) =>
-        places === 0 ? `Zeile ${row}: ${column} nimmt nur ganze Zahlen.` : `Zeile ${row}: ${column} hat höchstens ${places} Nachkommastellen.`,
+        places === 0
+          ? `Zeile ${row}: ${column} nimmt nur ganze Zahlen.`
+          : `Zeile ${row}: ${column} hat höchstens ${places} Nachkommastellen.`,
       tooManyPlaces: ({ places }: { places: number }) =>
         places === 0 ? "Nur ganze Zahlen." : places === 1 ? "Höchstens 1 Nachkommastelle." : `Höchstens ${places} Nachkommastellen.`,
       tooLong: "Zu lang für eine Zahl.",

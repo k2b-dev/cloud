@@ -80,7 +80,8 @@ export default function RecordsTable(props: RecordsTableProps) {
       new Date(`${value.slice(0, 10)}T00:00:00Z`),
     );
   };
-  const text = (field: Field, row: Row) => (field.type === "date" ? day(row[field.name], field.time) : valueText(field, row[field.name], props.words));
+  const text = (field: Field, row: Row) =>
+    field.type === "date" ? day(row[field.name], field.time) : valueText(field, row[field.name], props.words);
   const title = (row: Row) => recordTitle(props.table, row, props.words.titles);
   const final = (row: Row) => row.state === "final";
   const allSelected = () => props.rows.length > 0 && props.rows.every((row) => props.selected.has(row.id as number));
@@ -95,7 +96,8 @@ export default function RecordsTable(props: RecordsTableProps) {
     const field = fields().find((entry) => numeric(entry) && typeof row[entry.name] === "number");
     return field ? numberText(field, row[field.name], props.words.locale) : "";
   };
-  const groupField = () => fields().find((field) => field.name === props.grouped) ?? props.table.fields.find((field) => field.name === props.grouped);
+  const groupField = () =>
+    fields().find((field) => field.name === props.grouped) ?? props.table.fields.find((field) => field.name === props.grouped);
   const groupKey = (row: Row) => (props.grouped ? JSON.stringify(row[props.grouped] ?? null) : "");
   const groupLabel = (key: unknown) => {
     if (key === null || key === undefined || key === "") return props.t.without({ field: groupField() ? labelOf(groupField()!) : "" });

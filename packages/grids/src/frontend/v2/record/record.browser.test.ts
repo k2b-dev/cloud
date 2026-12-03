@@ -114,7 +114,11 @@ describe("Datensatz", () => {
       expect(calls).toHaveLength(1);
       expect(calls[0]).toMatchObject({ method: "PATCH", body: { revision: 0 } });
       // computed columns are the base's to compute: the page sends what a person typed
-      expect((calls[0]!.body as { values: { positionen: object[] } }).values.positionen[3]).toEqual({ bezeichnung: "Schlauch 28 Zoll", menge: 1000, einzelpreis: 124_000 });
+      expect((calls[0]!.body as { values: { positionen: object[] } }).values.positionen[3]).toEqual({
+        bezeichnung: "Schlauch 28 Zoll",
+        menge: 1000,
+        einzelpreis: 124_000,
+      });
       expect(Object.keys((calls[0]!.body as { values: object }).values)).toEqual(["positionen"]);
       expect((await own.engine.get("rechnungen", own.ids.get("re-mia")!))?.netto).toBe(23_596);
       expect(errors).toEqual([]);

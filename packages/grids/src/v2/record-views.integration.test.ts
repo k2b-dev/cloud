@@ -123,7 +123,12 @@ describe("Grids v2 table and record pages", () => {
     expect(second.record.revision).toBe(1);
 
     const table = must(
-      await tableView(base.id, "auftraege", () => ({ filters: [{ field: "betrag", min: 1_000 }], sort: { field: "betrag", direction: "desc" } }), anna.caller),
+      await tableView(
+        base.id,
+        "auftraege",
+        () => ({ filters: [{ field: "betrag", min: 1_000 }], sort: { field: "betrag", direction: "desc" } }),
+        anna.caller,
+      ),
     );
     expect([table.page.matching, table.page.rows.map((row) => row.titel)]).toEqual([2, ["Inspektion", "Bremsen"]]);
     expect(table.page.titles.kunde).toEqual({ [String(mia.id)]: "Mia" });
@@ -143,7 +148,9 @@ describe("Grids v2 table and record pages", () => {
     // Without a grant the base does not exist for the caller; a reader sees the pages.
     const hidden = await recordView(base.id, "auftraege", String(ids[0]), ben.caller);
     expect(hidden.ok ? 200 : hidden.error.status).toBe(404);
-    must(await grantBaseAccess({ baseId: base.id, principal: { type: "user", userId: ben.user.id }, permission: "read", caller: anna.caller }));
+    must(
+      await grantBaseAccess({ baseId: base.id, principal: { type: "user", userId: ben.user.id }, permission: "read", caller: anna.caller }),
+    );
     expect(must(await tableView(base.id, "auftraege", () => ({}), ben.caller)).base.permission).toBe("read");
     const missing = await recordView(base.id, "auftraege", "999", anna.caller);
     expect(missing.ok ? 200 : missing.error.status).toBe(404);

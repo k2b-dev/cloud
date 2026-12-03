@@ -63,7 +63,9 @@ export function parseNumberInput(text: string, locale: string, scale: number): N
 
 /** A scaled integer as its plain decimal digits ("2500" at scale 3 → "2.500"). */
 export const scaledText = (value: number, scale: number) => {
-  const digits = Math.abs(value).toString().padStart(scale + 1, "0");
+  const digits = Math.abs(value)
+    .toString()
+    .padStart(scale + 1, "0");
   const whole = digits.slice(0, digits.length - scale);
   return `${value < 0 ? "-" : ""}${whole}${scale > 0 ? `.${digits.slice(digits.length - scale)}` : ""}`;
 };
