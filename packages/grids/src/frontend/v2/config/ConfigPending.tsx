@@ -56,9 +56,9 @@ export default function ConfigPending(props: { base: Base; config: TableConfig; 
             <div class="gv-cfg">
               <ConfigHead locale={locale()} base={base()} table={{ ...config(), fields: config().fields.length }} tab={props.tab} />
             </div>
+            <Empty icon="hammer" text={t().pendingTab} />
           </DesktopOnly>
         </Canvas>
-        <Empty icon="hammer" text={t().pendingTab} />
       </Pane>
     </GridsV2Frame>
   );

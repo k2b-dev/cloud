@@ -207,6 +207,12 @@ describe("Konfiguration › Felder", () => {
       await tab.getByText("Tabellen richtest du am Computer ein.").waitFor();
       await tab.getByRole("list", { name: "Felder" }).waitFor({ state: "hidden" });
       await shoot(tab, "config-phone-light-390");
+      // a tab still being built says the same sentence and nothing else
+      await tab.goto(`${tab.url().split("?")[0]}/regeln`);
+      await tab.getByText("Tabellen richtest du am Computer ein.").waitFor();
+      await settled(tab);
+      expect(await tab.getByText("Dieser Bereich entsteht noch.").filter({ visible: true }).count()).toBe(0);
+      await shoot(tab, "config-pending-phone-light-390");
       expect(errors).toEqual([]);
     } finally {
       await context.close();
