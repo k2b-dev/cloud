@@ -6,21 +6,13 @@ import { createSignal, For, type JSX, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { BaseSummary, FileEntry, MarkedEntry } from "../../contracts";
 import { baseLabel } from "../base-label";
-import { type PreviewVariant, previewSource, previewUrl } from "../preview-client";
+import { previewSource } from "../preview-client";
 import { activityUrl, filesUrl } from "../urls";
-import { entrySign } from "../v2/entry-sign";
+import { entrySign, pictureOf } from "../v2/entry-sign";
 import { createAction, FilesNav } from "../v2/files-nav";
 import { storageIcon } from "../v2/files-places";
 import { type StartMessages, useStartMessages } from "./start-messages";
 import { FAVORITES_ROW, type FilesStartProps, type StartNews, type StartRow } from "./start-model";
-
-/**
- * The picture of a thing from Files' preview service, for the kinds it draws as a picture (photos, PDFs, Office
- * documents). The address carries the version, so the browser keeps it; one still being drawn answers without a
- * picture, and the thing's sign stands in its place until the next visit.
- */
-export const pictureOf = (baseId: string, entry: FileEntry, size: PreviewVariant) =>
-  ["image", "pdf", "office"].includes(previewSource(entry) ?? "") ? previewUrl(baseId, entry, size) : undefined;
 
 const parentOf = (path: string) => path.split("/").slice(0, -1).join("/");
 /** A file opens beside its folder; a folder opens itself. */

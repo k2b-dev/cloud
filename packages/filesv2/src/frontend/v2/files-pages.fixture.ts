@@ -162,6 +162,8 @@ const sharesProps = (patch: Partial<FilesSharesProps>): FilesSharesProps => ({
   tab: "active",
   open: null,
   access: null,
+  openEntries: {},
+  q: "",
   now: fixtureNow,
   timeZone: "Europe/Berlin",
   ...patch,
@@ -173,6 +175,21 @@ export const trashStates: Record<string, () => FilesTrashProps> = {
 };
 export const sharesStates: Record<string, () => FilesSharesProps> = {
   freigaben: () => sharesProps({}),
-  "freigabe-offen": () => sharesProps({ open: shareItems[1]!, access: frontAccess }),
+  "freigabe-offen": () =>
+    sharesProps({
+      open: shareItems[1]!,
+      access: frontAccess,
+      openEntries: {
+        [`${kitchen}/Ansicht Front Eiche.jpg`]: {
+          name: "Ansicht Front Eiche.jpg",
+          path: `${kitchen}/Ansicht Front Eiche.jpg`,
+          directory: false,
+          size: 4_200_000,
+          modified: "2026-12-01T08:00:00Z",
+          revision: "r-front",
+        },
+      },
+    }),
+  "freigaben-suche": () => sharesProps({ q: "Angebot" }),
   "freigaben-beendet": () => sharesProps({ tab: "ended" }),
 };

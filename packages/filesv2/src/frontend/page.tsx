@@ -131,6 +131,7 @@ export default ssr<AuthContext>(async (c) => {
     const shared = await loadShares(requestCall(c), {
       tab: c.req.query("tab") === "ended" ? "ended" : "active",
       open: c.req.query("share") ?? null,
+      q: c.req.query("q") ?? "",
       now: new Date().toISOString(),
       timeZone: getTimeZone(c),
     }).catch(() => null);

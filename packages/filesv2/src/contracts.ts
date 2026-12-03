@@ -214,6 +214,11 @@ export type ShareView = {
   base: { id: string; name: string; kind?: BaseKind; owner?: MachineOwner };
   scope: string;
   items: string[];
+  /**
+   * What the link shares as it was recorded when it was made, base-relative, with its kind; absent for links made before
+   * kinds were recorded. A thing may have changed since; its current state comes from reading it.
+   */
+  targets?: { path: string; directory: boolean }[];
   createdBy: string;
   createdByKind?: "standalone" | "agent";
   createdAt: string;

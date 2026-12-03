@@ -102,6 +102,20 @@ const shareView = async (row: ShareRow, binding: Binding | null, url: string | n
     },
     scope: row.scope,
     items: row.items,
+    // what it shares with its kind as recorded when the link was made, base-relative; older links recorded none
+    ...(row.target_snapshots
+      ? {
+          targets: row.target_snapshots.flatMap((target) => {
+            const path =
+              target.path === row.base_path
+                ? ""
+                : target.path.startsWith(`${row.base_path}/`)
+                  ? target.path.slice(row.base_path.length + 1)
+                  : null;
+            return path === null ? [] : [{ path, directory: target.directory }];
+          }),
+        }
+      : {}),
     createdBy: row.created_by_name,
     ...(row.created_by_kind === "service_account"
       ? {

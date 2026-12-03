@@ -1,5 +1,5 @@
 import type { ShareAccessCounts } from "../../activity-contracts";
-import type { BaseSummary, BasesResult, SharePage, ShareView } from "../../contracts";
+import type { BaseSummary, BasesResult, FileEntry, SharePage, ShareView } from "../../contracts";
 
 /** The tab of the shares list: links that still work, or those that expired or were revoked. */
 export type SharesTab = "active" | "ended";
@@ -16,6 +16,10 @@ export type FilesSharesProps = {
   open: ShareView | null;
   /** Its accesses of the last 30 days; null when they could not be read. */
   access: ShareAccessCounts | null;
+  /** The first things it shares as they are now (name, size, preview), by path; a missing one is not there. */
+  openEntries: Record<string, FileEntry>;
+  /** The search over the links, from the address (`q`). */
+  q: string;
   /** The server's time and zone, so the server and the browser show the same days and times. */
   now: string;
   timeZone: string;
@@ -23,3 +27,5 @@ export type FilesSharesProps = {
 
 /** Days the accesses of an open link reach back, today included. */
 export const ACCESS_DAYS = 30;
+/** Things of an open link read with their size and preview; the rest stand by name. */
+export const CONTENT_SHOWN = 5;
