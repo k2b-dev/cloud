@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -344,7 +344,14 @@ test("new browser files and heavier unit suites grow the measured matrix without
   expect(() => measuredShardCount("webkit", suites(1), { ...weights, browser: { measured: 661 } })).toThrow("one suite exceeds");
 });
 
-test("the real graph plans shards that fit the target for every single workspace", async () => {
+// One discovery of the repository's integration suites, filtered per selection as the runner filters them: a discovery
+// per workspace ran two processes each and could pass the test's deadline in CI.
+let integrationSnapshot: TestSuite[] = [];
+beforeAll(async () => {
+  integrationSnapshot = await integrationSuites("all");
+});
+
+test("the real graph plans shards that fit the target for every single workspace", () => {
   for (const dir of real.keys()) {
     const selected = affectedWorkspaces([`${dir}/x`], real);
     if (selected === "all") {
@@ -352,7 +359,7 @@ test("the real graph plans shards that fit the target for every single workspace
       continue;
     }
     expect(selected).toContain(dir);
-    const integration = await integrationSuites(selected);
+    const integration = selectSuites(integrationSnapshot, { integration: true, exclude: "grids", workspaces: selected }, workspaceRoot);
     for (const kind of ["unit", "webkit", "integration"] as const) {
       const shards = kind === "integration" ? shardsFor(kind, selected, real, undefined, integration) : shardsFor(kind, selected, real);
       expect(shards.length).toBeGreaterThan(0);
