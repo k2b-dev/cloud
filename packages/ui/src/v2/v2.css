@@ -9037,10 +9037,11 @@
   padding-bottom: 0;
 }
 /* the heading's tile: the section's sign in the app's colour (`MenuSection icon`) */
-.k2-ui .k2-mh:has(> .k2-mh-tile) {
+/* with its tile the heading stands on the entries' sign line, also where the entries have signs */
+.k2-ui .k2-menu .k2-mh:has(> .k2-mh-tile) {
   align-items: center;
   gap: 8px;
-  padding-left: 8px;
+  padding-inline-start: 6px;
 }
 .k2-ui .k2-mh-tile {
   flex: none;
