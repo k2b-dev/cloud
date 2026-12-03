@@ -1008,8 +1008,9 @@ const SplitBody = (props: {
       width,
       value: () => moving.size?.() ?? width.default,
       onChange: (px) => moving.resize?.(px),
-      // back to the default, and a kept width is forgotten (`persist`)
-      onReset: () => moving.resize?.(undefined),
+      // where the width is kept (`persist`): back to the default, and the kept width is forgotten; elsewhere Enter puts
+      // the default back within the room there is
+      onReset: moving.persistence ? () => moving.resize?.(undefined) : undefined,
       rest: width.narrow === undefined ? undefined : { on: () => moving.size?.() === undefined, back: () => moving.resize?.(undefined) },
       direction: () => (moving === right ? -1 : 1),
       measure: () => {

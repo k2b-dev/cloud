@@ -112,7 +112,14 @@ for (const attached of [false, true])
         await page.mouse.up();
         await settled(page);
       }
-      expect(await load()).not.toEqual(defaults);
+      const dragged = await geometry(page);
+      expect(dragged).not.toEqual(defaults);
+      // WebKit keeps a cookie a moment after the page wrote it: the store agrees with the page before the reload
+      for (const name of ["k2_widths_orders", "k2_widths_order-lines"]) {
+        const kept: unknown = JSON.parse(decodeURIComponent((await storedCookie(page, name))?.value ?? "[]"));
+        expect(Array.isArray(kept) && kept.some((value) => typeof value === "number")).toBe(true);
+      }
+      expect(await load()).toEqual(dragged);
       // the pane's grip by a double click, the column's by Enter
       await page.locator(grips[0]!).dblclick();
       await page.locator(grips[1]!).focus();
