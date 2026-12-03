@@ -1,6 +1,7 @@
 import { type PickedPrincipal, PrincipalPicker } from "@k2b/cloud/access/v2";
 import type { Principal } from "@k2b/cloud/contracts";
 import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
+import { showFileDialog } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import {
   Avatar,
@@ -71,8 +72,8 @@ export type RecordScreenProps = {
 /** What the draft holds: the values of the fields a person writes, as the engine stores them. */
 type Values = Record<string, unknown>;
 
-/** Fields a person writes on the record page; the others Grids computes, assigns or keeps (files come with their upload). */
-const writable = (field: EngineField) => !computed(field) && field.type !== "file" && field.type !== "app" && field.type !== "refsum";
+/** Fields a person writes on the record page; the others Grids computes or assigns, and app objects come from their app. */
+const writable = (field: EngineField) => !computed(field) && field.type !== "app" && field.type !== "refsum";
 
 const valuesOf = (table: ViewTable, row: Row | null): Values =>
   Object.fromEntries(table.fields.filter(writable).map((field) => [field.name, row?.[field.name] ?? (field.type === "list" ? [] : null)]));
@@ -422,16 +423,7 @@ export default function RecordScreen(props: RecordScreenProps) {
           <dd class={preview()[name] ? "gv-mono" : "gv-muted"}>{preview()[name] ? String(preview()[name]) : t().numberOnFinalise}</dd>
         </Match>
         <Match when={cell.field.type === "file"}>
-          <dd>
-            <Show when={fileName(preview()[name])} fallback={<span class="gv-muted">–</span>}>
-              {(file) => (
-                <span class="gv-fchip">
-                  <i class="ti ti-file" aria-hidden="true" />
-                  {file()}
-                </span>
-              )}
-            </Show>
-          </dd>
+          <FileValue field={cell.field} />
         </Match>
         <Match when={!writable(cell.field)}>
           <dd class="gv-cv">{valueText(cell.field, preview()[name], words()) || "–"}</dd>
@@ -547,6 +539,70 @@ export default function RecordScreen(props: RecordScreenProps) {
           {(list) => <ListValue field={list() as Extract<EngineField, { type: "list" }>} />}
         </Match>
       </Switch>
+    );
+  };
+
+  /**
+   * A file field: the stored file as a chip that downloads it, a file chosen since as its name until the record is
+   * saved; "Datei hinzufügen" stores the bytes in the base at once and the save sets the field.
+   */
+  const FileValue = (cell: { field: EngineField }) => {
+    const name = cell.field.name;
+    const upload = mutation.create<{ ref: string }, File>({
+      mutation: (file) => recordsApi.upload(props.base.id, props.table.id, name, file),
+      onSuccess: (file) => {
+        if (refusal()?.field === name) setRefusal(undefined);
+        draft.set(name, file.ref);
+      },
+      onError: (error) =>
+        setRefusal({
+          message: error instanceof RecordsApiError && error.status === 413 ? t().fileTooLarge : t().uploadFailed,
+          field: name,
+        }),
+    });
+    const choose = async () => {
+      const file = await showFileDialog({}).catch(() => undefined);
+      if (file) await upload.mutate(file);
+    };
+    const value = () => draft.value()[name];
+    // a stored file downloads from its record; one chosen since is not stored in the record yet
+    const stored = () => row() !== null && value() !== null && value() === draft.stored()[name];
+    return (
+      <dd data-gv-field={name}>
+        <Show when={fileName(value())}>
+          {(file) => (
+            <Show
+              when={stored()}
+              fallback={
+                <span class="gv-fchip">
+                  <i class="ti ti-file" aria-hidden="true" />
+                  {file()}
+                </span>
+              }
+            >
+              <a class="gv-fchip" href={recordsApi.download(props.base.id, props.table.id, String(row()?.id), name)} download={file()}>
+                <i class="ti ti-file-download" aria-hidden="true" />
+                {file()}
+              </a>
+            </Show>
+          )}
+        </Show>
+        <Show
+          when={!locked()}
+          fallback={
+            <Show when={!fileName(value())}>
+              <span class="gv-muted">–</span>
+            </Show>
+          }
+        >
+          <Button variant="ghost" icon="upload" busy={upload.loading()} onClick={() => void choose()}>
+            {fileName(value()) ? t().replaceFile : t().addFile}
+          </Button>
+          <Show when={fileName(value())}>
+            <Button variant="ghost" icon="x" label={t().removeFile({ field: labelOf(cell.field) })} onClick={() => draft.set(name, null)} />
+          </Show>
+        </Show>
+      </dd>
     );
   };
 

@@ -225,6 +225,33 @@ describe("Datensatz", () => {
     }
   }, 60_000);
 
+  test("a file is stored at once, set by the save, and then downloads from its record", async () => {
+    const own = await werkstattEngine();
+    const calls: Calls = [];
+    const { context, tab, errors } = await open(mia(own.ids), wide, own.engine, calls);
+    try {
+      const field = tab.locator('[data-gv-field="pdf"]');
+      const [chooser] = await Promise.all([
+        tab.waitForEvent("filechooser"),
+        field.getByRole("button", { name: "Datei hinzufügen" }).click(),
+      ]);
+      await chooser.setFiles({ name: "rechnung-mia.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7 Mia") });
+      await field.getByText("rechnung-mia.pdf").waitFor();
+      expect(await bar(tab).innerText()).toContain("1 Änderung");
+      await bar(tab).getByRole("button", { name: "Speichern" }).click();
+      await bar(tab).waitFor({ state: "detached" });
+      expect(calls.map((call) => call.method)).toEqual(["POST", "PATCH"]);
+      const ref = (calls[1]!.body as { values: { pdf: string } }).values.pdf;
+      expect(ref).toMatch(/^file:[0-9a-f]{64}:rechnung-mia\.pdf$/);
+      const link = field.getByRole("link", { name: "rechnung-mia.pdf" });
+      const download = await tab.evaluate(async (href) => (await fetch(href)).text(), (await link.getAttribute("href"))!);
+      expect(download).toBe("%PDF-1.7 Mia");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("on the phone the rows are a list; a row opens to edit and Fertig applies it", async () => {
     const { context, tab, errors } = await open(mia(), phone);
     try {

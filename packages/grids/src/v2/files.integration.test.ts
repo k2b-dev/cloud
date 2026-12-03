@@ -1,0 +1,135 @@
+import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { sql } from "@k2b/cloud";
+import type { User } from "@k2b/cloud/contracts";
+import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
+import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
+import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { testUuid } from "../integration-test-utils";
+import type { BaseCaller } from "./access";
+import { grantBaseAccess } from "./access";
+import { createBase, deleteBase } from "./bases";
+import { readFile, uploadFile } from "./files";
+import { createRecord, getRecord } from "./records";
+import { addTable, changeFields } from "./tables";
+
+// Files of Grids v2 on rsql: a file larger than one rsql request goes in blocks and comes back byte for byte through
+// the record that names it; Write uploads, Read downloads; a download costs Postgres its permission check (DATA-13).
+
+const baseTest = testFor("database", "valkey", "rsql");
+
+const person = (id: string, name: string): { user: User; caller: BaseCaller } => {
+  const user: User = {
+    id,
+    uid: `v2-files-${id}`,
+    roles: ["user"],
+    provider: "local",
+    profile: "user",
+    givenname: name,
+    sn: "Test",
+    displayName: `${name} Test`,
+    mail: null,
+    avatarHash: null,
+    accountExpires: null,
+    lastLoginLocal: null,
+    memberofGroup: [],
+    memberofGroupIds: [],
+    manages: [],
+    managesGroupIds: [],
+    ipa: null,
+  };
+  return { user, caller: { actor: { kind: "user", user }, accessSubject: { type: "user", userId: id }, locale: "de" } };
+};
+
+const must = <T>(result: { ok: true; data: T } | { ok: false; error: { message: string } }): T => {
+  if (!result.ok) throw new Error(result.error.message);
+  return result.data;
+};
+
+describe("Grids v2 files", () => {
+  const created: string[] = [];
+  const anna = person(testUuid(), "Anna");
+  const ben = person(testUuid(), "Ben");
+  let database: Awaited<ReturnType<typeof useMigratedDatabase>> | undefined;
+
+  beforeAll(async () => {
+    if (!testInfra.database || !testInfra.rsql) return;
+    database = await useMigratedDatabase("grids_v2_files");
+    clearProcessApplicationId();
+    bindProcessApplicationId("grids");
+    const url = new URL(requireInfraUrl("rsql"));
+    await writeKey("rsql.url", url.toString().replace(/\/+$/, ""));
+    await writeKey("rsql.api_token", process.env.RSQL_API_TOKEN ?? "cloud-code-test-token");
+    await writeKey("rsql.allowed_targets", [url.hostname]);
+    await invalidateSettingsCache(["rsql.url", "rsql.api_token", "rsql.allowed_targets"]);
+    for (const { user } of [anna, ben])
+      await sql`INSERT INTO auth.users (id, uid, provider, profile, display_name, given_name, sn)
+        VALUES (${user.id}::uuid, ${user.uid}, 'local', 'user', ${user.displayName}, ${user.givenname}, ${user.sn})`;
+  }, 120_000);
+
+  afterAll(async () => {
+    if (!testInfra.database || !testInfra.rsql) return;
+    for (const id of created) await deleteBase(id, anna.caller).catch(() => undefined);
+    clearProcessApplicationId();
+    await database?.drop();
+  });
+
+  baseTest("a file larger than one rsql request is stored in blocks and read back through its record", async () => {
+    const base = must(await createBase({ name: "Belege" }, anna.caller));
+    created.push(base.id);
+    const version = must(await addTable(base.id, { version: base.schemaVersion, name: "Belege" }, anna.caller)).schemaVersion;
+    must(
+      await changeFields(
+        base.id,
+        "belege",
+        {
+          version,
+          fields: [
+            { id: "titel", name: "Titel", type: "text" },
+            { id: "scan", name: "Scan", type: "file" },
+          ],
+        },
+        anna.caller,
+      ),
+    );
+    // 2.5 MiB: more than two rsql requests of 1 MiB, also after hex
+    const bytes = Uint8Array.from({ length: 2.5 * 1024 * 1024 }, (_, index) => (index * 31 + (index >> 12)) % 256);
+    const file = must(
+      await uploadFile(base.id, { table: "belege", field: "scan", name: "scan.pdf", type: "application/pdf", bytes }, anna.caller),
+    );
+    const record = must(await createRecord(base.id, "belege", { titel: "Taxi", scan: file.ref }, anna.caller)).record;
+    must(
+      await grantBaseAccess({ baseId: base.id, principal: { type: "user", userId: ben.user.id }, permission: "read", caller: anna.caller }),
+    );
+
+    // A reader reads it and cannot store one; a file already stored is not stored again.
+    const read = must(await readFile(base.id, { table: "belege", record: String(record.id), field: "scan" }, ben.caller));
+    expect([read.name, read.type, read.size]).toEqual(["scan.pdf", "application/pdf", bytes.byteLength]);
+    expect(new Uint8Array(await new Response(read.stream()).arrayBuffer())).toEqual(bytes);
+    const denied = await uploadFile(
+      base.id,
+      { table: "belege", field: "scan", name: "x", type: "", bytes: bytes.subarray(0, 10) },
+      ben.caller,
+    );
+    expect(denied.ok ? 200 : denied.error.status).toBe(403);
+    expect(must(await getRecord(base.id, "belege", String(record.id), ben.caller)).record.scan).toBe(file.ref);
+
+    // Larger than the installation takes (grids.max_file_size_mb, 10 by default): refused before the base sees it.
+    const large = await uploadFile(
+      base.id,
+      { table: "belege", field: "scan", name: "gross.bin", type: "", bytes: new Uint8Array(10 * 1024 * 1024 + 1) },
+      anna.caller,
+    );
+    expect(large.ok ? 200 : [large.error.status, large.error.code]).toEqual([413, "FILE_TOO_LARGE"]);
+
+    // Postgres per download (DATA-13): the permission check alone, however many blocks the file has.
+    const meter = await meterSql();
+    try {
+      expect(
+        await meter.during(() => readFile(base.id, { table: "belege", record: String(record.id), field: "scan" }, ben.caller)),
+      ).toHaveLength(1);
+    } finally {
+      await meter.close();
+    }
+  });
+});

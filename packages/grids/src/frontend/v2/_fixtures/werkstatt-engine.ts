@@ -4,6 +4,7 @@ import { MemoryHost } from "../../../engine/memory-store";
 import type { BaseSchema } from "../../../engine/model";
 import { type PageQuery, tablePage } from "../../../engine/page";
 import { GridsDbError } from "../../../engine/store";
+import { fileOfRecord, storeFile } from "../../../v2/files";
 import type { V2Person } from "../../../v2/people";
 import { readRecord } from "../../../v2/record-views";
 import { viewTable } from "../record-values";
@@ -220,6 +221,30 @@ export async function serveWerkstatt(tab: Tab, engine: GridsBase, calls: { metho
   await tab.route("**/api/grids/v2/bases/werkstatt/tables/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
+    const [table = "", kind, record, field] = url.pathname.split("/").slice(7);
+    if (kind === "files") {
+      if (request.method() === "POST") {
+        const form = await new Response(new Uint8Array(request.postDataBuffer() ?? []), {
+          headers: { "content-type": request.headers()["content-type"] ?? "" },
+        }).formData();
+        const file = form.get("file");
+        if (!(file instanceof File)) return route.fulfill({ status: 400, json: { message: "no file" } });
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        calls.push({ method: "POST", path: url.pathname, body: { field: form.get("field"), name: file.name, size: bytes.byteLength } });
+        const stored = await storeFile(
+          engine,
+          { table, field: String(form.get("field")), name: file.name, type: file.type, bytes },
+          anna.id,
+        );
+        return route.fulfill(stored.ok ? { json: stored.data } : { status: stored.error.status, json: { message: stored.error.message } });
+      }
+      const read = await fileOfRecord(engine, { table, record: record ?? "", field: field ?? "" });
+      if (!read.ok) return route.fulfill({ status: read.error.status, json: { message: read.error.message } });
+      return route.fulfill({
+        body: Buffer.from(await new Response(read.data.stream()).arrayBuffer()),
+        headers: { "content-type": read.data.type, "content-disposition": `attachment; filename="${read.data.name}"` },
+      });
+    }
     const body = request.postData() ? JSON.parse(request.postData()!) : null;
     if (request.method() !== "POST" || !url.pathname.endsWith("/query")) calls.push({ method: request.method(), path: url.pathname, body });
     const { status, json } = await answer(engine, request.method(), url.pathname, url.searchParams, body);

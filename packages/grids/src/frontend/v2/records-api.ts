@@ -1,6 +1,7 @@
 import type { LookupItem } from "@k2b/ui/v2/list-query";
 import { hc } from "hono/client";
 import { z } from "zod";
+import type v2FilesApi from "../../api/v2-files";
 import type v2RecordsApi from "../../api/v2-records";
 import type { Row } from "../../engine/base";
 import type { PageQuery } from "../../engine/page";
@@ -24,6 +25,9 @@ const RefusalSchema = z
 
 const client = (base: string, table: string) =>
   hc<typeof v2RecordsApi>(`/api/grids/v2/bases/${encodeURIComponent(base)}/tables/${encodeURIComponent(table)}/records`);
+
+const files = (base: string, table: string) =>
+  hc<typeof v2FilesApi>(`/api/grids/v2/bases/${encodeURIComponent(base)}/tables/${encodeURIComponent(table)}/files`);
 
 const failed = async (response: { status: number; statusText: string; json: () => Promise<unknown> }): Promise<never> => {
   const body = RefusalSchema.parse(await response.json().catch(() => ({})));
@@ -57,6 +61,15 @@ export const recordsApi = {
     });
     if (!response.ok) return failed(response);
   },
+  /** Stores a file for a file field and answers its reference, which the record's next save sets. */
+  upload: async (base: string, table: string, field: string, file: File) => {
+    const response = await files(base, table).index.$post({ param: { id: base, table }, form: { field, file } });
+    if (!response.ok) return failed(response);
+    return response.json();
+  },
+  /** Where a stored file of a record downloads from. */
+  download: (base: string, table: string, record: string, field: string) =>
+    `/api/grids/v2/bases/${encodeURIComponent(base)}/tables/${encodeURIComponent(table)}/files/${encodeURIComponent(record)}/${encodeURIComponent(field)}`,
   /**
    * Records of `table` whose title field holds `search`, ordered by it, as a reference filter or picker offers them;
    * a table without a title field offers its newest records by number.
