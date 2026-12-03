@@ -152,24 +152,31 @@ import "@k2b/editor/field.css";
 ```
 
 - **Reading.** The first picture, also the server's, is the Markdown as
-  `Prose` in a frame as high as the editor will be. The formatting bar
-  stands there already, dimmed, with "Click to edit".
-- **Starting to edit.** A click, <kbd>Tab</kbd> then <kbd>Enter</kbd> or
-  <kbd>Space</kbd>, or any typed key loads the editor in the same place. The
-  bar says "Loading editor …" meanwhile, and keys typed then arrive in the
-  editor. A click puts the caret at the words clicked; otherwise the caret
-  goes to the end.
+  `Prose` in a frame as high as the editor will be. The text reads as text
+  for assistive technology. The formatting bar stands there already, dimmed,
+  with the field's edit button ("Click to edit", named "Edit Instructions").
+- **Starting to edit.** A click in the text, or <kbd>Tab</kbd> to the edit
+  button and then <kbd>Enter</kbd>, <kbd>Space</kbd>, or any typed key, loads
+  the editor in the same place. The bar says "Loading editor …" meanwhile.
+  What the person types then, with <kbd>Space</kbd>, <kbd>Enter</kbd>, and
+  <kbd>Backspace</kbd>, changes the value at once: `onChange` reports it, so
+  a form counts the change, and the editor starts with it. A click puts the
+  caret at the words clicked (never in a link's address); otherwise the caret
+  goes to the end. The editor takes the focus only if the person has not
+  moved on to something else.
 - **No jump.** The frame, the bar (40 px), and the text area (`rows` lines of
   22 px) keep their height in every state. The editor writes in the type of
-  `Prose`, and the first words stay where they were read.
+  `Prose`, and every block stays where it was read.
 - **A failed load.** The bar says "Not loaded" with "Try again"; the text
   stays as it is. On a phone, the dimmed formats leave the bar to these words.
   The retry loads the code again.
 
-The editor's code loads once per page and serves every field on it. `disabled`
-shows the text only, and the editor never loads. `placeholder` is what an
-empty field says, and `maxLength` limits the text (100,000 characters by
-default). The field reads its words in the locale of the surrounding
+The editor's code loads once per page and serves every field on it. The field
+is controlled: a new `value` from the host, such as after "Discard", reaches
+an open editor, and the editor does not report it back. `disabled` shows the
+text only: the editor does not load, and an open editor takes no more input.
+`placeholder` is what an empty field says, and `maxLength` limits the text
+(100,000 characters by default), also while the editor loads. The field reads its words in the locale of the surrounding
 `LocaleProvider`, in English and German.
 
 The field needs the v2 stylesheet of `@k2b/ui` (`@k2b/ui/v2.css`), its text

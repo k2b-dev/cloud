@@ -11,6 +11,10 @@
   background: var(--k2-surface);
   overflow: hidden;
 }
+/* The frame holds the focus only while the editor loads; its ring is the one of focus-within. */
+.k2-mdfield:focus {
+  outline: none;
+}
 .k2-mdfield:focus-within {
   border-color: var(--k2-blue);
   box-shadow: 0 0 0 3px var(--k2-blue-ring);
@@ -57,6 +61,20 @@
   font: var(--k2-t-meta);
   color: var(--k2-n500);
   white-space: nowrap;
+}
+/* The edit button: the bar's quiet words, a button for the keyboard and for assistive technology. */
+.k2-mdfield-start {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.k2-mdfield-start:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: 2px;
 }
 .k2-mdfield-spin {
   width: 12px;

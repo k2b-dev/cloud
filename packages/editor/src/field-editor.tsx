@@ -2,10 +2,10 @@ import { HighlightStyle, syntaxHighlighting, syntaxTree } from "@codemirror/lang
 import { EditorSelection, type Range } from "@codemirror/state";
 import { Decoration, type DecorationSet, type EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
+import { createEffect, untrack } from "solid-js";
 import { markdownActions } from "./actions";
 import { Editor } from "./Editor";
 import { createEditor } from "./editor-state";
-import type { Spot } from "./field";
 import { Toolbar } from "./Toolbar";
 
 /** Bold text gets a class of its own, so the field's styles give it the weight of bold in Prose (field.css). */
@@ -59,21 +59,11 @@ const blocks = ViewPlugin.fromClass(
 
 const fieldType = [strong, blocks];
 
-/** Where the clicked words stand in the Markdown: their `nth` occurrence, plus the offset in them. */
-const placeOf = (markdown: string, spot: Spot | undefined) => {
-  if (!spot) return;
-  let index = -1;
-  for (let found = 0; found <= spot.nth; found++) {
-    index = markdown.indexOf(spot.text, index + 1);
-    if (index < 0) return;
-  }
-  return index + Math.min(spot.offset, spot.text.length);
-};
-
 /**
  * The editing half of `MarkdownField` (`field.tsx`), loaded with its first edit: the formatting bar where the field's
- * dimmed bar stood, and the editor in the frame's place. It takes the focus at once, with the caret where the person
- * clicked (or at the end), and adds the keys typed while it loaded.
+ * dimmed bar stood, and the editor in the frame's place. It starts with the field's value (with what was typed while it
+ * loaded) and the caret where the person left it, takes the focus only while the focus is still the field's, follows
+ * the host's value (such as after "Discard") without echoing it back, and takes no input while `readOnly`.
  */
 export function FieldEditor(props: {
   label: string;
@@ -81,13 +71,38 @@ export function FieldEditor(props: {
   onChange: (value: string) => void;
   placeholder?: string;
   maxLength: number;
+  readOnly: boolean;
   locale: string;
-  typed: string;
-  spot?: Spot;
-  onTaken: () => void;
+  /** Where the caret starts, in the Markdown. */
+  caret: number;
+  /** Whether the focus may move into the editor now: false once the person went on to something else. */
+  takesFocus: () => boolean;
 }) {
   const editor = createEditor();
   const actions = markdownActions(editor, props.locale);
+  let view: EditorView | undefined;
+  let following = false;
+  /** Brings the host's value into the editor as the smallest change, so the caret and the rest of the text stay. */
+  const follow = (next: string) => {
+    if (!view) return;
+    const current = view.state.doc.toString();
+    if (next === current) return;
+    let from = 0;
+    while (from < next.length && from < current.length && next[from] === current[from]) from++;
+    let end = current.length;
+    let nextEnd = next.length;
+    while (end > from && nextEnd > from && current[end - 1] === next[nextEnd - 1]) {
+      end--;
+      nextEnd--;
+    }
+    following = true;
+    try {
+      view.dispatch({ changes: { from, to: end, insert: next.slice(from, nextEnd) } });
+    } finally {
+      following = false;
+    }
+  };
+  createEffect(() => follow(props.value));
   return (
     <>
       <Toolbar
@@ -105,26 +120,27 @@ export function FieldEditor(props: {
           editor={editor}
           label={props.label}
           extensions={fieldType}
-          initialValue={props.value}
+          initialValue={untrack(() => props.value)}
           placeholder={props.placeholder}
           maxLength={props.maxLength}
+          readOnly={props.readOnly}
           mode="formatted"
           toolbar={false}
-          onChange={props.onChange}
+          onChange={(text) => {
+            if (!following) props.onChange(text);
+          }}
           onReady={(controller) => {
-            const view = controller.view;
+            view = controller.view;
+            // a value that changed while the editor started
+            follow(untrack(() => props.value));
+            const ready = controller.view;
+            const caret = props.caret;
+            const takesFocus = props.takesFocus;
             // The editor shows only once it stands (its host is hidden until then): place the caret and focus after.
             queueMicrotask(() => {
-              if (!view.dom.isConnected) return;
-              // The caret at the words the person clicked, found in the Markdown; else at the end.
-              const at = placeOf(view.state.doc.toString(), props.spot) ?? view.state.doc.length;
-              view.dispatch({
-                ...(props.typed ? { changes: { from: at, insert: props.typed } } : {}),
-                selection: EditorSelection.cursor(at + props.typed.length),
-                scrollIntoView: true,
-              });
-              props.onTaken();
-              view.focus();
+              if (!ready.dom.isConnected) return;
+              ready.dispatch({ selection: EditorSelection.cursor(Math.min(caret, ready.state.doc.length)), scrollIntoView: true });
+              if (takesFocus()) ready.focus();
             });
           }}
         />

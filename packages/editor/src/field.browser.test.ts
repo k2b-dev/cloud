@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page, Route } from "playwright";
 import { measureV2Layout } from "../../ui/src/v2/testing/measure-v2-layout";
+import { visibleCount } from "../../ui/src/v2/testing/visible";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../ui/test/browser";
 import { buildChunked } from "../test/field-chunks";
 
@@ -37,7 +38,7 @@ afterAll(async () => {
  * The page, with the editor's code held until `release`. While `failing`, every request for that code fails, as on a
  * lost connection, until `heal`.
  */
-const open = async (options: { failing?: boolean } = {}) => {
+const open = async (options: { failing?: boolean; hash?: string } = {}) => {
   const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
   page.setDefaultTimeout(5000);
   const errors = pageErrors(page);
@@ -52,7 +53,7 @@ const open = async (options: { failing?: boolean } = {}) => {
     if (name === "") {
       return route.fulfill({
         contentType: "text/html",
-        body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>html, body { margin: 0; }</style></head><body class="k2-ui k2b-ui"><div id="root"></div><script type="module" src="/field.browser-fixture.js"></script></body></html>`,
+        body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>html, body { margin: 0; }</style></head><body class="k2-ui k2b-ui"><div id="root"></div><input id="other" aria-label="Anderes Feld"><script type="module" src="/field.browser-fixture.js"></script></body></html>`,
       });
     }
     const code = files.get(name);
@@ -64,7 +65,7 @@ const open = async (options: { failing?: boolean } = {}) => {
     }
     return route.fulfill({ contentType: "text/javascript", body: code });
   });
-  await page.goto(`${ORIGIN}/`);
+  await page.goto(`${ORIGIN}/${options.hash ?? ""}`);
   await page.waitForFunction(() => window.__k2Mounted === true);
   await settled(page);
   const heal = () => {
@@ -150,14 +151,15 @@ test("a click loads the editor in the same place: the frame keeps its place and 
   }
 }, 30_000);
 
-test("by keyboard: Tab reaches the field and Enter opens the editor in it", async () => {
+test("by keyboard: Tab reaches the field's edit button and Enter opens the editor; the text itself reads as text", async () => {
   const { page, errors, release } = await open();
   try {
     await page.keyboard.press("Tab");
-    expect(await page.evaluate(() => document.activeElement?.classList.contains("k2-mdfield-read"))).toBe(true);
-    expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe(
-      "Anweisungen, Markdown. Enter zum Bearbeiten.",
-    );
+    expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Anweisungen bearbeiten");
+    expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("BUTTON");
+    // the text is no button: its words and structure stay for assistive technology
+    expect(await page.locator(".k2-mdfield-read").getAttribute("role")).toBeNull();
+    expect(await visibleCount(page.getByRole("listitem"))).toBe(4);
     await page.keyboard.press("Enter");
     await page.getByRole("status").getByText("Editor wird geladen …").waitFor();
     release();
@@ -170,18 +172,125 @@ test("by keyboard: Tab reaches the field and Enter opens the editor in it", asyn
   }
 }, 30_000);
 
-test("by keyboard: typing on the field opens the editor, and the keys typed while it loads arrive in it", async () => {
+test("typing on the edit button opens the editor; what is typed while it loads is the field's change at once (P1)", async () => {
   const { page, errors, release } = await open();
   try {
     await page.keyboard.press("Tab");
     await page.keyboard.type("Ok");
     await page.getByRole("status").getByText("Editor wird geladen …").waitFor();
+    // the host has it before the editor came, so a form counts the change
+    await page.waitForFunction(() => window.__k2Value?.endsWith("Ok") === true);
     release();
     await editing(page);
-    await page.waitForFunction(() => window.__k2Value?.endsWith("Ok") === true);
-    // The caret stands after them: the next key follows.
+    // the editor took it once, and the caret stands after it
+    expect(await page.evaluate(() => window.__k2Value?.split("Ok").length)).toBe(2);
     await page.keyboard.type("!");
     await page.waitForFunction(() => window.__k2Value?.endsWith("Ok!") === true);
+    expect(await page.evaluate(() => window.__k2Value?.split("Ok").length)).toBe(2);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("while the editor loads, Space, Enter and Backspace edit the text, and the editor goes on from there", async () => {
+  const { page, errors, release } = await open();
+  try {
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("Hallo");
+    await page.getByRole("status").getByText("Editor wird geladen …").waitFor();
+    await page.keyboard.press("Space");
+    await page.keyboard.type("Welt");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("xy");
+    await page.keyboard.press("Backspace");
+    await page.waitForFunction(() => window.__k2Value?.endsWith("Hallo Welt\nx") === true);
+    release();
+    await editing(page);
+    await page.keyboard.type("!");
+    await page.waitForFunction(() => window.__k2Value?.endsWith("Hallo Welt\nx!") === true);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("a value the host sets (Discard) reaches the open editor, and the next key does not bring the old text back (P1)", async () => {
+  const { page, errors, release } = await open();
+  try {
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    release();
+    await editing(page);
+    await page.keyboard.type(" Neu");
+    await page.waitForFunction(() => window.__k2Value?.endsWith(" Neu") === true);
+    const discarded = await page.evaluate(() => window.__k2Value!.slice(0, -" Neu".length));
+    // Discard: the host sets its stored value; the editor shows it and says nothing back
+    await page.evaluate((value) => {
+      window.__k2Value = undefined;
+      window.__k2SetValue!(value);
+    }, discarded);
+    await page.waitForFunction(() => !document.querySelector(".cm-content")?.textContent?.includes("Neu"));
+    expect(await page.evaluate(() => window.__k2Value)).toBeUndefined();
+    await page.keyboard.type("X");
+    await page.waitForFunction(() => window.__k2Value !== undefined);
+    expect(await page.evaluate(() => window.__k2Value)).not.toContain("Neu");
+    expect(await page.evaluate(() => window.__k2Value?.length)).toBe(discarded.length + 1);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("disabled takes effect on an open editor: it takes no more input", async () => {
+  const { page, errors, release } = await open();
+  try {
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    release();
+    await editing(page);
+    await page.evaluate(() => window.__k2SetDisabled!(true));
+    await page.waitForFunction(() => document.querySelector(".cm-content")?.getAttribute("contenteditable") === "false");
+    await page.locator(".cm-content").click();
+    await page.keyboard.type("Zu");
+    expect(await page.evaluate(() => window.__k2Value)).toBeUndefined();
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("a field the person went on to keeps the focus when the editor comes", async () => {
+  const { page, errors, release } = await open();
+  try {
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await page.getByRole("status").getByText("Editor wird geladen …").waitFor();
+    await page.locator("#other").focus();
+    release();
+    await page.locator(".cm-editor").waitFor();
+    await settled(page);
+    expect(await page.evaluate(() => document.activeElement?.id)).toBe("other");
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("maxLength holds for what is typed while the editor loads, and in the editor", async () => {
+  const length = 218;
+  const { page, errors, release } = await open({ hash: `#max=${length + 3}` });
+  try {
+    expect(await page.evaluate(() => document.querySelector(".k2-mdfield-read")?.textContent?.length ?? 0)).toBeGreaterThan(0);
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("abcdef");
+    await page.waitForFunction(() => window.__k2Value?.endsWith("abc") === true);
+    expect(await page.evaluate(() => window.__k2Value?.length)).toBe(length + 3);
+    release();
+    await editing(page);
+    await page.keyboard.type("gh");
+    await settled(page);
+    expect(await page.evaluate(() => window.__k2Value?.length)).toBe(length + 3);
     expect(errors).toEqual([]);
   } finally {
     await page.close();
