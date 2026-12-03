@@ -1,4 +1,4 @@
-import { createSignal, For, onCleanup, Show } from "solid-js";
+import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { useUiMessages } from "../intl/messages";
 import { announce } from "./announce";
 import { Button } from "./button";
@@ -36,6 +36,24 @@ const SAID_MS = 2000;
 export const Code = (props: CodeProps) => {
   const lines = () => props.children.split("\n");
   const copy = () => (props.copy === false ? undefined : (props.copy ?? { text: props.children, label: props.label }));
+  // where the text goes on beyond the block's edge (right, below), the block says so and that edge fades (v2.css)
+  let text: HTMLPreElement | undefined;
+  const mark = () => {
+    if (!text) return;
+    const more = `${text.scrollLeft + text.clientWidth < text.scrollWidth - 1 ? "x" : ""}${text.scrollTop + text.clientHeight < text.scrollHeight - 1 ? "y" : ""}`;
+    if (more) text.dataset.more = more;
+    else delete text.dataset.more;
+  };
+  onMount(() => {
+    const sizes = new ResizeObserver(mark);
+    if (text) sizes.observe(text);
+    onCleanup(() => sizes.disconnect());
+  });
+  // a terminal's output grows
+  createEffect(() => {
+    void props.children;
+    queueMicrotask(mark);
+  });
   return (
     <div
       class="k2-codeline"
@@ -44,7 +62,7 @@ export const Code = (props: CodeProps) => {
       style={custom({ "--k2-codeline-rows": props.terminal ? String(props.terminal.rows) : undefined })}
     >
       {/* the block scrolls by keyboard too: a word wider than the line, a terminal's earlier lines */}
-      <pre class="k2-codeline-text" role="group" aria-label={props.label} tabindex="0">
+      <pre ref={text} class="k2-codeline-text" role="group" aria-label={props.label} tabindex="0" onScroll={mark}>
         <For each={lines()}>
           {(line) => (
             <span class="k2-codeline-line">

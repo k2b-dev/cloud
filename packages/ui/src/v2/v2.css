@@ -12786,38 +12786,9 @@
 /* Code: a command, a line of code or a program's output in monospace, with its copy button at the top right. Words
    break between words only (each word is a span that keeps whole); a word wider than the line scrolls the block
    sideways; a wrapped line goes on 2ch further in. Where the text goes on beyond an edge (a long word to the right, a
-   terminal's further lines below), that edge fades out while there is more, as the end of a column does (`--k2-fade`):
-   a scroll-driven timeline sets the fade, so a block that does not scroll, or stands at its end, shows none. The
-   copy button tells its outcome in its own place (its sign and its name). */
-@property --k2-codeline-fade-x {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-@property --k2-codeline-fade-y {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-@keyframes k2-codeline-fade-x {
-  0%,
-  99.9% {
-    /* over the copy button's corner too: no word scrolls under it unseen */
-    --k2-codeline-fade-x: calc(var(--k2-h-control-small) + 20px);
-  }
-  100% {
-    --k2-codeline-fade-x: 0px;
-  }
-}
-@keyframes k2-codeline-fade-y {
-  0%,
-  99.9% {
-    --k2-codeline-fade-y: 32px;
-  }
-  100% {
-    --k2-codeline-fade-y: 0px;
-  }
-}
+   terminal's further lines below), that edge fades out while there is more (`data-more`, code.tsx), over the copy
+   button's corner too, so no word scrolls under it unseen. The copy button tells its outcome in its own place (its
+   sign and its name). */
 .k2-ui .k2-codeline {
   position: relative;
   min-width: 0;
@@ -12839,21 +12810,27 @@
   overflow-wrap: normal;
   word-break: normal;
   tab-size: 2;
-  -webkit-mask-image:
-    linear-gradient(to right, #000 calc(100% - var(--k2-codeline-fade-x)), transparent),
-    linear-gradient(#000 calc(100% - var(--k2-codeline-fade-y)), transparent);
-  -webkit-mask-composite: source-in;
-  mask-image:
-    linear-gradient(to right, #000 calc(100% - var(--k2-codeline-fade-x)), transparent),
-    linear-gradient(#000 calc(100% - var(--k2-codeline-fade-y)), transparent);
-  mask-composite: intersect;
-  animation:
-    k2-codeline-fade-x linear both,
-    k2-codeline-fade-y linear both;
-  animation-timeline: scroll(self inline), scroll(self block);
 }
 .k2-ui .k2-codeline:has(> .k2-codeline-copy) > .k2-codeline-text {
   padding-right: calc(var(--k2-h-control-small) + 12px);
+}
+.k2-ui .k2-codeline-text[data-more="x"] {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - var(--k2-h-control-small) - 20px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - var(--k2-h-control-small) - 20px), transparent);
+}
+.k2-ui .k2-codeline-text[data-more="y"] {
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 32px), transparent);
+  mask-image: linear-gradient(#000 calc(100% - 32px), transparent);
+}
+.k2-ui .k2-codeline-text[data-more="xy"] {
+  -webkit-mask-image:
+    linear-gradient(to right, #000 calc(100% - var(--k2-h-control-small) - 20px), transparent),
+    linear-gradient(#000 calc(100% - 32px), transparent);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(to right, #000 calc(100% - var(--k2-h-control-small) - 20px), transparent),
+    linear-gradient(#000 calc(100% - 32px), transparent);
+  mask-composite: intersect;
 }
 /* the ring stands on the block: the text's fade would mask a ring of its own */
 .k2-ui .k2-codeline-text:focus-visible {
