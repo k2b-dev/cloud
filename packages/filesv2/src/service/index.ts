@@ -2059,10 +2059,10 @@ export function createFilesService(
         if (!node.path.startsWith(`${current.target}/`) || node.path.slice(current.target.length + 1).includes("/"))
           throw new FilesError("unavailable", 503);
         if (!relative || relative.split("/")[0] === "trash") continue;
-        items.push({
-          ...fileEntry(current.inspection.summary, relative, node),
-          actions: await entryActions(current, node, node.path, create),
-        });
+        const actions = await entryActions(current, node, node.path, create);
+        // as the chooser and the search do: a FreeIPA entry the person cannot read is not listed, not even its name
+        if (current.inspection.candidate.area === "freeipa" && !actions.share) continue;
+        items.push({ ...fileEntry(current.inspection.summary, relative, node), actions });
       }
       if (input.facts === true || input.facts === "1") await listingFacts(current, items, page.items, input.signal);
       return {
