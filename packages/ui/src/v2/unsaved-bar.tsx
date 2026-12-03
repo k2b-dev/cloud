@@ -1,10 +1,11 @@
 import { protectUnsavedInput } from "@k2b/ssr/nav";
-import { type Accessor, createEffect, createSignal, on, onCleanup, onMount, Show } from "solid-js";
+import { type Accessor, createComputed, createEffect, createSignal, on, onCleanup, onMount, Show, useContext } from "solid-js";
 import { announce } from "./announce";
 import { Button } from "./button";
 import type { Draft } from "./draft";
 import { Dot } from "./marks";
 import { confirm } from "./overlays";
+import { PaneFloatContext } from "./pane-float";
 import { useUnsavedMessages } from "./unsaved-messages";
 
 /**
@@ -117,6 +118,13 @@ export const UnsavedBar = <T extends object>(props: UnsavedBarProps<T>) => {
       setSaving(false);
     }
   };
+
+  // while it shows it is the pane's one floating bar: a SelectionBar gives way to the status row
+  // (as it is made, also on the server, so the server's picture already shows the one bar)
+  const float = useContext(PaneFloatContext);
+  createComputed(() => {
+    if (shown() && float) onCleanup(float.holdUnsaved());
+  });
 
   // what was said goes with the changes that caused it
   createEffect(() => {

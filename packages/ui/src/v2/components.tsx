@@ -32,6 +32,7 @@ import type { NavDrop } from "./nav-drop";
 import type { NavFace } from "./nav-face";
 import type { NavTreeGroup } from "./nav-tree";
 import { useOverlayMessages } from "./overlay-messages";
+import { PaneFloatContext, type StatusSelection } from "./pane-float";
 import { useStatusToolbar } from "./status-toolbar";
 import type { Action, OnNavigate, Person, Status, TwoActions } from "./types";
 
@@ -939,9 +940,10 @@ export type StatusRowProps = {
   /**
    * While entries are selected the row becomes the bar of what can be done with them (rule 6): the count, the
    * actions, and the way out. The count is never cut; actions without room go whole into a "…" menu from the end,
-   * right after the last one in sight (the bar's fold), and the way out stays at the end of the bar.
+   * right after the last one in sight (the bar's fold), and the way out stays at the end of the bar. While the pane's
+   * `UnsavedBar` shows, the pane's `SelectionBar` puts what is chosen here by itself: one floating bar at a time.
    */
-  selection?: { count: string; actions: readonly Action[]; clear: Action };
+  selection?: StatusSelection;
 };
 
 /**
@@ -975,7 +977,10 @@ export const StatusRow = (props: StatusRowProps) => {
     query.addEventListener("change", follow);
     onCleanup(() => query.removeEventListener("change", follow));
   });
-  const selecting = createMemo(() => props.selection !== undefined);
+  // the pane's SelectionBar gives way to its UnsavedBar and hands what is chosen to this row
+  const float = useContext(PaneFloatContext);
+  const selection = createMemo(() => props.selection ?? (float?.unsaved() ? float.selection() : undefined));
+  const selecting = createMemo(() => selection() !== undefined);
   createEffect(() => {
     // both are read, so the fold starts again on the row's other end when a selection begins or ends
     const watch = selecting();
@@ -988,9 +993,9 @@ export const StatusRow = (props: StatusRowProps) => {
     });
   });
   return (
-    <div class="k2-bar" data-k2-part="StatusRow" data-status-row="" data-selecting={props.selection ? "" : undefined} ref={bar}>
+    <div class="k2-bar" data-k2-part="StatusRow" data-status-row="" data-selecting={selection() ? "" : undefined} ref={bar}>
       <Show
-        when={props.selection}
+        when={selection()}
         fallback={
           <>
             <div class="k2-bar-start">

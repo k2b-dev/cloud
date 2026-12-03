@@ -3,6 +3,7 @@
    other's source. */
 @import "./document-markdown.port.css";
 @import "./webhook-tester.port.css";
+@import "@k2b/speedtest/pane.css";
 @import "tailwindcss/utilities.css" layer(utilities);
 @source "../**/*.{ts,tsx}";
 @custom-variant dark (&:where(.dark, .dark *));

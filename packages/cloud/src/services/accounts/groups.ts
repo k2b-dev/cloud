@@ -187,12 +187,13 @@ export const update = async (params: { id: string; provider?: UserProvider; desc
   });
 };
 
-export const remove = async (params: { id: string; provider?: UserProvider }): Promise<MutationResult<void>> => {
+export const remove = async (params: { actor?: AccountsActor; id: string; provider?: UserProvider }): Promise<MutationResult<void>> => {
   const provider = params.provider ?? (await getGroup(params.id))?.provider;
   if (provider === "local") return localGroups.remove({ id: params.id });
   const serviceSession = await getServiceIpaSession();
   if (!serviceSession.ok) return serviceSession;
   return providers.ipa.groups.remove({
+    actor: params.actor,
     ipaSession: serviceSession.data,
     id: params.id,
   });
@@ -240,6 +241,7 @@ export const addMember = async (params: {
 };
 
 export const removeMember = async (params: {
+  actor?: AccountsActor;
   id: string;
   provider?: UserProvider;
   user?: string;
@@ -254,6 +256,7 @@ export const removeMember = async (params: {
   const serviceSession = await getServiceIpaSession();
   if (!serviceSession.ok) return serviceSession;
   return providers.ipa.groups.removeMember({
+    actor: params.actor,
     ipaSession: serviceSession.data,
     id: params.id,
     user: params.user,

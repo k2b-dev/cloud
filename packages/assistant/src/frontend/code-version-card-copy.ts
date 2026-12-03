@@ -61,7 +61,7 @@ export const codeVersionCardCopy = i18n.define({
     },
     de: {
       label: "Freigabe",
-      reworkShort: "Überarbeiten lassen",
+      reworkShort: "Überarbeiten",
       waiting: ({ version }) => `Version ${version} wartet auf einen Admin. Du bekommst Bescheid.`,
       waitingYou: ({ version }) => `Version ${version} wartet auf deine Freigabe.`,
       changes: ({ version, name }) => `${name} wünscht Änderungen an Version ${version}.`,

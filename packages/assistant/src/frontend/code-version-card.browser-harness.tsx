@@ -63,11 +63,19 @@ root.style.cssText = "max-width: 48rem; margin: 0 auto; padding: 24px 16px";
 if (!root.isConnected) (document.querySelector(".app-accent-scope") ?? document.body).append(root);
 await Promise.all(["400 14px 'Onest'", "500 14px 'Onest'", "16px tabler-icons"].map((font) => document.fonts.load(font)));
 
+/** A version that waits for an admin, until the person withdraws it. */
+const withdrawable = () => {
+  const snapshot = approvalSnapshot("waiting", locale);
+  if (withdrawn) snapshot.review!.status = "withdrawn";
+  return snapshot;
+};
 let finish: ((ok: boolean) => void) | undefined;
 let active = mode === "snapshot";
 let reads = 0;
 let finishCardRead: ((state: "failed" | "ready") => void) | undefined;
-if (mode === "interactive" || mode === "snapshot" || mode === "load-retry" || mode === "receipt") {
+let withdrawn = false;
+let finishWithdraw: ((ok: boolean) => void) | undefined;
+if (["interactive", "snapshot", "load-retry", "receipt", "withdraw"].includes(mode ?? "")) {
   window.fetch = Object.assign(
     async (input: RequestInfo | URL) => {
       const path = String(input);
@@ -88,10 +96,19 @@ if (mode === "interactive" || mode === "snapshot" || mode === "load-retry" || mo
                   codeId: "c_info01",
                   versionId: approvalVersionId,
                   state: "available",
-                  snapshot: approvalSnapshot(mode === "receipt" ? "replaced" : active ? "on" : "ready", locale),
+                  snapshot:
+                    mode === "withdraw"
+                      ? withdrawable()
+                      : approvalSnapshot(mode === "receipt" ? "replaced" : active ? "on" : "ready", locale),
                 },
           ],
         };
+      } else if (path.endsWith("/withdraw")) {
+        withdrawn = await new Promise<boolean>((resolve) => {
+          finishWithdraw = resolve;
+        });
+        if (!withdrawn) return new Response("{}", { status: 503 });
+        data = { withdrawn: true };
       } else if (path.endsWith("/activate")) {
         const ok = await new Promise<boolean>((resolve) => {
           finish = resolve;
@@ -187,7 +204,7 @@ render(
         <AssistantLiveProvider value={createAssistantLiveHub()}>
           {mode === "comparison" ? (
             <Comparison />
-          ) : mode === "interactive" || mode === "load-retry" ? (
+          ) : mode === "interactive" || mode === "load-retry" || mode === "withdraw" ? (
             <AssistantCodeVersionCard codeId="c_info01" versionId={approvalVersionId} number={1} timeZone="UTC" />
           ) : (
             <CodeVersionCardView model={model()} anchorId={`code-version-${approvalVersionId}`} onAction={() => {}} />
@@ -229,6 +246,7 @@ Object.assign(window, {
       setExtra(value);
   },
   finishActivation: (ok: boolean) => finish?.(ok),
+  finishWithdraw: (ok: boolean) => finishWithdraw?.(ok),
   finishCardRead: (state: "failed" | "ready") => finishCardRead?.(state),
   setRetired,
   snapshotBefore,

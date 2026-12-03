@@ -268,7 +268,11 @@ const measure = (entry: Watched, tabsMore: number): Found => {
 
 /** Measures the given bars in one pass: all writes, then all reads, then all writes again. */
 const fold = (bars: Iterable<Watched>) => {
-  const list = [...bars].filter((entry) => entry.bar.isConnected);
+  const all = [...bars].filter((entry) => entry.bar.isConnected);
+  // A bar inside another bar of this pass (a status row in the head's row) is measured after it, in a pass of its own:
+  // while the outer bar is measured, v2.css lays the inner one out at its whole width, which is not its room.
+  const inner = all.filter((entry) => all.some((other) => other !== entry && other.bar.contains(entry.bar)));
+  const list = all.filter((entry) => !inner.includes(entry));
   // the tabs' "Mehr" as it stands now: while measured the start shows every tab and no "Mehr"
   const mores = list.map(
     (entry) => entry.bar.querySelector<HTMLElement>(":scope > .k2-bar-start .k2-tab[data-k2-more]")?.getBoundingClientRect().width ?? 0,
@@ -313,6 +317,7 @@ const fold = (bars: Iterable<Watched>) => {
           ?.focus();
       });
   });
+  if (inner.length > 0) fold(inner);
 };
 
 let sizes: ResizeObserver | undefined;

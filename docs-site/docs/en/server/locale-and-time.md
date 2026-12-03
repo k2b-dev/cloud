@@ -142,6 +142,12 @@ The complete conventions for catalog placement, errors, SSR and islands,
 capabilities, widgets, notifications, email, and testing live in
 [Internationalize an application](/en/docs/build/internationalization).
 
+Core's administrator safeguard codes stay unchanged in transport. Its settings
+and self-service APIs localize their messages; Accounts uses the same text for
+account actions. When a built-in screen handles these codes directly, use
+`adminAuthorityErrorMessage(code, locale)` from `@k2b/cloud/shared`. It returns
+the English or German display message, or `undefined` for an unrelated code.
+
 
 
 ## Display group names
