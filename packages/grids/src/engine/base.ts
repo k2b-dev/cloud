@@ -118,11 +118,12 @@ export class GridsBase {
       for (const sql of fileTables.filter((sql) => sql.startsWith("CREATE TABLE")))
         await store.transaction([{ sql: sql.replace("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ") }]);
       const columns = await store.query(
-        "SELECT 'files' AS kind, name FROM pragma_table_info('grids_files') UNION ALL SELECT 'uploads', name FROM pragma_table_info('grids_file_uploads')",
+        "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name IN ('grids_files', 'grids_file_uploads')",
       );
-      if (!columns.some((c) => c.kind === "files" && c.name === "claimed_at"))
+      // These definitions are engine-generated. Keep the cold read on rsql's supported SELECT surface.
+      if (!columns.some((c) => c.name === "grids_files" && /\bclaimed_at\b/.test(String(c.sql))))
         await store.transaction([{ sql: "ALTER TABLE grids_files ADD COLUMN claimed_at TEXT" }]);
-      if (!columns.some((c) => c.kind === "uploads" && c.name === "upload_id"))
+      if (!columns.some((c) => c.name === "grids_file_uploads" && /\bupload_id\b/.test(String(c.sql))))
         await store.transaction([{ sql: "ALTER TABLE grids_file_uploads ADD COLUMN upload_id TEXT" }]);
       const definitions = [
         ...fileTables.filter((sql) => !sql.startsWith("CREATE TABLE")),

@@ -308,6 +308,7 @@ export function filesSuite(host: Host) {
         { sql: "DROP TRIGGER grids_file_audit_insert" },
         { sql: "DROP TRIGGER grids_files_cleanup" },
         { sql: "DROP TRIGGER grids_files_publish" },
+        { sql: "DROP TRIGGER grids_files_insert" },
         { sql: "DROP TRIGGER grids_file_chunks_conflict" },
         { sql: "DROP TABLE grids_file_uploads" },
         { sql: "DROP TABLE grids_file_audit_refs" },
