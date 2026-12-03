@@ -6,7 +6,7 @@ import { type AuditActor, type AuditTarget, audit } from "../audit";
 import { getFreeIpaConfig } from "../freeipa-config";
 import { readStates } from "../settings/store";
 import { resolveWebAuthnRp } from "../webauthn-rp";
-import { adminSql, emergencyIdentitySql } from "./identity";
+import { adminSql, emergencyIdentitySql, reservedEmergencyIdentitySql } from "./identity";
 
 export type AdminChange = { action: string; actor?: AuditActor; target?: AuditTarget; forced?: boolean };
 export const touchesAdminSignIn = (keys: string[]): boolean =>
@@ -112,6 +112,7 @@ export const usableAdminSql = (alias: string, policy: Awaited<ReturnType<typeof 
     AND (EXISTS (SELECT 1 FROM auth.webauthn_credentials c WHERE c.user_id=${id} AND c.rp_id=${policy.passkeyRp} AND ${!!policy.passkeyRp})
       OR ${app ? sql`EXISTS (SELECT 1 FROM auth.app_devices d WHERE d.user_id=${id} AND d.issuer=${issuer} AND d.revoked_at IS NULL)` : sql`false`}
       OR (${sql(`${alias}.source`)}='core' AND NULLIF(trim(${sql(`${alias}.mail`)}),'') IS NOT NULL
+        AND NOT ${reservedEmergencyIdentitySql(alias)}
         AND NOT EXISTS (SELECT 1 FROM auth.users directory WHERE directory.source='freeipa'
           AND lower(trim(directory.mail))=lower(trim(${sql(`${alias}.mail`)}))))
       OR (${sql(`${alias}.source`)}='freeipa' AND ${directoryPassword})))`;
