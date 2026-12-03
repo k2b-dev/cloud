@@ -27,6 +27,8 @@ export type VirtualScene = {
   rows?: boolean;
   /** A two-line row's second line says its place ("Place N"), as its maker got it. */
   showIndex?: boolean;
+  /** The page runs the page swap of `@k2b/ssr/nav`, installed before the list hydrates. */
+  pageSwap?: boolean;
 };
 type Entry = { id: string; name: string; index: number };
 const entry = (index: number): Entry => ({ id: `row-${index}`, name: `Entry ${index}`, index });
@@ -56,6 +58,8 @@ declare global {
       replace: (count: number) => void;
       /** Puts new rows ("New 0" …) before the ones there are, as a live list does with new entries. */
       prepend: (count: number) => void;
+      /** Other rows in the same list, as an app shows another page's rows without a new list. */
+      show: (start: number, count: number) => void;
       /** A fresh response: the same rows with the same keys, each a new object. */
       refresh: () => void;
       /** Puts the first row a second time at the start: a repeated key. */
@@ -121,6 +125,7 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
         ...rows(),
       ]);
     },
+    show: (start: number, count: number) => setOverride(range(start, start + count)),
     refresh: () => setOverride(rows().map((row) => ({ ...row }))),
     duplicate: () => setOverride([rows()[0]!, ...rows()]),
     update: (index: number, name: string) => setPatches((before) => new Map([...before, [index, name]])),

@@ -570,6 +570,79 @@ test("a list left by a client-side Back keeps its place under its own address, a
   });
 });
 
+// The page swap of @k2b/ssr/nav takes Back for itself (it stops the popstate) and passes it on as `ssr:nav-popstate`;
+// until the next page is in place, the list shown is still its own.
+test("a list left by a Back that the page swap takes keeps its place under its own address", async () => {
+  await withPage({ mode: "list", initial: 100, total: 100, pageSwap: true }, async (page) => {
+    // Once, before the page's scripts: an entry of another page ("group=b", not one the swap made, so the swap takes
+    // Back to it) and the page's own entry "group=a".
+    await page.addInitScript(() => {
+      if (sessionStorage.getItem("probe:seeded")) return;
+      sessionStorage.setItem("probe:seeded", "1");
+      sessionStorage.setItem("k2-virtual:/list?group=b", JSON.stringify({ entries: { offset: 600, count: 100 } }));
+      history.replaceState(null, "", "/list?group=b");
+      history.pushState(null, "", "/list?group=a");
+    });
+    await page.reload();
+    await page.waitForFunction(() => window.__virtualHydrated);
+    await scroll(page, 1500);
+    const reloaded = page.waitForEvent("load");
+    await page.evaluate(() => {
+      addEventListener("popstate", () => sessionStorage.setItem("probe:raw", "1"), { once: true });
+      addEventListener(
+        "ssr:nav-popstate",
+        () => {
+          sessionStorage.setItem("probe:taken", "1");
+          // while the next page loads, the person clicks the list still shown
+          document.body.click();
+        },
+        { once: true },
+      );
+      history.back();
+    });
+    // without a shell to swap, the swap loads the page anew
+    await reloaded;
+    await page.waitForFunction(() => window.__virtualHydrated);
+    const stored = (key: string) => page.evaluate((name) => sessionStorage.getItem(name), key);
+    // the page swap took Back: no ordinary popstate listener heard it
+    expect(await stored("probe:taken")).toBe("1");
+    expect(await stored("probe:raw")).toBeNull();
+    const place = (at: string) => page.evaluate((key) => JSON.parse(sessionStorage.getItem(key) ?? "null")?.entries, at);
+    expect((await place("k2-virtual:/list?group=a"))?.offset).toBe(1500);
+    // the list of "group=b" comes back where it was
+    expect((await place("k2-virtual:/list?group=b"))?.offset).toBe(600);
+  });
+});
+
+// After Back the app may show the other page's rows in the same list, without a new one: from then on, the list stands
+// on the address it shows.
+test("a list that shows another page's rows after Back stands on that page's address", async () => {
+  await withPage({ mode: "list", initial: 100, total: 100 }, async (page) => {
+    await page.evaluate(() => {
+      history.replaceState(null, "", "/list?group=b");
+      sessionStorage.setItem("k2-virtual:/list?group=b", JSON.stringify({ entries: { offset: 600, count: 100 } }));
+      history.pushState(null, "", "/list?group=a");
+    });
+    await scroll(page, 1500);
+    await page.evaluate(async () => {
+      const back = new Promise((done) => addEventListener("popstate", done, { once: true }));
+      history.back();
+      await back;
+    });
+    // still the rows of "group=a" while the next ones load: a scroll there belongs to "group=a"
+    await scroll(page, 1800);
+    await page.evaluate(() => window.__virtual.show(1000, 100));
+    await page.waitForFunction(() =>
+      [...document.querySelectorAll<HTMLElement>("[data-virtual-key]")].some((row) => Number(row.dataset.virtualKey?.slice(4)) >= 1000),
+    );
+    await scroll(page, 900);
+    await page.locator("body").click({ position: { x: 1, y: 1 } });
+    const place = (at: string) => page.evaluate((key) => JSON.parse(sessionStorage.getItem(key) ?? "null")?.entries, at);
+    expect((await place("k2-virtual:/list?group=a"))?.offset).toBe(1800);
+    expect((await place("k2-virtual:/list?group=b"))?.offset).toBe(900);
+  });
+});
+
 test("session storage keeps the places of the 50 latest addresses", async () => {
   await withPage({ mode: "list", initial: 100, total: 100 }, async (page) => {
     await page.evaluate(() => {
