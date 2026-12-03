@@ -51,8 +51,9 @@ purge guards 503. Restoration can return a rule refusal with its current
 record or field details.
 
 Action results appear as toasts without shifting the list. A successful
-restore offers a link to the entry. Rule refusals (400) show the server message
-and offer **Adjust table rules**, which opens the table settings; they offer
+restore offers a link to the entry. Rule refusals (400) show the configured rule
+message unchanged, or a localized explanation when the message is missing or
+contains only a code or SQLite diagnostic. They offer **Adjust table rules**, which opens the table settings; they offer
 no retry. Retry is available for unavailable storage (503), network failures,
 `PURGE_GUARD_UNAVAILABLE` and `PURGE_PENDING`. Changed, missing or forbidden
 entries offer a list refresh. Unknown refusal codes keep the server message.

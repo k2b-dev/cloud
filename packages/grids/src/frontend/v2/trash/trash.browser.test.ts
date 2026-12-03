@@ -229,17 +229,22 @@ describe("Grids v2 trash", () => {
   }, 60_000);
 
   test("restore rule refusals keep the server message, explain table settings and offer no retry", async () => {
-    for (const [view, code] of [
-      [wide, "REQUIRED"],
-      [phone, "CHECK"],
-      [phone, "UNIQUE"],
+    const ruleMessage = "Jede Rechnung braucht eine Bestellnummer.";
+    const fallback = "Eine Tabellenregel verhindert die Wiederherstellung.";
+    for (const [view, code, message, details, expected] of [
+      [wide, "CHECK", ruleMessage, { rule: "bestellnummer", fields: ["bestellnummer"] }, ruleMessage],
+      [phone, "CHECK", ruleMessage, { rule: "bestellnummer", fields: ["bestellnummer"] }, ruleMessage],
+      [phone, "REQUIRED", "grids:required:field_bestellnummer", { field: "bestellnummer" }, fallback],
+      [phone, "UNIQUE", "UNIQUE constraint failed: rechnungen.bestellnummer", undefined, fallback],
+      [phone, "CHECK", "grids:check:rule_bestellnummer:fields_bestellnummer", { rule: "bestellnummer" }, fallback],
+      [phone, "REQUIRED", "REQUIRED", { field: "bestellnummer" }, fallback],
+      [phone, "CHECK", "", undefined, fallback],
     ] as const) {
       const page = trashFixture();
-      const message = `Die Regel ${code} verhindert die Wiederherstellung.`;
       let calls: Call[] = [];
       const { context, tab, errors } = await openV2(view, RECORDS, async (tab) => {
         calls = await serve(tab, page, (call) =>
-          call.method === "POST" ? { status: 400, json: { code, message, details: { field: "title" } } } : undefined,
+          call.method === "POST" ? { status: 400, json: { code, message, ...(details ? { details } : {}) } } : undefined,
         );
       });
       try {
@@ -248,9 +253,11 @@ describe("Grids v2 trash", () => {
         await row(tab, entry.name)
           .getByRole("button", { name: /^Wiederherstellen:/ })
           .click();
-        const toast = tab.locator(".k2-toast").filter({ hasText: message });
+        const toast = tab.locator(".k2-toast").filter({ hasText: expected });
         await toast.waitFor();
-        expect(await toast.locator(".k2-toast-text").innerText()).toBe(message);
+        const text = await toast.locator(".k2-toast-text").innerText();
+        expect(text).toBe(expected);
+        expect(text).not.toMatch(/REQUIRED|CHECK|UNIQUE|grids:/);
         expect(await toast.getByRole("link", { name: "Tabellenregeln anpassen", exact: true }).getAttribute("href")).toBe(
           `/app/grids/v2/${WERKSTATT_BASE.id}/rechnungen/konfiguration/regeln`,
         );
@@ -260,7 +267,7 @@ describe("Grids v2 trash", () => {
         expect((await row(tab, entry.name).boundingBox())?.y).toBe(before?.y);
         expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
         await expectClean(tab);
-        await shoot(tab, `trash-rule-${code.toLowerCase()}-light-${view.name}`);
+        if (expected === ruleMessage) await shoot(tab, `trash-rule-message-light-${view.name}`);
         expect(errors).toEqual([]);
       } finally {
         await context.close();

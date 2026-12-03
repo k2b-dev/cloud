@@ -115,7 +115,12 @@ export default function TrashScreen(props: TrashScreenProps) {
     if (!(error instanceof TrashError)) return t().writeFailed;
     if (error.code === "PURGE_PENDING") return t().pending;
     if (error.code === "PURGE_GUARD_UNAVAILABLE") return t().guard;
-    if (error.status === 400) return error.message || t().writeFailed;
+    if (error.status === 400) {
+      const message = error.message.trim();
+      // Without a configured rule message the API can carry the engine diagnostic.
+      const diagnostic = message === error.code || /\bgrids:[a-z_]+|\b(?:UNIQUE|CHECK|NOT NULL|FOREIGN KEY) constraint\b/.test(message);
+      return message && !diagnostic ? error.message : t().ruleRefused;
+    }
     if (error.status === 403) return t().forbidden;
     if (error.status === 409 && error.code === "RECORD_CHANGED") return t().changed;
     return error.status === 404 ? t().changed : error.message || t().writeFailed;

@@ -120,6 +120,35 @@ describe("Grids v2 trash HTTP", () => {
     expect((await request("admin", `${item.path}/${item.id}/restore`, "POST", { revision: item.revision })).status).toBe(404);
   });
 
+  routeTest("restore refusals carry the configured rule message separately from stable codes", async () => {
+    const item = await fixture();
+    const engine = must(await openEngine(item.base));
+    const message = "Jede Rechnung braucht eine Bestellnummer.";
+    await applySchema(
+      engine,
+      { id: `service_account:${accountId}` },
+      {
+        version: 3,
+        tables: [
+          {
+            name: "entries",
+            label: "Entries",
+            fields: [
+              { name: "title", type: "text" },
+              { name: "bestellnummer", type: "text" },
+            ],
+            rules: { checks: [{ name: "bestellnummer", when: { op: "not", arg: { op: "empty", ref: "bestellnummer" } }, message }] },
+          },
+        ],
+      },
+      { expectVersion: 2, backupName: "trash_rule_fixture" },
+    );
+    const refused = await request("write", `${item.path}/${item.id}/restore`, "POST", { revision: item.revision });
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({ code: "CHECK", message, details: { rule: "bestellnummer", fields: ["bestellnummer"] } });
+    expect(must(await getTrashedRecord(item.base, "entries", item.id, caller)).record.revision).toBe(item.revision);
+  });
+
   routeTest("record pagination and revision fences survive HTTP and allow a guarded purge", async () => {
     const item = await fixture();
     const next = must(await createRecord(item.base, "entries", { title: "Second" }, caller));
