@@ -2700,8 +2700,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Line 2 stays inside the row as the title does: words break where they may, and only a token wider than the line (a
+   code, an address without a break) breaks inside, so no text runs past the row's end. */
 .k2-ui .k2-row-l2 {
   grid-area: l2;
+  overflow-wrap: anywhere;
 }
 /* Line 2 reaches the end of the row while nothing stands beside it: only an end beside line 2 (a row with a time and
    two or three lines), or the marks of a row of two lines, keep it in its column. */
