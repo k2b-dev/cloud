@@ -340,7 +340,8 @@ describe("Mail on the v2", () => {
     const page = await open(MAIL_V2_PATH);
     try {
       await row(page, "Holzwerk Brandt").click({ button: "right" });
-      await page.getByRole("menuitem", { name: "Antworten" }).waitFor();
+      // the writing part keeps its heading, as in the reader's "…"
+      await page.getByRole("menu").getByRole("group", { name: "Schreiben" }).getByRole("menuitem", { name: "Antworten" }).waitFor();
       await page.getByRole("menuitem", { name: "Tags verwalten" }).waitFor();
       // the deed reaches the server for this row's conversation
       const acted = page.waitForRequest(
