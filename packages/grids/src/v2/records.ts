@@ -395,8 +395,13 @@ export const restoreRecord = async (
   return sql.begin(async (tx) => {
     const [directory] = await tx`SELECT generation FROM grids.v2_bases WHERE id = ${baseId}::uuid AND deleted_at IS NULL FOR UPDATE`;
     if (!directory) return fail(err.notFound("Base"));
-    const opened = await open(baseId, table, caller, "write");
+    const permission = await basePermission(baseId, caller, tx);
+    if (permission === "none") return fail(err.notFound("Base"));
+    if (!hasPermission(permission, "write")) return fail(err.forbidden("Restoring a record needs Write."));
+    const opened = await openEngine(baseId);
     if (!opened.ok) return opened;
+    const t = tableOf(opened.data, table);
+    if (!t) return fail(err.notFound("Table"));
     const [purging] = await tx`SELECT 1 FROM grids.v2_record_purges
       WHERE base_id=${baseId}::uuid AND generation=${directory.generation}
         AND table_name=${table} AND row_id=${record}::bigint AND revision=${input.revision}
@@ -404,11 +409,11 @@ export const restoreRecord = async (
     if (purging)
       return fail({ code: "RECORD_PURGING", message: "Removal from the trash has started. Retry that removal to finish it.", status: 409 });
     try {
-      await opened.data.base.restore({ id: actorIdOf(caller.actor) }, table, Number(record), { expectRevision: input.revision });
+      await opened.data.restore({ id: actorIdOf(caller.actor) }, table, Number(record), { expectRevision: input.revision });
       notifyChanges(baseId);
-      return ok({ record: (await opened.data.base.get(table, Number(record)))! });
+      return ok({ record: (await opened.data.get(table, Number(record)))! });
     } catch (error) {
-      return refused(error, opened.data.table);
+      return refused(error, t);
     }
   });
 };
