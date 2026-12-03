@@ -1,6 +1,6 @@
-import { query } from "@k2b/stdlib/solid";
+import { mutation, query } from "@k2b/stdlib/solid";
 import { Button, confirm, Dialog, Field, Input, List, type MenuEntry, Row, SegmentedControl, Text, useToast } from "@k2b/ui/v2";
-import { createSignal, For, type JSX, Show } from "solid-js";
+import { createSignal, For, type JSX, onCleanup, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import { BATCH_LIMIT, type EditorInfo, type FolderBatchResult } from "../../contracts";
 import { isMarkdown } from "../../document-assets";
@@ -159,15 +159,14 @@ export function createFolderCreate(place: () => CreatePlace) {
         <NewFolder place={place()} onClose={() => setFolder(false)} onDone={reload} />
       </Show>
       <Show when={naming()}>{(asked) => <NameDialog place={place()} naming={asked()} onClose={() => setNaming(null)} />}</Show>
-      <Show when={picking()}>
-        <TemplatePicker
-          onClose={() => setPicking(false)}
-          onPick={(template) => {
-            setPicking(false);
-            setNaming(fromTemplate(template));
-          }}
-        />
-      </Show>
+      <TemplatePicker
+        open={picking()}
+        onClose={() => setPicking(false)}
+        onPick={(template) => {
+          setPicking(false);
+          setNaming(fromTemplate(template));
+        }}
+      />
     </>
   );
   return { items, dialogs };
@@ -179,21 +178,20 @@ function NameDialog(props: { place: CreatePlace; naming: Naming; onClose: () => 
   const f = useFolderMessages();
   const t = useFilesMessages();
   const [name, setName] = createSignal(props.naming.initial);
-  const [busy, setBusy] = createSignal(false);
-  const [failure, setFailure] = createSignal("");
+  const making = mutation.create({
+    mutation: async (chosen: string) => {
+      await props.naming.create(chosen).catch((error: unknown) => {
+        throw error instanceof Error ? error : new Error(t().unavailable);
+      });
+    },
+  });
+  onCleanup(making.abort);
+  const busy = making.loading;
+  const failure = () => making.error()?.message ?? "";
   const submit = async () => {
     const chosen = name().trim();
     if (!chosen || busy()) return;
-    setBusy(true);
-    setFailure("");
-    try {
-      await props.naming.create(chosen);
-      props.onClose();
-    } catch (error) {
-      setFailure(error instanceof Error ? error.message : t().unavailable);
-    } finally {
-      setBusy(false);
-    }
+    if ((await making.mutate(chosen)) === "success") props.onClose();
   };
   return (
     <Dialog
@@ -208,7 +206,7 @@ function NameDialog(props: { place: CreatePlace; naming: Naming; onClose: () => 
           <Button disabled={busy()} onClick={props.onClose}>
             {b().cancel}
           </Button>
-          <Button variant="primary" busy={busy()} disabled={!name().trim()} onClick={() => void submit()}>
+          <Button variant="primary" mutation={making} failed={false} disabled={!name().trim()} action={() => void submit()}>
             {f().createIt}
           </Button>
         </>
@@ -318,12 +316,14 @@ function NewFolder(props: { place: CreatePlace; onClose: () => void; onDone: (re
 }
 
 /** "Aus Vorlage …": the templates the person may use, searchable, page by page. */
-function TemplatePicker(props: { onClose: () => void; onPick: (template: FileTemplate) => void }) {
+function TemplatePicker(props: { open: boolean; onClose: () => void; onPick: (template: FileTemplate) => void }) {
   const assets = useAssetMessages();
   const b = useBrowserMessages();
   const f = useFolderMessages();
   const [search, setSearch] = createSignal("");
+  // the templates load once the person opens the picker, never with the folder's page
   const list = query.createInfinite({
+    enabled: () => props.open,
     source: () => search().trim(),
     loadPage: async (q, { cursor, abortSignal }) => {
       const response = await apiClient.templates.$get(
@@ -341,7 +341,7 @@ function TemplatePicker(props: { onClose: () => void; onPick: (template: FileTem
       title={assets().template}
       mark={{ icon: "file-description" }}
       meta={assets().templateHint}
-      open
+      open={props.open}
       onOpenChange={(open) => !open && props.onClose()}
       foot={<Button onClick={props.onClose}>{b().cancel}</Button>}
     >
