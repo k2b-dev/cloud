@@ -136,7 +136,9 @@ const viewMenu = (page: Page) =>
     const box = more.getBoundingClientRect();
     const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
     const tail = document.querySelector<HTMLElement>(".k2-fbar-tail")!.getBoundingClientRect();
-    const parts = [...document.querySelectorAll<HTMLElement>(".k2-fbar-tail > :is(.k2-fbar-results, .k2-fbar-display), .k2-fbar-tail .k2-order > *")];
+    const parts = [
+      ...document.querySelectorAll<HTMLElement>(".k2-fbar-tail > :is(.k2-fbar-results, .k2-fbar-display), .k2-fbar-tail .k2-order > *"),
+    ];
     return {
       seen: top !== null && more.contains(top),
       // a part that left stands on the line below, out of sight
