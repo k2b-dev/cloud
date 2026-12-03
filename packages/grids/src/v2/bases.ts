@@ -411,6 +411,7 @@ type TrashBaseRow = {
   icon: string;
   color: BaseColor;
   updated_at: Date;
+  created_at: Date;
   deleted_at: Date;
   deleted_by: string;
   deletion_id: string;
@@ -550,7 +551,16 @@ export const purgeBase = async (id: string, input: { deletionId: string }, calle
     if (row.deletion_id !== input.deletionId) return fail(err.conflict("The trash entry changed. Reload and try again."));
     // Hold writers must reject purge_started_at under this same lock. A retry continues the committed intent.
     if (!row.purge_started_at) {
-      const allowed = await checkPurge({ kind: "base", baseId: id }, tx, caller);
+      const allowed = await checkPurge(
+        {
+          kind: "base",
+          baseId: id,
+          deletion: trashBase(row, "admin").deletion,
+          contents: (page) => host.contents(id, row.created_at.toISOString(), page),
+        },
+        tx,
+        caller,
+      );
       if (!allowed.ok) return allowed;
       await tx`UPDATE grids.v2_bases SET purge_started_at = now(), purge_started_by = ${actorIdOf(caller.actor)} WHERE id = ${id}::uuid`;
       await auditBaseTrash(tx, caller, id, input.deletionId, "purge_started");

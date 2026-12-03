@@ -6,6 +6,7 @@ import type { GridsBase, Row } from "../engine/base";
 import type { Table } from "../engine/model";
 import { type Page, type PageQuery, tablePage } from "../engine/page";
 import { GridsDbError, type GridsErrorDetails } from "../engine/store";
+import { activeTableIdentity } from "../engine/table-lifetimes";
 import type { TrashedRow } from "../engine/trash";
 import { type BaseCaller, basePermission } from "./access";
 import { openBase, openEngine } from "./bases";
@@ -394,7 +395,19 @@ export const purgeRecord = async (
       if (!saved) return fail(err.notFound("Record"));
       if (saved.record.revision !== input.revision)
         return fail({ code: "RECORD_CHANGED", message: "The record changed meanwhile.", status: 409 });
-      const allowed = await checkPurge({ kind: "record", baseId, table, recordId: Number(record) }, tx, caller);
+      const allowed = await checkPurge(
+        {
+          kind: "record",
+          baseId,
+          table,
+          tableId: await activeTableIdentity(opened.data.store, table),
+          recordId: Number(record),
+          revision: Number(saved.record.revision),
+          deletion: saved.deletion,
+        },
+        tx,
+        caller,
+      );
       if (!allowed.ok) return allowed;
       await opened.data.purge({ id: actorIdOf(caller.actor) }, table, Number(record), { expectRevision: input.revision });
       return ok();

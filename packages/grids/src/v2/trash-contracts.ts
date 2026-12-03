@@ -1,8 +1,26 @@
 import { err, fail, type Result, type ServiceError } from "@k2b/stdlib";
 import type { SQL } from "bun";
+import type { TableLifetimePage } from "../engine/table-lifetimes";
+import type { DeletionStamp } from "../engine/trash";
 import type { BaseCaller } from "./access";
 
-export type TrashTarget = { kind: "base"; baseId: string } | { kind: "record"; baseId: string; table: string; recordId: number };
+/** Includes every incarnation, including removed tables; files conservatively belong to all included tables. */
+export type ContentObject = {
+  object: string;
+  createdAt: string | null;
+  complete: boolean;
+  tables: (input?: { after?: string; limit?: number }) => Promise<TableLifetimePage>;
+};
+export type ContentObjectPage = { entries: ContentObject[]; next: string | null };
+
+export type TrashTarget =
+  | {
+      kind: "base";
+      baseId: string;
+      deletion: DeletionStamp;
+      contents: (input?: { after?: string; limit?: number }) => Promise<ContentObjectPage>;
+    }
+  | { kind: "record"; baseId: string; table: string; tableId: string; recordId: number; revision: number; deletion: DeletionStamp };
 export type TrashPage<T> = { entries: T[]; next: string | null };
 export type TrashPageInput = { after?: string; limit?: number };
 export type PurgeGuard = (target: TrashTarget, context: { tx: SQL; caller: BaseCaller }) => Promise<Result<void, ServiceError>>;

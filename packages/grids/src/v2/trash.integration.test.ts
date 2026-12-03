@@ -237,7 +237,15 @@ describe("Grids v2 trash services", () => {
       throw new Error("offline");
     });
     expect(code(await purgeRecord(id, "entries", record, { revision: 3 }, manager))).toBe("PURGE_GUARD_UNAVAILABLE");
-    installPurgeGuard(async () => ok());
+    installPurgeGuard(async (target) => {
+      expect(target.kind).toBe("record");
+      if (target.kind !== "record") throw new Error("Expected a record");
+      expect(target.deletion).toEqual(again.deletion);
+      expect(target.revision).toBe(3);
+      expect(target.table).toBe("entries");
+      expect(target.tableId).toMatch(/^[0-9a-f-]{36}$/);
+      return ok();
+    });
     must(await purgeRecord(id, "entries", record, { revision: 3 }, manager));
     expect(status(await getTrashedRecord(id, "entries", record, manager))).toBe(404);
     expect(must(await recordHistory(id, "entries", record, {}, manager)).entries.at(-1)?.action).toBe("purge");
