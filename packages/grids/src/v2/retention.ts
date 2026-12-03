@@ -218,14 +218,14 @@ export async function createHold(baseId: string, input: HoldInput, caller: BaseC
         existing.table_name === table &&
         existing.reason === value.reason
         ? ok(holdView(existing))
-        : fail(err.conflict("That hold ID already names a different request."));
+        : fail(err.conflict("That hold ID belongs to a different request."));
     if (table) {
       const exists = await tableExists(baseId, table);
       if (!exists.ok) return exists;
     }
     const [row] = await tx<HoldRow[]>`INSERT INTO grids.v2_preservation_holds(id,base_id,table_name,reason,created_by)
       VALUES(${value.id}::uuid,${baseId}::uuid,${table},${value.reason},${actorIdOf(caller.actor)}) ON CONFLICT(id) DO NOTHING RETURNING *`;
-    if (!row) return fail(err.conflict("That hold ID already names a different request."));
+    if (!row) return fail(err.conflict("That hold ID belongs to a different request."));
     await announce(tx, baseId, caller, "grids.v2_retention.hold.create", { holdId: row.id, table }, row.reason);
     return ok(holdView(row));
   });

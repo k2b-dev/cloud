@@ -446,12 +446,16 @@ describe("grids schema migration", () => {
         // Durable History, independent document captures, frozen workflow query data, external Record identity, Form retry receipts, the evidence lifecycle
         // and transactional event-batch counts add explicit owners without replacing the lightweight live rows. The Grids
         // v2 directory adds its bases and grants; transfers add owner dispatch, jobs and chunks.
-        // A v2 base's own data lives in rsql.
-        expect(row?.tableCount).toBe(63);
+        // Retention adds policies and preservation history. A v2 base's own data lives in rsql.
+        expect(row?.tableCount).toBe(65);
         const transfers = await database<{ tableName: string }[]>`SELECT table_name AS "tableName"
           FROM information_schema.tables WHERE table_schema='grids'
             AND table_name IN ('v2_transfer_owners','v2_transfers','v2_transfer_chunks') ORDER BY table_name`;
         expect(transfers.map((table) => table.tableName)).toEqual(["v2_transfer_chunks", "v2_transfer_owners", "v2_transfers"]);
+        const retention = await database<{ tableName: string }[]>`SELECT table_name AS "tableName"
+          FROM information_schema.tables WHERE table_schema='grids'
+            AND table_name IN ('v2_retention_policies','v2_preservation_holds') ORDER BY table_name`;
+        expect(retention.map((table) => table.tableName)).toEqual(["v2_preservation_holds", "v2_retention_policies"]);
         const historyTables = await database<Array<{ tableName: string }>>`
           SELECT table_name AS "tableName"
           FROM information_schema.tables
