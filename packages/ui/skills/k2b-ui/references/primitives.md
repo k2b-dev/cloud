@@ -670,8 +670,10 @@ Row keys must be unique. For a repeated key, the first row wins and development 
 
 Unbounded rows use `VirtualList` for a list, or `Table virtual={{ restoreKey, lines? }}` for a table. Both use the same
 ui-sdk virtualizer. `VirtualList` replaces `List`/`For`: `items` is the app's flattened rows, including the server page, `rowKey` is stable,
-`label` names it, `restoreKey` is stable within the URL, `lines` matches the child `Row` (and `marked` reserves its
-one-line mark/avatar; each row is exactly its slot, every line cut to one with "…"), `children(row, index)` makes only mounted rows. `group(row) => { key, label, count?, action? }` groups
+`label` names it, `restoreKey` names what it shows, `lines` matches the child `Row` (and `marked` reserves its
+one-line mark/avatar; each row is exactly its slot, every line cut to one with "…"). Rows come from `row={(item, index) => …}`
+(accessors; a row stays by its `rowKey` with its focus and an open menu, recommended for focus, menus and live data) or
+`children(row, index)` (made again for a new object or place); either makes only mounted rows. `group(row) => { key, label, count?, action? }` groups
 consecutive rows with sticky heads; `action` is one quiet text action at the end of the head's line, and a head follows a
 changed label, count or action. Every entry, a head too, is an item of the list and says where it stands among all of them. Ordinary `List` loads none of the virtualization code.
 
@@ -683,12 +685,13 @@ from `@k2b/stdlib/solid`. Use its query pattern; the UI owns no cursor or page s
 ```tsx
 const q = query.createInfinite({
   source: () => props.filter,
-  initial: { source: props.filter, pages: [props.firstPage] },
-  loadPage: (filter, { cursor, abortSignal }) => readRows({ filter, cursor, signal: abortSignal }),
+  initial: { source: props.filter, pages: [{ ...props.firstPage, filter: props.filter }] },
+  loadPage: async (filter, { cursor, abortSignal }) => ({ ...(await readRows({ filter, cursor, signal: abortSignal })), filter }),
   getNextCursor: (page) => page.nextCursor,
 });
 const rows = createMemo(() => q.pages().flatMap((page) => page.items));
-<Table rows={rows()} columns={columns} rowKey={(row) => row.id} virtual={{ restoreKey: "entries" }} paging={q} />
+const shown = () => q.pages()[0]?.filter ?? props.filter;
+<Table rows={rows()} columns={columns} rowKey={(row) => row.id} virtual={{ restoreKey: `entries:${shown()}` }} paging={q} />
 ```
 
 For `VirtualList`, pass the same rows as `items={rows()}` and the same `paging={q}`. The app owns deduplication and
@@ -700,7 +703,9 @@ SSR sends the first page; hydration keeps its visible elements. Four overscan ro
 one sticky head bound the mounted range. Fixed row shapes only: no wrapping or expanding content. Virtual `Row`
 titles stay on one line with “…”; their full text still names the row. Row indices and
 list positions describe the loaded sequence; unknown totals are -1. Arrow keys/Home/End reach recycled rows.
-Reload/back save only offset and loaded count under URL/restoreKey and re-request pages up to that count.
+Reload/back save only offset and loaded count under `restoreKey` alone (no address), so derive it from what changes the
+rows (route, folder, filter), taken from the pages shown (each page carries its source), not from the request; a new key
+keeps the old look and restores its own. Pages are re-requested up to that count.
 A failed page ends restoration at the loaded range with retry in view. Restore tree expansion through the route or `tree.expanded`. Browser find-in-page sees only mounted rows: offer server
 search/filtering. Export/print from the dataset, not the DOM. Measured budgets and the full contract live in
 [Lists and tables](/en/ui/v2/lists-and-tables#virtuallist).
@@ -1132,7 +1137,13 @@ screens. Compact buttons keep 28 px.
   the text edges: "Dateien hierher ziehen" and "oder Dateien auswählen ·
   hint"; dragged files turn the edge whole in the app's colour and say
   "Zum Anhängen loslassen". On a touch screen it is the framed "Dateien
-  auswählen" and the hint. `FileDropTarget`: the whole page takes files
+  auswählen" and the hint. `choose` (an app's own chooser, such as Cloud's
+  `chooseFiles` for this device or another app) takes the place of the
+  device's file dialog: its files pass `accept`, `maxSize` and `single` as
+  picked ones do, a cancel (`[]`) changes nothing, a second press while it
+  runs asks nothing, and a rejection says "Die Dateien konnten nicht geladen
+  werden." in place of the hint until the next choice (an app that can say
+  more says it itself). `FileDropTarget`: the whole page takes files
   (`label`, `onFiles`, `onReject`, `accept`, `disabled`), such as a note
   that inserts them at the caret; only while files are dragged over the
   window its place (the nearest positioned part) shows a dashed edge with
@@ -1414,7 +1425,11 @@ screens. Compact buttons keep 28 px.
   `actions` (≤ 2 text buttons; `disabled` on one that cannot be taken
   now, and the sentence says why), `primary` (the one thing to do, such as
   "Neu laden": a framed button after one quiet text button at most; it is
-  no primary of the page), children (the sentence and its
+  no primary of the page), or `deeds` (one to four, for a state with
+  several ways out, such as a device copy that could not be saved: on a
+  line of their own under the words, on their edge, all of one size, the
+  first framed and the others quiet; two to a line on a phone; the band
+  then has as much room above and below as at its side), children (the sentence and its
   consequence), `inset` (a card in a reading column: on the text edges,
   framed in its tone, rounded; such as "Kurz gesagt" or an internal note
   above a conversation; `icon={false}` drops the sign, its words then start
@@ -1640,7 +1655,8 @@ For a button whose only deed is its menu, use `Menu` with words or an
   submenu or panel, such as a reminder's time: at the end in the app's
   colour and part of the entry's name; it takes the place of `meta`); or
   `"separator"` between groups; or a section `{ title, items }` under a
-  quiet heading. A section with `choice` and `onChoose` is one choice
+  quiet heading, with an optional `icon` (a small tile in the app's colour
+  before the heading). A section with `choice` and `onChoose` is one choice
   (reply kind, sender, order): its entries are options (`value`, else
   `label`), the chosen one carries the tick, choosing another closes the
   menu and calls `onChoose`, choosing the ticked one only closes it. A
@@ -1649,7 +1665,13 @@ For a button whose only deed is its menu, use `Menu` with words or an
   `href`, `onNavigate`, `onClick`, `checked`, submenu or panel (the types
   refuse them): views that are pages are links in a plain section, the
   open one with `page`. Lines around sections and before the
-  first `danger` entry come by themselves. The menu lines up with
+  first `danger` entry come by themselves. `columns` (2 to 4) lays the sections side by
+  side, for a menu of three or more sections of a few entries each, such as
+  an order's or an article's "…" (approved look A, cloud/menu-fancy): give
+  each section an `icon`, put a key in `meta`; a line runs over the whole
+  menu between rows of sections, Left and Right move to the entry at the
+  same place in the section beside, and the phone's sheet stands the
+  sections under each other. The menu lines up with
   its button; there is no `align`. On the phone it is a sheet from the
   bottom with entries of 44 px; a submenu is the sheet's next step under
   its entry, which leads back, and a panel is a sheet of its own.
@@ -1695,9 +1717,11 @@ For a button whose only deed is its menu, use `Menu` with words or an
   `StatusRow selection` in a list.
 - The floating bars (`SelectionBar`, `UnsavedBar`, `ActionBar`) share one
   look: in light the app's colour with an edge a step darker, in dark a
-  light grey; their words, symbols and keys take the ink that reads on that
-  surface (white or black, 4.5:1 for any app colour), and the filled action
-  is that ink with the surface's colour as its words. Each is concentric:
+  light grey. In light their words, count, dot and text buttons are white:
+  the app's colour is darkened until white reads on it at 4.5:1 or more, and
+  a yellow, ochre or brown colour gives way to the neutral dark surface
+  (`--k2-n800`). In dark the ink is the darkest grey. The filled action is
+  the ink with the surface's colour as its words. Each is concentric:
   its radius is that of the button in its corner plus the room around it.
   An app's own floating toolbar (an editor's formatting pill) takes the
   same look with the class `k2-floatbar`: surface, edge, shadow and the

@@ -18,48 +18,15 @@ import {
   useLocale,
   Workspace,
 } from "@k2b/ui/v2";
-import { type Accessor, createMemo, For, type JSX, Show, untrack } from "solid-js";
+import { type Accessor, For, type JSX, Show, untrack } from "solid-js";
 import { chatMessages } from "../../messages";
+import { type ChatHeadButton, HeadButtons } from "./chat-head-buttons";
 import { chatV2Messages } from "./chat-v2-messages";
+
+export type { ChatHeadButton } from "./chat-head-buttons";
 
 /** Chat's own drawing (history and composer, the info) is a column that fills the pane; its history scrolls inside. */
 const drawing = { display: "flex", "flex-direction": "column", "min-height": "0", "min-width": "0" } as const;
-
-/** A deed in the head of the open chat: a button, pressed while it is on, turning while it runs. */
-export type ChatHeadButton = Action & {
-  /** Which deed it is, the same while its words and state change: the head keeps its element, and so its focus. */
-  key?: string;
-  pressed?: boolean;
-  busy?: boolean;
-  words?: boolean;
-  keep?: boolean;
-};
-
-/**
- * The head's deeds by their key: a detail computed anew (the chat renamed live, its state changed) updates a deed's
- * button in place instead of making a new one, so the focus on it stays.
- */
-export function HeadButtons(props: {
-  buttons: readonly ChatHeadButton[] | undefined;
-  /** Reads the deed through the accessor, so its button follows the deed's changes. */
-  children: (button: Accessor<ChatHeadButton>) => JSX.Element;
-}): JSX.Element {
-  const keyOf = (button: ChatHeadButton) => button.key ?? button.label;
-  const keys = createMemo(() => (props.buttons ?? []).map(keyOf), undefined, {
-    equals: (a, b) => a.length === b.length && a.every((key, index) => key === b[index]),
-  });
-  return (
-    <For each={keys()}>
-      {(key) => {
-        const button = createMemo<ChatHeadButton>(
-          (previous) => props.buttons?.find((each) => keyOf(each) === key) ?? previous,
-          props.buttons!.find((each) => keyOf(each) === key)!,
-        );
-        return props.children(button);
-      }}
-    </For>
-  );
-}
 
 /** A line about the list that needs the person: something failed, with its way out. */
 export type ChatListNotice = { tone: "bad" | "warn"; text: string; action?: Action };

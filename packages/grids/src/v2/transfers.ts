@@ -32,7 +32,7 @@ export type TransferRow = {
   id: string;
   owner: string;
   subject: AccessSubject;
-  actor_id: string;
+  actor_id: string | null;
   actor_user_id: string | null;
   kind: Transfer["kind"];
   source_base_id: string | null;
@@ -59,8 +59,8 @@ export type TransferRow = {
   expires_at: Date;
 };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const ownerOf = ({ accessSubject }: BaseCaller) =>
-  accessSubject.type === "user" ? `account:${accessSubject.userId}` : `service_account:${accessSubject.serviceAccountId}`;
+const ownerOf = ({ accessSubject: subject }: BaseCaller) =>
+  subject.type === "user" ? `account:${subject.userId}` : `service_account:${subject.serviceAccountId}`;
 export const transferView = (row: TransferRow): Transfer => ({
   id: row.id,
   kind: row.kind,
@@ -135,6 +135,18 @@ export async function createTransfer(input: TransferInput, caller: BaseCaller): 
   if (input.kind === "import" && input.bytes > bytes)
     return fail({ code: "TOO_LARGE", message: "The file exceeds the base storage budget.", status: 413 });
   if (input.kind === "export" && !hasPermission(await basePermission(input.baseId, caller), "read")) return fail(err.notFound("Base"));
+  const sameRequest = (existing: TransferRow) =>
+    existing.kind === input.kind &&
+    (input.kind === "export"
+      ? existing.source_base_id === input.baseId
+      : existing.name === input.name && Number(existing.expected_bytes) === input.bytes && existing.file_name === input.fileName);
+  if (input.kind === "export") {
+    const [existing] = await sql<
+      TransferRow[]
+    >`SELECT * FROM grids.v2_transfers WHERE owner=${ownerOf(caller)} AND request_key=${input.key}::uuid`;
+    if (existing)
+      return sameRequest(existing) ? ok(transferView(existing)) : fail(err.conflict("This request key belongs to another transfer."));
+  }
   let maxBytes = bytes;
   if (input.kind === "export") {
     const [base] = await sql<
@@ -146,11 +158,6 @@ export async function createTransfer(input: TransferInput, caller: BaseCaller): 
   }
   if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) return fail(err.unavailable("The base has no finite storage budget."));
   const reservation = Math.max(TRANSFER_CHUNK_BYTES, input.kind === "import" ? input.bytes : maxBytes);
-  const sameRequest = (existing: TransferRow) =>
-    existing.kind === input.kind &&
-    (input.kind === "export"
-      ? existing.source_base_id === input.baseId
-      : existing.name === input.name && Number(existing.expected_bytes) === input.bytes && existing.file_name === input.fileName);
   const stored = await sql.begin(async (tx): Promise<Result<TransferRow>> => {
     await tx`INSERT INTO grids.v2_transfer_owners(owner) VALUES(${ownerOf(caller)}) ON CONFLICT DO NOTHING`;
     await tx`SELECT owner FROM grids.v2_transfer_owners WHERE owner=${ownerOf(caller)} FOR UPDATE`;
@@ -259,15 +266,27 @@ export async function retryTransfer(id: string, caller: BaseCaller): Promise<Res
   if (!authorized.ok) return authorized;
   if (authorized.data.kind === "import" && !hasPermission(scopeCap(caller.actor), "write"))
     return fail(err.forbidden("Import needs a credential that may write."));
+  const budget = TRANSFER_OWNER_SLOTS * Number(await app.settings.get("grids.v2_base_bytes"));
   return sql.begin(async (tx) => {
     await tx`SELECT owner FROM grids.v2_transfer_owners WHERE owner=${ownerOf(caller)} FOR UPDATE`;
-    const [usage] = await tx<{ open: number }[]>`SELECT count(*)::int AS open FROM grids.v2_transfers
-      WHERE owner=${ownerOf(caller)} AND expires_at>now() AND status IN ('uploading','queued','running')`;
-    if (usage && usage.open >= TRANSFER_OWNER_SLOTS)
-      return fail({ code: "TRANSFER_BUSY", status: 429, message: "Finish an open transfer before retrying another." });
+    const [target] = await tx<TransferRow[]>`SELECT * FROM grids.v2_transfers WHERE id=${id}::uuid FOR UPDATE`;
+    if (!target || !["failed", "cancelled"].includes(target.status) || target.expires_at <= new Date())
+      return fail(err.conflict("This transfer cannot be retried. Start a new transfer if its file expired."));
+    const reservation = target.kind === "export" ? Math.max(TRANSFER_CHUNK_BYTES, Number(target.max_bytes)) : Number(target.reserved_bytes);
+    if (reservation > budget) return fail({ code: "TOO_LARGE", message: "The file exceeds the transfer storage budget.", status: 413 });
+    const [usage] = await tx<{ open: number; bytes: string }[]>`SELECT
+      count(*) FILTER(WHERE status IN ('uploading','queued','running'))::int AS open,
+      coalesce(sum(reserved_bytes),0)::text AS bytes FROM grids.v2_transfers
+      WHERE owner=${ownerOf(caller)} AND id<>${id}::uuid AND expires_at>now() AND status<>'expired'`;
+    if (!usage || usage.open >= TRANSFER_OWNER_SLOTS || Number(usage.bytes) + reservation > budget)
+      return fail({
+        code: "TRANSFER_BUSY",
+        status: 429,
+        message: "Your transfer storage or open-job budget is full. Finish or retry an existing transfer first.",
+      });
     const [row] = await tx<TransferRow[]>`UPDATE grids.v2_transfers
       SET status=CASE WHEN kind='import' AND bytes<>expected_bytes THEN 'uploading' ELSE 'queued' END,
-        attempt=attempt+1,recoveries=0,error=NULL,run_token=NULL,dispatched_at=NULL,queue_failed_at=NULL,checks='[]',updated_at=now()
+        reserved_bytes=${reservation},attempt=attempt+1,recoveries=0,error=NULL,run_token=NULL,dispatched_at=NULL,queue_failed_at=NULL,checks='[]',updated_at=now()
       WHERE id=${id}::uuid AND status IN ('failed','cancelled') AND expires_at>now() RETURNING *`;
     return row ? ok(transferView(row)) : fail(err.conflict("This transfer cannot be retried. Start a new transfer if its file expired."));
   });
@@ -360,7 +379,7 @@ export async function publishImportedBase(row: TransferRow, token: string): Prom
       {
         action: "grids.v2_base.import",
         outcome: "allowed",
-        actor: { userId: row.actor_user_id ?? undefined, uid: row.actor_id },
+        actor: { userId: row.actor_user_id ?? undefined, uid: row.actor_id ?? undefined },
         target: { type: "grids_v2_base", id: row.target_base_id! },
         metadata: { transferId: row.id },
       },

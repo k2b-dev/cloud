@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import type { Browser, BrowserContextOptions, Locator, Page } from "playwright";
 import { hoverInPlace, launchBrowser, pageErrors, settled, viewTransitionEnded, waitInPage } from "../../../ui/test/browser";
 import { chatMessages } from "../messages";
-import { CreateConversationSchema, CreateOutcomeSchema, ReadAllOutcomeSchema } from "../service/contracts";
+import { CreateConversationSchema, CreateOutcomeSchema, ReadAllSchema } from "../service/contracts";
 import { chatTestNow, nora, pinPageClock, startChatHarness, tobias, viewer } from "./ChatWorkspace.browser-fixture";
 
 declare global {
@@ -1016,6 +1016,7 @@ describe("ChatWorkspace browser read state", () => {
           harness.addChat({ members: [viewer, nora], name: `Batch ${i}`, count: 4, unread: 2, end: harness.now() }),
         );
         const second = await load(options, {});
+        const lastBatch = Promise.withResolvers<void>();
         try {
           await until(() => harness.subscribed());
           await readAllAction(second.page, name);
@@ -1026,20 +1027,29 @@ describe("ChatWorkspace browser read state", () => {
           // The first page has 50 rows; mark-all must also clear the unloaded 51st chat.
           expect(await rows(second.page, name).locator("[data-unread]").count()).toBe(50);
           await readAllAction(second.page, name);
-          // Clearing the 50 rendered rows does not finish the unloaded 51st chat's batch.
-          // Observe both waits immediately: a response timeout must not escape while click awaits navigation.
-          await Promise.all([
-            second.page.waitForResponse(async (response) => {
-              if (!response.url().endsWith("/api/chat/conversations/read-all") || !response.ok()) return false;
-              const result = ReadAllOutcomeSchema.parse(await response.json());
-              return result.outcome === "done" && !result.more;
-            }),
-            dialog.getByRole("button", { name: "Mark all read", exact: true }).click(),
-          ]);
+          let confirmedBatches = 0;
+          await second.page.route("**/api/chat/conversations/read-all", async (route) => {
+            if (ReadAllSchema.parse(route.request().postDataJSON()).confirmed) {
+              confirmedBatches++;
+              if (confirmedBatches === 2) await lastBatch.promise;
+            }
+            await route.continue();
+          });
+          // Input actionability and the confirmed batches each own their existing wait budget.
+          await dialog.getByRole("button", { name: "Mark all read", exact: true }).click();
+          await until(() => confirmedBatches === 2, "the second confirmed batch starts");
           await second.page.waitForFunction(() => document.querySelectorAll("[data-unread]").length === 0);
-          expect(many.every((chat) => harness.props({ chat }).open!.conversation.unread === 0)).toBe(true);
+          // The rendered 50 rows are clear while the unloaded 51st chat still waits for the last batch.
+          expect(many.filter((chat) => harness.props({ chat }).open!.conversation.unread === 2)).toHaveLength(1);
+          lastBatch.resolve();
+          await until(
+            () => many.every((chat) => harness.props({ chat }).open!.conversation.unread === 0),
+            "every chat, including the unloaded row, is read",
+          );
+          expect(confirmedBatches).toBe(2);
           expect(second.errors).toEqual([]);
         } finally {
+          lastBatch.resolve();
           await second.page.context().close();
         }
         expect(errors).toEqual([]);

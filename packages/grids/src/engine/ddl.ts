@@ -1,4 +1,4 @@
-import { fileHashSql, fileIndexes, fileTables, fileTableTriggers } from "./files";
+import { fileHashSql, fileIndexes, fileTables, fileTableTriggers, invalidFileNameSql } from "./files";
 import { conditionSql, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, stored, type Table } from "./model";
 import type { Statement } from "./store";
@@ -274,6 +274,7 @@ export function importChecks(t: Table): { name: string; sql: string }[] {
     const hash = fileHashSql(`r.${q(f.name)}`);
     out.push(
       count(`${t.name}.${f.name} file`, `(${hash}) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM grids_files WHERE sha256 = (${hash}))`),
+      count(`${t.name}.${f.name} filename`, invalidFileNameSql(`r.${q(f.name)}`)),
     );
   }
   if (t.rules.reversal) out.push(count(`${t.name} reversals`, reversalBad(t, "r")));
@@ -543,7 +544,7 @@ export function bootstrap(schema: BaseSchema): Statement[] {
     for (const tr of tableTriggers(t, schema)) s.push({ sql: tr.sql });
   }
   s.push({
-    sql: `INSERT INTO grids_meta (key, value) VALUES ('format', '1'), ('files', '1'), ('trash', '2'), ('schema', ?)`,
+    sql: `INSERT INTO grids_meta (key, value) VALUES ('format', '1'), ('files', '3'), ('trash', '3'), ('schema', ?)`,
     params: [JSON.stringify(schema)],
   });
   return s;

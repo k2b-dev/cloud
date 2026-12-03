@@ -105,8 +105,8 @@ export async function runTransfer(id: string, attempt: number, context: Context,
   } catch (error) {
     if (error instanceof Stopped || (error instanceof Error && error.message === "transfer_stopped")) return;
     if (context.signal.aborted) {
-      // Maintenance/process stop leaves a recoverable checkpoint. NATS redelivers after this claim expires.
-      const released = await sql`UPDATE grids.v2_transfers SET updated_at=now()-${CLAIM_MS}*interval '1 millisecond'
+      // An orderly drain releases its claim without consuming a stale-worker recovery.
+      const released = await sql`UPDATE grids.v2_transfers SET status='queued',run_token=NULL,dispatched_at=NULL,updated_at=now()
         WHERE id=${id}::uuid AND status='running' AND run_token=${token}::uuid RETURNING id`;
       if (!released.length) return;
       throw error;
@@ -280,6 +280,7 @@ async function importTransfer(row: TransferRow, token: string, signal: AbortSign
 /** Recovery is bounded to one indexed page. Expired artifacts remain a visible expired result. */
 export async function reconcileTransfers(signal = new AbortController().signal, now = new Date(), leaseMs = CLAIM_MS): Promise<void> {
   signal.throwIfAborted();
+  await sweepScratch();
   const expired = await sql<{ id: string; status: TransferRow["status"] }[]>`SELECT id,status FROM grids.v2_transfers
     WHERE expires_at<=${now} AND status<>'expired' ORDER BY expires_at,id LIMIT 100`;
   for (const row of expired) {
@@ -305,15 +306,20 @@ export async function reconcileTransfers(signal = new AbortController().signal, 
 
 let worker: SyncWorker | undefined;
 let interval: ReturnType<typeof startRuntimeInterval> | undefined;
+async function sweepScratch(): Promise<void> {
+  await sweepTransferFiles().catch((error) =>
+    log.warn("Transfer scratch sweep failed; the next tick retries", { error: error instanceof Error ? error.message : String(error) }),
+  );
+}
 export async function startV2Transfers(): Promise<void> {
   if (worker) return;
-  await sweepTransferFiles();
+  await sweepScratch();
   worker = await transferJob().process(
     {
       concurrency: 1,
       onError: async ({ context }) => {
         if (context.attempt < delivery.maxAttempts) return { action: "retry" };
-        await sql`UPDATE grids.v2_transfers SET status='failed',error='worker_stopped',updated_at=now()
+        await sql`UPDATE grids.v2_transfers SET status='failed',error=coalesce(error,'worker_stopped'),updated_at=now()
       WHERE id=${context.input.id}::uuid AND attempt=${context.input.attempt}
         AND (status='queued' OR (status='running' AND updated_at<now()-${CLAIM_MS}*interval '1 millisecond'))`;
         return { action: "dead_letter", reason: "transfer_failed" };

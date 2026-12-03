@@ -1,4 +1,5 @@
 import type { Row } from "./base";
+import { fileHashSql } from "./files";
 import type { BaseSchema } from "./model";
 import { GridsDbError } from "./store";
 
@@ -23,6 +24,11 @@ export const tombstone = (alias: string) =>
 export const trashInstallGuard =
   "CREATE TRIGGER grids_context_trash_install BEFORE UPDATE ON grids_context WHEN NEW.actor IS NOT NULL AND EXISTS (SELECT 1 FROM grids_meta WHERE key = 'trash_install') BEGIN SELECT RAISE(ABORT, 'grids:unavailable'); END";
 
+/** Derived references protect a trash snapshot independently of its retained audit images. */
+export const trashFileRefs = (where: string) => `INSERT OR IGNORE INTO grids_file_trash_refs (sha256, deletion_id)
+  SELECT (${fileHashSql("j.atom")}), d.deletion_id FROM grids_trash d, json_tree(d.record) j
+  WHERE ${where} AND j.type = 'text' AND (${fileHashSql("j.atom")}) IS NOT NULL`;
+
 /** Keep the existing audit op set; the reserved _trash image distinguishes trash, restore and purge. */
 export const trashTables = (auditId: string): string[] => [
   trashInstallGuard,
@@ -32,6 +38,10 @@ export const trashTables = (auditId: string): string[] => [
     revision INTEGER NOT NULL CHECK (revision > 0), record TEXT NOT NULL CHECK (json_valid(record)),
     PRIMARY KEY (table_name, row_id), CHECK (json_extract(record, '$.id') IS row_id),
     CHECK (json_extract(record, '$.revision') IS revision), CHECK (json_extract(record, '$.state') IS NOT 'final')) STRICT`,
+  `CREATE TABLE grids_file_trash_refs (sha256 TEXT NOT NULL, deletion_id TEXT NOT NULL, PRIMARY KEY (sha256, deletion_id)) STRICT, WITHOUT ROWID`,
+  `CREATE INDEX grids_file_trash_deletion ON grids_file_trash_refs (deletion_id, sha256)`,
+  `CREATE TRIGGER grids_file_trash_insert AFTER INSERT ON grids_trash BEGIN ${trashFileRefs("d.deletion_id = NEW.deletion_id")}; END`,
+  `CREATE TRIGGER grids_file_trash_delete AFTER DELETE ON grids_trash BEGIN DELETE FROM grids_file_trash_refs WHERE deletion_id = OLD.deletion_id; END`,
   `CREATE TRIGGER grids_trash_insert BEFORE INSERT ON grids_trash WHEN ${actor} IS NULL OR NEW.deleted_by IS NOT ${actor}
     OR NEW.deleted_at IS NOT ${now} OR EXISTS (SELECT 1 FROM grids_trash WHERE table_name = NEW.table_name AND row_id = NEW.row_id OR deletion_id = NEW.deletion_id)
     BEGIN SELECT RAISE(ABORT, 'grids:trash'); END`,

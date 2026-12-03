@@ -4,6 +4,7 @@ import type { Browser, Page } from "playwright";
 import { browserName, launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 import { summaryState } from "./_components/mail-summary-fixtures";
 import { MAIL_V2_NOW } from "./mail-v2.browser-clock";
+import { mailV2Page, waitForMailV2 } from "./mail-v2-ready.test-fixture";
 
 // Mail's mailbox on the @k2b/ui v2: the real island and controller with the mockup's data. The boxes of its
 // parts are the numbers measured in the approved mockup (mail.html, the same frame as the Fibel screen tests), and
@@ -18,7 +19,8 @@ const mockup: Record<number, Record<string, [selector: string, box: string]>> = 
     row: ['[data-k2-part="List"] > [data-k2-part="Row"]', "250,177 432x73"],
     hero: ['[data-k2-part="Pane"]:not([data-detail]) > [data-slot="head"] .mhero', "250,57 432x68"],
     readerHead: ['[data-k2-part="Pane"][data-detail] > [data-slot="head"] .ohead', "683,57 692x136"],
-    brief: ['[data-k2-part="Pane"][data-detail] .brief', "703,207 652x82"],
+    // "Kurz gesagt" as the band of cloud-dev/mail-composer-v4 v2: right under the reader's head, its whole width
+    brief: ['[data-k2-part="Pane"][data-detail] .brief', "683,193 692x100"],
     listGrip: ['[data-k2-part="Pane.Split"] .k2-grip', "677,460 11x20"],
   },
   390: {
@@ -67,11 +69,11 @@ const layoutProblems = async (page: Page) =>
 /** The errors each page threw from its start; `pageErrors` collects only from the call on, so `open` keeps its list. */
 const errorsOf = new WeakMap<Page, string[]>();
 const open = async (path: string, width = 1440, height = width < 768 ? 844 : 900): Promise<Page> => {
-  const page = await browser.newPage({ viewport: { width, height } });
+  const page = await mailV2Page(browser, server, { viewport: { width, height } });
   errorsOf.set(page, pageErrors(page));
   await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
   await page.goto(`${server.url}${path}`);
-  await page.waitForFunction(() => document.documentElement.dataset.mailV2Ready === "true", undefined, { timeout: 30_000 });
+  await waitForMailV2(page);
   return page;
 };
 /** A conversation of the list (the reader's message heads are rows too). */
@@ -89,6 +91,7 @@ describe("Mail on the v2", () => {
     test(`keeps the mockup at ${width} px`, async () => {
       const page = await open(path, width);
       try {
+        await settled(page);
         expect(await layoutProblems(page)).toEqual([]);
         const boxes = await page.evaluate((parts) => {
           const ws = document.querySelector("[data-k2-workspace]")!.getBoundingClientRect();
@@ -644,12 +647,12 @@ describe("Mail on the v2", () => {
   // the island's first load; Cancel leaves the mailbox as it was, without the dialog's parameters.
   test("`?compose` opens the draft at once over the mailbox, without a dialog, and the URL drops its parameters", async () => {
     // the draft's API answers before the page asks for it
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const page = await mailV2Page(browser, server, { viewport: { width: 1440, height: 900 } });
     errorsOf.set(page, pageErrors(page));
     const api = await answerReplyApi(page);
     await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
     await page.goto(`${server.url}${MAIL_V2_PATH}?compose=choose`);
-    await page.waitForFunction(() => document.documentElement.dataset.mailV2Ready === "true", undefined, { timeout: 30_000 });
+    await waitForMailV2(page);
     try {
       await page.locator('[data-mail-compose-window="DrfNew"]').waitFor();
       // the draft's window is named "Neue Nachricht" too; no v2 dialog stood before it
@@ -665,7 +668,7 @@ describe("Mail on the v2", () => {
   // At 390 px the window's head is title over "von … · Gespeichert" beside Send. A sender not yet chosen ("Absender
   // auswählen") made that row run under Send; the row now ends with "…" before Send.
   test("on the phone a draft's head keeps sender and save state before Send, even with no sender chosen", async () => {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const page = await mailV2Page(browser, server, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     errorsOf.set(page, pageErrors(page));
     await answerReplyApi(page, { noSender: true });
     await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
@@ -1163,6 +1166,7 @@ describe("Mail on the v2", () => {
             placeholder: style && { size: style.fontSize, line: style.lineHeight, family: style.fontFamily, color: style.color },
           };
         });
+      await settled(page);
       const resting = await row();
       await page.locator(".k2-composer-start").click();
       await page.locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"] [contenteditable="true"]').first().waitFor();
@@ -1250,7 +1254,7 @@ describe("Mail on the v2", () => {
   // the way back.
   test("an unsaved message's own window saves it and opens its draft's window, or says it is gone and leads back", async () => {
     const { MAIL_V2_SEED_ID, mailV2SeedStorage } = await import("./mail-v2.browser-fixture");
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const page = await mailV2Page(browser, server, { viewport: { width: 1440, height: 900 } });
     const errors = pageErrors(page);
     try {
       await page.addInitScript((entries) => {
@@ -1272,7 +1276,7 @@ describe("Mail on the v2", () => {
       expect(await page.evaluate((id) => Object.keys(localStorage).some((key) => key.includes(id)), MAIL_V2_SEED_ID)).toBe(false);
       expect(errors).toEqual([]);
 
-      const gone = await browser.newPage({ viewport: { width: 1024, height: 768 } });
+      const gone = await mailV2Page(browser, server, { viewport: { width: 1024, height: 768 } });
       try {
         await gone.goto(`${server.url}/app/mail/Box001/compose/local/${MAIL_V2_SEED_ID}?window=1&seedPage=1`);
         await gone.locator('[data-k2-part="Empty"]', { hasText: "Diese Nachricht ist nicht mehr verfügbar" }).waitFor();
@@ -1295,7 +1299,7 @@ describe("Mail on the v2", () => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     // each step starts on a page whose islands are loaded, as a person sees it before the next click
     const ready = async () => {
-      await page.waitForFunction(() => document.documentElement.dataset.mailV2Ready === "true", undefined, { timeout: 30_000 });
+      await waitForMailV2(page);
       await settled(page);
     };
     try {
@@ -1390,7 +1394,7 @@ describe("Mail on the v2", () => {
       createdAt: MAIL_V2_NOW,
       updatedAt: MAIL_V2_NOW,
     };
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const page = await mailV2Page(browser, server, { viewport: { width: 1440, height: 900 } });
     errorsOf.set(page, pageErrors(page));
     await answerReplyApi(page, { draft: takenOver });
     const asked: unknown[] = [];
@@ -1402,7 +1406,7 @@ describe("Mail on the v2", () => {
     });
     await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
     await page.goto(`${server.url}${MAIL_V2_PATH}?folder=Drafts1&draftView=Drf001&reader=1`);
-    await page.waitForFunction(() => document.documentElement.dataset.mailV2Ready === "true", undefined, { timeout: 30_000 });
+    await waitForMailV2(page);
     try {
       const deed = page
         .locator('[data-k2-part="Pane"][data-detail]')
@@ -1491,7 +1495,7 @@ describe("Mail on the v2", () => {
       [1440, 900],
       [390, 844],
     ] as const) {
-      const page = await browser.newPage({ viewport: { width, height } });
+      const page = await mailV2Page(browser, server, { viewport: { width, height } });
       const errors = pageErrors(page);
       try {
         await page.goto(`${server.url}${MAIL_V2_PATH}?folder=Drafts1&draftView=Drf001&reader=1&review=worst`);
@@ -1561,7 +1565,7 @@ describe("Mail on the v2", () => {
   for (const width of [1440, 390]) {
     test(`at ${width} px a draft's window starts its fields on one edge and speaks in one type step`, async () => {
       const { MAIL_V2_SEED_ID, mailV2SeedStorage } = await import("./mail-v2.browser-fixture");
-      const page = await browser.newPage({ viewport: { width, height: width < 768 ? 844 : 900 } });
+      const page = await mailV2Page(browser, server, { viewport: { width, height: width < 768 ? 844 : 900 } });
       const errors = pageErrors(page);
       try {
         await page.addInitScript((entries) => {
@@ -1636,6 +1640,63 @@ describe("Mail on the v2", () => {
       }
     }, 60_000);
   }
+
+  // Composer v4 (cloud-dev/mail-composer-v4 v2): "Kurz gesagt" is a flat band in Gustav's plum across the reader, and
+  // the reply's band stands right under it. `MAIL_V2_SCREENSHOTS=<dir>` keeps light pictures for review.
+  for (const width of [1440, 390] as const)
+    test(`at ${width} px the summary is a flat band in Gustav's plum, the reply right under it`, async () => {
+      const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, width);
+      const shots = process.env.MAIL_V2_SCREENSHOTS;
+      try {
+        const brief = page.locator('[data-k2-part="Canvas"] .brief');
+        await brief.waitFor();
+        await settled(page);
+        if (shots) await page.screenshot({ path: `${shots}/brief-light-${width}.png` });
+        const band = await page.evaluate(() => {
+          const element = document.querySelector<HTMLElement>('[data-k2-part="Canvas"] .brief')!;
+          const box = element.getBoundingClientRect();
+          const thread = element.closest(".mail-rp.thread")!.getBoundingClientRect();
+          const style = getComputedStyle(element);
+          // the AI's colours as the v2 tokens resolve them on this page
+          const probe = document.createElement("span");
+          probe.style.cssText = "color: var(--k2-ai); background: var(--k2-ai-tint)";
+          element.append(probe);
+          const ai = getComputedStyle(probe);
+          const tokens = { ink: ai.color, tint: ai.backgroundColor };
+          probe.remove();
+          const title = element.querySelector(".bh b")!;
+          const reply = document.querySelector('[data-k2-part="Canvas"] .reply');
+          return {
+            tone: element.classList.contains("ai"),
+            left: box.left - thread.left,
+            width: box.width - thread.width,
+            radius: style.borderTopLeftRadius,
+            side: style.borderLeftWidth,
+            under: style.borderBottomWidth,
+            tint: style.backgroundColor === tokens.tint,
+            ink: getComputedStyle(title).color === tokens.ink,
+            // the reply's band begins where the summary's ends
+            // (on the phone the resting reply gives way to the reader's foot)
+            replyUnder:
+              reply && getComputedStyle(reply).display !== "none" ? Math.round(reply.getBoundingClientRect().top - box.bottom) : null,
+          };
+        });
+        expect(band).toEqual({
+          tone: true,
+          left: 0,
+          width: 0,
+          radius: "0px",
+          side: "0px",
+          under: "1px",
+          tint: true,
+          ink: true,
+          replyUnder: width < 768 ? null : 0,
+        });
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
 
   // Composer v4 (cloud-dev/mail-composer-v4 v2): the reply is a band across the reader with no frame; it grows with
   // its text, the reader scrolls, and the foot with Send stays at the bottom of the view with only a 1 px line.

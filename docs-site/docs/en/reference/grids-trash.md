@@ -65,6 +65,11 @@ The base module exposes `getTrashedBase`, `listTrashedBases`,
 Restore and purge carry its deletion UUID. Trash pages use exclusive cursors,
 100 entries by default and at most 1,000. Permission filtering precedes paging.
 
+Under its directory lock, the base service calls
+`GridsBase.markTrashed(actor, deletionId)` to install the engine's write fence.
+This dedicated path shares the actor, schema and retired-generation checks;
+view/display metadata operations cannot set lifecycle markers.
+
 | Module | Functions | Mutation version |
 | --- | --- | --- |
 | `v2/records.ts` | `getTrashedRecord(baseId, table, recordId, caller)`, `listTrashedRecords(baseId, table, page, caller)` | Read only |

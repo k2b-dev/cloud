@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { GridsBase, importBase } from "./base";
 import { anna, ben, frozenClock } from "./engine.test-fixture";
-import { FILE_CHUNK } from "./files";
+import { FILE_CHUNK, fileHashSql, invalidFileNameSql, parseFileRef } from "./files";
 import type { BaseSchema } from "./model";
 import { applySchema, retire } from "./schema-change";
 import { type BaseStore, GridsDbError, type Host } from "./store";
@@ -22,6 +22,8 @@ const schema: BaseSchema = {
   ],
 };
 const budget = { bytes: 64 * 1024 * 1024 };
+const cleanup = { olderThan: "2026-12-01T00:00:00Z", maxBytes: budget.bytes };
+const proof = async (base: GridsBase, hash: string) => (await base.readFileUpload(hash))?.uploadId ?? "0".repeat(32);
 const code = (p: Promise<unknown>) =>
   p.then(
     () => "ok",
@@ -36,8 +38,14 @@ export function filesSuite(host: Host) {
       const sha256 = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
       const chunks = Math.max(1, Math.ceil(bytes.byteLength / FILE_CHUNK));
       for (let n = 0; n < chunks; n++)
-        await base.stageFileChunk(anna, { sha256, n, bytes: bytes.subarray(n * FILE_CHUNK, (n + 1) * FILE_CHUNK) });
-      await base.publishFile(anna, { sha256, type: "application/pdf", size: bytes.byteLength, chunks });
+        await base.stageFileChunk(anna, { maxBytes: budget.bytes, sha256, n, bytes: bytes.subarray(n * FILE_CHUNK, (n + 1) * FILE_CHUNK) });
+      await base.publishFile(anna, {
+        uploadId: await proof(base, sha256),
+        sha256,
+        type: "application/pdf",
+        size: bytes.byteLength,
+        chunks,
+      });
       return { sha256, ref: `file:${sha256}:${name}`, bytes };
     };
     // These are trusted adapter calls, deliberately bypassing the helpers to prove SQLite guards.
@@ -86,6 +94,7 @@ export function filesSuite(host: Host) {
         expect(
           await code(
             base.publishFile(ben, {
+              uploadId: "0".repeat(32),
               sha256: file.sha256,
               type: "application/pdf",
               size,
@@ -94,6 +103,255 @@ export function filesSuite(host: Host) {
           ),
         ).toBe("file_immutable");
       }
+    });
+
+    test("stored block conflicts are refused while identical retries preserve the upload stamp", async () => {
+      const base = await fresh();
+      const sha256 = "a".repeat(64);
+      const input = { sha256, n: 0, bytes: new Uint8Array([1]), maxBytes: 1 };
+      await base.stageFileChunk(anna, input);
+      const stamp = await base.store.query("SELECT * FROM grids_file_uploads");
+      await base.stageFileChunk(ben, input);
+      expect(await base.store.query("SELECT * FROM grids_file_uploads")).toEqual(stamp);
+      expect(stamp[0]?.started_by).toBe(anna.id);
+      await expect(base.stageFileChunk(ben, { ...input, bytes: new Uint8Array([2]) })).rejects.toMatchObject({ code: "file_conflict" });
+      expect(await base.readStagedFileChunk(sha256, 0)).toEqual(input.bytes);
+      expect(await base.readFileChunk(sha256, 0)).toBeNull();
+      expect(await code(base.stageFileChunk(anna, { ...input, n: 1 }))).toBe("file");
+      expect(await code(base.stageFileChunk(anna, { ...input, maxBytes: 0 }))).toBe("file");
+    });
+
+    test("filename decoding and generated SQL agree, and all writes reject invalid managed names", async () => {
+      const base = await fresh();
+      const file = await upload(base);
+      const names = [
+        "document.pdf",
+        "😀".repeat(255),
+        "",
+        "x".repeat(256),
+        "a/b",
+        "a\\b",
+        "a\nb",
+        "a\u0000b",
+        "a\u007fb",
+        "a\u0080b",
+        "a\u009fb",
+        "a\u202eb",
+        "a\u2066b",
+      ];
+      const values = [null, "file:legacy.pdf", "other", ...names.map((name) => `file:${file.sha256}:${name}`)];
+      for (const value of values) {
+        const [row] = await base.store.query(
+          `SELECT (CASE WHEN (${invalidFileNameSql("v")}) THEN NULL ELSE (${fileHashSql("v")}) END) AS hash FROM (SELECT ? AS v)`,
+          [value],
+        );
+        expect(row?.hash).toBe(parseFileRef(value)?.sha256 ?? null);
+      }
+      expect(
+        (await base.store.query(`SELECT (${fileHashSql("v")}) AS hash FROM (SELECT ? AS v)`, [`file:${file.sha256}:old/name`]))[0]?.hash,
+      ).toBe(file.sha256);
+      for (const name of names.slice(2)) {
+        await expect(base.insert(anna, "document", { scan: `file:${file.sha256}:${name}` })).rejects.toMatchObject({
+          code: "file_name",
+          details: { field: "scan" },
+        });
+      }
+      const id = await base.insert(anna, "document", { scan: file.ref });
+      await expect(
+        base.tx(anna, [
+          {
+            sql: "UPDATE document SET scan = ?, revision = revision + 1, updated_at = (SELECT now FROM grids_context), updated_by = (SELECT actor FROM grids_context) WHERE id = ?",
+            params: [`file:${file.sha256}:a/b`, id],
+          },
+        ]),
+      ).rejects.toMatchObject({ code: "file_name" });
+    });
+
+    test("publication and dedup claims preserve the interval before the first record save", async () => {
+      const base = await fresh();
+      const old = await upload(base, new Uint8Array([5]));
+      const current = new GridsBase(base.store, base.schema, () => "2026-12-03T12:00:00.000Z");
+      const recent = await upload(current, new Uint8Array([6]));
+      expect(await current.claimFile(ben, old.sha256)).toBe(true);
+      expect(await current.collectUnusedFiles(anna, cleanup)).toEqual({ after: null, removed: 0 });
+      for (const file of [recent, old]) expect(await current.insert(ben, "document", { scan: file.ref })).toBeGreaterThan(0);
+    });
+
+    test("discard and sweep invalidate the upload proof before replacement blocks can publish", async () => {
+      const base = await fresh();
+      const bytes = new Uint8Array([1]);
+      const sha256 = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+      for (const sweep of [false, true]) {
+        await base.stageFileChunk(anna, { sha256, n: 0, bytes, maxBytes: 1 });
+        const uploadId = await proof(base, sha256);
+        expect(await base.readStagedFileChunk(sha256, 0)).toEqual(bytes);
+        if (sweep) await base.sweepStagedFiles(ben, { ...cleanup, maxBytes: 1 });
+        else await base.discardFileChunks(ben, { sha256 });
+        expect(await base.readFileUpload(sha256)).toBeNull();
+        await base.stageFileChunk(ben, { sha256, n: 0, bytes: new Uint8Array([2]), maxBytes: 1 });
+        expect(await proof(base, sha256)).not.toBe(uploadId);
+        await expect(base.publishFile(anna, { uploadId, sha256, size: 1, chunks: 1, type: "text/plain" })).rejects.toMatchObject({
+          code: "file_changed",
+        });
+        expect(await base.readFile(sha256)).toBeNull();
+        await base.discardFileChunks(ben, { sha256 });
+      }
+    });
+
+    test("maintenance budgets count actual block bytes across hashes and report an oversized next file", async () => {
+      const base = await fresh();
+      for (const sha256 of ["a".repeat(64), "b".repeat(64)])
+        await base.stageFileChunk(anna, { sha256, n: 0, bytes: new Uint8Array([1, 2]), maxBytes: 2 });
+      expect(await code(base.sweepStagedFiles(anna, { ...cleanup, maxBytes: 1 }))).toBe("file_budget");
+      expect(await base.sweepStagedFiles(anna, { ...cleanup, maxBytes: 2 })).toBe(1);
+      expect(await base.sweepStagedFiles(anna, { ...cleanup, maxBytes: 2 })).toBe(1);
+      await upload(base, new Uint8Array([1, 2]));
+      await upload(base, new Uint8Array([3, 4]));
+      expect(await code(base.collectUnusedFiles(anna, { ...cleanup, maxBytes: 1 }))).toBe("file_budget");
+      const page = await base.collectUnusedFiles(anna, { ...cleanup, maxBytes: 2 });
+      expect(page.removed).toBe(1);
+      expect(page.after).not.toBeNull();
+      expect(await base.collectUnusedFiles(anna, { ...cleanup, maxBytes: 2, after: page.after! })).toEqual({ after: null, removed: 1 });
+    });
+
+    test("staged sweeps use age and bounded hash batches while published and recent uploads survive", async () => {
+      const base = await fresh();
+      const old = ["a".repeat(64), "b".repeat(64)];
+      for (const sha256 of old) await base.stageFileChunk(anna, { sha256, n: 0, bytes: new Uint8Array([1]), maxBytes: 1 });
+      const file = await upload(base);
+      const recent = new GridsBase(base.store, base.schema, () => "2026-12-03T12:00:00.000Z");
+      const current = "c".repeat(64);
+      await recent.stageFileChunk(ben, { sha256: current, n: 0, bytes: new Uint8Array([2]), maxBytes: 1 });
+      expect(await base.sweepStagedFiles(anna, { maxBytes: budget.bytes, olderThan: "2026-12-01T00:00:00Z", limit: 1 })).toBe(1);
+      expect(await base.sweepStagedFiles(anna, { maxBytes: budget.bytes, olderThan: "2026-12-01T00:00:00Z", limit: 1 })).toBe(1);
+      expect(await base.sweepStagedFiles(anna, { maxBytes: budget.bytes, olderThan: "2026-12-01T00:00:00Z", limit: 1 })).toBe(0);
+      for (const sha256 of old) expect(await base.readStagedFileChunk(sha256, 0)).toBeNull();
+      expect(await base.readStagedFileChunk(current, 0)).toEqual(new Uint8Array([2]));
+      expect(await base.readFileChunk(file.sha256, 0)).toEqual(file.bytes);
+      expect(await code(base.sweepStagedFiles(anna, { maxBytes: budget.bytes, olderThan: "invalid", limit: 1 }))).toBe("file");
+      expect(await code(base.sweepStagedFiles(anna, { maxBytes: budget.bytes, olderThan: "2026-12-01T00:00:00Z", limit: 1001 }))).toBe(
+        "file",
+      );
+    });
+
+    test("collection pages preserve live, historical and locked files and reclaim only unused bytes", async () => {
+      const base = await fresh();
+      await applySchema(
+        base,
+        anna,
+        {
+          ...base.schema,
+          tables: [...base.schema.tables, { name: "draft", label: "Draft", rules: {}, fields: [{ name: "scan", type: "file" }] }],
+        },
+        { expectVersion: 1, backupName: "before_draft" },
+      );
+      const unused = await upload(base, new Uint8Array([1]));
+      const history = await upload(base, new Uint8Array([2]));
+      const live = await upload(base, new Uint8Array([3]));
+      const locked = await upload(base, new Uint8Array([4]));
+      const old = await base.insert(anna, "draft", { scan: history.ref });
+      await base.update(anna, "draft", old, { scan: null });
+      await base.insert(anna, "document", { scan: live.ref });
+      // Exercise the live-reference check independently of its normally redundant audit reference.
+      await expect(base.store.transaction([{ sql: "DELETE FROM grids_file_audit_refs" }])).rejects.toMatchObject({
+        code: "audit_append_only",
+      });
+      for (const sql of [
+        "UPDATE grids_file_audit_refs SET audit_id = audit_id",
+        "INSERT OR REPLACE INTO grids_file_audit_refs SELECT * FROM grids_file_audit_refs",
+      ])
+        await expect(base.store.transaction([{ sql }])).rejects.toMatchObject({ code: "audit_append_only" });
+      await base.store.transaction([
+        { sql: "DROP TRIGGER grids_file_audit_refs_no_delete" },
+        { sql: "DELETE FROM grids_file_audit_refs WHERE sha256 = ?", params: [live.sha256] },
+      ]);
+      const final = await base.insert(anna, "document", { scan: locked.ref });
+      await base.finalise(anna, "document", final);
+      // The reference index survives removal of its table and fields.
+      await applySchema(
+        base,
+        anna,
+        { ...base.schema, tables: base.schema.tables.filter((t) => t.name !== "draft") },
+        { expectVersion: 2, backupName: "before_files_remove" },
+      );
+      let after: string | undefined;
+      let removed = 0;
+      do {
+        const page = await base.collectUnusedFiles(anna, { ...cleanup, after, limit: 1 });
+        removed += page.removed;
+        after = page.after ?? undefined;
+      } while (after);
+      expect(removed).toBe(1);
+      expect(await base.readFile(unused.sha256)).toBeNull();
+      expect(await base.readStagedFileChunk(unused.sha256, 0)).toBeNull();
+      for (const file of [history, live, locked]) expect(await base.readFileChunk(file.sha256, 0)).toEqual(file.bytes);
+      const [plan, livePlan] = await base.store.transaction([
+        { sql: "EXPLAIN QUERY PLAN SELECT 1 FROM grids_file_audit_refs WHERE sha256 = ?", params: [history.sha256], mode: "query" },
+        { sql: `EXPLAIN QUERY PLAN SELECT 1 FROM document WHERE (${fileHashSql('"scan"')}) = ?`, params: [live.sha256], mode: "query" },
+      ]);
+      expect(plan?.data?.map((row) => row.detail).join(" ")).toContain("PRIMARY KEY");
+      expect(livePlan?.data?.map((row) => row.detail).join(" ")).toContain("grids_document_scan_file");
+      // Import rebuilds this derived catalog from the retained images.
+      await base.store.transaction([{ sql: "DELETE FROM grids_file_audit_refs" }]);
+      const copy = await importBase(host, `files${n++}`, await base.store.exportFile(), frozenClock(), budget);
+      expect(await copy.collectUnusedFiles(anna, cleanup)).toEqual({ after: null, removed: 0 });
+      expect(await copy.readFileChunk(history.sha256, 0)).toEqual(history.bytes);
+    });
+
+    test("older preview installation reconstructs history references and discovers unstamped blocks", async () => {
+      const base = await fresh();
+      const file = await upload(base);
+      await base.insert(anna, "document", { scan: file.ref });
+      const sha256 = "e".repeat(64);
+      await base.stageFileChunk(anna, { sha256, n: 0, bytes: new Uint8Array([9]), maxBytes: 1 });
+      await base.store.transaction([
+        { sql: "DROP TRIGGER grids_file_audit_insert" },
+        { sql: "DROP TRIGGER grids_files_cleanup" },
+        { sql: "DROP TRIGGER grids_files_publish" },
+        { sql: "DROP TRIGGER grids_files_insert" },
+        { sql: "DROP TRIGGER grids_file_chunks_conflict" },
+        { sql: "DROP TABLE grids_file_uploads" },
+        { sql: "DROP TABLE grids_file_audit_refs" },
+        { sql: "UPDATE grids_meta SET value = '1' WHERE key = 'files'" },
+      ]);
+      const opened = await GridsBase.open(base.store, frozenClock());
+      expect(await opened.store.query("SELECT sha256 FROM grids_file_audit_refs")).toEqual([{ sha256: file.sha256 }]);
+      expect(await opened.store.query("SELECT sha256, started_by FROM grids_file_uploads")).toEqual([
+        { sha256, started_by: "system:preview-upgrade" },
+      ]);
+      expect(await opened.collectUnusedFiles(anna, cleanup)).toEqual({ after: null, removed: 0 });
+      expect(await opened.readFileChunk(file.sha256, 0)).toEqual(file.bytes);
+    });
+
+    test("preview upgrades replace existing file guards and retain references with older names", async () => {
+      const base = await GridsBase.create(
+        host,
+        `files${n++}`,
+        {
+          version: 1,
+          tables: [{ name: "f", label: "Files", fields: [{ name: "scan", type: "file" }], rules: {} }],
+        },
+        frozenClock(),
+      );
+      const file = await upload(base);
+      await base.store.transaction([
+        { sql: "DROP TRIGGER grids_f_file_scan_name_insert" },
+        { sql: "DROP TRIGGER grids_file_chunks_conflict" },
+        { sql: "CREATE TRIGGER grids_file_chunks_conflict BEFORE INSERT ON grids_file_chunks BEGIN SELECT 1; END" },
+      ]);
+      const id = await base.insert(anna, "f", { scan: `file:${file.sha256}:old/name` });
+      await base.store.transaction([{ sql: "DROP TRIGGER grids_file_audit_refs_no_delete" }, { sql: "DELETE FROM grids_file_audit_refs" }]);
+      // The live guard remains independent of the audit catalog and a table named f cannot shadow its target.
+      expect(await base.collectUnusedFiles(anna, cleanup)).toEqual({ after: null, removed: 0 });
+      await base.store.transaction([{ sql: "UPDATE grids_meta SET value = '2' WHERE key = 'files'" }]);
+      const opened = await GridsBase.open(base.store, frozenClock());
+      expect(await opened.store.query("SELECT sha256 FROM grids_file_audit_refs")).toEqual([{ sha256: file.sha256 }]);
+      await expect(opened.insert(anna, "f", { scan: `file:${file.sha256}:old/name` })).rejects.toMatchObject({ code: "file_name" });
+      const input = { sha256: "a".repeat(64), n: 0, bytes: new Uint8Array([1]), maxBytes: 1 };
+      await opened.stageFileChunk(anna, input);
+      await expect(opened.stageFileChunk(ben, { ...input, bytes: new Uint8Array([2]) })).rejects.toMatchObject({ code: "file_conflict" });
+      await opened.update(anna, "f", id, { scan: null });
+      expect(await opened.collectUnusedFiles(anna, cleanup)).toEqual({ after: null, removed: 0 });
     });
 
     test("warm open is one read; staging and publishing each use one bounded write turn", async () => {
@@ -118,21 +376,84 @@ export function filesSuite(host: Host) {
       expect([reads, writes]).toEqual([1, 0]);
       const bytes = new Uint8Array(FILE_CHUNK).fill(17);
       const sha256 = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
-      await opened.stageFileChunk(anna, { sha256, n: 0, bytes });
+      await opened.stageFileChunk(anna, { maxBytes: budget.bytes, sha256, n: 0, bytes });
       expect([reads, writes]).toEqual([1, 1]);
-      await opened.publishFile(anna, { sha256, type: "text/plain", size: bytes.byteLength, chunks: 1 });
-      expect([reads, writes]).toEqual([1, 2]);
+      const uploadId = await proof(opened, sha256);
+      expect([reads, writes]).toEqual([2, 1]);
+      await opened.publishFile(anna, {
+        uploadId,
+        sha256,
+        type: "text/plain",
+        size: bytes.byteLength,
+        chunks: 1,
+      });
+      expect([reads, writes]).toEqual([2, 2]);
       expect(await opened.readFile(sha256)).toMatchObject({ sha256, type: "text/plain", size: FILE_CHUNK, chunks: 1 });
       expect(await opened.readFileChunk(sha256, 0)).toEqual(bytes);
-      expect([reads, writes]).toEqual([3, 2]);
+      expect([reads, writes]).toEqual([4, 2]);
+      expect(await opened.readStagedFileChunk(sha256, 0)).toEqual(bytes);
+      expect([reads, writes]).toEqual([5, 2]);
+      expect(await opened.claimFile(anna, sha256)).toBe(true);
+      expect([reads, writes]).toEqual([5, 3]);
       expect(await opened.discardFileChunks(anna, { sha256 })).toBe(0);
-      expect([reads, writes]).toEqual([3, 3]);
+      expect([reads, writes]).toEqual([5, 4]);
+      await opened.sweepStagedFiles(anna, { maxBytes: budget.bytes, olderThan: "2026-12-01T00:00:00Z" });
+      expect([reads, writes]).toEqual([5, 5]);
+      await opened.collectUnusedFiles(anna, cleanup);
+      expect([reads, writes]).toEqual([5, 6]);
+    });
+
+    test("an interrupted preview trigger upgrade fences existing handles until installation resumes", async () => {
+      const base = await fresh();
+      await base.store.transaction([{ sql: "UPDATE grids_meta SET value = '2' WHERE key = 'files'" }]);
+      const interrupted: BaseStore = {
+        name: base.store.name,
+        query: (sql, params) => base.store.query(sql, params),
+        transaction: (statements) => {
+          if (statements.some((s) => s.sql.startsWith("CREATE TRIGGER grids_file_chunks_conflict")))
+            return Promise.reject(new Error("interrupted installation"));
+          return base.store.transaction(statements);
+        },
+        exportFile: () => base.store.exportFile(),
+        duplicate: (target) => base.store.duplicate(target),
+      };
+      await expect(GridsBase.open(interrupted, frozenClock())).rejects.toThrow("interrupted installation");
+      expect(await code(base.insert(anna, "document", {}))).toBe("unavailable");
+      const opened = await GridsBase.open(base.store, frozenClock());
+      expect(await opened.insert(anna, "document", {})).toBeGreaterThan(0);
+      expect(await opened.store.query("SELECT value FROM grids_meta WHERE key = 'file_install'")).toEqual([]);
+    });
+
+    test("a previous file preview gains claim and nonce columns before accepting uploads", async () => {
+      const base = await fresh();
+      const sha256 = "a".repeat(64);
+      const input = { sha256, n: 0, bytes: new Uint8Array([1]), maxBytes: 1 };
+      await base.stageFileChunk(anna, input);
+      const db = Database.deserialize(await base.store.exportFile());
+      let file: Uint8Array;
+      try {
+        db.run("DROP TRIGGER grids_files_insert");
+        db.run("DROP TRIGGER grids_files_update");
+        db.run("ALTER TABLE grids_files DROP COLUMN claimed_at");
+        db.run("ALTER TABLE grids_file_uploads DROP COLUMN upload_id");
+        db.run("UPDATE grids_meta SET value = '2' WHERE key = 'files'");
+        file = db.serialize();
+      } finally {
+        db.close();
+      }
+      const opened = await GridsBase.open(await host.importFile(`files${n++}`, file), frozenClock());
+      expect(await opened.readFileUpload(sha256)).toBeNull();
+      await opened.stageFileChunk(anna, input);
+      expect((await opened.readFileUpload(sha256))?.uploadId).toMatch(/^[a-f0-9]{32}$/);
+      expect(await opened.store.query("SELECT value FROM grids_meta WHERE key = 'files'")).toEqual([{ value: "3" }]);
+      await upload(opened, new Uint8Array([2]));
     });
 
     test("unpublished chunks stay unreadable and cleanup is bounded, retryable and publication-safe", async () => {
       const base = await fresh();
       const orphan = "a".repeat(64);
-      for (let n = 0; n < 3; n++) await base.stageFileChunk(anna, { sha256: orphan, n, bytes: new Uint8Array([n]) });
+      for (let n = 0; n < 3; n++)
+        await base.stageFileChunk(anna, { maxBytes: budget.bytes, sha256: orphan, n, bytes: new Uint8Array([n]) });
       expect(await base.readFile(orphan)).toBeNull();
       expect(await base.readFileChunk(orphan, 0)).toBeNull();
       expect(await base.discardFileChunks(anna, { sha256: orphan, limit: 2 })).toBe(2);
@@ -154,7 +475,7 @@ export function filesSuite(host: Host) {
         frozenClock(),
       );
       const sha256 = "f".repeat(64);
-      await base.stageFileChunk(anna, { sha256, n: 0, bytes: new Uint8Array([1]) });
+      await base.stageFileChunk(anna, { maxBytes: budget.bytes, sha256, n: 0, bytes: new Uint8Array([1]) });
       const scan = `file:${sha256}:pending.pdf`;
       const refusal = { code: "file_missing", details: { field: "scan" } };
       await expect(base.insert(anna, "draft", { scan })).rejects.toMatchObject(refusal);
@@ -183,9 +504,11 @@ export function filesSuite(host: Host) {
         { expectVersion: base.schema.version, backupName: "before_files" },
       );
       const writes = (target: GridsBase) => [
-        () => target.stageFileChunk(anna, { sha256, n: 0, bytes: new Uint8Array() }),
-        () => target.publishFile(anna, { sha256, type: "text/plain", size: 0, chunks: 1 }),
+        () => target.stageFileChunk(anna, { maxBytes: budget.bytes, sha256, n: 0, bytes: new Uint8Array() }),
+        () => target.publishFile(anna, { uploadId: "0".repeat(32), sha256, type: "text/plain", size: 0, chunks: 1 }),
         () => target.discardFileChunks(anna, { sha256 }),
+        () => target.sweepStagedFiles(anna, { maxBytes: budget.bytes, olderThan: "2026-12-01T00:00:00Z" }),
+        () => target.collectUnusedFiles(anna, cleanup),
       ];
       for (const write of writes(stale)) expect(await code(write())).toBe("schema_changed");
       await retire(base.store, "files_restore");
@@ -197,9 +520,13 @@ export function filesSuite(host: Host) {
     test("incomplete and oversized blocks cannot publish a file; rollback leaves no header", async () => {
       const base = await fresh();
       const sha256 = "a".repeat(64);
-      await base.stageFileChunk(anna, { sha256, n: 1, bytes: new Uint8Array([1]) });
-      expect(await code(base.publishFile(anna, { sha256, type: "text/plain", size: 1, chunks: 1 }))).toBe("file_incomplete");
-      expect(await code(base.stageFileChunk(anna, { sha256, n: 0, bytes: new Uint8Array(FILE_CHUNK + 1) }))).toBe("file");
+      await base.stageFileChunk(anna, { maxBytes: budget.bytes, sha256, n: 1, bytes: new Uint8Array([1]) });
+      expect(
+        await code(base.publishFile(anna, { uploadId: await proof(base, sha256), sha256, type: "text/plain", size: 1, chunks: 1 })),
+      ).toBe("file_incomplete");
+      expect(await code(base.stageFileChunk(anna, { maxBytes: budget.bytes, sha256, n: 0, bytes: new Uint8Array(FILE_CHUNK + 1) }))).toBe(
+        "file",
+      );
       expect(await base.store.query("SELECT sha256 FROM grids_files")).toEqual([]);
       expect(await code(base.tx(anna, [{ sql: "DELETE FROM grids_files" }]))).toBe("statement");
     });
@@ -248,7 +575,7 @@ export function filesSuite(host: Host) {
         await code(
           raw(
             base,
-            "INSERT OR REPLACE INTO grids_files SELECT sha256, type, size, chunks, (SELECT now FROM grids_context), (SELECT actor FROM grids_context), NULL, NULL FROM grids_files",
+            "INSERT OR REPLACE INTO grids_files SELECT sha256, type, size, chunks, (SELECT now FROM grids_context), (SELECT actor FROM grids_context), (SELECT now FROM grids_context), NULL, NULL FROM grids_files",
           ),
         ),
       ).toBe("file_immutable");

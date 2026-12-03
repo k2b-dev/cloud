@@ -32,8 +32,9 @@ const field = (tab: Page, name: string) => tab.getByRole("link", { name: new Reg
 const words = async (locator: { innerText: () => Promise<string> }) => (await locator.innerText()).replace(/[\u00a0\u202f]/g, " ");
 
 describe("Konfiguration › Felder", () => {
-  test("keeps the v2 rules and axe at 1440 and 390 px, with a field open and without", async () => {
-    for (const view of [wide, phone])
+  // the configuration is a desktop task (03.12.): the phone shows one sentence (see the last test)
+  test("keeps the v2 rules and axe at 1440 px, with a field open and without", async () => {
+    for (const view of [wide])
       for (const address of [RECHNUNGEN, `${RECHNUNGEN}?field=positionen`]) {
         const { context, tab, errors } = await openV2(view, address);
         try {
@@ -48,7 +49,7 @@ describe("Konfiguration › Felder", () => {
   }, 120_000);
 
   test("long editor labels stay inside their label column", async () => {
-    for (const view of [wide, phone]) {
+    for (const view of [wide]) {
       const { context, tab, errors } = await openV2(view, `${RECHNUNGEN}?field=positionen`);
       try {
         const label = tab.locator(".gv-ef-l").first();
@@ -200,17 +201,18 @@ describe("Konfiguration › Felder", () => {
     }
   }, 60_000);
 
-  test("on the phone a field is a page of its own, and its way back returns to the list", async () => {
+  test("on the phone the configuration is one sentence: tables are set up on a computer (03.12.)", async () => {
     const { context, tab, errors } = await openV2(phone, RECHNUNGEN);
     try {
-      await field(tab, "Positionen").click();
-      const editor = tab.getByRole("complementary", { name: "Positionen" });
-      await editor.waitFor();
+      await tab.getByText("Tabellen richtest du am Computer ein.").waitFor();
       await tab.getByRole("list", { name: "Felder" }).waitFor({ state: "hidden" });
-      await shoot(tab, "config-positionen-page-light-390");
-      await editor.getByRole("link", { name: "Felder" }).click();
-      await editor.waitFor({ state: "detached" });
-      await tab.getByRole("list", { name: "Felder" }).waitFor({ state: "visible" });
+      await shoot(tab, "config-phone-light-390");
+      // a tab still being built says the same sentence and nothing else
+      await tab.goto(`${tab.url().split("?")[0]}/regeln`);
+      await tab.getByText("Tabellen richtest du am Computer ein.").waitFor();
+      await settled(tab);
+      expect(await tab.getByText("Dieser Bereich entsteht noch.").filter({ visible: true }).count()).toBe(0);
+      await shoot(tab, "config-pending-phone-light-390");
       expect(errors).toEqual([]);
     } finally {
       await context.close();

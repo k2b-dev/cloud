@@ -7,6 +7,7 @@ import { FORMULA_EXAMPLES, PEOPLE, TABLE_CONFIGS, WERKSTATT } from "./_fixtures/
 import BaseHome from "./bases/BaseHome";
 import BaseSettings from "./bases/BaseSettings";
 import FirstStart from "./bases/FirstStart";
+import ConfigPending from "./config/ConfigPending";
 import FieldsScreen from "./config/FieldsScreen";
 import { apiFieldsStore } from "./config/fields-store";
 import { v2Messages } from "./messages";
@@ -22,7 +23,7 @@ import TableScreen, { type TableScreenProps } from "./table/TableScreen";
 const host = document.getElementById("root");
 if (!host) throw new Error("Missing harness root");
 const params = new URLSearchParams(location.search);
-const [baseId, tableId, area] = location.pathname.slice(GRIDS_V2_BASE.length + 1).split("/");
+const [baseId, tableId, area, configTab] = location.pathname.slice(GRIDS_V2_BASE.length + 1).split("/");
 const stored = [WERKSTATT_BASE, EMPTY_BASE].find((base) => base.id === baseId);
 const base = stored && params.get("as") === "read" ? { ...stored, permission: "read" as const } : stored;
 const settingsTab = tableId === "einstellungen" ? BASE_SETTINGS_TABS.find((tab) => tab === (area ?? "allgemein")) : undefined;
@@ -62,6 +63,8 @@ render(
           tab={settingsTab}
           entries={WERKSTATT_ACCESS}
         />
+      ) : area === "konfiguration" && config && configTab === "regeln" ? (
+        <ConfigPending base={WERKSTATT} config={config} tab="regeln" />
       ) : area === "konfiguration" && config ? (
         <FieldsScreen
           liveCursor={params.has("live") ? "0" : undefined}

@@ -3521,38 +3521,62 @@ export function ChatWorkspaceView(
     if (chat()?.status === "no-access") found.delete(chat()!.id);
     return [...found.values()];
   };
-  const moreChats = () =>
-    hasMore()
-      ? { label: t().showMoreChats, icon: "dots", disabled: listLoading() || listPending(), onClick: () => void more() }
-      : undefined;
+  /**
+   * The list's way to more as one continuation (v2's `VirtualList` loads it at its end): the chats' next page first,
+   * then the discussions about places. Made once, so the list keeps its paging state across live changes.
+   */
+  const systemHasMore = () => Object.values(systemList.page()?.cursors ?? {}).some(Boolean);
+  // While the discussions load, or after they failed, it is not known that there are none: the list keeps its end, with
+  // placeholders while they load and its retry when they failed. Only that retry loads them again. Before they start
+  // (on the server and in the first render in the browser) the list ends with what the server sent.
+  const systemOpenEnd = () => !archived() && (systemHasMore() || systemList.status() === "loading" || systemList.status() === "failed");
+  const listPaging = {
+    hasMore: () => hasMore() || systemOpenEnd(),
+    loadingMore: () => listLoading() || listPending() || systemList.status() === "loading",
+    error: () => {
+      const message = listError() ?? (!archived() && systemList.status() === "failed" ? t().systemChatsFailed : null);
+      return message ? new Error(message) : null;
+    },
+    // The list's retry calls this too: it asks again the source that failed, the chats' page or the discussions, so a
+    // failure of the discussions is not answered with the chats' next page while the failure stays.
+    loadMore: async () => {
+      if (!listError() && !archived() && systemList.status() === "failed") await systemList.load(systemList.more());
+      else if (hasMore()) await more();
+      else if (systemOpenEnd() && systemList.status() !== "loading") await systemList.load(true);
+    },
+  };
   /**
    * The one list (Valentin, v8): no headings and no lines between kinds. The pinned chats on top, then the chats and
-   * channels in the server's order (last activity), then the discussions about places, each source with its own way
-   * to more.
+   * channels in the server's order (last activity), then the discussions about places.
    */
+  /** In the panel: the place of the host page as the list's first row ("This page"), and how its discussion opens. */
+  const panelLead = () => {
+    const target = props.embedded ? resourceChat() : null;
+    if (!target) return undefined;
+    const row = resourceChatExists(target) ? rows().find((entry) => entry.id === target.id) : undefined;
+    const line = row?.lastMessage ? lastMessageLine(row, props.viewerId, locale()) : v2t().noDiscussionYet;
+    return {
+      title: target.title,
+      line: `${v2t().thisPage} · ${line}`,
+      href: listHref(resourceChatPath(target, basePath)),
+      onNavigate: openResourceChat,
+    };
+  };
   const v2List = (): ChatListModel => {
-    const more = moreChats();
-    if (archived()) return { rows: listRows(), empty: t().archiveEmpty, more: more ? [more] : [] };
+    // names what the list shows: the panel's or the page's list, and which of its views (the place lives under this alone)
+    const restoreKey = `chat-list:${props.embedded ? "panel" : "page"}:${archived() ? "archive" : filter()}`;
+    if (archived()) return { rows: listRows(), empty: t().archiveEmpty, paging: listPaging, restoreKey, lead: panelLead() };
     const rest = listRows().filter((row) => row.pinnedRank === null && row.kind !== "system");
     // In the panel the discussion about the host page's place stands first, as "This page"; the list leaves it out.
     const here = props.embedded ? resourceChat()?.id : undefined;
-    const systemMore = Object.values(systemList.page()?.cursors ?? {}).some(Boolean);
     return {
       rows: [...pinnedRows(), ...rest, ...systemRows()].filter((row) => row.id !== here),
-      empty: hasMore() || listLoading() ? undefined : filter() === "unread" ? t().noUnreadChats : t().noneYet,
-      more: [
-        ...(more ? [more] : []),
-        ...(systemMore
-          ? [
-              {
-                label: v2t().moreDiscussions,
-                icon: "dots",
-                disabled: systemList.status() === "loading",
-                onClick: () => void systemList.load(true),
-              },
-            ]
-          : []),
-      ],
+      // "None" only once the discussions answered too: before they start (on the server and in the first render in the
+      // browser) the list stays without words rather than say there are none
+      empty: systemList.status() !== "ready" ? undefined : filter() === "unread" ? t().noUnreadChats : t().noneYet,
+      paging: listPaging,
+      restoreKey,
+      lead: panelLead(),
     };
   };
   const v2Notices = (): ChatListNotice[] => {
@@ -4059,19 +4083,8 @@ export function ChatWorkspaceView(
       menu,
     };
   };
-  if (V2 && props.embedded) {
-    /** The place of the host page as the first row of the panel's list, and how its discussion opens. */
-    const panelHere = () => {
-      const target = resourceChat();
-      if (!target) return null;
-      const row = resourceChatExists(target) ? rows().find((entry) => entry.id === target.id) : undefined;
-      return {
-        title: target.title,
-        line: row?.lastMessage ? lastMessageLine(row, props.viewerId, locale()) : V2.chatV2Messages.resolve([locale()]).t.noDiscussionYet,
-        href: listHref(resourceChatPath(target, basePath)),
-        onNavigate: openResourceChat,
-      };
-    };
+  const PanelFrame = V2?.ChatPanelFrameV2;
+  if (V2 && props.embedded && PanelFrame) {
     const v2ListContent = () => (
       <Show
         when={!searchQuery().trim()}
@@ -4094,7 +4107,7 @@ export function ChatWorkspaceView(
       </Show>
     );
     return (
-      <V2.ChatPanelFrameV2
+      <PanelFrame
         view={panelView()}
         forYou={{
           label: t().forYou,
@@ -4103,7 +4116,6 @@ export function ChatWorkspaceView(
           onNavigate: showForYou,
           count: forYouUnread() || undefined,
         }}
-        here={panelHere}
         newChat={{ label: t().newChat, icon: "message-plus", onClick: () => void newChat() }}
         search={{
           get value() {
@@ -4129,9 +4141,10 @@ export function ChatWorkspaceView(
       />
     );
   }
-  if (V2)
+  const PageFrame = V2?.ChatFrameV2;
+  if (V2 && PageFrame)
     return (
-      <V2.ChatFrameV2
+      <PageFrame
         nav={v2Nav()}
         newChat={{ label: t().newChat, icon: "message-plus", onClick: () => void newChat() }}
         search={{

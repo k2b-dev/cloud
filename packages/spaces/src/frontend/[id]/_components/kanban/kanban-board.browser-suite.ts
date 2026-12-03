@@ -1555,9 +1555,11 @@ describePart("head", "Spaces Kanban board in a browser", () => {
   const addFilter = async (page: Page, field: RegExp, value: string, touch = false) => {
     if (touch) {
       // On the phone the bar's first button opens its sheet: the field's row, then its value; Escape closes it again.
+      // its name: the funnel's symbol while none is set, the count once one is
       await page
-        .locator('[data-k2-part="FilterBar"] button:visible')
-        .filter({ hasText: /^\s*Filter\s*\d*\s*$/ })
+        .locator('[data-k2-part="FilterBar"]')
+        .getByRole("button", { name: /^Filter\s*\d*$/ })
+        .filter({ visible: true })
         .first()
         .tap();
       const sheet = page.getByRole("dialog", { name: "Filter" });
@@ -1662,13 +1664,13 @@ describePart("head", "Spaces Kanban board in a browser", () => {
         await page.waitForURL((url) => url.searchParams.get("assignedTo") === "me");
         await page.keyboard.press("Escape");
         await page.getByRole("dialog").waitFor({ state: "detached" });
-        // The statement stands in the bar; on the phone its button counts the filter, from 768 px Reset follows it.
-        await filterBar(page).locator(".k2-stmt").first().waitFor();
-        if (view.touch)
-          await filterBar(page)
-            .getByRole("button", { name: /^Filter\s*1$/ })
-            .waitFor();
-        else await filterBar(page).getByRole("button", { name: "Zurücksetzen", exact: true }).waitFor();
+        // The filter shows in the bar: on the phone as its statement, or as the count where the line has no room for it
+        // (never both); from 768 px as its statement, with Reset after it.
+        if (view.touch) await filterBar(page).locator(".k2-stmt, .k2-fbar > .k2-btn").filter({ visible: true }).first().waitFor();
+        else {
+          await filterBar(page).locator(".k2-stmt").first().waitFor();
+          await filterBar(page).getByRole("button", { name: "Zurücksetzen", exact: true }).waitFor();
+        }
         expect(await positions()).toEqual(before);
       } finally {
         await page.context().close();
