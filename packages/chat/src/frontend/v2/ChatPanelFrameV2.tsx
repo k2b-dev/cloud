@@ -3,6 +3,7 @@ import {
   Bar,
   Button,
   Canvas,
+  Dot,
   HeadSearch,
   Menu,
   type MenuEntry,
@@ -10,6 +11,7 @@ import {
   Pane,
   RecordHead,
   Row,
+  Text,
   useLocale,
   Workspace,
 } from "@k2b/ui/v2";
@@ -102,9 +104,11 @@ export default function ChatPanelFrameV2(props: ChatPanelFrameV2Props): JSX.Elem
       const active =
         document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
       // a pane in front draws its head in the same frame, or a few frames later (a chat after its loading state)
+      // Only a panel that holds the focus moves it: while the person works in the host page (or another window), a
+      // pane that comes to the front by itself (a live follow, a late load) leaves their focus where it is (#5339).
       const settle = (place: (pane: HTMLElement | null) => boolean, frames = 10) =>
         requestAnimationFrame(() => {
-          if (front() !== next) return;
+          if (front() !== next || !document.hasFocus()) return;
           if (!place(frontPane()) && frames > 0) settle(place, frames - 1);
         });
       /** Moves a focus left behind (on the page, or out of sight) to the pane's way back; a pane's own focus stays. */
@@ -134,7 +138,7 @@ export default function ChatPanelFrameV2(props: ChatPanelFrameV2Props): JSX.Elem
       // what opened the pane, once the pane in front drew it; when it is gone for good, the pane's way back
       const restore = (frames: number) =>
         requestAnimationFrame(() => {
-          if (front() !== next) return;
+          if (front() !== next || !document.hasFocus()) return;
           const pane = frontPane();
           const again = find(pane);
           if (again) again.focus({ preventScroll: true });
@@ -224,14 +228,28 @@ export default function ChatPanelFrameV2(props: ChatPanelFrameV2Props): JSX.Elem
                     start={
                       <>
                         {back(() => detail().back)}
-                        <RecordHead name={detail().head.name} kinds={detail().head.kinds} />
-                        <Show when={detail().picker}>
-                          {(picker) => (
-                            <Menu variant="text" label={picker().label} items={picker().items}>
-                              {picker().name}
-                            </Menu>
-                          )}
-                        </Show>
+                        {/* the narrow head (approved mockup v5): the name in a row's size, the picker right beside it */}
+                        <RecordHead
+                          compact
+                          name={detail().head.name}
+                          kinds={detail().head.kinds}
+                          switcher={
+                            <Show when={detail().picker}>
+                              {(picker) => (
+                                <Menu
+                                  variant="text"
+                                  label={picker().label}
+                                  items={detail().partDeeds ? [...picker().items, "separator", ...detail().partDeeds!] : picker().items}
+                                >
+                                  {picker().name}
+                                  <Show when={detail().elsewhereUnread}>
+                                    <Dot status="app" label={v2().unreadElsewhere} />
+                                  </Show>
+                                </Menu>
+                              )}
+                            </Show>
+                          }
+                        />
                       </>
                     }
                     end={
@@ -265,7 +283,8 @@ export default function ChatPanelFrameV2(props: ChatPanelFrameV2Props): JSX.Elem
                   start={
                     <>
                       {back(() => info().back)}
-                      <RecordHead name={v2().info} kinds={props.detail() ? [props.detail()!.head.name] : undefined} />
+                      {/* the info of a chat names that chat quietly after its own name (approved mockup v5) */}
+                      <RecordHead compact name={v2().info} switcher={<Text type="meta">{props.detail()?.head.name}</Text>} />
                     </>
                   }
                   end={

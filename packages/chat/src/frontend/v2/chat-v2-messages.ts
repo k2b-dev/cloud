@@ -21,6 +21,7 @@ export const chatV2Messages = i18n.define({
       discussionState: "State",
       recentActivity: "Recent activity",
       thisPage: "This page",
+      unreadElsewhere: "New in another thread",
       noDiscussionYet: "No discussion yet",
     },
     de: {
@@ -40,6 +41,7 @@ export const chatV2Messages = i18n.define({
       discussionState: "Stand",
       recentActivity: "Zuletzt aktiv",
       thisPage: "Diese Seite",
+      unreadElsewhere: "Neues in einem anderen Thread",
       noDiscussionYet: "Noch keine Diskussion",
     },
   },

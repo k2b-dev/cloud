@@ -9,6 +9,7 @@ import { listbox as listboxPrimitive } from "@ui-sdk/core/listbox";
 import { createTreeController, type TreeController, tree as treePrimitive } from "@ui-sdk/core/tree";
 import { createContext, type JSX, splitProps, useContext, type ValidComponent } from "solid-js";
 import { type Handle, type PartProps, part, type SlotComponent, slotComponent, usePrimitive } from "./adapter";
+import { useCoreBehaviorMessages } from "./core-messages";
 import { type BehaviorMessages, useBehaviorMessages } from "./messages";
 
 // ── Listbox ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -118,6 +119,7 @@ export type TreeParts = {
 /** A tree: levels, expanding and collapsing, arrows, Home, End and typeahead come from core. */
 export function useTree(options: () => TreeOptions = () => ({})): TreeParts {
   const t = useBehaviorMessages();
+  const shared = useCoreBehaviorMessages();
   const announcement = treeAnnouncement(t);
   const controller = createTreeController();
   const handle = usePrimitive(treePrimitive, () => {
@@ -128,7 +130,7 @@ export function useTree(options: () => TreeOptions = () => ({})): TreeParts {
       controller,
       onAction: onAction && ((value: string, details: { event?: Event }) => onAction(value, details)),
       announcement,
-      pendingAnnouncement: t().loading,
+      pendingAnnouncement: shared().loading,
     };
   });
   return {

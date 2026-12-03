@@ -210,6 +210,14 @@ function SharedV2(props: ChatSharedSectionProps): JSX.Element {
  */
 export default function ChatInfoV2(props: ChatInfoPanelProps): JSX.Element {
   const members = createMemberList(props);
+  // One deed object for the head's life: a live update (a rename) keeps its button, and so the focus on it.
+  const addPeople = {
+    get label() {
+      return t().addPeople;
+    },
+    icon: "user-plus",
+    onClick: () => props.onAddPeople?.(),
+  };
   const t = members.t;
   const permissionLabel = (permission: Permission) =>
     permission === "read" ? t().permissionRead : permission === "write" ? t().permissionWrite : t().permissionManage;
@@ -299,7 +307,7 @@ export default function ChatInfoV2(props: ChatInfoPanelProps): JSX.Element {
         <Section
           title={t().membersTitle}
           count={props.conversation.memberCount}
-          actions={members.manager() ? [{ label: t().addPeople, icon: "user-plus", onClick: props.onAddPeople }] : undefined}
+          actions={members.manager() ? [addPeople] : undefined}
           more={
             members.cursor() && !members.moreFailed()
               ? {

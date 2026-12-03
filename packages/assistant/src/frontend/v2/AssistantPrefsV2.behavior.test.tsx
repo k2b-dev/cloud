@@ -1,0 +1,374 @@
+import { afterEach, expect, spyOn, test } from "bun:test";
+import type { AiApprovalPreferenceView, AiMemory, AiUserPrefs } from "@k2b/cloud/ai";
+import { createSignal } from "solid-js";
+import { delegateEvents, render } from "solid-js/web";
+import { createDomTestHarness } from "../../../../ui/test/dom";
+import type { AssistantPrefsTab } from "../assistant-navigation";
+import type { OpenAiApiAccess } from "./assistant-prefs-tabs.port";
+
+// Gustav's settings page on v2: Personalization saves only what changed, its search keeps the field and the rows while
+// it reads, Chat's switch applies at once and turns back on a failure, Approvals revoke in place, API access shows only
+// while the operator offers it.
+const bootstrap = createDomTestHarness();
+const { default: AssistantPrefsV2 } = await import("./AssistantPrefsV2");
+const { LocaleProvider, toast } = await import("@k2b/ui");
+const { assistantApi } = await import("../../api/client");
+bootstrap.cleanup();
+
+const cleanups: (() => void | Promise<void>)[] = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+const waitFor = async (condition: () => boolean) => {
+  for (let i = 0; i < 200; i++) {
+    if (condition()) return;
+    await Bun.sleep(10);
+  }
+  throw new Error(`Condition did not settle: ${condition}`);
+};
+
+const prefs: AiUserPrefs = {
+  userId: "user",
+  memoryEnabled: true,
+  memoryLearningEnabled: true,
+  suggestNextMessage: true,
+  selection: null,
+  about: { name: "", role: "", answerStyle: null },
+  updatedAt: new Date(0).toISOString(),
+};
+const memory = (id: string, content: string): AiMemory => ({
+  id,
+  shortId: id,
+  userId: "user",
+  kind: "preference",
+  content,
+  priority: "normal",
+  source: "user",
+  sourceConversationId: null,
+  sourceMessageId: null,
+  resourceRef: null,
+  createdAt: new Date(0).toISOString(),
+  updatedAt: new Date(0).toISOString(),
+});
+const approval: AiApprovalPreferenceView = {
+  id: "ap1",
+  toolName: "mail.send",
+  approvalScope: "tool",
+  conversationId: null,
+  createdAt: new Date(0).toISOString(),
+  lastUsedAt: null,
+  expiresAt: null,
+  title: "Mail senden",
+  app: { id: "mail", name: "Mail", icon: "ti ti-mail" },
+  website: null,
+};
+const access: OpenAiApiAccess = {
+  baseUrl: "https://cloud.example/api/ai/openai/v1",
+  models: [
+    { id: "flash", label: "Flash", description: "Everyday work", icon: { kind: "mark", text: "AI", color: "0" }, classes: ["balanced"] },
+  ],
+};
+
+/** The page on `tab`, with the server's settings; every read the page makes answers from `answer`. */
+const mount = (start: {
+  tab: AssistantPrefsTab;
+  access?: OpenAiApiAccess | null;
+  answer?: (url: URL, init?: RequestInit) => Response | Promise<Response>;
+}) => {
+  const dom = createDomTestHarness();
+  const originalFetch = globalThis.fetch;
+  const requests: string[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), "http://localhost");
+      requests.push(`${init?.method ?? (input instanceof Request ? input.method : "GET")} ${url.pathname}`);
+      return (await start.answer?.(url, init)) ?? Response.json([]);
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const [tab, setTab] = createSignal<AssistantPrefsTab>(start.tab);
+  const dispose = render(
+    () => (
+      <LocaleProvider locale="en">
+        <AssistantPrefsV2 basePath="/app/assistant" tab={tab()} onTab={setTab} initial={{ prefs, access: start.access ?? null }} />
+      </LocaleProvider>
+    ),
+    dom.root,
+  );
+  delegateEvents(["click", "input"]);
+  cleanups.push(async () => {
+    dispose();
+    globalThis.fetch = originalFetch;
+    await dom.settlePopupTimers();
+    dom.cleanup();
+  });
+  return { ...dom, requests, setTab, text: () => dom.document.body.textContent ?? "" };
+};
+
+test("saving one personalization switch does not record a choice for learning", async () => {
+  spyOn(assistantApi, "listMemories").mockResolvedValue([]);
+  const updatePrefs = spyOn(assistantApi, "updatePrefs").mockImplementation(async ({ about, ...input }) => ({
+    ...prefs,
+    ...input,
+    about: { ...prefs.about, ...about },
+  }));
+  const saved = spyOn(toast, "success").mockReturnValue({ dismiss() {}, update() {} });
+  cleanups.push(() => {
+    updatePrefs.mockRestore();
+    saved.mockRestore();
+  });
+  const h = mount({ tab: "personalization" });
+  const switches = () => [...h.root.querySelectorAll<HTMLButtonElement>('button[role="switch"]')];
+  await waitFor(() => switches().length === 2);
+  expect(switches().map((element) => element.getAttribute("aria-checked"))).toEqual(["true", "true"]);
+  const save = () =>
+    [...h.root.querySelectorAll<HTMLButtonElement>('[data-k2-part="UnsavedBar"] button')].find(
+      (button) => button.textContent?.trim() === "Save",
+    );
+
+  switches()[0]!.click();
+  await waitFor(() => save() !== undefined);
+  save()!.click();
+  await waitFor(() => updatePrefs.mock.calls.length === 1);
+  expect(updatePrefs.mock.calls[0]).toEqual([{ memoryEnabled: false }]);
+
+  await waitFor(() => save() === undefined);
+  switches()[1]!.click();
+  await waitFor(() => save() !== undefined);
+  save()!.click();
+  await waitFor(() => updatePrefs.mock.calls.length === 2);
+  expect(updatePrefs.mock.calls[1]).toEqual([{ memoryLearningEnabled: false }]);
+});
+
+test("searching personalization keeps the field, its focus and the previous results while the next results load", async () => {
+  const pending = new Map<string, (items: AiMemory[]) => void>();
+  const listMemories = spyOn(assistantApi, "listMemories").mockImplementation(
+    (input = {}) => new Promise<AiMemory[]>((resolve) => pending.set(input.q ?? "", resolve)),
+  );
+  cleanups.push(() => listMemories.mockRestore());
+  const h = mount({ tab: "personalization" });
+  const rows = () => [...h.root.querySelectorAll(".gs-memories > .gs-r")].map((row) => row.textContent ?? "");
+  await waitFor(() => pending.has(""));
+  expect(h.text()).toContain("Loading personalization");
+  // More than ten memories give the list its search.
+  pending.get("")!(Array.from({ length: 11 }, (_, index) => memory(`m${index}`, index === 3 ? "Prefer short answers" : `Answer ${index}`)));
+  await waitFor(() => rows().length === 11);
+
+  const search = h.root.querySelector<HTMLInputElement>('input[type="search"]')!;
+  search.focus();
+  search.value = "short";
+  search.dispatchEvent(new Event("input", { bubbles: true }));
+  await waitFor(() => pending.has("short"));
+  // The next results are still loading: same field, still focused, and the list keeps its rows.
+  expect(listMemories.mock.calls.at(-1)?.[0]).toMatchObject({ q: "short" });
+  expect(h.root.querySelector('input[type="search"]')).toBe(search);
+  expect(h.document.activeElement).toBe(search);
+  expect(h.text()).not.toContain("Loading personalization");
+  expect(rows()).toHaveLength(11);
+
+  pending.get("short")!([memory("m3", "Prefer short answers")]);
+  await waitFor(() => rows().length === 1);
+  expect(rows()[0]).toContain("Prefer short answers");
+  expect(h.document.activeElement).toBe(search);
+});
+
+test("adding a personalization asks in a v2 dialog and saves it pinned", async () => {
+  spyOn(assistantApi, "listMemories").mockResolvedValue([]);
+  const createMemory = spyOn(assistantApi, "createMemory").mockImplementation(async (input) => ({
+    ...memory("new", input.content),
+    ...input,
+  }));
+  cleanups.push(() => createMemory.mockRestore());
+  const h = mount({ tab: "personalization" });
+  const add = () => [...h.root.querySelectorAll<HTMLButtonElement>("button.gs-btn")].find((button) => button.textContent?.includes("Add"));
+  await waitFor(() => add() !== undefined);
+  add()!.click();
+  const dialog = () => h.document.querySelector<HTMLElement>('[data-k2-part="Dialog"]');
+  await waitFor(() => dialog() !== null);
+  const field = dialog()!.querySelector<HTMLTextAreaElement>("textarea")!;
+  field.value = "Answer in German";
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  const confirm = () =>
+    [...dialog()!.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Add personalization");
+  await waitFor(() => confirm()?.disabled === false);
+  confirm()!.click();
+  await waitFor(() => createMemory.mock.calls.length === 1);
+  expect(createMemory.mock.calls[0]).toEqual([{ kind: "fact", content: "Answer in German", priority: "pinned" }]);
+  await waitFor(() => dialog() === null);
+});
+
+test("the Chat tab turns the suggested next message off at once and turns it back when saving fails", async () => {
+  let fail = false;
+  const updatePrefs = spyOn(assistantApi, "updatePrefs").mockImplementation(async ({ about, ...input }) => {
+    if (fail) throw new Error("Failed to save AI preferences");
+    return { ...prefs, ...input, about: { ...prefs.about, ...about } };
+  });
+  spyOn(assistantApi, "listMemories").mockResolvedValue([]);
+  cleanups.push(() => updatePrefs.mockRestore());
+  const h = mount({ tab: "chat" });
+  const toggle = () => h.root.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="Suggest next message"]')!;
+  await waitFor(() => h.root.querySelector('button[role="switch"]') !== null);
+  expect(h.root.querySelectorAll('button[role="switch"]')).toHaveLength(1);
+  expect(toggle().getAttribute("aria-checked")).toBe("true");
+
+  // No Save button: the switch applies at once.
+  toggle().click();
+  await waitFor(() => updatePrefs.mock.calls.length === 1);
+  expect(updatePrefs.mock.calls[0]).toEqual([{ suggestNextMessage: false }]);
+  await waitFor(() => !toggle().disabled);
+  expect(toggle().getAttribute("aria-checked")).toBe("false");
+
+  // Leaving the tab and coming back shows the saved choice, not the one the page opened with.
+  h.setTab("personalization");
+  await waitFor(() => h.root.querySelector('button[aria-label="Suggest next message"]') === null);
+  h.setTab("chat");
+  await waitFor(() => h.root.querySelector('button[aria-label="Suggest next message"]') !== null);
+  expect(toggle().getAttribute("aria-checked")).toBe("false");
+
+  fail = true;
+  toggle().click();
+  await waitFor(() => updatePrefs.mock.calls.length === 2);
+  expect(updatePrefs.mock.calls[1]).toEqual([{ suggestNextMessage: true }]);
+  await waitFor(() => !toggle().disabled);
+  expect(toggle().getAttribute("aria-checked")).toBe("false");
+  await waitFor(() => h.text().includes("Failed to save AI preferences"));
+});
+
+test("a remembered approval is revoked in its row and the list reads again", async () => {
+  spyOn(assistantApi, "listMemories").mockResolvedValue([]);
+  let revoked = false;
+  const h = mount({
+    tab: "approvals",
+    answer: (url, init) => {
+      if (url.pathname === "/api/ai/approval-preferences") return Response.json({ approvals: revoked ? [] : [approval] });
+      if (url.pathname === "/api/ai/approval-preferences/ap1" && init?.method === "DELETE") {
+        revoked = true;
+        return Response.json({ ok: true });
+      }
+      return Response.json([]);
+    },
+  });
+  await waitFor(() => h.text().includes("Mail senden"));
+  const button = [...h.root.querySelectorAll<HTMLButtonElement>(".gs-r button")].find((element) =>
+    (element.getAttribute("aria-label") ?? "").includes("Mail senden"),
+  );
+  expect(button).toBeDefined();
+  button!.click();
+  await waitFor(() => h.requests.includes("DELETE /api/ai/approval-preferences/ap1"));
+  await waitFor(() => h.text().includes("No remembered approvals. Actions will ask before they run."));
+  await waitFor(() => h.text().includes("Mail senden will ask for approval again"));
+});
+
+test("API access shows only while the operator offers the OpenAI-compatible API", async () => {
+  spyOn(assistantApi, "listMemories").mockResolvedValue([]);
+  const shown = mount({ tab: "api-access", access });
+  const tabs = () => [...shown.root.querySelectorAll(".gp-tabs a")].map((link) => link.textContent?.trim());
+  await waitFor(() => shown.text().includes("https://cloud.example/api/ai/openai/v1"));
+  expect(tabs()).toContain("API access");
+  expect(shown.text()).toContain("flash");
+  expect(shown.root.querySelector('a[href="/me/security"]')).not.toBeNull();
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+
+  const hidden = mount({ tab: "personalization", access: null });
+  await waitFor(() => hidden.root.querySelector(".gp-tabs a") !== null);
+  expect([...hidden.root.querySelectorAll(".gp-tabs a")].map((link) => link.textContent?.trim())).not.toContain("API access");
+});
+
+test("the server's settings stand on the first render: no read of them and no loader", async () => {
+  const getPrefs = spyOn(assistantApi, "getPrefs").mockResolvedValue(prefs);
+  spyOn(assistantApi, "listMemories").mockResolvedValue([]);
+  cleanups.push(() => getPrefs.mockRestore());
+  const h = mount({ tab: "chat" });
+  // Right after the first render and a while later: the page and its tab, never the loader in their place.
+  expect(h.root.querySelector("h1")).not.toBeNull();
+  expect(h.root.querySelector('[data-k2-part="Loading"]')).toBeNull();
+  expect(h.root.querySelector('button[aria-label="Suggest next message"]')).not.toBeNull();
+  await Bun.sleep(50);
+  expect(h.root.querySelector('[data-k2-part="Loading"]')).toBeNull();
+  expect(getPrefs).not.toHaveBeenCalled();
+});
+
+test("a system prompt that could not be read says so, and Retry reads it", async () => {
+  spyOn(assistantApi, "listMemories").mockResolvedValue([]);
+  let fail = true;
+  const preview = spyOn(assistantApi, "getSystemPromptPreview").mockImplementation(async () => {
+    if (fail) throw new Error("offline");
+    return { prompt: "Du bist Gustav.", renderedAt: new Date(0).toISOString() };
+  });
+  cleanups.push(() => preview.mockRestore());
+  const h = mount({ tab: "system-prompt" });
+  const alert = () => h.root.querySelector<HTMLElement>('[role="alert"]');
+  await waitFor(() => alert()?.textContent?.includes("Could not load system prompt") === true);
+  fail = false;
+  alert()!.querySelector("button")!.click();
+  await waitFor(() => h.root.querySelector("pre")?.textContent === "Du bist Gustav.");
+  expect(alert()).toBeNull();
+  expect(preview).toHaveBeenCalledTimes(2);
+});
+
+test("a revoke that is done is never offered again: a failed read after it says so in place and only reads again", async () => {
+  spyOn(assistantApi, "listMemories").mockResolvedValue([]);
+  let reads = 0;
+  const h = mount({
+    tab: "approvals",
+    answer: (url, init) => {
+      if (url.pathname === "/api/ai/approval-preferences") {
+        reads++;
+        // The read after the revoke fails once; the one after it answers.
+        if (reads === 2) return Response.json({ message: "unavailable" }, { status: 503 });
+        return Response.json({ approvals: reads === 1 ? [approval] : [] });
+      }
+      if (url.pathname === "/api/ai/approval-preferences/ap1" && init?.method === "DELETE") return Response.json({ ok: true });
+      return Response.json([]);
+    },
+  });
+  await waitFor(() => h.text().includes("Mail senden"));
+  [...h.root.querySelectorAll<HTMLButtonElement>(".gs-r button")]
+    .find((element) => (element.getAttribute("aria-label") ?? "").includes("Mail senden"))!
+    .click();
+  const alert = () => h.root.querySelector<HTMLElement>('[role="alert"]');
+  await waitFor(() => alert()?.textContent?.includes("Could not load remembered approvals") === true);
+  await waitFor(() => h.text().includes("Mail senden will ask for approval again"));
+  expect(h.text()).not.toContain("Failed to revoke approval");
+  alert()!.querySelector("button")!.click();
+  await waitFor(() => h.text().includes("No remembered approvals. Actions will ask before they run."));
+  expect(h.requests.filter((request) => request === "DELETE /api/ai/approval-preferences/ap1")).toHaveLength(1);
+  expect(reads).toBe(3);
+});
+
+test("an entry that is added is never added again: a failed read after it says so in place and only reads again", async () => {
+  let reads = 0;
+  const listMemories = spyOn(assistantApi, "listMemories").mockImplementation(async () => {
+    reads++;
+    if (reads === 2) throw new Error("offline");
+    return reads === 1 ? [] : [memory("new", "Answer in German")];
+  });
+  const createMemory = spyOn(assistantApi, "createMemory").mockImplementation(async (input) => ({
+    ...memory("new", input.content),
+    ...input,
+  }));
+  cleanups.push(() => {
+    listMemories.mockRestore();
+    createMemory.mockRestore();
+  });
+  const h = mount({ tab: "personalization" });
+  const add = () => [...h.root.querySelectorAll<HTMLButtonElement>("button.gs-btn")].find((button) => button.textContent?.includes("Add"));
+  await waitFor(() => add() !== undefined && reads === 1);
+  add()!.click();
+  const dialog = () => h.document.querySelector<HTMLElement>('[data-k2-part="Dialog"]');
+  await waitFor(() => dialog() !== null);
+  const field = dialog()!.querySelector<HTMLTextAreaElement>("textarea")!;
+  field.value = "Answer in German";
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  const confirm = () =>
+    [...dialog()!.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Add personalization");
+  await waitFor(() => confirm()?.disabled === false);
+  confirm()!.click();
+  const alert = () => h.root.querySelector<HTMLElement>('[role="alert"]');
+  await waitFor(() => alert()?.textContent?.includes("Could not load personalization") === true);
+  expect(h.text()).not.toContain("Failed to add personalization");
+  alert()!.querySelector("button")!.click();
+  await waitFor(() => [...h.root.querySelectorAll(".gs-memories > .gs-r")].some((row) => row.textContent?.includes("Answer in German")));
+  expect(createMemory).toHaveBeenCalledTimes(1);
+  expect(reads).toBe(3);
+});

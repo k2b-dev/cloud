@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import postcss, { type Rule } from "postcss";
 import selectorParser from "postcss-selector-parser";
+import { splitTopLevel } from "../styles/css-contract-test-helpers";
 import { heights, radii, textEdge, typeRoles } from "./tokens";
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
@@ -203,6 +204,24 @@ test("v2.css stays in its namespace below .k2-ui, beside v1", () => {
       }
       return;
     }
+    // In a donut scope (`@scope (root) to (limit)`) a rule names its root as `:scope`: it stands where its root stands.
+    let scope: postcss.Node | undefined = rule.parent;
+    while (scope && !(scope instanceof postcss.AtRule && scope.name === "scope")) scope = scope.parent;
+    if (scope instanceof postcss.AtRule) {
+      const params = scope.params;
+      let depth = 0;
+      let end = 0;
+      for (let index = 0; index < params.length; index++) {
+        if (params[index] === "(") depth += 1;
+        if (params[index] === ")" && --depth === 0) {
+          end = index;
+          break;
+        }
+      }
+      for (const root of splitTopLevel(params.slice(params.indexOf("(") + 1, end), ","))
+        for (const selector of rule.selectors) problems.push(...namespaceProblems(selector.replace(":scope", root.trim())));
+      return;
+    }
     problems.push(...namespaceProblems(rule.selector));
   });
   expect(problems).toEqual([]);
@@ -293,23 +312,31 @@ test("an empty state's sign has a tone for wrong and for waiting, in the tints o
   expect(css).toMatch(/\.k2-sign\[data-tone="warn"\]\s*\{[^}]*--k2-warn-tint[^}]*--k2-warn-ink/);
 });
 
-test("the floating bars fall back to the neutral surface where a browser has no relative colours", () => {
-  const bars = ".k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar)";
-  const plain = declarations(bars);
-  // outside `@supports` the light bar is variant C's neutral one, with its own safe ink
-  expect([plain.get("--k2-bar-bg"), plain.get("--k2-bar-ink")]).toEqual(["var(--k2-n800)", "var(--k2-n50)"]);
-  // the app's colour and the ink chosen by its luminance come only where relative colours are understood
-  const supported: string[] = [];
-  root.walkAtRules("supports", (rule) => {
-    rule.walkRules((inner) => {
-      if (inner.selector === bars)
-        inner.walkDecls("--k2-bar-bg", (declaration) => void supported.push(`${rule.params} ${declaration.value}`));
+test("the floating bars take their colours only where the browser has @scope, C without relative colours", () => {
+  // @k2b/ui's own bars and an app's floating toolbar (`k2-floatbar`) alike
+  const list = ".k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar";
+  // outside a scope the bar is the page's: its surface and words, so plain v2 buttons read on it (no @scope)
+  const plain = declarations(`.k2-ui :is(${list})`);
+  expect([plain.get("--k2-bar-bg"), plain.get("--k2-bar-ink")]).toEqual(["var(--k2-surface)", "var(--k2-text)"]);
+  // in the bars' scope, without relative colours: the light bar is variant C's neutral one, with its own safe ink;
+  // with them: the app's colour and the ink chosen by its luminance
+  const inScope: string[] = [];
+  root.walkAtRules("scope", (scope) => {
+    if (!scope.params.startsWith(`(.k2-ui :is(${list}))`)) return;
+    scope.walkRules((rule) => {
+      if (rule.selector !== `:scope:is(${list})`) return;
+      const where = rule.parent?.type === "atrule" ? (rule.parent as postcss.AtRule) : undefined;
+      const supports = where?.name === "supports" ? `${where.params} ` : "";
+      rule.walkDecls("--k2-bar-bg", (declaration) => void inScope.push(`${supports}${declaration.value}`));
     });
   });
-  expect(supported).toEqual(["(color: color(from red srgb r g b)) var(--k2-app, var(--k2-blue))"]);
+  expect(inScope).toEqual(["var(--k2-n800)", "(color: color(from red srgb r g b)) var(--k2-app, var(--k2-blue))"]);
+  // the app's colour is never set outside `@supports` within the scope
   let outside = 0;
   root.walkDecls("--k2-bar-bg", (declaration) => {
-    if (declaration.value.includes("--k2-app") && declaration.parent?.parent?.type !== "atrule") outside += 1;
+    const parent = declaration.parent?.parent;
+    if (declaration.value.includes("--k2-app") && !(parent?.type === "atrule" && (parent as postcss.AtRule).name === "supports"))
+      outside += 1;
   });
   expect(outside).toBe(0);
 });

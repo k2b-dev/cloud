@@ -84,9 +84,14 @@ export type MailReplyFrameParts = {
     attach: { label: () => string; disabled: () => boolean; run: () => void };
     signature: () => MailReplyFrameChoice | null;
     assistant: { label: () => string; disabled: () => boolean; run: () => void };
-    /** Link, emoji, image, preview, quote, calendar, delivery options, plain text, subject, write large, window, later. */
+    /** Link, emoji, image, preview, quote, calendar, delivery options, plain text, subject, window, later. */
     more: MailReplyFrameMenu;
   };
+  /**
+   * "Write large": the same draft moves into a maximized window with the conversation and preview beside it; making it
+   * smaller brings it back here with the caret where it stood. The frame shows it at the end of its head.
+   */
+  writeLarge: { label: () => string; disabled: () => boolean; run: () => void };
   /** What happens to the text right now (saving, saved, offline, uploading), at its fixed place; a phone shows the symbol. */
   status: JSX.Element;
   discard: { label: () => string; disabled: () => boolean; run: () => void };

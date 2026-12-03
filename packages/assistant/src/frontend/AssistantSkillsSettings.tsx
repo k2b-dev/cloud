@@ -104,7 +104,12 @@ const openSkillAccess = async (skill: AiSkillSummary): Promise<void> => {
   });
 };
 
-export function AssistantSkillsSettings(props: { refreshKey: number; onOpenEditor: (request: AssistantSkillEditorRequest) => void }) {
+export function AssistantSkillsSettings(props: {
+  refreshKey: number;
+  onOpenEditor: (request: AssistantSkillEditorRequest) => void;
+  /** Called once, when the list's first read answered and its rows stand. */
+  onReady?: (skills: readonly AiSkillSummary[]) => void;
+}) {
   const text = useAssistantText();
   const copy = useAssistantCopy();
   const [query, setQuery] = createSignal("");
@@ -113,9 +118,18 @@ export function AssistantSkillsSettings(props: { refreshKey: number; onOpenEdito
     () => props.refreshKey,
     () => assistantApi.listSkills(),
   );
+  let announced = false;
+  createEffect(() => {
+    if (announced || skills.state !== "ready") return;
+    announced = true;
+    props.onReady?.(skills());
+  });
+  // A resource in error throws when read: the list reads its Skills only when the read did not fail.
   const filtered = createMemo(() => {
     const needle = query().trim().toLowerCase();
-    return (skills() ?? []).filter((skill) => !needle || skill.name.includes(needle) || skill.description.toLowerCase().includes(needle));
+    return ((skills.error ? undefined : skills()) ?? []).filter(
+      (skill) => !needle || skill.name.includes(needle) || skill.description.toLowerCase().includes(needle),
+    );
   });
 
   const importSkill = async () => {
@@ -241,6 +255,7 @@ export function AssistantSkillsSettings(props: { refreshKey: number; onOpenEdito
                 title={
                   <button
                     type="button"
+                    data-skill={skill.id}
                     class="text-left text-inherit hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--k2b-focus-ring)]"
                     onClick={() => props.onOpenEditor({ skillId: skill.id })}
                   >
@@ -529,6 +544,10 @@ export function AssistantSkillEditor(props: {
   request: AssistantSkillEditorRequest;
   onBack: (changed: boolean) => void;
   onClose: () => void;
+  /** Receives the editor's own way to close, which asks first about unsaved changes, for Escape and the backdrop. */
+  bindClose?: (requestClose: () => Promise<void>) => void;
+  /** Called once, when the editor's fields stand with their values (at once for a new or an imported Skill). */
+  onReady?: () => void;
 }) {
   const text = useAssistantText();
   const copy = useAssistantCopy();
@@ -554,6 +573,13 @@ export function AssistantSkillEditor(props: {
     setFields(next);
     setBaseline(next);
   });
+  // The fields stand once the Skill is read (or at once without one); the effect runs after they rendered.
+  let announced = false;
+  createEffect(() => {
+    if (announced || (props.request.skillId && !detail())) return;
+    announced = true;
+    props.onReady?.();
+  });
 
   const readOnly = () => Boolean(detail() && detail()!.permission === "read");
   const dirty = () => !skillFieldsEqual(fields(), baseline());
@@ -564,6 +590,7 @@ export function AssistantSkillEditor(props: {
   const requestClose = async () => {
     if (await confirmDiscardIfDirty(dirty)) props.onClose();
   };
+  props.bindClose?.(requestClose);
 
   const openReferencesEditor = async () => {
     await dialogCore.open<void>(
