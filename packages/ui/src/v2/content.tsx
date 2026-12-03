@@ -1413,7 +1413,10 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   const moreFailed = (more: { parent: string | null }) =>
     more.parent === null ? paging.failed() : failedMore().includes(`${MORE_ROW}${more.parent}`);
   const rowHeight = createMemo(() => (lines() === "2" ? 52 : props.columns.some((column) => column.mark) ? 44 : 40));
-  const moreHeight = (more: MoreRow, phone = false) => virtualTailHeight(phone ? 56 : rowHeight(), moreFailed(more));
+  // a level's row of more keeps the room it held while loading when its load fails, so the rows below it stay where
+  // they are; the table's own tail has nothing below it and takes the status height
+  const moreHeight = (more: MoreRow, phone = false) =>
+    virtualTailHeight(phone ? 56 : rowHeight(), more.parent !== null ? false : moreFailed(more));
   const itemHeight = (item: TableItem<T>) => ("more" in item ? moreHeight(item.more) : "group" in item ? 36 : rowHeight());
   const windowed = useVirtualRows({
     count: () => items().length,

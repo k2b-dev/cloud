@@ -48,7 +48,7 @@ const lead = (page: Page) => page.locator(".spd-lead").textContent();
 /** The reason of a failure, a limit or a switch, above the measurement. */
 const notice = (page: Page) => page.locator('[data-k2-part="Notice"]');
 const course = (page: Page) => page.locator(".spd-course");
-const terminal = (page: Page) => page.getByRole("group", { name: "Messfortschritt", exact: true }).locator("pre");
+const terminal = (page: Page) => page.getByRole("group", { name: "Messfortschritt", exact: true });
 const start = (page: Page) => page.getByRole("button", { name: /^(Test starten|Erneut testen|Stoppen)$/ });
 const figureValues = (page: Page) => page.locator(".spd-figs dd").allTextContents();
 
@@ -56,7 +56,7 @@ const figureValues = (page: Page) => page.locator(".spd-figs dd").allTextContent
 const geometry = async (page: Page) => {
   await settled(page);
   return page.evaluate(() =>
-    [".spd-line", ".spd-gauge", ".spd-figs", ".spd-course", ".spd-term"].flatMap((selector) =>
+    [".spd-line", ".spd-gauge", ".spd-figs", ".spd-course", ".k2-codeline[data-terminal]"].flatMap((selector) =>
       [...document.querySelectorAll(selector)].map((node) => {
         const rect = node.getBoundingClientRect();
         return { selector, x: rect.x, y: rect.y, width: rect.width, height: rect.height };
@@ -409,3 +409,51 @@ test("the check of the result keeps the countdown and the regions; the terminal 
     await page.close();
   }
 }, 30_000);
+
+/** The page's clipboard: one that takes the text, or one that refuses it. */
+const clipboard = (page: Page, works: boolean) =>
+  page.evaluate((works) => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async () => {
+          if (!works) throw new Error("denied");
+        },
+      },
+    });
+  }, works);
+
+test("a copy of the command answers in the notice as a copy of the result does: its help when it fails, gone when it works", async () => {
+  const page = await open("idle", 1440);
+  const errors = pageErrors(page);
+  try {
+    const help = () => notice(page).filter({ hasText: "markiere den Text im Terminal" }).count();
+    const command = page.getByRole("button", { name: "Kopieren: Befehl", exact: true });
+    // a failed copy of the command shows the help to select the text by hand
+    await clipboard(page, false);
+    await command.click();
+    await notice(page).filter({ hasText: "markiere den Text im Terminal" }).waitFor();
+    expect(await help()).toBe(1);
+    // a copy of the command that works takes it away
+    await clipboard(page, true);
+    // the button shows what came of the copy for two seconds (the page's clock is the test's)
+    await page.clock.runFor(2_100);
+    await page.getByRole("button", { name: "Kopieren: Befehl", exact: true }).click();
+    await notice(page).filter({ hasText: "markiere den Text im Terminal" }).waitFor({ state: "detached" });
+    expect(await help()).toBe(0);
+    // after a finished run: a failed copy of the result, then a copy of the command that works
+    await page.getByRole("button", { name: "Test starten", exact: true }).click();
+    await page.clock.runFor(15_000);
+    await settled(page);
+    await clipboard(page, false);
+    await page.getByRole("button", { name: "Ergebnis kopieren", exact: true }).click();
+    await notice(page).filter({ hasText: "markiere den Text im Terminal" }).waitFor();
+    await clipboard(page, true);
+    await page.getByRole("button", { name: "Kopieren: Befehl", exact: true }).click();
+    await notice(page).filter({ hasText: "markiere den Text im Terminal" }).waitFor({ state: "detached" });
+    expect(await help()).toBe(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 45_000);

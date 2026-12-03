@@ -1,6 +1,7 @@
 import { dnd } from "@k2b/stdlib/solid";
 import { Button, Canvas, createDraft, Dialog, Menu, type MenuEntry, Pane, UnsavedBar, useLocale, useToast } from "@k2b/ui/v2";
 import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
+import DesktopOnly from "../_frame/DesktopOnly.port";
 import GridsV2Frame from "../_frame/GridsV2Frame";
 import { basesApi } from "../bases/api";
 import { frameBase } from "../bases/frame-base";
@@ -9,6 +10,7 @@ import { FIELD_ICONS } from "../describe";
 import { v2Messages } from "../messages";
 import { type Base, type DryRun, FIELD_TYPE_GROUPS, type Field, type TableConfig } from "../model";
 import { v2Paths } from "../paths";
+import { recordsMessages } from "../records-messages";
 import ConfigHead from "./ConfigHead";
 import FieldEditor from "./FieldEditor";
 import FieldList from "./FieldList";
@@ -219,76 +221,79 @@ export default function FieldsScreen(props: FieldsScreenProps) {
               },
             }
       }
-      primary={{ label: t().field, icon: "plus", items: typeEntries(add) }}
+      // no floating "+ Feld": the phone does not set up tables (03.12.); the wide screen has it in the list's head
     >
       <Pane label={t().configTitle({ table: config().name })} scrollKey="grids-config-felder">
         <Canvas label={t().configTitle({ table: config().name })}>
-          <div class="gv-cfg" data-open={openField() ? "" : undefined}>
-            <ConfigHead
-              locale={locale()}
-              base={base()}
-              table={{
-                id: config().id,
-                name: config().name,
-                schemaVersion: version(),
-                changed: changed(),
-                records: config().records,
-                finalised: config().finalised,
-                size: config().size,
-                fields: fields().length,
-                rules: config().rules,
-              }}
-              tab="felder"
-              actions={
-                <>
-                  <Button icon="history" onClick={() => setShowVersions(true)}>
-                    {t().versions}
-                  </Button>
-                  <Menu variant="primary" icon="plus" items={typeEntries(add)}>
-                    {t().field}
-                  </Menu>
-                </>
-              }
-            />
-            <div class="gv-tset" data-open={openField() ? "" : undefined}>
-              <div class="gv-content">
-                <FieldList
-                  t={t()}
-                  fields={fields()}
-                  open={open()}
-                  href={href}
-                  onOpen={(field, event) => go(field, event)}
-                  over={sortable.activeId() === sortable.overId() ? undefined : (sortable.overId() ?? undefined)}
-                  sortable={(element, field) => {
-                    sortable.droppable(element, () => ({ id: field, meta: field }));
-                    sortable.draggable(element, () => ({
-                      id: field,
-                      meta: field,
-                      keyboard: true,
-                      focusable: false,
-                      handleSelector: ".gv-grip",
-                      touchAction: "none",
-                    }));
-                  }}
-                />
-              </div>
-              <Show when={openField()}>
-                {(field) => (
-                  <FieldEditor
-                    field={field()}
-                    tables={tables()}
-                    examples={props.examples ?? {}}
-                    onChange={update}
-                    types={typeEntries}
-                    onChangeType={(type) => update(retyped(field(), type, tables()))}
-                    onDelete={() => void remove(field())}
-                    closeHref={href()}
-                    onClose={(event) => go(undefined, event)}
+          {/* a table is set up on a computer: on the phone one sentence stands in place of the editor */}
+          <DesktopOnly hint={recordsMessages.resolve([locale()]).t.configOnDesktop}>
+            <div class="gv-cfg" data-open={openField() ? "" : undefined}>
+              <ConfigHead
+                locale={locale()}
+                base={base()}
+                table={{
+                  id: config().id,
+                  name: config().name,
+                  schemaVersion: version(),
+                  changed: changed(),
+                  records: config().records,
+                  finalised: config().finalised,
+                  size: config().size,
+                  fields: fields().length,
+                  rules: config().rules,
+                }}
+                tab="felder"
+                actions={
+                  <>
+                    <Button icon="history" onClick={() => setShowVersions(true)}>
+                      {t().versions}
+                    </Button>
+                    <Menu variant="primary" icon="plus" items={typeEntries(add)}>
+                      {t().field}
+                    </Menu>
+                  </>
+                }
+              />
+              <div class="gv-tset" data-open={openField() ? "" : undefined}>
+                <div class="gv-content">
+                  <FieldList
+                    t={t()}
+                    fields={fields()}
+                    open={open()}
+                    href={href}
+                    onOpen={(field, event) => go(field, event)}
+                    over={sortable.activeId() === sortable.overId() ? undefined : (sortable.overId() ?? undefined)}
+                    sortable={(element, field) => {
+                      sortable.droppable(element, () => ({ id: field, meta: field }));
+                      sortable.draggable(element, () => ({
+                        id: field,
+                        meta: field,
+                        keyboard: true,
+                        focusable: false,
+                        handleSelector: ".gv-grip",
+                        touchAction: "none",
+                      }));
+                    }}
                   />
-                )}
-              </Show>
+                </div>
+                <Show when={openField()}>
+                  {(field) => (
+                    <FieldEditor
+                      field={field()}
+                      tables={tables()}
+                      examples={props.examples ?? {}}
+                      onChange={update}
+                      types={typeEntries}
+                      onChangeType={(type) => update(retyped(field(), type, tables()))}
+                      onDelete={() => void remove(field())}
+                      closeHref={href()}
+                      onClose={(event) => go(undefined, event)}
+                    />
+                  )}
+                </Show>
+              </div>
             </div>
-          </div>
+          </DesktopOnly>
         </Canvas>
         <Show when={pending()}>
           {(state) => (

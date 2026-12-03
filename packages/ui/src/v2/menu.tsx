@@ -4,6 +4,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  DEV,
   For,
   type JSX,
   mergeProps,
@@ -189,6 +190,14 @@ export type MenuProps = TriggerProps & {
    * other. Use it for three or more sections of a few entries each.
    */
   columns?: number;
+  /**
+   * The menu leaves the focus where it is, such as a text style in an editor's toolbar: a press on its button or an
+   * entry takes no focus, so the caret stays in the text and a phone's keyboard stays open. It opens beside its
+   * button also on the phone, never as a sheet, and a press beside it reaches what it hits. Only the pointer's way
+   * holds the focus: keys open and walk it as any menu's, also after the pointer opened it. It holds flat menus and
+   * choices; a submenu or a panel takes the focus.
+   */
+  keepFocus?: boolean;
 };
 
 /**
@@ -204,6 +213,8 @@ type MenuRootProps = MenuProps & {
   folds?: boolean;
   /** Opens to this side of its button, at its top, as the entries of a fold beside the rail do. */
   side?: "left" | "right";
+  /** The grouping of a list's order (`ListOrder`): on the phone it waits in the filter line's "Ansicht" (v2.css). */
+  grouping?: boolean;
 };
 
 /**
@@ -407,6 +418,7 @@ const Section = (props: {
   // The choice arrives through the menu, never through the group alone: core does not call the group's handler when
   // it does not hold the group at that moment, and the choice would end in its own memory (#4361).
   onCleanup(props.level.onChoice(props.name, (value) => props.section.onChoose?.(value)));
+  const holds = useContext(HoldsFocus);
   return (
     <props.level.RadioGroup
       name={props.name}
@@ -422,6 +434,7 @@ const Section = (props: {
           const item = () => props.section.items.find((each) => valueOf(each) === value) ?? { label: value };
           return (
             <props.level.RadioItem
+              {...quietEntry(holds)}
               group={props.name}
               value={value}
               label={item().label}
@@ -517,9 +530,35 @@ export const EntryFace = (props: { item: MenuItem; lead: boolean; end?: JSX.Elem
   );
 };
 
+/**
+ * A menu that leaves the focus where it is (`Menu keepFocus`): the pointer moves over its entries and presses them
+ * without core's roving focus. An author's handler runs before core's and its `preventDefault` skips core's (adapter).
+ */
+const HoldsFocus = createContext<Accessor<boolean>>(() => false);
+/** The pointer's handlers of a menu's popup: while it holds the focus, leaving it or pressing its padding takes none. */
+const quietPopup = (holds: Accessor<boolean>) => ({
+  onPointerLeave: (event: Event) => {
+    if (holds()) event.preventDefault();
+  },
+  onPointerDown: (event: Event) => {
+    if (holds()) event.preventDefault();
+  },
+});
+/** The pointer's handlers of an entry: while the menu holds the focus, its hover and press take none. */
+const quietEntry = (holds: Accessor<boolean>) => ({
+  onPointerMove: (event: Event) => {
+    if (holds()) event.preventDefault();
+  },
+  onPointerDown: (event: Event) => {
+    if (holds()) event.preventDefault();
+  },
+});
+
 /** One entry of one kind (submenu, tick, link, deed); its words and states follow the data. */
 const Entry = (props: { level: MenuLevelParts; kind: EntryKind; item: MenuItem; value: string; lead: boolean }) => {
   const shared = {
+    // keepFocus, opened by the pointer: no focus from hovering or pressing an entry; its click still chooses it
+    ...quietEntry(useContext(HoldsFocus)),
     class: "k2-mi",
     get "data-danger"() {
       return props.item.danger ? "" : undefined;
@@ -656,20 +695,39 @@ const MenuRoot = (incoming: MenuRootProps) => {
   const phone = usePhone();
   // the behaviour reads it from its key and pointer handlers, outside any owner: read here, in the menu's own scope
   const disabled = createMemo(() => props.disabled);
+  // keepFocus: the menu holds the focus where it is only when the pointer opened it; keys open it as any menu's, and
+  // keys used in a menu the pointer opened hand it back to core's way (its focus in the menu)
+  const [quiet, setQuiet] = createSignal(false);
+  const byKeys = (event: KeyboardEvent) => {
+    if (quiet() && ["ArrowDown", "ArrowUp", "Home", "End", "Enter", " "].includes(event.key)) setQuiet(false);
+  };
+  // keepFocus holds flat menus and choices; a submenu or a panel takes the focus as any (tell the author while building)
+  if (DEV && untrack(() => props.keepFocus))
+    createEffect(() => {
+      if (props.items.some((entry) => entry !== "separator" && !isSection(entry) && !!(entry.items || entry.panel)))
+        console.warn("Menu keepFocus holds flat menus and choices only: a submenu or a panel takes the focus.");
+    });
   const level = useMenuLevels(() => ({
-    presentation: phone() ? "sheet" : "popover",
+    // keepFocus: beside its button also on the phone (a sheet traps the focus), and a press beside it reaches the page
+    presentation: phone() && !props.keepFocus ? "sheet" : "popover",
+    ...(props.keepFocus ? { modal: false } : {}),
     onOpenChange: (open: boolean) => {
-      if (!open) return;
+      if (!open) {
+        setQuiet(false);
+        return;
+      }
       setAlign(alignTo(trigger));
       if (props.columns && typeof window !== "undefined") setRoom(window.innerWidth);
     },
   }));
-  // a window that narrows while the menu is open takes columns away
-  if (typeof window !== "undefined") {
+  // a window that narrows while the menu is open takes columns away; only a menu in columns listens, and only in the
+  // browser: a server's render never listens, also where a test gave it a `window` for a while
+  onMount(() => {
+    if (!props.columns) return;
     const resized = () => setRoom(window.innerWidth);
     window.addEventListener("resize", resized);
     onCleanup(() => window.removeEventListener("resize", resized));
-  }
+  });
   return (
     <>
       <level.Trigger
@@ -681,7 +739,17 @@ const MenuRoot = (incoming: MenuRootProps) => {
           if (props.folds) submenus.set(element, () => props.items);
         }}
         disabled={disabled()}
+        onKeyDown={byKeys}
+        onClick={(event: MouseEvent) => {
+          // keepFocus: a click of the pointer opens it without moving the focus into it; keys open it as any menu's
+          if (!props.keepFocus || event.detail === 0) return;
+          event.preventDefault();
+          setQuiet(true);
+          level.toggleQuietly(event);
+        }}
         onPointerDown={(event: PointerEvent) => {
+          // keepFocus: the press takes no focus, and core's press (which opens with the focus in the menu) is skipped
+          if (props.keepFocus && event.button === 0) return event.preventDefault();
           // A sheet can cover its trigger before release; open on click so that release cannot dismiss it.
           if (phone() && event.button === 0 && event.pointerType !== "touch") event.preventDefault();
         }}
@@ -692,6 +760,7 @@ const MenuRoot = (incoming: MenuRootProps) => {
         data-menu={iconOnly() ? undefined : ""}
         data-floats={props.floats ? "" : undefined}
         data-hosted={props.hosted ? "" : undefined}
+        data-grouping={props.grouping ? "" : undefined}
         aria-label={iconOnly() ? name() : undefined}
         title={iconOnly() ? name() : undefined}
         tabindex={props.pointerOnly ? -1 : undefined}
@@ -704,7 +773,10 @@ const MenuRoot = (incoming: MenuRootProps) => {
         data-k2-part="Menu"
         data-columns={columns() === undefined ? undefined : String(columns())}
         style={noMemo(() => (columns() === undefined ? undefined : { "--k2-menu-columns": String(columns()) }))}
+        data-keep-focus={quiet() ? "" : undefined}
+        {...quietPopup(quiet)}
         onKeyDown={(event: KeyboardEvent) => {
+          byKeys(event);
           if (columns() !== undefined) acrossColumns(event);
         }}
         side={popup().side}
@@ -712,7 +784,9 @@ const MenuRoot = (incoming: MenuRootProps) => {
         sideOffset={popup().offset}
         collisionPadding={edgeRoom}
       >
-        <Entries level={level} entries={items()} columns={columns()} />
+        <HoldsFocus.Provider value={quiet}>
+          <Entries level={level} entries={items()} columns={columns()} />
+        </HoldsFocus.Provider>
       </level.Popup>
     </>
   );
@@ -821,3 +895,6 @@ export const RailMenu = (props: MenuProps & { side: "left" | "right" }) => <Menu
 
 /** The "…" of a tree place or a media tile (internal, see `MenuRootProps`). */
 export const PointerMenu = (props: MenuProps) => <MenuRoot {...props} pointerOnly />;
+
+/** Internal to @k2b/ui: the grouping menu of `ListOrder`, which the phone's filter line moves into "Ansicht". */
+export const GroupingMenu = (props: MenuProps) => <MenuRoot {...props} grouping />;
