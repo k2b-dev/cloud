@@ -36,7 +36,7 @@ import {
 } from "./list-query";
 import { Lookup } from "./lookup";
 import { Icon } from "./marks";
-import { ActionMenu, Menu, type MenuEntry, type MenuItem, type MenuSection } from "./menu";
+import { ActionMenu, GroupingMenu, Menu, type MenuEntry, type MenuItem, type MenuSection } from "./menu";
 import { noMemo } from "./no-memo";
 import { Dialog } from "./overlays";
 import { safeProps } from "./safe-props";
@@ -466,8 +466,8 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
     return follow(props.query, props.state, (params) => (text === undefined ? params.delete(key) : params.set(key, text))) !== undefined;
   };
   const canEdit = (edit: (params: URLSearchParams) => void) => follow(props.query, props.state, edit) !== undefined;
-  // back to the view's filters; the order and the grouping the person chose stay
-  const reset = () => write({ ...base(), sort: props.state.sort, group: props.state.group }, true);
+  // back to the view's filters; the order, the grouping and the saved view the list stands on stay
+  const reset = () => write({ ...base(), sort: props.state.sort, group: props.state.group, view: props.state.view }, true);
 
   const values = (key: string, definition: ListQueryField) => valueParts(definition, filters()[key], t(), format(), namesOf(key));
   const sentence = (key: string, definition: ListQueryField) => statementParts(definition, values(key, definition), t());
@@ -632,9 +632,43 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
     const group = groupSection(props.query, props.state, t(), apply);
     return [...(sort ? [sort] : []), ...(group ? [group] : []), ...(props.display ?? [])];
   };
+  /** "Ansicht" on the phone: the grouping and the display; the order keeps its own button beside it. */
+  const phoneSections = (): MenuEntry[] => {
+    const group = groupSection(props.query, props.state, t(), apply);
+    return [...(group ? [group] : []), ...(props.display ?? [])];
+  };
+
+  // On the phone the statements stand with their × and "+ Filter" in the bar's one line. Where they have no room,
+  // "+ Filter" gives way to its symbol first (`data-tight`, its word stays for assistive technology), then the filter
+  // count alone opens the sheet (`data-crowded`). Measured with everything in place, so each step takes over only from
+  // the width where the line would scroll; the server's picture shows the statements.
+  let root: HTMLDivElement | undefined;
+  const fit = () => {
+    if (!root) return;
+    root.removeAttribute("data-tight");
+    root.removeAttribute("data-crowded");
+    if (!isPhone() || quiet() || props.variant === "toolbar" || shown().length === 0) return;
+    const over = () => root!.scrollWidth > root!.clientWidth + 1;
+    if (!over()) return;
+    root.setAttribute("data-tight", "");
+    if (over()) root.setAttribute("data-crowded", "");
+  };
+  onMount(() => {
+    if (!root || typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(() => fit());
+    watch.observe(root);
+    onCleanup(() => watch.disconnect());
+  });
+  createEffect(
+    on(
+      () => [shown().length, quiet(), stateText(props.query, props.state)],
+      () => queueMicrotask(fit),
+    ),
+  );
 
   return (
     <div
+      ref={root}
       class="k2-fbar"
       data-k2-part="FilterBar"
       data-variant={props.variant}
@@ -734,15 +768,11 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
           )}
         </Show>
       </div>
-      {/* on the phone: the order alone opens the sheet; with choices of how the list shows, one menu holds them all */}
-      <Show
-        when={props.display?.length}
-        fallback={<OrderButtons query={props.query} state={props.state} onOpen={(display) => openSheet({ display })} />}
-      >
+      {/* on the phone: the order opens the sheet at its place; the grouping and the display wait in "Ansicht" */}
+      <OrderButtons query={props.query} state={props.state} onOpen={(display) => openSheet({ display })} />
+      <Show when={phoneSections().length > 0}>
         <span class="k2-fbar-view">
-          <Menu icon="adjustments-horizontal" items={viewSections()}>
-            {t().view}
-          </Menu>
+          <Menu icon="adjustments-horizontal" label={t().view} items={phoneSections()} />
         </span>
       </Show>
       <Show when={hasTail()}>
@@ -1723,16 +1753,17 @@ export const ListOrder = <F extends Fields, S extends string, G extends string>(
       </Show>
       <Show when={groupSection(props.query, props.state, t(), change)}>
         {(section) => (
-          <Menu variant={variant()} icon={icon("stack-2")} label={t().group} items={[section()]}>
+          // on the phone the grouping leaves the line for "Ansicht" (v2.css)
+          <GroupingMenu variant={variant()} icon={icon("stack-2")} label={t().group} items={[section()]}>
             {words().head ?? t().noGroups}
-          </Menu>
+          </GroupingMenu>
         )}
       </Show>
     </span>
   );
 };
 
-/** On the phone: the sort and the grouping at the end of the bar's line, each opening the sheet at its place. */
+/** On the phone: the order at the end of the bar's line, opening the sheet at its place (the grouping is in "Ansicht"). */
 const OrderButtons = <F extends Fields, S extends string, G extends string>(props: {
   query: ListQuery<F, S, G>;
   state: ListQueryState<F, S, G>;
@@ -1746,13 +1777,6 @@ const OrderButtons = <F extends Fields, S extends string, G extends string>(prop
         <Button icon="arrows-sort" onClick={() => props.onOpen("sort")}>
           {words().sort}
         </Button>
-      </Show>
-      <Show when={words().group}>
-        {(group) => (
-          <Button icon="stack-2" onClick={() => props.onOpen("group")}>
-            {group()}
-          </Button>
-        )}
       </Show>
     </span>
   );

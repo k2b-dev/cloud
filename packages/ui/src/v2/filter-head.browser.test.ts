@@ -88,10 +88,15 @@ const phoneFilter = (page: Page) =>
     };
   });
 
-test("at 390 px a list with a filter set opens its filters with the funnel and their count, never with the sliders", async () => {
+test("at 390 px a filter set stands as its statement with '+ Filter'; without room its count opens them, with the funnel", async () => {
   await withPage("?tag=a", 390, async (page) => {
+    expect(await page.locator(".k2-fbar > .k2-btn").filter({ visible: true }).count()).toBe(0);
+    expect(await page.locator(".k2-fbar-add .k2-icon").first().getAttribute("data-name")).toBe("plus");
+  });
+  await withPage("?status=done&tag=a&prio=high", 320, async (page) => {
     const phone = await phoneFilter(page);
-    expect([phone.words, phone.icon]).toEqual(["Filter1", "filter"]);
+    expect([phone.words, phone.icon]).toEqual(["Filter3", "filter"]);
+    expect(phone.sliders).toBeLessThanOrEqual(1);
   });
 });
 

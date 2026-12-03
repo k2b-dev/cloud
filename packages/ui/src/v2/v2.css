@@ -12508,6 +12508,51 @@
   .k2-ui .k2-stmt-x {
     display: none;
   }
+  /* While a filter is set its statements stand with their × and "+ Filter" after them; the filter count is the way into
+     the sheet only where they have no room (`data-crowded`, which the bar measures), never both (coordinator 03.12.) */
+  .k2-ui .k2-fbar:not([data-quiet]) .k2-fbar-flow > .k2-fbar-add {
+    display: inline-flex;
+  }
+  .k2-ui .k2-fbar:not([data-quiet]) .k2-stmt-x {
+    display: grid;
+  }
+  .k2-ui .k2-fbar:not([data-quiet], [data-crowded]) > .k2-btn {
+    display: none;
+  }
+  .k2-ui .k2-fbar[data-crowded] > .k2-fbar-flow {
+    display: none;
+  }
+  .k2-ui .k2-fbar[data-tight] .k2-fbar-add .k2-btn > .k2-btn-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  /* so the line never scrolls: it needs no fade at its end and no room for one, and "Ansicht" stands in the line */
+  .k2-ui .k2-fbar:not([data-quiet], [data-variant="toolbar"]) {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .k2-ui .k2-fbar:not([data-quiet], [data-variant="toolbar"]) > .k2-fbar-order {
+    padding-right: 0;
+  }
+  .k2-ui .k2-fbar:not([data-quiet], [data-variant="toolbar"]) > .k2-fbar-view {
+    position: static;
+    padding-left: 0;
+  }
+  .k2-ui .k2-fbar:not([data-quiet], [data-variant="toolbar"]) > .k2-fbar-view::before {
+    content: none;
+  }
+  /* the grouping waits in "Ansicht" on the phone, beside the order; in a quiet line "Ansicht" then shows always, as it
+     holds what the line does not */
+  .k2-ui .k2-fbar-tail .k2-order > [data-grouping] {
+    display: none;
+  }
+  .k2-ui .k2-fbar[data-quiet] > .k2-fbar-tail:has(.k2-order > [data-grouping]) > .k2-fbar-gap {
+    display: none;
+  }
   /* of the bar's end only the quick filter stays: it is the short way to a state that matters now (a happy path); the
      sheet holds the order and the display */
   .k2-ui .k2-fbar-tail > :not(.k2-fbar-quick) {
