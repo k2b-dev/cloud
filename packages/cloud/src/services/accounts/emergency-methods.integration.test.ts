@@ -15,6 +15,7 @@ import {
 import { sql } from "../../runtime/clients";
 import { createAppApprovalService } from "../app-approval";
 import { resolveInvocationAuthority } from "../identity/invocation-actor";
+import { mandates } from "../mandates";
 import { resolveOAuthTokenActor } from "../oauth-tokens";
 import { pairingSecret } from "../pairing-secret";
 import { createPwaDeviceService } from "../pwa-devices";
@@ -205,6 +206,126 @@ suiteFor(
         jti: crypto.randomUUID(),
       })) !== null,
     ).toBe(provider === "ipa");
+  });
+
+  const mandateInput = (userId: string) => ({
+    authority: { kind: "interactive" as const, userId },
+    subject: { type: "user" as const, id: userId },
+    ownerAppId: "spaces",
+    workloadType: "report",
+    workloadId: crypto.randomUUID(),
+    policy: { version: 1, apps: ["spaces"], operations: ["capability.query:space.read"], actions: "deny" },
+  });
+
+  for (const method of ["create", "createPending"] as const)
+    test.each(["local", "ipa"] as const)(`personal mandate creation follows reserved policy (${method}, %s)`, async (provider) => {
+      const owner = await person("admin", provider);
+      expect((await session.authenticate(owner.token))?.user.id).toBe(owner.user.id);
+      const result = await mandates[method](mandateInput(owner.user.id));
+      expect(result.ok).toBe(provider === "ipa");
+      if (!result.ok) expect(result).toMatchObject(unavailable);
+    });
+
+  test.each(["local", "ipa"] as const)("pending personal mandate confirmation follows live reserved policy (%s)", async (provider) => {
+    const owner = await person("ordinary", provider);
+    const pending = await mandates.createPending(mandateInput(owner.user.id));
+    if (!pending.ok) throw new Error(pending.error.message);
+    await sql`UPDATE auth.users SET uid='admin' WHERE id=${owner.user.id}::uuid`;
+    const result = await mandates.confirm({
+      mandateId: pending.data.id,
+      expectedRevision: pending.data.revision,
+      authority: { kind: "workload", ownerAppId: "spaces" },
+    });
+    expect(result.ok).toBe(provider === "ipa");
+    if (!result.ok) expect(result).toMatchObject(unavailable);
+    expect((await mandates.get(pending.data.id))?.confirmedAt !== null).toBe(provider === "ipa");
+  });
+
+  test.each(["en", "de-CH"])("personal mandate API refuses neutrally in the request language (%s)", async (locale) => {
+    const owner = await person("admin");
+    const { authority: _authority, subject: _subject, ...input } = mandateInput(owner.user.id);
+    const response = await router.request("/api/me/mandates", {
+      method: "POST",
+      headers: { Cookie: `session_token=${owner.token}`, "content-type": "application/json", "x-cloud-locale": locale },
+      body: JSON.stringify(input),
+    });
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({
+      code: "SIGN_IN_METHOD_UNAVAILABLE",
+      message:
+        locale === "en"
+          ? "This sign-in method is unavailable for this account."
+          : "Dieser Anmeldeweg ist für dieses Konto nicht verfügbar.",
+    });
+  });
+
+  test.each(["local", "ipa"] as const)("existing personal mandate invocation follows live reserved policy (%s)", async (provider) => {
+    const owner = await person("ordinary", provider);
+    const created = await mandates.create(mandateInput(owner.user.id));
+    if (!created.ok) throw new Error(created.error.message);
+    await sql`UPDATE auth.users SET uid='admin' WHERE id=${owner.user.id}::uuid`;
+    const reconfirmed = await mandates.confirm({
+      mandateId: created.data.id,
+      expectedRevision: created.data.revision,
+      authority: { kind: "workload", ownerAppId: "spaces" },
+    });
+    expect(reconfirmed.ok).toBe(provider === "ipa");
+    if (!reconfirmed.ok) expect(reconfirmed).toMatchObject(unavailable);
+    expect(
+      (await resolveInvocationAuthority({
+        sub: owner.user.id,
+        principal_type: "user",
+        access_subject_type: "user",
+        access_subject_id: owner.user.id,
+        credential_kind: "mandate",
+        mandate_id: created.data.id,
+        mandate_revision: created.data.revision,
+        workload_type: "report",
+        workload_id: created.data.workloadId,
+        scopes: [],
+        exp: Math.floor(Date.now() / 1000) + 60,
+        act: { sub: "app:core" },
+        jti: crypto.randomUUID(),
+      })) !== null,
+    ).toBe(provider === "ipa");
+  });
+
+  test.each(["standalone", "agent"] as const)("reserved administrators can provision service-account mandates (%s)", async (kind) => {
+    const owner = await person("admin");
+    const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts(name,kind,created_by)
+      VALUES ('Fixture',${kind},${owner.user.id}::uuid) RETURNING id`;
+    const pending = await mandates.createPending({
+      ...mandateInput(owner.user.id),
+      authority: { kind: "admin", userId: owner.user.id },
+      subject: { type: "service_account", id: account!.id },
+    });
+    if (!pending.ok) throw new Error(pending.error.message);
+    expect(
+      (
+        await mandates.confirm({
+          mandateId: pending.data.id,
+          expectedRevision: pending.data.revision,
+          authority: { kind: "workload", ownerAppId: "spaces" },
+        })
+      ).ok,
+    ).toBe(true);
+    expect(
+      await resolveInvocationAuthority({
+        sub: account!.id,
+        principal_type: "service_account",
+        access_subject_type: "service_account",
+        access_subject_id: account!.id,
+        credential_kind: "mandate",
+        mandate_id: pending.data.id,
+        mandate_revision: pending.data.revision,
+        workload_type: "report",
+        workload_id: pending.data.workloadId,
+        scopes: [],
+        exp: Math.floor(Date.now() / 1000) + 60,
+        act: { sub: "app:core" },
+        jti: crypto.randomUUID(),
+      }),
+    ).not.toBeNull();
   });
 
   test("reserved local SSH key edits are refused neutrally", async () => {

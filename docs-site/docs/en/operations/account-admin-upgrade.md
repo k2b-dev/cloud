@@ -52,7 +52,8 @@ address never counts as a sign-in method, even without the emergency marker.
 Use `ADMIN_LOGIN_TOKEN` for emergency sign-in. This account has no expiry date;
 token sign-in clears any previously stored expiry before creating the session.
 Passkeys, Cloud Login and mobile app pairing are unavailable for this reserved
-account. API keys and OAuth authorizations are unavailable too. Existing API
+account. API keys, OAuth authorizations and personal background mandates are
+unavailable too. Existing personal mandates no longer authorize requests. Existing API
 keys and OAuth access or refresh tokens no longer authorize requests. API keys
 remain listed for removal. Use an ordinary administrator account for `cld login`
 and integrations. SSH keys belong only to FreeIPA accounts; the reserved local

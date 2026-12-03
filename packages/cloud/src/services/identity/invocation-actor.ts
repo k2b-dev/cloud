@@ -179,7 +179,7 @@ export const resolveInvocationAuthority = async (
     if (claims.access_subject_type !== "user" || claims.access_subject_id !== claims.sub) return null;
     const current = await loadCurrentUser({ userId: claims.sub }, query);
     if (!current || isAccountExpired(current.accountExpires)) return null;
-    if (claims.credential_kind === "oauth" && hasReservedEmergencyUid(current)) return null;
+    if ((claims.credential_kind === "oauth" || claims.credential_kind === "mandate") && hasReservedEmergencyUid(current)) return null;
     if (!(await isAccountAllowed(current, query))) return null;
     // The mobile app's session never acts as an installation administrator, also not through another app.
     const app = claims.session_kind === "app";
@@ -231,7 +231,7 @@ export const resolveInvocationAuthority = async (
   if (
     delegatedUser &&
     hasReservedEmergencyUid(delegatedUser) &&
-    (claims.credential_kind === "api_key" || claims.credential_kind === "oauth")
+    (claims.credential_kind === "api_key" || claims.credential_kind === "oauth" || claims.credential_kind === "mandate")
   )
     return null;
   if (serviceAccount.kind === "user_delegated" && (!delegatedUser || isAccountExpired(delegatedUser.accountExpires))) return null;
