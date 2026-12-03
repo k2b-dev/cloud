@@ -35,12 +35,12 @@ integration(
     const namespace = testSyncNamespace("nats-diagnostics");
     const name = `S6_QD_${crypto.randomUUID().replaceAll("-", "")}`;
     const subject = `${namespace}.work`;
-    // The nightly diagnostics target has three nodes; shared integration targets need only one.
-    const replicas = process.env.NATS_DIAGNOSTICS_TEST === "1" ? 3 : 1;
     const connection = await connectTestNats({ timeout: 1500, reconnect: false });
     const config = { admin: { servers: [] }, application: natsAccountDiagnosticsConfig().application };
     let created = false;
     try {
+      // Exercise up to three replicas on the advertised cluster, regardless of how this test was selected.
+      const replicas = Math.min(3, new Set(connection.info?.connect_urls).size || 1);
       const create = await connection.request(
         `$JS.API.STREAM.CREATE.${name}`,
         JSON.stringify({

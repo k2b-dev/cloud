@@ -1,4 +1,4 @@
-import { fileHashSql, fileIndexes, fileTables, fileTableTriggers } from "./files";
+import { fileHashSql, fileIndexes, fileTables, fileTableTriggers, invalidFileNameSql } from "./files";
 import { conditionSql, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, stored, type Table } from "./model";
 import type { Statement } from "./store";
@@ -74,7 +74,7 @@ export const recordIdFloor = (table: string) =>
 export function recordIdGuard(table: string, ifNotExists = "") {
   const live = `(SELECT coalesce(max(id), 0) FROM ${q(table)})`;
   return `CREATE TRIGGER ${ifNotExists}${q(`grids_${table}_record_id`)} BEFORE INSERT ON ${q(table)} WHEN
-    (NEW.id > 0 AND NEW.id <= ${recordIdFloor(table)}) OR
+    (NEW.id > 0 AND NEW.id <= ${recordIdFloor(table)} AND NOT EXISTS (SELECT 1 FROM ${q(table)} WHERE id = NEW.id)) OR
     (NEW.id = -1 AND (${live} < ${recordIdFloor(table)} OR ${live} = 9223372036854775807))
     BEGIN SELECT RAISE(ABORT, 'grids:record_id'); END`;
 }
@@ -272,6 +272,7 @@ export function importChecks(t: Table): { name: string; sql: string }[] {
     const hash = fileHashSql(`r.${q(f.name)}`);
     out.push(
       count(`${t.name}.${f.name} file`, `(${hash}) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM grids_files WHERE sha256 = (${hash}))`),
+      count(`${t.name}.${f.name} filename`, invalidFileNameSql(`r.${q(f.name)}`)),
     );
   }
   if (t.rules.reversal) out.push(count(`${t.name} reversals`, reversalBad(t, "r")));
@@ -522,7 +523,7 @@ export function bootstrap(schema: BaseSchema): Statement[] {
     for (const tr of tableTriggers(t, schema)) s.push({ sql: tr.sql });
   }
   s.push({
-    sql: `INSERT INTO grids_meta (key, value) VALUES ('format', '1'), ('files', '1'), ('schema', ?)`,
+    sql: `INSERT INTO grids_meta (key, value) VALUES ('format', '1'), ('files', '2'), ('schema', ?)`,
     params: [JSON.stringify(schema)],
   });
   return s;

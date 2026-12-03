@@ -515,6 +515,82 @@ describe("Datensatz", () => {
       }
   }, 120_000);
 
+  test("the record's head scrolls away and leaves its line; its deeds stand once", async () => {
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await open(mia(), view);
+      try {
+        // hydrated, the head holds each deed once (the line draws its own)
+        expect(await tab.getByRole("button", { name: "Löschen", exact: true }).filter({ visible: true }).count()).toBe(1);
+        await shoot(tab, `record-head-top-light-${view.name}`);
+        // a wide screen shows the whole record: lower, its column scrolls
+        if (view === wide) await tab.setViewportSize({ width: 1440, height: 600 });
+        await tab.locator('[data-scroll-preserve^="grids-record-"]').evaluate((column) => {
+          column.scrollTop = column.scrollHeight;
+        });
+        await settled(tab);
+        // the head went above the column's edge
+        expect(
+          await tab
+            .getByRole("heading", { level: 1 })
+            .evaluate(
+              (heading) =>
+                heading.getBoundingClientRect().bottom <=
+                (heading.closest("[data-scroll-preserve]")?.getBoundingClientRect().top ?? Number.POSITIVE_INFINITY),
+            ),
+        ).toBe(true);
+        // in sight now: the line's deed, once
+        const inSight = await tab.getByRole("button", { name: "Löschen", exact: true }).evaluateAll(
+          (all) =>
+            all.filter((element) => {
+              const box = element.getBoundingClientRect();
+              return box.width > 0 && box.top >= 0 && box.bottom <= innerHeight && getComputedStyle(element).visibility !== "hidden";
+            }).length,
+        );
+        expect(inSight).toBe(1);
+        await shoot(tab, `record-head-scrolled-light-${view.name}`);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+  test("a rule of the table that names no field stands in the record's head", async () => {
+    const own = await werkstattEngine();
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await open(`${TABLE.replace("rechnungen", "kunden")}/1`, view, own.engine);
+      try {
+        await tab.locator("#gv-f-name").fill("?");
+        await bar(tab).getByRole("button", { name: "Speichern" }).click();
+        await tab.getByText("Nicht gespeichert.", { exact: true }).waitFor();
+        // the head names the stored record; the draft stands in its field
+        expect(await tab.getByRole("heading", { level: 1 }).innerText()).toBe("Mia Lindqvist");
+        await settled(tab);
+        await shoot(tab, `record-note-light-${view.name}`);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+  test("a saved change of a reference names its new record in the head", async () => {
+    const own = await werkstattEngine();
+    const { context, tab, errors } = await open(mia(own.ids), wide, own.engine);
+    try {
+      expect(await tab.getByRole("heading", { level: 1 }).innerText()).toBe("Mia Lindqvist");
+      await tab.getByRole("button", { name: "Kunde ändern" }).click();
+      await tab.getByRole("searchbox", { name: "Kunde" }).fill("Haus");
+      await tab.getByRole("option", { name: "Haus Bergmann" }).click();
+      await bar(tab).getByRole("button", { name: "Speichern" }).click();
+      await bar(tab).waitFor({ state: "hidden" });
+      await tab.getByRole("heading", { level: 1, name: "Haus Bergmann" }).waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("on the phone the rows are a list; a row opens to edit and Fertig applies it", async () => {
     const { context, tab, errors } = await open(mia(), phone);
     try {

@@ -62,6 +62,10 @@ directory until all checks pass. The new base grants its requester Admin
 access. Imported history remains history; it does not replay old change
 events in the destination installation.
 
+Unreadable metadata and malformed schema JSON report `import`; they never
+create a destination base. A readable schema that fails Grids schema validation
+keeps the `schema` code.
+
 ## Read progress and recover
 
 `GET /api/grids/v2/transfers` returns the requester's latest 100 visible
@@ -137,8 +141,13 @@ input bytes remain unchanged. Declared column length limits
 and the 1 MiB SQL response budget are checked in SQL before copying a row into
 the worker. A full scratch filesystem is an operational failure (`unavailable`); exhausting
 the output page quota reports `import_too_large`. SQLite may roll back page
-allocations before returning that error, so classification also checks the
-storage driver's last operating-system error.
+allocations and clear its last operating-system error when a write runs out
+of disk space. On `SQLITE_FULL`, `statfs` therefore checks space available to
+the application user in both the output directory and the system temporary
+directory. Both must have at least the configured byte budget available to
+classify the failure as `import_too_large`. Less or unknown headroom returns
+the retryable `unavailable` error. This deliberately keeps an ambiguous
+storage failure retryable; it does not reserve disk space against other work.
 
 RSQL requests use the Grids budgets: 30 seconds per statement, 1 MiB per query
 response and 120 seconds per export/import request. The server may apply

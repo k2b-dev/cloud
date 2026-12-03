@@ -68,6 +68,8 @@ export async function renderCloudShell(app: { id: string; name: string; icon: st
   const defined = defineApp({ ...apps[0]!, baseUrl: `http://${app.id}:3000` });
   // the page's own title (breadcrumbs), handed in per address, as the page renders it
   const titles = new Map<string, Crumb[]>();
+  // what the phone bar names for an address: the app (default) or the page's title, as the page's `headTitle` says
+  const heads = new Map<string, "app" | "page">();
   type Environment = { Variables: { runtime: RuntimeContext; user: User } };
   const routes = new Hono<Environment>()
     .use(async (c, next) => {
@@ -86,6 +88,9 @@ export async function renderCloudShell(app: { id: string; name: string; icon: st
             get title() {
               return titles.get(c.req.url) ?? app.name;
             },
+            get headTitle() {
+              return heads.get(c.req.url);
+            },
             get children() {
               return createComponent(Dynamic, { component: "div", id: "root", class: "flex min-h-0 flex-1 flex-col" });
             },
@@ -94,9 +99,11 @@ export async function renderCloudShell(app: { id: string; name: string; icon: st
     );
   return {
     /** The shell's page for an address, with `#root` where the screen goes, without the shell's scripts. */
-    async page(address: string, title: Crumb[]) {
+    async page(address: string, title: Crumb[], headTitle?: "app" | "page") {
       const url = new URL(address, `http://${app.id}.test`).href;
       titles.set(url, title);
+      if (headTitle) heads.set(url, headTitle);
+      else heads.delete(url);
       const response = await routes.request(url, { headers: { "accept-language": "de" } });
       if (response.status !== 200) throw new Error(`The shell answered ${response.status} for ${address}.`);
       // the shell stays as the server drew it: its islands and their module links do not load in these pictures

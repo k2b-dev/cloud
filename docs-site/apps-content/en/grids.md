@@ -378,12 +378,11 @@ The same configuration contains `finalise` (`sequenceField`, optional
 field to negate. A table that can finalize keeps that mode and its number
 field. When finalization is first enabled, existing records become drafts and
 their sequence field must be empty; the preview identifies records that already
-hold a number. New rules must also be satisfied by existing finalized records;
-otherwise saving returns `SCHEMA_SCHEMA_ROWS` (HTTP 409), and the preview shows
-the affected record IDs.
-New requirements and reversal rules also check existing final records and
-links. A failed check returns HTTP 409 and preserves the previous schema and
-records. The engine repeats these checks under its writer lock; an open
+hold a number. Existing records must satisfy new checks; finalized records
+must also satisfy new `requires` and reversal rules. Otherwise saving returns
+`SCHEMA_SCHEMA_ROWS` (HTTP 409) and preserves the previous schema and records;
+the preview lists the affected record IDs.
+The engine repeats these checks under its writer lock; an open
 preview grants no exception. Open screens receive the existing schema-change
 invalidation after a successful save.
 Rule changes appear as `edit_rules` in schema history.
@@ -394,6 +393,7 @@ the rule's configured `message`, and, for example,
 distinct fields referenced by the rule, in expression order; it is omitted
 when a rule references no fields. For compound conditions, these are all
 referenced fields, rather than a diagnosis of which branch failed.
+A rule with an empty message returns the default refusal text.
 Other validation errors keep their stable code and include available
 `details.field` and `details.row` values. Field and rule values are stable schema
 identifiers; `row` is a one-based position in a list field. An invalid list
@@ -452,6 +452,8 @@ gapless numbers assigned on finalization. Retained history stays attached to
 its original ID, and an old record link cannot identify a different new record.
 Removing a v2 table also removes its saved views and display settings. A new
 table with that name starts without those settings.
+SQL inserts that duplicate a live ID return `unique`; attempting to reuse a
+historical ID returns `record_id`, including after a preview file is reopened.
 
 ### Control record changes
 

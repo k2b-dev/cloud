@@ -7,7 +7,8 @@ import type { Finding, Rule } from "./rule";
 
 // A static `from "…"` or dynamic `import("…")` of the test gate, by any relative path.
 const gateImport = /(?:\bfrom\s*|\bimport\(\s*)["']([^"']*\btest-infra(?:\.ts)?)["']/g;
-const namedIntegrationFile = /[A-Za-z0-9_-][A-Za-z0-9_.-]*\.integration\.test\.[cm]?[jt]sx?\b/;
+// Bun also accepts substring filters without `.test` or a source extension.
+const namedIntegrationPath = /[A-Za-z0-9_-][A-Za-z0-9_.-]*\.integration(?:\.test(?:\.[cm]?[jt]sx?)?)?(?=$|[^A-Za-z0-9_.-])/;
 
 /**
  * Lines of `source` that import the test gate by a path `bun run test --integration` does not recognize. The runner
@@ -30,7 +31,7 @@ export const rule: Rule = {
       const file = join(workspaceRoot, path, "package.json");
       const pkg: { scripts?: Record<string, string> } = JSON.parse(readFileSync(file, "utf8"));
       for (const [name, command] of Object.entries(pkg.scripts ?? {})) {
-        if (namedIntegrationFile.test(command)) {
+        if (namedIntegrationPath.test(command)) {
           findings.push({
             file,
             message: `scripts.${name} names integration test files; use shared test-infra discovery so new files run automatically`,
