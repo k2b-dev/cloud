@@ -1,34 +1,15 @@
 import { query } from "@k2b/stdlib/solid";
 import { Button, Dialog, Failed, Row, Text, useLocale, VirtualList } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, on, Show } from "solid-js";
-import type { Row as Values } from "../../../engine/base";
+import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show } from "solid-js";
+import { isServer } from "solid-js/web";
 import type { RecordHistory, RecordHistoryEntry } from "../../../v2/records";
-import { dateText, labelOf, type ViewTable } from "../record-values";
+import { dateText, type ViewTable } from "../record-values";
 import { recordsApi } from "../records-api";
 import { recordsMessages } from "../records-messages";
+import { changedColumns, historyDeed } from "./history-words";
 
 /** How many writes one page of the history brings. */
 const PAGE = 50;
-
-/** Columns every write changes: they say nothing about what a person changed. */
-const BOOKKEEPING = new Set(["id", "revision", "created_at", "created_by", "updated_at", "updated_by"]);
-
-/** The fields a write changed, by their labels, in the table's order; columns of fields removed since keep their name. */
-export const changedFields = (table: ViewTable, before: Values | null, after: Values | null) => {
-  if (!before || !after) return [];
-  const names = new Set([...Object.keys(before), ...Object.keys(after)].filter((name) => !BOOKKEEPING.has(name)));
-  const changed = [...names].filter((name) => JSON.stringify(before[name] ?? null) !== JSON.stringify(after[name] ?? null));
-  const order = (name: string) => {
-    const at = table.fields.findIndex((field) => field.name === name);
-    return at < 0 ? table.fields.length : at;
-  };
-  return changed
-    .sort((a, b) => order(a) - order(b))
-    .map((name) => {
-      const field = table.fields.find((entry) => entry.name === name);
-      return field ? labelOf(field) : name;
-    });
-};
 
 /**
  * A record's whole history, newest first ("Alle N" beside its latest writes): who wrote, what changed and when. A
@@ -78,14 +59,18 @@ export default function HistoryDialog(props: {
       .flatMap((page) => page.entries)
       .filter((entry) => !seen.has(entry.id) && seen.add(entry.id));
   });
-  const what = (entry: RecordHistoryEntry) => {
-    if (entry.op === "insert") return t().historyCreated({ record: props.table.recordName });
-    if (entry.op === "delete") return t().historyDeleted({ record: props.table.recordName });
-    const fields = changedFields(props.table, entry.before, entry.after);
-    return fields.length
-      ? t().historyChangedFields({ fields: new Intl.ListFormat(locale(), { type: "conjunction" }).format(fields) })
-      : t().historyChanged;
-  };
+  const what = (entry: RecordHistoryEntry) =>
+    historyDeed(t(), locale(), props.table, { op: entry.op, changed: changedColumns(entry.before, entry.after) });
+  // on the phone (v2 lays out the phone below 768 px) the deed takes a line of its own, so it is not cut: a virtual
+  // list's rows have one height per list, so the row has three lines there instead of two
+  const phoneQuery = "not all and (min-width: 768px)";
+  const [phone, setPhone] = createSignal(!isServer && matchMedia(phoneQuery).matches);
+  onMount(() => {
+    const media = matchMedia(phoneQuery);
+    const update = () => setPhone(media.matches);
+    media.addEventListener("change", update);
+    onCleanup(() => media.removeEventListener("change", update));
+  });
   return (
     <Dialog
       title={t().history}
@@ -104,18 +89,22 @@ export default function HistoryDialog(props: {
           items={entries()}
           rowKey={(entry) => String(entry.id)}
           restoreKey={`grids-history:${source()}`}
-          lines={2}
+          lines={phone() ? 3 : 2}
           paging={list}
           row={(entry) => (
             // as the history beside the record: the person in strong words, what they did, and when below
             <Row
               avatar={{ name: entry().by.name }}
-              lines={[
-                <>
-                  <Text weight="strong">{entry().by.name}</Text> {what(entry())}
-                </>,
-                dateText(entry().at, locale(), true, props.timeZone),
-              ]}
+              lines={
+                phone()
+                  ? [<Text weight="strong">{entry().by.name}</Text>, what(entry()), dateText(entry().at, locale(), true, props.timeZone)]
+                  : [
+                      <>
+                        <Text weight="strong">{entry().by.name}</Text> {what(entry())}
+                      </>,
+                      dateText(entry().at, locale(), true, props.timeZone),
+                    ]
+              }
             />
           )}
         />

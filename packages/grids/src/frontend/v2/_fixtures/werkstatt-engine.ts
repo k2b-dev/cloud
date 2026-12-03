@@ -150,7 +150,9 @@ const LINES: Record<string, Row[]> = {
  * A fresh base with the customers and the invoices of the fixtures, oldest first, so the newest has the highest id.
  * `names` replaces the customers' names in turn (worst-case data, only in tests).
  */
-export async function werkstattEngine(options: { names?: string[] } = {}): Promise<{ engine: GridsBase; ids: Map<string, number> }> {
+export async function werkstattEngine(
+  options: { names?: string[] } = {},
+): Promise<{ engine: GridsBase; ids: Map<string, number>; at: (iso: string) => void }> {
   let now = "2026-11-01T08:00:00.000Z";
   const engine = await GridsBase.create(new MemoryHost(), BASE, werkstattSchema, () => now);
   const customers = new Map<string, number>();
@@ -182,7 +184,14 @@ export async function werkstattEngine(options: { names?: string[] } = {}): Promi
     if (paid) await engine.insert(anna, "zahlungen", { rechnung: id, betrag: paid });
   }
   for (let n = 0; n < 3; n++) await engine.insert(anna, "notizen", {});
-  return { engine, ids };
+  // the base's clock stays frozen; a test moves it to write at other moments
+  return {
+    engine,
+    ids,
+    at: (iso) => {
+      now = iso;
+    },
+  };
 }
 
 /** The props of the table page for an address, as `frontend/v2/table/page.tsx` renders them. */

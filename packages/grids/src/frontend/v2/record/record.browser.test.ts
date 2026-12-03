@@ -508,7 +508,7 @@ describe("Datensatz", () => {
         await tab.getByText("Korrekturen gehen nur mit einem Storno.").waitFor();
         // the history shows the finalising at once, without a reload
         const history = tab.getByRole("complementary", { name: "Verlauf" });
-        await history.getByText("hat Änderungen gemacht").waitFor();
+        await history.getByText("hat Rechnung finalisiert").waitFor();
         expect(await history.getByRole("listitem").filter({ visible: true }).count()).toBe(2);
         expect(await bar(tab).count()).toBe(0);
         const stored = await own.engine.get("rechnungen", own.ids.get("re-mia")!);
@@ -616,8 +616,13 @@ describe("Datensatz", () => {
     const id = own.ids.get("re-mia")!;
     const anna = { id: "account:anna" };
     const ben = { id: "account:ben" };
-    // 55 writes by two people to different fields (with the making: 56)
+    // 55 writes by two people to different fields (with the making: 56), after the making (30 November, 10:00) and
+    // spread over time: minutes, a quarter of an hour, an hour or half a day apart in turn, over three days
+    const steps = [2, 19, 74, 242].map((minutes) => minutes * 60_000);
+    let moment = Date.parse("2026-11-30T09:00:00.000Z");
     for (let n = 1; n <= 55; n++) {
+      moment += steps[n % steps.length]!;
+      own.at(new Date(moment).toISOString());
       const current = (await own.engine.get("rechnungen", id))!;
       const write: [{ id: string }, Record<string, unknown>] =
         n % 4 === 0

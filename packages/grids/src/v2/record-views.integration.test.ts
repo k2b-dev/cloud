@@ -139,7 +139,10 @@ describe("Grids v2 table and record pages", () => {
 
     const record = must(await recordView(base.id, "auftraege", String(ids[1]), anna.caller));
     expect(record.titles).toEqual({ kunde: "Mia" });
-    expect(record.history.map((change) => change.op)).toEqual(["update", "insert"]);
+    expect(record.history.map((change) => [change.op, change.changed])).toEqual([
+      ["update", ["betrag"]],
+      ["insert", []],
+    ]);
     expect(record.changes).toBe(2);
     expect(record.people[`group:${group}`]?.name).toBe("Werkstatt");
     expect(must(await recordView(base.id, "auftraege", null, anna.caller)).record).toBeNull();

@@ -53,6 +53,7 @@ import {
 import { RecordsApiError, recordsApi } from "../records-api";
 import { recordsMessages } from "../records-messages";
 import HistoryDialog from "./HistoryDialog";
+import { historyDeed } from "./history-words";
 import ListEditor, { type GridColumn } from "./ListEditor";
 import { previewItem, previewRow } from "./preview";
 import { parseDay, showDay } from "./values";
@@ -1089,8 +1090,7 @@ export default function RecordScreen(props: RecordScreenProps) {
                               <Avatar name={by(entry.by)} decorative />
                             </Show>
                             <span class="gv-vt">
-                              <b>{by(entry.by)}</b>{" "}
-                              {entry.op === "insert" ? t().historyCreated({ record: props.table.recordName }) : t().historyChanged}
+                              <b>{by(entry.by)}</b> {historyDeed(t(), locale(), props.table, entry)}
                               <span>{dateText(entry.at, locale(), true, props.timeZone)}</span>
                             </span>
                           </li>

@@ -18,7 +18,13 @@ import type { V2RecordPage } from "./records";
 export type V2TableView = { base: V2Base; table: Table; tables: Table[]; schemaVersion: number; page: V2RecordPage };
 
 /** One write of a record's Verlauf: who, when, what kind. */
-export type V2RecordChange = { at: string; by: string; op: "insert" | "update" | "delete" };
+/** One write of a record: when, by whom, what, and for a change the columns it changed (as stored, by name). */
+export type V2RecordChange = { at: string; by: string; op: "insert" | "update" | "delete"; changed: string[] };
+
+/** Columns every write changes: they say nothing about what a person changed. */
+const BOOKKEEPING = ["id", "revision", "created_at", "created_by", "updated_at", "updated_by", "finalised_at", "finalised_by"]
+  .map((name) => `'${name}'`)
+  .join(", ");
 
 /** A record's page; `record` is null for a new record, which only needs the table. */
 export type V2RecordView = {
@@ -98,7 +104,7 @@ export async function readRecord(engine: GridsBase, t: Table, id: number): Promi
     });
   const table = t.name;
   const sql = `SELECT json_object(
-    'history', json((SELECT json_group_array(json_object('at', at, 'by', actor, 'op', op)) FROM (SELECT at, actor, op FROM grids_audit WHERE table_name = ${bind(table)} AND row_id = ${bind(id)} ORDER BY id DESC LIMIT ${bind(HISTORY)}))),
+    'history', json((SELECT json_group_array(json_object('at', at, 'by', actor, 'op', op, 'changed', CASE WHEN op = 'update' THEN json((SELECT json_group_array(a.key) FROM json_each(after) a WHERE a.key NOT IN (${BOOKKEEPING}) AND a.value IS NOT (SELECT b.value FROM json_each(before) b WHERE b.key = a.key))) ELSE json('[]') END)) FROM (SELECT at, actor, op, before, after FROM grids_audit WHERE table_name = ${bind(table)} AND row_id = ${bind(id)} ORDER BY id DESC LIMIT ${bind(HISTORY)}))),
     'changes', (SELECT count(*) FROM grids_audit WHERE table_name = ${bind(table)} AND row_id = ${bind(id)}),
     'titles', json_object(${titles().join(", ")})
   ) AS view`;
