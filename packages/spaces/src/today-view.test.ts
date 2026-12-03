@@ -116,5 +116,6 @@ test("a deadline is overdue by the time the answer is given, not by the clock of
   const [list] = draw({ todos: [todo(1, { deadline: "2026-12-05" })] }, "medium").blocks;
   if (list?.kind !== "List") throw new Error("no rows");
   expect(list.items[0]).toMatchObject({ title: "Aufgabe 1" });
-  expect(list.items[0]).not.toMatchObject({ meta: "überfällig" });
+  // neither overdue nor in another year: the day as the tile's own time sees it
+  expect(list.items[0]).toMatchObject({ meta: "Sa., 5. Dez." });
 });

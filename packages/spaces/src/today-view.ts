@@ -68,7 +68,7 @@ export const spacesTodayAnswer = (
   const deadline = (value: string | null): string | undefined => {
     if (!value) return undefined;
     if (deadlineDayKey(value, dateConfig) < dates.formatDateKey(options.now, dateConfig)) return t.widgetOverdue;
-    return formatDeadline(value, dateConfig);
+    return formatDeadline(value, dateConfig, { now: options.now });
   };
   const rows = [
     ...day.events.map((event) => ({
