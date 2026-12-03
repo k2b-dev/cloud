@@ -114,7 +114,8 @@ export const measureInstanceDisk = async (store = baseStore) => {
     if (!disk) throw new StoreQueryError("unreachable");
     await recordInstanceDisk(Number(disk.free_space), Number(disk.total_space), store.clock());
   } catch (error) {
-    if (error instanceof StoreQueryError && error.kind === "unreachable") await recordStoreOutage(store.clock());
+    if (error instanceof StoreQueryError && (error.kind === "unreachable" || error.kind === "timeout"))
+      await recordStoreOutage(store.clock());
     throw error;
   }
 };
