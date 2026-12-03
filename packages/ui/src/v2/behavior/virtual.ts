@@ -8,6 +8,13 @@ import { heights } from "../tokens";
 export type VirtualPaging = Pick<InfiniteQueryResult<unknown>, "hasMore" | "loadingMore" | "error" | "loadMore">;
 
 // This governs UI prefetch and feedback only: query.createInfinite still owns all pages and requests.
+/**
+ * A page may add no rows and still continue: a reader that filters after paging (what a person may not see) leaves
+ * pages empty. The list goes on to the next page by itself; after this many empty pages in a row it stops and offers
+ * to try again, so a cursor that never moves cannot keep the list busy.
+ */
+export const EMPTY_PAGES_STOP = 10;
+
 export const useVirtualPaging = <T>(options: {
   rows: () => readonly T[];
   key: (row: T, index: number) => string;
@@ -65,7 +72,7 @@ export const useVirtualPaging = <T>(options: {
         empty++;
         // Cached empty pages must yield to painting/input, even while the sentinel stays in range.
         setWaiting(true);
-        if (empty >= 10) setStopped(true);
+        if (empty >= EMPTY_PAGES_STOP) setStopped(true);
         frame = requestAnimationFrame(() => {
           frame = 0;
           setWaiting(false);

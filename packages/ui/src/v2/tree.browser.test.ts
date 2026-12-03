@@ -464,6 +464,30 @@ test("a failed 'Weitere laden' says so on its row and tries again on Enter (tabl
   });
 });
 
+// A reader that filters after paging can answer a page without rows that still goes on: the branch loads on by itself,
+// and only a branch that keeps coming back empty stops and says so.
+test("table tree: a page without rows that goes on is no failure; ten in a row stop and offer to try again", async () => {
+  await withPage(async (page) => {
+    await page.evaluate(() => {
+      window.__emptyMore = 2;
+    });
+    await row(page, "Fotos").focus();
+    await page.keyboard.press("ArrowRight");
+    // the end of the level loads on by itself, through the empty pages to the next pictures
+    await tableEnd(page);
+    await row(page, "IMG_00051.jpg").waitFor();
+    expect(await page.evaluate(() => window.__emptyMore)).toBe(0);
+    expect(await grid(page).locator("tr[data-more][data-failed]").count()).toBe(0);
+    // a cursor that never moves: the tenth empty page in a row stops the branch, and it says so
+    await page.evaluate(() => {
+      window.__emptyMore = 1_000;
+    });
+    await tableEnd(page);
+    await page.waitForFunction(() => document.querySelector("tr[data-more][data-failed]") !== null);
+    expect(await page.evaluate(() => 1_000 - (window.__emptyMore ?? 0))).toBe(10);
+  });
+});
+
 // ── Delta review (Codex, 26.11.) ─────────────────────────────────────────────────────────────────────────────────
 
 test("table and nav tree: the same rows loaded again as new objects keep their elements and the focus", async () => {

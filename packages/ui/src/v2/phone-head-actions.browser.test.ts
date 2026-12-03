@@ -161,7 +161,8 @@ for (const [width, left] of [
         await settled(page);
         return viewMenu(page);
       };
-      let [lo, hi] = [300, width];
+      let lo = 300;
+      let hi: number = width;
       while (hi - lo > 1) {
         const mid = Math.floor((lo + hi) / 2);
         if ((await at(mid)).left.length === 0) hi = mid;
