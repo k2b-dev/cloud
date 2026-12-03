@@ -202,7 +202,6 @@
     "@k2b/cloud-app-mail src/frontend/MailboxCodeV2.browser.test.ts": 20.3,
     "@k2b/cloud-app-mail src/frontend/PublicAttachmentPage.browser.test.ts": 19.9,
     "@k2b/cloud-app-mail src/frontend/_components/MailAdminKept.browser.test.ts": 9,
-    "@k2b/cloud-app-mail src/frontend/_components/MailComposeIntentPage.browser.test.ts": 6.7,
     "@k2b/cloud-app-mail src/frontend/_components/MailComposeSettings.browser.test.ts": 19.2,
     "@k2b/cloud-app-mail src/frontend/_components/MailComposerEditor.browser.test.ts": 55.9,
     "@k2b/cloud-app-mail src/frontend/_components/MailConversationList.browser.test.ts": 148.3,
