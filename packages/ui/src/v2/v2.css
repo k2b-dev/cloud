@@ -126,6 +126,12 @@
   --k2-font: "Onest", "Onest Fallback", system-ui, sans-serif;
   --k2-font-emoji: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
   --k2-font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* a terminal (Code terminal) is dark in light and dark */
+  --k2-terminal: #0f1115;
+  --k2-terminal-ink: #d4d4d8;
+  --k2-terminal-hover: #2a2d33;
+  --k2-terminal-ok: #6ee7b7;
+  --k2-terminal-bad: #fca5a5;
   --k2-t-meta: 400 12px/16px var(--k2-font);
   --k2-t-row: 400 13px/20px var(--k2-font);
   --k2-t-body: 400 14px/20px var(--k2-font);
@@ -2375,6 +2381,134 @@
 .k2-ui .k2-sh:has(> .k2-sh-end > .k2-sh-search[data-open]) :is(h2, h3, .k2-icon, .k2-stile, .k2-sh-count, .k2-sh-meta, .k2-btn):not(.k2-sh-search-field *) {
   visibility: hidden;
 }
+/* FileDrop (approved Notebooks proposal of 03.12.): a place to drop or pick files on the column's text edges, a thin
+   dashed edge rounded like a control, "Drag files here" and a quiet "or Choose files · hint", evenly apart. While
+   files are dragged over it its edge is whole in the app's colour over its tint and it says "Release to attach". Its
+   one button is a link in the note; on a touch screen, where nothing is dragged, the framed button above the hint. */
+.k2-ui .k2-file-drop {
+  margin: 0 var(--k2-edge);
+  min-width: 0;
+}
+.k2-ui .k2-file-drop-zone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 24px 16px;
+  border: 1px dashed color-mix(in srgb, var(--k2-text) 22%, var(--k2-surface));
+  border-radius: var(--k2-r-control);
+  text-align: center;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+.k2-ui .k2-file-drop-zone > .k2-icon {
+  width: 22px;
+  height: 22px;
+  font-size: 22px;
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-file-drop-words {
+  font-weight: 500;
+}
+.k2-ui .k2-file-drop-note {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+/* the limit keeps its words together ("bis 50 MB je Datei") */
+.k2-ui .k2-file-drop-hint {
+  white-space: nowrap;
+}
+/* the button as a link in the note: no frame, no room of its own, so the note's gaps are even */
+.k2-ui .k2-file-drop-note > .k2-btn {
+  height: auto;
+  padding: 0;
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+  font: var(--k2-t-meta);
+  font-weight: 500;
+  color: var(--k2-text);
+}
+.k2-ui .k2-file-drop-note > .k2-btn:hover {
+  text-decoration: underline;
+}
+.k2-ui .k2-file-drop-note > .k2-btn > .k2-icon {
+  display: none;
+}
+.k2-ui .k2-file-drop-zone[data-over] {
+  border-style: solid;
+  border-color: var(--k2-app);
+  background: var(--k2-app-tint);
+}
+.k2-ui .k2-file-drop-zone[data-over] > .k2-icon {
+  color: var(--k2-app);
+}
+/* the way to pick keeps its place while the words change, so nothing moves */
+.k2-ui .k2-file-drop-zone[data-over] > .k2-file-drop-note {
+  visibility: hidden;
+}
+@media (hover: none) and (pointer: coarse) {
+  .k2-ui .k2-file-drop-zone > .k2-file-drop-words,
+  .k2-ui .k2-file-drop-note > :is(.k2-file-drop-or, .k2-file-drop-dot) {
+    display: none;
+  }
+  .k2-ui .k2-file-drop-note {
+    flex-direction: column;
+    gap: 6px;
+  }
+  /* the framed button of any v2 Button again */
+  .k2-ui .k2-file-drop-note > .k2-btn {
+    height: var(--k2-h-control);
+    padding: 0 12px;
+    border-color: var(--k2-line-control);
+    background: var(--k2-surface);
+    font: var(--k2-t-row);
+    font-weight: 500;
+  }
+  .k2-ui .k2-file-drop-note > .k2-btn:hover {
+    text-decoration: none;
+  }
+  .k2-ui .k2-file-drop-note > .k2-btn > .k2-icon {
+    display: inline-block;
+  }
+}
+/* FileDropTarget: the whole page takes files; only while they are dragged over the window (and it may take them), its
+   place shows a dashed edge in the app's colour over a light tint, 8 px inside, with what a drop does in a pill */
+.k2-ui .k2-file-target {
+  display: none;
+}
+.k2-ui .k2-file-target[data-dragging] {
+  position: absolute;
+  inset: 8px;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--k2-app);
+  border-radius: var(--k2-r-overlay);
+  background: color-mix(in srgb, var(--k2-app) 6%, transparent);
+  pointer-events: none;
+}
+.k2-ui .k2-file-target-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: var(--k2-surface);
+  box-shadow:
+    0 0 0 1px var(--k2-line),
+    var(--k2-float);
+  font: var(--k2-t-row);
+  font-weight: 500;
+}
+.k2-ui .k2-file-target-pill > .k2-icon {
+  color: var(--k2-app);
+}
 /* A section that can fold: its content stands in a body without a box of its own, so its rhythm and lines are those of
    any section; folded, the body is out of the page and the head stands alone above the section's line. The chevron
    points down while the section is open and turns while it is folded. */
@@ -2633,7 +2767,7 @@
 /* The same for the Facts, the Empty or Failed, the inset Notice and the Section a port places in its column, also as
    children of its root: a Section brings its head and all it holds to that edge. */
 .k2-ui :is([data-port], [data-port] :not(.k2-list, .k2-sec, .k2-sec-body, .k2-band, .k2-group, .k2-group-body, .k2-disc-body, .k2-digest, .k2-dialog *, .k2-pop *))
-  > :is(.k2-facts, .k2-facts-line, .k2-state, .k2-notice[data-inset], .k2-sec) {
+  > :is(.k2-facts, .k2-facts-line, .k2-state, .k2-notice[data-inset], .k2-sec, .k2-codeline) {
   --k2-edge: 0px;
 }
 /* a dialog opens in place, from a port too: it is a surface of its own and keeps its edge */
@@ -13191,6 +13325,122 @@
   .k2-ui .k2-facts[data-total] > .k2-fact-pair > dd {
     padding-left: 24px;
   }
+}
+
+/* Code: a command, a line of code or a program's output in monospace, with its copy button at the top right. Words
+   break between words only (each word is a span that keeps whole); a word wider than the line scrolls the block
+   sideways; a wrapped line goes on 2ch further in. Where the text goes on beyond an edge (a long word to the right, a
+   terminal's further lines below), that edge fades out while there is more (`data-more`, code.tsx), over the copy
+   button's corner too, so no word scrolls under it unseen. The copy button tells its outcome in its own place (its
+   sign and its name). */
+.k2-ui .k2-codeline {
+  position: relative;
+  min-width: 0;
+  /* on the text edge of its column, as Facts (a port's column is its edge), across the column */
+  margin-inline: var(--k2-edge);
+  align-self: stretch;
+  border-radius: var(--k2-r-control);
+  background: var(--k2-canvas);
+  box-shadow: inset 0 0 0 1px var(--k2-line-subtle);
+}
+.k2-ui .k2-codeline-text {
+  margin: 0;
+  padding: 8px 12px;
+  overflow: auto hidden;
+  border-radius: inherit;
+  font: 400 13px/20px var(--k2-font-mono);
+  color: var(--k2-text);
+  white-space: pre-wrap;
+  overflow-wrap: normal;
+  word-break: normal;
+  tab-size: 2;
+}
+.k2-ui .k2-codeline:has(> .k2-codeline-copy) > .k2-codeline-text {
+  padding-right: calc(var(--k2-h-control-small) + 12px);
+}
+.k2-ui .k2-codeline-text[data-more="x"] {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - var(--k2-h-control-small) - 20px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - var(--k2-h-control-small) - 20px), transparent);
+}
+.k2-ui .k2-codeline-text[data-more="y"] {
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 32px), transparent);
+  mask-image: linear-gradient(#000 calc(100% - 32px), transparent);
+}
+.k2-ui .k2-codeline-text[data-more="xy"] {
+  -webkit-mask-image:
+    linear-gradient(to right, #000 calc(100% - var(--k2-h-control-small) - 20px), transparent),
+    linear-gradient(#000 calc(100% - 32px), transparent);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(to right, #000 calc(100% - var(--k2-h-control-small) - 20px), transparent),
+    linear-gradient(#000 calc(100% - 32px), transparent);
+  mask-composite: intersect;
+}
+/* the ring stands on the block: the text's fade would mask a ring of its own */
+.k2-ui .k2-codeline-text:focus-visible {
+  outline: none;
+}
+.k2-ui .k2-codeline:has(> .k2-codeline-text:focus-visible) {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+}
+/* a line keeps its height also when it is empty: its end is written in it, nothing else */
+.k2-ui .k2-codeline-line {
+  display: block;
+  min-height: 20px;
+  padding-left: 2ch;
+  text-indent: -2ch;
+}
+.k2-ui .k2-codeline-line[data-end] {
+  min-height: 0;
+}
+.k2-ui .k2-codeline-word {
+  white-space: nowrap;
+}
+.k2-ui .k2-codeline-copy {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: flex;
+  align-items: center;
+}
+.k2-ui .k2-codeline-copy > .k2-btn {
+  width: var(--k2-h-control-small);
+  height: var(--k2-h-control-small);
+}
+.k2-ui .k2-codeline-copy[data-said="copied"] > .k2-btn {
+  color: var(--k2-ok);
+}
+.k2-ui .k2-codeline-copy[data-said="failed"] > .k2-btn {
+  color: var(--k2-bad);
+}
+/* a terminal: dark in light and dark, its rows high, scrolling */
+.k2-ui .k2-codeline[data-terminal] {
+  /* its rows (Code terminal), set on the block */
+  --k2-codeline-rows: 8;
+  background: var(--k2-terminal);
+  box-shadow: none;
+}
+.k2-ui .k2-codeline[data-terminal] > .k2-codeline-text {
+  box-sizing: border-box;
+  height: calc(var(--k2-codeline-rows) * 20px + 16px);
+  overflow: auto;
+  color: var(--k2-terminal-ink);
+}
+/* on the terminal's dark ground its button keeps light ink in every state, light and dark: still, under the pointer,
+   with the keys' focus, and with what came of a copy */
+.k2-ui .k2-codeline[data-terminal] > .k2-codeline-copy > .k2-btn,
+.k2-ui .k2-codeline[data-terminal] > .k2-codeline-copy > .k2-btn:is(:hover, :focus-visible, :active) {
+  color: var(--k2-terminal-ink);
+}
+.k2-ui .k2-codeline[data-terminal] > .k2-codeline-copy > .k2-btn:is(:hover, :active) {
+  background: var(--k2-terminal-hover);
+}
+.k2-ui .k2-codeline[data-terminal] > .k2-codeline-copy[data-said="copied"] > .k2-btn {
+  color: var(--k2-terminal-ok);
+}
+.k2-ui .k2-codeline[data-terminal] > .k2-codeline-copy[data-said="failed"] > .k2-btn {
+  color: var(--k2-terminal-bad);
 }
 
 /* A code to compare at a glance (CodeFigure): large, monospaced, in groups, centred in its place. */
