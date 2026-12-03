@@ -1,0 +1,6 @@
+### A cap request test spent its budget on directory fixtures
+
+- **What happened:** The 5,000-member Chat integration test took 38.2 seconds against its 30-second budget in #5417. Its final read raced cleanup and found no conversation.
+- **Root cause:** Directory fixture creation used 657 SQL statements, including identity-event triggers for thousands of people, inside the request test. Group deletion and user cleanup also consumed its budget. A measured run spent 7.1 seconds in the body and 3.8 seconds in cleanup; batching alone barely reduced that total. The large directory fixture needs its own setup and teardown lifecycle, as its bulk users already had after #4589.
+- **Error class:** A request test shares its deadline with large fixture setup and cascading cleanup.
+- **Guard:** The cap suite prepares its directory and grants in `beforeAll` and removes its directory in `afterAll`, keeping every existing 30-second budget. SQL-meter assertions pin setup to seven statements and the test's direct and group attachment phases to five and one statements. The real pagination, 5,000th admission, 5,001st rejection, and rejected creation assertions remain in the request test; database constraints and triggers stay enabled.
