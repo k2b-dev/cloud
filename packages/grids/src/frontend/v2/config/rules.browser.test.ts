@@ -111,9 +111,24 @@ describe("Regeln", () => {
     try {
       await tab.getByText(`Als Nächstes kommt ${next}.`, { exact: false }).waitFor();
       expect(await tab.getByRole("checkbox", { name: "Finalisieren erlauben" }).isChecked()).toBe(true);
+      // what the engine always refuses is not offered: finalising stays on, its number field stays, and the tab says why
+      expect(await tab.getByRole("checkbox", { name: "Finalisieren erlauben" }).isDisabled()).toBe(true);
+      await tab.getByText("Eine Tabelle, deren Datensätze finalisiert werden, bleibt das.").waitFor();
+      expect(await tab.getByRole("combobox", { name: "Nummer", exact: true }).isDisabled()).toBe(true);
+      await tab.getByText("Der Nummernkreis finalisierter Datensätze bleibt derselbe.").waitFor();
+
+      // a field the finalised invoices lack: the dry run names them before anything is saved
+      const bar = tab.getByRole("region", { name: "Ungespeicherte Änderungen" });
+      const requires = tab.getByRole("combobox", { name: "Pflicht beim Finalisieren" });
+      await requires.fill("Bestellnummer");
+      await requires.press("Enter");
+      await bar.getByRole("button", { name: "Speichern" }).click();
+      await tab.getByText("211 Rechnungen erfüllen diese Einstellungen nicht.").waitFor();
+      expect(own.engine.schema.tables.find((t) => t.name === "rechnungen")!.rules.finalise?.requires).toEqual(["ust", "brutto"]);
+      await tab.getByRole("button", { name: "Bestellnummer entfernen" }).click();
+
       // Brutto is no longer required to finalise
       await tab.getByRole("button", { name: "Brutto entfernen" }).click();
-      const bar = tab.getByRole("region", { name: "Ungespeicherte Änderungen" });
       await bar.waitFor();
       await settled(tab);
       await shoot(tab, "rules-finalise-light-1440");
@@ -123,6 +138,41 @@ describe("Regeln", () => {
         sequenceField: "nr",
         requires: ["ust"],
       });
+
+      // a refusal of the base is worded by its code: stored records that break the rules are no "changed meanwhile"
+      await tab.route("**/tables/rechnungen/rules", (route) =>
+        route.request().method() === "PUT"
+          ? route.fulfill({ status: 409, json: { code: "SCHEMA_SCHEMA_ROWS", message: "records would break the new rules" } })
+          : route.fallback(),
+      );
+      await tab.getByRole("button", { name: "USt entfernen" }).click();
+      await bar.getByRole("button", { name: "Speichern" }).click();
+      await tab.getByText("Gespeicherte Datensätze erfüllen diese Regeln nicht. Korrigiere sie zuerst.").waitFor();
+      expect(await tab.getByText("inzwischen geändert", { exact: false }).filter({ visible: true }).count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a check in the making is unsaved: leaving the tab asks first, and staying keeps it", async () => {
+    const own = await werkstattEngine();
+    const { context, tab, errors } = await openV2(wide, RULES, (tab) => serveWerkstatt(tab, own.engine));
+    try {
+      await tab.getByRole("button", { name: "Regel", exact: true }).click();
+      await tab.getByRole("textbox", { name: "Meldung" }).fill("Noch nicht fertig.");
+      // here the tab's link loads the next page as a document: the browser asks first, and staying keeps the check
+      // (inside Cloud a page swap asks with the dialog of protectUnsavedInput, which @k2b/ssr tests)
+      const asked = new Promise<string>((resolve) =>
+        tab.once("dialog", (dialog) => {
+          resolve(dialog.type());
+          void dialog.dismiss();
+        }),
+      );
+      await tab.getByRole("link", { name: "Felder", exact: false }).first().click({ noWaitAfter: true });
+      expect(await asked).toBe("beforeunload");
+      expect(await tab.getByRole("textbox", { name: "Meldung" }).inputValue()).toBe("Noch nicht fertig.");
+      expect(new URL(tab.url()).pathname).toBe(RULES);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

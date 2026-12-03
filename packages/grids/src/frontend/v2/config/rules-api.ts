@@ -5,14 +5,24 @@ import type { TableRules } from "../../../engine/model";
 const client = hc<typeof v2BasesApi>("/api/grids/v2/bases");
 
 /** Why a read or write of the rules did not happen, as a code the tab words from its catalog. */
-export type RulesRefusal = "needsManage" | "changedMeanwhile" | "restoring" | "refused" | "failed";
+export type RulesRefusal = "needsManage" | "changedMeanwhile" | "restoring" | "rowsBreak" | "finalisedBlock" | "refused" | "failed";
 
+/** A refusal by its code (`v2/tables.ts`): only a changed schema version is "changed meanwhile". */
 const refusalOf = async (response: { status: number; json(): Promise<unknown> }): Promise<RulesRefusal> => {
   if (response.status === 403) return "needsManage";
-  if (response.status === 400) return "refused";
-  if (response.status !== 409) return "failed";
   const body = (await response.json().catch(() => undefined)) as { code?: string } | undefined;
-  return body?.code === "BASE_RESTORING" ? "restoring" : "changedMeanwhile";
+  switch (body?.code) {
+    case "CONFLICT":
+      return "changedMeanwhile";
+    case "BASE_RESTORING":
+      return "restoring";
+    case "SCHEMA_SCHEMA_ROWS":
+      return "rowsBreak";
+    case "SCHEMA_BLOCKED":
+      return "finalisedBlock";
+    default:
+      return response.status === 400 || response.status === 409 ? "refused" : "failed";
+  }
 };
 
 /**

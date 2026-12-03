@@ -34,7 +34,7 @@ const records = baseId === WERKSTATT.id && tableId !== undefined && tableId !== 
 // the tab "Regeln" reads the same engine's rules where a test serves them; else it stays the pending tab below
 const rulesTab = baseId === WERKSTATT.id && area === "konfiguration" && configTab === "regeln";
 // the table and record pages move between each other as in Cloud, with the shell's page swap installed
-if (records) installPageSwap();
+if (records || rulesTab) installPageSwap();
 const view =
   records || rulesTab
     ? await fetch(`/__grids-view${location.pathname}${location.search}`).then((response) => (response.ok ? response.json() : undefined))

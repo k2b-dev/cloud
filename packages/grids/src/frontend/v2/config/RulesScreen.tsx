@@ -1,4 +1,4 @@
-import { refreshCurrentPath } from "@k2b/ssr/nav";
+import { protectUnsavedInput, refreshCurrentPath } from "@k2b/ssr/nav";
 import { Button, Canvas, Check, createDraft, Dialog, Input, Menu, Pane, Select, TagsInput, UnsavedBar, useLocale } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
 import type { TableRules } from "../../../engine/model";
@@ -144,6 +144,11 @@ export default function RulesScreen(props: RulesScreenProps) {
     const shape = check && draftOf(check.when);
     if (check && shape) setEditing({ name, draft: { ...shape, message: check.message }, isNew: false });
   };
+  // a check in the making is unsaved like the settings below: leaving the page or reloading it asks first
+  protectUnsavedInput({
+    dirty: () => editing() !== undefined,
+    confirm: () => Dialog.confirm({ title: t().leaveRule, description: t().leaveRuleDetail, confirm: t().leave }),
+  });
   const setDraft = (patch: Partial<RuleDraft>) => setEditing((open) => open && { ...open, draft: { ...open.draft, ...patch } });
   const commit = async () => {
     const open = editing();
@@ -183,6 +188,8 @@ export default function RulesScreen(props: RulesScreenProps) {
     ).split(":");
     draft.set("reversal", negate.length ? { negate, invert: { list, column } } : null);
   };
+  /** Records the finalising settings would refuse: they are named before the save, with the way to the first. */
+  const [blocking, setBlocking] = createSignal<{ failing: number; first?: number }>();
   const saveFinalise = async (): Promise<false> => {
     const sent = draft.value();
     const next: TableRules = { ...rules() };
@@ -190,9 +197,29 @@ export default function RulesScreen(props: RulesScreenProps) {
     else delete next.finalise;
     if (sent.reversal && sent.finalise) next.reversal = sent.reversal;
     else delete next.reversal;
+    setBlocking(undefined);
+    const run = await rulesApi.preview(props.base.id, props.config.id, version(), next);
+    if (!run.ok) {
+      setProblem(t()[run.reason]);
+      return false;
+    }
+    if (run.failing > 0) {
+      setBlocking({ failing: run.failing, ...(run.ids[0] !== undefined ? { first: run.ids[0] } : {}) });
+      return false;
+    }
     if (await save(next)) draft.saved({ finalise: rules().finalise ?? null, reversal: rules().reversal ?? null }, sent);
     return false;
   };
+  // a changed setting asks the base again at the next save
+  createEffect(
+    on(
+      () => draft.value(),
+      () => setBlocking(undefined),
+      { defer: true },
+    ),
+  );
+  /** Once records are finalised by a number field, the engine keeps both: no way back, no other number field. */
+  const finaliseFixed = () => rules().finalise !== undefined;
 
   const title = () => tv().configTitle({ table: props.config.name });
   const id = (part: string) => `gr-${props.config.id}-${part}`;
@@ -459,22 +486,26 @@ export default function RulesScreen(props: RulesScreenProps) {
                       <p class="gr-desc">{t().finaliseIntro}</p>
                     </div>
                     <div class="gr-body">
-                      <SetRow label={t().allowFinalise} hint={sequences().length ? undefined : t().noSequence}>
+                      <SetRow
+                        label={t().allowFinalise}
+                        hint={finaliseFixed() ? t().finaliseStays : sequences().length ? undefined : t().noSequence}
+                      >
                         <Check
                           label={t().allowFinalise}
                           labelHidden
                           checked={finalise() !== null}
-                          disabled={!sequences().length}
+                          disabled={finaliseFixed() || !sequences().length}
                           onChange={(on) => draft.set("finalise", on ? { sequenceField: sequences()[0]!.id, requires: [] } : null)}
                         />
                       </SetRow>
                       <Show when={finalise()}>
                         {(on) => (
                           <>
-                            <SetRow label={t().number} hint={t().numberHint}>
+                            <SetRow label={t().number} hint={finaliseFixed() ? t().numberStays : t().numberHint}>
                               <Select
                                 label={t().number}
                                 options={sequences().map((entry) => ({ value: entry.id, label: entry.name }))}
+                                disabled={finaliseFixed()}
                                 value={on().sequenceField}
                                 onChange={(sequenceField) => draft.set("finalise", { ...on(), sequenceField })}
                               />
@@ -514,6 +545,20 @@ export default function RulesScreen(props: RulesScreenProps) {
                               )}
                             </Show>
                           </>
+                        )}
+                      </Show>
+                      {/* records the new settings would refuse, named before the save, with the way to the first */}
+                      <Show when={blocking()}>
+                        {(run) => (
+                          <p class="gr-run" role="alert">
+                            <span class="gr-bad">
+                              <i class="ti ti-alert-triangle" aria-hidden="true" />
+                              {t().settingsFail({ count: number(run().failing), table: props.config.name })}{" "}
+                              <Show when={run().first}>
+                                {(first) => <a href={v2Paths.record(props.base.id, props.config.id, String(first()))}>{t().show}</a>}
+                              </Show>
+                            </span>
+                          </p>
                         )}
                       </Show>
                     </div>
