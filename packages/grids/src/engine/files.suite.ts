@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { GridsBase, importBase } from "./base";
 import { anna, ben, frozenClock } from "./engine.test-fixture";
-import { FILE_CHUNK, fileHashSql, invalidFileNameSql, parseFileRef } from "./files";
+import { FILE_CHUNK, FILE_STAGING_IDLE_MS, fileHashSql, invalidFileNameSql, parseFileRef } from "./files";
 import type { BaseSchema } from "./model";
 import { applySchema, retire } from "./schema-change";
 import { type BaseStore, GridsDbError, type Host } from "./store";
@@ -105,20 +105,39 @@ export function filesSuite(host: Host) {
       }
     });
 
-    test("stored block conflicts are refused while identical retries preserve the upload stamp", async () => {
+    test("stored block conflicts are refused while identical retries renew activity and preserve the upload marker", async () => {
       const base = await fresh();
       const sha256 = "a".repeat(64);
       const input = { sha256, n: 0, bytes: new Uint8Array([1]), maxBytes: 1 };
       await base.stageFileChunk(anna, input);
       const stamp = await base.store.query("SELECT * FROM grids_file_uploads");
       await base.stageFileChunk(ben, input);
-      expect(await base.store.query("SELECT * FROM grids_file_uploads")).toEqual(stamp);
+      const resumed = await base.store.query("SELECT * FROM grids_file_uploads");
+      expect(resumed[0]?.upload_id).toBe(stamp[0]?.upload_id);
+      expect(String(resumed[0]?.started_at) > String(stamp[0]?.started_at)).toBe(true);
+      expect(resumed[0]?.started_by).toBe(ben.id);
       expect(stamp[0]?.started_by).toBe(anna.id);
       await expect(base.stageFileChunk(ben, { ...input, bytes: new Uint8Array([2]) })).rejects.toMatchObject({ code: "file_conflict" });
       expect(await base.readStagedFileChunk(sha256, 0)).toEqual(input.bytes);
       expect(await base.readFileChunk(sha256, 0)).toBeNull();
       expect(await code(base.stageFileChunk(anna, { ...input, n: 1 }))).toBe("file");
       expect(await code(base.stageFileChunk(anna, { ...input, maxBytes: 0 }))).toBe("file");
+    });
+
+    test("a new block on an old upload renews the shared idle lifetime without replacing its marker", async () => {
+      const began = Date.parse("2026-11-29T12:00:00.000Z");
+      let at = new Date(began).toISOString();
+      const base = await GridsBase.create(host, `files${n++}`, schema, () => at);
+      const sha256 = "f".repeat(64);
+      const maxBytes = FILE_CHUNK + 1;
+      await base.stageFileChunk(anna, { sha256, n: 0, bytes: new Uint8Array(FILE_CHUNK), maxBytes });
+      const marker = await base.readFileUpload(sha256);
+      at = new Date(began + FILE_STAGING_IDLE_MS - 60_000).toISOString();
+      await base.stageFileChunk(ben, { sha256, n: 1, bytes: new Uint8Array([1]), maxBytes });
+      expect(await base.readFileUpload(sha256)).toEqual({ uploadId: marker!.uploadId, startedAt: at, startedBy: ben.id });
+      expect(await base.sweepStagedFiles(anna, { olderThan: new Date(began + 60_000).toISOString(), maxBytes })).toBe(0);
+      expect(await base.readStagedFileChunk(sha256, 1)).toEqual(new Uint8Array([1]));
+      expect(await base.sweepStagedFiles(anna, { olderThan: new Date(Date.parse(at) + 1).toISOString(), maxBytes })).toBe(1);
     });
 
     test("filename decoding and generated SQL agree, and all writes reject invalid managed names", async () => {

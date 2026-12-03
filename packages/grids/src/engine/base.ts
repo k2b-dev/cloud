@@ -24,6 +24,7 @@ import {
   FILE_CHUNK,
   FILE_HASH,
   type FileInput,
+  FileMaintenanceBudgetError,
   type FileMetadata,
   type FileUpload,
   fileHashSql,
@@ -227,7 +228,7 @@ export class GridsBase {
       throw new GridsDbError("invalid file block", "file");
     await this.write(GRIDS, actor, [
       {
-        sql: `INSERT INTO grids_file_uploads (sha256, started_at, started_by, upload_id) VALUES (?, ${NOW}, ${ACTOR}, lower(hex(randomblob(16)))) ON CONFLICT (sha256) DO UPDATE SET upload_id = coalesce(grids_file_uploads.upload_id, excluded.upload_id), started_at = CASE WHEN grids_file_uploads.upload_id IS NULL THEN excluded.started_at ELSE grids_file_uploads.started_at END, started_by = CASE WHEN grids_file_uploads.upload_id IS NULL THEN excluded.started_by ELSE grids_file_uploads.started_by END`,
+        sql: `INSERT INTO grids_file_uploads (sha256, started_at, started_by, upload_id) VALUES (?, ${NOW}, ${ACTOR}, lower(hex(randomblob(16)))) ON CONFLICT (sha256) DO UPDATE SET upload_id = coalesce(grids_file_uploads.upload_id, excluded.upload_id), started_at = excluded.started_at, started_by = excluded.started_by`,
         params: [input.sha256],
       },
       {
@@ -377,8 +378,7 @@ export class GridsBase {
   }
 
   private fileCleanupBudget(result: Record<string, unknown> | undefined) {
-    if (Number(result?.requiredBytes ?? 0) > 0)
-      throw new GridsDbError(`the next file needs a maintenance byte budget of ${result?.requiredBytes}`, "file_budget");
+    if (Number(result?.requiredBytes ?? 0) > 0) throw new FileMaintenanceBudgetError(Number(result?.requiredBytes));
   }
 
   /** Cancelled/failed upload cleanup, one bounded batch for a hash coordinated by the service. Published files are untouched. */
