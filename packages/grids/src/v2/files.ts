@@ -54,6 +54,10 @@ const conflict: ServiceError = {
   status: 409,
 };
 const nameless: ServiceError = { code: "FILE_NAME", message: "A file needs a name.", status: 400 };
+/** The same bytes were uploaded or cleaned up at the same time, again and again: the person tries once more. */
+const changed: ServiceError = { code: "FILE_CHANGED", message: "The file changed while it was stored. Try again.", status: 409 };
+/** How often an upload starts again when its blocks changed before the publish (`file_changed`). */
+const UPLOAD_ATTEMPTS = 3;
 
 /** Engine refusals of a file's write or read as answers; what a person can do something about is not a 503. */
 function refused(error: unknown): Result<never> {
@@ -65,6 +69,10 @@ function refused(error: unknown): Result<never> {
       return fail(incomplete);
     case "file_conflict":
       return fail(conflict);
+    case "file_changed":
+      return fail(changed);
+    case "file_budget":
+      return fail({ code: "FILE_BUDGET", message: "The base takes no more files right now.", status: 413 });
     case "file_locked":
       return fail({ code: "FILE_LOCKED", message: "The file belongs to a finalised record.", status: 409 });
     case "restoring":
@@ -181,50 +189,72 @@ export async function storeFile(
     const header = await base.readFile(sha256);
     return header ? { ref: `file:${sha256}:${name}`, name, type: header.type, size: header.size } : undefined;
   };
-  try {
+  /** The bytes are in the base already: claimed for this upload's save window, they are this upload's file. */
+  const reused = async () => {
     const known = await stored();
+    return known && (await base.claimFile({ id: actor }, sha256)) ? known : undefined;
+  };
+  try {
+    // the same bytes in the base are one file (the caller may write the base, so it may read its files)
+    const known = await reused();
     if (known) return ok(known);
     const chunks = Math.max(1, Math.ceil(input.bytes.byteLength / FILE_CHUNK));
-    try {
-      for (let n = 0; n < chunks; n++)
-        await base.stageFileChunk(
-          { id: actor },
-          { sha256, n, bytes: input.bytes.subarray(n * FILE_CHUNK, (n + 1) * FILE_CHUNK), maxBytes: input.maxBytes },
-        );
-    } catch (error) {
-      if (!(error instanceof GridsDbError && error.code === "file_conflict")) throw error;
-      await discard(base, actor, sha256, chunks);
-      return fail(conflict);
+    // a cleanup or another upload of the same bytes between the blocks and the publish changes the upload's marker: the
+    // engine then refuses the publish (`file_changed`), and the upload starts again, a bounded number of times
+    for (let attempt = 0; attempt < UPLOAD_ATTEMPTS; attempt++) {
+      try {
+        for (let n = 0; n < chunks; n++)
+          await base.stageFileChunk(
+            { id: actor },
+            { sha256, n, bytes: input.bytes.subarray(n * FILE_CHUNK, (n + 1) * FILE_CHUNK), maxBytes: input.maxBytes },
+          );
+      } catch (error) {
+        if (!(error instanceof GridsDbError && error.code === "file_conflict")) throw error;
+        await discard(base, actor, sha256, chunks);
+        return fail(conflict);
+      }
+      // the marker of the blocks this upload checks: read before they are read back, so a publish of other blocks fails
+      const marker = await base.readFileUpload(sha256);
+      if (!marker) continue;
+      // the blocks under the hash are its bytes: a block someone staged before under the same hash and number stays (a
+      // stage of the same block does nothing), so the base's blocks are read back and hashed before the file is published
+      const staged = await stagedMatch(base, sha256, chunks);
+      if (staged === "missing") continue;
+      if (staged === "wrong") {
+        await discard(base, actor, sha256, chunks);
+        return fail(conflict);
+      }
+      try {
+        await base.publishFile({ id: actor }, { sha256, type, size: input.bytes.byteLength, chunks, uploadId: marker.uploadId });
+      } catch (error) {
+        if (!(error instanceof GridsDbError)) throw error;
+        if (error.code === "file_changed") continue;
+        // the same bytes published meanwhile, or this publish committed and its answer was lost: the file is there
+        if (error.code !== "file_immutable") throw error;
+        const there = await reused();
+        if (there) return ok(there);
+        continue;
+      }
+      // only a published header is a file: a reference is never answered without one
+      const published = await stored();
+      return published ? ok(published) : fail(incomplete);
     }
-    // the blocks under the hash are its bytes: a block someone staged before under the same hash and number stays (a
-    // stage of the same block does nothing), so the base's blocks are read back and hashed before the file is published
-    if (!(await stagedMatch(base, sha256, chunks))) {
-      await discard(base, actor, sha256, chunks);
-      return fail(conflict);
-    }
-    try {
-      await base.publishFile({ id: actor }, { sha256, type, size: input.bytes.byteLength, chunks });
-    } catch (error) {
-      // the same bytes published meanwhile by another upload are the same file
-      if (!(error instanceof GridsDbError && error.code === "file_immutable")) throw error;
-    }
-    // only a published header is a file: a reference is never answered without one
-    const published = await stored();
-    return published ? ok(published) : fail(incomplete);
+    return fail(changed);
   } catch (error) {
     return refused(error);
   }
 }
 
 /** Whether the blocks staged under a hash are the bytes of that hash, read back one block per request. */
-async function stagedMatch(base: GridsBase, sha256: string, chunks: number) {
+async function stagedMatch(base: GridsBase, sha256: string, chunks: number): Promise<"match" | "missing" | "wrong"> {
   const hash = createHash("sha256");
   for (let n = 0; n < chunks; n++) {
     const block = await base.readStagedFileChunk(sha256, n);
-    if (!block) return false;
+    // a cleanup took blocks away meanwhile: the upload stages them again
+    if (!block) return "missing";
     hash.update(block);
   }
-  return hash.digest("hex") === sha256;
+  return hash.digest("hex") === sha256 ? "match" : "wrong";
 }
 
 /** Takes the unpublished blocks of a hash away, in the engine's bounded batches (a published file is never touched). */

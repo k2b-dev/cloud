@@ -3,6 +3,7 @@ import { GridsBase } from "../engine/base";
 import { MemoryHost } from "../engine/memory-store";
 import type { BaseSchema } from "../engine/model";
 import { retire } from "../engine/schema-change";
+import { GridsDbError } from "../engine/store";
 import { claimOf, memoryClaims } from "../frontend/v2/_fixtures/werkstatt-engine";
 import { checkFileRefs, cleanFileName, FILE_CHUNK, fileOfRecord, readUpload, storeFile } from "./files";
 
@@ -183,6 +184,53 @@ describe("Grids v2 files", () => {
     const id = await base.insert(anna, "belege", { scan: stored.ref });
     const read = must(await fileOfRecord(base, { table: "belege", record: String(id), field: "scan" }));
     expect(new Uint8Array(await new Response(read.stream()).arrayBuffer())).toEqual(bytes);
+  });
+
+  test("the same bytes again are claimed, not stored again; a publish of changed blocks starts the upload again", async () => {
+    const base = await open();
+    const bytes = bytesOf(FILE_CHUNK + 9);
+    const input = { table: "belege", field: "scan", name: "a.pdf", type: "application/pdf", bytes, maxBytes: LIMIT };
+    const first = must(await storeFile(base, input, anna.id));
+    // a second upload of the same bytes stages nothing: the file is claimed for its save window
+    const stage = base.stageFileChunk.bind(base);
+    let staged = 0;
+    base.stageFileChunk = async (actor, block) => {
+      staged++;
+      return stage(actor, block);
+    };
+    expect(must(await storeFile(base, { ...input, name: "b.pdf" }, "account:ben")).ref).toBe(first.ref.replace("a.pdf", "b.pdf"));
+    expect(staged).toBe(0);
+
+    // other bytes: a cleanup between this upload's blocks and its publish changes the marker, and the upload starts again
+    const other = { ...input, bytes: bytesOf(FILE_CHUNK + 10) };
+    const read = base.readFileUpload.bind(base);
+    let reads = 0;
+    base.readFileUpload = async (sha256) => {
+      const marker = await read(sha256);
+      if (++reads === 1) {
+        await base.discardFileChunks({ id: "account:ben" }, { sha256 });
+        // the same bytes staged again by another upload: whole and right, under a new marker
+        for (let n = 0; n < 2; n++)
+          await stage(
+            { id: "account:ben" },
+            { sha256, n, bytes: other.bytes.subarray(n * FILE_CHUNK, (n + 1) * FILE_CHUNK), maxBytes: LIMIT },
+          );
+      }
+      return marker;
+    };
+    const again = must(await storeFile(base, other, anna.id));
+    expect([reads, (await base.readFile(again.ref.split(":")[1]!))?.size]).toEqual([2, other.bytes.byteLength]);
+  });
+
+  test("a publish whose answer was lost finds its file: file_immutable is the file, claimed", async () => {
+    const base = await open();
+    const publish = base.publishFile.bind(base);
+    base.publishFile = async (actor, file) => {
+      await publish(actor, file);
+      throw new GridsDbError("the file is published already", "file_immutable");
+    };
+    const input = { table: "belege", field: "scan", name: "c.pdf", type: "application/pdf", bytes: bytesOf(20), maxBytes: LIMIT };
+    expect(must(await storeFile(base, input, anna.id)).size).toBe(20);
   });
 
   test("a file without a name is refused with its own code", async () => {

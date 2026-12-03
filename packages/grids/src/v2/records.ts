@@ -78,6 +78,8 @@ function refused(error: unknown, table: Table): Result<never, RecordRefusal> {
     case "number_changed":
       return fail({ code: "NUMBER_CHANGED", message: "The next number changed. Read the next number and try again.", status: 409 });
     case "unavailable":
+    // the audit refuses a write while the base is upgraded: nothing the caller can mend, a moment later it goes through
+    case "audit_append_only":
       return fail(err.unavailable("The base cannot be reached right now. Try again."));
     case "too_large":
       return fail({ code: "TOO_LARGE", message: "The answer would be too large; ask for fewer records.", status: 413 });

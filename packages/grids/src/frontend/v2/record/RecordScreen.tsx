@@ -694,7 +694,11 @@ export default function RecordScreen(props: RecordScreenProps) {
                 ? t().fileConflict
                 : error.code === "FILE_NAME"
                   ? t().fileNameless
-                  : t().uploadFailed,
+                  : error.code === "FILE_CHANGED"
+                    ? t().fileChanged
+                    : error.code === "FILE_BUDGET"
+                      ? t().fileBudget
+                      : t().uploadFailed,
           field: name,
         }),
     });
