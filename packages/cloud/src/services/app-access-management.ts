@@ -21,8 +21,6 @@ import { recursiveGroupIdsSubquery } from "./accounts/group-sql";
 import { hasInstallationAdminInTransaction } from "./accounts/installation-admin";
 import { canUseApp } from "./app-access";
 import { audit } from "./audit";
-import { getFreeIpaAdminGroups } from "./freeipa-config";
-import { getIdentityRuntimeConfig } from "./identity/runtime-config";
 import type { ServiceAccount } from "./service-accounts";
 import { loadJwtSession } from "./session/user";
 
@@ -232,7 +230,7 @@ export const readAppAccess = async (params: {
   });
   const own = await sql<{ id: string }[]>`SELECT a.id FROM auth.app_access j JOIN auth.access a ON a.id = j.access_id
     WHERE j.app_id = ${params.app.id} AND ${matches}`;
-  const groupsAdmin = params.canManage && !params.repair ? (await getIdentityRuntimeConfig()).groupsAdmin : [];
+
   const presentation = await entryPresentation(params.app.id);
   // Repair cannot evaluate app-owned restrictions, including for private presentation fields.
   const canManageTarget = !params.repair || (!params.canManage && (await canManageAppAccess(params.authority, params.app)));
@@ -245,7 +243,7 @@ export const readAppAccess = async (params: {
     hasEffectiveManager: await hasEffectiveManager(
       params.app,
       sql,
-      groupsAdmin,
+
       params.repair ? undefined : params.canManage,
       params.authority,
     ),
@@ -264,7 +262,6 @@ const hasRestrictedManager = async (
   appId: string,
   db: SQL,
   canManage: NonNullable<AppAccessDeclaration["canManage"]>,
-  groupsAdmin: string[],
 ): Promise<boolean> => {
   // The maximum page size of the public PaginationQuerySchema bounds callback work,
   // including multiple sessions/keys belonging to one principal, under the app row lock.
@@ -286,10 +283,7 @@ const hasRestrictedManager = async (
     for (const candidate of sessions) {
       // The same loader as HTTP authentication checks category, consent, key/family
       // revocation and auth epoch, and strips admin for mobile app sessions.
-      const loaded = await loadJwtSession(
-        { userId: candidate.user_id, sid: candidate.sid, authEpoch: candidate.auth_epoch, groupsAdmin },
-        db,
-      );
+      const loaded = await loadJwtSession({ userId: candidate.user_id, sid: candidate.sid, authEpoch: candidate.auth_epoch }, db);
       if (!loaded) continue;
       const authority: RequestAuthority = {
         actor: { kind: "user", user: loaded.user, ...(loaded.pwaDeviceId ? { sessionKind: "app" } : {}) },
@@ -366,7 +360,7 @@ const hasRestrictedManager = async (
 const hasEffectiveManager = async (
   app: ManagedApp,
   db: SQL,
-  groupsAdmin: string[],
+
   canManage?: AppAccessDeclaration["canManage"],
   current?: RequestAuthority,
 ): Promise<boolean> => {
@@ -383,7 +377,7 @@ const hasEffectiveManager = async (
       }
       if (currentHasGrant && (await canManage(current, { db }))) return true;
     }
-    return hasRestrictedManager(app.id, db, canManage, groupsAdmin);
+    return hasRestrictedManager(app.id, db, canManage);
   }
   const [row] = await db<{ exists: boolean }[]>`
     SELECT EXISTS (
@@ -432,7 +426,7 @@ export const changeAppAccess = async (params: {
       ))
     )
       throw new AppAccessManagementError("FORBIDDEN", "Access denied.", 403);
-    const groupsAdmin = params.canManage && !params.repair && canWriteList(authority, app.id) ? await getFreeIpaAdminGroups(db) : [];
+
     await db`INSERT INTO auth.app_access_state (app_id) VALUES (${app.id}) ON CONFLICT DO NOTHING`;
     const [state] = await db<
       { configured_at: Date | null }[]
@@ -503,7 +497,7 @@ export const changeAppAccess = async (params: {
         change.action === "update" ? { ...before, permission: change.permission } : null,
       );
     }
-    if (!(await hasEffectiveManager(app, db, groupsAdmin, params.repair ? undefined : params.canManage, authority)))
+    if (!(await hasEffectiveManager(app, db, params.repair ? undefined : params.canManage, authority)))
       throw new AppAccessManagementError("LAST_MANAGER", "At least one person must manage access. Add another manager first.", 409);
     await db`UPDATE auth.app_access_state SET configured_at = COALESCE(configured_at, now()) WHERE app_id = ${app.id}`;
     const after = changedId ? (await listEntries(app.id, db)).find((entry) => entry.id === changedId) : undefined;

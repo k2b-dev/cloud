@@ -18,18 +18,7 @@ import {
 import { extractNamedBlockSummaries, type NamedBlockSummary } from "@k2b/editor/markdown/lib/named-blocks";
 import { clipboard, files } from "@k2b/stdlib/browser";
 import { query } from "@k2b/stdlib/solid";
-import {
-  Button,
-  type DropdownItem,
-  FileDropTarget,
-  InlineGuidance,
-  NoticeCard,
-  prompts,
-  ScrollArea,
-  TextInput,
-  toast,
-  useLocale,
-} from "@k2b/ui";
+import { Button, type DropdownItem, FileDropTarget, InlineGuidance, prompts, ScrollArea, TextInput, toast, useLocale } from "@k2b/ui";
 import { TextEditor } from "@k2b/ui/text-editor";
 import { type Accessor, createEffect, createSignal, type JSX, on, onCleanup, onMount, Show } from "solid-js";
 import { yCollab, ySyncAnnotation } from "y-codemirror.next";
@@ -109,6 +98,7 @@ import { formatBytes, insertAttachment, MAX_ATTACHMENT_SIZE_BYTES, maybeShrinkOv
 import EditorToolbar, { formattingKeymap, pillScrollPadding } from "./EditorToolbar";
 import { EmptyNoteTemplates } from "./EmptyNoteTemplates";
 import { caretFormat, sameCaretFormat, startTagAtEnd } from "./editor-actions";
+import { EditorNotice } from "./editor-controls";
 import { createLinkedHeadingJump, type LinkedHeading } from "./linked-heading";
 import { createNoteNavigationCoordinator, headingFromHash, resolveSameNotebookNoteTarget } from "./note-navigation";
 import { NOTE_PREVIEW_ID } from "./note-preview";
@@ -1484,26 +1474,31 @@ function EditorInstance(
       <article ref={printArticle} class="notebook-book-content notebook-note-print" />
       {/* Once retries stop, the sync-ended bar owns the message; this notice promises retries. */}
       <Show when={storageExhausted() && !syncEnded.ended()}>
-        <NoticeCard role="alert" tone="danger" title={t().storageExhaustedTitle} detail={t().storageExhaustedDetail} />
+        <EditorNotice tone="bad" title={t().storageExhaustedTitle}>
+          {t().storageExhaustedDetail}
+        </EditorNotice>
       </Show>
       <Show when={historyIncomplete()}>
-        <NoticeCard role="status" tone="warning" title={t().historyIncompleteTitle} detail={t().historyIncompleteDetail} />
+        {/* The server's page showed it already when the note opened so; said only when it comes later. */}
+        <EditorNotice tone="warn" title={t().historyIncompleteTitle} announce={!props.historyIncomplete}>
+          {t().historyIncompleteDetail}
+        </EditorNotice>
       </Show>
       {/* Never resubmitted automatically: the change may still arrive. Stopping only re-enables table actions. */}
       <Show when={unknownTableAction()}>
         {(action) => (
-          <NoticeCard
-            role="status"
-            tone="warning"
+          <EditorNotice
+            tone="warn"
+            announce
             title={t().tableActionUnknownTitle}
-            detail={action().message ?? t().tableActionUnknownDetail}
+            action={{ label: t().tableActionStopWaiting, onClick: () => action().stopWaiting() }}
           >
-            <Button size="sm" variant="ghost" onClick={() => action().stopWaiting()}>
-              {t().tableActionStopWaiting}
-            </Button>
-          </NoticeCard>
+            {action().message ?? t().tableActionUnknownDetail}
+          </EditorNotice>
         )}
       </Show>
+      {/* k2b-ui gap: no v2 scroll area. The comments margin, the reading position, presence and Book measure this
+          scroller (`.k2b-scroll-area`), and the server's preview draws the same one, so it stays v1. */}
       <ScrollArea
         ref={scrollPort}
         style={{ "scroll-padding-block": pillScrollPadding }}
@@ -1576,7 +1571,8 @@ function EditorInstance(
         <div class="notebook-editor-endgap" aria-hidden="true" />
       </ScrollArea>
       {comments.toolbar(() => scrollPort)}
-      {/* Files dropped anywhere on the note's page upload and land at the cursor. */}
+      {/* Files dropped anywhere on the note's page upload and land at the cursor. k2b-ui gap: no v2 drop target for
+          files of any kind over a whole page; the v1 one stays. */}
       <FileDropTarget
         label={t().dropToInsert}
         disabled={props.readOnly || !deviceReady() || !!syncEnded.ended()}
@@ -1591,7 +1587,10 @@ function EditorInstance(
         <Show when={deviceReady() && device().recovery && (props.readOnly || provider?.recoveryInput().text !== currentText())}>
           <TextInput multiline readOnly label={t().deviceCopyLabel} value={deviceReady() ? (provider?.recoveryInput().text ?? "") : ""} />
         </Show>
-        {/* Once sync ended, the red pill holds the device copy's actions; only a failing device store keeps this row. */}
+        {/* Once sync ended, the red pill holds the device copy's actions; only a failing device store keeps this row.
+            k2b-ui gap: a v2 Notice holds at most two deeds, and this row offers up to four (retry, edit in this tab,
+            copy, keep or discard); v2 Input has no read-only mode for the device copy above, which must stay
+            selectable. The row and its field stay v1. */}
         <Show when={device().failed || (!syncEnded.ended() && (tabOnly() || device().recovery))}>
           <div class="flex flex-wrap items-center gap-2 px-2 py-2" data-notebook-device-state>
             <InlineGuidance

@@ -33,11 +33,12 @@ import { linkOr } from "./link";
 import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./marks";
 import { BarFold, Menu, type MenuEntry, type MenuItem } from "./menu";
 import { useOverlayMessages } from "./overlay-messages";
+import { createPaneFloat, PaneFloatContext } from "./pane-float";
 import { Empty, PlaceholderValue } from "./states";
 import { type StatusToolbar, StatusToolbarContext } from "./status-toolbar";
-import { type Action, type ColumnWidth, columnPx, draggable, type OnNavigate, type Person, type Status, type Width } from "./types";
+import { type Action, columnPx, draggable, type OnNavigate, type PaneWidth, type Person, type Status, type Width } from "./types";
 import { retainedWidth, type WidthPersistence, widthCookieAttrs, writeWidthCookie } from "./width-cookie";
-import { useWorkspaceMessages } from "./workspace-messages";
+import { resolveWorkspaceMessages } from "./workspace-messages";
 
 // ── Grip ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -77,6 +78,9 @@ const SeamGrip = (props: { grip: SeamGrip }) => {
     onChange: (px) => props.grip.onChange(px),
     min: () => props.grip.width.min,
     reset: () => props.grip.width.default,
+    get rest() {
+      return props.grip.rest;
+    },
     direction: () => props.grip.direction(),
     measure: (element) => props.grip.measure(element),
     // read where it is used: a sidebar that becomes collapsible keeps its grip
@@ -337,8 +341,8 @@ const HeadBlockContext = createContext<HeadBlock>();
  */
 export const Workspace = (props: WorkspaceProps) => {
   const t = useUiMessages();
-  const words = useWorkspaceMessages();
   const locale = useLocale();
+  const words = () => resolveWorkspaceMessages(locale());
   const layout = useContext(LayoutContext);
   const width = () => props.sidebarWidth ?? sidebarDefault;
   // A part passed as JSX is made once, here, and read from here: reading the prop again would make it again (the
@@ -564,7 +568,7 @@ export const Workspace = (props: WorkspaceProps) => {
 // ── Pane and Pane.Split ──────────────────────────────────────────────────────────────────────────────────────────
 
 type SplitEntry = {
-  readonly width?: ColumnWidth;
+  readonly width?: PaneWidth;
   readonly label?: string;
   readonly persistIndex?: number;
   /** A context column (`side`): the split lets it give way to the end of the main column where it lacks the room. */
@@ -576,7 +580,8 @@ type SplitEntry = {
   element?: HTMLElement;
   /** The pane's width in px while its grip has moved it. */
   size?: Accessor<number | undefined>;
-  resize?: (px: number) => void;
+  /** Gives the pane a width; `undefined`: it stands at its own again. */
+  resize?: (px: number | undefined) => void;
   persistence?: ReturnType<typeof widthCookieAttrs>;
 };
 /** The place of a declared detail while none is open: a pane without a width, which needs no room of its own. */
@@ -596,8 +601,12 @@ export type PaneProps = {
    * joins the head's row.
    */
   status?: JSX.Element;
-  /** A column that can be dragged wider: its minimum and default width; `{ fixed }`: one width, no grip. Only inside `Pane.Split`. */
-  width?: ColumnWidth;
+  /**
+   * A column that can be dragged wider: its minimum and default width; `narrow`: the default in a split narrower than
+   * 1080 px, such as a list of 432 px that gives an open record more room at 340; `{ fixed }`: one width, no grip. Only
+   * inside `Pane.Split`.
+   */
+  width?: PaneWidth;
   /** Stable cookie slot (0–63) inside a persistent split. Omit to keep this pane transient; never reuse a slot. */
   persistIndex?: number;
   /** The name of the column and of its grip, such as "List". */
@@ -698,6 +707,7 @@ export const Pane = (props: PaneProps) => {
   // a fixed column needs its one width; one that can be dragged, its minimum
   const own = () => (props.width === undefined ? flexibleMin : draggable(props.width) ? props.width.min : columnPx(props.width));
   const need = () => Math.max(own(), ...inner().map((each) => each()));
+  const narrow = () => (draggable(props.width) ? props.width.narrow : undefined);
   const entry: SplitEntry = {
     get width() {
       return props.width;
@@ -738,7 +748,22 @@ export const Pane = (props: PaneProps) => {
   });
   // whether the status is a toolbar of the list (StatusRow, FilterBar): only a toolbar joins the head as one block
   const [toolbars, setToolbars] = createSignal<readonly StatusToolbar[]>([]);
-  const status = resolveChildren(() => <StatusToolbarContext.Provider value={setToolbars}>{props.status}</StatusToolbarContext.Provider>);
+  // the pane's floating bars, never two at once (pane-float.ts): its head, status and content share them
+  const float = createPaneFloat();
+  // The content is made first, also on the server: its floating bars tell the pane which of them shows before the
+  // status row (which may take what is chosen) is made, so the server's picture is the live one.
+  const content = resolveChildren(() => (
+    <ColumnsContext.Provider value={undefined}>
+      <PaneFloatContext.Provider value={float}>
+        <InnerContext.Provider value={registerInner}>{props.children}</InnerContext.Provider>
+      </PaneFloatContext.Provider>
+    </ColumnsContext.Provider>
+  ));
+  const status = resolveChildren(() => (
+    <PaneFloatContext.Provider value={float}>
+      <StatusToolbarContext.Provider value={setToolbars}>{props.status}</StatusToolbarContext.Provider>
+    </PaneFloatContext.Provider>
+  ));
   // the head's bar takes the toolbar between its start and its end, and says what it made of it
   const [block, setBlock] = createSignal<string>();
   const head = resolveChildren(() => {
@@ -756,7 +781,11 @@ export const Pane = (props: PaneProps) => {
         tell: setBlock,
       };
     };
-    return <HeadBlockContext.Provider value={claim}>{props.head}</HeadBlockContext.Provider>;
+    return (
+      <PaneFloatContext.Provider value={float}>
+        <HeadBlockContext.Provider value={claim}>{props.head}</HeadBlockContext.Provider>
+      </PaneFloatContext.Provider>
+    );
   });
   let section: HTMLElement | undefined;
   const sheet = () => props.detail === true && props.phone === "sheet" && props.back !== undefined;
@@ -813,6 +842,7 @@ export const Pane = (props: PaneProps) => {
       data-k2-column=""
       aria-label={props.label}
       data-width={props.width ? "" : undefined}
+      data-narrow={narrow() !== undefined && size() === undefined ? "" : undefined}
       data-k2-width-key={entry.persistence?.["data-k2-width-key"]}
       data-k2-width-index={entry.persistence?.["data-k2-width-index"]}
       data-k2-width-max={entry.persistence?.["data-k2-width-max"]}
@@ -826,6 +856,7 @@ export const Pane = (props: PaneProps) => {
       style={custom({
         "--k2-pane-w": props.width ? `${size() ?? columnPx(props.width)}px` : undefined,
         "--k2-pane-min": props.width ? `${draggable(props.width) ? props.width.min : columnPx(props.width)}px` : undefined,
+        "--k2-pane-narrow": narrow() === undefined ? undefined : `${narrow()}px`,
       })}
     >
       {/* the way back shows on the phone (with `wideBack` everywhere), above the head; a public part, so a shell can find it */}
@@ -863,9 +894,7 @@ export const Pane = (props: PaneProps) => {
         </div>
       </Show>
       <div class="k2-scroll" data-scroll-preserve={props.scrollKey}>
-        <ColumnsContext.Provider value={undefined}>
-          <InnerContext.Provider value={registerInner}>{props.children}</InnerContext.Provider>
-        </ColumnsContext.Provider>
+        {content()}
       </div>
     </section>
   );
@@ -893,9 +922,9 @@ Pane.Split = (props: {
       const resize = entry.resize;
       const width = entry.width;
       entry.resize = (px) => {
-        const next = retainedWidth({ ...persist, widths: [px] }, 0, width) ?? px;
+        const next = px === undefined ? undefined : (retainedWidth({ ...persist, widths: [px] }, 0, width) ?? px);
         resize?.(next);
-        writeWidthCookie(persist.key, index, next);
+        writeWidthCookie(persist.key, index, next ?? null);
       };
     }
     setEntries((list) => [...list, entry]);
@@ -966,6 +995,7 @@ const SplitBody = (props: {
       width,
       value: () => moving.size?.() ?? width.default,
       onChange: (px) => moving.resize?.(px),
+      rest: width.narrow === undefined ? undefined : { on: () => moving.size?.() === undefined, back: () => moving.resize?.(undefined) },
       direction: () => (moving === right ? -1 : 1),
       measure: () => {
         const pane = moving.element;

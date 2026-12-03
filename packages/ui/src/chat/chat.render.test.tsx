@@ -257,6 +257,29 @@ describe("@k2b/ui portable chat family", () => {
     expect(html).not.toContain('aria-label="Steer response"');
   });
 
+  test("the conversation composer has one key at the field's end: dictation while empty, Send with text", () => {
+    const composer = (value: string) =>
+      renderToString(() =>
+        createComponent(LocaleProvider, {
+          locale: "en",
+          get children() {
+            return createComponent(Chat.Composer, {
+              variant: "conversation",
+              value,
+              onValueChange: () => undefined,
+              onSubmit: () => undefined,
+              dictation: { source: { start: () => ({}) as never, devices: async () => [] } },
+            });
+          },
+        }),
+      );
+    const tools = (html: string) => html.slice(html.indexOf('class="k2b-chat-composer__field-tools"'));
+    expect(tools(composer(""))).toContain('aria-label="Dictate"');
+    expect(tools(composer(""))).not.toContain("k2b-chat-composer__send");
+    expect(tools(composer("Hello"))).toContain('class="k2b-chat-composer__send');
+    expect(tools(composer("Hello"))).not.toContain('aria-label="Dictate"');
+  });
+
   test("renders the conversation composer with its hint line, formatting, emoji and microphone in English and German", () => {
     const conversation = (locale: "en" | "de", dictation: "listening" | "refined" | null) =>
       renderToString(() =>
@@ -284,13 +307,17 @@ describe("@k2b/ui portable chat family", () => {
     expect(idle).toContain('enterkeyhint="enter"');
     expect(idle).toContain('placeholder="Write a message"');
     expect(idle).toContain('class="k2b-chat-composer__measure"');
-    expect(idle).toContain('aria-label="Formatting" aria-pressed="false"');
-    expect(idle).toContain('aria-label="Insert emoji"');
+    // Formatting and emoji wait behind "+": the field keeps one key at its end.
+    expect(idle).not.toContain('aria-label="Formatting"');
+    expect(idle).not.toContain('aria-label="Insert emoji"');
+    expect(idle).toContain('aria-label="Add to chat"');
     expect(idle).toContain('aria-label="Dictate"');
     expect(idle).toContain('aria-label="Microphone options"');
     expect(idle).not.toContain('k2b-chat-composer__format"');
-    // One row: the field with its tools between attach and Send, and no footer.
-    expect(idle).toMatch(/class="k2b-chat-composer__row"[\s\S]*class="k2b-chat-composer__field"[\s\S]*class="k2b-chat-composer__send /);
+    // One row: "+" and the field, with Send as the field's key at its end, and no footer.
+    expect(idle).toMatch(
+      /class="k2b-chat-composer__row"[\s\S]*class="k2b-chat-composer__field"[\s\S]*class="k2b-chat-composer__field-tools"[\s\S]*class="k2b-chat-composer__send /,
+    );
     expect(idle).not.toContain("<footer");
     expect(idle).toContain("ti ti-send");
 

@@ -637,6 +637,14 @@ improvement, and More with More detailed, More concise, Continue in a new chat,
 and Response details. Answering again and its variants retry the person's message
 the answer belongs to; the person's own message offers Copy and Edit and try again.
 
+Needs improvement, Response details, Continue in a new chat and Edit and try
+again open Cloud's dialogs. A host built with `@k2b/ui/v2` passes
+`messageDialogs: aiMessageDialogs` from `@k2b/cloud/ai/v2` in `AiChatActions`,
+and they open as v2 dialogs; their code loads with the first press. A dialog that
+sends keeps its words when sending fails, says why, and tries again with its main
+action; it closes once it sent and gives the focus back to the action that opened
+it. Without `messageDialogs`, Cloud's v1 dialogs open.
+
 ### Sources
 
 Gustav cites a Cloud resource or web page right after the statement that relies

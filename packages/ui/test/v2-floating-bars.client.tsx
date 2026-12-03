@@ -1,0 +1,51 @@
+import { render } from "solid-js/web";
+import { ActionBar, Pane, SelectionBar, Text, UnsavedBar, Workspace } from "../src/v2";
+
+// The floating bars side by side, each in a pane of its own: what is chosen, unsaved changes, and the actions on one
+// thing (test of their one look, src/v2/floating-bars.browser.test.ts).
+
+declare global {
+  interface Window {
+    __k2Mounted?: boolean;
+  }
+}
+
+const root = document.getElementById("root");
+if (!root) throw new Error("floating-bars: #root is missing");
+render(
+  () => (
+    <Workspace>
+      <Pane.Split>
+        <Pane label="Auswahl" width={{ min: 420, default: 480 }}>
+          <Text>Retouren</Text>
+          <SelectionBar
+            count={7}
+            all={{ total: 24, selected: false, onSelect: () => {} }}
+            actions={[
+              { label: "Geprüft", icon: "checks", primary: true, onClick: () => {} },
+              { label: "Drucken", icon: "printer", onClick: () => {} },
+            ]}
+            more={[{ label: "Ablehnen", icon: "ban", danger: true, onClick: () => {} }]}
+            onClear={() => {}}
+          />
+        </Pane>
+        <Pane label="Einstellungen" width={{ min: 420, default: 480 }}>
+          <Text>Space</Text>
+          <UnsavedBar changes={{ count: () => 1, discard: () => {}, save: async () => {} }} />
+        </Pane>
+        <Pane label="Vorschau">
+          <Text>Angebot Küche Lindqvist</Text>
+          <ActionBar
+            label="Aktionen für Angebot"
+            actions={[
+              { label: "Link kopieren", icon: "link", onClick: () => {} },
+              { label: "Öffnen", icon: "external-link", primary: true, keys: "↵", onClick: () => {} },
+            ]}
+          />
+        </Pane>
+      </Pane.Split>
+    </Workspace>
+  ),
+  root,
+);
+window.__k2Mounted = true;

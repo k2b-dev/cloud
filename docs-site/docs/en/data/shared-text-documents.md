@@ -809,8 +809,11 @@ sign-out controls use `signOutBrowserSession(userId, errorMessage)` from
 `@k2b/cloud/browser/session`: it fences storage before and after revoking the
 server credential. It binds logout to the rendered account; a changed account
 requires reopening the page before retrying. Keep a visible retry if either
-step fails. App-owned localStorage entries use `cloud:user:<userId>:`. Logout
-removes this namespace and changes `cloud:user-epoch:<userId>`; capture that
+step fails. App-owned localStorage and sessionStorage entries use
+`cloud:user:<userId>:`. Logout removes this namespace, the sessionStorage part in
+every open Cloud tab, and changes `cloud:user-epoch:<userId>` and the browser's
+sign-out generation (`signOutGeneration()` from `@k2b/cloud/browser/user-storage`,
+for data of no account, such as a visitor's answers on a public page); capture that
 token when opening authenticated storage and check it before every read/write.
 The same page receives `cloud:user-storage-invalidated` with `{ userId }`;
 other tabs receive the native storage event. Keep the epoch tombstone, and do
@@ -919,7 +922,10 @@ Access is checked once when connecting or joining a document. Reconnects
 check again. The room performs no access polling, periodic revalidation,
 or SQL on edits, awareness messages, live delivery or an idle connection.
 Only a revocation/lifecycle event may cause the adapter to query current
-access. A lost write grant closes an existing writer too. A reader gaining
+access. A lost write grant closes an existing writer too. A terminal error
+closes the transport before awaiting snapshot cleanup for already accepted
+input. Presence and cursors are removed during that cleanup.
+A reader gaining
 write access reconnects to load its writer base. Applications must
 publish invalidations for every mutation that changes access or generation.
 An unavailable invalidation stream closes the room; reconnect establishes

@@ -1,11 +1,12 @@
 import type { EditorView } from "@codemirror/view";
-import { personMarkColor, Skeleton, useLocale } from "@k2b/ui";
-import { type Accessor, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import { personMarkColor } from "@k2b/ui";
+import { type Accessor, batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import type { Annotation } from "../../../../lib/annotation-contracts";
 import type { AnnotationMark } from "../../../lib/editor/annotations";
 import { CommentCard } from "./CommentCard";
 import { CommentComposer } from "./CommentComposer";
-import { openCommentSheet } from "./CommentSheet";
+import { CommentSheet } from "./CommentSheet";
+import { CommentsLoading } from "./comment-controls";
 import type { CommentsUi } from "./comments-ui";
 import { type CommentsLayout, commentsLayout, groupDots, stackCards } from "./margin-layout";
 
@@ -37,13 +38,26 @@ type Props = {
   listButton?: boolean;
 };
 
-/** Ignore clicks on these when deciding whether a click went "elsewhere" and closes the open comment. */
-const INSIDE =
-  ".notebook-comment, .notebook-comments-dot, .cm-annotation, .cm-annotation-orphan, .k2b-dropdown__menu, .k2b-toast, dialog, .k2b-selection-toolbar";
+/**
+ * Ignore clicks on these when deciding whether a click went "elsewhere" and closes the open comment: the cards and
+ * passages, a card's menu, the comments' sheet, a toast (v2, and v1 for the undo of comments-ui), a confirmation and
+ * the selection toolbar.
+ */
+const INSIDE = [
+  ".notebook-comment",
+  ".notebook-comments-dot",
+  ".cm-annotation",
+  ".cm-annotation-orphan",
+  '[data-k2-part="Menu"]',
+  '[data-k2-part="Dialog"]',
+  '[data-k2-part="Toast"]',
+  ".k2b-toast",
+  "dialog",
+  ".k2b-selection-toolbar",
+].join(", ");
 
 export function CommentMargin(props: Props) {
   const ui = props.ui;
-  const locale = useLocale();
   const t = () => ui.t();
   const [layout, setLayout] = createSignal<CommentsLayout>("compact");
   const [column, setColumn] = createSignal<{ left: number; right: number } | null>(null);
@@ -126,7 +140,8 @@ export function CommentMargin(props: Props) {
   onMount(() => {
     const onClick = (event: MouseEvent) => {
       if (!ui.active()) return;
-      if (event.target instanceof Element && event.target.closest(INSIDE)) return;
+      // the path as it was dispatched: a toast's Undo or a menu's entry has left the page by the time the click arrives
+      if (event.composedPath().some((target) => target instanceof Element && target.matches(INSIDE))) return;
       ui.setActive(null);
     };
     document.addEventListener("click", onClick);
@@ -134,23 +149,25 @@ export function CommentMargin(props: Props) {
   });
 
   // On a phone, comments open in a sheet: the one written, the one tapped, or the list from the toolbar. Where dots
-  // stand beside the lines, the list opens the same way and a comment chosen in it opens at its passage.
+  // stand beside the lines, the list opens the same way and a comment chosen in it opens at its passage: the list
+  // closes then, and stays closed once that comment closes.
   const [list, setList] = createSignal(false);
-  const [sheetOpen, setSheetOpen] = createSignal(false);
   createEffect(() => {
-    if (sheetOpen() || !(layout() === "phone" ? ui.draft() || ui.active() || list() : layout() === "compact" && list())) return;
-    setSheetOpen(true);
-    void openCommentSheet(
-      ui,
-      locale(),
-      list,
-      () => layout() === "compact",
-      () => {
-        setSheetOpen(false);
-        setList(false);
-      },
-    );
+    if (layout() === "compact" && list() && (ui.active() || ui.draft())) setList(false);
   });
+  const sheetOpen = () => (layout() === "phone" ? !!(ui.draft() || ui.active() || list()) : layout() === "compact" && list());
+  /**
+   * Closing the sheet by hand lets go of the comment being written, the open one and the list. A sheet that closes
+   * because nothing is left to show (or a comment chosen in the list opens at its passage) keeps what is open.
+   */
+  const onSheetChange = (open: boolean) => {
+    if (open || !sheetOpen()) return;
+    batch(() => {
+      ui.setDraft(null);
+      ui.setActive(null);
+      setList(false);
+    });
+  };
   // The toolbar's comments button: the list on a phone, the first comment in a popover, or the margin's first card.
   createEffect(
     on(
@@ -272,10 +289,12 @@ export function CommentMargin(props: Props) {
             <Show when={!ui.store.projection() && !ui.store.error()}>
               <For each={[0, 1]}>
                 {(index) => (
-                  <div class="notebook-comments__skeleton" style={{ top: `${MIN_TOP + index * 96}px` }}>
-                    <Skeleton class="w-1/2" />
-                    <Skeleton />
-                    <Skeleton class="w-2/3" />
+                  <div
+                    class="notebook-comments__skeleton"
+                    style={{ top: `${MIN_TOP + index * 96}px` }}
+                    aria-hidden={index ? "true" : undefined}
+                  >
+                    <CommentsLoading rows={1} />
                   </div>
                 )}
               </For>
@@ -353,6 +372,7 @@ export function CommentMargin(props: Props) {
           </div>
         )}
       </Show>
+      <CommentSheet ui={ui} open={sheetOpen()} onOpenChange={onSheetChange} />
     </>
   );
 }

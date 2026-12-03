@@ -855,13 +855,13 @@ export default defineCliCommands({
       },
     }),
     command("users set-admin", {
-      summary: "Grant or revoke stored local admin access",
-      description: "The backend rejects IPA and guest accounts; IPA admin access is managed through group membership.",
+      summary: "Grant or revoke account administrator access",
+      description: "The backend refuses guest accounts and accounts whose source decides administrator authority.",
       args: { user: arg.required({ valueLabel: "user" }) },
       flags: {
         enabled: flag.boolean({ description: "Grant admin access" }),
         disabled: flag.boolean({ description: "Revoke admin access" }),
-        yes: confirmFlag("Confirm changing stored local admin access"),
+        yes: confirmFlag("Confirm changing account administrator access"),
       },
       async run({ ctx, args, flags }) {
         if (!flags.yes) throw new Error("Refusing to change admin access without --yes.");

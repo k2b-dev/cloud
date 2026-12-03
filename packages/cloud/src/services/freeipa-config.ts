@@ -2,7 +2,7 @@ import { X509Certificate } from "node:crypto";
 import type { SQL } from "bun";
 import { setFreeIpaTlsResolver } from "../server/services/freeipa/tls";
 import { coreSettings } from "./settings/api";
-import { readKeyState, SettingUnreadableError } from "./settings/store";
+import { readStates, SettingUnreadableError } from "./settings/store";
 
 const MAX_CA_CERT_BYTES = 256 * 1024;
 const PEM_CERTIFICATE_PATTERN = /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g;
@@ -22,7 +22,7 @@ export type FreeIpaConfig = {
   url: string;
   serviceUser: string;
   servicePassword: string;
-  groupsAdmin: string[];
+  adminGroups: string[];
   groupsBaseSync: string[];
   groupsBaseIpaRealm: string[];
   groupsExcluded: string[];
@@ -84,19 +84,35 @@ const normalizeStringList = (value: unknown, fallback: string[] = []): string[] 
   return normalized.length > 0 ? normalized : fallback;
 };
 
-/** Read the role mapping on the caller's connection during authorization. */
-export const getFreeIpaAdminGroups = async (db: SQL): Promise<string[]> => {
-  const state = await readKeyState("freeipa.groups.admin", db);
-  if (state.stored === "unreadable") throw new SettingUnreadableError("freeipa.groups.admin");
-  return normalizeStringList(state.value, ["admins"]);
-};
-
 /**
  * Read the full FreeIPA config snapshot from settings (Redis cache-aside +
  * Postgres fallback). Always returns within Redis-TTL fresh data — no hidden
  * dependency on request-lifecycle middleware.
  */
-export const getFreeIpaConfig = async (): Promise<FreeIpaConfig> => {
+export const getFreeIpaConfig = async (db?: SQL): Promise<FreeIpaConfig> => {
+  const keys = [
+    "freeipa.url",
+    "freeipa.service_user",
+    "freeipa.service_password",
+    "freeipa.enable",
+    "freeipa.admin_groups",
+    "freeipa.groups.base_sync",
+    "freeipa.groups.base_ipa_realm",
+    "freeipa.groups.excluded",
+    "freeipa.ca_cert",
+    "freeipa.allow_insecure",
+    "freeipa.sync_guard.max_user_changes",
+    "freeipa.sync_guard.max_user_change_percent",
+    "freeipa.sync_guard.max_group_deletions",
+    "freeipa.sync_guard.max_group_deletion_percent",
+  ];
+  const durable = db ? await readStates(keys, db) : undefined;
+  const get = async (key: string): Promise<unknown> => {
+    if (!durable) return coreSettings.get<unknown>(key);
+    const state = durable.get(key);
+    if (!state || state.stored === "unreadable") throw new SettingUnreadableError(key);
+    return state.value;
+  };
   const [
     rawUrl,
     rawServiceUser,
@@ -113,20 +129,20 @@ export const getFreeIpaConfig = async (): Promise<FreeIpaConfig> => {
     rawMaxGroupDeletions,
     rawMaxGroupDeletionPercent,
   ] = await Promise.all([
-    coreSettings.get<string>("freeipa.url"),
-    coreSettings.get<string>("freeipa.service_user"),
-    coreSettings.get<string>("freeipa.service_password"),
-    coreSettings.get<boolean>("freeipa.enable"),
-    coreSettings.get<string[]>("freeipa.groups.admin"),
-    coreSettings.get<string[]>("freeipa.groups.base_sync"),
-    coreSettings.get<string[]>("freeipa.groups.base_ipa_realm"),
-    coreSettings.get<string[]>("freeipa.groups.excluded"),
-    coreSettings.get<string>("freeipa.ca_cert"),
-    coreSettings.get<boolean>("freeipa.allow_insecure"),
-    coreSettings.get<number>("freeipa.sync_guard.max_user_changes"),
-    coreSettings.get<number>("freeipa.sync_guard.max_user_change_percent"),
-    coreSettings.get<number>("freeipa.sync_guard.max_group_deletions"),
-    coreSettings.get<number>("freeipa.sync_guard.max_group_deletion_percent"),
+    get("freeipa.url"),
+    get("freeipa.service_user"),
+    get("freeipa.service_password"),
+    get("freeipa.enable"),
+    get("freeipa.admin_groups"),
+    get("freeipa.groups.base_sync"),
+    get("freeipa.groups.base_ipa_realm"),
+    get("freeipa.groups.excluded"),
+    get("freeipa.ca_cert"),
+    get("freeipa.allow_insecure"),
+    get("freeipa.sync_guard.max_user_changes"),
+    get("freeipa.sync_guard.max_user_change_percent"),
+    get("freeipa.sync_guard.max_group_deletions"),
+    get("freeipa.sync_guard.max_group_deletion_percent"),
   ]);
 
   const url = normalizeString(rawUrl);
@@ -138,7 +154,7 @@ export const getFreeIpaConfig = async (): Promise<FreeIpaConfig> => {
 
   // "admins" and the excluded list are real FreeIPA defaults; the scope groups
   // are not, so they stay empty and make the config incomplete.
-  const groupsAdmin = normalizeStringList(rawAdmin, ["admins"]);
+  const adminGroups = normalizeStringList(rawAdmin, ["admins"]);
   const groupsBaseSync = normalizeStringList(rawBaseSync);
   const groupsBaseIpaRealm = normalizeStringList(rawBaseIpaRealm);
   const groupsExcluded = normalizeStringList(rawExcluded, ["editors", "trust admins", "admins"]);
@@ -159,7 +175,7 @@ export const getFreeIpaConfig = async (): Promise<FreeIpaConfig> => {
     url,
     serviceUser,
     servicePassword,
-    groupsAdmin,
+    adminGroups,
     groupsBaseSync,
     groupsBaseIpaRealm,
     groupsExcluded,

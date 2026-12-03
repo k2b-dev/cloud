@@ -54,6 +54,18 @@ const createContext = (args: string[], flags: CloudCliFlags = {}, responses: Res
 };
 
 describe("admin CLI", () => {
+  test("account source listing is read-only and counts protected reports by source", async () => {
+    const state = {
+      sources: [{ id: "freeipa", maySetAdmin: true }],
+      protectedReports: [{ id: "held", source: "freeipa", observedAt: "2030-01-02T03:04:05.000001Z" }],
+      noneLeft: false,
+      upgradePending: false,
+    };
+    const fixture = createContext(["accounts", "sources", "list"], {}, [jsonResponse(state)]);
+    await adminCli.run(fixture.ctx);
+    expect(fixture.calls).toEqual([{ path: "/api/admin/core/settings/account-sources", init: undefined }]);
+    expect(fixture.tables[0]).toEqual([{ id: "freeipa", maySetAdmin: true, protected: 1 }]);
+  });
   test("notification batch recipients expose outgoing mail identity and settlement status", async () => {
     const fixture = createContext(["notification-batches", "recipients", "batch"], {}, [
       jsonResponse({

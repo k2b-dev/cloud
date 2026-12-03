@@ -10,7 +10,7 @@
   },
   "scripts": {
     "typecheck": "tsc --checkers 2 -p tsconfig.json --noEmit --pretty false",
-    "test": "bun test --isolate ./src && bun test --isolate --preload ./test/solid-ssr-preload.ts ./test/files-ui.render.test.tsx",
+    "test": "bun test --isolate ./src ./test/teardown-diagnostics.test.ts && bun test --isolate --preload ./test/solid-ssr-preload.ts ./test/files-ui.render.test.tsx",
     "test:integration": "bun --no-env-file scripts/test-integration.ts",
     "test:integration:list": "bun --no-env-file scripts/test-integration.ts --list"
   },

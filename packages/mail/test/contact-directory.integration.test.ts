@@ -199,7 +199,7 @@ suiteFor(
             expect(claims.sub).toBe(sender.user.id);
             expect(claims.access_subject_id).toBe(sender.user.id);
             expect(claims.scopes).toEqual(["read", "write"]);
-            const authority = await resolveInvocationAuthority(claims, sql, []);
+            const authority = await resolveInvocationAuthority(claims, sql);
             if (!authority) throw new Error("Provider could not resolve the signed sender");
             const body = await request.json();
             const result = await invokeCompiledCapability({
