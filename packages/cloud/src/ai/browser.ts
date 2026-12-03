@@ -57,6 +57,7 @@ export {
   type CloudAiDateFormat,
   type CloudAiFormat,
   CloudAiLocalBashInputSchema,
+  CloudAiLocalBashOutputSchema,
   type CloudAiNumberFormat,
   CloudAiSurveyInputSchema,
   CloudAiSurveyOutputSchema,
