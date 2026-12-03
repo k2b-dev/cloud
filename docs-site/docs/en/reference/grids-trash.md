@@ -3,7 +3,7 @@ title: Grids v2 trash contract
 navTitle: Grids trash
 section: Reference
 order: 547
-description: Recover deleted drafts and bases, and check holds before permanent deletion.
+description: Recover deleted drafts and bases, and check holds before removal from trash.
 tags: [grids, sqlite, trash, retention]
 updated: 2026-12-03
 ---
@@ -11,7 +11,7 @@ updated: 2026-12-03
 # Grids v2 trash contract
 
 The Grids v2 delete endpoints move drafts and bases to the trash. Explicit
-trash reads, recovery and permanent deletion use the internal services below;
+trash reads, recovery and removal from trash use the internal services below;
 this page does not announce additional HTTP routes or UI controls.
 
 ## Delete and recover
@@ -23,7 +23,7 @@ with its finalized records intact.
 
 Ordinary reads, lists, search, counts, references, views and SQL see active
 records and bases. Explicit trash reads require Read. Deleting and restoring
-a draft require Write; deleting or restoring a base and every permanent delete
+a draft require Write; deleting or restoring a base and every removal from trash
 require Manage. Credential scopes and resource bindings still apply. The
 request actor supplies audit stamps; the access subject supplies grants.
 Deleting a finalized record returns `FINAL_RECORD` (409), replacing the
@@ -54,8 +54,7 @@ the storage of trashed bases. Restoring a schema backup or cleaning backups of
 an active base checks an installed guard under the base lock. Without the
 retention module, these backup operations keep their existing behavior.
 Once installed, the guard checks holds: a hold refuses restoration and
-cleanup; a guard that cannot answer preserves the backups. Permanent
-deletion always requires a working guard.
+cleanup; a guard that cannot answer preserves the backups. Removal from trash always requires a working guard.
 
 ## Internal services for transfer and UI modules
 
@@ -89,9 +88,9 @@ valid when its previous entry has been purged. Record IDs are decimal strings
 at the service boundary. A missing, invisible or incorrectly placed entry
 returns 404; an insufficient grant on a visible entry returns 403.
 
-## Permanent deletion and holds
+## Removal from trash and holds
 
-Permanent deletion requires the internal purge guard, current Manage access,
+Removal from trash requires the internal purge guard, current Manage access,
 the expected revision or deletion UUID and a currently deleted object. An
 active object cannot be purged. The guard checks base and record holds and
 the applicable retention policy; no retention duration is invented here.
