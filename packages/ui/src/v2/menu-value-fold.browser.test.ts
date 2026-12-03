@@ -23,7 +23,7 @@ afterAll(async () => {
 });
 
 /** The page in a window of `width` px, its column `column` px wide. */
-const withPage = async (width: number, column: number, run: (page: Page) => Promise<void>) => {
+const withPage = async (width: number, column: number, run: (page: Page) => Promise<void>, filter = false) => {
   const phone = width < 768;
   const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: phone, hasTouch: phone });
   const page = await context.newPage();
@@ -33,6 +33,7 @@ const withPage = async (width: number, column: number, run: (page: Page) => Prom
     await page.setContent(
       `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root" style="width: ${column}px"></div></body></html>`,
     );
+    if (filter) await page.evaluate(() => Object.assign(window, { __k2FoldFilter: true }));
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
     await settled(page);
@@ -83,3 +84,27 @@ test("320: a deed named by its value folds into the bar's '…' under its own na
     expect(await menu.getByRole("menuitem", { name: /NormalNormal|NormalH1/ }).count()).toBe(0);
   });
 });
+
+for (const width of [1440, 390])
+  test(`${width}: beside an empty FilterBar in the head's row, a very long option leaves the button and the head within the column`, async () => {
+    await withPage(
+      width,
+      width,
+      async (page) => {
+        const found = await page.getByRole("button", { name: "Textstil: Normal", exact: true }).evaluate((button) => {
+          const bar = button.closest(".k2-bar")!;
+          const head = bar.getBoundingClientRect();
+          const box = button.getBoundingClientRect();
+          const shown = button.querySelector<HTMLElement>(".k2-btn-label > :not([data-value], .k2-hidden-text)")!;
+          return {
+            inside: box.left >= head.left - 0.5 && box.right <= head.right + 0.5,
+            barFits: bar.scrollWidth <= bar.clientWidth + 1 && head.right <= innerWidth + 0.5,
+            whole: shown.scrollWidth <= shown.clientWidth,
+          };
+        });
+        expect(found).toEqual({ inside: true, barFits: true, whole: true });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      },
+      true,
+    );
+  });
