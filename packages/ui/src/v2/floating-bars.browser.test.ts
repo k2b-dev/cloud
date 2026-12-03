@@ -73,7 +73,7 @@ for (const width of [1440, 390])
       for (const app of theme === "dark" ? apps.slice(0, 1) : apps)
         await open(width, theme, app, async (page) => {
           const found = await read(page);
-          expect(found.map((one) => one.bar.split(" ")[0])).toEqual(["k2-selbar", "k2-unsaved", "k2-actionbar"]);
+          expect(found.map((one) => one.bar.split(" ")[0])).toEqual(["k2-selbar", "k2-unsaved", "k2-floatbar", "k2-actionbar"]);
           // one look: the same surface, ink and shadow
           expect(new Set(found.map((one) => one.look.join(" | "))).size).toBe(1);
           for (const one of found) {
@@ -95,3 +95,44 @@ for (const width of [1440, 390])
           }
         });
     }, 60_000);
+
+for (const theme of ["light", "dark"] as const)
+  test(`1440 ${theme}: a button in a popover from an app's floating toolbar keeps the popover's colours, also hovered`, async () => {
+    for (const app of theme === "dark" ? apps.slice(0, 1) : ["#0f766e", "#eab308", "#0079c9"])
+      await open(1440, theme, app, async (page) => {
+        await page.getByRole("button", { name: "Mehr" }).click();
+        const inner = page.locator(".k2-pop .k2-btn", { hasText: "Im Popover" });
+        await inner.waitFor();
+        await settled(page);
+        const read = () =>
+          inner.evaluate((button) => {
+            const canvas = document.createElement("canvas");
+            canvas.width = canvas.height = 1;
+            const context = canvas.getContext("2d", { willReadFrequently: true })!;
+            const paint = (...layers: string[]) => {
+              context.clearRect(0, 0, 1, 1);
+              for (const layer of ["#ffffff", ...layers]) {
+                context.fillStyle = layer;
+                context.fillRect(0, 0, 1, 1);
+              }
+              return [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+            };
+            const luminance = ([r, g, b]: number[]) => {
+              const [x, y, z] = [r!, g!, b!].map((value) => {
+                const c = value / 255;
+                return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+              });
+              return 0.2126 * x! + 0.7152 * y! + 0.0722 * z!;
+            };
+            const pop = getComputedStyle(button.closest(".k2-pop")!).backgroundColor;
+            const ground = paint(pop, getComputedStyle(button).backgroundColor);
+            const words = paint(pop, getComputedStyle(button).backgroundColor, getComputedStyle(button).color);
+            const [a, b] = [luminance(ground), luminance(words)].sort((x, y) => y - x);
+            return Math.round(((a! + 0.05) / (b! + 0.05)) * 100) / 100;
+          });
+        expect({ app, theme, words: (await read()) >= 4.5 }).toEqual({ app, theme, words: true });
+        await inner.hover();
+        await settled(page);
+        expect({ app, theme, hovered: (await read()) >= 4.5 }).toEqual({ app, theme, hovered: true });
+      });
+  }, 60_000);

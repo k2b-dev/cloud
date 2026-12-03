@@ -1,8 +1,9 @@
 import { render } from "solid-js/web";
-import { ActionBar, Pane, SelectionBar, Text, UnsavedBar, Workspace } from "../src/v2";
+import { ActionBar, Button, Pane, Popover, SelectionBar, Text, UnsavedBar, Workspace } from "../src/v2";
 
 // The floating bars side by side, each in a pane of its own: what is chosen, unsaved changes, and the actions on one
-// thing (test of their one look, src/v2/floating-bars.browser.test.ts).
+// thing, and an app's own floating toolbar (`k2-floatbar`) with a popover whose button keeps the popover's colours
+// (test of their one look, src/v2/floating-bars.browser.test.ts).
 
 declare global {
   interface Window {
@@ -35,6 +36,26 @@ render(
         </Pane>
         <Pane label="Vorschau">
           <Text>Angebot Küche Lindqvist</Text>
+          {/* an app's own floating toolbar: 32 px controls 6 px inside 44 px, concentric */}
+          <div
+            class="k2-floatbar"
+            role="toolbar"
+            aria-label="Werkzeuge"
+            style={{
+              display: "inline-flex",
+              "align-self": "flex-start",
+              width: "max-content",
+              "align-items": "center",
+              gap: "2px",
+              height: "44px",
+              padding: "0 6px",
+              "box-sizing": "border-box",
+              "border-radius": "calc(var(--k2-r-control) + 6px)",
+            }}
+          >
+            <Button icon="bold" label="Fett" />
+            <Popover label="Mehr" content={<Button>Im Popover</Button>} />
+          </div>
           <ActionBar
             label="Aktionen für Angebot"
             actions={[
