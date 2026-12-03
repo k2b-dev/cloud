@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { GridsBase, importBase } from "./base";
 import { anna, frozenClock } from "./engine.test-fixture";
 import type { Table } from "./model";
-import { applySchema } from "./schema-change";
+import { applySchema, continueAuditAfter, RESTORE_HEAD_SQL, recordRestore } from "./schema-change";
 import type { Host } from "./store";
 import { activeTableIdentity, auditTableIdentity, tableLifetimes } from "./table-lifetimes";
 
@@ -57,6 +57,51 @@ export function tableLifetimesSuite(host: Host) {
         bytes: 64 * 1024 * 1024,
       });
       expect(await tableLifetimes(imported.store)).toEqual(await tableLifetimes(base.store));
+    });
+
+    test("restoring an earlier incarnation preserves it and leaves the replaced generation attributable", async () => {
+      const base = await fresh();
+      const first = await activeTableIdentity(base.store, "entry");
+      const before = await base.insert(anna, "entry", { title: "Before" });
+      const backup = await base.store.duplicate("identity_restore");
+      await change(base, []);
+      await change(base, [table]);
+      const second = await activeTableIdentity(base.store, "entry");
+      const replaced = await base.insert(anna, "entry", { title: "Replaced" });
+      const [oldAudit] = await base.audit("entry", replaced);
+      const [head] = await base.store.query(RESTORE_HEAD_SQL);
+      await recordRestore(backup, anna, { version: 4, before: 2, backup: base.store.name });
+      await continueAuditAfter(backup, Number(head!.id), Number(head!.record_id));
+      const restored = await GridsBase.open(backup, frozenClock());
+      expect(await activeTableIdentity(restored.store, "entry")).toBe(first);
+      expect((await restored.get("entry", before))?.title).toBe("Before");
+      const later = await restored.insert(anna, "entry", { title: "After" });
+      expect(later).toBeGreaterThan(replaced);
+      const [newAudit] = await restored.audit("entry", later);
+      expect(await auditTableIdentity(restored.store, "entry", Number(newAudit!.id))).toBe(first);
+      expect(await auditTableIdentity(base.store, "entry", Number(oldAudit!.id))).toBe(second);
+      expect((await tableLifetimes(restored.store)).complete).toBe(true);
+      await change(restored, []);
+      await change(restored, [table]);
+      expect([first, second]).not.toContain(await activeTableIdentity(restored.store, "entry"));
+    });
+
+    test("empty incarnations and audit gaps stay unambiguous through indexed attribution", async () => {
+      const base = await fresh();
+      await change(base, []);
+      await change(base, [table]);
+      const identity = await activeTableIdentity(base.store, "entry");
+      const record = await base.insert(anna, "entry", { title: "Known" });
+      const [audit] = await base.audit("entry", record);
+      expect(await auditTableIdentity(base.store, "entry", Number(audit!.id))).toBe(identity);
+      await change(base, []);
+      expect(await auditTableIdentity(base.store, "entry", Number(audit!.id) + 1)).toBeNull();
+      const empty = await tableLifetimes(base.store, { after: "ffffffff-ffff-4fff-8fff-ffffffffffff" });
+      expect(empty).toEqual({ complete: true, entries: [], next: null });
+      const plan = await base.store.query(`EXPLAIN QUERY PLAN SELECT id, last_audit_id FROM grids_table_lifetimes
+        WHERE name = 'entry' AND first_audit_id <= 1 AND (last_audit_id IS NULL OR last_audit_id >= first_audit_id)
+        ORDER BY first_audit_id DESC LIMIT 1`);
+      expect(plan.map((row) => String(row.detail)).join(" ")).toContain("grids_table_lifetimes_audit");
     });
 
     test("legacy provenance stays unknown while new writes have a stable incarnation", async () => {

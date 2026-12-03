@@ -17,11 +17,16 @@ export type TrashTarget =
   | {
       kind: "base";
       baseId: string;
-      operation?: 'purge';
+      operation?: "purge";
       deletion: DeletionStamp;
       contents: (input?: { after?: string; limit?: number }) => Promise<ContentObjectPage>;
     }
-  | { kind: 'base'; baseId: string; operation: 'backup_restore' | 'backup_cleanup'; contents: (input?: { after?: string; limit?: number }) => Promise<ContentObjectPage> }
+  | {
+      kind: "base";
+      baseId: string;
+      operation: "backup_restore" | "backup_cleanup";
+      contents: (input?: { after?: string; limit?: number }) => Promise<ContentObjectPage>;
+    }
   | { kind: "record"; baseId: string; table: string; tableId: string; recordId: number; revision: number; deletion: DeletionStamp };
 export type TrashPage<T> = { entries: T[]; next: string | null };
 export type TrashPageInput = { after?: string; limit?: number };

@@ -11,6 +11,7 @@ import { gridsCapabilities } from "../capabilities";
 import type { Row } from "../engine/base";
 import { applySchema } from "../engine/schema-change";
 import { GridsDbError } from "../engine/store";
+import { tableLifetimes } from "../engine/table-lifetimes";
 import { testUuid } from "../integration-test-utils";
 import { type BaseCaller, basePermission, basePermissions, grantBaseAccess } from "./access";
 import {
@@ -302,7 +303,19 @@ describe("Grids v2 trash services", () => {
     installPurgeGuard(async () => fail({ code: "PURGE_HELD", status: 409, message: "Hold." }));
     expect(code(await purgeBase(id, { deletionId: deletion.deletionId }, manager))).toBe("PURGE_HELD");
     expect(must(await getTrashedBase(id, manager)).purgeStartedAt).toBeNull();
-    installPurgeGuard(async () => ok());
+    installPurgeGuard(async (target) => {
+      expect(target.kind).toBe("base");
+      if (target.kind !== "base" || target.operation) throw new Error("Expected a base purge");
+      expect(target.deletion).toEqual(deletion);
+      const { entries } = await target.contents({ limit: 1 });
+      expect(entries).toHaveLength(1);
+      expect(entries[0]!.complete).toBe(true);
+      expect(entries[0]!.createdAt).not.toBeNull();
+      const tables = await entries[0]!.tables();
+      expect(tables.complete).toBe(true);
+      expect(tables.entries[0]!.name).toBe("entries");
+      return ok();
+    });
     const remove = spyOn(PlatformHost.prototype, "remove").mockImplementation(async () => {
       throw new GridsDbError("storage offline", "unavailable");
     });
@@ -328,6 +341,40 @@ describe("Grids v2 trash services", () => {
       { action: string }[]
     >`SELECT action FROM audit.events WHERE target_id=${id} AND action LIKE 'grids.v2_base.purge%' ORDER BY action`;
     expect(audit.map((entry) => entry.action)).toEqual(["grids.v2_base.purge", "grids.v2_base.purge_started"]);
+  });
+
+  trashTest("content inventory pages preserve removed incarnations and expose unknown backup provenance", async () => {
+    const { id, engine } = await fresh();
+    const first = (await tableLifetimes(engine.store)).entries[0]!;
+    await applySchema(
+      engine,
+      { id: "account:fixture" },
+      { ...engine.schema, tables: [] },
+      {
+        expectVersion: engine.schema.version,
+        backupName: "catalog_before",
+      },
+    );
+    const legacy = await engine.store.duplicate("catalog_legacy");
+    await legacy.transaction([
+      { sql: "DROP TABLE grids_table_lifetimes" },
+      { sql: "DELETE FROM grids_meta WHERE key = 'table_lifetimes'" },
+    ]);
+    const found = [];
+    for (let cursor: string | null | undefined; cursor !== null; ) {
+      const page = await host.contents(id, "2026-12-03T12:00:00.000Z", { after: cursor, limit: 1 });
+      found.push(...page.entries);
+      cursor = page.next;
+    }
+    expect(found).toHaveLength(3);
+    const old = found.find((entry) => entry.object === legacy.name)!;
+    expect(old.complete).toBe(false);
+    expect(await old.tables()).toEqual({ complete: false, entries: [], next: null });
+    for (const entry of found.filter((entry) => entry !== old)) {
+      expect(entry.complete).toBe(true);
+      expect(entry.createdAt).not.toBeNull();
+      expect((await entry.tables()).entries.map((table) => table.id)).toContain(first.id);
+    }
   });
 
   trashTest("backup restore and cleanup consult Holds under the directory lock", async () => {

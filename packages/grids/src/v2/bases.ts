@@ -621,9 +621,20 @@ const CLEANUP_MS = 5_000;
 export const cleanBaseBackups = (id: string, paused?: () => Promise<void>, caller?: BaseCaller) =>
   sql
     .begin(async (tx) => {
-      const [row] = await tx`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid AND deleted_at IS NULL FOR UPDATE SKIP LOCKED`;
+      const [row] = await tx<
+        { created_at: Date }[]
+      >`SELECT created_at FROM grids.v2_bases WHERE id = ${id}::uuid AND deleted_at IS NULL FOR UPDATE SKIP LOCKED`;
       if (row) {
-        const allowed = await checkPurge({ kind: "base", baseId: id, operation: "backup_cleanup" }, tx, caller);
+        const allowed = await checkPurge(
+          {
+            kind: "base",
+            baseId: id,
+            operation: "backup_cleanup",
+            contents: (page) => host.contents(id, row.created_at.toISOString(), page),
+          },
+          tx,
+          caller,
+        );
         if (allowed.ok) await host.cleanBackups(id, () => placementOf(id, true), { signal: AbortSignal.timeout(CLEANUP_MS), paused });
       }
     })
@@ -680,12 +691,21 @@ export const restoreBackup = async (
   try {
     const restored = await sql.begin(async (tx): Promise<Result<{ schemaVersion: number }>> => {
       if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx))) return fail(err.forbidden("This needs Manage."));
-      const [row] = await tx<{ generation: number; object: string | null }[]>`
-        SELECT generation, object FROM grids.v2_bases WHERE id = ${id}::uuid AND deleted_at IS NULL FOR UPDATE`;
+      const [row] = await tx<{ generation: number; object: string | null; created_at: Date }[]>`
+        SELECT generation, object, created_at FROM grids.v2_bases WHERE id = ${id}::uuid AND deleted_at IS NULL FOR UPDATE`;
       const permission = row ? await basePermission(id, caller, tx) : "none";
       if (!row || permission === "none") return fail(err.notFound("Base"));
       if (!hasPermission(permission, "admin")) return fail(err.forbidden("This needs Manage."));
-      const allowed = await checkPurge({ kind: "base", baseId: id, operation: "backup_restore" }, tx, caller);
+      const allowed = await checkPurge(
+        {
+          kind: "base",
+          baseId: id,
+          operation: "backup_restore",
+          contents: (page) => host.contents(id, row.created_at.toISOString(), page),
+        },
+        tx,
+        caller,
+      );
       if (!allowed.ok) return allowed;
       const generation = row.generation;
       const current = await host.open(row.object ?? id);

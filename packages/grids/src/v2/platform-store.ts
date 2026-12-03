@@ -161,13 +161,15 @@ export class PlatformHost implements Host {
       const store = await this.open(object);
       const [meta] = await store.query(`SELECT
         (SELECT value FROM grids_meta WHERE key = 'table_lifetimes') AS provenance,
-        (SELECT value FROM grids_meta WHERE key = 'snapshot_at') AS snapshot_at`);
+        (SELECT value FROM grids_meta WHERE key = 'snapshot_at') AS snapshot_at,
+        EXISTS (SELECT 1 FROM sqlite_schema WHERE name = 'grids_table_lifetimes' AND type = 'table') AS catalog`);
       entries.push({
         object,
         // The original object was made with its directory. Copies need their own creation stamp.
         createdAt: object === id ? createdAt : typeof meta?.snapshot_at === "string" ? meta.snapshot_at : null,
         complete: meta?.provenance === "1",
-        tables: (page?: { after?: string; limit?: number }) => tableLifetimes(store, page),
+        tables: (page?: { after?: string; limit?: number }) =>
+          meta?.catalog ? tableLifetimes(store, page) : Promise.resolve({ complete: false, entries: [], next: null }),
       });
     }
     return { entries, next: names.length === limit ? names.at(-1)! : null };

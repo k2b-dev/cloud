@@ -13,7 +13,8 @@ export const tableLifetimeDdl = [
     first_audit_id INTEGER NOT NULL CHECK (first_audit_id > 0), last_audit_id INTEGER,
     CHECK (last_audit_id IS NULL OR last_audit_id >= first_audit_id - 1)) STRICT`,
   `CREATE UNIQUE INDEX grids_table_lifetimes_active ON grids_table_lifetimes (name) WHERE last_audit_id IS NULL`,
-  `CREATE INDEX grids_table_lifetimes_audit ON grids_table_lifetimes (name, first_audit_id, last_audit_id)`,
+  `CREATE INDEX grids_table_lifetimes_audit ON grids_table_lifetimes (name, first_audit_id DESC, last_audit_id)
+    WHERE last_audit_id IS NULL OR last_audit_id >= first_audit_id`,
   `CREATE TRIGGER grids_table_lifetimes_no_delete BEFORE DELETE ON grids_table_lifetimes
     BEGIN SELECT RAISE(ABORT, 'grids:table_identity'); END`,
   `CREATE TRIGGER grids_table_lifetimes_no_replace BEFORE INSERT ON grids_table_lifetimes
@@ -45,11 +46,11 @@ export async function activeTableIdentity(store: BaseStore, name: string): Promi
 export async function auditTableIdentity(store: BaseStore, name: string, auditId: number): Promise<string | null> {
   if (!Number.isSafeInteger(auditId) || auditId < 1) throw new GridsDbError("invalid audit ID", "table_identity");
   const [row] = await store.query(
-    `SELECT id FROM grids_table_lifetimes WHERE name = ? AND first_audit_id <= ?
-      AND (last_audit_id IS NULL OR last_audit_id >= ?) ORDER BY first_audit_id DESC LIMIT 1`,
-    [name, auditId, auditId],
+    `SELECT id, last_audit_id FROM grids_table_lifetimes WHERE name = ? AND first_audit_id <= ?
+      AND (last_audit_id IS NULL OR last_audit_id >= first_audit_id) ORDER BY first_audit_id DESC LIMIT 1`,
+    [name, auditId],
   );
-  return row ? String(row.id) : null;
+  return row && (row.last_audit_id === null || Number(row.last_audit_id) >= auditId) ? String(row.id) : null;
 }
 
 /** Includes removed incarnations. Partial legacy provenance always remains explicit. */
@@ -58,19 +59,19 @@ export async function tableLifetimes(store: BaseStore, input: { after?: string; 
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000 || (input.after && !/^[0-9a-f-]{36}$/.test(input.after)))
     throw new GridsDbError("invalid table-incarnation page", "table_identity");
   const rows = await store.query(
-    `SELECT id, name, first_audit_id, last_audit_id,
-      (SELECT value FROM grids_meta WHERE key = 'table_lifetimes') AS provenance
-    FROM grids_table_lifetimes WHERE id > ? ORDER BY id LIMIT ?`,
+    `SELECT t.*, m.provenance FROM
+      (SELECT (SELECT value FROM grids_meta WHERE key = 'table_lifetimes') AS provenance) m
+      LEFT JOIN (SELECT id, name, first_audit_id, last_audit_id FROM grids_table_lifetimes
+        WHERE id > ? ORDER BY id LIMIT ?) t ON 1 ORDER BY t.id`,
     [input.after ?? "", limit + 1],
   );
-  // An empty page still reports provenance; a missing marker must never imply complete coverage.
-  const provenance =
-    rows[0]?.provenance ?? (await store.query("SELECT value AS provenance FROM grids_meta WHERE key = 'table_lifetimes'"))[0]?.provenance;
-  const entries = rows.slice(0, limit).map((row) => ({
+  // The left join retains provenance even on an empty page, in the same statement.
+  const found = rows.filter((row) => row.id !== null);
+  const entries = found.slice(0, limit).map((row) => ({
     id: String(row.id),
     name: String(row.name),
     firstAuditId: Number(row.first_audit_id),
     lastAuditId: row.last_audit_id === null ? null : Number(row.last_audit_id),
   }));
-  return { complete: provenance === "1", entries, next: rows.length > limit ? entries.at(-1)!.id : null };
+  return { complete: rows[0]?.provenance === "1", entries, next: found.length > limit ? entries.at(-1)!.id : null };
 }
