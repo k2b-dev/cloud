@@ -55,6 +55,7 @@ const aiNotifications = createAiNotificationService(app.notifications);
 const { api } = createCoreApiRouter({
   codeChatRunner: createChatRunnerRoutes(),
   notifications: notificationSender,
+  accountMails: notificationSender,
   terminalLogins,
   principalSearchTarget: managesAiPrincipalSearchTarget,
 });

@@ -19,9 +19,15 @@ const testCss =
 
 let browser: Browser;
 let bundle: string;
+let delayedSheetBundle: string;
 let markup: string;
 beforeAll(async () => {
-  [bundle, markup, browser] = await Promise.all([demoBundle("../v2-menus"), serverMarkup("../v2-menus"), launchBrowser()]);
+  [bundle, delayedSheetBundle, markup, browser] = await Promise.all([
+    demoBundle("../v2-menus"),
+    demoBundle("../v2-menus", { delaySheet: true }),
+    serverMarkup("../v2-menus"),
+    launchBrowser(),
+  ]);
 }, launchHookMs);
 afterAll(async () => {
   await browser?.close();
@@ -36,14 +42,6 @@ declare global {
     __k2LoadSheet?: () => void;
   }
 }
-const sheetImport = "loading ??= Promise.resolve().then(() => (init_sheet_presentation()";
-const slowSheetBundle = () => {
-  expect(bundle.split(sheetImport).length).toBe(2);
-  return bundle.replace(
-    sheetImport,
-    "loading ??= new Promise((done) => { window.__k2LoadSheet = done; }).then(() => (init_sheet_presentation()",
-  );
-};
 
 const withPage = async (
   run: (page: Page) => Promise<void>,
@@ -62,7 +60,7 @@ const withPage = async (
     await page.setContent(
       `<!doctype html><html lang="de"${theme === "dark" ? ' class="dark"' : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
-    await page.addScriptTag({ content: slowSheet ? slowSheetBundle() : bundle });
+    await page.addScriptTag({ content: slowSheet ? delayedSheetBundle : bundle });
     await page.waitForFunction(() => window.__mounted === true);
     await settled(page);
     await run(page);
@@ -778,3 +776,62 @@ test("tabs at 390 px whose menu count gains a digit measure again without a resi
     { width: 390 },
   );
 });
+
+// #5312: a narrow window with a mouse (a side panel's frame on a wide screen) shows a menu as a sheet; a click on an
+// entry as soon as it shows chooses it, also while the sheet fades in under reduced motion
+for (const reducedMotion of [true, false])
+  for (const [trigger, role, item, deed] of [
+    ["Weitere Aktionen", "menuitem", "Als Vorlage speichern", "template"],
+    ["Antwort", "menuitemradio", "Allen antworten", "kind:all"],
+  ] as const)
+    test(`a mouse in a narrow window: a click on "${item}" as soon as its sheet shows chooses it${reducedMotion ? ", with reduced motion" : ""}`, async () => {
+      await withPage(
+        async (page) => {
+          await page.getByRole("button", { name: trigger }).first().click();
+          await page.locator(menu).waitFor();
+          expect(await page.locator(menu).getAttribute("data-presentation")).toBe("sheet");
+          await page.getByRole(role, { name: item, exact: true }).click();
+          await closed(page, menu);
+          expect(await deeds(page)).toEqual([deed]);
+        },
+        { width: 390, reducedMotion },
+      );
+    });
+
+// #5321: the hold a mouse's press on an entry puts on the sheet ends with that press, however it ends
+const held = (page: Page) => page.evaluate(() => document.querySelector(".k2-menu[data-drawer-no-drag]") !== null);
+const pressEntry = async (page: Page, name: string) => {
+  await page.getByRole("button", { name: "Weitere Aktionen" }).first().click();
+  await page.locator(menu).waitFor();
+  await sheetAtRest(page);
+  const entry = await box(page.getByRole("menuitem", { name, exact: true }));
+  await page.mouse.move(entry.x + entry.width / 2, entry.y + entry.height / 2);
+  await page.mouse.down();
+  expect(await held(page)).toBe(true);
+};
+for (const [end, how] of [
+  ["its release on the entry", "up"],
+  ["its release beside the sheet", "outside"],
+  ["a cancel", "pointercancel"],
+  ["a lost capture", "lostpointercapture"],
+  ["the menu closing", "close"],
+] as const)
+  test(`a mouse's press on an entry holds the sheet still until ${end}`, async () => {
+    await withPage(
+      async (page) => {
+        // an entry that opens its submenu keeps the menu open after the release
+        await pressEntry(page, "Verschieben nach");
+        if (how === "up") await page.mouse.up();
+        if (how === "outside") {
+          await page.mouse.move(195, 40);
+          await page.mouse.up();
+        }
+        if (how === "pointercancel" || how === "lostpointercapture")
+          await page.evaluate((type) => document.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: "mouse" })), how);
+        if (how === "close") await page.keyboard.press("Escape");
+        expect(await held(page)).toBe(false);
+        if (how !== "up" && how !== "outside") await page.mouse.up();
+      },
+      { width: 390 },
+    );
+  });

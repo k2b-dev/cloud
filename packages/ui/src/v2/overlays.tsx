@@ -4,6 +4,7 @@ import { useUiMessages } from "../intl/messages";
 import { createQuestion, type Question, quietFocus, useDialog } from "./behavior/overlays";
 import { OverPage } from "./columns-context";
 import { Icon, Mark, type MarkProps } from "./marks";
+import { safeProps } from "./safe-props";
 import { SectionLevel } from "./section-level";
 
 // The overlays of v2: the behaviour (focus, Escape, placement, keys, the sheet on the phone) comes from the behaviour
@@ -85,7 +86,9 @@ export const usePhone = () => {
  * them (rule 9). While the content scrolls, a hairline shows at the edge behind which more content lies. Focus stays
  * inside, Escape and the close button close it, focus returns to what opened it.
  */
-const DialogRoot = (props: DialogProps) => {
+const DialogRoot = (incoming: DialogProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const t = useUiMessages();
   const phone = usePhone();
   const dialog = useDialog(() => ({
@@ -260,6 +263,11 @@ export type ConfirmOptions = {
   confirm: string;
   /** The words of the other button; "Abbrechen" by default. */
   cancel?: string;
+  /**
+   * Agreeing destroys something that cannot be taken back, such as "Endgültig löschen": the agreeing button is red, as
+   * a destroying entry of a menu is (`MenuItem danger`). Focus still starts on the other button.
+   */
+  danger?: boolean;
 };
 
 /**
@@ -373,7 +381,13 @@ const ConfirmSurface = (props: { question: Question<ConfirmOptions> }) => {
             <parts.Close class="k2-btn" data-k2-part="Button">
               <span class="k2-btn-label">{parts.payload()?.cancel ?? t().cancel}</span>
             </parts.Close>
-            <parts.Close class="k2-btn" data-k2-part="Button" data-variant="primary" value="confirm">
+            <parts.Close
+              class="k2-btn"
+              data-k2-part="Button"
+              data-variant="primary"
+              data-danger={parts.payload()?.danger ? "" : undefined}
+              value="confirm"
+            >
               <span class="k2-btn-label">{parts.payload()?.confirm}</span>
             </parts.Close>
           </div>

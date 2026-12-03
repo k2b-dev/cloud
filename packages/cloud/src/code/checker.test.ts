@@ -57,6 +57,7 @@ beforeAll(async () => {
   for (const [entry, outfile] of [
     ["code-check.ts", "checker.js"],
     ["code-check-worker.ts", "check-worker.js"],
+    ["code-check-analysis.ts", "check-analysis.js"],
   ]) {
     const built = await Bun.build({
       entrypoints: [resolve(import.meta.dir, "../../scripts", entry!)],

@@ -132,7 +132,7 @@ place: [primitives](references/primitives.md).
 | who did what; several people at once (a team, who has access) | `Digest activity`; `Avatar.Stack` | `overview.tsx`, `home.tsx` |
 | a short history beside a number | `Spark`; in a cell `Cells.Cell trend` | `home.tsx` |
 | many like things with columns | `Table`; rows without a bound: `virtual` and `paging` (next release) | `table.tsx` |
-| a large table: select rows, groups, sticky first column | `Table` with `rowKey`, `select`, `group`, `sticky`; `StatusRow selection` | – |
+| a large table: select rows, groups, sticky first column | `Table` with `rowKey`, `select`, `group`, `sticky`; `SelectionBar` | – |
 | rows the person sorts by a column | a column's `sort` (`href` to the sorted page) and the table's `sort` (the column sorted now) | – |
 | a list or table people filter, sort or group; files, photos, pages as a list, a grid and the open one | `defineListQuery` (`@k2b/ui/v2/list-query`), then `FilterBar` in `Pane status` with `results` and `ListOrder` in its `end` (one row; a `StatusRow selection` takes its place while selecting); for files `Table` column `mark` (thumbnail), `Tiles variant="media"` with `select`, `Preview` in the detail, `Nav quota={<NavQuota … />}` | `files.tsx`, `filtered-table.tsx` |
 | filter values that load (people, customers) | a `lookup` field: `FilterBar` opens `Lookup`; in a form, `Lookup` itself | `filtered-table.tsx` |
@@ -196,7 +196,7 @@ place: [primitives](references/primitives.md).
 6. **Link once per screen.** References use quiet underlined `Text href`; overview numbers lead to their target with quiet “›”. States keep their dot, word and tone; their tile/head links. No “›” to content already here, no inner link in a linked row ([rules and API gaps](references/look.md#content-links)). Copy whole-screen recipes.
 7. **Rows share one baseline and at most two type styles** (font, size,
    weight). An accent is colour OR weight, never both; codes use the row
-   font, numbers tabular, units the same size, only quiet; icons centre on
+   font, numbers in a column tabular, units the same size, only quiet; icons centre on
    the text. Names: free width first, then `drop` a secondary column, then wrap between words: two lines are the aim, a longer name wraps and is never cut.
    `drop` is phone-only; the screen chooses columns for data-dependent hiding. Wide tables get `phone(row)` ([row type and wrap gap](references/look.md#4-rows-keep-one-height)).
 8. **Round is what you press; square is what structures.** Buttons, chips,

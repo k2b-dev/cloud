@@ -21,10 +21,16 @@ const testCss =
 
 let browser: Browser;
 let bundle: string;
+let delayedSheetBundle: string;
 let island: string;
 beforeAll(async () => {
   // The bundler resolves the entry beside the behaviour harness; ours lives one folder up in test/.
-  [bundle, island, browser] = await Promise.all([demoBundle("../v2-overlays"), demoBundle("../v2-confirm-island"), launchBrowser()]);
+  [bundle, delayedSheetBundle, island, browser] = await Promise.all([
+    demoBundle("../v2-overlays"),
+    demoBundle("../v2-overlays", { delaySheet: true }),
+    demoBundle("../v2-confirm-island"),
+    launchBrowser(),
+  ]);
 }, launchHookMs);
 afterAll(async () => {
   await browser?.close();
@@ -62,7 +68,7 @@ const withPage = async (
     await page.setContent(
       `<!doctype html><html lang="de"${long ? " data-long" : ""}${two ? " data-two" : ""}${opened ? " data-opened" : ""}${toEnd ? " data-to-end" : ""}${wide ? " data-wide" : ""}${stage ? " data-stage" : ""}${sign ? ` data-sign="${sign === "long" ? "long" : ""}"` : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
-    await page.addScriptTag({ content: slowSheet ? slowSheetBundle() : bundle });
+    await page.addScriptTag({ content: slowSheet ? delayedSheetBundle : bundle });
     // another island with its own copy of the library and no Workspace of its own
     await page.addScriptTag({ content: island });
     await page.waitForFunction(() => window.__mounted === true);
@@ -81,14 +87,6 @@ declare global {
     __k2LoadSheet?: () => void;
   }
 }
-const sheetImport = "loading ??= Promise.resolve().then(() => (init_sheet_presentation()";
-const slowSheetBundle = () => {
-  expect(bundle.split(sheetImport).length).toBe(2);
-  return bundle.replace(
-    sheetImport,
-    "loading ??= new Promise((done) => { window.__k2LoadSheet = done; }).then(() => (init_sheet_presentation()",
-  );
-};
 
 const box = async (locator: Locator) => {
   const found = await locator.boundingBox();
@@ -879,6 +877,20 @@ for (const touch of [false, true])
         expect(await dialog.getAttribute("data-presentation")).not.toBe("sheet");
         expect(await page.evaluate(() => document.activeElement?.textContent?.trim())).toBe("Abbrechen");
         expect(await page.locator('.k2-dialog[data-alert] > [data-slot="head"] .k2-btn').count()).toBe(0);
+        // a question before a deed that destroys: its agreeing button in the colour of wrong, its words readable
+        const agree = await page
+          .getByRole("alertdialog")
+          .getByRole("button", { name: "Löschen", exact: true })
+          .evaluate((button) => {
+            const probe = document.createElement("i");
+            probe.style.color = "var(--k2-bad)";
+            button.append(probe);
+            const bad = getComputedStyle(probe).color;
+            probe.remove();
+            const style = getComputedStyle(button);
+            return { background: style.backgroundColor === bad, words: style.color !== style.backgroundColor };
+          });
+        expect(agree).toEqual({ background: true, words: true });
         expect(await problems(page, ".k2-dialog")).toEqual([]);
         // a press outside does not answer
         await page.mouse.click(4, 4);

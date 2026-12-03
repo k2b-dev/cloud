@@ -235,6 +235,85 @@ test("the phone sheet shows the page's 40 entries before the island runs, and ev
   }
 });
 
+test("two entries with the same words have different names in the phone menu, before and after the island runs", async () => {
+  const dom = createDomTestHarness();
+  delegateEvents(["click"], dom.document);
+  const { default: V2WorkspaceNavigation } = await import("./V2WorkspaceNavigation");
+  const { openCloudMobileMenu } = await import("./MobileNavigation");
+  const groups: NavGroup[] = [
+    {
+      label: "Betrieb",
+      items: [
+        { label: "Apps", icon: "apps", href: "/admin/apps" },
+        { label: "Ausgehende Mail", icon: "mail", href: "/admin/outgoing-mail" },
+        {
+          label: "Apps",
+          spokenLabel: "Apps, Ausgehende Mail 2",
+          icon: "apps",
+          href: "/admin/outgoing-mail?sec=apps",
+          nested: true,
+          count: 2,
+        },
+      ],
+    },
+  ];
+  // the server's snapshot as V2WorkspaceNavigation.render.test reads it
+  const script = dom.document.createElement("script");
+  script.type = "application/json";
+  script.setAttribute("data-cloud-workspace-navigation", "");
+  script.textContent = JSON.stringify({
+    label: "Administration",
+    items: [
+      {
+        id: "group:0",
+        label: "Betrieb",
+        section: true,
+        children: [
+          { id: "/admin/apps", label: "Apps", icon: "ti ti-apps", href: "/admin/apps" },
+          {
+            id: "/admin/outgoing-mail",
+            label: "Ausgehende Mail",
+            icon: "ti ti-mail",
+            href: "/admin/outgoing-mail",
+            disclosure: false,
+            children: [
+              {
+                id: "/admin/outgoing-mail?sec=apps",
+                label: "Apps",
+                spokenLabel: "Apps, Ausgehende Mail 2",
+                icon: "ti ti-apps",
+                badge: 2,
+                href: "/admin/outgoing-mail?sec=apps",
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+  dom.document.body.append(script);
+  const menu = openCloudMobileMenu({ apps: [], legalLinks: [] });
+  let page: (() => void) | undefined;
+  // what a screen reader calls each link: its spoken name, or its words with the count
+  const names = () =>
+    [...dom.document.querySelectorAll("dialog .k2b-navigation a[href]")].map(
+      (link) => link.getAttribute("aria-label") ?? link.textContent?.replace(/\s+/g, " ").trim(),
+    );
+  try {
+    await Bun.sleep(20);
+    expect(names()).toEqual(["Apps", "Ausgehende Mail", "Apps, Ausgehende Mail 2"]);
+    page = render(() => <V2WorkspaceNavigation label="Administration" groups={groups} />, dom.root);
+    await Bun.sleep(20);
+    expect(names()).toEqual(["Apps", "Ausgehende Mail", "Apps, Ausgehende Mail 2"]);
+  } finally {
+    window.dispatchEvent(new Event("pagehide"));
+    await menu;
+    page?.();
+    script.remove();
+    dom.cleanup();
+  }
+});
+
 test("a tree group keeps its loaded places: a place with children folds them behind its own link, open on the way to the open one", async () => {
   const dom = createDomTestHarness();
   const { default: V2WorkspaceNavigation } = await import("./V2WorkspaceNavigation");

@@ -47,7 +47,7 @@ beforeAll(async () => {
   const global = await Bun.build({ entrypoints: [resolve(ui, "../../styles.css")], plugins: [tailwind] });
   if (!global.success || !global.outputs[0]) throw new AggregateError(global.logs, "Global stylesheet build failed");
   const globalCss = await global.outputs[0].text();
-  const fonts = await Bun.file(resolve(ui, "dist/plex.css")).text();
+  const fonts = await Bun.file(resolve(ui, "dist/onest.css")).text();
   const icons = await Bun.file(resolve(ui, "dist/tabler.css")).text();
   const style = await Bun.file(resolve(import.meta.dir, "../src/style.css")).text();
   server = Bun.serve({

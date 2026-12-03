@@ -566,11 +566,15 @@ cld --json mail calendar preview <message-id> --mailbox <mailbox-id>
 cld --json mail calendar import <message-id> --mailbox <mailbox-id> --space <space-id>
 ```
 
-Prepare an editable response draft only after the invitation is linked in Spaces. Supply a stable retry key in unattended work so a retry cannot create a second draft:
+Prepare an editable response draft with `--space`, the mailbox calendar default,
+or the invitation's existing linked Space. Mail imports the invitation there
+before creating the response and checks current write access. Supply a stable
+retry key in unattended work so a retry cannot create a second draft:
 
 ```bash
 cld --json mail calendar respond <message-id> \
   --mailbox <mailbox-id> \
+  --space <space-id> \
   --status accepted \
   --idempotency-key 57f87971-ef19-4e2f-ad25-4263fa94808a
 ```

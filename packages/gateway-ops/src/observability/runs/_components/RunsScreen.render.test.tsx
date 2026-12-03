@@ -135,16 +135,21 @@ describe("the runs list on the server", () => {
     expect(render("window=2d").text).toContain("window=2d");
   });
 
-  test("a kind whose store does not answer is named in red, and the other kinds still show their runs", () => {
+  test("a kind whose store does not answer offers Retry, and the other kinds still show their runs", () => {
     const html = renderToString(() => createComponent(RunsScreenFixture, { search: "", data: "storefailed" })).replace(
       /<svg[\s\S]*?<\/svg>/g,
       "",
     );
     const body = parser.parseFromString(html, "text/html").body;
-    const notice = [...body.querySelectorAll('[data-k2-part="Notice"]')].find((element) =>
+    const notice = [...body.querySelectorAll('[data-k2-part="Notice"][data-tone="bad"]')].find((element) =>
       element.textContent?.includes("Zustellungen waren nicht lesbar"),
     );
-    expect(notice?.getAttribute("data-tone")).toBe("bad");
+    expect(notice?.getAttribute("role")).toBe("alert");
+    expect(notice?.textContent).toContain("Erneut versuchen");
+    expect(notice?.textContent).toContain("Die anderen Arten zeigen, was sie haben.");
+    const onlyKind = renderToString(() => createComponent(RunsScreenFixture, { search: "kind=delivery", data: "storefailed" }));
+    expect(onlyKind).toContain("Zustellungen waren nicht lesbar.");
+    expect(onlyKind).not.toContain("Die anderen Arten zeigen, was sie haben.");
     for (const element of body.querySelectorAll("*")) element.after(" ");
     const text = body.textContent?.replace(/\s+/g, " ") ?? "";
     expect(text).toContain("Jobs");

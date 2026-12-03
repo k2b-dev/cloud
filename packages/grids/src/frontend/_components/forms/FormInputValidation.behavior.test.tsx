@@ -50,7 +50,7 @@ for (const surface of ["public", "signed-in"]) {
       const dispose = render(
         () =>
           surface === "public"
-            ? createComponent(PublicForm, { ...formProps, publicToken: "TOKEN1", recipient: "Cloud" })
+            ? createComponent(PublicForm, { ...formProps, publicToken: "TOKEN1", visitor: null, signature: "first", recipient: "Cloud" })
             : createComponent(Form, { ...formProps, submitUrl: "/save" }),
         dom.root,
       );

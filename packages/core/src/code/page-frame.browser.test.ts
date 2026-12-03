@@ -609,7 +609,7 @@ test("the optional kit styles the page on v2 tokens in both themes", async () =>
         font: getComputedStyle(document.body).fontFamily,
       }));
     expect(await look()).toMatchObject({ primary: "rgb(37, 99, 235)", badge: "rgb(4, 120, 87)", surface: "rgb(255, 255, 255)" });
-    expect((await look()).font).toContain("IBM Plex Sans");
+    expect((await look()).font).toContain("Onest");
     await page.evaluate(() => document.documentElement.classList.replace("light", "dark"));
     await frame().waitForFunction(() => getComputedStyle(document.body).backgroundColor === "rgb(17, 21, 27)");
     expect((await look()).badge).toBe("rgb(110, 231, 183)");

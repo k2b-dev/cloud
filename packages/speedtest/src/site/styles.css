@@ -1,9 +1,10 @@
-@import "@k2b/ui/fonts/plex.css";
+@import "@k2b/ui/fonts/onest.css";
 @import "@k2b/ui/icons/tabler.css";
 @import "@k2b/ui/v2.css";
+@import "../ui/speedtest.port.css";
 
 /* The page is one v2 workspace that fills the window. */
 html { color-scheme: light dark; }
 html, body { margin: 0; height: 100%; }
 body { display: flex; background: Canvas; }
-noscript p { margin: 1rem; font: 14px/20px "IBM Plex Sans", system-ui, sans-serif; }
+noscript p { margin: 1rem; font: 14px/20px "Onest", "Onest Fallback", system-ui, sans-serif; }

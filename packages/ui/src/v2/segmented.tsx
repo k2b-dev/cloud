@@ -2,6 +2,7 @@ import { For, Show } from "solid-js";
 import { useSegmented } from "./behavior/segmented";
 import { useField } from "./controls";
 import { Icon } from "./marks";
+import { safeProps } from "./safe-props";
 
 /**
  * A value of a `SegmentedControl`: its words, and a symbol before them where it helps. With `href` the value is an
@@ -35,7 +36,9 @@ export type SegmentedControlProps = {
  * When every value has an `href`, each is a link to its own address, the chosen one marked as current: the choice
  * works without a script and stays in the address, so reload and back keep it.
  */
-export const SegmentedControl = (props: SegmentedControlProps) => {
+export const SegmentedControl = (incoming: SegmentedControlProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const field = useField();
   field?.group();
   if (props.options.length > 0 && props.options.every((option) => option.href !== undefined))

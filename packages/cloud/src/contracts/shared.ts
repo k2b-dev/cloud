@@ -272,6 +272,18 @@ export const ServiceAccountKindSchema = z.enum(["user_delegated", "resource_boun
 export type ServiceAccountKind = z.infer<typeof ServiceAccountKindSchema>;
 export { isAgentServiceAccountKind } from "./service-account-kinds";
 
+/** Minimal server-verified identity of the credential presented to Core. */
+export const RequestIdentitySchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("user"), id: z.uuid(), name: z.string() }),
+  z.object({
+    kind: z.literal("service_account"),
+    id: z.uuid(),
+    name: z.string(),
+    serviceAccountKind: ServiceAccountKindSchema,
+  }),
+]);
+export type RequestIdentity = z.infer<typeof RequestIdentitySchema>;
+
 /**
  * The identifier of a Code service account, as its code page shows it: `code-` and 10 characters. Only this exact
  * form finds the account, and only together with a target the searcher manages.
@@ -383,7 +395,7 @@ export type MessageResponse = z.infer<typeof MessageResponseSchema>;
 export const SignOutOthersResponseSchema = MessageResponseSchema.extend({ signInAgain: z.boolean() });
 export type SignOutOthersResponse = z.infer<typeof SignOutOthersResponseSchema>;
 
-export type MutationResult<T = void> = { ok: true; data: T } | { ok: false; error: string; status: ServiceError["status"] };
+export type MutationResult<T = void> = { ok: true; data: T } | { ok: false; error: string; status: ServiceError["status"]; code?: string };
 
 export const PermissionLevelSchema = z.enum(["none", "read", "write", "admin"]);
 export type PermissionLevel = z.infer<typeof PermissionLevelSchema>;

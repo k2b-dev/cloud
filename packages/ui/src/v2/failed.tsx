@@ -1,3 +1,4 @@
+import { createMemo } from "solid-js";
 import { useUiMessages } from "../intl/messages";
 import { Icon } from "./icon";
 
@@ -22,6 +23,9 @@ export type FailedProps = {
  * the status row instead, without a button; something a person must fix is a `Notice` that names the deed.)
  */
 export const Failed = (props: FailedProps) => {
+  // read here, in its own scope: the button's click reads it outside any owner, where an app's condition would make a
+  // memo on every press (a memo rather than `safeProps`, so the fallback of every island stays this small)
+  const onRetry = createMemo(() => props.onRetry);
   const t = useUiMessages();
   let root: HTMLDivElement | undefined;
   return (
@@ -38,7 +42,7 @@ export const Failed = (props: FailedProps) => {
         onClick={() => {
           // the focus is on the button, which leaves with this state: it goes on to what comes in its place
           if (root?.contains(document.activeElement)) focusWhatComes(root);
-          props.onRetry();
+          onRetry()();
         }}
       >
         <Icon name="refresh" />

@@ -281,6 +281,10 @@ type Scene = {
   panel?: { width: number; collapsed: boolean };
   /** Gustav works on a plan of five tasks, and two messages wait in the queue (mockup v2-assistant-panel-tabs, busy). */
   busy?: boolean;
+  /** The page's colour scheme; light by default. */
+  theme?: "light" | "dark";
+  /** The Code list's fixture state, such as a Code that writes to its own chat. */
+  apps?: import("../code-overview.fixture").AppsState;
 };
 
 /** The plan Gustav works on in the busy scene: two tasks done, one running, two open (mockup "Aufgaben 2 von 5"). */
@@ -546,7 +550,11 @@ const propsOf = (scene: Scene, url: URL) => {
     ...(url.searchParams.get("approvals") === "1" ? { initialAutomations: scene.waiting ? FIXTURE_AUTOMATIONS : [] } : {}),
     code:
       url.pathname === "/app/assistant/code" || url.searchParams.get("code") === "1"
-        ? { has: true, open: true, page: myAppsFixture(state === "worst" ? "schlimm" : state === "empty" ? "leer" : "normal").initial }
+        ? {
+            has: true,
+            open: true,
+            page: myAppsFixture(scene.apps ?? (state === "worst" ? "schlimm" : state === "empty" ? "leer" : "normal")).initial,
+          }
         : url.pathname.startsWith("/app/assistant/code/")
           ? { has: true, open: true, detail: codeProjectOf(url) }
           : { has: true, open: false },
@@ -597,7 +605,7 @@ beforeAll(async () => {
       return output.outputs[0]!.text();
     }),
   );
-  const fonts = ["plex.css", "tabler.css"]
+  const fonts = ["onest.css", "tabler.css"]
     .map((file) => readFileSync(resolve(ui, "dist", file), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, "url($1/ui/"))
     .join("\n");
   const v2Css = readFileSync(fileURLToPath(import.meta.resolve("@k2b/ui/v2.css")), "utf8");
@@ -622,7 +630,7 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
     isMobile: view.touch,
     hasTouch: view.touch,
     reducedMotion: "reduce",
-    colorScheme: "light",
+    colorScheme: scene.theme ?? "light",
     locale: "de",
     timezoneId: "Europe/Berlin",
   });
@@ -648,7 +656,7 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
       return route.fulfill({
         contentType: "text/html; charset=utf-8",
         body:
-          `<!doctype html><html lang="de" class="light"><head><meta charset="utf-8">` +
+          `<!doctype html><html lang="de" class="${scene.theme ?? "light"}"><head><meta charset="utf-8">` +
           `<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/harness.css"></head>` +
           `<body class="k2b-ui app-accent-scope" data-k2b-primary="ai" style="margin:0;${colors}"><div id="root"></div>` +
           `<script>window.assistantV2Harness = ${JSON.stringify(harness).replace(/</g, "\\u003c")};</script>` +
@@ -893,7 +901,7 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
     if (url.pathname === "/branding/logo")
       return route.fulfill({
         contentType: "image/svg+xml",
-        body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#0b0b0c"/><text x="16" y="21" text-anchor="middle" font-family="IBM Plex Sans, system-ui, sans-serif" font-size="14" font-weight="600" fill="#ffffff">C</text></svg>',
+        body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#0b0b0c"/><text x="16" y="21" text-anchor="middle" font-family="Onest, system-ui, sans-serif" font-size="14" font-weight="600" fill="#ffffff">C</text></svg>',
       });
     unanswered.push(`${method} ${url.pathname}`);
     return route.fulfill({ status: 404, json: { message: "Not found" } });
@@ -1386,7 +1394,7 @@ describe("Assistant on v2", () => {
     [wide, "/app/assistant"],
     [panelViews[1]!, "/app/assistant/panel"],
   ] as const)
-    test(`${view.name}: a Skill's link opens that Skill's editor once, and the address forgets it`, async () => {
+    test(`${view.name}: a Skill's link opens that Skill's editor once, the address forgets it, and Cancel leads to the Skills`, async () => {
       const { context, page, errors } = await open(view, `${path}?skill=skill-0`, {});
       try {
         // Its editor, with that Skill's own name.
@@ -1398,6 +1406,145 @@ describe("Assistant on v2", () => {
           ].some((field) => field.value === "angebote-pruefen"),
         );
         expect(new URL(page.url()).searchParams.has("skill")).toBe(false);
+        // Cancel leaves the editor for the list of Skills in the same dialog, also in the side panel, where no settings
+        // page stands behind it; the list opens a Skill again.
+        const dialog = page.locator("dialog[open], [role=dialog]").last();
+        await dialog.getByRole("button", { name: "Abbrechen", exact: true }).click();
+        await dialog.getByRole("searchbox", { name: "Skills durchsuchen" }).or(dialog.getByLabel("Skills durchsuchen")).first().waitFor();
+        await dialog.locator('[data-skill="skill-0"]').waitFor();
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  // The Skill link's dialog places the focus once the next view's data is there, leaves it where the person moved it
+  // while that loaded, can be closed from its list, and asks before Escape throws away a change; page and panel.
+  for (const [view, path] of [
+    [wide, "/app/assistant"],
+    [panelViews[1]!, "/app/assistant/panel"],
+  ] as const)
+    test(`${view.name}: a Skill's link keeps the focus between editor and list, closes from the list, and Escape asks first`, async () => {
+      const { context, page, errors } = await open(view, `${path}?skill=skill-0`, {});
+      try {
+        let saves = 0;
+        // Reads the test holds back: the list's, and the editor's when it opens from the list.
+        let holdList = false;
+        let holdEditor = false;
+        let releaseList = () => {};
+        let releaseEditor = () => {};
+        await page.route(`${ORIGIN}/api/ai/skills`, async (route) => {
+          if (route.request().method() === "GET" && holdList)
+            await new Promise<void>((resolve) => {
+              releaseList = resolve;
+            });
+          return route.fallback();
+        });
+        await page.route(`${ORIGIN}/api/ai/skills/skill-0`, async (route) => {
+          if (route.request().method() === "GET" && holdEditor)
+            await new Promise<void>((resolve) => {
+              releaseEditor = resolve;
+            });
+          if (route.request().method() !== "PUT") return route.fallback();
+          saves++;
+          const body = route.request().postDataJSON() as { name: string; description: string; instructions: string };
+          return route.fulfill({
+            json: { skill: { ...FIXTURE_SKILLS[0], ...body, revision: 2, extraFrontmatter: {}, references: [] } },
+          });
+        });
+        const dialog = page.locator("dialog[open], [role=dialog]").last();
+        const name = dialog.locator("input").first();
+        const focused = () =>
+          page.evaluate(() => ({
+            skill: document.activeElement?.getAttribute("data-skill") ?? null,
+            value: (document.activeElement as HTMLInputElement | null)?.value ?? null,
+            tag: document.activeElement?.tagName ?? null,
+          }));
+        // Opened by the link: the focus is in the name field before anyone types.
+        await page.waitForFunction(
+          () => document.activeElement?.tagName === "INPUT" && (document.activeElement as HTMLInputElement).value === "angebote-pruefen",
+        );
+        // Escape with a change asks first; keeping the change keeps the editor and the words.
+        await name.fill("angebote-pruefen-neu");
+        await page.keyboard.press("Escape");
+        const question = page
+          .getByRole("alertdialog")
+          .or(page.locator("dialog[open]").filter({ hasText: "Ungespeicherte Änderungen" }))
+          .last();
+        await question.getByText("Ungespeicherte Änderungen verwerfen?").waitFor();
+        await question.getByRole("button", { name: "Abbrechen" }).click();
+        await question.waitFor({ state: "detached" });
+        expect(await name.inputValue()).toBe("angebote-pruefen-neu");
+        // Cancel (after discarding the change) leads to the list; the focus waits for the list's answer and then lands on
+        // the Skill that was open.
+        holdList = true;
+        await dialog.getByRole("button", { name: "Abbrechen", exact: true }).click();
+        await page.getByRole("button", { name: "Verwerfen" }).click();
+        await dialog.getByRole("heading", { name: "Skills" }).waitFor();
+        await page.waitForTimeout(300);
+        expect((await focused()).skill).toBeNull();
+        holdList = false;
+        releaseList();
+        await page.waitForFunction(() => document.activeElement?.getAttribute("data-skill") === "skill-0");
+        // The list's Skill opens the editor again. While it loads the person moves the focus to the close button; when the
+        // editor stands, the focus stays where they put it.
+        holdEditor = true;
+        await page.locator('[data-skill="skill-0"]').click();
+        await page.waitForTimeout(200);
+        // The pressed row went away, so the focus rests on nothing; Tab puts it on the dialog's first stop.
+        await page.keyboard.press("Tab");
+        const moved = await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 80) ?? null);
+        expect(moved).not.toContain("<body");
+        holdEditor = false;
+        releaseEditor();
+        await page.waitForFunction(() =>
+          [...document.querySelectorAll<HTMLInputElement>("dialog input, [role=dialog] input")].some(
+            (field) => field.value === "angebote-pruefen",
+          ),
+        );
+        await page.waitForTimeout(300);
+        expect(await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 80) ?? null)).toBe(moved);
+        // Save leads to the list too, with the focus on the saved Skill.
+        await name.fill("angebote-pruefen");
+        const description = dialog.locator("textarea, input").nth(1);
+        await description.fill("Prüft jedes Angebot vor dem Versand.");
+        // The editor's own button, not the Markdown toolbar's "Speichern".
+        await dialog.getByRole("button", { name: "Skill speichern", exact: true }).click();
+        await page.waitForFunction(() => document.activeElement?.getAttribute("data-skill") === "skill-0");
+        expect(saves).toBe(1);
+        // The list has its own close button; the page stays.
+        await dialog.getByRole("button", { name: "Schließen", exact: true }).click();
+        await page.locator('[data-skill="skill-0"]').waitFor({ state: "detached" });
+        await page.locator(".k2b-chat-composer").waitFor({ state: "visible" });
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  // A list read that fails in the Skill link's dialog says so in place with its retry; after the retry the focus lands
+  // once on the Skill that was open.
+  for (const [view, path] of [
+    [wide, "/app/assistant"],
+    [panelViews[1]!, "/app/assistant/panel"],
+  ] as const)
+    test(`${view.name}: a Skill link's list that could not be read says so, and its retry leads to the Skill`, async () => {
+      const { context, page, errors } = await open(view, `${path}?skill=skill-0`, {});
+      try {
+        let failures = 1;
+        await page.route(`${ORIGIN}/api/ai/skills`, (route) => {
+          if (route.request().method() === "GET" && failures > 0) {
+            failures--;
+            return route.fulfill({ status: 503, json: { code: "BUSY", message: "busy" } });
+          }
+          return route.fallback();
+        });
+        const dialog = page.locator("dialog[open], [role=dialog]").last();
+        await page.waitForFunction(
+          () => document.activeElement?.tagName === "INPUT" && (document.activeElement as HTMLInputElement).value === "angebote-pruefen",
+        );
+        await dialog.getByRole("button", { name: "Abbrechen", exact: true }).click();
+        await dialog.getByText("Skills konnten nicht geladen werden").first().waitFor();
+        await dialog.getByRole("button", { name: "Erneut versuchen" }).click();
+        await page.waitForFunction(() => document.activeElement?.getAttribute("data-skill") === "skill-0");
         expect(errors).toEqual([]);
       } finally {
         await context.close();
@@ -1489,6 +1636,189 @@ describe("Assistant on v2", () => {
           await context.close();
         }
       }, 60_000);
+  // Automationen als Code v5, a-apps: a Code that writes to its own chat names it in its row, inside the row at every
+  // width; a missing chat says it needs the person. (Held by the v1 list's surface test until that list went.)
+  for (const view of [wide, phone])
+    for (const apps of ["chat", "chat-fehlt"] as const)
+      for (const theme of ["light", "dark"] as const)
+        test(`${view.name} ${theme}: a Code's row names its chat (${apps}) inside the row`, async () => {
+          const { context, page, errors } = await open(view, "/app/assistant/code", { open: false, now: APPS_NOW, apps, theme });
+          try {
+            const row = page.locator('a[href="/app/assistant/code/c_brief1"]:visible').first();
+            await row.waitFor();
+            await settled(page);
+            // The link stands over its row (a table row on wide screens, two lines on the phone); the row carries the words.
+            const line = await row.evaluate((link) => {
+              const element = link.closest("tr, [role=row], li") ?? link.parentElement!;
+              const words = [...element.querySelectorAll("*")].find(
+                (node) => node.children.length === 0 && /in\u00a0„Morgenbriefing“|Chat fehlt/.test(node.textContent ?? ""),
+              );
+              const rect = words?.getBoundingClientRect();
+              return rect ? { right: rect.right, row: element.getBoundingClientRect().right } : null;
+            });
+            expect(line).not.toBeNull();
+            expect(line!.right).toBeLessThanOrEqual(line!.row + 0.5);
+            // The state says it needs the person, visible at every width: the phone's row shows it under the name.
+            if (apps === "chat-fehlt") await page.locator(".cp-state:visible", { hasText: "Braucht dich" }).first().waitFor();
+            expect(await layoutProblems(page)).toEqual([]);
+            await shoot(page, `${view.name}-${theme}-code-list-${apps}`);
+            expect(errors).toEqual([]);
+          } finally {
+            await context.close();
+          }
+        }, 60_000);
+  // An automation that needs a chat offers its way out in its row: reachable by keyboard, named by its action and its
+  // automation, and inside the row at every width. (Held by the v1 page's surface test until that page went.)
+  for (const view of [wide, phone])
+    test(`${view.name}: Choose a chat is a keyboard stop named by its automation, inside its row`, async () => {
+      const { context, page, errors } = await open(view, "/app/assistant?approvals=1", { waiting: true });
+      try {
+        const choose = page.getByRole("link", { name: "Chat wählen … Wochenbericht Vertrieb" });
+        await choose.waitFor();
+        await choose.focus();
+        expect(await choose.evaluate((element) => document.activeElement === element)).toBe(true);
+        await settled(page);
+        const fits = await choose.evaluate((link) => {
+          const row = link.closest('[data-k2-part="Row"]')!.getBoundingClientRect();
+          const own = link.getBoundingClientRect();
+          return own.left >= row.left - 0.5 && own.right <= row.right + 0.5 && own.top >= row.top - 0.5 && own.bottom <= row.bottom + 0.5;
+        });
+        expect(fits).toBe(true);
+        // An archived chat is restored right in its row; choosing another is the row's own link to the Code.
+        const restore = page.getByRole("button", { name: "Chat wiederherstellen Mahnungen vorbereiten" });
+        await restore.waitFor();
+        expect(await page.locator('a[href="/app/assistant/code/c_mahn01"]').count()).toBeGreaterThan(0);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  // The dialogs of a message's actions are Cloud's v2 dialogs on Gustav's v2 frames; the phone app keeps the v1 ones.
+  for (const view of [wide, phone])
+    test(`${view.name}: a message's dialogs are v2, keep a failed send open with a way to try again, and give the focus back`, async () => {
+      const { context, page, errors } = await open(view, "/app/assistant", {});
+      try {
+        let feedbackCalls = 0;
+        await page.route(`${ORIGIN}/api/ai/conversations/*/messages/*/feedback`, (route) =>
+          ++feedbackCalls === 1
+            ? route.fulfill({ status: 503, json: { code: "BUSY", message: "busy" } })
+            : route.fulfill({ json: { feedback: { rating: "down", reasons: ["incomplete"], comment: null, updatedAt: FIXTURE_NOW } } }),
+        );
+        let forkCalls = 0;
+        await page.route(`${ORIGIN}/api/ai/conversations/*/messages/*/fork`, (route) => {
+          forkCalls++;
+          return route.fulfill({ status: 503, json: { code: "BUSY", message: "busy" } });
+        });
+        // Sending a message again answers with the new message, which replaces the one that opened the dialog.
+        await page.route(`${ORIGIN}/api/ai/conversations/*/messages/*/retry`, (route) =>
+          route.fulfill({
+            json: {
+              turn: { id: "turn-again", status: "running" },
+              message: {
+                ...FIXTURE_MESSAGES[0]!,
+                id: "again1",
+                shortId: "again1",
+                seq: 1,
+                message: { role: "user", content: [{ type: "text", text: "Bitte prüfe die Rechnung 2026-118 noch einmal." }] },
+              },
+            },
+          }),
+        );
+        // The server's words and codes ("busy", "BUSY") never stand as text; the dialog says the failure once.
+        const rawCode = () => page.getByText(/^busy$/i).count();
+        const dialog = page.locator('[data-k2-part="Dialog"]');
+        const shownAndFocused = async (title: string) => {
+          await dialog.getByRole("heading", { name: title }).waitFor();
+          expect(await dialog.count()).toBe(1);
+          expect(await dialog.evaluate((node) => node.contains(document.activeElement))).toBe(true);
+          expect(await page.locator(".k2b-panel-dialog, [data-panel-dialog]").count()).toBe(0);
+        };
+        const answer = page.locator(".k2b-chat-message").filter({ hasText: "Rechnung und Angebot verglichen" }).first();
+        await answer.hover();
+
+        // "Verbesserungswürdig": the send fails first, the dialog stays with the reason and tries again with its primary.
+        const improve = answer.getByRole("button", { name: "Verbesserungswürdig", exact: true });
+        await improve.focus();
+        await page.keyboard.press("Enter");
+        await shownAndFocused("Hilf, diese Antwort zu verbessern");
+        const send = dialog.getByRole("button", { name: "Feedback senden" });
+        expect(await send.isDisabled()).toBe(true);
+        await dialog.getByText("Unvollständig", { exact: true }).click();
+        await send.click();
+        await dialog.locator('[data-k2-part="Notice"]').waitFor();
+        await settled(page);
+        expect(await rawCode()).toBe(0);
+        await shoot(page, `${view.name}-message-feedback-failed`);
+        await dialog.getByRole("button", { name: "Noch einmal versuchen" }).click();
+        await dialog.waitFor({ state: "detached" });
+        expect(feedbackCalls).toBe(2);
+        await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label")?.startsWith("Negative Bewertung") ?? false);
+
+        // "Details zur Antwort" from the menu "Mehr": its facts in sections; Escape gives the focus back to the menu.
+        const more = answer.getByRole("button", { name: "Mehr", exact: true });
+        await more.click();
+        await page.getByRole("menuitem", { name: "Details zur Antwort" }).click();
+        await shownAndFocused("Details zur Antwort");
+        expect(await dialog.locator('[data-k2-part="Facts"]').count()).toBeGreaterThan(1);
+        await settled(page);
+        await shoot(page, `${view.name}-message-info`);
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "detached" });
+        await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Mehr");
+
+        // "In neuem Chat fortsetzen": a proposed name; a failed start says so at the field and keeps it.
+        await more.click();
+        await page.getByRole("menuitem", { name: "In neuem Chat fortsetzen" }).click();
+        await shownAndFocused("In neuem Chat fortsetzen");
+        const name = dialog.getByRole("textbox", { name: "Name des Chats" });
+        expect(await name.inputValue()).not.toBe("");
+        await dialog.getByRole("button", { name: "Chat erstellen" }).click();
+        await dialog.locator('[data-k2-part="Notice"]').getByText("Der neue Chat konnte nicht erstellt werden.").waitFor();
+        await settled(page);
+        expect(await rawCode()).toBe(0);
+        // The server failed, not the name: the field stays as it was.
+        expect(await name.getAttribute("aria-invalid")).not.toBe("true");
+        await shoot(page, `${view.name}-message-fork-failed`);
+        // Enter with an emptied name sends nothing, as the disabled button does.
+        const before = forkCalls;
+        await name.fill("");
+        await name.press("Enter");
+        await page.waitForTimeout(200);
+        expect(forkCalls).toBe(before);
+        expect(
+          await dialog
+            .getByRole("button", { name: "Noch einmal versuchen" })
+            .or(dialog.getByRole("button", { name: "Chat erstellen" }))
+            .isDisabled(),
+        ).toBe(true);
+        await dialog.getByRole("button", { name: "Abbrechen" }).click();
+        await dialog.waitFor({ state: "detached" });
+
+        // "Bearbeiten und neu senden" on the person's message: its words to change.
+        const own = page.locator(".k2b-chat-message").filter({ hasText: "Bitte prüfe die Rechnung 2026-118" }).first();
+        await own.hover();
+        await own.getByRole("button", { name: "Bearbeiten und neu senden", exact: true }).click();
+        await shownAndFocused("Bearbeiten und neu senden");
+        expect(await dialog.getByRole("textbox", { name: "Nachricht" }).inputValue()).toContain("Rechnung 2026-118");
+        await settled(page);
+        await shoot(page, `${view.name}-message-edit`);
+        // Sent again: the old message gives way, and the focus goes to the new message's action, never to the page.
+        await dialog.getByRole("textbox", { name: "Nachricht" }).fill("Bitte prüfe die Rechnung 2026-118 noch einmal.");
+        await dialog.getByRole("button", { name: "Neu senden" }).click();
+        await dialog.waitFor({ state: "detached" });
+        await page.getByText("Bitte prüfe die Rechnung 2026-118 noch einmal.").waitFor();
+        await page.waitForFunction(() => {
+          const now = document.activeElement;
+          return (
+            now !== document.body &&
+            (now?.getAttribute("aria-label") === "Bearbeiten und neu senden" || now?.closest(".k2b-chat-composer") !== null)
+          );
+        });
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
   test("1440 and 390: a chat with nothing to show has no panel and no row above it", async () => {
     for (const view of [wide, phone]) {
       const { context, page } = await open(view, "/app/assistant", {});
@@ -1817,12 +2147,95 @@ describe("Assistant on v2", () => {
     }
   }, 90_000);
 
-  test("a chat is renamed in its settings from its row's menu in the sidebar", async () => {
+  // The chat's settings are a v2 dialog: its name, description and pin, how search finds it. A failed save keeps the
+  // dialog with the reason; the saved chat says so, and the focus goes back to the chat's menu.
+  test("a chat is renamed in its v2 settings from its row's menu, a failed save stays with its reason", async () => {
     const { context, page, errors } = await open(wide, "/app/assistant");
     try {
+      let saves = 0;
+      await page.route(`${ORIGIN}/api/ai/conversations/*/enrichment`, (route) =>
+        route.fulfill({
+          json: {
+            status: { enrichedAt: FIXTURE_NOW, dirty: false, keywords: ["Rechnung", "Angebot", "Montage"] },
+            runs: [
+              {
+                id: "run1",
+                status: "ok",
+                trigger: "auto",
+                modelId: "m",
+                durationMs: 1840,
+                keywordsCount: 3,
+                titleUpdated: false,
+                error: null,
+                createdAt: FIXTURE_NOW,
+              },
+            ],
+          },
+        }),
+      );
+      await page.route(`${ORIGIN}/api/ai/conversations/${FIXTURE_OPEN_ID}`, (route) => {
+        if (route.request().method() !== "PATCH") return route.fallback();
+        saves++;
+        // An unknown code first, then a chat that is gone: the server's words are English and stay out.
+        if (saves === 1) return route.fulfill({ status: 503, json: { code: "BUSY", message: "busy" } });
+        if (saves === 2) return route.fulfill({ status: 404, json: { code: "NOT_FOUND", message: "Conversation not found" } });
+        const body = route.request().postDataJSON() as { title: string };
+        const chat = fixtureConversations("usual").find((each) => each.id === FIXTURE_OPEN_ID)!;
+        return route.fulfill({ json: { ...chat, title: body.title } });
+      });
       await openChatMenu(page);
       await page.getByRole("menuitem", { name: "Chat bearbeiten …" }).click();
-      await page.getByRole("textbox", { name: "Name" }).waitFor();
+      const dialog = page.locator('[data-k2-part="Dialog"]');
+      await dialog.getByRole("heading", { name: "Chat-Einstellungen" }).waitFor();
+      // The chat's menu closed as the settings opened; it does not wait open behind them.
+      await page.getByRole("menu").waitFor({ state: "detached" });
+      const name = dialog.getByRole("textbox", { name: "Name" });
+      await dialog.getByText("Rechnung", { exact: true }).waitFor();
+      await settled(page);
+      await shoot(page, "1440-chat-settings");
+      expect(await dialog.getByRole("button", { name: "Speichern" }).isDisabled()).toBe(true);
+      await name.fill("Rechnung 2026-118 geprüft");
+      await dialog.getByRole("button", { name: "Speichern" }).click();
+      // The notice says the failure in the page's words: alone for a code it does not know, with the reason for one it does.
+      const notice = dialog.locator('[data-k2-part="Notice"]');
+      await notice.getByText("Der Chat konnte nicht gespeichert werden.", { exact: false }).waitFor();
+      expect((await notice.textContent())?.trim()).toBe("Der Chat konnte nicht gespeichert werden. Deine Änderungen sind noch da.");
+      await dialog.getByRole("button", { name: "Speichern" }).click();
+      await notice.getByText("Diesen Chat gibt es nicht mehr.", { exact: false }).waitFor();
+      expect(await notice.textContent()).not.toContain("not found");
+      expect(await name.inputValue()).toBe("Rechnung 2026-118 geprüft");
+      await settled(page);
+      await shoot(page, "1440-chat-settings-failed");
+      await dialog.getByRole("button", { name: "Speichern" }).click();
+      await dialog.waitFor({ state: "detached" });
+      expect(saves).toBe(3);
+      await page.getByText("Chat gespeichert").first().waitFor();
+      await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label")?.startsWith("Aktionen für ") ?? false);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a Project's chat is archived from its settings after a red question that names the discarded queue", async () => {
+    const { context, page, errors, posted } = await open(wide, "/app/assistant?project=Prj03", { open: false });
+    try {
+      const pane = page.locator('[data-k2-part="Pane"][aria-label="Buchhaltung 2026"]');
+      await pane.getByRole("button", { name: "Aktionen für „Rechnung 2026-118 prüfen“" }).click();
+      await page.getByRole("menuitem", { name: "Rechnung 2026-118 prüfen bearbeiten" }).click();
+      const dialog = page.locator('[data-k2-part="Dialog"]');
+      await dialog.getByRole("heading", { name: "Chat-Einstellungen" }).waitFor();
+      await dialog.getByRole("button", { name: "Weitere Aktionen" }).click();
+      await page.getByRole("menuitem", { name: "Chat archivieren" }).click();
+      // Its queue is not known here, so the question says waiting messages go, and its button is red.
+      const question = page.getByRole("alertdialog");
+      await question.getByText("Wartende Nachrichten werden verworfen.", { exact: false }).waitFor();
+      const yes = question.getByRole("button", { name: "Chat archivieren" });
+      expect(await yes.getAttribute("data-danger")).toBe("");
+      await yes.click();
+      await question.waitFor({ state: "detached" });
+      await page.getByText("Chat archiviert").first().waitFor();
+      expect(posted.filter((entry) => /^\/api\/ai\/conversations\/[^/]+\/archive$/.test(entry.path))).toHaveLength(1);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

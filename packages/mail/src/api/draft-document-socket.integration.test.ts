@@ -36,7 +36,7 @@ import * as draftDocumentService from "../service/draft-documents";
 import { acceptDraftDocumentUpdate, mailDraftDocumentLog, readDraftDocument } from "../service/draft-documents";
 import { discardDraft, getDraft, MAX_DRAFT_RECOVERY_COPIES, recoverDraftDocumentRest } from "../service/drafts";
 import { localizeMailError } from "../service/error-messages";
-import { enqueueMailInvalidation, mailLive } from "../service/live";
+import { mailLive } from "../service/live";
 import { createMailbox } from "../service/mailboxes";
 import { cancelScheduledSend } from "../service/scheduled-sends";
 import { respondDraftDocumentRead } from "./draft-document-read";
@@ -1021,6 +1021,18 @@ suite("Mail document socket with real SQL, retained topic and WebSockets", () =>
           payload: { code: "ACCESS_DENIED" },
         });
         await sql`INSERT INTO mail.conversation_assignees(conversation_id, user_id) VALUES (${conversation}::uuid, ${other.id}::uuid)`;
+        // Join after fixture access events are published, so they cannot trigger the move hook.
+        mailLive.wake();
+        const deadline = Date.now() + 5000;
+        while (
+          (
+            await sql`SELECT 1 FROM events.outbox WHERE app_id = 'mail' AND kind = 'live'
+            AND ordering_key = ${mailboxId} AND payload->>'a' = 'true' LIMIT 1`
+          ).length
+        ) {
+          if (Date.now() > deadline) throw new Error("Mail fixture access outbox did not drain");
+          await Bun.sleep(10);
+        }
         const allowed = await connect(`session_token=${token}`, other.id);
         await allowed.ready();
         const readBeforeMove = draftDocumentService.readDraftDocument;
@@ -1035,12 +1047,14 @@ suite("Mail document socket with real SQL, retained topic and WebSockets", () =>
         try {
           if (change === "assignment removed")
             await sql`DELETE FROM mail.conversation_assignees WHERE conversation_id = ${conversation}::uuid`;
-          else await sql.begin((db) => enqueueMailInvalidation(db, { mailboxId }));
+          // A data-only invalidation cannot start the access check that runs the move hook.
+          else await sql.begin((db) => mailLive.publish(db, { key: mailboxId, access: true }));
           mailLive.wake();
           expect(await allowed.wait((packet) => packet.type === "error")).toMatchObject({
             type: "error",
             payload: { code: "ACCESS_DENIED" },
           });
+          if (moveDuringRead) expect(moveDuringRead).toHaveBeenCalledTimes(1);
         } finally {
           moveDuringRead?.mockRestore();
         }

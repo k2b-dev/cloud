@@ -6,6 +6,7 @@
  * `panel` opens the detail panel, `fullWidth`, `mode=source`, `dark`.
  */
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import tailwind from "bun-plugin-tailwind";
 import { toJSON } from "seroval";
 import type { ComponentProps } from "solid-js";
@@ -278,7 +279,9 @@ export const startCommentsServer = async () => {
       },
     ),
   );
-  const css = ["@layer properties, theme, base, components, utilities;", ...outputs].join("\n");
+  // the shipped page-head order and cascade: Cloud, the app, then v2 (the note's page is a v2 screen)
+  const v2Css = await Bun.file(fileURLToPath(import.meta.resolve("@k2b/ui/v2.css"))).text();
+  const css = ["@layer properties, theme, base, components, utilities;", ...outputs, v2Css].join("\n");
 
   /** The live comments of the page served last, which the API reads and changes. */
   let scenario = SCENARIOS.base!;
@@ -483,9 +486,9 @@ export const startCommentsServer = async () => {
       const serialized = JSON.stringify(toJSON(props)).replaceAll("<", "\\u003c").replaceAll(">", "\\u003e");
       return new Response(
         `<!doctype html><html lang="de"${url.searchParams.has("dark") ? ' class="dark"' : ""}><head>
-        <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/ui/plex.css"><link rel="stylesheet" href="/ui/tabler.css"><style>${css}</style>
+        <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/ui/onest.css"><link rel="stylesheet" href="/ui/tabler.css"><style>${css}</style>
         <style>solid-client,solid-island{display:contents}#layout{display:flex;height:100dvh}#navigation{width:264px;flex:none;padding:16px;font:14px sans-serif;color:#555}#main{display:flex;flex:1;min-width:0;min-height:0;flex-direction:column}#panel{width:360px;flex:none;padding:16px;font:14px sans-serif}@media(max-width:700px){#navigation{display:none}}</style>
-        </head><body class="k2b-ui" style="margin:0"><div id="layout"><nav id="navigation">Ruderverein Seewind</nav><main id="main">
+        </head><body class="k2b-ui" style="margin:0"><div id="layout"><nav id="navigation">Ruderverein Seewind</nav><main id="main" class="k2-ui">
         <div class="notebook-document-surface nb-note flex flex-1 min-w-0 min-h-0 flex-col" data-comments=""${fullWidth ? " data-full-width" : ""}${panel ? " data-detail-open" : ""}><solid-client data-id="note-editor"><!--ssr-props:${serialized}--></solid-client>${preview}</div>
         </main>${panel ? '<aside id="panel">Details</aside>' : ""}</div><script type="module" src="/editor.js"></script></body></html>`,
         { headers: { "content-type": "text/html; charset=utf-8" } },

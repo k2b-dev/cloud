@@ -249,17 +249,17 @@ test("a book page is server-rendered with the start page first and the other pag
   expect(rows.map((row) => row.attributes["data-k2b-nav-tree-id"])).toEqual(["note04", "note01", "note03", "note02"]);
 });
 
-test("a book page renders its sidebar hidden when the app's workspace cookie says so, and shown otherwise", async () => {
+test("a book page renders its sidebar standing, also when the app's workspace cookie keeps it hidden from before", async () => {
   for (const sidebarCollapsed of [true, false]) {
     const html = await renderBookPage({}, { sidebarCollapsed });
     const [workspace] = await select(html, "[data-k2-workspace]");
-    expect(workspace?.attributes["data-collapsible"]).toBe("");
-    expect(workspace?.attributes["data-collapsed"]).toBe(sidebarCollapsed ? "" : undefined);
+    expect(workspace?.attributes["data-collapsible"]).toBeUndefined();
+    expect(workspace?.attributes["data-collapsed"]).toBeUndefined();
   }
 });
 
 test("a book page is one v2 workspace with the reading order beside the note and math styles", async () => {
-  // The notebook's own navigation preference is the v1 frame's; the v2 workspace hides its sidebar by its own cookie.
+  // The notebook's own navigation preference is the v1 frame's; the v2 workspace's sidebar always stands.
   for (const navigationHidden of [false, true]) {
     const html = await renderBookPage({ navigationHidden });
     expect(await select(html, "[data-k2-workspace]")).toHaveLength(1);
@@ -737,7 +737,7 @@ test("write mode sends the saved Markdown and no collaboration state, which load
 
 test("the preview shares the incomplete-history notice with the editor", async () => {
   const html = await renderEditorPage({ historyIncomplete: true });
-  const [notice] = await select(html, '#notebook-note-preview [role="status"]');
+  const [notice] = await select(html, '#notebook-note-preview [data-k2-part="Notice"][data-tone="warn"]');
   expect(notice?.text).toContain("Einige Änderungen der Notiz konnten nicht wiederhergestellt werden");
 });
 

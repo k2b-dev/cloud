@@ -223,8 +223,6 @@ const catalog = i18n.define({
       importKeep: "Keep",
       importUpdate: "Update",
 
-      widgetTitle: "Today",
-      widgetSpaceTitle: ({ space }: { space: string }) => `Today · ${space}`,
       widgetEmptyTitle: "Nothing on today",
       widgetEmptySubtitle: "No events scheduled and no open tasks",
       widgetOverdue: "overdue",
@@ -459,8 +457,6 @@ const catalog = i18n.define({
       importKeep: "beibehalten",
       importUpdate: "aktualisieren",
 
-      widgetTitle: "Heute",
-      widgetSpaceTitle: ({ space }: { space: string }) => `Heute · ${space}`,
       widgetEmptyTitle: "Heute steht nichts an",
       widgetEmptySubtitle: "Keine Termine und keine offenen Aufgaben",
       widgetOverdue: "überfällig",
@@ -490,6 +486,10 @@ export const checkSpacesMessages = () => catalog.check();
 export const spacesApiErrorMessage = (status: number, locale?: string | null, baseMessage?: string): string => {
   const resolved = catalog.resolve(locale ? [locale] : []);
   if (resolved.locale === "en" && baseMessage) return baseMessage;
+  const unsupportedTimeZone = "Unsupported calendar time zone: ";
+  if (status === 400 && resolved.locale === "de" && baseMessage?.startsWith(unsupportedTimeZone)) {
+    return `Die Kalender-Zeitzone wird nicht unterstützt: ${baseMessage.slice(unsupportedTimeZone.length)}`;
+  }
   const workErrors: Record<string, string> = {
     "An item can have at most 20 different emoji reactions": "Ein Eintrag kann höchstens 20 verschiedene Emoji-Reaktionen haben.",
     "Expected one fully-qualified RGI emoji": "Gib genau ein vollständig qualifiziertes RGI-Emoji an.",
@@ -514,6 +514,8 @@ export const spacesApiErrorMessage = (status: number, locale?: string | null, ba
     "The created item no longer exists": "Der angelegte Eintrag ist nicht mehr vorhanden.",
     "The created item is no longer in this Space": "Der angelegte Eintrag ist nicht mehr in diesem Space.",
     "Unknown time zone": "Unbekannte Zeitzone.",
+    "Calendar time zone definition is invalid": "Die Zeitzonendefinition der Kalendereinladung ist ungültig.",
+    "Calendar time zone recurrence is too complex": "Die Zeitzonenregeln der Kalendereinladung sind zu komplex.",
   };
   if (baseMessage && workErrors[baseMessage]) {
     if (resolved.locale === "de") return workErrors[baseMessage];

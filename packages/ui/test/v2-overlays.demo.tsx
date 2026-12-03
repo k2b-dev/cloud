@@ -57,6 +57,7 @@ function Order() {
         title: "Auftrag löschen?",
         description: "Der Auftrag und seine Positionen werden gelöscht.",
         confirm: "Löschen",
+        danger: true,
       }))
         ? "ja"
         : "nein",

@@ -111,13 +111,19 @@ The row owns its responsive grid, spacing and state reserve.
 Desktop rows are 64 px high, with a 2 px gap between the two lines and an
 automatic action column. The full quiet text belongs in `detailTitle` when
 it may truncate. `detailAction` keeps a quiet text action visible beside that
-text. Below 35 rem of the row's own container, text wraps to at most two lines and actions fill an equal-width row below it. The reserved
-height derives from two title lines, two quiet lines, the control height and
-spacing. Actions sit at the bottom with a buffer above them. Keep `reserve` enabled
-through loading and retry. A final receipt can set it to `false`, also with
-stable controls when it was already final at the first render. Its controls
+text. Below 35 rem of the row's own container, text wraps to at most two lines and actions fill an equal-width row below it. A label that does not fit its half on one line stacks the actions at full width in their order, the main action below, with at most two lines of label. The row is as
+high as its own text and controls need, and with `reserve` it keeps that height
+through its next states. A longer text in a later state grows it. `reserve="lines"`
+keeps room for two lines of each text in every state, for a row whose text
+changes without the person's click. A row that
+starts by loading (`aria-busy`, no controls) does not know its content yet: it keeps
+room for two title lines, two quiet lines, the control height and spacing.
+Actions sit at the bottom with a buffer above them. Keep `reserve` enabled
+through loading and retry. The receipt of the person's own answer sets it to
+`false` and takes its content's height at once, also with stable controls, and
+so does a row that is final at the first render. Its controls
 follow the quiet line directly, without an empty spacer track. A row that
-becomes final in view keeps its reserve. For feedback that needs two quiet lines reserved on phones, pass
+becomes final without the person's click keeps its reserve. For feedback that needs two quiet lines reserved on phones, pass
 `detailLines={2}`. The default reserves one line.
 
 `eyebrow` adds one quiet line above the sentence in the two-line form: what kind

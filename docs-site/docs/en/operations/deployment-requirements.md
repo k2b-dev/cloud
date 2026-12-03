@@ -1193,6 +1193,9 @@ cld pulse admin store check
 The save checks reachability, sign-in, version, scoped rights and profile
 constraints before replacing the stored settings. Failed checks leave the
 saved connection unchanged and identify the failed check with a repair hint.
+A `TIMEOUT` check means ClickHouse did not answer within the check limit. Check
+its log and available resources, then run the check again. `UNREACHABLE` points
+to the address, network or TLS instead.
 Store passwords only through the page, a private file or stdin; never put them
 in a CLI flag value or URL.
 

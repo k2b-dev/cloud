@@ -26,7 +26,6 @@ export const app = defineApp({
       de: {
         description: "Administration für Gateway-Betrieb, Systembeobachtung und Benachrichtigungen.",
         widgets: {
-          health: { title: "Plattformzustand", description: "Ob alle Apps laufen, dazu der Verkehr am Gateway." },
           errors: { title: "Protokolle", description: "Fehler und Warnungen der letzten 24 Stunden." },
         },
         adminGroups: { gateway: "Gateway", observability: "Systembeobachtung" },
@@ -147,18 +146,6 @@ export const app = defineApp({
     },
   },
   widgets: [
-    {
-      id: "health",
-      path: "/api/gateway/widget/health",
-      title: "Platform health",
-      description: "Whether every app is running, and the traffic at the gateway.",
-      sizes: ["small", "medium"],
-      defaultSize: "small",
-      suggest: true,
-      requiresRoles: ["admin"],
-      // Recommended before sizes existed; the dashboard reads it only to convert boards saved then.
-      presentation: { defaultZone: "context" },
-    },
     {
       id: "errors",
       path: "/api/logging/widget/errors",

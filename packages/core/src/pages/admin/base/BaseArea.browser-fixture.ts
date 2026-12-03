@@ -155,6 +155,7 @@ export const fixtureEntries = (state: BaseFixtureState): SettingFieldDef[] => [
   entry("freeipa", "freeipa.url", "url", "https://ipa.example.org", { label: "FreeIPA address" }),
   entry("freeipa", "freeipa.service_user", "string", "cloud-sync", { label: "Service user" }),
   entry("freeipa", "freeipa.service_password", "secret", "", { label: "Service password" }),
+  entry("freeipa", "freeipa.admin_groups", "string_list", ["admins"], { label: "Administrator groups" }),
 ];
 
 const linuxUser = (id: string, uid: string): PosixCandidate => ({
@@ -168,7 +169,7 @@ const linuxUser = (id: string, uid: string): PosixCandidate => ({
 });
 
 const ui = new URL("../../../../../ui/", import.meta.url).pathname;
-const uiDist = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/plex.css")));
+const uiDist = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css")));
 
 export async function baseAreaBrowserFixture(options: { port?: number } = {}) {
   const root = mkdtempSync(join(tmpdir(), "core-base-area-"));
@@ -227,7 +228,7 @@ export async function baseAreaBrowserFixture(options: { port?: number } = {}) {
   ].join("\n");
   const icons = await Bun.file(resolve(uiDist, "tabler.css")).text();
   const fontCss =
-    (await Bun.file(resolve(uiDist, "plex.css")).text()).replaceAll("./fonts/", "/fonts/") +
+    (await Bun.file(resolve(uiDist, "onest.css")).text()).replaceAll("./fonts/", "/fonts/") +
     icons.replace(/\.\/tabler-icons-[\w-]+\.woff2(\?[^)]*)?/, "/tabler-icons.woff2");
   const iconFile = resolve(uiDist, /tabler-icons-[\w-]+\.woff2/.exec(icons)![0]);
 
@@ -242,6 +243,31 @@ export async function baseAreaBrowserFixture(options: { port?: number } = {}) {
   let linux: { config: LinuxIdentityConfiguration & { unreadable?: boolean }; items: PosixCandidate[]; nextCursor: string | null } =
     linuxStart();
   const linuxRequests: string[] = [];
+  // Whether FreeIPA determines administrators; a preview that changes once makes the switch ask again.
+  const ADA = "aaaaaaaa-0000-4000-8000-00000000000a";
+  const BERT = "bbbbbbbb-0000-4000-8000-00000000000b";
+  const CORA = "cccccccc-0000-4000-8000-00000000000c";
+  const names: Record<string, { uid: string; displayName: string }> = {
+    [ADA]: { uid: "ada", displayName: "Ada Admin" },
+    [BERT]: { uid: "bert", displayName: "Bert Basis" },
+    [CORA]: { uid: "cora", displayName: "Cora Neu" },
+  };
+  let maySetAdmin = false;
+  let previewChangesOnce = false;
+  const sourcePuts: unknown[] = [];
+  const preview = () => (previewChangesOnce ? { granted: [ADA], revoked: [BERT] } : { granted: [ADA, CORA], revoked: [BERT] });
+  const adminSource = (url: URL) => ({
+    sources: [
+      { id: "core", maySetAdmin: false },
+      { id: "freeipa", maySetAdmin: maySetAdmin || url.searchParams.get("sourceManagedAdmins") === "true" },
+    ],
+    protectedReports:
+      url.searchParams.get("held") === "true"
+        ? [{ id: BERT, source: "freeipa", uid: "bert", displayName: "Bert Basis", observedAt: "2026-12-01T08:00:00.000Z" }]
+        : [],
+    noneLeft: url.searchParams.get("noneLeft") === "true",
+    upgradePending: url.searchParams.get("upgradePending") === "true",
+  });
   let linuxGate: Promise<void> = Promise.resolve();
   type Variables = {
     runtime: CloudRuntime;
@@ -319,6 +345,8 @@ export async function baseAreaBrowserFixture(options: { port?: number } = {}) {
     const screen = {
       nav: adminNavFixture("/admin/signin"),
       section,
+      sourceManagedAdmins: url.searchParams.get("sourceManagedAdmins") === "true",
+      adminSource: section === "freeipa" ? adminSource(url) : undefined,
       groups: [group],
       sections,
       entries,
@@ -470,6 +498,29 @@ export async function baseAreaBrowserFixture(options: { port?: number } = {}) {
       };
       return Response.json({ ok: true });
     }
+    if (url.pathname === "/api/admin/core/settings/account-sources")
+      return Response.json(adminSource(new URL(request.headers.get("referer") ?? "http://x/")));
+    if (url.pathname === "/api/admin/core/settings/account-sources/freeipa/preview") return Response.json(preview());
+    if (url.pathname === "/api/admin/core/settings/account-sources/freeipa" && request.method === "PUT") {
+      const body = (await request.json()) as { enabled: boolean; confirmed?: unknown };
+      sourcePuts.push(body);
+      if (body.enabled && previewChangesOnce) {
+        previewChangesOnce = false;
+        return Response.json(
+          { code: "ADMIN_PREVIEW_CHANGED", message: "The administrator list changed. Review the current list before confirming." },
+          { status: 409 },
+        );
+      }
+      maySetAdmin = body.enabled;
+      return new Response(null, { status: 204 });
+    }
+    if (url.pathname === "/api/accounts/entities") {
+      const ids = (url.searchParams.get("user_ids") ?? "").split(",").filter((id) => id in names);
+      return Response.json({
+        items: ids.map((id) => ({ kind: "user", user: { id, ...names[id] } })),
+        pagination: { page: 1, perPage: ids.length, total: ids.length, totalPages: 1 },
+      });
+    }
     if (state === "testfail" && url.pathname.startsWith("/api/admin/core/settings/test-"))
       return Response.json({ message: "Gotenberg did not answer within 10 s (http://gotenberg:3000)." }, { status: 502 });
     if (url.pathname === "/api/admin/core/settings/test-freeipa") return Response.json({ ok: true });
@@ -499,6 +550,12 @@ export async function baseAreaBrowserFixture(options: { port?: number } = {}) {
     saves: () => saves,
     legacyDeletes: () => legacyDeletes,
     linuxRequests,
+    /** The bodies the administrator switch sent, oldest first. */
+    sourcePuts,
+    /** The next confirmation meets a list that changed since it was shown. */
+    changePreviewOnce() {
+      previewChangesOnce = true;
+    },
     /** Holds account backfills until the returned release runs. */
     holdLinux() {
       let release = () => {};
@@ -513,6 +570,9 @@ export async function baseAreaBrowserFixture(options: { port?: number } = {}) {
       saves = 0;
       linux = linuxStart();
       linuxRequests.length = 0;
+      maySetAdmin = false;
+      previewChangesOnce = false;
+      sourcePuts.length = 0;
     },
     close() {
       server.stop(true);

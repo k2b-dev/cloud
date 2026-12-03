@@ -1,10 +1,11 @@
-import { createSignal, For, type JSX, Show } from "solid-js";
+import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { personColor } from "../surfaces/person-color";
 import { colorStyle, safeColor, safeValue } from "./colors";
 import { useControlMessages } from "./control-messages";
 import { Icon } from "./icon";
 import { linkOr } from "./link";
+import { noMemo } from "./no-memo";
 import { initialsOf, type OnNavigate, type Person, type State } from "./types";
 
 /** Inline custom properties are the primitive's own business: data colours and measured widths, never layout. */
@@ -446,6 +447,10 @@ export type ChipProps = {
 /** A round mark that shows a state, a tag, an amount or a count. Never a colour without a word. */
 export const Chip = (props: ChipProps) => {
   const t = useControlMessages();
+  // read in the chip's own scope: a press and the link read them outside any owner (see `Button`)
+  const href = createMemo(() => props.href);
+  const onNavigate = createMemo(() => props.onNavigate);
+  const onClick = createMemo(() => props.onClick);
   const pressable = () => props.href !== undefined || props.onClick !== undefined;
   const kind = () =>
     props.yours
@@ -464,10 +469,10 @@ export const Chip = (props: ChipProps) => {
   return (
     <Dynamic
       component={linkOr(props.href, props.onClick ? "button" : "span")}
-      href={props.href}
-      onNavigate={props.href !== undefined ? props.onNavigate : undefined}
+      href={href()}
+      onNavigate={noMemo(() => (href() !== undefined ? onNavigate() : undefined))}
       type={props.onClick && props.href === undefined ? "button" : undefined}
-      onClick={() => props.onClick?.()}
+      onClick={() => onClick()?.()}
       class="k2-chip"
       data-k2-part="Chip"
       data-status={props.status}
@@ -523,8 +528,18 @@ export const Chip = (props: ChipProps) => {
   );
 };
 
-/** A small round dot of a state (internal: a row marks "unread" with it, the sidebar "new"). */
-export const Dot = (props: { status?: State | "app" | "new"; label?: string }) => (
+export type DotProps = {
+  /** Its colour: a state's, the app's (`app`, such as news in a view that is not shown), or `new`. Quiet grey without. */
+  status?: State | "app" | "new";
+  /**
+   * What the dot says, such as "Ungelesen": assistive technology reads it as a picture of that name. Without it the dot
+   * is decoration, so the words beside it must say the same.
+   */
+  label?: string;
+};
+
+/** A small round dot of a state: an unread row, a place with something new, news behind a switcher. */
+export const Dot = (props: DotProps) => (
   <span class="k2-dot" data-status={props.status} role="img" aria-label={props.label} aria-hidden={props.label ? undefined : "true"} />
 );
 

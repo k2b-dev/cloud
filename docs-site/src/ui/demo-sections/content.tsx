@@ -841,7 +841,7 @@ const LogsDemo = () => (
           level: "warn",
           source: "preview",
           message: "One optional font was not loaded",
-          metadata: { font: "IBM Plex Mono" },
+          metadata: { font: "Geist Mono" },
           createdAt: "2026-07-28T09:43:00Z",
         },
       ]}

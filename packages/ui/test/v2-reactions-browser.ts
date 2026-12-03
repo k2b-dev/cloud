@@ -6,6 +6,7 @@ import typescript from "@babel/preset-typescript";
 import solid from "babel-preset-solid";
 import type { Page, Route } from "playwright";
 import { launchBrowser, pageErrors, settled } from "./browser";
+import { ownerlessGuard } from "./ownerless-guard";
 import { bundleV2Entry } from "./v2-bundle";
 import type {} from "./v2-reactions.fixture";
 
@@ -62,7 +63,7 @@ export const reactionsBrowser = async () => {
       if (path === "/") {
         const { html, script } = render();
         return new Response(
-          `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${script}<style>${css}</style><style>${testCss}</style></head><body class="k2-ui" data-theme="light"><div id="root">${html}</div></body></html>`,
+          `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><script>${ownerlessGuard}</script>${script}<style>${css}</style><style>${testCss}</style></head><body class="k2-ui" data-theme="light"><div id="root">${html}</div></body></html>`,
           { headers: { "Content-Type": "text/html" } },
         );
       }
@@ -109,10 +110,10 @@ export const reactionsBrowser = async () => {
           );
         await page.goto(`http://localhost:${server.port}/`);
         if (options.fonts) {
-          await page.addStyleTag({ url: "http://k2-reactions.test/plex.css" });
+          await page.addStyleTag({ url: "http://k2-reactions.test/onest.css" });
           await page.addStyleTag({ url: "http://k2-reactions.test/tabler.css" });
           await page.evaluate(async () => {
-            await Promise.all(["400 12px", "500 14px", "600 14px"].map((font) => document.fonts.load(`${font} 'IBM Plex Sans'`)));
+            await Promise.all(["400 12px", "500 14px", "600 14px"].map((font) => document.fonts.load(`${font} 'Onest'`)));
             await document.fonts.ready;
           });
         }

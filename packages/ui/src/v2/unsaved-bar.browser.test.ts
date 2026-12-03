@@ -71,25 +71,24 @@ for (const width of [1440, 390]) {
       await field(page, "Name").fill("Mira S.");
       await settled(page);
       await bar(page).waitFor();
-      // the approved settings frames: a light card on the pane's surface, a warning dot, the count in bold
+      // the one look of the floating bars (floating-bars.browser.test.ts): the app's colour, its ink for words and dot,
+      // the count in bold
       const look = await page.evaluate(() => {
         const unsaved = document.querySelector(".k2-unsaved")!;
         const dot = unsaved.querySelector(".k2-dot");
+        const probe = document.createElement("i");
+        probe.style.color = "var(--k2-app, var(--k2-blue))";
+        unsaved.append(probe);
+        const app = getComputedStyle(probe).color;
+        probe.remove();
         return {
           text: unsaved.querySelector(".k2-unsaved-text")?.textContent,
           bold: unsaved.querySelector(".k2-unsaved-text > b")?.textContent,
-          background: getComputedStyle(unsaved).backgroundColor,
-          surface: getComputedStyle(document.querySelector(".k2-pane")!).backgroundColor,
-          dot: dot ? getComputedStyle(dot).backgroundColor : null,
+          background: getComputedStyle(unsaved).backgroundColor === app,
+          dot: dot ? getComputedStyle(dot).backgroundColor === getComputedStyle(unsaved).color : null,
         };
       });
-      expect(look).toEqual({
-        text: "1 Änderung nicht gespeichert",
-        bold: "1 Änderung",
-        background: look.surface,
-        surface: look.surface,
-        dot: "rgb(245, 158, 11)",
-      });
+      expect(look).toEqual({ text: "1 Änderung nicht gespeichert", bold: "1 Änderung", background: true, dot: true });
       // the count is never cut; "nicht gespeichert" stands beside it where it fits (not beside both buttons at 390)
       expect(
         await page.evaluate(() => {

@@ -39,6 +39,7 @@ import {
   resolveAiModelChoice,
   shouldAttachAiPastedText,
 } from "@k2b/cloud/ai/ui";
+import { aiMessageDialogs } from "@k2b/cloud/ai/v2";
 import { consumeCommandLink, registerCommandHandler, registerContextAwareCommand } from "@k2b/cloud/browser/commands";
 import { cloudCommandMenu, createCloudComposerCatalog } from "@k2b/cloud/browser/composer-insert";
 import { chooseFiles } from "@k2b/cloud/browser/files";
@@ -114,7 +115,6 @@ import { openAssistantCloudReference, resolveAssistantCloudResource } from "./As
 import AssistantEmptyChat, { type AssistantStarterAction } from "./AssistantEmptyChat";
 import AssistantPanelContext from "./AssistantPanelContext";
 import AssistantPlaceBar, { type AssistantPlaceBarState } from "./AssistantPlaceBar";
-import type { AssistantPrefsSeed } from "./AssistantPrefsModals";
 import type { AssistantProjectSettingsSeed } from "./AssistantProjectSettingsDialog";
 import AssistantProjectView, { type ProjectParts } from "./AssistantProjectView";
 import type { AssistantQueueEntry } from "./AssistantQueue";
@@ -199,9 +199,11 @@ import { assistantMessages } from "./messages";
 import { createAssistantNextMessage } from "./next-message";
 import { placeMessages } from "./place-messages";
 import { quotaText } from "./quota-messages";
-import { openAssistantPrefsModal } from "./rare-dialogs";
+import { openAssistantSkillLink } from "./rare-dialogs";
 import { finishedPlanShown, shownTasks, type TaskHostChoice, taskHostOpen } from "./task-host";
 import { useAssistantCopy, useAssistantText } from "./ui-copy";
+import { confirmedCount, createAssistantChatDeeds } from "./v2/assistant-chat-deeds";
+import type { AssistantPrefsSeed } from "./v2/assistant-prefs-tabs.port";
 import { type ChatPanelActions, ChatPanelV2 } from "./v2/ChatPanelV2";
 import { chatPanelMessages } from "./v2/chat-panel-messages";
 import { type ChatPanelLayout, DEFAULT_CHAT_PANEL } from "./v2/chat-panel-state";
@@ -1539,7 +1541,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     if (!skillId) return;
     url.searchParams.delete("skill");
     window.history.replaceState(window.history.state, "", url);
-    void openAssistantPrefsModal("skills", { skillId });
+    void openAssistantSkillLink(skillId);
   });
   onMount(() => {
     onCleanup(() => {
@@ -3571,6 +3573,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
             </div>
           }
           onOpenConversation={openAndFocusConversation}
+          editChat={(chat) => void chatDeeds.edit(chat)}
         />
       )}
     </Show>
@@ -3595,6 +3598,10 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
                       fallback={
                         <AiChatActionsProvider
                           actions={{
+                            // Gustav's v2 frames draw the dialogs of a message's actions in v2; the phone app keeps Cloud's own.
+                            get messageDialogs() {
+                              return v2Tabs() ? aiMessageDialogs : undefined;
+                            },
                             renderWakeupLine: (line, key) => <AssistantWakeupLine line={wakeupLine(line, key)} host={wakeupLineHost} />,
                             renderTurnErrorAction: (error) =>
                               props.canConfigureAi ? <TurnErrorAction error={error} canConfigure /> : undefined,
@@ -3642,7 +3649,11 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
                             },
                             onForkMessage: async (entry, input) => {
                               const conversation = await chat.forkMessage(entry.id, input);
-                              if (!conversation) throw new Error(t().forkFailed);
+                              if (!conversation) {
+                                // A v2 dialog says the failure itself; the chat shows no second one with the server's words.
+                                if (v2Tabs()) chat.setError(null);
+                                throw new Error(t().forkFailed);
+                              }
                               if (chat.activeConversationId() === conversation.id) commitConversationUrl(conversation.id);
                             },
                             onRetryMessage: async (entry, input) => {
@@ -3650,13 +3661,21 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
                                 ...input,
                                 model: selectedModelRequest(),
                               });
-                              if (!retried) throw new Error(chat.error() ?? t().retryMessageFailed);
+                              if (!retried) {
+                                const reason = chat.error() ?? t().retryMessageFailed;
+                                if (v2Tabs()) chat.setError(null);
+                                throw new Error(reason);
+                              }
                             },
                             onMessageFeedback: async (entry, feedback) => {
                               const saved = feedback
                                 ? await chat.setMessageFeedback(entry.id, feedback)
                                 : await chat.clearMessageFeedback(entry.id);
-                              if (!saved) throw new Error(chat.error() ?? t().saveFeedbackFailed);
+                              if (!saved) {
+                                const reason = chat.error() ?? t().saveFeedbackFailed;
+                                if (v2Tabs() && feedback) chat.setError(null);
+                                throw new Error(reason);
+                              }
                             },
                             onContinueTurn: async (message) => {
                               const target = chat.activeConversationId();
@@ -3811,10 +3830,26 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
 
   const archiveBlocker = (conversation: Pick<AiConversation, "id" | "runStatus">) =>
     assistantArchiveBlocker(conversation, conversation.id === chat.activeConversationId() ? chat.activeTurn() : null);
+  // One chat's deeds for every place that offers them: the sidebar's and the head's "…" and a Project's chat rows, in
+  // the page and in the side panel.
+  const chatDeeds = createAssistantChatDeeds({
+    basePath,
+    locale,
+    live: liveHub,
+    projects,
+    conversations,
+    activeConversationId: chat.activeConversationId,
+    archiveBlocker,
+    queuedMessageCount: (conversation) => (conversation.id === chat.activeConversationId() ? confirmedCount(queuedMessages) : undefined),
+    openConversation: openAndFocusConversation,
+    onUpdated: updateConversation,
+    onArchived: archiveConversation,
+  });
   return {
     liveHub,
     basePath,
     conversations,
+    chatDeeds,
     props,
     sidebar,
     chat,

@@ -49,7 +49,7 @@ beforeAll(async () => {
       if (/^\/assets\/(?:fonts\/)?[\w.-]+$/.test(path))
         return new Response(Bun.file(new URL(`../../dist/${path.slice(8)}`, import.meta.url)));
       return new Response(
-        '<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/assets/global.css"><link rel="stylesheet" href="/text-editor.css"><style>body{margin:0}main{max-width:760px;margin:20px auto;padding:16px}</style></head><body class="k2b-ui"><main><div id="root"></div><button id="outside">Outside</button></main><script src="/fixture.js"></script></body></html>',
+        '<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/assets/global.css"><link rel="stylesheet" href="/text-editor.css"><style>body{margin:0}main{max-width:760px;margin:20px auto;padding:16px}#outside{margin-bottom:120px}</style></head><body class="k2b-ui"><main><div id="root"></div><button id="outside">Outside</button></main><script src="/fixture.js"></script></body></html>',
         { headers: { "content-type": "text/html" } },
       );
     },

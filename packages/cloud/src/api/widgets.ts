@@ -179,11 +179,14 @@ const callProvider = async (options: {
         envelope: result.data,
       });
       if (!blocks.length) return { status: "empty" };
+      const open = result.data.links?.find(({ rel }) => rel === "open");
       return {
         status: "ok",
         widget: {
-          title: widget.title,
-          icon: widget.appIcon,
+          title: result.data.widget?.title ?? widget.title,
+          icon: result.data.widget?.icon ?? widget.appIcon,
+          ...(result.data.widget?.note ? { meta: result.data.widget.note } : {}),
+          ...(open ? { href: open.href } : {}),
           ...(result.data.summary ? { headline: result.data.summary.trim().slice(0, 80).trimEnd() } : {}),
           view: { version: 1, blocks },
           blocks: reloadForView(preferredLocale(c.req.raw.headers)),
@@ -297,7 +300,7 @@ export const createWidgetRoutes = (dependencies: WidgetRouteDependencies = {}) =
         signer,
         issuer: signer.issuer,
       },
-      { db, groupsAdmin: signer.groupsAdmin },
+      { db },
     );
 
   const stream = async (c: Context<AuthContext>, entries: WidgetEntry[], requestId: string | undefined) => {
@@ -323,7 +326,6 @@ export const createWidgetRoutes = (dependencies: WidgetRouteDependencies = {}) =
                 },
                 {
                   db,
-                  groupsAdmin: signer.groupsAdmin,
                   signal: signing,
                   registry: dependencies.listApps,
                   sign: dependencies.signInvocation,

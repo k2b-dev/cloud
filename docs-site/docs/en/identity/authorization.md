@@ -642,6 +642,11 @@ permission, and a limit from `1` to `500`. It does not expand `public` or
 `authenticated` into every account.
 Search results list exact login-name matches first, then exact display-name
 matches, so a limit never hides them.
+Search also matches the sorted, space-separated list of distinct granting group
+names, preserving word order within each name. Each name occurs once even when
+several grants target the same root, a person belongs to several of its
+subgroups, multiple inheritance paths reach that person, or different roots
+share the same name. A search phrase can span two different names in this list.
 
 For a bounded machine-recipient query, use
 `recursiveServiceAccountGroupIdsSubquery(serviceAccountId)` from
@@ -761,11 +766,13 @@ the v2 dialog and summary, people and agents show their avatar; groups, Code's
 accounts, API keys and the audiences show a mark in their kind's colour.
 
 The v2 dialog lists access by kind: **People**, **Groups**, **Agents**,
-**Service accounts**, **API keys**, **General**, and inherited access. One field
-adds a person, group or agent by name or a service account by its exact handle;
-the level for new entries is chosen beside the field before adding, and a level
-the principal may not have (Manage for Code) falls back to its first level.
-Results stand above the list while the field holds a search; a result already
+**Service accounts**, **API keys**, **General**, and inherited access. One add
+field (a person with a plus, "Add a person, group or agent", "Add …" on the
+phone) adds a person, group or agent by name or a service account by its exact
+handle; the level for new entries stands beside the field as "as View" and is
+chosen there before adding, and a level the principal may not have (Manage for
+Code) falls back to its first level. Results stand above the list while the
+field holds a search, each new one saying the level it gets ("+ as View"); a result already
 listed says its level and, when chosen, highlights its row instead of adding it
 again. A section shows eight rows and every staged one, with **Show all** for the
 rest. Staged changes stand in the v2 unsaved bar in the dialog's foot ("3

@@ -5008,6 +5008,7 @@ const specialistCommands = {
       args: { messageId: arg.required({ description: "Message content id" }) },
       flags: {
         ...mailboxFlag,
+        space: flag.string({ description: "Destination Space id; defaults to the mailbox calendar setting or linked event" }),
         status: flag.enum(["accepted", "tentative", "declined"], { required: true, description: "Participation decision" }),
         idempotencyKey: flag.string({ name: "idempotency-key", description: "Stable retry key" }),
       },
@@ -5016,7 +5017,11 @@ const specialistCommands = {
         const draft = await readApi<MailDraft>(
           ctx,
           `/mailboxes/${mailbox.id}/messages/${requireMailResourceId(args.messageId, "Message id")}/calendar-invitation/respond`,
-          jsonRequest("POST", { participationStatus: flags.status, idempotencyKey: flags.idempotencyKey ?? crypto.randomUUID() }),
+          jsonRequest("POST", {
+            participationStatus: flags.status,
+            idempotencyKey: flags.idempotencyKey ?? crypto.randomUUID(),
+            spaceId: flags.space,
+          }),
         );
         if (!printStructured(ctx, withCloudResourcePermalink(ctx, "mail.draft", draft)))
           ctx.print(`Created response draft ${draft.id}. ${cloudResourceUrl(ctx, { type: "mail.draft", id: draft.id })}`);

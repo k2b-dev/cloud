@@ -1792,7 +1792,7 @@ suiteFor(
       const response = await withoutHeartbeat(() => openStream(chat.shortId, token, abort.signal));
       const reader = response.body!.getReader();
       expect((await readFirstEvent(reader)).type).toBe("state");
-      await sql`INSERT INTO auth.user_ipa_data(user_id, locked_at) VALUES(${userId}::uuid, now())`;
+      await sql`UPDATE auth.users SET status='locked' WHERE id=${userId}::uuid`;
       wakeAppAccessChanged();
       expect((await readUntilClosed(reader, 2_000)).closed).toBe(true);
       expect((await openStream(chat.shortId, token, abort.signal)).status).toBe(401);

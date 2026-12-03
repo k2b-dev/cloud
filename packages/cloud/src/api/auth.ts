@@ -430,14 +430,17 @@ export const createAuthRoutes = (notificationSender: AuthNotificationSender) =>
         // prior `DO NOTHING` could log into a pre-existing `uid='admin'` row that
         // was locally demoted (non-admin local user, or even an IPA row named
         // admin), silently bypassing the intent of the emergency endpoint.
-        await sql.begin(async (tx) => {
+        const convertedDirectoryAccount = await sql.begin(async (tx) => {
+          const [previous] = await tx<{ source: string }[]>`SELECT source FROM auth.users WHERE uid=${EMERGENCY_ADMIN_UID} FOR UPDATE`;
           const [created] = await tx<{ id: string; inserted: boolean }[]>`
-        INSERT INTO auth.users (uid, provider, profile, admin, emergency_admin, given_name, sn, display_name)
-        VALUES (${EMERGENCY_ADMIN_UID}, 'local', 'user', true, true, 'Admin', '', 'Admin')
+        INSERT INTO auth.users (uid, source, profile, admin, emergency_admin, given_name, sn, display_name)
+        VALUES (${EMERGENCY_ADMIN_UID}, 'core', 'user', true, true, 'Admin', '', 'Admin')
         ON CONFLICT (uid) DO UPDATE SET
-          provider = 'local',
+          source = 'core',
           profile = 'user',
-          admin = true
+          admin = true,
+          account_expires = NULL
+        WHERE users.status = 'active'
         RETURNING id, (xmax = 0) AS inserted
       `;
           if (created?.inserted)
@@ -445,7 +448,9 @@ export const createAuthRoutes = (notificationSender: AuthNotificationSender) =>
               subject: created.id,
               data: { userId: created.id, provider: "local" },
             });
+          return !!created && previous?.source === "freeipa";
         });
+        if (convertedDirectoryAccount) log.warn("Emergency recovery converted a FreeIPA account to Core", { uid: EMERGENCY_ADMIN_UID });
 
         const user = await accounts.users.get({ uid: EMERGENCY_ADMIN_UID });
         if (!user) return jsonError(c, "Failed to resolve admin user.", 500);

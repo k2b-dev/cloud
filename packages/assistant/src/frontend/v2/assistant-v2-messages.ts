@@ -128,7 +128,6 @@ export const assistantV2Messages = i18n.define({
       prefsOwnSkills: ({ count }: { count: number }) => `${count.toLocaleString("en")} own`,
       allGroup: ({ group }: { group: "today" | "yesterday" | "week" | "earlier" }) =>
         ({ today: "Today", yesterday: "Yesterday", week: "This week", earlier: "Earlier" })[group],
-      allChatsFailed: "The list of every chat could not be opened.",
       markedDone: "Marked done",
       reopened: "Chat reopened",
       archiveTitle: ({ title }: { title: string }) => `Archive “${title}”?`,
@@ -260,7 +259,6 @@ export const assistantV2Messages = i18n.define({
       prefsOwnSkills: ({ count }: { count: number }) => `${count.toLocaleString("de")} eigene`,
       allGroup: ({ group }: { group: "today" | "yesterday" | "week" | "earlier" }) =>
         ({ today: "Heute", yesterday: "Gestern", week: "Diese Woche", earlier: "Früher" })[group],
-      allChatsFailed: "Die Liste aller Chats ließ sich nicht öffnen.",
       markedDone: "Als fertig markiert",
       reopened: "Chat wieder geöffnet",
       archiveTitle: ({ title }) => `„${title}“ archivieren?`,

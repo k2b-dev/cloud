@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import { measureV2Layout } from "@k2b/ui/v2/testing";
+import { measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
 import type { Browser, Locator, Page, Route } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../../../ui/test/browser";
 import { aiAreaBrowserFixture } from "./AiArea.browser-fixture";
@@ -891,5 +891,85 @@ test("a new rule offers only priced active chat models, and a rule whose model l
   expect(await main().getByRole("combobox").first().innerText()).toContain("removed-model");
   await main().getByRole("spinbutton").first().fill("12");
   expect(await button("Save").first().isDisabled()).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+for (const area of ["budget", "model"] as const)
+  test(`the person picker of a ${area} adds what was picked, and a name nobody has never offers everyone instead`, async () => {
+    const ada = "77777777-7777-4777-8777-777777777772";
+    await page.route("**/api/accounts/entities?**", (route) =>
+      json(route, {
+        items:
+          new URL(route.request().url()).searchParams.get("search") === "Ada"
+            ? [{ kind: "user", user: { id: ada, uid: "ada", displayName: "Ada Renz", mail: "ada.renz@example.org", avatarHash: null } }]
+            : [],
+      }),
+    );
+    const model = catalog.models.find((entry) => entry.id === "mistral-small")!;
+    await goto(area === "budget" ? "sec=budgets&rule=claude" : `sec=providers&p=cortecs&m=${model.id}&state=modeldraft`);
+    await button("Add person or group").last().click();
+    const search = page.getByRole("searchbox", { name: "Search Add person or group", exact: true });
+    // "Everyone signed in" is on offer while nothing is typed, so the empty result below is the search's answer.
+    await page.getByRole("option").first().waitFor();
+    await search.fill("zzz");
+    await page.getByRole("option").first().waitFor({ state: "hidden" });
+    await search.fill("Ada");
+    await page.getByRole("option", { name: /Ada Renz/ }).waitFor();
+    expect(await visibleCount(page.getByRole("option"))).toBe(1);
+    await page.getByRole("option", { name: /Ada Renz/ }).click();
+    await search.waitFor({ state: "hidden" });
+    await main().getByText("Ada Renz", { exact: true }).first().waitFor();
+    const write = page.waitForRequest(
+      (request) =>
+        request.method() !== "GET" &&
+        request.url().includes(area === "budget" ? "/api/admin/core/ai-quotas" : `/api/admin/core/ai/models/${model.id}`),
+    );
+    await save();
+    const body = JSON.stringify((await write).postDataJSON());
+    expect(body).toContain(ada);
+    if (area === "budget") expect(body).toContain('"limit":10');
+    expect(errors).toEqual([]);
+  });
+
+test("the person picker is a single choice: moving or extending the highlight adds nobody, Enter adds the highlighted one", async () => {
+  const person = (id: string, uid: string, displayName: string) => ({
+    kind: "user",
+    user: { id, uid, displayName, mail: `${uid}@example.org`, avatarHash: null },
+  });
+  await page.route("**/api/accounts/entities?**", (route) =>
+    json(route, {
+      items: [
+        person("77777777-7777-4777-8777-777777777772", "ada", "Ada Renz"),
+        person("77777777-7777-4777-8777-777777777773", "adam", "Adam Berg"),
+      ],
+    }),
+  );
+  await goto("sec=budgets&rule=claude");
+  await button("Add person or group").last().click();
+  const search = page.getByRole("searchbox", { name: "Search Add person or group", exact: true });
+  await search.fill("Ad");
+  await page.getByRole("option", { name: /Adam Berg/ }).waitFor();
+  const list = page.getByRole("listbox", { name: "Add person or group" });
+  expect(await list.getAttribute("aria-multiselectable")).not.toBe("true");
+  // no box to tick before a value: one value is chosen, not several
+  expect(await list.locator(".k2-check").count()).toBe(0);
+  await search.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Shift+ArrowDown");
+  await page.keyboard.press("Shift+ArrowUp");
+  // the search stays open and the rule holds only its group: nothing was added by moving
+  await search.waitFor({ state: "visible" });
+  expect(await main().getByText("Ada Renz", { exact: true }).count()).toBe(0);
+  expect(await main().getByText("Adam Berg", { exact: true }).count()).toBe(0);
+  const highlighted = await page.evaluate(() => document.activeElement?.textContent ?? "");
+  await page.keyboard.press("Enter");
+  await search.waitFor({ state: "hidden" });
+  const added = highlighted.includes("Adam Berg") ? "Adam Berg" : "Ada Renz";
+  await main().getByText(added, { exact: true }).first().waitFor();
+  expect(
+    await main()
+      .getByText(added === "Ada Renz" ? "Adam Berg" : "Ada Renz", { exact: true })
+      .count(),
+  ).toBe(0);
   expect(errors).toEqual([]);
 });

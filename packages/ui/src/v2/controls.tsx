@@ -32,6 +32,7 @@ import { useDateMessages } from "./date-messages";
 import { DatePicker } from "./date-picker";
 import { Ends } from "./ends";
 import { Avatar, Chip, custom, Icon } from "./marks";
+import { safeProps } from "./safe-props";
 import { useSettingMessages } from "./setting-messages";
 import { textEdge } from "./tokens";
 import type { Action, Person } from "./types";
@@ -200,12 +201,19 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
   const messageLine = (
     <Show when={props.error ?? props.hint}>
       {(text) => (
-        <span class="k2-field-message" id={message} data-error={props.error ? "" : undefined} role={props.error ? "alert" : undefined}>
+        <span
+          class="k2-field-message"
+          id={message}
+          data-error={props.error ? "" : undefined}
+          // the hint an error replaces keeps its room, so nothing under the field moves when a save fails
+          data-hint={props.error ? props.hint : undefined}
+          role={props.error ? "alert" : undefined}
+        >
           {/* an error carries its sign before its words, never its colour alone */}
-          <Show when={props.error}>
+          <Show when={props.error} fallback={text()}>
             <Icon name="alert-circle" />
+            <span>{text()}</span>
           </Show>
-          {text()}
         </span>
       )}
     </Show>
@@ -484,7 +492,9 @@ export type HeadSearchKit = (props: InputProps, end: () => unknown) => JSX.HTMLA
 export const HeadSearchContext = createContext<HeadSearchKit>();
 
 /** A round text field: 36 px, 1 px edge, a blue ring on focus. In a field it takes its name and error. */
-export const Input = (props: InputProps) => {
+export const Input = (incoming: InputProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const field = useField();
   let input: HTMLInputElement | undefined;
   const hosted = useHostedHeadSearch(
@@ -654,7 +664,9 @@ const whenIdle = (run: () => void) => (typeof requestIdleCallback === "function"
  * Enter, Space or an arrow) waits for it, quietly busy, and Escape or leaving the trigger lets it go; other keys do
  * nothing yet. If it cannot load, the field says so and the next press asks again.
  */
-export const Select = (props: SelectProps) => {
+export const Select = (incoming: SelectProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const field = useField();
   const t = useControlMessages();
   const failure = createUniqueId();
@@ -835,7 +847,9 @@ export type CodeInputProps = {
  * typing, pasting and autofill, and is what assistive technology hears and a form sends (the behaviour layer on the
  * ui-sdk core).
  */
-export const CodeInput = (props: CodeInputProps) => {
+export const CodeInput = (incoming: CodeInputProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const field = useField();
   const length = () => props.length ?? 6;
   const code = useCode(() => ({
@@ -911,7 +925,9 @@ export type TagsInputProps = {
  * after them; Enter adds the text, Backspace in an empty field takes the last chip back (the behaviour layer on the
  * ui-sdk core). The field grows by a line when the chips need one.
  */
-export const TagsInput = (props: TagsInputProps) => {
+export const TagsInput = (incoming: TagsInputProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const field = useField();
   const t = useControlMessages();
   const [own, setOwn] = createSignal<string[]>([...(props.value ?? [])]);
@@ -1163,7 +1179,9 @@ const squareImage = async (file: File): Promise<string> => {
  * pasted on it counts as picked (the behaviour layer on the ui-sdk core). While the file is read, the choose button
  * turns busy; a file that cannot be read says so at the field.
  */
-export const ImageInput = (props: ImageInputProps) => {
+export const ImageInput = (incoming: ImageInputProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const field = useField();
   field?.group();
   const t = useControlMessages();
@@ -1280,7 +1298,9 @@ export type SliderProps = {
  * number as it reads at the end. Arrows, Page keys, Home and End move it; a phone's screen reader adjusts it with its
  * own gestures (the behaviour layer on the ui-sdk core).
  */
-export const Slider = (props: SliderProps) => {
+export const Slider = (incoming: SliderProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const field = useField();
   const locale = useLocale();
   const initial = props.value ?? props.min ?? 0;
@@ -1367,7 +1387,9 @@ export type ColorInputProps = {
  * brightness and a hue slider under it, and the given swatches; arrows move each thumb (the behaviour layer on the
  * ui-sdk core).
  */
-export const ColorInput = (props: ColorInputProps) => {
+export const ColorInput = (incoming: ColorInputProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const field = useField();
   field?.group();
   const t = useControlMessages();
@@ -1472,7 +1494,9 @@ export type DateInputProps = {
  * A date field: the date typed in the order of the locale ("24.11.2026", also "heute", "+3", "Mi"), and the calendar
  * symbol at its end opens `DatePicker` below it. Picking a day fills the field and gives the focus back to it.
  */
-export const DateInput = (props: DateInputProps) => {
+export const DateInput = (incoming: DateInputProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const field = useField();
   const locale = useLocale();
   const t = useDateMessages();
@@ -1615,7 +1639,9 @@ const dayEndText = /^24(?:\s*[:.h]?\s*0{1,2})?(?:\s*uhr)?$/i;
  * ("09:30", "9:30 AM"), sent as "HH:MM". Up and Down move it by `step` minutes. It has the metrics of `Input`, and the
  * phone offers digits where the locale's clock needs none of its words.
  */
-export const TimeInput = (props: TimeInputProps) => {
+export const TimeInput = (incoming: TimeInputProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const field = useField();
   const locale = useLocale();
   const t = useDateMessages();
@@ -1736,7 +1762,9 @@ export type DateTimeInputProps = {
  * A moment as a day and a time side by side under one label, such as "Von" of a span: a `DateInput` and a `TimeInput`
  * that the field's label names as one group ("Tag" and "Uhrzeit" name each part), also side by side on the phone.
  */
-export const DateTimeInput = (props: DateTimeInputProps) => {
+export const DateTimeInput = (incoming: DateTimeInputProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const field = useField();
   field?.group();
   const t = useDateMessages();
@@ -1787,7 +1815,10 @@ export type CheckProps = {
   switch?: boolean;
   /** The box cannot be changed now: dimmed; its words say why. */
   disabled?: boolean;
-  /** Called with the new state when a person changes it. */
+  /**
+   * Called with the new state when a person changes it. With it the caller holds the state: the box shows `checked`
+   * until the caller changes it, so a caller that asks first or refuses keeps the box as it was.
+   */
   onChange?: (checked: boolean) => void;
   /** A quiet line under the words, such as what turning it on does; assistive technology reads it with the box. */
   description?: string;
@@ -1797,7 +1828,9 @@ export type CheckProps = {
  * A box, or a switch, with its label. The mark takes exactly one 20 px text line and never aligns by baseline, so it
  * sits on the same pixel empty, set and mixed (guard: mark-geometry).
  */
-export const Check = (props: CheckProps) => {
+export const Check = (incoming: CheckProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const field = useField();
   field?.group();
   const [own, setOwn] = createSignal(props.checked);
@@ -1830,8 +1863,15 @@ export const Check = (props: CheckProps) => {
           required={field?.required || undefined}
           disabled={props.disabled}
           onChange={(event) => {
-            setOwn(event.currentTarget.checked);
-            props.onChange?.(event.currentTarget.checked);
+            const input = event.currentTarget;
+            setOwn(input.checked);
+            props.onChange?.(input.checked);
+            // a holder that keeps its state (it asks first, or refuses) keeps the box with it, so the box, its mark and
+            // what assistive technology reads agree; the box follows when the holder's state changes
+            if (props.onChange) {
+              input.checked = checked() === true;
+              input.indeterminate = checked() === "mixed";
+            }
           }}
         />
         <Show
@@ -2023,7 +2063,9 @@ export type ChoiceProps = {
  * With a `label` and no Field around it, it stands in a field of its own, so its question is visible and names the
  * group.
  */
-export const Choice = (props: ChoiceProps) => {
+export const Choice = (incoming: ChoiceProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   if (!useField() && props.label !== undefined)
     return (
       <Field label={props.label}>
@@ -2198,7 +2240,9 @@ const STAR_PATH = "M12 17.75l-6.172 3.245l1.179 -6.873l-5 -4.867l6.9 -1l3.086 -6
  * star is named by its value ("3 von 5 Sternen"); a Field gives the question, `required`, the hint and the error. With
  * `readOnly` it shows a given rating as small stars in a line, part of a star filled for an average.
  */
-export const Rating = (props: RatingProps) => {
+export const Rating = (incoming: RatingProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   if (!props.readOnly && !useField() && props.label !== undefined)
     return (
       <Field label={props.label}>

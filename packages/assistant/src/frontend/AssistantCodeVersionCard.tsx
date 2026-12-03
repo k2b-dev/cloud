@@ -44,24 +44,23 @@ export default function AssistantCodeVersionCard(props: {
   const [number, setNumber] = createSignal(props.number);
   const [actionError, setActionError] = createSignal<string | null>(null);
   const [actionBusy, setActionBusy] = createSignal(false);
+  const [withdrew, setWithdrew] = createSignal(false);
   let host: HTMLDivElement | undefined;
   let restorePrimary: (() => void) | undefined;
   let releaseFocus: (() => void) | undefined;
-  const holdPrimaryFocus = () => {
+  /** Holds the focus of the control the person used until `restorePrimary`, unless they moved on meanwhile. */
+  const holdFocus = () => {
     releaseFocus?.();
     const doc = host?.ownerDocument;
-    if (
-      !doc ||
-      !(doc.activeElement instanceof HTMLElement) ||
-      !host?.contains(doc.activeElement) ||
-      !doc.activeElement.hasAttribute("data-code-version-primary")
-    )
-      return;
+    const origin = doc?.activeElement;
+    if (!doc || !(origin instanceof HTMLElement) || !host?.contains(origin)) return;
+    const label = origin.textContent;
     let moved = false;
     const focus = (event: FocusEvent) => {
       if (
         event.target instanceof HTMLElement &&
         event.target !== doc.body &&
+        event.target !== origin &&
         !(host?.contains(event.target) && event.target.hasAttribute("data-code-version-primary"))
       )
         moved = true;
@@ -85,10 +84,23 @@ export default function AssistantCodeVersionCard(props: {
       const active = doc.activeElement;
       release();
       if (
-        !moved &&
-        (active === doc.body || (active instanceof Element && host?.contains(active) && active.hasAttribute("data-code-version-primary")))
+        moved ||
+        !(
+          active === doc.body ||
+          active === origin ||
+          (active instanceof Element && host?.contains(active) && active.hasAttribute("data-code-version-primary"))
+        )
       )
-        host?.querySelector<HTMLElement>("[data-code-version-primary]:not(:disabled)")?.focus();
+        return;
+      const receipt = host?.querySelector<HTMLElement>(".cloud-approval-frame");
+      const primary = host?.querySelector<HTMLElement>("[data-code-version-primary]:not(:disabled)");
+      // After a withdrawal the receipt; otherwise the control the person used, which the card may have drawn anew, or the
+      // main one that took its place.
+      const same = [...(host?.querySelectorAll<HTMLElement>("button:not(:disabled), a") ?? [])].find(
+        (control) => control.textContent === label,
+      );
+      const target = withdrew() ? receipt : (same ?? primary);
+      (target ?? receipt)?.focus();
     };
     doc.addEventListener("focusin", focus);
     doc.addEventListener("keydown", key);
@@ -173,7 +185,7 @@ export default function AssistantCodeVersionCard(props: {
   };
   const start = async () => {
     if (activation().kind === "progress" || activation().kind === "checking" || actionBusy()) return;
-    holdPrimaryFocus();
+    holdFocus();
     setActivation({ kind: "progress" });
     pending.write(activationId);
     const started = await startCodeVersionActivation(props.codeId, versionId(), activationId);
@@ -188,6 +200,7 @@ export default function AssistantCodeVersionCard(props: {
   };
   const mutate = async (kind: "stop" | "askAgain" | "withdraw") => {
     if (actionBusy() || activation().kind === "progress" || activation().kind === "checking") return;
+    holdFocus();
     setActionBusy(true);
     setActionError(null);
     try {
@@ -212,10 +225,13 @@ export default function AssistantCodeVersionCard(props: {
       } else if (!(await withdrawCodeVersion(props.codeId, versionId()))) {
         setActionError(t().withdrawFailed);
         return;
-      }
+      } else setWithdrew(true);
       await load();
     } finally {
-      if (!disposed) setActionBusy(false);
+      if (!disposed) {
+        setActionBusy(false);
+        restorePrimary?.();
+      }
     }
   };
   const onAction = (action: CodeVersionCardAction["id"]) => {
@@ -255,7 +271,7 @@ export default function AssistantCodeVersionCard(props: {
       model={model()}
       anchorId={codeVersionCardAnchor(props.versionId)}
       onAction={onAction}
-      receipt={props.receipt}
+      receipt={props.receipt || withdrew()}
     />
   );
 }

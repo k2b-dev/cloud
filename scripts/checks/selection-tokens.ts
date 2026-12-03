@@ -135,11 +135,6 @@ export const SELECTION_ALLOWLIST: readonly SelectionAllowance[] = [
     reason: "Shell frame: owned by shell-soft-white-canvas.",
   },
   {
-    file: "packages/core/src/pages/admin/settings/_components/CoreSettingsForm.island.tsx",
-    subject: '? "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300"',
-    reason: "Status: custom value-source badge.",
-  },
-  {
     file: "packages/core/src/pages/me/notification-ui.ts",
     subject: 'return { label: t.sending, class: "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300" };',
     reason: "Status: notification is sending.",
@@ -163,11 +158,6 @@ export const SELECTION_ALLOWLIST: readonly SelectionAllowance[] = [
     file: "packages/mail/src/frontend/_components/MailSidebar.tsx",
     subject: 'class={dropFolderId() === folder.id ? "bg-[var(--ui-selected)]" : undefined}',
     reason: "Control: drop target under a dragged message.",
-  },
-  {
-    file: "packages/tools/src/frontend/tools/WebhookTester.island.tsx",
-    subject: 'if (method === "GET") return "bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300";',
-    reason: "Data: HTTP method color; the chip names the method.",
   },
 ];
 

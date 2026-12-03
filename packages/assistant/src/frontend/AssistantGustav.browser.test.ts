@@ -435,7 +435,7 @@ beforeAll(async () => {
       return output.outputs[0]!.text();
     }),
   );
-  const fonts = ["plex.css", "tabler.css"]
+  const fonts = ["onest.css", "tabler.css"]
     .map((file) => readFileSync(resolve(ui, "dist", file), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, "url($1/ui/"))
     .join("\n");
   css = [fonts, "@layer properties, theme, base, components, utilities;", ...outputs].join("\n");
@@ -769,7 +769,7 @@ const appsPane = (page: Page) => page.locator('[data-k2-part="Pane"][aria-label=
 const appRows = (page: Page) =>
   appsPane(page).evaluate((root) =>
     [...root.querySelectorAll<HTMLAnchorElement>('a[href^="/app/assistant/code/"]')]
-      .filter((link) => !link.closest(".assistant-apps__today") && link.getClientRects().length > 0)
+      .filter((link) => link.getClientRects().length > 0)
       // On the phone the link lies over its row of two lines; the row carries the words.
       .map((link) => ((link.closest("tr, [role=row], li") ?? link.parentElement)?.textContent ?? "").replace(/\s+/g, " ").trim()),
   );
@@ -987,7 +987,7 @@ describe("Gustav", () => {
           const word = card.locator(".k2b-chat-decision__status");
           expect(await word.count()).toBe(0);
           if (state.main) {
-            const label = state.name === "aenderungen" && view !== desktop ? "Überarbeiten lassen" : state.main;
+            const label = state.name === "aenderungen" && view !== desktop ? "Überarbeiten" : state.main;
             expect(await card.getByRole("button", { name: label, exact: true }).count()).toBe(1);
           }
           if (state.name === "aenderungen" && view === desktop) {

@@ -458,7 +458,7 @@ export const codePageMessages = i18n.define({
         name ? `Version ${version} by ${name}, ${date}` : `Version ${version}, ${date}`,
       headPaused: ({ version }: { version: number | null }) => (version === null ? "Paused" : `Version ${version} · paused`),
       headActivated: ({ version, date, name }: { version: number; date: string; name: string | null }) =>
-        name ? `Version ${version}, switched on on ${date} by ${name}` : `Version ${version}, switched on on ${date}`,
+        name ? `Version ${version} since ${date} by ${name}` : `Version ${version} since ${date}`,
       headPausedOn: ({ version, date }: { version: number | null; date: string }) =>
         version === null ? `Paused on ${date}` : `Version ${version} · paused on ${date}`,
       headNoVersion: "No version switched on yet",
@@ -1053,7 +1053,7 @@ export const codePageMessages = i18n.define({
       headVersion: ({ version, name, date }) => (name ? `Version ${version} von ${name}, ${date}` : `Version ${version}, ${date}`),
       headPaused: ({ version }) => (version === null ? "Pausiert" : `Version ${version} · pausiert`),
       headActivated: ({ version, date, name }) =>
-        name ? `Version ${version}, eingeschaltet am ${date} von ${name}` : `Version ${version}, eingeschaltet am ${date}`,
+        name ? `Version ${version} seit ${date} von ${name}` : `Version ${version} seit ${date}`,
       headPausedOn: ({ version, date }) => (version === null ? `Pausiert am ${date}` : `Version ${version} · pausiert am ${date}`),
       headNoVersion: "Noch keine Version eingeschaltet",
       changeWith: ({ name }) => `Mit ${name} ändern`,

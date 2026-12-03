@@ -223,7 +223,7 @@ A mockup ports mechanically when it already speaks the library's language.
   worst case (long names, unbreakable addresses, huge counts). Chinese text
   and emoji draw from the system's fonts: where the images are taken, install
   Noto Sans CJK and Noto Color Emoji, or name those cases as unchecked.
-- **The real fonts.** Load the font faces (`@k2b/ui/fonts/plex.css`) and
+- **The real fonts.** Load the font faces (`@k2b/ui/fonts/onest.css`) and
   the symbols (`@k2b/ui/icons/tabler.css`) beside `v2.css`, as in the
   starting point below. Take every screenshot only after
   `await document.fonts.ready`: a mockup in a fallback font measures
@@ -256,7 +256,7 @@ Start from the kit beside the skill, not from an empty file:
   01-list=default,02-empty=empty,03-loading=loading,04-failed=failed,05-worst=worst`
   takes every state at 390, 1024, 1440 and 1920 px after
   `document.fonts.ready`, named by the frame's number, and stops with exit 1
-  when Plex or the symbols did not load. It needs Playwright, pinned so every
+  when the text faces or the symbols did not load. It needs Playwright, pinned so every
   agent sees the same rendering:
   `npm i -D playwright@1.65.1 && npx playwright install chromium`. A state for one width only takes `--widths`:
   `--states 06-detail=detail --widths 390`. Chromium stays the default;

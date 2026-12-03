@@ -16,6 +16,7 @@ Everything above the page keeps these rules:
 
 - **Focus on open.** A dialog puts the focus on its first field, else on the first action of its foot. On the phone's sheet it skips text fields, so the keyboard does not cover the sheet. `Dialog.confirm` starts on the button that says no.
 - **Escape closes.** Escape closes a dialog, a menu and a popover, always, also a dialog with `dismissible={false}`. In `Dialog.confirm`, Escape answers no.
+- **Destroying says so.** A question before a deed that cannot be taken back, such as "Endgültig löschen", passes `danger: true` to `Dialog.confirm`: its agreeing button is red.
 - **The focus returns.** When it closes, the focus goes back to the button that opened it.
 - **Dismissible.** A press outside and a swipe down on the sheet close a dialog. With `dismissible={false}` they do not, so nothing is lost by a stray touch (a secret shown once); Escape, the close button and the buttons of the foot still close it. `Dialog.confirm` never closes on a press outside.
 - **No stacking surprises.** One dialog at a time, with its own one primary. Toasts stand above any dialog, at the bottom in the middle, at most three, the newest on top, and nothing on the page moves when one comes.

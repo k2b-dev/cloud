@@ -1,5 +1,6 @@
 import { createEffect, createRenderEffect, createSignal, onCleanup, onMount } from "solid-js";
 import { HeadSearchContext, type HeadSearchKit, Input, type InputProps } from "./controls";
+import { safeProps } from "./safe-props";
 
 // The search of a head (look rule 31) lives here, not in `controls.tsx`: an `Input` elsewhere, the nav's search among
 // them, loads none of its code. The app brings it with `HeadSearch`, as a tree comes with `navTree`.
@@ -135,7 +136,9 @@ const useHeadSearch: HeadSearchKit = (props, end) => {
  * its words, unless `onKeyDown` takes Escape itself with `preventDefault`. Its code comes with this part: a page whose
  * heads have no search loads none of it.
  */
-export const HeadSearch = (props: InputProps) => {
+export const HeadSearch = (incoming: InputProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   // its own field takes the kit first (`Input` asks before it makes its end); a search inside the end gets none
   let taken = false;
   const once: HeadSearchKit = (field, end) => {

@@ -23,6 +23,7 @@ import {
 import { withShortId } from "../lib/short-id";
 import { buildSpaceCalendarUid, buildSpaceItemHref } from "../routes";
 import { getSpacePermission } from "./access";
+import { calendarDateInTimeZone } from "./calendar-timezones";
 import { ItemResourceReferenceLimitError, insertMany as insertItemResourceReferences } from "./item-resource-references";
 import * as items from "./items";
 import { publishSpaceChange, spacesLive } from "./live";
@@ -133,31 +134,7 @@ const attendeeRole = (value: string | undefined): CalendarAttendee["role"] => {
   }
 };
 
-const timezoneOffsetMs = (instant: Date, timeZone: string): number => {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(instant);
-  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
-  return (
-    Date.UTC(
-      Number(values.year),
-      Number(values.month) - 1,
-      Number(values.day),
-      Number(values.hour),
-      Number(values.minute),
-      Number(values.second),
-    ) - instant.getTime()
-  );
-};
-
-const parseCalendarDate = (property: ParsedProperty): { iso: string; allDay: boolean } => {
+const parseCalendarDate = (property: ParsedProperty, calendar: string): { iso: string; allDay: boolean } => {
   const value = property.value.trim();
   const dateOnly = property.params.VALUE?.toUpperCase() === "DATE" || /^\d{8}$/u.test(value);
   const match = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?$/u.exec(value);
@@ -178,14 +155,7 @@ const parseCalendarDate = (property: ParsedProperty): { iso: string; allDay: boo
   if (dateOnly || utc) return { iso: new Date(wallClock).toISOString(), allDay: dateOnly };
   const timeZone = property.params.TZID;
   if (!timeZone) return { iso: new Date(wallClock).toISOString(), allDay: false };
-  let instant = new Date(wallClock);
-  try {
-    instant = new Date(wallClock - timezoneOffsetMs(instant, timeZone));
-    instant = new Date(wallClock - timezoneOffsetMs(instant, timeZone));
-  } catch {
-    throw new Error(`Unsupported calendar time zone: ${timeZone}`);
-  }
-  return { iso: instant.toISOString(), allDay: false };
+  return { iso: calendarDateInTimeZone(wallClock, timeZone, calendar).toISOString(), allDay: false };
 };
 
 const methodValue = (value: string | undefined): CalendarInvitation["method"] => {
@@ -214,10 +184,10 @@ export const parseCalendarInvitation = (source: string): Result<CalendarInvitati
     const uid = decodeText(first("UID")?.value ?? "");
     const startProperty = first("DTSTART");
     if (!uid || !startProperty) return fail(err.badInput("Calendar event is missing UID or start time"));
-    const start = parseCalendarDate(startProperty);
+    const start = parseCalendarDate(startProperty, source);
     const endProperty = first("DTEND");
     const durationEnd = new Date(new Date(start.iso).getTime() + (start.allDay ? 86_400_000 : 3_600_000)).toISOString();
-    const end = endProperty ? parseCalendarDate(endProperty) : { iso: durationEnd, allDay: start.allDay };
+    const end = endProperty ? parseCalendarDate(endProperty, source) : { iso: durationEnd, allDay: start.allDay };
     const organizerProperty = first("ORGANIZER");
     const attendees = event
       .filter((property) => property.name === "ATTENDEE")
