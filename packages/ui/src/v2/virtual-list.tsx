@@ -1,4 +1,4 @@
-import { type Accessor, createMemo, createSignal, For, type JSX, Show, untrack } from "solid-js";
+import { type Accessor, createMemo, createSignal, DEV, For, type JSX, Show, untrack } from "solid-js";
 import { useVirtualPaging, useVirtualRows, type VirtualOptions, type VirtualPaging, virtualTailHeight } from "./behavior/virtual";
 import { chooseInRange } from "./content";
 import { Failed } from "./failed";
@@ -7,30 +7,48 @@ import { safeProps } from "./safe-props";
 import { Loading } from "./states";
 import { useVirtualMessages } from "./virtual-messages";
 
-export type VirtualListProps<T> = VirtualOptions & {
-  /** The app flattens query.pages() into rows and owns updates and deduplication. */
-  items: readonly T[];
-  /** Stable row identity; never an array index or an already rendered element. */
-  rowKey: (item: T) => string;
-  /**
-   * The same row shape as its children; the primitive owns the corresponding height. Each row is exactly that slot: each
-   * of its lines is cut to one line with "…", and with two or three lines a mark or a person is 32 px at every width.
-   */
-  lines?: 1 | 2 | 3;
-  /** A mark or avatar in a one-line row needs its standard 44 px place. */
-  marked?: boolean;
-  label: string;
-  /** Rows of each group must be consecutive. The current head sticks while its rows scroll. */
-  group?: (item: T) => ListGroupProps & { key: string };
-  /** The app's createInfinite continuation state; items stay app-owned. */
-  paging?: VirtualPaging;
-  /**
-   * Makes only mounted rows; recycled rows keep no JSX or DOM cache. A mounted row stays by its `rowKey` while rows
-   * before it come or go, so its focus and an open menu stay with it: `index` is its place when it was made, `position`
-   * its place now.
-   */
-  children: (item: T, index: number, position: Accessor<number>) => JSX.Element;
-};
+/**
+ * How a row is made: `children` with the row's object and its place now, made again when either changes; or `row`, a
+ * row that stays by its `rowKey` and reads its object and its place as they change.
+ */
+export type VirtualListRender<T> =
+  | {
+      /**
+       * Makes the row from its object and its place; a new object or another place makes it again, so focus and an open
+       * menu inside it do not stay then. Use `row` for lists with focus, menus or live data.
+       */
+      children: (item: T, index: number) => JSX.Element;
+      row?: never;
+    }
+  | {
+      /**
+       * Makes the row once for its `rowKey`, as Solid's `Index` does: `item()` is its object now and `index()` its place
+       * now. When rows come or go before it, or a fresh response brings a new object with the same key, the row stays,
+       * and so do its focus and an open menu.
+       */
+      row: (item: Accessor<T>, index: Accessor<number>) => JSX.Element;
+      children?: never;
+    };
+
+export type VirtualListProps<T> = VirtualOptions &
+  VirtualListRender<T> & {
+    /** The app flattens query.pages() into rows and owns updates and deduplication. */
+    items: readonly T[];
+    /** Stable row identity; never an array index or an already rendered element. A repeated key shows its first row only. */
+    rowKey: (item: T) => string;
+    /**
+     * The same row shape as its children; the primitive owns the corresponding height. Each row is exactly that slot: each
+     * of its lines is cut to one line with "…", and with two or three lines a mark or a person is 32 px at every width.
+     */
+    lines?: 1 | 2 | 3;
+    /** A mark or avatar in a one-line row needs its standard 44 px place. */
+    marked?: boolean;
+    label: string;
+    /** Rows of each group must be consecutive. The current head sticks while its rows scroll. */
+    group?: (item: T) => ListGroupProps & { key: string };
+    /** The app's createInfinite continuation state; items stay app-owned. */
+    paging?: VirtualPaging;
+  };
 
 /** Whether a group's head says and does the same: its words, its count and every part of its action, its menu too. */
 const sameHead = (before: ListGroupProps, now: ListGroupProps) => {
@@ -64,21 +82,29 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
   /** An entry's identity in the list: a row by its `rowKey`, a group's head by its key; never its place. */
   const identity = (entry: Entry) => ("row" in entry ? `row:${entry.key}` : `group:${entry.group.key}`);
   let previousEntries = new Map<string, Entry>();
+  let warnedDuplicate = false;
   const entries = createMemo(() => {
     const out: Entry[] = [];
     const kept = new Map<string, Entry>();
     let previous: string | undefined;
     props.items.forEach((row) => {
+      const key = props.rowKey(row);
+      if (kept.has(`row:${key}`)) {
+        if (DEV && !warnedDuplicate) {
+          warnedDuplicate = true;
+          console.warn(`VirtualList: duplicate rowKey "${key}". Row keys must be unique.`);
+        }
+        return;
+      }
       const group = props.group?.(row);
       if (group && group.key !== previous) {
-        const key = `group:${group.key}`;
-        const before = previousEntries.get(key);
+        const head = `group:${group.key}`;
+        const before = previousEntries.get(head);
         const entry = before && "group" in before && sameHead(before.group, group) ? before : { group };
-        kept.set(key, entry);
+        kept.set(head, entry);
         out.push(entry);
       }
       previous = group?.key;
-      const key = props.rowKey(row);
       const before = previousEntries.get(`row:${key}`);
       // the same row stays the same entry wherever it stands, so what draws it stays too
       const entry = before && "row" in before && before.row === row ? before : { row, key };
@@ -187,8 +213,8 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
       aria-label={props.label}
       onKeyDown={move}
     >
-      {/* By identity, not by place: an entry that moves (rows came before it) keeps its element, its focus and an open
-          menu; only entries that come into the window are made. */}
+      {/* By identity, not by place: an entry that moves (rows came before it) keeps its element; only entries that come
+          into the window are made. */}
       <For each={shown()}>
         {(key) => {
           const index = () => places().index.get(key) ?? -1;
@@ -200,6 +226,30 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
           const group = () => {
             const value = entry();
             return value && "group" in value ? value.group : undefined;
+          };
+          /** The row's place among the rows now; a row that left the data keeps its last one until it goes. */
+          const position = createMemo<number>((before) => {
+            const value = row();
+            return (value && places().position.get(value.key)) ?? before;
+          }, 0);
+          const content = (current: Accessor<{ row: T; key: string }>) => {
+            const make = props.row;
+            if (make) {
+              // made once for its key: the object and the place are read as they change
+              const item = createMemo(() => current().row);
+              return untrack(() => make(item, position));
+            }
+            // as `children` always did: made again for a new object or another place
+            const children = props.children;
+            if (!children) return undefined;
+            const made = createMemo(() => ({ entry: current(), at: position() }), undefined, {
+              equals: (a, b) => a.entry === b.entry && a.at === b.at,
+            });
+            return (
+              <Show when={made()} keyed>
+                {(value) => untrack(() => children(value.entry.row, value.at))}
+              </Show>
+            );
           };
           return (
             <>
@@ -221,12 +271,7 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
                 tabindex={group() ? undefined : -1}
               >
                 <Show when={group()}>{(head) => <ListGroupHead label={head().label} count={head().count} action={head().action} />}</Show>
-                <Show when={row()} keyed>
-                  {(entry) => {
-                    const position = () => places().position.get(entry.key) ?? 0;
-                    return props.children(entry.row, untrack(position), position);
-                  }}
-                </Show>
+                <Show when={row()}>{(entry) => content(entry)}</Show>
               </div>
             </>
           );

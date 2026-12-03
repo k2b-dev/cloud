@@ -412,8 +412,9 @@ test("the focused row stays mounted; arrows and End reach recycled rows", async 
 
 // Rows are mounted by their identity, not their place: rows that come before a row (a live list's new entries) move it
 // down without making it anew, so its focus and its open menu stay.
-test("a row keeps its focus and its open menu while rows come before it", async () => {
-  await withPage({ mode: "list", initial: 50, total: 50, menus: true }, async (page) => {
+// `row` makes a row once for its key, as Solid's `Index` does; `children` makes it from its object and its place.
+test("a row made with `row` keeps its focus and its open menu while rows come before it", async () => {
+  await withPage({ mode: "list", initial: 50, total: 50, menus: true, rows: true }, async (page) => {
     const row = page.getByRole("button", { name: "Entry 5", exact: true });
     await row.focus();
     await page.evaluate(() => Object.assign(window, { __focused: document.activeElement }));
@@ -430,9 +431,102 @@ test("a row keeps its focus and its open menu while rows come before it", async 
     await page.getByRole("button", { name: "New 8", exact: true }).waitFor();
     await settled(page);
     expect(await menu.isVisible()).toBe(true);
-    expect(await page.evaluate(() => (Reflect.get(window, "__trigger") as Element).isConnected)).toBe(true);
+    expect(await page.evaluate(() => Reflect.get(window, "__trigger").isConnected)).toBe(true);
     // where it stands now: three, then six rows came before it
     expect(await page.locator('[data-virtual-key="row-6"]').getAttribute("data-virtual-index")).toBe("15");
+  });
+});
+
+test("a row made with `row` keeps its focus and its open menu when a fresh response brings new objects", async () => {
+  await withPage({ mode: "list", initial: 50, total: 50, menus: true, rows: true }, async (page) => {
+    await page.getByRole("button", { name: "Entry 5", exact: true }).focus();
+    await page.evaluate(() => Object.assign(window, { __focused: document.activeElement }));
+    // the same keys, each row a new object, as a live snapshot brings them
+    await page.evaluate(() => window.__virtual.refresh());
+    await settled(page);
+    expect(await page.evaluate(() => document.activeElement === Reflect.get(window, "__focused"))).toBe(true);
+    // a new object with new words shows them in the same row
+    await page.evaluate(() => window.__virtual.update(5, "Entry 5 renamed"));
+    await page.getByRole("button", { name: "Entry 5 renamed", exact: true }).waitFor();
+    expect(await page.evaluate(() => document.activeElement === Reflect.get(window, "__focused"))).toBe(true);
+    await page.getByRole("button", { name: "Entry 6 actions", exact: true }).click();
+    const menu = page.getByRole("menu");
+    await menu.waitFor();
+    await page.evaluate(() => Object.assign(window, { __trigger: document.querySelector('[aria-label="Entry 6 actions"]') }));
+    await page.evaluate(() => window.__virtual.refresh());
+    await settled(page);
+    expect(await menu.isVisible()).toBe(true);
+    expect(await page.evaluate(() => Reflect.get(window, "__trigger").isConnected)).toBe(true);
+  });
+});
+
+// `children` keeps what it always did: a row is made again for a new object or another place, and `index` is its place.
+test("a row made with `children` is made again for a new object or another place, and only then", async () => {
+  await withPage({ mode: "list", initial: 50, total: 50, lines: 2, showIndex: true }, async (page) => {
+    const mark = () =>
+      page.evaluate(() =>
+        Object.assign(window, {
+          __made: [...document.querySelectorAll(".k2-row")].find((row) => row.textContent?.includes("Entry 5")),
+        }),
+      );
+    const kept = () => page.evaluate(() => Reflect.get(window, "__made").isConnected);
+    const entry5 = page.locator(".k2-row", { hasText: "Entry 5" });
+    await entry5.getByText("Place 5", { exact: true }).waitFor();
+    await mark();
+    // another row's change leaves it as it is
+    await page.evaluate(() => window.__virtual.update(9, "Entry 9 renamed"));
+    await page.getByText("Entry 9 renamed", { exact: true }).waitFor();
+    expect(await kept()).toBe(true);
+    // a new object with the same key makes it again
+    await page.evaluate(() => window.__virtual.refresh());
+    await settled(page);
+    expect(await kept()).toBe(false);
+    await entry5.getByText("Place 5", { exact: true }).waitFor();
+    await mark();
+    // so does another place: two rows came before it
+    await page.evaluate(() => window.__virtual.prepend(2));
+    await entry5.getByText("Place 7", { exact: true }).waitFor();
+    expect(await kept()).toBe(false);
+  });
+});
+
+// A row's context menu stands at the page's end, outside the list: the row it belongs to stays while it holds the focus.
+test("a row whose context menu holds the focus stays while the list scrolls it out of sight", async () => {
+  await withPage({ mode: "list", initial: 200, total: 200, contextMenus: true, rows: true }, async (page) => {
+    await page.getByRole("button", { name: "Entry 3", exact: true }).click({ button: "right" });
+    const menu = page.getByRole("menu");
+    await menu.waitFor();
+    await page.waitForFunction(() => document.activeElement?.closest("[role=menu]") !== null);
+    await scroll(page, 4000);
+    await settled(page);
+    expect(await page.locator('[data-virtual-key="row-3"]').count()).toBe(1);
+    expect(await menu.isVisible()).toBe(true);
+    // with the menu closed, the row goes like any other out of sight
+    await page.keyboard.press("Escape");
+    await menu.waitFor({ state: "detached" });
+    await page.evaluate(() => {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    });
+    await scroll(page, 4400);
+    await page.locator('[data-virtual-key="row-3"]').waitFor({ state: "detached" });
+  });
+});
+
+test("a repeated key shows its first row only and warns while developing", async () => {
+  await withPage({ mode: "list", initial: 50, total: 50 }, async (page) => {
+    const warnings: string[] = [];
+    page.on("console", (message) => {
+      if (message.type() === "warning" && message.text().startsWith("VirtualList:")) warnings.push(message.text());
+    });
+    await page.evaluate(() => window.__virtual.duplicate());
+    await settled(page);
+    await page.evaluate(() => window.__virtual.refresh());
+    await settled(page);
+    expect(await page.locator('[data-virtual-key="row-0"]').count()).toBe(1);
+    expect(await page.getByRole("button", { name: "Entry 0", exact: true }).count()).toBe(1);
+    expect(warnings).toEqual(
+      (await page.evaluate(() => window.__virtualDev)) ? ['VirtualList: duplicate rowKey "row-0". Row keys must be unique.'] : [],
+    );
   });
 });
 
@@ -446,6 +540,52 @@ test("a list keeps its place after its address changed in place and a reload", a
     await page.reload();
     await page.waitForFunction(() => window.__virtualHydrated);
     await page.waitForFunction(() => document.querySelector(".k2-pane > .k2-scroll")!.scrollTop === 2000);
+  });
+});
+
+// A client-side Back shows the address it goes to before the list it leaves is gone: that list's place stays under its
+// own address, and the place of the list the person comes back to stays as it was.
+test("a list left by a client-side Back keeps its place under its own address, not the one it is left for", async () => {
+  await withPage({ mode: "list", initial: 100, total: 100 }, async (page) => {
+    await page.evaluate(() => {
+      history.replaceState(null, "", "/list?group=b");
+      sessionStorage.setItem("k2-virtual:/list?group=b", JSON.stringify({ entries: { offset: 600, count: 100 } }));
+      history.pushState(null, "", "/list?group=a");
+    });
+    await scroll(page, 1500);
+    await page.evaluate(async () => {
+      const back = new Promise((done) => addEventListener("popstate", done, { once: true }));
+      history.back();
+      await back;
+      // the router puts the other list in place only after the address changed
+      window.__virtual.remove();
+    });
+    const place = (at: string) => page.evaluate((key) => JSON.parse(sessionStorage.getItem(key) ?? "null")?.entries, at);
+    expect(await place("k2-virtual:/list?group=b")).toEqual({ offset: 600, count: 100 });
+    expect((await place("k2-virtual:/list?group=a"))?.offset).toBe(1500);
+  });
+});
+
+test("session storage keeps the places of the 50 latest addresses", async () => {
+  await withPage({ mode: "list", initial: 100, total: 100 }, async (page) => {
+    await page.evaluate(() => {
+      const addresses = Array.from({ length: 50 }, (_, index) => `/old-${index}`);
+      for (const at of addresses) sessionStorage.setItem(`k2-virtual:${at}`, JSON.stringify({ entries: { offset: 40, count: 50 } }));
+      sessionStorage.setItem("k2-virtual", JSON.stringify(addresses));
+    });
+    await scroll(page, 800);
+    // a click saves the place, as before a link leaves the page
+    await page.locator("body").click({ position: { x: 1, y: 1 } });
+    const stored = await page.evaluate(() => ({
+      order: JSON.parse(sessionStorage.getItem("k2-virtual") ?? "[]"),
+      oldest: sessionStorage.getItem("k2-virtual:/old-0"),
+      next: sessionStorage.getItem("k2-virtual:/old-1"),
+      here: JSON.parse(sessionStorage.getItem(`k2-virtual:${location.pathname}${location.search}`) ?? "null"),
+    }));
+    expect(stored.order).toHaveLength(50);
+    expect(stored.oldest).toBeNull();
+    expect(stored.next).not.toBeNull();
+    expect(stored.here?.entries?.offset).toBe(800);
   });
 });
 
@@ -656,7 +796,7 @@ test("app-owned rows on page five update without resetting the loaded range", as
 for (const mode of ["list", "table", "tree"] as const)
   test(`review: ${mode} restore failure leaves retry in the viewport`, async () => {
     await withPage({ mode, initial: 50, total: 110, paging: true }, async (page) => {
-      await page.addInitScript(() => sessionStorage.setItem("k2-virtual:/list:entries", JSON.stringify({ offset: 3000, count: 110 })));
+      await page.addInitScript(() => sessionStorage.setItem("k2-virtual:/list", JSON.stringify({ entries: { offset: 3000, count: 110 } })));
       await page.reload();
       await page.waitForFunction(() => window.__virtual.calls === 1);
       await page.evaluate(() => window.__virtual.release());
@@ -906,7 +1046,7 @@ for (const mode of ["list", "table"] as const)
         window.__virtual.release();
       });
       await page.getByText("30 more entries loaded.", { exact: true }).waitFor();
-      await page.addInitScript(() => sessionStorage.setItem("k2-virtual:/list:entries", JSON.stringify({ offset: 3000, count: 110 })));
+      await page.addInitScript(() => sessionStorage.setItem("k2-virtual:/list", JSON.stringify({ entries: { offset: 3000, count: 110 } })));
       await page.reload();
       await page.waitForFunction(() => window.__virtual.calls === 1);
       await page.clock.install();

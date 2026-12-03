@@ -3,6 +3,7 @@ import { createVirtualizer, type VirtualItem } from "@ui-sdk/core";
 import { batch, createComputed, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js";
 import { announce } from "../announce";
 import { heights } from "../tokens";
+import { layerOrigin } from "./layer-origin";
 
 /** The app owns query pages and rows; UI consumes only its continuation state. */
 export type VirtualPaging = Pick<InfiniteQueryResult<unknown>, "hasMore" | "loadingMore" | "error" | "loadMore">;
@@ -107,12 +108,47 @@ export const virtualTailHeight = (rowHeight: number, failed: boolean) => (failed
 
 export type VirtualOptions = {
   /**
-   * Stable within the URL; stores offset and loaded count, never domain data, for reload/back. The place is kept under
-   * the address the page shows when it is saved, so a list keeps it after the address changed in place (another chat
-   * opened, a filter chosen) and a reload.
+   * Stable within the URL; stores offset and loaded count, never domain data, for reload/back. While the list stands, its
+   * place belongs to the address the page shows, also after that address changed in place (another chat opened, a
+   * filter chosen); a list that goes keeps it under the address of its last look, not the one a client-side Back
+   * already shows. Session storage keeps the places of the 50 latest addresses.
    */
   restoreKey: string;
 };
+
+/** Session storage of the places: one entry per address, `{ [restoreKey]: place }`, and the addresses' order. */
+const PLACES = "k2-virtual";
+/** A place is of use while its address is in the tab's Back and Forward history, which browsers keep to 50 entries. */
+const KEPT_ADDRESSES = 50;
+type Place = { offset: number; count: number };
+const isPlace = (value: unknown): value is Place =>
+  typeof value === "object" &&
+  value !== null &&
+  "offset" in value &&
+  "count" in value &&
+  typeof value.offset === "number" &&
+  Number.isFinite(value.offset) &&
+  value.offset >= 0 &&
+  typeof value.count === "number" &&
+  Number.isSafeInteger(value.count) &&
+  value.count >= 0;
+const placesAt = (at: string): Record<string, Place> => {
+  const places: Record<string, Place> = {};
+  const stored: unknown = JSON.parse(sessionStorage.getItem(`${PLACES}:${at}`) ?? "null");
+  if (typeof stored === "object" && stored !== null)
+    for (const [key, value] of Object.entries(stored)) if (isPlace(value)) places[key] = { offset: value.offset, count: value.count };
+  return places;
+};
+const keepPlace = (at: string, key: string, place: Place) => {
+  sessionStorage.setItem(`${PLACES}:${at}`, JSON.stringify({ ...placesAt(at), [key]: place }));
+  const stored: unknown = JSON.parse(sessionStorage.getItem(PLACES) ?? "[]");
+  const order = Array.isArray(stored) ? stored.filter((entry): entry is string => typeof entry === "string" && entry !== at) : [];
+  order.push(at);
+  for (const old of order.splice(0, Math.max(0, order.length - KEPT_ADDRESSES))) sessionStorage.removeItem(`${PLACES}:${old}`);
+  sessionStorage.setItem(PLACES, JSON.stringify(order));
+};
+/** The address the page shows now. */
+const here = () => `${location.pathname}${location.search}`;
 
 /** Solid adapter for ui-sdk's one virtualizer; adds restoration, sticky heads and fixed-distance paging. */
 export const useVirtualRows = (options: {
@@ -177,15 +213,8 @@ export const useVirtualRows = (options: {
   let scroller: HTMLElement | undefined;
   let core: ReturnType<typeof createVirtualizer> | undefined;
   let frame = 0;
-  /**
-   * Where the list keeps its place: its `restoreKey` on the address the page shows now, read each time it is saved, so
-   * an address that changed in place (another chat, a filter) is the one a reload finds it under.
-   */
-  const storageKey = () => {
-    const key = options.restoreKey?.();
-    return key ? `k2-virtual:${location.pathname}${location.search}:${key}` : undefined;
-  };
-  let saved: { offset: number; count: number } | undefined;
+  /** The list's last look: its place and the address the page showed then. */
+  let saved: (Place & { at: string }) | undefined;
   let recycling = false;
   let recycleVersion = 0;
   let retainedFocus: HTMLElement | undefined;
@@ -251,17 +280,21 @@ export const useVirtualRows = (options: {
     frame = 0;
     if (!scroller) return;
     setView({ top: Math.max(0, scroller.scrollTop - origin), height: scroller.clientHeight });
-    saved = { offset: scroller.scrollTop, count: options.count() };
+    saved = { offset: scroller.scrollTop, count: options.count(), at: here() };
     sync();
   };
   const schedule = () => {
     if (!frame) frame = requestAnimationFrame(read);
   };
-  const save = () => {
-    const key = storageKey();
+  /**
+   * On an event (a scroll's end, a click, the page going) the list stands on the address shown. Called as the list
+   * goes, without one, a client-side Back or Forward may already show the next address, so its last look's counts.
+   */
+  const save = (event?: Event) => {
+    const key = options.restoreKey?.();
     if (!key || !saved || restore()) return;
     try {
-      sessionStorage.setItem(key, JSON.stringify(saved));
+      keepPlace(event ? here() : saved.at, key, { offset: saved.offset, count: saved.count });
     } catch {
       /* Storage is optional. */
     }
@@ -339,23 +372,11 @@ export const useVirtualRows = (options: {
         connect(chooseScroller());
         place();
       };
-      const key = untrack(storageKey);
+      const key = untrack(() => options.restoreKey?.());
       if (key) {
         try {
-          const value: unknown = JSON.parse(sessionStorage.getItem(key) ?? "null");
-          if (
-            value &&
-            typeof value === "object" &&
-            "offset" in value &&
-            "count" in value &&
-            typeof value.offset === "number" &&
-            Number.isFinite(value.offset) &&
-            value.offset >= 0 &&
-            typeof value.count === "number" &&
-            Number.isSafeInteger(value.count) &&
-            value.count >= 0
-          )
-            setRestore({ offset: value.offset, count: value.count });
+          const place = placesAt(here())[key];
+          if (place) setRestore(place);
         } catch {
           /* An unavailable snapshot starts at the server's first page. */
         }
@@ -377,23 +398,32 @@ export const useVirtualRows = (options: {
       });
       // Observe ancestors too: opening a contextual panel can change the owning scrollport without changing row height.
       for (let element: HTMLElement | null = root; element; element = element.parentElement) observer.observe(element);
+      /**
+       * The list's row that focus belongs to: the row holding it, or the row whose popup at the page's end (its context
+       * menu, `PageLayer`) holds it.
+       */
+      const owner = (target: EventTarget | null) => {
+        let element = target instanceof Element ? target : undefined;
+        while (element && !root.contains(element)) element = layerOrigin(element);
+        const row = element?.closest<HTMLElement>("[data-virtual-index]");
+        return row && root.contains(row) ? row : undefined;
+      };
       const focusIn = (event: FocusEvent) => {
-        if (!(event.target instanceof Element)) return;
-        const row = event.target.closest<HTMLElement>("[data-virtual-index]");
-        if (row && root.contains(row)) {
-          const index = Number(row.dataset.virtualIndex);
-          setFocus({ index, key: options.key?.(index) });
-        }
+        const row = owner(event.target);
+        if (!row) return;
+        const index = Number(row.dataset.virtualIndex);
+        setFocus({ index, key: options.key?.(index) });
       };
       const focusOut = (event: FocusEvent) => {
-        if (recycling || (event.relatedTarget instanceof Node && root.contains(event.relatedTarget))) return;
+        if (recycling || owner(event.relatedTarget)) return;
         // A keyed move can blur a still-mounted control. Let its owner restore it before dropping the focus pin.
         queueMicrotask(() => {
-          if (!root.contains(document.activeElement)) setFocus(undefined);
+          if (!owner(document.activeElement)) setFocus(undefined);
         });
       };
-      root.addEventListener("focusin", focusIn);
-      root.addEventListener("focusout", focusOut);
+      // on the document: the focus in a row's popup at the page's end is outside the list
+      document.addEventListener("focusin", focusIn);
+      document.addEventListener("focusout", focusOut);
       onCleanup(() => {
         recycleVersion++;
         retainedFocus = undefined;
@@ -411,8 +441,8 @@ export const useVirtualRows = (options: {
         window.removeEventListener("pagehide", save);
         window.removeEventListener("resize", measure);
         document.removeEventListener("click", save, true);
-        root.removeEventListener("focusin", focusIn);
-        root.removeEventListener("focusout", focusOut);
+        document.removeEventListener("focusin", focusIn);
+        document.removeEventListener("focusout", focusOut);
         core = undefined;
         scroller = undefined;
       });

@@ -1,6 +1,6 @@
 import { query } from "@k2b/stdlib/solid";
-import { createMemo, createSignal, onMount, Show } from "solid-js";
-import { Dialog, Menu, Pane, Row, Section, Table, VirtualList, Workspace } from "../src/v2";
+import { createMemo, createSignal, DEV, onMount, Show } from "solid-js";
+import { Dialog, Menu, Pane, Row, Section, Table, VirtualList, type VirtualListRender, Workspace } from "../src/v2";
 
 export type VirtualScene = {
   mode: "list" | "group" | "table" | "tree";
@@ -21,6 +21,12 @@ export type VirtualScene = {
   nonVirtual?: boolean;
   /** Each row of a list has a menu "…" ("Entry N actions"). */
   menus?: boolean;
+  /** Each row of a list has a context menu (`Menu.Context`), at the page's end. */
+  contextMenus?: boolean;
+  /** A list makes its rows with `row` (by key, reactive) instead of `children` (by object and place). */
+  rows?: boolean;
+  /** A two-line row's second line says its place ("Place N"), as its maker got it. */
+  showIndex?: boolean;
 };
 type Entry = { id: string; name: string; index: number };
 const entry = (index: number): Entry => ({ id: `row-${index}`, name: `Entry ${index}`, index });
@@ -50,10 +56,15 @@ declare global {
       replace: (count: number) => void;
       /** Puts new rows ("New 0" …) before the ones there are, as a live list does with new entries. */
       prepend: (count: number) => void;
+      /** A fresh response: the same rows with the same keys, each a new object. */
+      refresh: () => void;
+      /** Puts the first row a second time at the start: a repeated key. */
+      duplicate: () => void;
       remove: () => void;
       update: (index: number, name: string) => void;
     };
     __virtualHydrated: boolean;
+    __virtualDev: boolean;
     __virtualCacheProbe?: { start: () => void; done: boolean; maxGap: number; tasks: number[] };
     __virtualSSRFirst?: Element;
     __virtualSSRBox?: { top: number; height: number };
@@ -110,6 +121,8 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
         ...rows(),
       ]);
     },
+    refresh: () => setOverride(rows().map((row) => ({ ...row }))),
+    duplicate: () => setOverride([rows()[0]!, ...rows()]),
     update: (index: number, name: string) => setPatches((before) => new Map([...before, [index, name]])),
     remove: props.remove,
   };
@@ -190,8 +203,37 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
   const [actionWord, setActionWord] = createSignal("Show group");
   onMount(() => {
     window.__virtual = state;
+    window.__virtualDev = Boolean(DEV);
     Reflect.set(window, "__virtualActionWord", setActionWord);
   });
+  /** One list row from its row and its place, read as they change (`row`) or as they were made (`children`). */
+  const listRow = (row: () => Entry, index: () => number) => {
+    const made = () => (
+      <Row
+        lines={props.lines === 2 ? [row().name, props.showIndex ? `Place ${index()}` : "Second line"] : [row().name]}
+        onOpen={() => {}}
+        end={props.menus ? <Menu label={`${row().name} actions`} items={[{ label: "Rename", onClick: () => undefined }]} /> : undefined}
+        select={
+          props.selectable
+            ? {
+                selected: selected().includes(row().id),
+                onChange: (on) => setSelected((before) => [...before.filter((id) => id !== row().id), ...(on ? [row().id] : [])]),
+              }
+            : undefined
+        }
+      />
+    );
+    return props.contextMenus ? <Menu.Context items={[{ label: "Rename", onClick: () => undefined }]}>{made()}</Menu.Context> : made();
+  };
+  const render: VirtualListRender<Entry> = props.rows
+    ? { row: (row, index) => listRow(row, index) }
+    : {
+        children: (row, index) =>
+          listRow(
+            () => row,
+            () => index,
+          ),
+      };
   const content = () => (
     <>
       <Show
@@ -224,25 +266,8 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
                   })
                 : undefined
             }
-          >
-            {(row) => (
-              <Row
-                lines={props.lines === 2 ? [row.name, "Second line"] : [row.name]}
-                onOpen={() => {}}
-                end={
-                  props.menus ? <Menu label={`${row.name} actions`} items={[{ label: "Rename", onClick: () => undefined }]} /> : undefined
-                }
-                select={
-                  props.selectable
-                    ? {
-                        selected: selected().includes(row.id),
-                        onChange: (on) => setSelected((before) => [...before.filter((id) => id !== row.id), ...(on ? [row.id] : [])]),
-                      }
-                    : undefined
-                }
-              />
-            )}
-          </VirtualList>
+            {...render}
+          />
         }
       >
         <Table

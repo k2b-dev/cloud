@@ -317,17 +317,16 @@ export default function PeopleScreen(props: PeopleScreenProps) {
                             : { key: "rest", label: t().everyoneElse, count: number((figures()?.total ?? 0) - (figures()?.needs ?? 0)) }
                   }
                   paging={list}
-                >
-                  {(entry, _index, position) => (
+                  row={(entry, index) => (
                     <PersonRow
                       ctx={ctx()}
-                      entry={entry}
-                      href={peopleHref(query(), state(), entry.id)}
-                      current={props.open?.id === entry.id}
-                      last={lastOf(position())}
+                      entry={entry()}
+                      href={peopleHref(query(), state(), entry().id)}
+                      current={props.open?.id === entry().id}
+                      last={lastOf(index())}
                     />
                   )}
-                </VirtualList>
+                />
               </Show>
             </div>
           </Canvas>
