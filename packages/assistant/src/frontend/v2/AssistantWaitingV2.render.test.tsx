@@ -48,7 +48,42 @@ const visible = (html: string) =>
 const count = (html: string, needle: string) => html.split(needle).length - 1;
 const STATES = ["normal", "leer", "laedt", "fehler", "lang", "automation"] as const;
 
+/** The count in the head of the section named `title`. */
+const sectionCount = (html: string, title: string) =>
+  new RegExp(`aria-label="${title}"[\\s\\S]*?<h2[^>]*>${title}</h2><span class="k2-sh-count">(\\d+)</span>`).exec(html)?.[1];
+
 describe("Waiting for you on v2", () => {
+  test("each section names its count", () => {
+    const normal = waiting("normal");
+    expect(sectionCount(normal, "Freigaben")).toBe("2");
+    expect(sectionCount(normal, "Versionen")).toBe("1");
+    expect(sectionCount(waiting("automation"), "Automationen")).toBe("1");
+    expect(sectionCount(waiting("lang"), "Freigaben")).toBe("9");
+  });
+
+  test("an automation's action is named by its words and its automation", () => {
+    const entry = {
+      ...fixtures.WAITING_AUTOMATIONS.find((item) => item.reason === "chat_missing")!,
+      archivedChat: { id: "Brief1", title: "Morgenbriefing" },
+    };
+    const html = render("de", { ...fixtures.waitingFixture("leer"), initialAutomations: [entry] });
+    // The action's own words and the row's title name it (`aria-labelledby` lists both).
+    const button = /<button[^>]*aria-labelledby="([^" ]+) ([^"]+)"[^>]*>\s*<span[^>]*>Chat wiederherstellen<\/span>/.exec(html);
+    expect(button).not.toBeNull();
+    expect(html).toContain(`id="${button![2]}"`);
+    expect(html.slice(html.indexOf(`id="${button![2]}"`), html.indexOf(`id="${button![2]}"`) + 200)).toContain(
+      "Morgenbriefing braucht einen Chat",
+    );
+  });
+
+  test("a question without a chat title has one line, no empty chat", () => {
+    const [question] = fixtures.waitingFixture("normal").questions();
+    const html = render("de", { ...fixtures.waitingFixture("leer"), questions: () => [{ ...question!, conversationTitle: null }] });
+    expect(visible(html)).toContain(question!.short);
+    expect(visible(html)).not.toContain("in null");
+    expect(visible(html)).not.toMatch(/\bin\s*$|\bin „“/);
+  });
+
   test("normal lists the shared approval cards and the versions from the row's own list, never Code of places", () => {
     const html = waiting("normal");
     const text = visible(html);
@@ -148,17 +183,20 @@ describe("Waiting for you on v2", () => {
     expect(visible(page("de", false))).not.toContain("Chat wiederherstellen");
   });
 
-  test("an automations read Core could not answer says so and offers to try again", () => {
+  test("an automations read Core could not answer says so as an alert and offers to try again", () => {
     const html = render("de", { ...fixtures.waitingFixture("automation"), initialAutomations: null });
-    expect(visible(html)).toContain("Automationen, die dich brauchen, konnten nicht geladen werden.");
-    expect(visible(html)).toContain("Erneut versuchen");
+    const section = html.slice(html.indexOf('aria-label="Automationen"'));
+    expect(section).toMatch(/data-k2-part="Failed" role="alert"/);
+    expect(visible(section)).toContain("Automationen, die dich brauchen, konnten nicht geladen werden.");
+    expect(visible(section)).toContain("Erneut versuchen");
   });
 
   test("empty, loading, a first read that failed, and long", () => {
     expect(visible(waiting("leer"))).toContain("Fragt Gustav etwas oder braucht eine Automation dich, steht es hier.");
     expect(visible(waiting("leer", "en"))).toContain("When Gustav asks something or an automation needs you, it shows here.");
     const loading = waiting("laedt");
-    expect(loading).toContain('data-k2-part="Loading"');
+    // The loading rows say so to assistive technology.
+    expect(loading).toMatch(/data-k2-part="Loading"><span[^>]*role="status">Wird geladen/);
     expect(count(loading, 'class="cloud-approval"')).toBe(0);
     const failed = visible(waiting("fehler"));
     expect(failed).toContain("Die offenen Fragen konnten nicht geladen werden.");

@@ -92,6 +92,44 @@ describe("Code list on v2", () => {
     for (const part of ["4 Code projects", "Create with Gustav", "Your Code 4", "Last run failed"]) expect(text).toContain(part);
   });
 
+  test("each row says when its Code runs, its state and the day it last ran, in German and English", () => {
+    const de = visible(list("normal"));
+    for (const part of [
+      "Montags um 07:00",
+      "Bei einem Ereignis",
+      "Täglich um 06:30",
+      "Freitags um 15:00",
+      "Läuft gerade",
+      "Letzter Lauf fehlgeschlagen",
+      "Pausiert",
+      "Mo, 09.11.",
+      "heute, 14:09",
+      "Fr, 23.10.",
+    ])
+      expect(de).toContain(part);
+    const en = visible(list("normal", "en"));
+    for (const part of [
+      "Mondays at 07:00",
+      "On an event",
+      "Daily at 06:30",
+      "Fridays at 15:00",
+      "Running",
+      "Paused",
+      "Mon, 11/09",
+      "today, 14:09",
+    ])
+      expect(en).toContain(part);
+  });
+
+  test("the empty and the failed list say so in English too", () => {
+    expect(visible(list("leer", "en"))).toContain("No Code yet.");
+    expect(visible(list("leer", "en"))).toContain("“Summarise my open offers every Monday”");
+    const failed = visible(list("fehler", "en"));
+    expect(failed).toContain("Your automations could not be loaded.");
+    expect(failed).toContain("Loading does not change them.");
+    expect(visible(list("laedt", "en"))).toContain("Loading Code …");
+  });
+
   test("further pages: the count says there are more and a button loads them", () => {
     const text = visible(list("schlimm"));
     expect(text).toMatch(/\d+\+ Code-Projekte/);
