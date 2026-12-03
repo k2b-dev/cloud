@@ -9019,10 +9019,43 @@
    (the menu sets each section's row). On the phone (a sheet) the sections stand one under the other with their lines. */
 .k2-ui .k2-menu[data-columns]:not([data-presentation="sheet"]) {
   display: grid;
-  grid-template-columns: repeat(var(--k2-menu-columns), minmax(192px, 1fr));
+  grid-template-columns: repeat(var(--k2-menu-columns), minmax(196px, 1fr));
   align-items: start;
-  column-gap: 4px;
+  column-gap: 8px;
   max-width: calc(100vw - 16px);
+  /* more air (approved look A, cloud/menu-fancy): 14 outside, 8 inside, so an entry's hover is round 6 */
+  padding: 8px;
+  border-radius: var(--k2-r-card);
+}
+.k2-ui .k2-menu[data-columns]:not([data-presentation="sheet"]) .k2-mi {
+  height: 34px;
+  border-radius: calc(var(--k2-r-card) - 8px);
+}
+.k2-ui .k2-menu[data-columns]:not([data-presentation="sheet"]) .k2-mh {
+  height: 32px;
+  align-items: center;
+  padding-bottom: 0;
+}
+/* the heading's tile: the section's sign in the app's colour (`MenuSection icon`) */
+.k2-ui .k2-mh:has(> .k2-mh-tile) {
+  align-items: center;
+  gap: 8px;
+  padding-left: 8px;
+}
+.k2-ui .k2-mh-tile {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  background: var(--k2-app-tint);
+  color: var(--k2-app-text);
+}
+.k2-ui .k2-mh-tile .k2-icon {
+  font-size: 12px;
+  width: 12px;
+  height: 12px;
 }
 .k2-ui .k2-menu[data-columns]:not([data-presentation="sheet"]) > .k2-msep {
   display: none;
@@ -9036,8 +9069,8 @@
   content: "";
   position: absolute;
   top: -4px;
-  inset-inline-start: -4px;
-  width: calc(var(--k2-menu-columns) * 100% + (var(--k2-menu-columns) - 1) * 4px + 8px);
+  inset-inline-start: -8px;
+  width: calc(var(--k2-menu-columns) * 100% + (var(--k2-menu-columns) - 1) * 8px + 16px);
   height: 1px;
   background: var(--k2-line);
 }

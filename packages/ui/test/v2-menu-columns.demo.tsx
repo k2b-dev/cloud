@@ -1,15 +1,30 @@
 import { Bar, Menu, Pane, Text } from "../src/v2";
 
-// The deeds of an order in one menu, its sections side by side (`Menu columns`), as an order's "…" in a goods app has
-// them. The names are invented.
+// The deeds of an article and of an order in menus with their sections side by side (`Menu columns`, look A of
+// cloud/menu-fancy): a tile in the app's colour names each section, a quiet key stands at the end. The article's menu
+// has five sections in two rows, the order's three in one. Each deed lands in `window.__menuDeeds`. The names are
+// invented.
 
-const item = (label: string, icon: string) => ({ label, icon, onClick: () => {} });
+declare global {
+  interface Window {
+    __menuDeeds?: string[];
+  }
+}
+
+const item = (label: string, icon: string, meta?: string) => ({
+  label,
+  icon,
+  meta,
+  onClick: () => {
+    window.__menuDeeds = [...(window.__menuDeeds ?? []), label];
+  },
+});
 
 export function Demo() {
   return (
-    <Pane label="Bestellung 10482">
+    <Pane label="Artikel 4711">
       <Bar
-        start={<Text weight="strong">Bestellung 10482 · Lindqvist</Text>}
+        start={<Text weight="strong">Eichenplatte, geölt</Text>}
         end={
           <>
             <Menu
@@ -18,35 +33,40 @@ export function Demo() {
               items={[
                 {
                   title: "Bestellung",
-                  items: [item("Bearbeiten", "pencil"), item("Kopieren", "copy"), item("Teilen", "share"), item("Stornieren", "x")],
+                  icon: "receipt",
+                  items: [item("Bearbeiten", "pencil", "E"), item("Kopieren", "copy"), item("Stornieren", "x")],
                 },
                 {
                   title: "Versand und Geld",
-                  items: [
-                    item("Versand starten", "truck"),
-                    item("Etikett nachdrucken", "printer"),
-                    item("Rechnung erstellen", "file-invoice"),
-                    item("Zahlung erfassen", "cash"),
-                  ],
+                  icon: "truck",
+                  items: [item("Versand starten", "truck"), item("Etikett nachdrucken", "printer"), item("Zahlung erfassen", "cash")],
                 },
-                { title: "Ansehen", items: [item("Kundenakte", "user"), item("Verlauf", "history"), item("Belege", "files")] },
+                { title: "Ansehen", icon: "eye", items: [item("Kundenakte", "user"), item("Belege", "files")] },
               ]}
             />
             <Menu
               label="Mehr zum Artikel"
               columns={3}
               items={[
-                { title: "Artikel", items: [item("Bearbeiten", "pencil"), item("Duplizieren", "copy")] },
-                { title: "Lager", items: [item("Umlagern", "arrows-exchange"), item("Inventur", "list-check")] },
-                { title: "Preis", items: [item("Preis ändern", "tag"), item("Rabatt", "discount")] },
-                { title: "Verkauf", items: [item("Auf eBay stellen", "world"), item("Im Laden zeigen", "building-store")] },
-                { title: "Ansehen", items: [item("Verlauf", "history"), item("Fotos", "photo")] },
+                { title: "Artikel", icon: "box", items: [item("Bearbeiten", "pencil", "E"), item("Duplizieren", "copy", "⌘D")] },
+                {
+                  title: "Lager",
+                  icon: "building-warehouse",
+                  items: [item("Umlagern", "arrows-exchange", "U"), item("Inventur", "list-check")],
+                },
+                { title: "Preis", icon: "tag", items: [item("Preis ändern", "tag", "P"), item("Rabatt", "discount")] },
+                {
+                  title: "Verkauf",
+                  icon: "shopping-bag",
+                  items: [item("Auf eBay stellen", "world"), item("Im Laden zeigen", "building-store")],
+                },
+                { title: "Ansehen", icon: "eye", items: [item("Verlauf", "history", "H"), item("Fotos", "photo")] },
               ]}
             />
           </>
         }
       />
-      <Text>Drei Abschnitte in drei Spalten, und fünf Abschnitte in zwei Zeilen mit einer Linie dazwischen.</Text>
+      <Text>Bestand 14 Stück · 89,00 €</Text>
     </Pane>
   );
 }

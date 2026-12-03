@@ -108,6 +108,11 @@ type SectionHead = {
    * enough by themselves (offered times, with the one set now ticked).
    */
   title: string;
+  /**
+   * A Tabler icon name without the `ti-` prefix: a small tile in the app's colour before the heading, which names the
+   * section at a glance in a menu of columns (`Menu columns`).
+   */
+  icon?: string;
 };
 
 /** Entries under a heading, such as "Ablage": each entry does its own deed. */
@@ -295,6 +300,30 @@ const Entries = (props: { level: MenuLevelParts; entries: readonly MenuEntry[]; 
 };
 
 /**
+ * In a menu of columns, Left and Right move to the entry at the same place in the section beside (the nearest one
+ * where that section is shorter); an entry that opens a submenu keeps the arrow for its submenu. Right to left turns
+ * them round. Up and Down stay with core: they walk the entries in their order.
+ */
+const acrossColumns = (event: KeyboardEvent) => {
+  if ((event.key !== "ArrowLeft" && event.key !== "ArrowRight") || event.altKey || event.ctrlKey || event.metaKey) return;
+  const entry = event.target instanceof Element ? event.target.closest<HTMLElement>(".k2-mi") : null;
+  const group = entry?.closest<HTMLElement>(".k2-mgroup");
+  const menu = group?.parentElement;
+  if (!entry || !group || !menu || entry.getAttribute("aria-haspopup") === "menu") return;
+  const groups = [...menu.querySelectorAll<HTMLElement>(":scope > .k2-mgroup")];
+  const forward = (event.key === "ArrowRight") !== (getComputedStyle(menu).direction === "rtl");
+  const beside = groups[groups.indexOf(group) + (forward ? 1 : -1)];
+  if (!beside) return;
+  const entries = (of: HTMLElement) => [...of.querySelectorAll<HTMLElement>(".k2-mi")].filter((each) => each.closest(".k2-mgroup") === of);
+  const at = entries(group).indexOf(entry);
+  const choices = entries(beside).filter((each) => each.getAttribute("aria-disabled") !== "true");
+  const target = choices[Math.min(at, choices.length - 1)];
+  if (!target) return;
+  event.preventDefault();
+  target.focus();
+};
+
+/**
  * A section: its heading names the group for assistive technology too. A choice is a radio group of core: arrows walk
  * it, the chosen one is `aria-checked`, choosing closes the menu.
  */
@@ -317,6 +346,13 @@ const Section = (props: {
           class="k2-mh"
           ref={(element: HTMLElement) => queueMicrotask(() => setHeadingId(element.id))}
         >
+          <Show when={props.section.icon}>
+            {(icon) => (
+              <span class="k2-mh-tile" aria-hidden="true">
+                <Icon name={icon()} />
+              </span>
+            )}
+          </Show>
           {title()}
         </props.level.GroupLabel>
       )}
@@ -620,6 +656,9 @@ const MenuRoot = (incoming: MenuRootProps) => {
         data-k2-part="Menu"
         data-columns={columns() === undefined ? undefined : ""}
         style={noMemo(() => (columns() === undefined ? undefined : { "--k2-menu-columns": String(columns()) }))}
+        onKeyDown={(event: KeyboardEvent) => {
+          if (columns() !== undefined) acrossColumns(event);
+        }}
         side={popup().side}
         align={popup().align}
         sideOffset={popup().offset}
