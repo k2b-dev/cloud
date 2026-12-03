@@ -137,6 +137,90 @@ suiteFor(
       await source.remove();
     }
   });
+  test("stream import replaces only an existing object of this app and keeps its quota", async () => {
+    const app = connection("rsql-import");
+    const source = await app.database(`${objectId}_source`);
+    const target = await app.database(`${objectId}_target`);
+    const quota = 1048576;
+    expect((await source.create(quota, 15000)).ok).toBe(true);
+    expect((await target.create(quota, 15000)).ok).toBe(true);
+    try {
+      expect((await source.query.exec({ sql: "CREATE TABLE marker(value TEXT)" })).ok).toBe(true);
+      expect((await source.query.exec({ sql: "INSERT INTO marker VALUES ('kept')" })).ok).toBe(true);
+      const snapshot = await source.export();
+      if (!snapshot.ok || !snapshot.data.body) throw new Error("No snapshot");
+      expect((await target.import(snapshot.data.body)).ok).toBe(true);
+      const read = await target.query.run({ sql: "SELECT value FROM marker" });
+      expect(read.ok && read.data.data).toEqual([{ value: "kept" }]);
+      const overview = await target.overview.get();
+      expect(overview.ok && overview.data.storage.quota_bytes).toBe(quota);
+      const other = await connection("rsql-import-other").database(target.name);
+      let cancelled = false;
+      const denied = await other.import(
+        new ReadableStream({
+          cancel() {
+            cancelled = true;
+          },
+        }),
+      );
+      expect(denied.ok).toBe(false);
+      expect(denied.status).toBe(404);
+      expect(cancelled).toBe(true);
+      const untouched = await target.query.run({ sql: "SELECT value FROM marker" });
+      expect(untouched.ok && untouched.data.data).toEqual([{ value: "kept" }]);
+    } finally {
+      await source.remove();
+      await target.remove();
+    }
+  });
+  test("stream import aborts a blocked producer and quota overflow preserves the target", async () => {
+    const app = connection("rsql-import-bounds");
+    const id = `${objectId}_bounds`;
+    const target = await app.database(id);
+    expect((await target.create(1048576, 15000)).ok).toBe(true);
+    try {
+      expect((await target.query.exec({ sql: "CREATE TABLE marker(value TEXT)" })).ok).toBe(true);
+      expect((await target.query.exec({ sql: "INSERT INTO marker VALUES ('original')" })).ok).toBe(true);
+      await expect(
+        target.import(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(new Uint8Array(1048577));
+            },
+          }),
+        ),
+      ).rejects.toMatchObject({ code: "rsql_limit" });
+      const controller = new AbortController();
+      const cancellable = await app.database(id, { signal: controller.signal });
+      let cancelled = false;
+      let began: () => void = () => {};
+      const started = new Promise<void>((resolve) => {
+        began = resolve;
+      });
+      const pending = cancellable.import(
+        new ReadableStream(
+          {
+            pull() {
+              began();
+              return new Promise<void>(() => {});
+            },
+            cancel() {
+              cancelled = true;
+            },
+          },
+          { highWaterMark: 0 },
+        ),
+      );
+      await started;
+      controller.abort();
+      await expect(pending).rejects.toMatchObject({ code: "rsql_unavailable" });
+      expect(cancelled).toBe(true);
+      const read = await target.query.run({ sql: "SELECT value FROM marker" });
+      expect(read.ok && read.data.data).toEqual([{ value: "original" }]);
+    } finally {
+      await target.remove();
+    }
+  });
   test("objects lists an app's own placed objects by prefix, page by page, and forgets a removed one", async () => {
     const app = connection("rsql-objects");
     const prefix = `${objectId}:copy:`;

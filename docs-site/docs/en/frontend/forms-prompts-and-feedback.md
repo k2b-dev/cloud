@@ -28,6 +28,16 @@ for control labels, validation, confirmations, and recovery messages.
 
 The shared dialog core owns focus, Escape, backdrop, and layering.
 
+A dialog places its first focus when it opens. When its content arrives later,
+such as a list or a form behind a request, call `context.focusReady(target?)`
+from the `prompts.dialog()` render once that content is there. The focus moves
+to `target`, or without one to the dialog's first field (`initialFocus`, which
+`prompts.dialog()` accepts too). It never takes the focus from the person:
+once they press a key or the pointer, or type, dictate or compose text while
+the dialog is on top, the focus stays where they put it, and a prompt on top
+keeps its own. When a new view of the dialog begins to load, call
+`context.focusPending()` first, so `focusReady` places the focus for that view.
+
 ## Collect a small form
 
 ```tsx

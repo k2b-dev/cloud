@@ -10,6 +10,7 @@ import * as form from "../../../../packages/ui/skills/k2b-ui/recipes/form";
 import * as formDetail from "../../../../packages/ui/skills/k2b-ui/recipes/form-detail";
 import * as frame from "../../../../packages/ui/skills/k2b-ui/recipes/frame";
 import * as home from "../../../../packages/ui/skills/k2b-ui/recipes/home";
+import * as illustratedStates from "../../../../packages/ui/skills/k2b-ui/recipes/illustrated-states";
 import * as listDetail from "../../../../packages/ui/skills/k2b-ui/recipes/list-detail";
 import * as mail from "../../../../packages/ui/skills/k2b-ui/recipes/mail";
 import * as overview from "../../../../packages/ui/skills/k2b-ui/recipes/overview";
@@ -63,6 +64,7 @@ export const recipes = {
   "form-detail": formDetail,
   frame,
   home,
+  "illustrated-states": illustratedStates,
   "list-detail": listDetail,
   mail,
   "public-page": publicPage,

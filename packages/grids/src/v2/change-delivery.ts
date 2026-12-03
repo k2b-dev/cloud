@@ -11,7 +11,15 @@ export const CHANGE_BATCH = 100;
 /** Batches one turn takes before yielding; a restore with more retries after making this much progress. */
 export const CHANGE_ROUNDS = 10;
 
-type Change = { id: number; at: string; table_name: string; row_id: number; op: "insert" | "update" | "delete"; revision: number | null };
+type Change = {
+  id: number;
+  at: string;
+  table_name: string;
+  row_id: number;
+  op: "insert" | "update" | "delete";
+  revision: number | null;
+  finalized: number;
+};
 
 /** The event ID of one change: the same change always gets the same ID (a UUID with version 8, derived by SHA-256). */
 export const changeEventId = (baseId: string, change: { id: number; at: string }, object = baseId) => {
@@ -33,7 +41,8 @@ export async function publishStoreChanges(
   through?: number,
 ): Promise<ChangeBatch> {
   const rows = (await store.query(
-    `SELECT id, at, table_name, row_id, op, json_extract(after, '$.revision') AS revision FROM grids_audit
+    `SELECT id, at, table_name, row_id, op, json_extract(after, '$.revision') AS revision,
+       (json_extract(before, '$.state') IS NOT 'final' AND json_extract(after, '$.state') IS 'final') AS finalized FROM grids_audit
      WHERE id > coalesce(?, (SELECT CAST(value AS INTEGER) FROM grids_meta WHERE key = 'events_sent'), 0)
        AND (? IS NULL OR id <= ?) ORDER BY id LIMIT ?`,
     [after ?? null, through ?? null, through ?? null, CHANGE_BATCH],
@@ -58,6 +67,13 @@ export async function publishStoreChanges(
         { ...at, data: { table: row.table_name, record: row.row_id, revision, created: row.op === "insert", change: row.id } },
         id,
       );
+      if (row.finalized)
+        await publisher.publish(
+          tx,
+          "v2_record.finalized",
+          { ...at, data: { table: row.table_name, record: row.row_id, revision, change: row.id } },
+          { id: changeEventId(baseId, row, `${store.name}:finalized`) },
+        );
     }
   }
   return { count: rows.length, last: rows.at(-1)!.id };

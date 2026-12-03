@@ -2,6 +2,16 @@
 
 Use `cld mail` to configure Cloud mailboxes and operate mirrored provider mail through the same permission-checked APIs as the Mail app.
 
+`cld mail cat <message-id>` prints the message text, including text derived from
+HTML when the sender supplied no usable plain-text alternative. Reading also
+repairs older complete messages with missing text from their stored source.
+A failed body prints a retry command and exits with status 1; retry only that
+message with `cld mail cat <message-id> --mailbox <mailbox> --retry`. A completed
+message with no text prints `[No text body]`.
+Administrators can repair unopened legacy messages for search and previews with
+`cld mail repair hydration --mailbox <mailbox> --wait`. This scans stored sources
+in bounded pages and preserves conversation state and attachments.
+
 ## Phishing protection
 
 Read a message with its current explainable security assessment or report a suspicious incoming message:

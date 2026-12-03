@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { applyChange, dryRun, GridsBase, importBase } from "./base";
 import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
 import type { BaseSchema } from "./model";
@@ -39,6 +39,41 @@ export function integritySuite(host: Host) {
       for (const s of sql) db.run(s);
       return new Uint8Array(db.serialize());
     };
+
+    test("import closes its temporary SQLite handles on success and each failure path", async () => {
+      const { base, invoice } = await fresh();
+      await base.finalise(ben, "invoice", invoice, issued);
+      const valid = await base.store.exportFile();
+      const badMeta = await tampered(base, ["UPDATE grids_meta SET value = 'unknown' WHERE key = 'format'"]);
+      const badRow = await tampered(base, [`UPDATE invoice SET pdf = NULL WHERE id = ${invoice}`]);
+      for (const [file, closes, result] of [
+        [valid, 2, "ok"],
+        [badMeta, 1, "import"],
+        [badRow, 2, "import"],
+      ] as const) {
+        const close = spyOn(Database.prototype, "close");
+        try {
+          expect(await code(importBase(host, `int${n++}`, file, frozenClock(), limits))).toBe(result);
+          expect(close).toHaveBeenCalledTimes(closes);
+        } finally {
+          close.mockRestore();
+        }
+      }
+      const unavailable: Host = {
+        kind: host.kind,
+        create: (name) => host.create(name),
+        importFile: async () => {
+          throw new Error("host unavailable");
+        },
+      };
+      const close = spyOn(Database.prototype, "close");
+      try {
+        await expect(importBase(unavailable, `int${n++}`, valid, frozenClock(), limits)).rejects.toThrow("host unavailable");
+        expect(close).toHaveBeenCalledTimes(2);
+      } finally {
+        close.mockRestore();
+      }
+    });
 
     test("import refuses a finalised record without the fields finalising requires", async () => {
       const { base, invoice } = await fresh();
