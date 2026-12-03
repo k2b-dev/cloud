@@ -162,6 +162,10 @@ memory use and output size. RSS excludes filesystem cache accounting and
 the disk space occupied by scratch files. Provision headroom and measure
 representative data before increasing the default budget.
 
+The same row shape under a 32 MiB budget used a 33,468,416-byte input and
+peaked at 153,255,936 bytes RSS (146.2 MiB), taking 0.29 seconds. Both sizes
+therefore had a similar process memory peak for this fixture.
+
 Private import targets remain protected from orphan collection throughout a
 non-expired upload, queued or running job, and its failed or cancelled retry
 window. After expiry, unused private targets can be collected.
