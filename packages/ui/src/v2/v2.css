@@ -7522,6 +7522,11 @@
    whole actions show, and none lies over the way out. */
 .k2-ui .k2-bar[data-selecting] > .k2-bar-end > .k2-status-acts {
   display: contents;
+  /* the fold reads the gap between parts of one line from their parent: the end's own */
+  gap: inherit;
+}
+.k2-ui .k2-bar[data-selecting] > .k2-bar-end > .k2-status-acts > * {
+  flex: none;
 }
 .k2-ui .k2-bar[data-selecting]:not([data-k2-fitted], [data-k2-measuring]) > .k2-bar-end > .k2-status-acts {
   display: flex;

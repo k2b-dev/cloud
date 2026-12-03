@@ -555,7 +555,10 @@ const selectionBar = () => {
   // what the bar needs for every part at its whole width (the bar's fold measures so too: bar-fold.ts) beyond its room
   row.setAttribute("data-k2-measuring", "");
   const end = row.querySelector<HTMLElement>(".k2-bar-end")!;
-  const parts = [...end.children].filter((part) => !part.classList.contains("k2-bar-fold"));
+  // the actions' line is laid out as its contents (v2.css): its actions are the end's parts
+  const parts = [...end.children]
+    .flatMap((part) => (part.classList.contains("k2-status-acts") ? [...part.children] : [part]))
+    .filter((part) => !part.classList.contains("k2-bar-fold"));
   const need =
     row.querySelector(".k2-bar-start")!.getBoundingClientRect().width +
     parts.reduce((sum, part) => sum + part.getBoundingClientRect().width, 0);
