@@ -651,9 +651,12 @@ test("review: an empty Table first page continues its cursor", async () => {
 
 test("review: a tree never pages a more row above the viewport", async () => {
   await withPage({ mode: "tree", initial: 50, total: 10000, paging: true, pastTree: true }, async (page) => {
-    await scroll(page, 201200, true);
+    await scroll(page, 5200, true);
     const row = page.getByText("Entry 6030", { exact: true });
     const before = await row.boundingBox();
+    expect(before).not.toBeNull();
+    expect(before!.y).toBeGreaterThanOrEqual(0);
+    expect(before!.y + before!.height).toBeLessThanOrEqual(800);
     expect(await page.evaluate(() => window.__virtual.calls)).toBe(0);
     await settled(page);
     expect(await row.boundingBox()).toEqual(before);
