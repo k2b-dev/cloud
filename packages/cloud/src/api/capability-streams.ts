@@ -233,7 +233,7 @@ export async function dispatchCapabilityStream(
               signer,
               issuer: signer.issuer,
             },
-            { db, groupsAdmin: signer.groupsAdmin },
+            { db },
           );
         };
         const code = dependencies.code;
@@ -254,7 +254,7 @@ export async function dispatchCapabilityStream(
               codeRun: true,
             },
             async (current) => sign({ ...invocationAuthorityFromMandate(current), workload_run: code.runId }),
-            { db, groupsAdmin: signer.groupsAdmin },
+            { db },
           );
           if (!issued.ok) throw new Error("Code stream mandate unavailable");
           return issued.data;

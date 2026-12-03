@@ -98,7 +98,8 @@ suite("password changes end other sign-ins", () => {
     url: "https://ipa.example.test",
     serviceUser: "fixture",
     servicePassword: "fixture-only",
-    groupsAdmin: ["admins"],
+
+    adminGroups: ["admins"],
     groupsBaseSync: ["fixture"],
     groupsBaseIpaRealm: ["fixture"],
     groupsExcluded: ["editors", "trust admins", "admins"],

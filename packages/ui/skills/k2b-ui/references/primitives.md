@@ -153,6 +153,10 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   limits, Enter or a double click back to the default) move the width; a reload starts at the
   default again. The sidebar's grip works the same. A grip shows only under the
   pointer, on keyboard focus and while dragged (on touch screens it stays).
+  `width={{ min, default, narrow }}` stands at `narrow` in a split narrower
+  than 1080 px, until the grip moves it; Enter and a double click go
+  back there. Escape restores the state before that drag. A list of 432 px
+  beside an open record stands at 340 at 1024.
   `width={{ fixed }}` keeps one width without a grip, for a page to read
   rather than to arrange (a visitor page, a wall screen).
 - `detail`: the reader beside a list. What is open belongs in the address:
@@ -565,7 +569,7 @@ link; this content rule deliberately uses only the row's link. A `Row`:
   an entry "Jetzt, 10:40".
 - `select: { selected, mode: "tint" }`: the row currently chosen for pairing, with the selection tint and `aria-current`, without a checkbox, selection keys or `onChange`.
 - `select: { selected, onChange(selected, { range }), active?, unavailable? }`: the row
-  can be chosen (pair it with `StatusRow select` and `selection`). Give it
+  can be chosen (pair it with `StatusRow select` and a `SelectionBar`). Give it
   to every row that can be chosen, always. A box named by the title stands
   over the symbol, person or dot, in its place, so nothing moves when it
   shows: under the pointer and with the keyboard's focus, on a chosen row
@@ -627,8 +631,9 @@ Row keys must be unique. For a repeated key, the first row wins and development 
 Unbounded rows use `VirtualList` for a list, or `Table virtual={{ restoreKey, lines? }}` for a table. Both use the same
 ui-sdk virtualizer. `VirtualList` replaces `List`/`For`: `items` is the app's flattened rows, including the server page, `rowKey` is stable,
 `label` names it, `restoreKey` is stable within the URL, `lines` matches the child `Row` (and `marked` reserves its
-one-line mark/avatar), `children(row, index)` makes only mounted rows. `group(row) => { key, label, count? }` groups
-consecutive rows with sticky heads. Ordinary `List` loads none of the virtualization code.
+one-line mark/avatar), `children(row, index)` makes only mounted rows. `group(row) => { key, label, count?, action? }` groups
+consecutive rows with sticky heads; `action` is one quiet text action at the end of the head's line, and a head follows a
+changed label, count or action. Every entry, a head too, is an item of the list and says where it stands among all of them. Ordinary `List` loads none of the virtualization code.
 
 Table selection covers loaded rows only; selecting all loaded rows leaves a mixed header while another page exists.
 
@@ -686,7 +691,7 @@ takes a `mark` as well.
 
 A large table (Grids, a work list) adds, all optional: `rowKey(row)` (needed
 for the next three), `select: { selected, onChange, all, row, unavailable? }` (a box
-column; pair it with `StatusRow selection`), `current` (the open row's key,
+column; pair it with a `SelectionBar`), `current` (the open row's key,
 tinted), `sticky` (first column stays while scrolling sideways), `group(row)
 => { key, head: () => JSX, meta?, count?, action? }` (tinted group rows;
 `action` is one quiet text action after the head and figures, also on the phone), `sort: { column,
@@ -829,6 +834,10 @@ hours (`from`, `to`, `now` from the server, `spans` with `start`, `end`,
   lies over the initials: while it loads and when it fails the initials
   show, and nothing moves. Beside the name (`RecordHead`, a `Button`) the
   avatar is decoration and says nothing a second time.
+- `Dot`: a small round dot of a state: an unread row, something new behind
+  a switcher. `status` is a state, `app` (the app's colour) or `new`;
+  `label` names it for assistive technology ("Ungelesen"). Without a label
+  it is decoration, so the words beside it say the same.
 - `Chip`: exactly one kind: `status` (dot + word), `yours` (+ `dot` for
   "in Arbeit"), `tag` (+ `color`), `amount` (`out` or `in`), `ai`, or
   plain; `icon`; `onClick` or `href` makes it a control, `pressed` marks an
@@ -1018,7 +1027,7 @@ screens. Compact buttons keep 28 px.
   field changed back is no change), `discard()` and `saved(stored, sent)`
   (a field changed while the save ran keeps its change). `UnsavedBar draft
   onSave`, last in the form's `Pane`, shows "• **1 Änderung** nicht gespeichert ·
-  Verwerfen · Speichern" on a light card floating at the bottom of the pane (across it on the phone)
+  Verwerfen · Speichern" on a floating bar at the bottom of the pane (across it on the phone)
   only while something changed. While it shows, the pane keeps a room of its
   own at its bottom and the column ends above it, so it covers no field,
   scrolled or not, also over a form a `Canvas` draws; it moves nothing.
@@ -1370,8 +1379,8 @@ screens. Compact buttons keep 28 px.
   where the end has no room, sort, grouping and these sections fold into
   one menu "Ansicht" at the end of the bar. Give every choice that changes
   how the list shows to `display`, never to `end` alone, so the phone keeps
-  it. While entries are selected a
-  `StatusRow selection` takes its place at the same height. While no
+  it. While entries are selected the `SelectionBar` floats over the list,
+  and the bar keeps its place and rests. While no
   filter is set the bar has no row of its own: in a pane's head it stands
   in the head's row in one line that never wraps, one quiet block at the
   row's end: "+ Filter" (a text button), `results`, `quick`, then `end`
@@ -1412,11 +1421,16 @@ screens. Compact buttons keep 28 px.
   on the dialog's text edge, as the title and the buttons do. An item may carry its `face`
   (`{ avatar }` or `{ mark }`), then it is a row of two lines; with
   `unavailable` it stays in the list, dimmed, with the reason as its line.
+  `single` makes it one choice (one person a form adds, one owner): no box
+  before a value, a tick at its end, and only Enter, Space or a press
+  choose; moving or extending the highlight never does.
 - `RecordHead` as a pane's `head` is the record's own head (the default for a
   record's page): on the app's tint, the sign of 40 px, `name` in 18/600 and
   `meta` (one quiet line), `actions` at the end, `facts: { label, value,
   hint?, status? }[]` (at most four, label over value, 36 px apart, no box;
-  two by two on the phone), `problem` (one line in the waiting tone) and
+  two by two on the phone), `problem` (one line in the waiting tone), `note: { tone, icon, title, text?, action? }`
+  (a problem or a fact to know first: what it is over what follows from it, its one deed at the end, under the words on
+  the phone; `RecordNote`) and
   `tabs` (a `Tabs`, or a `Bar` of tabs and an end) as the head's last line
   on its bottom edge. Put no strip of figures under it.
   In a list with its detail, tabs that switch only the detail's views
@@ -1439,6 +1453,13 @@ screens. Compact buttons keep 28 px.
   breaking between words and inside a token only when it cannot fit. The
   head grows with the name before hydration; mounting keeps the same
   height. Renaming to a longer name can move the content below.
+  In a narrow place such as a side panel, `compact` sets the name in a
+  row's strong words (14/600) instead of 18/600. `switcher` chooses what
+  the record shows right beside the name, such as a chat's thread: a
+  `Menu variant="text"` whose words may end with a `Dot` for news in
+  another choice. Where the row is short the name is cut first, down to
+  6ch, then the switcher's words with "…"; its dot and chevron stay whole,
+  and its whole words stay its name and its hint on hover.
 
 ### SplitButton
 
@@ -1561,6 +1582,28 @@ For a button whose only deed is its menu, use `Menu` with words or an
   `short` words replace the label there, and actions with `folds` move into
   its "…". Not for a page's own actions (head) or a form's save
   (`UnsavedBar`).
+- `SelectionBar`: `count`, `actions: { label, icon, primary?, onClick,
+  disabled?, busy? }[]`, `more?` (menu entries), `onClear`, `all?: {
+  total, selected, onSelect }`, `failure?: { title, reason, onRetry }`.
+  What is chosen in a list or table: the count, its deeds, "…" and
+  "Aufheben" (Escape) on a floating card at the bottom of the pane, in the
+  middle, in the shape of `UnsavedBar` (across the pane on the phone, where
+  the floating main action gives way). Put it last in the `Pane` of the list, also while
+  nothing is chosen: its room stays at the end of the list, so nothing
+  moves when it comes. Below 600 px of the pane the actions keep their
+  symbols; what has no room goes into "…" from the end, before `more`. A
+  deed that destroys stands only in `more`, `danger`, and asks first. While
+  entries are chosen the views and filters of the list rest in place. While
+  the pane's `UnsavedBar` shows, what is chosen stands in its `StatusRow`:
+  one floating bar at a time. Offer `all` only where the server knows the
+  number and runs the deed on the whole list. Use it in place of
+  `StatusRow selection` in a list.
+- The floating bars (`SelectionBar`, `UnsavedBar`, `ActionBar`) share one
+  look: in light the app's colour with an edge a step darker, in dark a
+  light grey; their words, symbols and keys take the ink that reads on that
+  surface (white or black, 4.5:1 for any app colour), and the filled action
+  is that ink with the surface's colour as its words. Each is concentric:
+  its radius is that of the button in its corner plus the room around it.
 - `useToast()`: call it in the component, then
   `toast("In „Lieferanten“ verschoben", { undo: moveBack, status: "ok" })`.
   The returned id goes to `toast.dismiss(id)` to close only that toast without running its action, even before the Workspace loads; gone or unknown ids do nothing.

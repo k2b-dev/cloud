@@ -467,6 +467,8 @@ export default function ChatConversation(props: ChatConversationProps): JSX.Elem
   const startsGroup = (item: ChatFeedItem, previous: ChatFeedItem | undefined) =>
     !previous ||
     (item.via ?? null) !== (previous.via ?? null) ||
+    // where threads mix, a message in another thread starts a group, so its meta line names the thread
+    (item.origin?.label ?? null) !== (previous.origin?.label ?? null) ||
     messageDates().read(item).dayKey !== messageDates().read(previous).dayKey ||
     startsMessageGroup(
       { author: item.authorId, at: item.at, system: item.kind !== "text" },

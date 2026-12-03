@@ -96,7 +96,7 @@ export const freeipaSections = (locale: string, base?: string): RegistryFormSect
     {
       title: s.groupMapping,
       description: s.groupMappingDescription,
-      keys: ["freeipa.groups.base_ipa_realm", "freeipa.groups.base_sync", "freeipa.groups.admin", "freeipa.groups.excluded"],
+      keys: ["freeipa.groups.base_ipa_realm", "freeipa.groups.base_sync", "freeipa.admin_groups", "freeipa.groups.excluded"],
       link: guide(base, "freeipa.groups", s.documentation),
     },
     {

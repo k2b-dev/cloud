@@ -36,6 +36,12 @@ export type LookupProps = {
   limit?: number;
   /** Characters a search needs before it loads; 0 by default, so an empty search shows the first values. */
   minChars?: number;
+  /**
+   * One value at most, such as the one person a form adds: the list is a single choice (no box before a value, a tick
+   * at its end), Enter, Space or a press chooses, and moving or extending the highlight never does. `value` holds at
+   * most one code; a choice calls `onChange` with that one.
+   */
+  single?: boolean;
   /** Words in the empty search field, such as "Name oder Adresse"; the field keeps its name from `label`. */
   placeholder?: string;
 };
@@ -160,8 +166,10 @@ export const Lookup = (props: LookupProps) => {
   const showList = () => phase() === "done" || ((phase() === "loading" || phase() === "waiting") && !slow() && answered());
 
   const list = useListbox(() => ({
-    multiple: true,
-    value: [...props.value],
+    multiple: !props.single,
+    // a single choice is chosen by Enter, Space or a press, never by moving the highlight
+    ...(props.single ? { activation: "manual" as const } : {}),
+    value: props.single ? (props.value[0] ?? null) : [...props.value],
     loop: false,
     onValueChange: (value) => props.onChange(Array.isArray(value) ? value : value ? [value] : []),
   }));
@@ -194,11 +202,13 @@ export const Lookup = (props: LookupProps) => {
       disabled={noMemo(() => item.unavailable !== undefined && !props.value.includes(item.value))}
       data-face={item.face ? "" : undefined}
     >
-      <span class="k2-check" data-checked={props.value.includes(item.value) ? "" : undefined} aria-hidden="true">
-        <Show when={props.value.includes(item.value)}>
-          <Icon name="check" />
-        </Show>
-      </span>
+      <Show when={!props.single}>
+        <span class="k2-check" data-checked={props.value.includes(item.value) ? "" : undefined} aria-hidden="true">
+          <Show when={props.value.includes(item.value)}>
+            <Icon name="check" />
+          </Show>
+        </span>
+      </Show>
       <Show when={item.face}>
         {(face) =>
           "avatar" in face() ? (
@@ -219,6 +229,14 @@ export const Lookup = (props: LookupProps) => {
       </Show>
       <Show when={counts()[item.value] !== undefined}>
         <span class="k2-opt-count">{counts()[item.value]}</span>
+      </Show>
+      {/* a single choice's tick stands at the end of its row, as in a menu's choice */}
+      <Show when={props.single}>
+        <span class="k2-opt-tick" aria-hidden="true">
+          <Show when={props.value.includes(item.value)}>
+            <Icon name="check" />
+          </Show>
+        </span>
       </Show>
     </list.Item>
   );

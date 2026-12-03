@@ -922,7 +922,10 @@ Access is checked once when connecting or joining a document. Reconnects
 check again. The room performs no access polling, periodic revalidation,
 or SQL on edits, awareness messages, live delivery or an idle connection.
 Only a revocation/lifecycle event may cause the adapter to query current
-access. A lost write grant closes an existing writer too. A reader gaining
+access. A lost write grant closes an existing writer too. A terminal error
+closes the transport before awaiting snapshot cleanup for already accepted
+input. Presence and cursors are removed during that cleanup.
+A reader gaining
 write access reconnects to load its writer base. Applications must
 publish invalidations for every mutation that changes access or generation.
 An unavailable invalidation stream closes the room; reconnect establishes

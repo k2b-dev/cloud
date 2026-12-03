@@ -275,6 +275,8 @@ for (const mode of ["list", "table", "tree"] as const)
           await page.waitForFunction(() => window.__virtual.calls === 1);
           await scroll(page, 100000, mode !== "list" && width === 1440);
           const root = page.locator(mode === "list" ? ".k2-virtual" : width === 390 ? ".k2-table-phone" : "tbody");
+          // the end of a list holds what is under way: an entry, so the list owns nothing but entries
+          if (mode === "list") expect(await root.locator(".k2-virtual-end").getAttribute("role")).toBe("listitem");
           const placeholders = root.locator(".k2-loading .k2-row");
           expect(await placeholders.count()).toBe(3);
           const loading = await placeholders.evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
@@ -416,8 +418,64 @@ test("group heads stay at the top while their rows recycle", async () => {
       .locator(".k2-virtual-item[data-group]")
       .evaluateAll((heads) => Math.min(...heads.map((head) => head.getBoundingClientRect().top)));
     expect(top).toBe(before!.y);
+    // a focusable head keeps no presentation role, and the list would own it beside its items
+    expect(
+      await page
+        .locator(".k2-virtual-item[data-group]")
+        .evaluateAll((heads) => heads.filter((head) => head.hasAttribute("tabindex")).length),
+    ).toBe(0);
     // all-forms: the virtualization budget includes every mounted row, including focus pins.
     expect(await page.locator(".k2-virtual-item").count()).toBeLessThanOrEqual(31);
+  });
+});
+
+test("a group's head carries its one action", async () => {
+  await withPage({ mode: "group", groupAction: true, initial: 200, total: 200 }, async (page) => {
+    const action = page.getByRole("link", { name: "Show group 0" });
+    expect(await action.getAttribute("href")).toBe("#show-group-0");
+    // at the end of the head's line
+    const gap = await action.evaluate((link) => {
+      const head = link.closest(".k2-list-group")!;
+      return (
+        head.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(head).paddingRight) - link.getBoundingClientRect().right
+      );
+    });
+    expect(Math.abs(gap)).toBeLessThanOrEqual(1);
+  });
+});
+
+test("a group's action follows what the app says, and every entry counts in one sequence", async () => {
+  await withPage({ mode: "group", groupAction: true, initial: 20, total: 20 }, async (page) => {
+    await page.evaluate(() => (Reflect.get(window, "__virtualActionWord") as (word: string) => void)("Open group"));
+    const action = page.getByRole("link", { name: "Open group 0" });
+    await action.waitFor();
+    expect(await action.getAttribute("href")).toBe("#open-group-0");
+    // two heads and twenty rows: 22 entries, each saying where it stands among them
+    const items = await page
+      .getByRole("list", { name: "Entries" })
+      .getByRole("listitem")
+      .evaluateAll((entries) => entries.map((entry) => [entry.getAttribute("aria-posinset"), entry.getAttribute("aria-setsize")]));
+    expect(items.length).toBeGreaterThan(2);
+    expect(items.every(([, size]) => size === "22")).toBe(true);
+    expect(items.map(([position]) => Number(position))).toEqual(items.map((_, index) => index + 1));
+  });
+});
+
+test("a group's action follows a changed menu, also when only its entries change", async () => {
+  await withPage({ mode: "group", groupMenu: true, initial: 20, total: 20 }, async (page) => {
+    const open = async () => {
+      await page.getByRole("button", { name: "Group 0 actions" }).click();
+      const menu = page.getByRole("menu");
+      await menu.waitFor();
+      const entries = await menu.getByRole("menuitem").allInnerTexts();
+      await page.keyboard.press("Escape");
+      await menu.waitFor({ state: "hidden" });
+      return entries;
+    };
+    expect(await open()).toEqual(["Show group 0"]);
+    // the action keeps its words; only its menu's entries change
+    await page.evaluate(() => (Reflect.get(window, "__virtualActionWord") as (word: string) => void)("Open group"));
+    expect(await open()).toEqual(["Open group 0"]);
   });
 });
 
@@ -487,8 +545,11 @@ for (const width of [1440, 390])
             if (await action.evaluate((element) => element === document.activeElement)) break;
           }
           expect(await action.evaluate((element) => element === document.activeElement)).toBe(true);
+          const href = (await action.getAttribute("href")) ?? "";
           await page.keyboard.press("Enter");
-          expect(new URL(page.url()).hash).toBe((await action.getAttribute("href")) ?? "");
+          // following the link lands after the key press returns: wait for the address, then it is the head's
+          await page.waitForURL((url) => url.hash === href);
+          expect(new URL(page.url()).hash).toBe(href);
         },
         width,
       );

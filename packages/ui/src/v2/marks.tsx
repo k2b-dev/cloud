@@ -528,8 +528,18 @@ export const Chip = (props: ChipProps) => {
   );
 };
 
-/** A small round dot of a state (internal: a row marks "unread" with it, the sidebar "new"). */
-export const Dot = (props: { status?: State | "app" | "new"; label?: string }) => (
+export type DotProps = {
+  /** Its colour: a state's, the app's (`app`, such as news in a view that is not shown), or `new`. Quiet grey without. */
+  status?: State | "app" | "new";
+  /**
+   * What the dot says, such as "Ungelesen": assistive technology reads it as a picture of that name. Without it the dot
+   * is decoration, so the words beside it must say the same.
+   */
+  label?: string;
+};
+
+/** A small round dot of a state: an unread row, a place with something new, news behind a switcher. */
+export const Dot = (props: DotProps) => (
   <span class="k2-dot" data-status={props.status} role="img" aria-label={props.label} aria-hidden={props.label ? undefined : "true"} />
 );
 

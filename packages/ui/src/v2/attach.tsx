@@ -1,4 +1,3 @@
-import { resolveUiMessages } from "../intl/messages";
 import { keyboardPlatform } from "../intl/shortcut";
 import type { GripHandle, Live } from "./attach-live";
 import type { ConfirmOptions } from "./overlays";
@@ -41,7 +40,7 @@ const island = "solid-island, solid-client";
  * Until the page is live the grip stands in the middle of the line, at most half a window down (CSS). One frame
  * measures every grip first and then moves them, so several grips cost one layout.
  */
-const grips = new Map<HTMLElement, HTMLElement[]>();
+const grips = new Map<HTMLElement, { clips: HTMLElement[]; width?: () => number | undefined }>();
 let frame = 0;
 let sizes: ResizeObserver | undefined;
 
@@ -63,15 +62,22 @@ const middleOf = (grip: HTMLElement, clips: readonly HTMLElement[]) => {
 };
 const placeAll = () => {
   frame = 0;
-  const places = [...grips].map(([grip, clips]) => [grip, middleOf(grip, clips)] as const);
-  for (const [grip, top] of places) if (top !== undefined) grip.style.setProperty("--k2-grip-top", `${top}px`);
+  const places = [...grips].map(([grip, { clips, width }]) => [grip, middleOf(grip, clips), width?.()] as const);
+  for (const [grip, top, width] of places) {
+    if (top !== undefined) grip.style.setProperty("--k2-grip-top", `${top}px`);
+    if (width !== undefined) {
+      const px = Math.round(width);
+      grip.setAttribute("aria-valuenow", String(px));
+      grip.setAttribute("aria-valuetext", resolveWorkspaceMessages().width({ px }));
+    }
+  }
 };
 const schedule = () => {
   frame ||= requestAnimationFrame(placeAll);
 };
 
 /** Keeps one grip in the middle of its line in sight until the returned function stops it (internal). */
-export const trackGrip = (grip: HTMLElement): (() => void) => {
+export const trackGrip = (grip: HTMLElement, width?: () => number | undefined): (() => void) => {
   const seam = grip.parentElement;
   // the boxes that clip the line: every scroller above it (they stay while the grip lives)
   const clips: HTMLElement[] = [];
@@ -83,7 +89,7 @@ export const trackGrip = (grip: HTMLElement): (() => void) => {
     document.addEventListener("scroll", schedule, { capture: true, passive: true });
     window.addEventListener("resize", schedule, { passive: true });
   }
-  grips.set(grip, clips);
+  grips.set(grip, { clips, width });
   if (seam) sizes?.observe(seam);
   schedule();
   return () => {
@@ -155,7 +161,6 @@ const closeNotice = () => {
 const showNotice = () => {
   if (notice?.dataset.retried === String(retried)) return;
   closeNotice();
-  const t = resolveUiMessages();
   const words = resolveWorkspaceMessages();
   // the v2 scope of the workspace, beside the page's other content
   const scope = document.createElement("div");
@@ -176,7 +181,7 @@ const showNotice = () => {
   text.textContent = words.controlsFailed;
   if (!retried)
     item.append(
-      button(t.retry, () => {
+      button(words.retry, () => {
         retried = true;
         closeNotice();
         const waiting = [...pending];
@@ -187,7 +192,7 @@ const showNotice = () => {
   else
     item.append(
       button(words.reloadPage, () => window.location.reload()),
-      button(t.close, () => {
+      button(words.close, () => {
         closeNotice();
         const waiting = [...pending];
         pending.clear();
@@ -350,7 +355,8 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
   // it comes alive then, so its name and values follow the sidebar
   let wakeSeam: (() => void) | undefined;
   if (element.hasAttribute("data-collapsible") && aside && seam) {
-    const focus = document.activeElement;
+    // the last focus in the sidebar or on its seam: the module hands it on, also one the phone took while it loaded
+    let focus = document.activeElement;
     let gone = false;
     // Without its module the rail hands no focus on and closes no menu. A load that fails is tried again by the next use;
     // a deed that needed it says so with the notice's "Retry", which hands the focus on once it is there.
@@ -361,7 +367,16 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
         () => (rail = undefined),
       ));
     void loadRail();
-    listen(aside, "focusin", () => void loadRail());
+    for (const part of [aside, seam]) {
+      listen(part, "focusin", (event) => {
+        if (event.target instanceof Element) focus = event.target;
+        void loadRail();
+      });
+      // a focus the person moved away is not to be handed on; only one that hiding the sidebar took away is
+      listen(part, "focusout", (event) => {
+        if (event.target instanceof Element && event.target.getClientRects().length) focus = null;
+      });
+    }
     const settle = (held: Element | null) => {
       const entry: Waiting = {
         owner: element,
@@ -469,7 +484,16 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
   // A workspace Solid renders keeps its grips and folds itself; the server's need them from here.
   if (!rendered) {
     for (const grip of own<HTMLElement>(element, "[data-k2-grip]")) {
-      stops.push(trackGrip(grip));
+      stops.push(
+        trackGrip(grip, () => {
+          const seam = grip.parentElement;
+          const before = seam?.previousElementSibling;
+          const after = seam?.nextElementSibling;
+          const pane = after?.matches(".k2-pane[data-width]") ? after : before?.matches(".k2-pane[data-width]") ? before : undefined;
+          const width = pane?.getBoundingClientRect().width;
+          return width ? width + (pane?.previousElementSibling?.classList.contains("k2-seam") ? 1 : 0) : undefined;
+        }),
+      );
       bindGrip(grip);
     }
     for (const grip of own<HTMLElement>(element, ".k2-cgrip")) bindGrip(grip);

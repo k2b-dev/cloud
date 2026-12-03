@@ -58,7 +58,7 @@ import {
 import { MandatePolicyV1Schema } from "../services/mandates";
 import { ConfirmedBrowserSignInError, requireConfirmedBrowserSignIn } from "../services/session/recent";
 import { coreSettings } from "../services/settings/api";
-
+import { localizeAdminAuthorityErrors } from "./admin-authority-messages";
 import { lastingAccessApiMessages } from "./lasting-access-messages";
 import { createMeFileChooserRoutes } from "./me-file-chooser";
 import { createMePageSwapRoutes } from "./me-page-swap";
@@ -269,6 +269,7 @@ const NotificationHistoryQuerySchema = z.object({
 });
 const mandateRoutes = createMeMandateRoutes();
 const app = new Hono<AuthContext>()
+  .use(localizeAdminAuthorityErrors)
   .use("/notifications/history/*", noTransform())
   .use(rateLimit())
   .use(auth.requireRole("authenticated"))

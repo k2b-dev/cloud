@@ -2,8 +2,8 @@ import type { BaseGroup, BaseUser, UserProfile, UserProvider } from "../../contr
 import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
 import { buildRoles } from "../account-model";
-import { getFreeIpaConfig } from "../freeipa-config";
-import { toPgTextArray, toPgUuidArray } from "../postgres";
+import { adminSql } from "../accounts/identity";
+import { toPgUuidArray } from "../postgres";
 
 // ==========================
 // Search Options
@@ -43,7 +43,6 @@ export const search = async (query: string, options: SearchOptions): Promise<{ u
   if (options.users) {
     const excludeIds = options.excludeUserIds ?? [];
     const inGroups = options.usersInGroups ?? [];
-    const groupsAdmin = (await getFreeIpaConfig()).groupsAdmin;
 
     // Build optional WHERE fragments
     const excludeFilter = excludeIds.length > 0 ? sql`AND u.id <> ALL(${toPgUuidArray(excludeIds)}::uuid[])` : sql``;
@@ -61,12 +60,7 @@ export const search = async (query: string, options: SearchOptions): Promise<{ u
 
     const rows = await sql`
       SELECT u.id, u.uid, u.provider, u.profile, u.given_name, u.sn, u.display_name, u.mail, u.avatar_hash,
-        EXISTS(
-          SELECT 1
-          FROM auth.ipa_user_effective_groups eg
-          WHERE eg.user_id = u.id
-            AND eg.group_name = ANY(${toPgTextArray(groupsAdmin)}::text[])
-        ) AS effective_admin
+        ${adminSql("u")} AS effective_admin
       FROM auth.users u
       WHERE u.provider = 'ipa'
         AND (
