@@ -215,7 +215,12 @@ describe("the service pages of Observability on v2", () => {
               }));
               expect(evidence[screen]?.loaders).toBe(0);
             }
-            if (shots) await tab.screenshot({ path: join(shots, `${screen}${worst ? "-worst" : ""}-${view.name}.png`) });
+            // two addresses of one screen (an open alert and a new one) each keep their picture
+            const variant =
+              SCREENS.filter(([other]) => other === screen).length > 1
+                ? `-${new URL(address, origin).search.slice(1).replace(/\W+/g, "-")}`
+                : "";
+            if (shots) await tab.screenshot({ path: join(shots, `${screen}${variant}${worst ? "-worst" : ""}-${view.name}.png`) });
             for (const error of errors) findings.push(`${where}: ${error}`);
           } finally {
             await context.close();
@@ -362,6 +367,113 @@ describe("the service pages of Observability on v2", () => {
     }
   }, 60_000);
 
+  test("an open alert's head scrolls away with its form; wide its line stays, and a new alert keeps its bar", async () => {
+    for (const view of [desktop, phone]) {
+      const { context, tab, errors } = await open(view, "alerts", "/admin/observability/settings?webhook=hw_bereitschaft");
+      try {
+        const pane = tab.locator(".k2-pane[data-detail][data-head-scrolls]");
+        await tab.locator(".k2-pane[data-detail][data-head-watched]").waitFor({ state: "attached" });
+        if (shots) await tab.screenshot({ path: join(shots, `alert-head-${view.name}.png`) });
+        await pane.locator(":scope > .k2-scroll").evaluate((column) => column.scrollTo(0, column.scrollHeight));
+        await tab.locator(".k2-pane[data-detail][data-head-rolled]").waitFor({ state: "attached" });
+        await settled(tab);
+        const where = await pane.evaluate((element) => {
+          const column = element.querySelector(":scope > .k2-scroll")!;
+          const name = element.querySelector(".k2-ohead-line-name")!.getBoundingClientRect();
+          return {
+            scrolled: column.scrollTop > 0,
+            gone: element.querySelector(".k2-ohead")!.getBoundingClientRect().bottom <= column.getBoundingClientRect().top + 1,
+            line: Boolean(document.elementFromPoint(name.left + name.width / 2, name.top + name.height / 2)?.closest(".k2-ohead-line")),
+          };
+        });
+        // the phone keeps its way back; whether a line comes there belongs to @k2b/ui
+        expect(view === phone ? { ...where, line: true } : where).toEqual({ scrolled: true, gone: true, line: true });
+        if (view === desktop) {
+          // the save stays in reach in the line
+          await tab.locator(".k2-ohead-line").getByRole("button", { name: "Speichern" }).waitFor();
+        }
+        if (shots) await tab.screenshot({ path: join(shots, `alert-scrolled-${view.name}.png`) });
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+    const fresh = await open(desktop, "alerts", "/admin/observability/settings?webhook=new");
+    try {
+      expect(await fresh.tab.locator(".k2-pane[data-detail][data-head-scrolls]").count()).toBe(0);
+      await fresh.tab.getByRole("button", { name: "Speichern" }).waitFor();
+      expect(fresh.errors).toEqual([]);
+    } finally {
+      await fresh.context.close();
+    }
+  }, 60_000);
+
+  test("on the phone an edited alert's head keeps its name in sight, while its draft waits and while it saves", async () => {
+    let release: (() => void) | undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { context, tab, errors } = await open(phone, "alerts", "/admin/observability/settings?webhook=hw_bereitschaft", {
+      api: async (route, url) => {
+        if (route.request().method() === "PUT" && url.pathname.includes("hw_bereitschaft")) {
+          await held;
+          return route.fulfill({
+            json: {
+              ...(route.request().postDataJSON() as object),
+              id: "hw_bereitschaft",
+              lastStatus: "ok",
+              lastSentAt: null,
+              lastError: null,
+            },
+          });
+        }
+        return route.fulfill({ status: 404, json: { message: "Not found" } });
+      },
+    });
+    /** The head fits the phone: the name keeps its room, and no deed runs past the head's end. */
+    const fits = () =>
+      tab.locator(".k2-pane[data-detail] .k2-ohead").evaluate((head) => {
+        const top = head.querySelector<HTMLElement>(".k2-ohead-top")!;
+        const name = head.querySelector<HTMLElement>(".k2-record-title")!;
+        const end = head.getBoundingClientRect().right;
+        return {
+          // the name stands whole, in a place of at least 160 px beside the deeds
+          name:
+            name.scrollWidth <= name.clientWidth + 1 &&
+            // up to the deeds, or to the head's end where the phone carries them at the way back (#5418)
+            ((deeds) => (deeds && deeds.width > 0 ? deeds.left : end) - name.getBoundingClientRect().left >= 160)(
+              head.querySelector<HTMLElement>(".k2-ohead-end")?.getBoundingClientRect(),
+            ),
+          overflow: top.scrollWidth <= top.clientWidth + 1,
+          deeds: [...top.querySelectorAll<HTMLElement>(".k2-ohead-end > *")].every(
+            (deed) => deed.getBoundingClientRect().width === 0 || deed.getBoundingClientRect().right <= end + 0.5,
+          ),
+        };
+      });
+    try {
+      const head = tab.locator(".k2-pane[data-detail] .k2-ohead");
+      await tab.getByRole("textbox", { name: /^Name/ }).fill("Bereitschaft Nacht");
+      await head.getByText("Noch nicht gespeichert").waitFor();
+      await settled(tab);
+      expect(await fits()).toEqual({ name: true, overflow: true, deeds: true });
+      expect((await measureV2Layout(tab, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+      if (shots) await tab.screenshot({ path: join(shots, "alert-draft-390.png") });
+      // the one Save within reach: in the head, or at the way back where the phone carries the head's deeds (#5418)
+      await tab.getByRole("button", { name: "Speichern" }).click();
+      await head.getByText("Wird gespeichert …").waitFor();
+      await settled(tab);
+      expect(await fits()).toEqual({ name: true, overflow: true, deeds: true });
+      expect((await measureV2Layout(tab, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+      if (shots) await tab.screenshot({ path: join(shots, "alert-saving-390.png") });
+      release?.();
+      await head.getByText(/^Gespeichert \d/).waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      release?.();
+      await context.close();
+    }
+  }, 60_000);
+
   test("an alert saves from its column, and a refused save keeps the draft until Discard", async () => {
     let refuse = false;
     const puts: unknown[] = [];
@@ -389,7 +501,11 @@ describe("the service pages of Observability on v2", () => {
       expect(await save.isDisabled()).toBe(true);
       await name.fill("Bereitschaft Nacht");
       await save.click();
-      await tab.getByText(/^Gespeichert \d/).waitFor();
+      // the head says it; its line repeats it while the head is away
+      await tab
+        .locator(".k2-ohead")
+        .getByText(/^Gespeichert \d/)
+        .waitFor();
       expect(puts.at(-1)).toEqual(expect.objectContaining({ name: "Bereitschaft Nacht" }));
       refuse = true;
       await name.fill("Anders");

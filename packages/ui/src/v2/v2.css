@@ -8625,17 +8625,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.k2-ui .k2-ohead-line-sign {
-  flex: none;
-  display: grid;
-  color: var(--k2-warn-ink);
-}
-.k2-ui .k2-ohead-line-sign[data-tone="bad"] {
-  color: var(--k2-bad);
-}
-.k2-ui .k2-ohead-line-sign > .k2-icon {
-  font-size: 16px;
-}
 /* the quiet line and the facts as far as they fit: what has no room goes whole, from the last (a second row of
    their own that the line does not show); the name and the deeds stay */
 .k2-ui .k2-ohead-line-facts {
@@ -8658,6 +8647,11 @@
   width: 0;
   /* as tall as the row, so the row it holds is the shown one */
   height: 20px;
+}
+/* the deeds keep their distance from the name and from the last fact: 16 px where the name fills the line (the facts'
+   row then stands empty, 6 px into the name's gap), more than the 6 px between the deeds (Valentin 03.12.: crowded) */
+.k2-ui .k2-ohead-line-end {
+  margin-inline-start: 12px;
 }
 .k2-ui .k2-ohead-line-fact {
   /* a fact never shrinks: it stands whole or goes whole */

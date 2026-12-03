@@ -7,6 +7,7 @@ import { GridsDbError, type GridsErrorDetails } from "../engine/store";
 import type { BaseCaller } from "./access";
 import { openBase } from "./bases";
 import { notifyChanges } from "./changes";
+import { checkFileRefs, redeemFileClaims } from "./files";
 import { actorIdOf, people, type V2Person } from "./people";
 
 /**
@@ -67,9 +68,18 @@ function refused(error: unknown, table: Table): Result<never, RecordRefusal> {
       return fail({ code: "SCHEMA_CHANGED", message: "The table's fields changed meanwhile. Reload and try again.", status: 409 });
     case "changed":
       return fail({ code: "RECORD_CHANGED", message: "The record changed meanwhile.", status: 409 });
+    case "file_missing":
+      // the engine's guard behind the service's own check (`checkFileRefs`): the field first, as the service words it
+      return fail({
+        code: "FILE_MISSING",
+        message: `${error.details?.field ?? "A file field"} names a file this base does not have.`,
+        status: 400,
+      });
     case "number_changed":
       return fail({ code: "NUMBER_CHANGED", message: "The next number changed. Read the next number and try again.", status: 409 });
     case "unavailable":
+    // the audit refuses a write while the base is upgraded: nothing the caller can mend, a moment later it goes through
+    case "audit_append_only":
       return fail(err.unavailable("The base cannot be reached right now. Try again."));
     case "too_large":
       return fail({ code: "TOO_LARGE", message: "The answer would be too large; ask for fewer records.", status: 413 });
@@ -136,8 +146,12 @@ export const createRecord = async (
 ): Promise<Result<V2Written, RecordRefusal>> => {
   const opened = await open(baseId, table, caller, "write");
   if (!opened.ok) return opened;
+  // a record sets only files uploaded to its base
+  const files = await checkFileRefs(opened.data.base, opened.data.table, values, { baseId, actor: actorIdOf(caller.actor) });
+  if (!files.ok) return files;
   try {
     const id = await opened.data.base.insert({ id: actorIdOf(caller.actor) }, table, values);
+    void redeemFileClaims(files.data);
     const record = (await opened.data.base.get(table, id))!;
     notifyChanges(baseId);
     return ok({ record });
@@ -158,12 +172,19 @@ export const updateRecord = async (
   const opened = await open(baseId, table, caller, "write");
   if (!opened.ok) return opened;
   const { base } = opened.data;
+  const files = await checkFileRefs(base, opened.data.table, input.values, {
+    baseId,
+    actor: actorIdOf(caller.actor),
+    current: () => base.get(table, Number(record)),
+  });
+  if (!files.ok) return files;
   try {
     if (input.options?.expectNumber !== undefined && !input.options.finalize) return fail(err.badInput("expectNumber requires finalize."));
     await base.update({ id: actorIdOf(caller.actor) }, table, Number(record), input.values, {
       ...input.options,
       expectRevision: input.revision,
     });
+    void redeemFileClaims(files.data);
     const row = (await base.get(table, Number(record)))!;
     notifyChanges(baseId);
     return ok({ record: row });
@@ -204,11 +225,14 @@ export const reverseRecord = async (
   const opened = await open(baseId, table, caller, "write");
   if (!opened.ok) return opened;
   const { base } = opened.data;
+  const files = await checkFileRefs(base, opened.data.table, input.values ?? {}, { baseId, actor: actorIdOf(caller.actor) });
+  if (!files.ok) return files;
   try {
     const id = await base.reverse({ id: actorIdOf(caller.actor) }, table, Number(record), input.values, {
       expectRevision: input.revision,
     });
     const row = (await base.get(table, id))!;
+    void redeemFileClaims(files.data);
     notifyChanges(baseId);
     return ok({ record: row });
   } catch (error) {
@@ -231,19 +255,49 @@ const AuditRow = z.object({
   after: z.string().nullable(),
 });
 
+/** How a page of a record's history is read: from the oldest on (`after`), or from the newest back (`before`). */
+export type HistoryQuery = { order?: "oldest" | "newest"; after?: number; before?: number; limit?: number };
+
+/**
+ * A page of a record's history from the newest back, before an exclusive cursor: the record page's "Alle" lists the
+ * latest writes first. One read of the base by its audit index on table, record and id, bounded as the engine's pages.
+ */
+const newestAudit = (base: GridsBase, table: string, record: number, query: { before?: number; limit?: number }) => {
+  const limit = query.limit ?? 100;
+  if (
+    (query.before !== undefined && (!Number.isSafeInteger(query.before) || query.before < 1)) ||
+    !Number.isSafeInteger(limit) ||
+    limit < 1 ||
+    limit > 1000
+  )
+    throw new GridsDbError("invalid history page", "range");
+  const cursor = query.before === undefined ? "" : " AND id < ?";
+  return base.store.query(`SELECT * FROM grids_audit WHERE table_name = ? AND row_id = ?${cursor} ORDER BY id DESC LIMIT ?`, [
+    table,
+    record,
+    ...(query.before === undefined ? [] : [query.before]),
+    limit,
+  ]);
+};
+
 /** History stays readable after deletion. Read on the base is required; one name lookup covers the whole page. */
 export const recordHistory = async (
   baseId: string,
   table: string,
   record: string,
-  query: { after?: number; limit?: number },
+  query: HistoryQuery,
   caller: BaseCaller,
 ): Promise<Result<RecordHistory, RecordRefusal>> => {
   if (!RECORD_ID.test(record)) return fail(err.notFound("Record"));
+  // each order has its own cursor: `after` reads on from the oldest, `before` back from the newest
+  if (query.order === "newest" ? query.after !== undefined : query.before !== undefined)
+    return fail(err.badInput("after belongs to the oldest first, before to the newest first."));
   const opened = await open(baseId, table, caller, "read");
   if (!opened.ok) return opened;
   try {
-    const rows = z.array(AuditRow).parse(await opened.data.base.audit(table, Number(record), query));
+    const { base } = opened.data;
+    const read = query.order === "newest" ? newestAudit(base, table, Number(record), query) : base.audit(table, Number(record), query);
+    const rows = z.array(AuditRow).parse(await read);
     const names = await people(rows.map((row) => row.actor));
     const snapshot = (value: string | null) => (value === null ? null : Snapshot.parse(JSON.parse(value)));
     return ok({
