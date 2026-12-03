@@ -56,6 +56,8 @@ declare global {
       replace: (count: number) => void;
       /** Puts new rows ("New 0" …) before the ones there are, as a live list does with new entries. */
       prepend: (count: number) => void;
+      /** Other rows in the same list, as an app shows another page's rows without a new list. */
+      show: (start: number, count: number) => void;
       /** A fresh response: the same rows with the same keys, each a new object. */
       refresh: () => void;
       /** Puts the first row a second time at the start: a repeated key. */
@@ -65,6 +67,8 @@ declare global {
     };
     __virtualHydrated: boolean;
     __virtualDev: boolean;
+    /** Installs the page swap of `@k2b/ssr/nav`. */
+    __virtualSwap: () => () => void;
     __virtualCacheProbe?: { start: () => void; done: boolean; maxGap: number; tasks: number[] };
     __virtualSSRFirst?: Element;
     __virtualSSRBox?: { top: number; height: number };
@@ -121,6 +125,7 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
         ...rows(),
       ]);
     },
+    show: (start: number, count: number) => setOverride(range(start, start + count)),
     refresh: () => setOverride(rows().map((row) => ({ ...row }))),
     duplicate: () => setOverride([rows()[0]!, ...rows()]),
     update: (index: number, name: string) => setPatches((before) => new Map([...before, [index, name]])),

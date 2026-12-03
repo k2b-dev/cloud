@@ -1,6 +1,6 @@
 import type { InfiniteQueryResult } from "@k2b/stdlib/solid";
 import { createVirtualizer, type VirtualItem } from "@ui-sdk/core";
-import { batch, createComputed, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js";
+import { batch, createComputed, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js";
 import { announce } from "../announce";
 import { heights } from "../tokens";
 import { layerOrigin } from "./layer-origin";
@@ -217,21 +217,35 @@ export const useVirtualRows = (options: {
   let saved: Place | undefined;
   /**
    * The address of the list shown, and the address last looked at. An address that changed without Back or Forward
-   * changed in place (`history.pushState`), and the list stands on it; after Back or Forward (`popstate`) the list
-   * shown is still the one of its address until it goes, also while the next page loads and the person clicks or
-   * scrolls.
+   * changed in place (`history.pushState`), and the list stands on it. After Back or Forward (`popstate`, or
+   * `ssr:nav-popstate` when the page swap of `@k2b/ssr/nav` takes the traversal) the list shown is still the one of its
+   * address, also while the next page loads and the person clicks or scrolls, until it goes or what it shows arrives:
+   * its rows are replaced (another first row or `restoreKey`), or the page swap put new content around it.
    */
   let address = "";
   let seen = "";
+  let traversal = false;
   const follow = () => {
     const now = here();
     if (now === seen) return;
     seen = now;
     address = now;
+    traversal = false;
   };
   const traversed = () => {
     seen = here();
+    traversal = true;
   };
+  const arrived = () => {
+    if (!traversal) return;
+    traversal = false;
+    // the last look of the rows that go stays with their address
+    save();
+    address = seen = here();
+  };
+  /** Which rows the list shows: its `restoreKey` and its first row; more pages at its end do not change it. */
+  const dataset = createMemo(() => `${options.restoreKey?.() ?? ""}\u0000${options.count() ? String(options.key?.(0)) : ""}`);
+  createComputed(on(dataset, () => untrack(arrived), { defer: true }));
   let recycling = false;
   let recycleVersion = 0;
   let retainedFocus: HTMLElement | undefined;
@@ -403,6 +417,12 @@ export const useVirtualRows = (options: {
       setMounted(true);
       window.addEventListener("pagehide", save);
       window.addEventListener("popstate", traversed);
+      window.addEventListener("ssr:nav-popstate", traversed);
+      // a page swap that kept this list (its root is still in the page) brought what the list now shows
+      const swapped = () => {
+        if (root.isConnected) arrived();
+      };
+      window.addEventListener("ssr:nav-swapped", swapped);
       window.addEventListener("resize", measure);
       document.addEventListener("click", save, true);
       // Connecting observes the new scroller. Begun inside a delivery, a scroller above the delivered boxes stays
@@ -458,6 +478,8 @@ export const useVirtualRows = (options: {
         target?.removeEventListener("scrollend", save);
         window.removeEventListener("pagehide", save);
         window.removeEventListener("popstate", traversed);
+        window.removeEventListener("ssr:nav-popstate", traversed);
+        window.removeEventListener("ssr:nav-swapped", swapped);
         window.removeEventListener("resize", measure);
         document.removeEventListener("click", save, true);
         document.removeEventListener("focusin", focusIn);
