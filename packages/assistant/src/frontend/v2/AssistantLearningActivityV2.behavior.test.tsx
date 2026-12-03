@@ -56,6 +56,7 @@ test("the activity lists each run and opens its details; a failed read says so a
       page: 1,
       perPage: 20,
       total: 4,
+      nextCursor: null,
     };
   });
   cleanups.push(async () => {
@@ -91,5 +92,41 @@ test("the activity lists each run and opens its details; a failed read says so a
   ))
     dialog.click();
   dom.document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  void closed;
+});
+
+test("Next and Previous page by cursor: the next page starts after the last run shown, and Previous shows the first again", async () => {
+  const dom = createDomTestHarness();
+  const runs = (from: number, count: number) =>
+    Array.from({ length: count }, (_, index) => ({ ...run, id: `run${from + index}`, conversationTitle: `Lauf ${from + index}` }));
+  const list = spyOn(assistantApi, "listMemoryLearningRuns").mockImplementation(async (input = {}) =>
+    input.before === "run20"
+      ? { runs: runs(21, 3), perPage: 20, total: 23, nextCursor: null }
+      : { runs: runs(1, 20), page: 1, perPage: 20, total: 23, nextCursor: "run20" },
+  );
+  cleanups.push(async () => {
+    list.mockRestore();
+    await dom.settlePopupTimers();
+    dom.cleanup();
+  });
+  const closed = openLearningActivityV2("en");
+  const text = () => dom.document.body.textContent ?? "";
+  const button = (label: string) =>
+    [...dom.document.querySelectorAll<HTMLButtonElement>("button")].find((element) => element.textContent?.trim() === label)!;
+  await waitFor(() => text().includes("Lauf 1"));
+  expect(text()).toContain("23 runs · page 1 of 2");
+  expect(button("Previous").disabled).toBe(true);
+  button("Next").click();
+  await waitFor(() => text().includes("Lauf 21"));
+  expect(list.mock.calls.at(-1)?.[0]).toMatchObject({ before: "run20" });
+  expect(text()).toContain("23 runs · page 2 of 2");
+  expect(button("Next").disabled).toBe(true);
+  button("Previous").click();
+  await waitFor(() => text().includes("Lauf 1") && !text().includes("Lauf 21"));
+  expect(list.mock.calls.at(-1)?.[0]).toMatchObject({ before: undefined });
+  for (const dialog of [...dom.document.querySelectorAll<HTMLButtonElement>("button")].filter(
+    (element) => element.textContent?.trim() === "Close",
+  ))
+    dialog.click();
   void closed;
 });

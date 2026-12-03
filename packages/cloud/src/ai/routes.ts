@@ -252,10 +252,26 @@ const MemoryListQuerySchema = z.object({
   q: z.string().trim().max(200).optional(),
   limit: z.coerce.number().int().min(1).max(50).optional(),
 });
-const MemoryLearningRunsQuerySchema = z.object({
-  page: z.coerce.number().int().min(1).optional(),
-  perPage: z.coerce.number().int().min(1).max(50).optional(),
-});
+const MemoryLearningRunsQuerySchema = z
+  .object({
+    before: z
+      .string()
+      .trim()
+      .min(1)
+      .max(64)
+      .optional()
+      .describe("The runs after this one: the `nextCursor` of the page before. New runs never shift these pages."),
+    page: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .optional()
+      .describe("Page number from the newest run. A new run moves every later page by one entry; `before` is the stable way."),
+    perPage: z.coerce.number().int().min(1).max(50).optional(),
+  })
+  .refine((query) => query.before === undefined || query.page === undefined, {
+    message: "Give either before or page, not both.",
+  });
 const MemoryCreateSchema = z.object({
   kind: z.enum(["fact", "preference"]),
   content: z.string().trim().min(1).max(AI_MEMORY_CONTENT_MAX_CHARS),
