@@ -1,3 +1,6 @@
+/** Grids reads at most 1 MiB per SQL response; imported rows/cells must fit this operational budget before materialization. */
+export const GRIDS_QUERY_BYTES = 1_048_576;
+
 /** One bound statement, as rsql's transaction route accepts it. */
 export type Statement = { sql: string; params?: (string | number | null)[]; mode?: "exec" | "query" };
 export type Result = { changes?: number; lastInsertRowid?: number; data?: Record<string, unknown>[] };

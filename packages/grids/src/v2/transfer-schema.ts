@@ -1,0 +1,54 @@
+import { createIndexes } from "@k2b/cloud/services/migration-ddl";
+import type { SQL } from "bun";
+
+export async function defineTransferSchema(db: SQL): Promise<void> {
+  await db`
+    CREATE TABLE IF NOT EXISTS grids.v2_transfers (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      owner text NOT NULL,
+      subject jsonb NOT NULL,
+      actor_user_id uuid,
+      request_key uuid NOT NULL,
+      kind text NOT NULL CHECK (kind IN ('export','import')),
+      source_base_id uuid,
+      target_base_id uuid,
+      name text NOT NULL,
+      file_name text NOT NULL,
+      max_bytes bigint NOT NULL CHECK (max_bytes > 0),
+      expected_bytes bigint,
+      bytes bigint NOT NULL DEFAULT 0,
+      input_chunks integer NOT NULL DEFAULT 0,
+      output_chunks integer NOT NULL DEFAULT 0,
+      status text NOT NULL CHECK (status IN ('uploading','queued','running','ready','failed','cancelled','expired')),
+      stage text NOT NULL DEFAULT 'upload' CHECK (stage IN ('upload','snapshot','validate','install','publish','done')),
+      attempt integer NOT NULL DEFAULT 1,
+      checks jsonb NOT NULL DEFAULT '[]',
+      error text,
+      candidate text,
+      run_token uuid,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now(),
+      expires_at timestamptz NOT NULL,
+      UNIQUE(owner,request_key)
+    )
+  `.simple();
+  await db`
+    CREATE TABLE IF NOT EXISTS grids.v2_transfer_chunks (
+      transfer_id uuid NOT NULL REFERENCES grids.v2_transfers(id) ON DELETE CASCADE,
+      side text NOT NULL CHECK (side IN ('input','output')),
+      part integer NOT NULL CHECK (part >= 0),
+      body bytea NOT NULL CHECK (octet_length(body) BETWEEN 1 AND 1048576),
+      PRIMARY KEY(transfer_id,side,part)
+    )
+  `.simple();
+  await createIndexes(db, "grids.v2_transfers", [
+    { name: "v2_transfers_pending", definition: "(updated_at,id) WHERE status IN ('queued','running')" },
+    { name: "v2_transfers_owner", definition: "(owner,created_at DESC,id DESC)" },
+    { name: "v2_transfers_expiry", definition: "(expires_at,id) WHERE status <> 'expired'" },
+    { name: "v2_transfers_source", definition: "(source_base_id,id) WHERE kind = 'export'" },
+    {
+      name: "v2_transfers_private_target",
+      definition: "(target_base_id,expires_at) WHERE kind = 'import' AND status IN ('uploading','queued','running','failed','cancelled')",
+    },
+  ]);
+}
