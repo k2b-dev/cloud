@@ -1445,16 +1445,24 @@ export function ChatWorkspaceView(
     notifyPreparing();
     return true;
   };
-  const changeList = async (next: "all" | "unread" | "archive") => {
+  /**
+   * Shows the list `next`. The full page's sidebar toggles: "Unread" in the archive filters the archive. With `exact`
+   * (the panel's view menu) the three are views: each shows itself, whatever showed before.
+   */
+  const changeList = async (next: "all" | "unread" | "archive", exact = false) => {
     if (!store || listLoading() || listPending()) return;
     if (next === "archive" && pendingSends > 0) {
       notifyPreparing();
       return;
     }
-    if ((!archived() && filter() === next) || (next === "archive" && archived() && filter() === "all" && !route().chatId)) return;
+    const shown = exact
+      ? (next === "archive" ? archived() && filter() === "all" : !archived() && filter() === next) && !route().chatId
+      : (!archived() && filter() === next) || (next === "archive" && archived() && filter() === "all" && !route().chatId);
+    if (shown) return;
     setListError(null);
-    const path =
-      next === "archive"
+    const path = exact
+      ? `${basePath}${next === "archive" ? "/archive" : next === "unread" ? "?filter=unread" : ""}`
+      : next === "archive"
         ? `${basePath}/archive`
         : next === "unread" && archived()
           ? `${basePath}/archive${filter() === "unread" ? "" : "?filter=unread"}`
@@ -1477,7 +1485,7 @@ export function ChatWorkspaceView(
       }
     } catch {
       setListError(t().listFailed);
-      setListRetry(() => () => void changeList(next));
+      setListRetry(() => () => void changeList(next, exact));
     }
   };
   const refreshList = async (path = location.pathname + location.search) => {
@@ -3940,7 +3948,7 @@ export function ChatWorkspaceView(
           title: t().filterChats,
           // Each view is a choice: choosing it shows that list (choosing the shown one changes nothing), never a toggle.
           choice: current,
-          onChoose: (value: string) => void changeList(value as "all" | "unread" | "archive"),
+          onChoose: (value: string) => void changeList(value as "all" | "unread" | "archive", true),
           items: [
             { label: t().panelAllChats, icon: "messages", value: "all" },
             { label: t().unreadChats, icon: "mail", value: "unread", meta: unread ? String(unread) : undefined },

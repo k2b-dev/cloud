@@ -146,22 +146,36 @@ test("Chat in the panel shows all chats again after Unread, moves the focus with
     await panel.locator('html[data-fixture-ready="true"]').waitFor();
     const row = panel.locator(`a[href^="/app/chat/panel/c/${read}"]:visible`);
     await row.waitFor();
-    // The view "Unread" and back: "All chats" shows every chat again and drops the filter from the address.
+    // The views are a choice, never toggles: each shows itself, whichever showed before, and "All chats" shows every
+    // chat again without a filter in the address.
     const view = panel.locator('[data-k2-part="Pane"]:not([data-detail]) [data-slot="head"]').getByRole("button").first();
-    await view.click();
-    await settled(page);
-    await panel.getByRole("menuitemradio", { name: /^Unread/ }).press("Enter");
-    await row.waitFor({ state: "hidden" });
-    await view.click();
-    await settled(page);
-    await panel.getByRole("menuitemradio", { name: /^All chats/ }).press("Enter");
+    const address = { all: "/app/chat/panel", unread: "/app/chat/panel?filter=unread", archive: "/app/chat/panel/archive" };
+    const label = { all: "All chats", unread: "Unread", archive: "Archive" };
+    for (const next of ["unread", "archive", "unread", "all", "archive", "all"] as const) {
+      await view.click();
+      await settled(page);
+      await panel.getByRole("menuitemradio", { name: new RegExp(`^${label[next]}`) }).press("Enter");
+      await chatFrame().waitForURL((url) => url.pathname + url.search === address[next]);
+      await view.filter({ hasText: label[next] }).waitFor();
+    }
     await row.waitFor();
-    expect(await panel.locator("html").evaluate(() => location.search)).not.toContain("filter=unread");
     // Opening a chat moves the focus to its way back; its info, to the info's way back.
     await row.focus();
     await page.keyboard.press("Enter");
     await shows(panel.locator(DETAIL_HEAD), "Project planning").waitFor();
     await focusOn("All chats");
+    // An open native popover (a picker) takes Escape first: it closes, the chat and the panel stay.
+    await panel.locator("html").evaluate(() => {
+      const popover = Object.assign(document.createElement("div"), { id: "picker", tabIndex: -1, popover: "auto", textContent: "Picker" });
+      document.body.append(popover);
+      popover.showPopover();
+      popover.focus();
+    });
+    await page.keyboard.press("Escape");
+    await chatFrame().waitForFunction(() => !document.querySelector("#picker")?.matches(":popover-open"));
+    await settled(page);
+    expect(await page.locator("[data-cloud-panel-frame]").count()).toBe(1);
+    await shows(panel.locator(DETAIL_HEAD), "Project planning").waitFor();
     await panel.locator(DETAIL_HEAD).getByLabel("Chat info", { exact: true }).focus();
     await page.keyboard.press("Enter");
     await shows(panel.locator(DETAIL_HEAD), "Info").waitFor();

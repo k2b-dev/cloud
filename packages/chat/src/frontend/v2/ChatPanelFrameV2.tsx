@@ -99,25 +99,40 @@ export default function ChatPanelFrameV2(props: ChatPanelFrameV2Props): JSX.Elem
       if (previous === undefined || next === previous) return;
       const active =
         document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+      // a pane in front draws its head in the same frame, or a few frames later (a chat after its loading state)
+      const settle = (place: (pane: HTMLElement | null) => boolean, frames = 10) =>
+        requestAnimationFrame(() => {
+          if (front() !== next) return;
+          if (!place(frontPane()) && frames > 0) settle(place, frames - 1);
+        });
+      /** Moves a focus left behind (on the page, or out of sight) to the pane's way back; a pane's own focus stays. */
+      const lead = (pane: HTMLElement | null) => {
+        const now = document.activeElement;
+        if (pane?.contains(now) && now instanceof HTMLElement && now.checkVisibility()) return true;
+        const back = wayBack(pane);
+        back?.focus({ preventScroll: true });
+        return back !== null && document.activeElement === back;
+      };
       if (depth(next) > depth(previous)) {
         openers.push(active ? describe(active) : lastFocused);
-        requestAnimationFrame(() => {
-          // what the pane focuses itself (a composer) stays; a focus left behind moves to the pane's way back
-          const pane = frontPane();
-          if (!pane?.contains(document.activeElement)) wayBack(pane)?.focus({ preventScroll: true });
-        });
+        settle(lead);
         return;
       }
-      if (depth(next) === depth(previous)) return;
+      // the same depth: a chat's loading state gives way to the chat, which takes over the focus it held
+      if (depth(next) === depth(previous)) {
+        settle(lead);
+        return;
+      }
       const opener = depth(next) === 0 ? openers.splice(0).at(0) : openers.pop();
       const shown = (element: HTMLElement | null | undefined) => (element?.isConnected && element.checkVisibility() ? element : null);
       const find = (pane: HTMLElement | null) =>
         shown(opener?.element) ??
         shown(opener?.href ? pane?.querySelector<HTMLElement>(`a[href="${CSS.escape(opener.href)}"]`) : null) ??
         shown(opener?.label ? pane?.querySelector<HTMLElement>(`[aria-label="${CSS.escape(opener.label)}"]`) : null);
-      // the pane in front may draw its head a few frames later (a chat that comes back from its info)
+      // what opened the pane, once the pane in front drew it; when it is gone for good, the pane's way back
       const restore = (frames: number) =>
         requestAnimationFrame(() => {
+          if (front() !== next) return;
           const pane = frontPane();
           const again = find(pane);
           if (again) again.focus({ preventScroll: true });

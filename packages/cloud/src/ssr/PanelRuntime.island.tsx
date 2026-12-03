@@ -48,8 +48,9 @@ export default function PanelRuntime(props: { provider?: string; scope?: string 
         event.preventDefault();
         if (!event.repeat) window.parent.postMessage({ type: "cloud.panel.search", v: 1 }, location.origin);
       } else if (event.key === "Escape" && !event.metaKey && !event.ctrlKey) {
-        // An open modal dialog takes Escape through its cancel event, without preventing this keydown.
-        if (document.querySelector("dialog[open], [aria-modal='true']")) return;
+        // An open modal dialog takes Escape through its cancel event, and an open native popover (a picker, a menu)
+        // through its light dismiss, both without preventing this keydown: that Escape closes them, not the panel.
+        if (document.querySelector("dialog[open], [aria-modal='true'], :is([popover=''], [popover='auto']):popover-open")) return;
         const timer = setTimeout(() => {
           deferred.delete(timer);
           if (!event.defaultPrevented) close();
