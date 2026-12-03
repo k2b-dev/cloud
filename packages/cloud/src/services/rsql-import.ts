@@ -1,3 +1,28 @@
+import type { RsqlResult } from "@k2b/rsql";
+import { z } from "zod";
+
+/** Invalid successful responses are transport failures; upstream errors retain the ordinary SDK result shape. */
+export async function readRsqlImportResult(response: Response): Promise<RsqlResult<{ imported: boolean; type: string }> | null> {
+  const text = await response.text();
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    value = undefined;
+  }
+  const metadata = { status: response.status, headers: response.headers };
+  if (response.ok) {
+    const parsed = z.object({ imported: z.boolean(), type: z.string() }).safeParse(value);
+    return parsed.success ? { ok: true, ...metadata, data: parsed.data } : null;
+  }
+  const parsed = z.object({ error: z.string(), message: z.string() }).safeParse(value);
+  return {
+    ok: false,
+    ...metadata,
+    error: parsed.success ? parsed.data : { error: "unknown_error", message: text || response.statusText || "Unknown error" },
+  };
+}
+
 /** The upload exceeds the target database's configured storage quota. */
 export class RsqlImportLimitError extends Error {}
 

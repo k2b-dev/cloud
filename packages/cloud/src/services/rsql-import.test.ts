@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { RsqlImportLimitError, rsqlImportBody } from "./rsql-import";
+import { RsqlImportLimitError, readRsqlImportResult, rsqlImportBody } from "./rsql-import";
 
 test("frames a SQLite upload without reading the whole source before consumption", async () => {
   let produced = 0;
@@ -61,4 +61,21 @@ test("unlimited, fractional and invalid storage quotas are refused before readin
   for (const limit of [0, -1, 1.5, Number.POSITIVE_INFINITY, Number.NaN]) {
     expect(() => rsqlImportBody(new ReadableStream(), limit)).toThrow(TypeError);
   }
+});
+
+test("non-JSON and empty upstream errors remain ordinary failure results", async () => {
+  for (const body of ["<html>Bad gateway</html>", "", "{broken", '{"unexpected":true}']) {
+    const result = await readRsqlImportResult(new Response(body, { status: 502 }));
+    expect(result?.ok).toBe(false);
+    if (result && !result.ok) expect(result.error.error).toBe("unknown_error");
+  }
+  const limited = await readRsqlImportResult(Response.json({ error: "import_too_large", message: "Import too large" }, { status: 413 }));
+  expect(limited && !limited.ok && limited.error.error).toBe("import_too_large");
+});
+
+test("malformed successful import responses are classified as transport failures", async () => {
+  for (const body of ["<html>Proxy page</html>", "", '{"imported":"yes","type":"db"}'])
+    expect(await readRsqlImportResult(new Response(body))).toBeNull();
+  const success = await readRsqlImportResult(Response.json({ imported: true, type: "db" }));
+  expect(success?.ok && success.data).toEqual({ imported: true, type: "db" });
 });

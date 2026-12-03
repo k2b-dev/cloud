@@ -3,7 +3,7 @@ import { z } from "zod";
 import { sql } from "../runtime/clients";
 import { parseNetworkAllowlistEnv } from "../shared/network-address";
 import { createAllowedNetworkFetch } from "./allowed-network-fetch";
-import { RsqlImportLimitError, rsqlImportBody } from "./rsql-import";
+import { RsqlImportLimitError, readRsqlImportResult, rsqlImportBody } from "./rsql-import";
 import { forgetRsqlNamespace, placedObjectsQuery, resolveRsqlNamespace, rsqlApplicationId, withinSignal } from "./rsql-namespace";
 import { bulkRead } from "./settings/store";
 
@@ -169,10 +169,9 @@ function createConnection(config: ConnectionConfig, budgets: RsqlBudgets, appId:
               headers: { Authorization: `Bearer ${config.token}`, "Content-Type": upload.contentType },
               body: upload.body,
             });
-            const metadata = { status: response.status, headers: response.headers };
-            if (response.ok)
-              return { ok: true, ...metadata, data: z.object({ imported: z.boolean(), type: z.string() }).parse(await response.json()) };
-            return { ok: false, ...metadata, error: z.object({ error: z.string(), message: z.string() }).parse(await response.json()) };
+            const result = await readRsqlImportResult(response);
+            if (!result) throw new RsqlTransportError("rsql_unavailable");
+            return result;
           } finally {
             // Preflight can fail before the transport owns the stream (missing quota, settings, or cancellation).
             if (!source.locked) await source.cancel().catch(() => {});

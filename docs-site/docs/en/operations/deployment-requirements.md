@@ -910,10 +910,14 @@ databases. Code without database calls continues to run without RSQL.
 
 Application database imports use the shared RSQL connection. An application
 must configure a positive storage quota on a private candidate database before
-streaming an import; that quota also bounds the uploaded SQLite file. Keep the
-RSQL import request timeout at least as large as the application's documented
-transfer deadline (`exportMs`). Failed or cancelled uploads keep the candidate
-private until the application verifies or removes it.
+streaming an import; that quota also bounds the uploaded SQLite file. Cloud
+bounds the whole transfer with `exportMs`. RSQL 1.2.1 separately limits stalled
+reads through `read-timeout-ms` (15 seconds by default): the producer must keep
+supplying data within that interval. RSQL also applies `max-import-bytes`
+(`RSQL_MAX_IMPORT_BYTES`, 8 GiB by default); exceeding it returns
+`413 import_too_large`. The effective upload size limit is the smaller of this
+server limit and the target quota. Failed or cancelled uploads keep the
+candidate private until the application verifies or removes it.
 
 Chat jobs share runner admission and execution budgets. Their fixed wall-clock
 budget includes queue and approval time; the JSON bridge also limits each file

@@ -87,6 +87,15 @@ Import uses the connection's `exportMs` deadline and the signal passed to
 the candidate before retrying. Successful imports retain the target's RSQL
 configuration. Check `rsqlFailure()` before retrying upstream lifecycle errors.
 
+Transport failures throw `RsqlTransportError`: `rsql_limit` when the upload
+exceeds the target quota or a response exceeds `resultBytes`, `rsql_timeout`
+when the deadline expires, and `rsql_unavailable` for an unreachable server,
+cancellation or an invalid success response. A zero or unlimited target quota
+throws `TypeError`. Ordinary upstream failures return `{ ok: false, status,
+error }`, including `413 import_too_large` when RSQL's `max-import-bytes`
+server limit is lower than the target quota. A non-JSON upstream error uses
+`error: "unknown_error"` in that result.
+
 `connection.objects(prefix, { after, limit })` lists this application's object
 keys that start with `prefix`, one page at a time. The listing reads placement,
 not RSQL, so it costs one Postgres statement and contacts no RSQL server.
