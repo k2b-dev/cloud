@@ -116,6 +116,24 @@ for (const place of places) {
     });
   });
 
+  test(`${place.name}: a team of one line and a person of two keep one size and one edge`, async () => {
+    await withPage(place, "share", async (page) => {
+      const found = await page.locator(".k2-row").evaluateAll((elements) =>
+        elements.map((row) => {
+          const face = row.querySelector(".k2-row-lead > :is(.k2-mk, .k2-av)")!.getBoundingClientRect();
+          return { face: [face.width, face.height], title: row.querySelector(".k2-row-title")!.getBoundingClientRect().left };
+        }),
+      );
+      // a list with a row of one line is no dense list: the person takes the marks' size (24, 40 on the phone)
+      const size = place.name === "390" ? 40 : 24;
+      expect(found.map((row) => row.face)).toEqual([
+        [size, size],
+        [size, size],
+      ]);
+      expect(new Set(found.map((row) => Math.round(row.title))).size).toBe(1);
+    });
+  });
+
   test(`${place.name}: a list of things alone keeps its marks`, async () => {
     await withPage(place, "things", async (page) => {
       const found = await rows(page);

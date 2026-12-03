@@ -5,7 +5,7 @@ import { List, Pane, Row, VirtualList, Workspace } from "../src/v2";
 declare global {
   interface Window {
     __k2Mounted?: boolean;
-    __denseForm: "virtual" | "virtual-marked" | "mixed" | "things";
+    __denseForm: "virtual" | "virtual-marked" | "mixed" | "share" | "things";
   }
 }
 
@@ -58,6 +58,12 @@ render(
         ) : form === "mixed" ? (
           <List label="Suchergebnisse">
             <For each={chats}>{(chat) => row(chat)}</For>
+          </List>
+        ) : form === "share" ? (
+          // who shares a file: a team of one line and a person of two, as the Files recipe has them
+          <List label="Freigabe">
+            <Row mark={{ icon: "users", color: "#c2410c" }} lines={["Team Werkstatt"]} time="Bearbeiten" />
+            <Row avatar={{ name: "Petra Lindqvist" }} lines={["Petra Lindqvist · Link", "Ansehen · läuft ab 15.12."]} />
           </List>
         ) : (
           <List label="Orte">
