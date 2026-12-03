@@ -101,8 +101,10 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // `Input` (5.5 KB) for the nav's search (#4443), which nearly every page loads anyway; a tree or a panel never.
 // The head block (look rule 30) is always on in every pane with a head and a toolbar, so its measured bytes count
 // exactly, without a reserve of their own: 294 in `Pane`/`Bar` and 11 in `status-toolbar` (#4537). The head search
-// adds nothing here: it comes with `HeadSearch` (see below).
-const leanBudget = Math.ceil(64_453 * 1.1) + 305; /* head block, measured 28.11.2026 on 1574c0a269 */
+// adds nothing here: it comes with `HeadSearch` (see below). A head that scrolls away (`Pane headScrolls`) costs every
+// Pane 363 bytes (its place in the column and the context for its head; measured 03.12.2026: 71 165 → 71 528 bytes);
+// its line and its watch come only with `RecordHead`.
+const leanBudget = Math.ceil(64_453 * 1.1) + 305 + 363; /* head block, measured 28.11.2026 on 1574c0a269; headScrolls */
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);

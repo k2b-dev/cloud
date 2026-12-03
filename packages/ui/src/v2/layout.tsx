@@ -813,6 +813,23 @@ export const Pane = (incoming: PaneProps) => {
     );
   });
   const rolls = () => props.headScrolls === true && Boolean(head());
+  // The head and its status, above the column or, for a head that scrolls away, first in it. A head with a toolbar in
+  // its bar is one block; any other status keeps its own place under the head (the bar that told the block takes it
+  // back when it goes).
+  const slots = () => (
+    <>
+      <Show when={head()}>
+        <div class="k2-slot" data-slot="head" data-block={block()}>
+          {head()}
+        </div>
+      </Show>
+      <Show when={status() && block() === undefined}>
+        <div class="k2-slot" data-slot="status">
+          {status()}
+        </div>
+      </Show>
+    </>
+  );
   let section: HTMLElement | undefined;
   const sheet = () => props.detail === true && props.phone === "sheet" && props.back !== undefined;
   // `phone="sheet"`: the detail watches the phone's sheet (pane-sheet.ts), loaded only for such a detail
@@ -823,20 +840,6 @@ export const Pane = (incoming: PaneProps) => {
     let gone = false;
     void import("./pane-sheet").then(({ watchPaneSheet }) => {
       if (!gone) stop = watchPaneSheet(pane);
-    });
-    onCleanup(() => {
-      gone = true;
-      stop?.();
-    });
-  });
-  // `headScrolls`: the column says when the head has scrolled away (pane-head-scroll.ts), loaded only for such a column
-  createEffect(() => {
-    const pane = section;
-    if (!rolls() || !pane) return;
-    let stop: (() => void) | undefined;
-    let gone = false;
-    void import("./pane-head-scroll").then(({ watchHeadScroll }) => {
-      if (!gone) stop = watchHeadScroll(pane);
     });
     onCleanup(() => {
       gone = true;
@@ -922,30 +925,10 @@ export const Pane = (incoming: PaneProps) => {
       {/* A head and its status row are one block (look rule 30): no line between them, close together, and where
           the pane is wide, or the head has no start, the status row joins the head's row. Decided while the parts are
           made, the same on the server. */}
-      <Show when={head() && !rolls()}>
-        <div class="k2-slot" data-slot="head" data-block={block()}>
-          {head()}
-        </div>
-      </Show>
-      {/* a head with a toolbar in its bar is one block; any other status keeps its own place under the head (the bar
-          that told the block takes it back when it goes) */}
-      <Show when={status() && block() === undefined && !rolls()}>
-        <div class="k2-slot" data-slot="status">
-          {status()}
-        </div>
-      </Show>
+      <Show when={!rolls()}>{slots()}</Show>
       <div class="k2-scroll" data-scroll-preserve={props.scrollKey}>
         {/* a head that scrolls away stands first in the column, its status after it (`headScrolls`) */}
-        <Show when={rolls()}>
-          <div class="k2-slot" data-slot="head" data-block={block()}>
-            {head()}
-          </div>
-          <Show when={status() && block() === undefined}>
-            <div class="k2-slot" data-slot="status">
-              {status()}
-            </div>
-          </Show>
-        </Show>
+        <Show when={rolls()}>{slots()}</Show>
         {content()}
       </div>
     </section>

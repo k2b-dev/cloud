@@ -1638,8 +1638,24 @@ const RecordHeadLine = (props: RecordHeadProps & { back?: Action }) => {
   // the record's one problem, or a note that is one, as its sign in its tone
   const trouble = () =>
     props.problem ? { icon: "alert-triangle", tone: "warn" } : props.note && props.note.tone !== "note" ? props.note : undefined;
+  // its pane says when the head has scrolled away (pane-head-scroll.ts), loaded only for such a pane; a server page
+  // that only attaches its workspace starts the same watch from there (attach.tsx)
+  let line: HTMLDivElement | undefined;
+  onMount(() => {
+    const pane = line?.closest<HTMLElement>(".k2-pane[data-head-scrolls]");
+    if (!pane) return;
+    let stop: (() => void) | undefined;
+    let gone = false;
+    void import("./pane-head-scroll").then(({ watchHeadScroll }) => {
+      if (!gone) stop = watchHeadScroll(pane);
+    });
+    onCleanup(() => {
+      gone = true;
+      stop?.();
+    });
+  });
   return (
-    <div class="k2-ohead-line" aria-hidden="true">
+    <div ref={line} class="k2-ohead-line" aria-hidden="true">
       <Show when={props.back}>
         {(back) => (
           <span class="k2-ohead-line-back">
