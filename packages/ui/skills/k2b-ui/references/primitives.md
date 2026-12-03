@@ -454,6 +454,11 @@ pane's scroll with `position: sticky`, such as the foot of a letter being
 written in a thread (Mail's reply band), which stays at the bottom of the
 view while the text runs below it. The drawing is still cut at its edges
 but is no scroll box of its own, and its column draws no fade at its end.
+A part that holds beside a long one, such as a record's details beside its
+members, takes `max-height: var(--k2-sticky-room)`: what the pane's column
+shows under what sticks at its top (a head's line). On a wide screen that
+is the column's own height, so a banner of the shell above the page takes
+nothing off its end; where the window scrolls (a phone), the window's.
 
 ### Cover
 
