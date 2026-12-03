@@ -1,6 +1,7 @@
 import { type AppWorkspaceSidebarSwitcherProps, createNavigation, type NavigationItem } from "@k2b/ui";
 import type { MenuEntry, NavGroup, NavItem, NavTree, NavTreeNode, OnNavigate } from "@k2b/ui/v2";
 import { type Accessor, createMemo, getOwner, runWithOwner } from "solid-js";
+import { useShellData } from "./shell-data";
 import WorkspaceNavigationProvider from "./WorkspaceNavigationProvider";
 import { holdsCurrent, type PageMenu } from "./workspace-navigation";
 
@@ -155,6 +156,12 @@ export type V2WorkspaceNavigationProps = {
    * screen it stays in the head.
    */
   menu?: { label: string; items: readonly MenuEntry[] };
+  /**
+   * The page's search, as its `Nav` shows it among its `actions` (Cloud's search with the app as its scope). The phone
+   * bar of a signed-in person holds the shell's one search, so the menu leaves it out there; for a signed-out visitor
+   * of a public page, whose bar has none, it heads the menu's entries.
+   */
+  search?: NavItem;
 };
 
 /**
@@ -170,11 +177,13 @@ export default function V2WorkspaceNavigation(props: V2WorkspaceNavigationProps)
   // the tree is made when the menu first reads it, not when the island mounts: a base with a thousand tables costs a
   // page whose phone menu never opens nothing
   const owner = getOwner();
+  // signed out (no profile in the shell's data, on the server and in the browser alike): the bar has no search
+  const signedOut = !useShellData()?.profile;
+  const groups = (): readonly NavGroup[] => (props.search && signedOut ? [{ items: [props.search] }, ...props.groups] : props.groups);
   let made: Accessor<V2Navigation> | undefined;
   const tree = () => {
     made ??=
-      runWithOwner(owner, () => createMemo(() => fromNav(props.groups, props.foot ?? []))) ??
-      (() => fromNav(props.groups, props.foot ?? []));
+      runWithOwner(owner, () => createMemo(() => fromNav(groups(), props.foot ?? []))) ?? (() => fromNav(groups(), props.foot ?? []));
     return made();
   };
   const navigation = createNavigation({
