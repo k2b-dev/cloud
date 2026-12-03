@@ -132,14 +132,13 @@ test("every role has a colour in light and dark, follows the app's colour, and t
             const c = value / 255;
             return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
           };
+          // a mixed colour computes as `color(srgb …)`: one pixel of a canvas gives its 0–255 channels in any notation
+          const pixel = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
           const luminance = (colour: string) => {
-            const probe = document.createElement("i");
-            probe.style.color = colour;
-            document.body.append(probe);
-            const [r, g, b] = getComputedStyle(probe)
-              .color.match(/[\d.]+/g)!
-              .map(Number) as [number, number, number];
-            probe.remove();
+            pixel.clearRect(0, 0, 1, 1);
+            pixel.fillStyle = colour;
+            pixel.fillRect(0, 0, 1, 1);
+            const [r = 0, g = 0, b = 0] = pixel.getImageData(0, 0, 1, 1).data;
             return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
           };
           return scopes.map((scope) => {
