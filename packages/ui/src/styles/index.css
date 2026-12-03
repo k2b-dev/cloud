@@ -20285,8 +20285,9 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
    their words. Concentric: its controls have the control radius and the pill that radius, its room and its edge. Off a
    v2 page, and in a browser without `@scope`, it keeps its own look. Popovers and menus from it keep theirs. Like all of v1, it holds only below `.k2b-ui`. */
 @scope (.k2-ui .k2-floatbar) to (:is([popover], [role="menu"], [role="listbox"], [role="dialog"])) {
-  /* four times the class: over a document v1 makes the glass solid with a rule of that weight */
-  :where(.k2b-ui) :scope.k2-floatbar.k2-floatbar.k2-floatbar.k2-floatbar {
+  /* v1's glass gives way to the bar's surface (v2.css draws the rest, also where the bar docks); the class three times:
+     over a document v1 makes the glass solid with a rule of that weight */
+  :where(.k2b-ui) :scope.k2b-overlay-surface.k2-floatbar.k2-floatbar.k2-floatbar {
     border-color: transparent;
     background: var(--k2-bar-bg);
     color: var(--k2-bar-ink);
@@ -20297,6 +20298,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
       var(--k2-float);
   }
   :where(.k2b-ui) :scope.k2b-pill.k2b-pill {
+    border-color: transparent;
     border-radius: calc(var(--k2-r-control) + var(--k2b-pill-inset) + 1px);
   }
   :where(.k2b-ui) :scope.k2-floatbar.k2-floatbar.k2-floatbar.k2-floatbar:is(button, a) i,
