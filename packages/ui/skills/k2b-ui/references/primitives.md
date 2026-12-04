@@ -1452,11 +1452,19 @@ screens. Compact buttons keep 28 px.
   and on the phone it gives way there too while the chip stays.
   A head whose start holds only a quiet `Text` (a list's count, "12
   Gruppen") beside its search gives way on the phone in the same way.
-- `Steps`: `label`, `items: { label, meta?, state: "done" | "now" | "next" | "late"
-  }[]`; a way of a few steps, such as a delivery's way inside its `Group`.
+- `Steps`: `label`, `items: { label, meta?, href?, onNavigate?, state: "done" | "now" |
+  "next" | "partial" | "late" | "ended" }[]`; a way of a few steps, such as a
+  delivery's way inside its `Group`.
   A `late` step requires `reason`: visible words such as “14 days overdue”,
   also read by assistive technology. Its mark is an amber warning, never a
-  completion tick; only `now` has `aria-current="step"`.
+  completion tick; only `now` has `aria-current="step"`. `partial` is done in
+  part (a part payment; how much in `meta`), the done grey half filled.
+  `ended` is where a way stopped (cancelled, refused): a dark ring with a
+  square and a required `reason` that says how and by whom ("Storniert von
+  der Kundin am 2. Sep."); leave out the steps it never reaches. `href`
+  makes `meta` a link, such as a settlement's number. A way that continues
+  in another document is its own `Steps` with its own `label` below.
+  Recipe `record-groups`, state `ways`.
   Measures and picture: [Steps in the look](look.md#steps-a-things-way).
 - `Notice`: `tone` `note`, `ai`, `bad`, `warn`; `title`, `meta`, `icon`,
   `actions` (≤ 2 text buttons; `disabled` on one that cannot be taken

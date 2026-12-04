@@ -1487,17 +1487,38 @@ export type Step = {
   label: string;
   /** A quiet line under the step, such as a date or "10 von 18". */
   meta?: string;
+  /** Makes `meta` a link, such as a document number that opens the document ("AB-2611-00004"). */
+  href?: string;
+  /** Opens `href` in place, where the app does that. */
+  onNavigate?: OnNavigate;
 } & (
-  | { state: "done" | "now" | "next"; reason?: never }
   | {
-      /** Late or overdue: an amber warning instead of a completion tick. */
-      state: "late";
-      /** Why it is late, in words, such as "14 days overdue". Visible and read by assistive technology. */
+      /**
+       * Done (grey with a tick), the one running now (a blue ring), still to come (empty), or partly done (half
+       * filled, such as a part payment: say how much in `meta`, "312,00 von 412,00 €").
+       */
+      state: "done" | "now" | "next" | "partial";
+      reason?: never;
+    }
+  | {
+      /**
+       * Late or overdue: an amber warning instead of a completion tick. Ended: the way stopped here and goes no
+       * further, such as a cancelled or refused delivery (a dark ring with a square); leave out the steps it never
+       * reaches.
+       */
+      state: "late" | "ended";
+      /**
+       * In words: why it is late, such as "14 days overdue", or how it ended and by whom, such as "Storniert von der
+       * Kundin am 2. Sep.". Visible and read by assistive technology.
+       */
       reason: string;
     }
 );
 
-/** A way of a few steps: done grey, running blue, next empty, and late amber with its reason in words. */
+/**
+ * A way of a few steps: done grey, running blue, next empty, partly done half filled, late amber and ended dark, both
+ * with their reason in words.
+ */
 export type StepsProps = {
   /** The steps in their order. */
   items: readonly Step[];
@@ -1526,9 +1547,20 @@ export const Steps = (props: StepsProps) => (
           </span>
           <span class="k2-step-label">{step.label}</span>
           <Show when={step.meta}>
-            <span class="k2-t-meta">{step.meta}</span>
+            {(meta) => (
+              <Dynamic
+                component={linkOr(step.href, "span")}
+                class={step.href === undefined ? "k2-t-meta" : "k2-t-meta k2-link"}
+                href={step.href}
+                onNavigate={step.onNavigate}
+              >
+                {meta()}
+              </Dynamic>
+            )}
           </Show>
-          <Show when={step.state === "late" ? step.reason : undefined}>{(reason) => <span class="k2-t-meta">{reason()}</span>}</Show>
+          <Show when={step.state === "late" || step.state === "ended" ? step.reason : undefined}>
+            {(reason) => <span class="k2-t-meta">{reason()}</span>}
+          </Show>
         </li>
       )}
     </For>
