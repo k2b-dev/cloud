@@ -446,6 +446,26 @@ for (const width of [1440, 390]) {
       });
     });
 
+  // A row that leaves the table takes its details with it: their focus follows the shared rule of rows that go
+  // (`keepRowFocus`), to the next row.
+  test(`expandable Table at ${width}: when the open row leaves the table, the focus in its details goes to the next row`, async () => {
+    await withPage(width, {}, async (page) => {
+      await chevron(page, "a5").click();
+      await settled(page);
+      await page.locator(`${root} .k2-row-detail button`).focus();
+      await page.evaluate(() => window.__expandTable.remove("a5"));
+      await settled(page);
+      expect(await page.locator(`${root} .k2-row-detail`).count()).toBe(0);
+      expect(
+        await page.evaluate((root) => {
+          const active = document.activeElement;
+          const row = active?.closest(`${root} tr, ${root} .k2-row`);
+          return row?.querySelector(".k2-row-title, td .k2-cell-line")?.textContent;
+        }, root),
+      ).toBe("Article 6");
+    });
+  });
+
   test(`expandable Table at ${width}: when the table loses expand, the focus in the details goes to their row`, async () => {
     await withPage(width, {}, async (page) => {
       await chevron(page, "a6").click();

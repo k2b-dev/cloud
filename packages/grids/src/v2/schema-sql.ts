@@ -63,4 +63,25 @@ export const defineV2Schema = async (sql: SQL): Promise<void> => {
   ]);
   // Only a missing index takes the table lock, not every start.
   await createIndexes(sql, "grids.v2_base_access", [{ name: "idx_grids_v2_base_access_access", definition: "(access_id)" }]);
+  // File capabilities retain only metadata and receipts; bytes stay in the base, as with HTTP uploads.
+  await sql`CREATE TABLE IF NOT EXISTS grids.v2_file_uploads (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    base_id uuid NOT NULL REFERENCES grids.v2_bases(id) ON DELETE CASCADE,
+    operation_key text NOT NULL UNIQUE,
+    request_hash text NOT NULL,
+    actor_id text NOT NULL,
+    subject jsonb NOT NULL,
+    generation integer NOT NULL,
+    schema_version integer NOT NULL,
+    table_name text NOT NULL,
+    field_name text NOT NULL,
+    name text NOT NULL,
+    media_type text NOT NULL,
+    size_bytes bigint NOT NULL CHECK (size_bytes >= 0),
+    aborted boolean NOT NULL DEFAULT false,
+    file jsonb,
+    expires_at timestamptz NOT NULL,
+    CHECK (NOT aborted OR file IS NULL)
+  )`.simple();
+  await createIndexes(sql, "grids.v2_file_uploads", [{ name: "v2_file_uploads_expiry", definition: "(expires_at,id)" }]);
 };
