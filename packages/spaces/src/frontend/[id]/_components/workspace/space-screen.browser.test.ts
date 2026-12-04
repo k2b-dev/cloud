@@ -706,6 +706,14 @@ describe("a Space on v2", () => {
       await tab.evaluate(() => document.documentElement.setAttribute("data-k2-keyboard", "apple"));
       expect(await caps()).toEqual(["⇧", "⌘", "K"]);
       expect(await tab.getByRole("menuitem", { name: /Blank task|New task/ }).count()).toBeGreaterThan(0);
+      // the blank task's n as a keycap too, the same on every keyboard
+      expect(
+        await tab
+          .getByRole("menuitem", { name: /Blank task/ })
+          .first()
+          .locator(".k2-kbd-key")
+          .allTextContents(),
+      ).toEqual(["N"]);
       await tab.keyboard.press("Escape");
       // a command link, so it also works before the page is live; a plain click opens the form in place
       await tab.locator('[data-k2-part="Nav"] [aria-label="New task"]').click();
