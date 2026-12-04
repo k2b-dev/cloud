@@ -7,7 +7,7 @@ export type AgendaListProps = {
   locale: string;
   /** Today as `YYYY-MM-DD` in the person's time zone, so its day reads "Heute". */
   today: string;
-  words: { today: string; list: string; empty: string };
+  words: { today: string; list: string; empty: string; allDay: string };
   /** The week shown and the steps to the weeks around it ("KW 49  30.11. – 06.12.  ‹ ›"). */
   week: { number: string; range: string; previous: { href: string; label: string }; next: { href: string; label: string } };
 };
@@ -52,9 +52,17 @@ export default function AgendaList(props: AgendaListProps) {
                     <li>
                       <a class="gc-row" href={entry.href}>
                         <span class="gc-time">
-                          {clockOf(entry.start, props.timeZone, props.locale)}
-                          <br />
-                          {clockOf(entry.end, props.timeZone, props.locale)}
+                          <Show when={!entry.allDay} fallback={props.words.allDay}>
+                            {clockOf(entry.start, props.timeZone, props.locale)}
+                            <Show when={entry.end}>
+                              {(end) => (
+                                <>
+                                  <br />
+                                  {clockOf(end(), props.timeZone, props.locale)}
+                                </>
+                              )}
+                            </Show>
+                          </Show>
                         </span>
                         <span class="gc-dot" style={{ "--c": entry.color }} aria-hidden="true" />
                         <span class="gc-main">

@@ -16,6 +16,7 @@ export const verificationPhases = async (root: string): Promise<VerificationPhas
   const grids = (...files: string[]) => files.map((file) => join(packageRoot, file));
   const outbox = grids("src/service/record-event-outbox.integration.test.ts");
   const machineAuthority = grids("src/api/workflow-machine-authority.integration.test.ts");
+  const viewsRoute = grids("src/frontend/v2/views/views-route.integration.test.ts");
   const workflowConcurrency = grids("src/service/workflow-concurrency.integration.test.ts");
   const sync = grids("src/service/record-events.integration.test.ts", "src/service/record-event-retry.integration.test.ts");
   const ownSync = grids(
@@ -35,6 +36,7 @@ export const verificationPhases = async (root: string): Promise<VerificationPhas
     ...outbox,
     ...workflowConcurrency,
     ...machineAuthority,
+    ...viewsRoute,
     ...sync,
     ...ownSync,
     ...transfers,
@@ -51,6 +53,8 @@ export const verificationPhases = async (root: string): Promise<VerificationPhas
     // The actual-token fixture starts Core identity and owns its process Sync.
     // Keep it out of the Grids-owned Sync preload used by standard suites.
     { name: "machine-authority", files: machineAuthority, flags: ["--timeout", "30000"] },
+    // The page route through a real session: it starts Core identity (authorization preload) and owns its process Sync.
+    { name: "views-route", files: viewsRoute, flags: ["--timeout", "30000"] },
     {
       name: "workflow-concurrency",
       files: workflowConcurrency,

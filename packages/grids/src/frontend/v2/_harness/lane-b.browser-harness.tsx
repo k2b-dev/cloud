@@ -6,14 +6,27 @@ import { DISPLAY_CONFIGS, DISPLAY_SETTINGS, PREVIEW_RECORDS } from "../_fixtures
 import { ERSATZTEILE, ersatzteileQuery, type TilesVariant, tilesFixture } from "../_fixtures/ersatzteile";
 import { type CalendarVariant, calendarFixture, TERMINE } from "../_fixtures/termine";
 import { exportFixture, importFailedFixture, importReadyFixture, importRunningFixture, type TransferVariant } from "../_fixtures/transfer";
+import {
+  APPOINTMENT_ROWS,
+  APPOINTMENTS,
+  APPOINTMENTS_DISPLAY,
+  FITTERS,
+  PART_ROWS,
+  PART_ROWS_WORST,
+  PARTS,
+  PARTS_DISPLAY,
+} from "../_fixtures/views";
 import { WERKSTATT } from "../_fixtures/werkstatt";
 import CalendarScreen from "../calendar/CalendarScreen";
 import DisplayScreen from "../config/DisplayScreen";
+import { viewTable } from "../record-values";
 import TilesScreen from "../tiles/TilesScreen";
 import ExportDialog from "../transfer/ExportDialog";
 import ImportDialog from "../transfer/ImportDialog";
 import ViewBar from "../views/ViewBar";
+import ViewScreen from "../views/ViewScreen";
 import type { ViewKind } from "../views/view-kind";
+import { entryOf, type RecordsContext, tileOf } from "../views/view-records";
 import HarnessFrame from "./HarnessFrame";
 
 /**
@@ -185,7 +198,81 @@ if (variant === "worst") {
   });
 }
 
+/**
+ * A real table's view as the server hands it to `ViewScreen`: engine rows through the views' own mapping, the views of
+ * the table as tabs, "Lagerort ist Regal B" in the address of the tiles.
+ */
+const realContext = (table: typeof PARTS, display: typeof PARTS_DISPLAY): RecordsContext => ({
+  baseId: WERKSTATT.id,
+  table,
+  display,
+  locale: "de",
+  titles: {},
+  people: FITTERS,
+});
+const RealTilesPage = () => {
+  const rows = variant === "worst" ? PART_ROWS_WORST : PART_ROWS;
+  return (
+    <ViewScreen
+      base={WERKSTATT}
+      table={PARTS}
+      shown={viewTable(PARTS, [PARTS], 1, true)}
+      display={PARTS_DISPLAY}
+      views={[
+        { id: "1", name: "Katalog", kind: "tiles", count: 642 },
+        { id: "2", name: "Liste", kind: "table", count: 642 },
+      ]}
+      view="1"
+      // `quiet`: a view that saves no filter, so all 642 records match and the head holds "+ Filter" in its row;
+      // `search`: an address with a full-text search, which a view has no field for
+      viewQuery={variant === "quiet" ? "sort=name.asc" : "lagerort=Regal+B&sort=name.asc"}
+      query={
+        variant === "quiet"
+          ? "sort=name.asc"
+          : variant === "search"
+            ? "lagerort=Regal+B&q=Kette&sort=name.asc"
+            : "lagerort=Regal+B&sort=name.asc"
+      }
+      kind="tiles"
+      writable
+      tiles={{
+        records: rows.map((row) => tileOf(row, realContext(PARTS, PARTS_DISPLAY))),
+        matching: variant === "quiet" ? 642 : rows.length,
+        total: 642,
+        size: 48,
+      }}
+    />
+  );
+};
+const RealCalendarPage = () => (
+  <ViewScreen
+    base={WERKSTATT}
+    table={APPOINTMENTS}
+    shown={viewTable(APPOINTMENTS, [APPOINTMENTS], 1, true)}
+    display={APPOINTMENTS_DISPLAY}
+    views={[
+      { id: "1", name: "Woche", kind: "calendar", count: 8 },
+      { id: "2", name: "Alle", kind: "table", count: 56 },
+    ]}
+    view="1"
+    viewQuery=""
+    query=""
+    kind="calendar"
+    writable
+    calendar={{
+      week: "2026-11-30",
+      now: "2026-11-30T09:18:00.000Z",
+      timeZone: "Europe/Berlin",
+      entries: (variant === "empty" ? [] : APPOINTMENT_ROWS).flatMap(
+        (row) => entryOf(row, realContext(APPOINTMENTS, APPOINTMENTS_DISPLAY)) ?? [],
+      ),
+    }}
+  />
+);
+
 const screens: Record<string, () => JSX.Element> = {
+  "view-tiles": () => <RealTilesPage />,
+  "view-calendar": () => <RealCalendarPage />,
   darstellung: () => (
     <DisplayScreen base={WERKSTATT} config={displayConfig} settings={displaySettings} preview={displayPreview} views={2} onChange={keep} />
   ),
