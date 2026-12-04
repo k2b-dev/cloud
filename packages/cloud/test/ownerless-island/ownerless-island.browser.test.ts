@@ -6,6 +6,7 @@ import type { Browser } from "playwright";
 import { buildIslands } from "../../../ssr/src/build";
 import { islandIdFromFile } from "../../../ssr/src/island-id";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../ui/test/browser";
+import { ownerlessRatchet } from "../../../ui/test/ownerless-known";
 
 // Islands that @k2b/ssr builds for a test page (the SSR test servers of Cloud and Mail) take Solid's development
 // build, so the launcher's guard reports a memo made outside any owner there too (follow-up of #5338). The island's
@@ -30,6 +31,8 @@ beforeAll(async () => {
   browser = await launchBrowser();
 }, launchHookMs);
 afterAll(async () => {
+  // the memos this file makes on purpose, each checked by its test, are no finding for the ratchet
+  ownerlessRatchet.consume();
   await browser?.close();
   rmSync(out, { recursive: true, force: true });
 });

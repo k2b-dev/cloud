@@ -13,7 +13,7 @@ import {
 } from "playwright";
 import { settled } from "../src/v2/testing/settled";
 import { launchBudgetMs, launchHookMs } from "./browser-budget";
-import { ownerlessGuard } from "./ownerless-guard";
+import { ownerlessError, ownerlessGuard, ownerlessMarker } from "./ownerless-guard";
 import { ownerlessRatchet } from "./ownerless-known";
 
 /**
@@ -573,8 +573,11 @@ const wrapContext = async (
   await context.addInitScript(ownerlessGuard);
   const watch = (page: Page) => {
     page.once("crash", () => crashed(page));
-    // every memo outside an owner counts for the ratchet, also on a page whose errors the test does not collect
-    page.on("pageerror", (error) => ownerlessRatchet.note(error.message));
+    // every memo outside an owner counts for the ratchet, whoever collects the page's errors (`ownerless-known.ts`)
+    page.on("console", (message) => {
+      const text = message.text();
+      if (text.startsWith(ownerlessMarker)) ownerlessRatchet.found(text.slice(ownerlessMarker.length).trim());
+    });
     explainNavigations(page);
   };
   context.on("page", watch);
@@ -718,7 +721,7 @@ export const launchBrowser = async ({
     if (replacement) await within(replacement, gracefulDeadline - Date.now()).catch(() => false);
     retire(current, closeOptions);
     await Promise.all(closes);
-    // a file on the list of known memos outside an owner that made none leaves the list (`ownerless-known.ts`)
+    // a file off the list fails on its memos outside an owner, a listed file without any leaves it (`ownerless-known.ts`)
     ownerlessRatchet.check();
   };
 
@@ -982,13 +985,15 @@ export const pageErrors = (page: Page): string[] => {
   if (!navigations) throw new Error("pageErrors: open the page with launchBrowser(), whose goto, reload, goBack, and goForward it tracks.");
   const errors: string[] = [];
   errorsOf.set(page, errors);
+  // a memo outside an owner fails the test that made it, unless its file is on the list (`ownerless-known.ts`)
+  page.on("console", (message) => {
+    if (message.text().startsWith(ownerlessMarker) && !ownerlessRatchet.known()) errors.push(ownerlessError);
+  });
   page.on("pageerror", (error) => {
     // The split leaves the scheme in the name and drops one slash of the URL; joined again, it is WebKit's text.
     const joined = `${error.name}:/${error.message}`;
     const url = browserName === "webkit" ? refusedLoad.exec(joined)?.[1] : undefined;
     if (url === undefined) {
-      // a known memo outside an owner of a listed file is reported in the log, not failed (`ownerless-known.ts`)
-      if (ownerlessRatchet.known(error.message, error.stack)) return;
       errors.push(`${error.name}: ${error.message}`);
       return;
     }

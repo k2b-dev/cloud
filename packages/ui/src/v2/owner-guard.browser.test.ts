@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import type { PluginBuilder } from "bun";
 import type { Browser } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { ownerlessRatchet } from "../../test/ownerless-known";
 import { resolveSolidDev } from "../../test/solid-test-plugin";
 import type {} from "../../test/v2-behavior/button-condition.demo";
 import { contractCss, demoBundle, openDemo } from "../../test/v2-behavior/harness";
@@ -16,6 +17,8 @@ beforeAll(async () => {
   [css, browser] = await Promise.all([contractCss(), launchBrowser()]);
 }, launchHookMs);
 afterAll(async () => {
+  // the memos this file makes on purpose, each checked by its test, are no finding for the ratchet
+  ownerlessRatchet.consume();
   await browser?.close();
 });
 
