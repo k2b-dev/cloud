@@ -44,10 +44,12 @@ const simple = (node: Node): boolean => {
     return SIMPLE_PSEUDO_CLASSES.has(name) && node.nodes.length === 0;
   }
   if (node.type === "class" || node.type === "id") return true;
-  if (node.type === "tag" || node.type === "universal") return node.namespace === undefined;
+  // a namespace prefix (`ns|a`, `*|*`) is written with `|`; the type definitions leave it out for `*`
+  if (node.type === "tag" || node.type === "universal") return !String(node).includes("|");
   if (node.type === "attribute") {
-    const flag = node.raws.insensitiveFlag;
-    return node.namespace === undefined && ATTRIBUTE_OPERATORS.has(node.operator) && (flag === undefined || /^i$/i.test(flag));
+    // a modifier follows the value after a space; `insensitive` is set for `i` alone
+    const modifier = /\s[a-z]\s*\]$/i.test(String(node).trim());
+    return node.namespace === undefined && ATTRIBUTE_OPERATORS.has(node.operator) && (!modifier || node.insensitive === true);
   }
   return false;
 };
