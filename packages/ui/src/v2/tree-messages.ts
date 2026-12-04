@@ -14,14 +14,15 @@ const treeMessages = i18n.define({
       loadMoreFailed: "Couldn't load more. Try again",
       deedsHint: "Actions: long press or Shift+F10",
       clearSelection: "Clear selection",
-      rowDetails: ({ name }: { name: string }) => (name ? `Details of ${name}` : "Details"),
+      // said before the row's name, which the chevron takes from the row as it stands rendered
+      rowDetails: "Details of",
     },
     de: {
       loadMore: ({ count }) => (count === undefined ? "Weitere laden" : `Weitere ${count.toLocaleString("de")} laden`),
       loadMoreFailed: "Weitere konnten nicht geladen werden. Erneut versuchen",
       deedsHint: "Aktionen: lange drücken oder Umschalt+F10",
       clearSelection: "Auswahl aufheben",
-      rowDetails: ({ name }) => (name ? `Details zu ${name}` : "Details"),
+      rowDetails: "Details zu",
     },
   },
 });

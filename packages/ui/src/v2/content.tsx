@@ -502,6 +502,8 @@ export type RowProps = {
   action?: Action;
   /** At the end: a few icon buttons, such as "Reply" and "More". The row keeps its height with them (52 or 72 px). */
   end?: JSX.Element;
+  /** The id of the row's title, so a control in `end` can take the row's name with it (`aria-labelledby`). */
+  titleId?: string;
   /**
    * The end shows only while the pointer is over the row or the focus is in it (its place stays, so nothing moves); a
    * list of many rows then carries no "…" on each. On a touch screen it is not drawn (the second line takes its
@@ -576,7 +578,8 @@ export const Row = (incoming: RowProps) => {
   const end = resolveChildren(() => props.end);
   const marks = resolveChildren(() => props.marks);
   const states = resolveChildren(() => props.states);
-  const title = createUniqueId();
+  const ownTitle = createUniqueId();
+  const title = () => props.titleId ?? ownTitle;
   const reason = createUniqueId();
   const whyNot = () => (chosen()?.unavailable !== undefined ? reason : undefined);
   // Shift held on the click that changes the box (read on the lead before the box changes)
@@ -683,7 +686,7 @@ export const Row = (incoming: RowProps) => {
             <button
               type="button"
               class="k2-row-open"
-              aria-labelledby={title}
+              aria-labelledby={title()}
               aria-describedby={whyNot()}
               draggable={props.drag ? false : undefined}
               onClick={() => props.onOpen?.()}
@@ -696,7 +699,7 @@ export const Row = (incoming: RowProps) => {
             class="k2-row-open"
             draggable={props.drag ? false : undefined}
             href={props.href ?? ""}
-            aria-labelledby={title}
+            aria-labelledby={title()}
             aria-describedby={whyNot()}
             onNavigate={props.onNavigate}
             onClick={() => props.onOpen?.()}
@@ -755,7 +758,7 @@ export const Row = (incoming: RowProps) => {
               <input
                 class="k2-mark-input"
                 type="checkbox"
-                aria-labelledby={title}
+                aria-labelledby={title()}
                 checked={tick().done}
                 disabled={tick().disabled}
                 aria-busy={tick().saving ? "true" : undefined}
@@ -789,7 +792,7 @@ export const Row = (incoming: RowProps) => {
         <Show when={chosen()}>
           {(select) => (
             <MarkCheck
-              labelledBy={title}
+              labelledBy={title()}
               reasonId={reason}
               checked={select().selected}
               unavailable={select().unavailable}
@@ -799,7 +802,7 @@ export const Row = (incoming: RowProps) => {
         </Show>
       </span>
       <span class="k2-row-l1">
-        <span class="k2-row-title" id={title}>
+        <span class="k2-row-title" id={title()}>
           {text()[0]}
         </span>
         <Show when={meta() !== undefined}>
@@ -818,7 +821,7 @@ export const Row = (incoming: RowProps) => {
       <Show when={end() !== undefined || props.action}>
         <span class="k2-row-end">
           {/* the deed is named by its words and then the row's title, so rows with the same deed are told apart */}
-          <Show when={props.action}>{(action) => <ActionButton action={action()} about={title} />}</Show>
+          <Show when={props.action}>{(action) => <ActionButton action={action()} about={title()} />}</Show>
           {end()}
         </span>
       </Show>
@@ -1136,20 +1139,35 @@ const MORE_ROW = "\u2060more:";
  * The chevron that unfolds a table's row (`Table expand`): a button of its own, which says whether the row is open and,
  * while it is, which details it shows; those take its name.
  */
-const DetailChevron = (props: { rowKey: string; open: boolean; controls: string; label: string; onToggle: () => void }) => (
-  <button
-    type="button"
-    class="k2-row-expand"
-    data-expand-key={props.rowKey}
-    id={props.open ? `${props.controls}-chevron` : undefined}
-    aria-expanded={props.open ? "true" : "false"}
-    aria-controls={props.open ? props.controls : undefined}
-    aria-label={props.label}
-    onClick={() => props.onToggle()}
-  >
-    <Icon name="chevron-right" />
-  </button>
-);
+const DetailChevron = (props: {
+  rowKey: string;
+  open: boolean;
+  controls: string;
+  /** The id of the row's name as it stands rendered (its first line), whatever its cell is made of. */
+  name: string;
+  words: string;
+  onToggle: () => void;
+}) => {
+  const own = createUniqueId();
+  const id = () => (props.open ? `${props.controls}-chevron` : own);
+  // "Details of" from its own label, then the row's name: the details, which name themselves after the chevron and
+  // the same name, read the label (a name reference does not follow another one)
+  return (
+    <button
+      type="button"
+      class="k2-row-expand"
+      data-expand-key={props.rowKey}
+      id={id()}
+      aria-expanded={props.open ? "true" : "false"}
+      aria-controls={props.open ? props.controls : undefined}
+      aria-label={props.words}
+      aria-labelledby={`${id()} ${props.name}`}
+      onClick={() => props.onToggle()}
+    >
+      <Icon name="chevron-right" />
+    </button>
+  );
+};
 
 /**
  * Many like things in columns: head 36, a line under every row, none between columns. Long text stays on one line
@@ -1359,13 +1377,65 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   // How high the open row's details are, measured where they stand; until then a row's height three times over.
   const [detailHeights, setDetailHeights] = createSignal<{ desktop?: number; phone?: number }>({});
   createComputed(on(openKey, () => setDetailHeights({}), { defer: true }));
+  /**
+   * Room under the table that holds the place when details close or shrink at the end of the scroll: without it the
+   * scroller would lose that height, the browser would pull its offset back, and the open row and the rows above it
+   * would move down. The room goes as far as the person scrolls up, so nothing above it ever moves.
+   */
+  const [endRoom, setEndRoom] = createSignal(0);
+  let roomScroller: Element | undefined;
+  const trimRoom = () => {
+    const scroller = roomScroller;
+    if (!scroller) return;
+    const room = untrack(endRoom);
+    const needed = Math.max(0, Math.ceil(scroller.scrollTop + scroller.clientHeight - (scroller.scrollHeight - room)));
+    if (needed < room) setEndRoom(needed);
+    if (needed > 0) return;
+    scroller.removeEventListener("scroll", trimRoom);
+    roomScroller = undefined;
+  };
+  const keepRoom = (scroller: Element, height: number) => {
+    setEndRoom((room) => room + height);
+    if (roomScroller !== scroller) {
+      roomScroller?.removeEventListener("scroll", trimRoom);
+      roomScroller = scroller;
+      scroller.addEventListener("scroll", trimRoom, { passive: true });
+    }
+    requestAnimationFrame(trimRoom);
+  };
+  onCleanup(() => roomScroller?.removeEventListener("scroll", trimRoom));
+  const scrollerOf = (element: Element) => {
+    for (let parent = element.parentElement; parent; parent = parent.parentElement)
+      if (/^(auto|scroll)$/.test(getComputedStyle(parent).overflowY) && parent.scrollHeight > parent.clientHeight) return parent;
+    return document.scrollingElement ?? undefined;
+  };
   const measureDetail = (where: "desktop" | "phone") => (element: HTMLElement) => {
     if (typeof ResizeObserver === "undefined") return;
     // The list takes the height in the next frame, never inside the observer's delivery: the spacers it then changes
     // would resize boxes the list observes above the details, and those would stay undelivered. The details stand in
     // the flow meanwhile, so the rows after them are already where they belong.
     let frame = 0;
+    // Details that shrink at the end of the scroll have already let the browser pull its offset back by the time
+    // they are seen; the room and the offset from before that are put back here, before the frame is painted.
+    let scroller: Element | undefined;
+    let lastTop = 0;
+    let lastHeight: number | undefined;
+    const scrolled = () => {
+      if (scroller) lastTop = scroller.scrollTop;
+    };
     const observer = new ResizeObserver(() => {
+      if (element.getClientRects().length > 0) {
+        const seen = element.getBoundingClientRect().height;
+        if (!scroller) {
+          scroller = scrollerOf(element);
+          lastTop = scroller?.scrollTop ?? 0;
+          scroller?.addEventListener("scroll", scrolled, { passive: true });
+        } else if (lastHeight !== undefined && seen < lastHeight && scroller.scrollTop < lastTop - 0.5) {
+          keepRoom(scroller, lastTop - scroller.scrollTop);
+          scroller.scrollTop = lastTop;
+        }
+        lastHeight = seen;
+      }
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         if (element.getClientRects().length === 0) return;
@@ -1377,8 +1447,58 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     onCleanup(() => {
       cancelAnimationFrame(frame);
       observer.disconnect();
+      scroller?.removeEventListener("scroll", scrolled);
     });
   };
+  // the form on the screen: the phone list or the table
+  const phoneForm = () => (phoneBody?.getClientRects().length ?? 0) > 0;
+  /**
+   * Gives the focus to a row's chevron, after bringing the row into the window when it was out of it. Whether the
+   * row has one: a row that went, or that has no details now, has none.
+   */
+  const focusChevron = (rowKey: string, phone: boolean) => {
+    const row = rowsByKey().get(rowKey);
+    if (row === undefined || !expandable(row)) return false;
+    const find = () => (phone ? phoneBody : body)?.querySelector<HTMLElement>(`.k2-row-expand[data-expand-key="${CSS.escape(rowKey)}"]`);
+    const found = find();
+    if (found) {
+      found.focus();
+      return true;
+    }
+    const item = lastItems.get(rowKey);
+    const index = item && (phone ? phonePositions() : itemPositions()).get(item);
+    if (index === undefined) return false;
+    (phone ? phoneWindow : windowed).scrollToIndex(index);
+    const shown = find();
+    if (shown) shown.focus();
+    else requestAnimationFrame(() => find()?.focus());
+    return true;
+  };
+  // When the details go (closed, their row gone, or no details for it now), they keep the end's room, and a focus that
+  // was in them goes to their row's chevron, else to the chevron of the next row that has one. Read before the
+  // details leave the page.
+  createComputed(
+    on(
+      openKey,
+      (_, before) => {
+        if (isServer || before === undefined) return;
+        const phone = phoneForm();
+        const item = document.getElementById(phone ? phoneDetailId : detailId)?.closest("tr, .k2-row-detail-item");
+        if (!item || item.getClientRects().length === 0) return;
+        const scroller = scrollerOf(item);
+        if (scroller) keepRoom(scroller, item.getBoundingClientRect().height);
+        if (!item.contains(document.activeElement)) return;
+        let next: string | undefined;
+        for (let sibling = item.nextElementSibling; sibling && next === undefined; sibling = sibling.nextElementSibling)
+          next = sibling.querySelector<HTMLElement>(".k2-row-expand")?.dataset.expandKey;
+        queueMicrotask(() => {
+          if (document.activeElement && document.activeElement !== document.body) return;
+          if (!focusChevron(before, phone) && next !== undefined) focusChevron(next, phone);
+        });
+      },
+      { defer: true },
+    ),
+  );
   let lastDetail: DetailItem | undefined;
   const toggleDetail = (rowKey: string) => setOpenKey(openKey() === rowKey ? undefined : rowKey);
   /**
@@ -1393,14 +1513,20 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     if (!inDetail && !chevron) return;
     event.preventDefault();
     setOpenKey(undefined);
-    (phone ? phoneBody : body)?.querySelector<HTMLElement>(`.k2-row-expand[data-expand-key="${CSS.escape(open)}"]`)?.focus();
+    focusChevron(open, phone);
+  };
+  // A press that ends a selection of the row's words, or that something else took, unfolds nothing.
+  const pressUnfolds = (event: MouseEvent, row: Element) => {
+    if (event.defaultPrevented) return false;
+    const chosen = getSelection();
+    return !chosen || chosen.isCollapsed || !(row.contains(chosen.anchorNode) || row.contains(chosen.focusNode));
   };
   // On the phone a press anywhere on a row that opens nothing else unfolds it, as on the desktop (`openRow`).
   const unfoldPhoneRow = (event: MouseEvent) => {
     if (!(event.target instanceof Element)) return;
     if (event.target.closest("a, button, input, label, select, textarea, [role=menu], [popover], .k2-row-detail")) return;
     const row = event.target.closest(".k2-row");
-    if (!row || row.querySelector(".k2-row-open")) return;
+    if (!row || row.querySelector(".k2-row-open") || !pressUnfolds(event, row)) return;
     row.querySelector<HTMLElement>(".k2-row-expand")?.click();
   };
   const rowGroups = createMemo(() => {
@@ -1892,7 +2018,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     if (control && !control.contains(event.currentTarget)) return;
     // a row that opens nothing else unfolds (`expand`)
     const open =
-      event.currentTarget.querySelector<HTMLElement>(".k2-row-open") ?? event.currentTarget.querySelector<HTMLElement>(".k2-row-expand");
+      event.currentTarget.querySelector<HTMLElement>(".k2-row-open") ??
+      (pressUnfolds(event, event.currentTarget) ? event.currentTarget.querySelector<HTMLElement>(".k2-row-expand") : null);
     if (!open || event.altKey) return;
     // With Ctrl, Cmd or Shift a link opens elsewhere, as on the link itself. A click handed on loses that in WebKit,
     // which follows it in this tab, so the row opens the link's address in a new tab itself.
@@ -1950,8 +2077,15 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   const stickyLeft = () => (selection() ? "44px" : "0px");
   const firstSticky = (index: number) => (props.sticky && index === 0 ? "last" : undefined);
 
-  const cell = (column: Column<T>, value: () => CellValue, target: () => OpenTarget | undefined, row: () => T, inTree = false) => {
-    const lines = cellLines(column, value, target, inTree);
+  const cell = (
+    column: Column<T>,
+    value: () => CellValue,
+    target: () => OpenTarget | undefined,
+    row: () => T,
+    inTree = false,
+    nameId?: () => string | undefined,
+  ) => {
+    const lines = cellLines(column, value, target, inTree, nameId);
     if (!column.mark && !column.avatar) return lines;
     // a cell that leads with the thing's mark or a person: the lead beside its lines, the lines cut as before
     const mark = createMemo(() => column.mark?.(row()));
@@ -1973,10 +2107,21 @@ export const Table = <T,>(incoming: TableProps<T>) => {
       </Show>
     );
   };
-  const cellLines = (column: Column<T>, value: () => CellValue, target: () => OpenTarget | undefined, inTree = false) => {
+  const cellLines = (
+    column: Column<T>,
+    value: () => CellValue,
+    target: () => OpenTarget | undefined,
+    inTree = false,
+    nameId?: () => string | undefined,
+  ) => {
     // Every line of a cell is a block of its own: cut with "…" in a sized table, wrapped in a small one.
     const line = (content: () => JSX.Element, second = false) => (
-      <span class="k2-cell-line" data-wrap={!second && column.wrap ? "" : undefined} data-second={second ? "" : undefined}>
+      <span
+        class="k2-cell-line"
+        id={second ? undefined : nameId?.()}
+        data-wrap={!second && column.wrap ? "" : undefined}
+        data-second={second ? "" : undefined}
+      >
         {content()}
       </span>
     );
@@ -2244,7 +2389,12 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                             ref={measureDetail("desktop")}
                           >
                             <td colSpan={span()}>
-                              <div class="k2-row-detail" id={detailId} role="region" aria-labelledby={`${detailId}-chevron`}>
+                              <div
+                                class="k2-row-detail"
+                                id={detailId}
+                                role="region"
+                                aria-labelledby={`${detailId}-chevron ${detailId}-name`}
+                              >
                                 <Show when={row()}>{(open) => expandConfig()?.content(open())}</Show>
                               </div>
                             </td>
@@ -2299,6 +2449,10 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                         const at = () => places().get(rowKey) ?? item.tree;
                         const unfolds = createMemo(() => expandConfig() !== undefined && !inTree && expandable(current()));
                         const unfolded = () => openKey() === rowKey;
+                        // the first line of the first cell names the row's chevron (`expand`), as it stands rendered; the
+                        // open row's line also names its details, which cannot follow the chevron's own aria-labelledby
+                        const ownName = createUniqueId();
+                        const nameId = () => (unfolded() ? `${detailId}-name` : ownName);
                         return (
                           <Show when={!retainingGroups()} fallback={loadingRow(itemPositions().get(item))}>
                             <tr
@@ -2352,7 +2506,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                                         rowKey={rowKey}
                                         open={unfolded()}
                                         controls={detailId}
-                                        label={t().rowDetails({ name: cellText(rowCells()()[0]!) })}
+                                        name={nameId()}
+                                        words={t().rowDetails}
                                         onToggle={() => toggleDetail(rowKey)}
                                       />
                                     </Show>
@@ -2386,6 +2541,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                                       () => (columnIndex() === 0 ? target() : undefined),
                                       current,
                                       inTree,
+                                      () => (columnIndex() === 0 && unfolds() ? nameId() : undefined),
                                     )}
                                   </td>
                                 )}
@@ -2415,6 +2571,9 @@ export const Table = <T,>(incoming: TableProps<T>) => {
             </Show>
           </tbody>
         </table>
+        <Show when={endRoom() > 0 && !phoneForm()}>
+          <div class="k2-table-room" aria-hidden="true" style={{ height: `${endRoom()}px` }} />
+        </Show>
       </div>
       <Show when={props.phone}>
         {(phone) => (
@@ -2501,7 +2660,12 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                                   data-last={virtualized() && ends(phonePositions().get(item), phoneItems()) ? "" : undefined}
                                   ref={measureDetail("phone")}
                                 >
-                                  <div class="k2-row-detail" id={phoneDetailId} role="region" aria-labelledby={`${phoneDetailId}-chevron`}>
+                                  <div
+                                    class="k2-row-detail"
+                                    id={phoneDetailId}
+                                    role="region"
+                                    aria-labelledby={`${phoneDetailId}-chevron ${phoneDetailId}-name`}
+                                  >
                                     <Show when={row()}>{(open) => expandConfig()?.content(open())}</Show>
                                   </div>
                                 </div>
@@ -2525,6 +2689,9 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                               const form = createMemo(() => phone()(current()));
                               const target = createMemo(() => props.open?.(current()));
                               const unfolds = createMemo(() => expandConfig() !== undefined && !item.tree && expandable(current()));
+                              // the row's title names its chevron (`expand`), as it stands rendered, and the open row's its details
+                              const ownName = createUniqueId();
+                              const nameId = () => (openKey() === key(current(), item.index) ? `${phoneDetailId}-name` : ownName);
                               const row = () => (
                                 <Show when={!retainingGroups()} fallback={<PhonePlaceholder form={form()} />}>
                                   <Row
@@ -2534,13 +2701,15 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                                     mark={selection() ? undefined : form().mark}
                                     time={form().time}
                                     marks={form().marks}
+                                    titleId={nameId()}
                                     end={
                                       unfolds() ? (
                                         <DetailChevron
                                           rowKey={key(current(), item.index)}
                                           open={openKey() === key(current(), item.index)}
                                           controls={phoneDetailId}
-                                          label={t().rowDetails({ name: cellText(form().lines[0]) })}
+                                          name={nameId()}
+                                          words={t().rowDetails}
                                           onToggle={() => toggleDetail(key(current(), item.index))}
                                         />
                                       ) : undefined
@@ -2609,6 +2778,9 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                     </div>
                   </Show>
                 </List>
+                <Show when={endRoom() > 0 && phoneForm()}>
+                  <div class="k2-table-room" aria-hidden="true" style={{ height: `${endRoom()}px` }} />
+                </Show>
               </Show>
             </Show>
           </div>

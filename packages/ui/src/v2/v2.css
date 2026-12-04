@@ -4175,6 +4175,11 @@
 .k2-ui .k2-row-end > .k2-row-expand[aria-expanded="true"] > .k2-icon {
   transform: rotate(-90deg);
 }
+@media (prefers-reduced-motion: reduce) {
+  .k2-ui .k2-row-expand > .k2-icon {
+    transition: none;
+  }
+}
 @media (any-pointer: coarse) {
   .k2-ui .k2-row-expand {
     position: relative;
@@ -4203,6 +4208,10 @@
   padding: 4px var(--k2-edge) 16px calc(var(--k2-edge) + 24px);
   font: var(--k2-t-row);
   color: var(--k2-text);
+}
+/* the room that holds the place under a table when details close or shrink at the end of the scroll */
+.k2-ui .k2-table-room {
+  flex: none;
 }
 /* the details are a column of their own: Facts, a Notice or a Section placed in it stand on its edge */
 .k2-ui .k2-row-detail > :is(.k2-facts, .k2-facts-line, .k2-state, .k2-notice[data-inset], .k2-sec, .k2-codeline) {

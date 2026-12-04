@@ -5,8 +5,11 @@ import { Facts, Pane, Table, Workspace } from "../src/v2";
 type Article = { id: string; name: string; stock: number; places: number };
 declare global {
   interface Window {
-    /** `paging`: the rows come in pages of 50 up to 200, without `virtual`, as a query's pages do. */
-    __expandTableConfig: { linked: boolean; paging?: boolean };
+    /**
+     * `paging`: the rows come in pages of 50 up to 200, without `virtual`, as a query's pages do. `jsx`: the row's name is
+     * markup (a `<strong>`), not a string.
+     */
+    __expandTableConfig: { linked: boolean; paging?: boolean; jsx?: boolean };
     /** The boxes a page began to observe inside a ResizeObserver delivery. */
     __observedInDelivery: string[];
     __expandTable: {
@@ -15,6 +18,10 @@ declare global {
       places: (id: string, places: number) => void;
       /** How many pages were asked for. */
       loads: () => number;
+      /** The row leaves the table. */
+      remove: (id: string) => void;
+      /** The row stays, without details (`when` turns false). */
+      hide: (id: string) => void;
     };
   }
 }
@@ -34,6 +41,7 @@ render(() => {
   // A virtual table makes every row before it is mounted, as on the server; the test grows it to 10,000 rows after.
   const [rows, setRows] = createSignal<Article[]>(articles(50));
   const opened: (string | undefined)[] = [];
+  const [hidden, setHidden] = createSignal<ReadonlySet<string>>(new Set());
   const [loadingMore, setLoadingMore] = createSignal(false);
   let loads = 0;
   const loadMore = async () => {
@@ -48,7 +56,10 @@ render(() => {
     grow: (count) => setRows(articles(count)),
     places: (id, places) => setRows((all) => all.map((row) => (row.id === id ? { ...row, places } : row))),
     loads: () => loads,
+    remove: (id) => setRows((all) => all.filter((row) => row.id !== id)),
+    hide: (id) => setHidden((all) => new Set([...all, id])),
   };
+  const name = (row: Article) => (config.jsx ? <strong>{row.name}</strong> : row.name);
   return (
     <Workspace>
       <Pane label="Articles">
@@ -61,7 +72,7 @@ render(() => {
           open={config.linked ? (row) => ({ href: `#${row.id}` }) : undefined}
           expand={{
             // every tenth article has nothing to show
-            when: (row) => !row.id.endsWith("9"),
+            when: (row) => !row.id.endsWith("9") && !hidden().has(row.id),
             onOpenChange: (key) => opened.push(key),
             content: (row) => (
               <>
@@ -76,10 +87,10 @@ render(() => {
             ),
           }}
           columns={[
-            { title: "Article", cell: (row) => row.name, width: { min: 120, default: 240 } },
+            { title: "Article", cell: name, width: { min: 120, default: 240 } },
             { title: "Stock", cell: (row) => String(row.stock) },
           ]}
-          phone={(row) => ({ lines: [row.name, String(row.stock)] })}
+          phone={(row) => ({ lines: [name(row), String(row.stock)] })}
         />
       </Pane>
     </Workspace>
