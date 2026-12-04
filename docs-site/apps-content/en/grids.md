@@ -38,6 +38,14 @@ discussions. Existing record comments stay separate.
 
 ## Use Grids
 
+### Create a Grids v2 invoice base
+
+The Grids v2 API can create a base from the `rechnungen` template, with
+Customers, Invoices, Payments, invoice rules and saved views. Choose whether
+to include the invented example records. Existing bases keep their data and
+configuration when a template changes. See [Grids v2 base templates](/en/docs/reference/grids-v2-templates)
+for the request and invoice model.
+
 Grids resources use six-character public IDs in URLs, API and CLI responses,
 relations, workflow results, and live updates. Database UUIDs stay internal.
 Cloud account/group identities and operational audit IDs use their own
@@ -360,6 +368,11 @@ existing wider table remains readable and can be restored from its own backup.
 Schema edits may keep or reduce its field count, but cannot increase it. A type
 conversion that needs more storage columns than available is refused before
 anything changes; remove fields first.
+
+Generated SQL must also fit the store's 64 KiB statement and 1 MiB request
+limits, including encoded parameters. A schema that exceeds these limits is
+refused with a typed schema error; simplify its fields, formulas or rules, or
+save smaller schema changes. Published schema changes remain atomic.
 
 While `grids.v2_preview` is enabled, the table API exposes its rules at
 `/api/grids/v2/bases/:id/tables/:table/rules`. Read returns

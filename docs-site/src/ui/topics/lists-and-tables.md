@@ -36,6 +36,12 @@ A category picker: the categories stand in levels in a `List` with `selection` a
 
 <Example recipe="list-keys" height="560" default="Chosen" />
 
+## A row that unfolds
+
+Articles with their stock: a row unfolds in place and shows its stock per warehouse under it, without leaving the table. One row is open at a time; the row and the rows above it stay where they are. Switch the state: no row open, or the last row open.
+
+<Example recipe="table-expand" height="560" default="Open" />
+
 ## List or table?
 
 ### List
@@ -144,7 +150,7 @@ The `virtual-list` jobs in the Nightly workflow run the same scroll over 2,000 r
 
 One entry: one to three lines, a lead, a time, marks and one action; `current`, `unread` and `yours` mark it. `level` sets an entry 1 to 6 levels deep in a flat list, such as the headings of a note, without folding. With `treeLines` on the `List`, lines join each entry to the level above it, as a tree, and end at the last entry of each level. A symbol in the lead takes the data colour of what the row belongs to with `iconColor`, such as a date in its place's green, without the tile of a `mark`. A run or a job leads with the dot of its `state` (failed, waiting, done, running) instead of a tile, named for assistive technology. A task leads with its round `tick`: a click or Space ticks it off without opening the row, and a done task stays in its place, filled and struck through. The tick is not the square box of a selection; a row has one or the other.
 
-In two-line rows with a time or amount and in three-line rows, `action` keeps its own column at every width. Marks of a two-line row stand at the end of its second line, marks of a three-line row at the end of its third, always before the action and never over the text. On the phone, chips as marks of a three-line row stand under its lines, whole. One-line rows and two-line rows without a time keep their action under the text on the phone. The action keeps a 44 px touch target.
+In two-line rows with a time or amount and in three-line rows, `action` keeps its own column at every width. Marks of a two-line row stand at the end of its second line, marks of a three-line row at the end of its third, always before the action and never over the text. On the phone, chips as marks of a three-line row stand under its lines, whole. One-line rows and two-line rows without a time keep their action under the text on the phone. The action keeps a 44 px touch target, and so does a symbol at the end of a row, such as its "…" menu. Its area ends at the row's outer edge: at the window's edge for a row across the phone with its 16 px edge, at the content edge of an embedded pane. Beside another control at the end, the area reaches only to the middle of the gap between them: the last symbol is 38 px wide, one between two 36 px. A row read from right to left mirrors all of it. A link in a row's title keeps its whole focus ring, also in a line cut with "…"; a link longer than what is left of its cut line, also after words such as "Von " or beside a second link, is cut with "…" itself. Its words keep the line's baseline whatever their type role, and the line stays one line: a line break in its words folds into a space.
 
 <Props of="Row" />
 
@@ -165,6 +171,10 @@ A cell with `{ lines: [first, second] }` makes data rows 52 px high, including t
 <Props of="Table Column" />
 
 With `virtual`, cells are made only for mounted rows. Declare `virtual.lines: 2` for two-line cells; the virtual phone form uses uniform 56 px two-line rows, including marks, and retains its selection and open actions. `paging` takes the same query result slice as `VirtualList`. Existing small tables keep their ordinary rendering. Selection covers loaded rows only; selecting all loaded rows shows a mixed header checkbox while another page exists. Pressing the header again clears those selected rows.
+
+`expand` lets a row unfold in place: `content(row)` stands under the open row, across the whole row, as high as it is. A new object for the open row (a refetch) makes its details again, as it does its cells, and so resets their own state: a text typed into a field in them, an open menu, a scroll offset. Keep such state in the app, by the row's key, when it must outlive a refetch. A focus in the old details goes to the row: its chevron, else its own link or button (`open`), else the row itself. The table needs a `rowKey`; a table with `tree` unfolds into its children instead. A chevron at the start of the first cell opens and closes the row; on the phone it stands at the row's end and points down. A row that opens no page of its own (`open`) also unfolds on a press anywhere on it, except a press that ends a selection of its words; a row that opens a page keeps its press for that page. One row is open at a time, and Escape in the row or in its details folds it and gives the focus back to the chevron. When the open row stays but loses its details, or the table loses `expand` or becomes a `tree`, a focus in them goes to the row of the same key. The row keeps its place on the screen and the rows above it do not move, also when details close or shrink at the end of the list. The details are made only while their row is open; in a `virtual` or `paging` table they count as one more entry of their measured height, so a table of 10,000 rows still makes only the rows in view, and the open row stays open while the next pages load. The chevron says `aria-expanded` and, while open, names the details with `aria-controls`; the details are a region named like the chevron ("Details zu Eichenbohle 40 mm"), after the row's name as it stands rendered in its first line, also when the cell is markup. `Facts`, a `Notice` or a `Section` in the details stand on the row's text edge. `when(row)` leaves out the chevron of rows without details. Pass the open row's key as `open` with `onOpenChange` to keep it in the address, so reload and back show it again; without `open` the table keeps it itself.
+
+<Props of="TableExpand" />
 
 ### Trees
 

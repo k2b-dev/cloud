@@ -40,6 +40,7 @@ describe("recipes", () => {
     expect(Object.keys(recipeStates("table"))).toEqual(["empty", "loading", "failed", "paying"]);
     expect(Object.keys(recipeStates("list-detail"))).toEqual(["closed", "loading"]);
     expect(Object.keys(recipeStates("list-keys"))).toEqual(["none", "deep"]);
+    expect(Object.keys(recipeStates("table-expand"))).toEqual(["closed", "end"]);
   });
 });
 
