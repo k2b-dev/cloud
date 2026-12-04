@@ -53,7 +53,7 @@ render(
           }}
           figures={[
             { label: "Apps online", value: value(10, 11), unit: "von 12" },
-            { label: "Anfragen", value: value("3 neu", "12 neu"), status: "warn", link: { label: "prüfen", href: "#anfragen" } },
+            { label: "Anfragen", value: value("3 neu", "5 neu"), status: "warn", link: { label: "prüfen", href: "#anfragen" } },
             { label: "Läufe", value: value("3.482", "3.519"), href: "#laeufe" },
           ]}
         />
