@@ -32,7 +32,7 @@ import { MarkCheck } from "./controls";
 import { HeadScrollsContext } from "./head-scrolls";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./marks";
-import { BarFold, Menu, type MenuEntry, type MenuItem } from "./menu";
+import { BarFold, FabMenu, Menu, type MenuEntry, type MenuItem } from "./menu";
 import { noMemo } from "./no-memo";
 import { useOverlayMessages } from "./overlay-messages";
 import { createPaneFloat, PaneFloatContext } from "./pane-float";
@@ -229,7 +229,10 @@ export type WorkspaceProps = {
    * the page, and while a detail is the page it gives way, as the list does.
    */
   top?: JSX.Element;
-  /** The main action; on the phone it floats at the bottom right. `onClick` needs the Workspace in an island. */
+  /**
+   * The main action; on the phone it floats at the bottom right. With `items` it opens them as its menu there, as its
+   * twin in the sidebar or the head does. `onClick` and `items` need the Workspace in an island.
+   */
   primary?: Action;
   /**
    * A detail opens beside the columns at times (a reader beside a list), and keeps at least this width (`true`:
@@ -544,23 +547,35 @@ export const Workspace = (incoming: WorkspaceProps) => {
       </Show>
       <Show when={props.primary}>
         {(action) => (
-          // a disabled link is an anchor without an address, as in `Button`
-          <Dynamic
-            component={action().disabled && action().href !== undefined ? "a" : linkOr(action().href, "button")}
-            type={action().href !== undefined ? undefined : "button"}
-            class="k2-btn k2-fab"
-            data-variant="primary"
-            href={noMemo(() => (action().disabled ? undefined : action().href))}
-            onNavigate={noMemo(() => (action().href !== undefined && !action().disabled ? action().onNavigate : undefined))}
-            disabled={noMemo(() => (action().href === undefined ? action().disabled : undefined))}
-            aria-disabled={action().href !== undefined && action().disabled ? "true" : undefined}
-            onClick={() => {
-              if (!action().disabled) action().onClick?.();
-            }}
+          <Show
+            when={action().items}
+            fallback={
+              // a disabled link is an anchor without an address, as in `Button`
+              <Dynamic
+                component={action().disabled && action().href !== undefined ? "a" : linkOr(action().href, "button")}
+                type={action().href !== undefined ? undefined : "button"}
+                class="k2-btn k2-fab"
+                data-variant="primary"
+                href={noMemo(() => (action().disabled ? undefined : action().href))}
+                onNavigate={noMemo(() => (action().href !== undefined && !action().disabled ? action().onNavigate : undefined))}
+                disabled={noMemo(() => (action().href === undefined ? action().disabled : undefined))}
+                aria-disabled={action().href !== undefined && action().disabled ? "true" : undefined}
+                onClick={() => {
+                  if (!action().disabled) action().onClick?.();
+                }}
+              >
+                <Show when={action().icon}>{(name) => <Icon name={name()} />}</Show>
+                {action().label}
+              </Dynamic>
+            }
           >
-            <Show when={action().icon}>{(name) => <Icon name={name()} />}</Show>
-            {action().label}
-          </Dynamic>
+            {/* further choices, such as what "Neu" makes: the floating button opens them as its menu, a sheet on the phone */}
+            {(items) => (
+              <FabMenu icon={action().icon} disabled={action().disabled} items={items()}>
+                {action().label}
+              </FabMenu>
+            )}
+          </Show>
         )}
       </Show>
       {/* the page's one live region: `announce` says its news here, also from another island */}
