@@ -17,6 +17,7 @@ import {
   children as resolveChildren,
   Show,
   sharedConfig,
+  splitProps,
   untrack,
   useContext,
 } from "solid-js";
@@ -35,6 +36,7 @@ import { MarkCheck } from "./controls";
 import { Failed } from "./failed";
 import { linkOr } from "./link";
 import { Avatar, custom, Dot, Icon, Mark, type MarkProps } from "./marks";
+import { type MenuEntry, RowDeedsButton, RowsMenu, rowFocus } from "./menu";
 import { noMemo } from "./no-memo";
 import { carry } from "./row-drag";
 import { keepRowFocus, useRowFocusLeft } from "./row-focus";
@@ -352,6 +354,12 @@ type ListScope = {
 };
 const ListContext = createContext<ListScope | undefined>();
 let warnedListRow = false;
+/**
+ * The hint of a row whose deeds a table holds (internal to `Table menu`): its link, or the row itself where it opens
+ * nothing (it then takes the focus), names Shift+F10 and says how the deeds open.
+ */
+type RowDeedsState = { hint: string; open: () => boolean; pending: () => boolean };
+const RowDeeds = createContext<RowDeedsState | undefined>();
 
 export type ListProps = {
   /** The entries, each a `Row`. */
@@ -685,6 +693,8 @@ export const RowOpen = (props: {
   onOpen?: () => void;
   /** The row around it takes the focus (a table's tree): the link leaves the tab order to the row. */
   rowFocus?: boolean;
+  /** The row has a menu of deeds (`Table menu`): Shift+F10 on the link opens it, and this hint says so. */
+  deeds?: string;
   children: JSX.Element;
 }) => (
   <Show when={props.href !== undefined || props.onOpen} fallback={props.children}>
@@ -696,6 +706,8 @@ export const RowOpen = (props: {
           class="k2-row-open"
           data-k2-slot="open"
           tabindex={props.rowFocus ? -1 : undefined}
+          aria-keyshortcuts={props.deeds ? "Shift+F10" : undefined}
+          aria-description={props.deeds}
           onClick={() => props.onOpen?.()}
         >
           {props.children}
@@ -707,6 +719,8 @@ export const RowOpen = (props: {
         data-k2-slot="open"
         href={props.href ?? ""}
         tabindex={props.rowFocus ? -1 : undefined}
+        aria-keyshortcuts={props.deeds ? "Shift+F10" : undefined}
+        aria-description={props.deeds}
         onNavigate={props.onNavigate}
         onClick={() => props.onOpen?.()}
       >
@@ -746,6 +760,7 @@ export const Row = (incoming: RowProps) => {
     const chosen = walk?.selection();
     return chosen && key !== undefined ? chosen.selected().has(key) : undefined;
   };
+  const deeds = useContext(RowDeeds);
   // Parts passed as JSX are made once and read from here: reading a prop again would make its JSX again.
   const text = createMemo(() => props.lines);
   const lines = () => text().length;
@@ -822,7 +837,11 @@ export const Row = (incoming: RowProps) => {
       data-k2-part="Row"
       role={value() !== undefined ? walk?.role() : inList ? "listitem" : undefined}
       data-value={value()}
-      tabindex={value() !== undefined ? (walk?.tabStop(value()!) ? 0 : -1) : undefined}
+      // a row the keyboard walks is a stop of the walk; a row with deeds that opens nothing takes the focus itself, so the
+      // keys reach its deeds
+      tabindex={
+        value() !== undefined ? (walk?.tabStop(value()!) ? 0 : -1) : deeds && props.href === undefined && !props.onOpen ? 0 : undefined
+      }
       aria-selected={listChoice() === undefined ? undefined : listChoice() ? "true" : "false"}
       // a row the selection refuses stays in the walk and says that it cannot be chosen
       aria-disabled={value() !== undefined && walk?.selection()?.isDisabled(value()!) ? "true" : undefined}
@@ -845,6 +864,10 @@ export const Row = (incoming: RowProps) => {
       data-select={chosen() ? "" : undefined}
       data-selecting={chosen()?.active ? "" : undefined}
       data-select-unavailable={chosen()?.unavailable !== undefined ? "" : undefined}
+      aria-keyshortcuts={deeds && props.href === undefined && !props.onOpen ? "Shift+F10" : undefined}
+      aria-description={deeds && props.href === undefined && !props.onOpen ? deeds.hint : undefined}
+      data-menu-open={deeds?.open() ? "" : undefined}
+      data-pending={deeds?.pending() ? "" : undefined}
       ref={(row) => {
         chooseInRange.set(row, (range) => {
           const select = chosen();
@@ -924,6 +947,8 @@ export const Row = (incoming: RowProps) => {
               data-k2-slot="open"
               aria-labelledby={title()}
               aria-describedby={whyNot()}
+              aria-keyshortcuts={deeds ? "Shift+F10" : undefined}
+              aria-description={deeds?.hint}
               draggable={props.drag ? false : undefined}
               onClick={() => props.onOpen?.()}
             />
@@ -939,6 +964,8 @@ export const Row = (incoming: RowProps) => {
             href={props.href ?? ""}
             aria-labelledby={title()}
             aria-describedby={whyNot()}
+            aria-keyshortcuts={deeds ? "Shift+F10" : undefined}
+            aria-description={deeds?.hint}
             onNavigate={props.onNavigate}
             onClick={() => props.onOpen?.()}
           />
@@ -1193,6 +1220,16 @@ type TableBase<T> = {
   /** What a row opens, on the desktop and on the phone: its first cell is the link or button. */
   open?: (row: T) => OpenTarget;
   /**
+   * The deeds of a row, such as "Umbenennen" and "In den Papierkorb". A "…" at the row's end shows while the pointer is
+   * over the row, the focus is in it or its menu is open (the row then keeps the pointer's tint); its column keeps its
+   * room on every row, so nothing moves. A right-click or a long press on the row, and Shift+F10 or the menu key on the
+   * row's focus, open the same menu; an entry's `key` (such as "F2" or "Delete") runs it there. The row's focus is its
+   * link, or the row itself where it opens nothing. A field in a cell keeps the browser's menu and its keys, and a
+   * control or an overlay in a cell keeps its keys. On the phone the rows work the same (`Row endOnHover`), and no
+   * "…" stands on a touch screen. All rows share one menu and one set of listeners, so a long table stays light.
+   */
+  menu?: (row: T) => readonly MenuEntry[];
+  /**
    * On the phone each row becomes a row of two lines instead (rule 7): `time` stands top right, `marks` at the end of
    * the second line, such as the state of the entry as a chip.
    */
@@ -1374,6 +1411,31 @@ type MoreRow = { parent: string | null; level: number; count: true | number; pos
 
 // The key of the "Weitere laden" row of a level; no row key starts with a word joiner.
 const MORE_ROW = "\u2060more:";
+
+/** The width of the column of the rows' "…" (`Table menu`): its button of 32 px and the room around it. */
+const ROW_MENU_PX = 44;
+
+/**
+ * A table's row on the phone: with deeds (`Table menu`) its end holds their "…" while the pointer is over it (`Row
+ * endOnHover`; a touch screen draws none), and its link names Shift+F10; the table's one menu (`RowsMenu`) opens them
+ * on a long press, the "…" and the keys. `ref` hands the row's element to the table.
+ */
+const PhoneRow = (props: RowProps & { deeds?: RowDeedsState; ref?: (row: HTMLElement) => void }) => {
+  const [own, row] = splitProps(props, ["deeds", "ref"]);
+  const element = resolveChildren(() => (
+    <RowDeeds.Provider value={own.deeds}>
+      <Show when={own.deeds} fallback={<Row {...row} />}>
+        <Row {...row} end={<RowDeedsButton />} endOnHover />
+      </Show>
+    </RowDeeds.Provider>
+  ));
+  // the row's element, noted for as long as it shows (its owner is this effect's run)
+  createEffect(() => {
+    const found = element.toArray().find((node): node is HTMLElement => node instanceof HTMLElement);
+    if (found) own.ref?.(found);
+  });
+  return <>{element()}</>;
+};
 
 /**
  * The chevron that unfolds a table's row (`Table expand`): a button of its own, which says whether the row is open and,
@@ -1962,6 +2024,40 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   });
   const [desktopRoot, setDesktopRoot] = createSignal<HTMLElement>();
   const [phoneRoot, setPhoneRoot] = createSignal<HTMLElement>();
+  // the deeds of the rows (`menu`): the table's one menu (`RowsMenu`) knows a row by its key, finds its deeds in the
+  // rows now and the elements that show it (the table's row, the phone's row) in `shownAs`
+  const [tableRoot, setTableRoot] = createSignal<HTMLElement>();
+  const [menuOpen, setMenuOpen] = createSignal<string>();
+  const [runningRows, setRunningRows] = createSignal<ReadonlySet<string>>(new Set());
+  const keyOfElement = new WeakMap<Element, string>();
+  const shownAs = new Map<string, Set<HTMLElement>>();
+  /** Notes an element that shows the row of `rowKey`, until its owner goes. */
+  const showsRow = (rowKey: string, element: HTMLElement) => {
+    keyOfElement.set(element, rowKey);
+    const elements = shownAs.get(rowKey) ?? new Set<HTMLElement>();
+    elements.add(element);
+    shownAs.set(rowKey, elements);
+    onCleanup(() => {
+      elements.delete(element);
+      if (!elements.size && shownAs.get(rowKey) === elements) shownAs.delete(rowKey);
+    });
+  };
+  const deedsOf = (rowKey: string) => {
+    const row = rowsByKey().get(rowKey);
+    return row === undefined ? undefined : props.menu?.(row);
+  };
+  const elementOf = (rowKey: string) => {
+    const elements = [...(shownAs.get(rowKey) ?? [])];
+    return elements.find((element) => element.getClientRects().length) ?? elements[0];
+  };
+  /** The row of this table an element stands in; none in a table or a menu area inside one, which keeps its presses. */
+  const rowOf = (element: Element) => {
+    for (let at: Element | null = element; at; at = at.parentElement) {
+      const rowKey = keyOfElement.get(at);
+      if (rowKey !== undefined) return at instanceof HTMLElement ? { key: rowKey, element: at } : undefined;
+      if (at.hasAttribute("data-k2-context")) return undefined;
+    }
+  };
   const [loadingMore, setLoadingMore] = createSignal<readonly string[]>([]);
   const [failedMore, setFailedMore] = createSignal<readonly string[]>([]);
   const paging = useVirtualPaging({
@@ -2300,7 +2396,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
         chooseInRange.get(next)?.(true);
       }
     }
-    target?.querySelector<HTMLElement>(".k2-row-open, button, a[href], input")?.focus();
+    // the row's focus (its link, or the row), never its "…"; a row without either gives its box or a control
+    (target && (rowFocus(target) ?? target.querySelector<HTMLElement>("button:not([tabindex='-1']), a[href], input")))?.focus();
   };
   const treeKey = (event: KeyboardEvent & { currentTarget: HTMLTableRowElement }, rowKey: string) => {
     if (event.target !== event.currentTarget) return;
@@ -2369,7 +2466,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     if (!select || !eligibleKeys().has(rowKey)) return;
     select.onChange(on ? [...select.selected, rowKey] : select.selected.filter((selectedKey) => selectedKey !== rowKey));
   };
-  const span = () => props.columns.length + (selection() ? 1 : 0);
+  const span = () => props.columns.length + (selection() ? 1 : 0) + (props.menu ? 1 : 0);
   // The widths the grips gave columns, by index; a column keeps its default until then.
   const [sizes, setSizes] = createSignal<Readonly<Record<number, number>>>({});
   const columnWidth = (index: number) => {
@@ -2383,7 +2480,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   const least = () =>
     restIndex() < 0 && (grid() || !sized())
       ? undefined
-      : `${props.columns.reduce((sum, _, index) => sum + (columnWidth(index) ?? 0), selection() ? 44 : 0)}px`;
+      : `${props.columns.reduce((sum, _, index) => sum + (columnWidth(index) ?? 0), (selection() ? 44 : 0) + (props.menu ? ROW_MENU_PX : 0))}px`;
   // The sticky first data column stands after the box column (44 px).
   const stickyLeft = () => (selection() ? "44px" : "0px");
   const firstSticky = (index: number) => (props.sticky && index === 0 ? "last" : undefined);
@@ -2396,7 +2493,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     inTree = false,
     nameId?: () => string | undefined,
   ) => {
-    const lines = cellLines(column, value, target, inTree, nameId);
+    const lines = cellLines(column, value, target, inTree, nameId, props.menu && !inTree ? t().deedsHint : undefined);
     if (!column.mark && !column.avatar) return lines;
     // a cell that leads with the thing's mark or a person: the lead beside its lines, the lines cut as before
     const mark = createMemo(() => column.mark?.(row()));
@@ -2424,6 +2521,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     target: () => OpenTarget | undefined,
     inTree = false,
     nameId?: () => string | undefined,
+    deeds?: string,
   ) => {
     // Every line of a cell is a block of its own: cut with "…" in a sized table, wrapped in a small one.
     const line = (content: () => JSX.Element, second = false) => (
@@ -2439,7 +2537,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     const first = (content: () => JSX.Element) =>
       line(() => (
         <Show when={target() !== undefined} fallback={content()}>
-          <RowOpen href={target()?.href} onNavigate={target()?.onNavigate} onOpen={target()?.onOpen} rowFocus={inTree}>
+          <RowOpen href={target()?.href} onNavigate={target()?.onNavigate} onOpen={target()?.onOpen} rowFocus={inTree} deeds={deeds}>
             {content()}
           </RowOpen>
         </Show>
@@ -2490,6 +2588,9 @@ export const Table = <T,>(incoming: TableProps<T>) => {
           </td>
         )}
       </For>
+      <Show when={props.menu}>
+        <td data-row-menu="" />
+      </Show>
     </tr>
   );
 
@@ -2574,6 +2675,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
           <LoadingStatus />
         </Show>
         <table
+          ref={setTableRoot}
           class="k2-table"
           data-lines={lines()}
           data-sized={sized() ? "" : undefined}
@@ -2609,6 +2711,9 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                   />
                 )}
               </For>
+              <Show when={props.menu}>
+                <col data-row-menu="" />
+              </Show>
             </colgroup>
           </Show>
           <thead
@@ -2706,6 +2811,10 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                   </th>
                 )}
               </For>
+              {/* the column of the rows' "…": no words of its own, as its buttons are the pointer's only */}
+              <Show when={props.menu}>
+                <td data-row-menu="" />
+              </Show>
             </tr>
           </thead>
           <tbody
@@ -2822,6 +2931,10 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                         // in a tree: the row's place now, read by its key (the element stays while the row stays)
                         const inTree = item.tree !== undefined;
                         const at = () => places().get(rowKey) ?? item.tree;
+                        // the row has deeds (`menu`): its "…", and the table's one menu knows its row (`RowsMenu`)
+                        const deeds = createMemo(() => !!props.menu?.(current())?.length);
+                        // a row with deeds and no link takes the focus itself, as a tree's row does, and says how they open
+                        const ownFocus = () => deeds() && (inTree || !target());
                         const unfolds = createMemo(() => expandConfig() !== undefined && !inTree && expandable(current()));
                         const unfolded = () => openKey() === rowKey;
                         // the first line of the first cell names the row's chevron (`expand`), as it stands rendered; the
@@ -2840,8 +2953,13 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                               aria-current={props.current !== undefined && props.current === rowKey ? "true" : undefined}
                               onClick={openRow}
                               data-tree-row={inTree ? "" : undefined}
-                              ref={rowRef(rowKey)}
-                              tabindex={inTree ? (isTabStop(rowKey) ? 0 : -1) : undefined}
+                              ref={(element) => {
+                                if (props.menu) showsRow(rowKey, element);
+                                rowRef(rowKey)(element);
+                              }}
+                              data-menu-open={menuOpen() === rowKey ? "" : undefined}
+                              data-pending={runningRows().has(rowKey) ? "" : undefined}
+                              tabindex={inTree ? (isTabStop(rowKey) ? 0 : -1) : ownFocus() ? 0 : undefined}
                               aria-level={at()?.level}
                               aria-posinset={at()?.position}
                               aria-setsize={at()?.size}
@@ -2849,6 +2967,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                               aria-selected={inTree && selection() ? (selected(current(), item.index) ? "true" : "false") : undefined}
                               aria-busy={inTree && busy().includes(rowKey) ? "true" : undefined}
                               aria-describedby={inTree && unavailable() !== undefined ? reason : undefined}
+                              aria-keyshortcuts={ownFocus() ? "Shift+F10" : undefined}
+                              aria-description={ownFocus() ? t().deedsHint : undefined}
                               onKeyDown={inTree ? (event) => treeKey(event, rowKey) : undefined}
                               onFocusIn={inTree ? () => setFocused(rowKey) : undefined}
                               style={inTree ? custom({ "--k2-tree-level": String(at()?.level ?? 1) }) : undefined}
@@ -2921,6 +3041,13 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                                   </td>
                                 )}
                               </For>
+                              <Show when={props.menu}>
+                                <td data-row-menu="">
+                                  <Show when={deeds()}>
+                                    <RowDeedsButton />
+                                  </Show>
+                                </td>
+                              </Show>
                             </tr>
                           </Show>
                         );
@@ -3073,7 +3200,19 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                               const nameId = () => (openKey() === key(current(), item.index) ? `${phoneDetailId}-name` : ownName);
                               const row = () => (
                                 <Show when={!retainingGroups()} fallback={<PhonePlaceholder form={form()} />}>
-                                  <Row
+                                  <PhoneRow
+                                    deeds={
+                                      props.menu?.(current())?.length
+                                        ? {
+                                            hint: t().deedsHint,
+                                            open: () => menuOpen() === key(current(), item.index),
+                                            pending: () => runningRows().has(key(current(), item.index)),
+                                          }
+                                        : undefined
+                                    }
+                                    ref={(element) => {
+                                      if (props.menu) showsRow(key(current(), item.index), element);
+                                    }}
                                     lines={form().lines}
                                     // with a selection the box takes the face's place, as before: the phone's boxes always show
                                     avatar={selection() ? undefined : form().avatar}
@@ -3164,6 +3303,17 @@ export const Table = <T,>(incoming: TableProps<T>) => {
             </Show>
           </div>
         )}
+      </Show>
+      <Show when={props.menu}>
+        <RowsMenu
+          areas={[tableRoot(), phoneRoot()].filter((area) => area !== undefined)}
+          rowOf={rowOf}
+          deedsOf={deedsOf}
+          elementOf={elementOf}
+          onOpen={setMenuOpen}
+          onPending={setRunningRows}
+          failed={(deed) => said().deedFailed({ deed })}
+        />
       </Show>
     </>
   );

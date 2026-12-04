@@ -45,7 +45,7 @@ export const app = defineApp({
 App IDs and package names contain 1–80 lowercase letters, digits, or hyphens,
 beginning with a letter. `defineApp()` rejects invalid IDs for every app,
 including apps that do not use S3. Related apps can declare the same
-`package: "warenfluss"` to share storage and
+`package: "shop"` to share storage and
 [one-time links](/en/docs/identity/one-time-links#share-links-within-a-package). `storage` is reserved as an app ID and package name. A package name cannot be another
 app's ID or a built-in app's ID; `app.start()` rejects conflicting durable
 reservations. Choose the package before first startup. See

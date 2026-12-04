@@ -8,7 +8,7 @@ What people read and look at: reading text, a key or code to copy, files and med
 
 ## A page to read
 
-A guide of Warenfluss: the title and the one deed "Bearbeiten" in the head, the text as Markdown in `Prose`, a device key to copy, the attachments as tiles and a plan of the yard in a `Canvas`. Switch the state: empty, loading and failed stand where the text would stand, and the head stays.
+A guide of a consuming app: the title and the one deed "Bearbeiten" in the head, the text as Markdown in `Prose`, a device key to copy, the attachments as tiles and a plan of the yard in a `Canvas`. Switch the state: empty, loading and failed stand where the text would stand, and the head stays.
 
 <Example recipe="content" height="560" default="Text" />
 

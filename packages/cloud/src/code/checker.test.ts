@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, expect, jest, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { chmod, copyFile, cp, mkdir, mkdtemp, readdir, rmdir, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -14,6 +14,7 @@ import {
   codeAuthoringContracts,
   codeInitialFiles,
 } from "../../../core/src/code/authoring-contracts";
+import { generatedFileQueries } from "../../../core/src/code/files/capabilities";
 import { readCodeCheckLimits } from "../../../core/src/code/runner-jobs";
 import { CODE_SETTINGS, codeSettings } from "../../../core/src/code/settings";
 import { mailCapabilities } from "../../../mail/src/capabilities";
@@ -102,6 +103,42 @@ const check = (source: string, extra: Partial<CodeCheckRequest> = {}) =>
   checkCode({ ...base, entry: "code.ts", files: { "code.ts": source }, ...extra }, host);
 const schedule = (body: string) =>
   `import { app, owner, work_shop } from "@sdk";\napp.schedule({ cron: "0 8 * * 1", name: "weekly" }, async () => {\n${body}\n});\nexport default app;`;
+
+const textFileSdk = () =>
+  generateCodeSdk(
+    [
+      compileCapabilityManifest("core", {
+        protocolVersion: 2,
+        queries: { "file.text.from-text.v1": generatedFileQueries["file.text.from-text.v1"] },
+      }),
+      fileImportManifest(),
+    ],
+    { mode: "personal" },
+  );
+
+test("text generation typechecks as a branded FileRef accepted by a receiving Action", async () => {
+  const result = await check(
+    `import { app, core, imports, type FileRef } from "@sdk";
+app.get("/", async c => {
+  const file: FileRef = await core.file.text.fromText.v1({ name: "invoice.xml", mediaType: "application/xml", text: "<invoice/>" });
+  await imports.import({ file, idempotencyKey: "invoice:one" });
+  return c.json({ size: file.size });
+}); export default app;`,
+    { sdk: textFileSdk() },
+  );
+  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+  expect(result.permissions.map((row) => row.operation)).toEqual(["core.file.text.from-text.v1", "imports.import"]);
+});
+
+test("text generation rejects binary input in the actual SDK typechecker", async () => {
+  const result = await check(
+    `import { app, core } from "@sdk";
+app.get("/", async c => c.json(await core.file.text.fromText.v1({ name: "data.txt", mediaType: "text/plain", text: new Uint8Array([1, 2]) })));
+export default app;`,
+    { sdk: textFileSdk() },
+  );
+  expect(result).toMatchObject({ ok: false, diagnostics: expect.arrayContaining([expect.objectContaining({ code: "TS2322" })]) });
+});
 
 test("stdlib declaration staging rejects different sources for the same peer name", () => {
   const files = ["/image/types/index.d.ts", "/image/node_modules/zod/index.d.ts", "/image/node_modules/zod/v4/core.d.ts"];
@@ -971,6 +1008,84 @@ test("cancellation has a visible result", async () => {
   const cancelled = await checkCode({ ...base, entry: "code.ts", files: { "code.ts": schedule("") } }, host, AbortSignal.abort());
   expect(cancelled).toMatchObject({ ok: false, diagnostics: [expect.objectContaining({ code: "code_check_cancelled" })] });
 });
+
+test.each(["analyze", "typecheck", "bundle"] as const)(
+  "a checker deadline names the %s child without changing its diagnostic",
+  async (role) => {
+    const nativeSpawn = Bun.spawn;
+    const started = Promise.withResolvers<number>();
+    const output = spyOn(console, "error").mockImplementation(() => {});
+    const spawn = spyOn(Bun, "spawn").mockImplementation((...args) => {
+      const [command, options] = args;
+      if (options !== undefined && (typeof options !== "object" || options === null)) throw new Error("Invalid spawn options");
+      const request = Array.isArray(command) ? { ...options, cmd: command } : command;
+      const selected = role === "typecheck" ? request.cmd.includes(host.compiler) : request.cmd.includes(role);
+      // Hold the real sandbox child until its existing deadline; a fast exit must not race the assertion.
+      const child = nativeSpawn(
+        selected ? { ...request, cmd: [host.isolate, host.bun, "--no-env-file", "-e", "setInterval(() => {}, 1_000)"] } : request,
+      );
+      if (selected) started.resolve(child.pid);
+      return child;
+    });
+    const controller = new AbortController();
+    jest.useFakeTimers();
+    const checking = checkCode({ ...base, entry: "code.ts", files: { "code.ts": schedule("") } }, host, controller.signal);
+    try {
+      const pid = await Promise.race([
+        started.promise,
+        checking.then(() => {
+          throw new Error(`Checker returned before starting ${role}`);
+        }),
+      ]);
+      jest.advanceTimersByTime(CODE_CHECK_LIMITS.checkMs);
+      const result = await checking;
+      expect(result).toEqual({
+        ok: false,
+        diagnostics: [
+          {
+            code: "code_check_time_limit",
+            message: "The check reached its time limit. Simplify the types or ask an administrator to adjust the limit.",
+            file: "code.ts",
+            line: 1,
+            column: 1,
+          },
+        ],
+      });
+      expect(output).toHaveBeenCalledTimes(1);
+      const [line] = output.mock.calls[0]!;
+      if (typeof line !== "string") throw new Error("Expected a structured timeout log");
+      const diagnostic = JSON.parse(line);
+      let previousMs = 0;
+      for (const phase of diagnostic.phases) {
+        expect(phase.elapsedMs).toBeGreaterThanOrEqual(previousMs);
+        expect(phase.elapsedMs).toBeLessThanOrEqual(diagnostic.elapsedMs);
+        previousMs = phase.elapsedMs;
+      }
+      expect(diagnostic).toMatchObject({
+        code: "code_check_time_limit",
+        phase: `${role}:run`,
+        pid,
+        elapsedMs: expect.any(Number),
+        phases: expect.arrayContaining([
+          { phase: "write-inputs", elapsedMs: 0 },
+          { phase: `${role}:spawn`, elapsedMs: expect.any(Number) },
+          { phase: `${role}:run`, elapsedMs: expect.any(Number), pid },
+        ]),
+      });
+      expect(line).not.toContain(directory);
+      expect(line).not.toContain("code.ts");
+    } finally {
+      controller.abort();
+      jest.useRealTimers();
+      try {
+        await checking;
+      } finally {
+        spawn.mockRestore();
+        output.mockRestore();
+      }
+    }
+  },
+);
 
 test("cancels and reaps an in-flight checker child", async () => {
   const controller = new AbortController();
