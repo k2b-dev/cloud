@@ -20,8 +20,18 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const actorIdOf = (actor: RequestActor) =>
   actor.kind === "user" ? `account:${actor.user.id}` : `service_account:${actor.serviceAccount.id}`;
 
-/** Names of the given actor ids in one statement; an id Cloud no longer knows stays as itself. */
-export async function people(ids: Iterable<string>): Promise<Map<string, V2Person>> {
+export type PersonRow = {
+  id: string;
+  name: string | null;
+  kind: string;
+  avatar_hash: string | null;
+  account_name: string | null;
+  title: string | null;
+  status: string | null;
+};
+
+/** Composable directory read, shared by ordinary people lookups and the trash read's status projection. */
+export function selectPeople(ids: Iterable<string>) {
   const all = [...new Set(ids)];
   const users = all
     .filter((id) => id.startsWith("account:"))
@@ -35,19 +45,8 @@ export async function people(ids: Iterable<string>): Promise<Map<string, V2Perso
     .filter((id) => id.startsWith("group:"))
     .map((id) => id.slice(6))
     .filter((id) => UUID.test(id));
-  const found = new Map<string, V2Person>();
-  if (users.length || accounts.length || groups.length) {
-    const rows = await sql<
-      {
-        id: string;
-        name: string | null;
-        kind: string;
-        avatar_hash: string | null;
-        account_name: string | null;
-        title: string | null;
-        status: string | null;
-      }[]
-    >`
+  if (!users.length && !accounts.length && !groups.length) return null;
+  return sql<PersonRow[]>`
       SELECT 'account:' || id::text AS id, coalesce(nullif(display_name, ''), uid) AS name, 'user' AS kind, avatar_hash,
         NULL AS account_name, NULL AS title, NULL AS status
       FROM auth.users WHERE id = ANY(${users}::uuid[])
@@ -58,23 +57,34 @@ export async function people(ids: Iterable<string>): Promise<Map<string, V2Perso
       UNION ALL
       SELECT 'group:' || id::text AS id, name, 'group' AS kind, NULL AS avatar_hash, NULL AS account_name, NULL AS title, NULL AS status
       FROM auth.groups WHERE id = ANY(${groups}::uuid[])`;
-    // A Code account is named as the platform names it to someone who does not manage its owner: never by a title
-    // that could name a resource the viewer cannot see.
-    const presentCode = codeAccountPresenter({});
-    for (const row of rows)
-      found.set(row.id, {
-        id: row.id,
-        name:
-          row.kind === "code"
-            ? (await presentCode({ name: row.account_name ?? "", title: row.title, status: row.status ?? undefined })).displayName
-            : (row.name ?? row.id),
-        kind: row.kind === "user" || row.kind === "group" || row.kind === "code" ? row.kind : "service_account",
-        ...(row.avatar_hash ? { avatarHash: row.avatar_hash } : {}),
-      });
-  }
+}
+
+/** Keep Code-account presentation and missing-person fallbacks identical for composed and ordinary reads. */
+export async function resolvePeople(ids: Iterable<string>, rows: PersonRow[]): Promise<Map<string, V2Person>> {
+  const found = new Map<string, V2Person>();
+  // A Code account is named as the platform names it to someone who does not manage its owner: never by a title
+  // that could name a resource the viewer cannot see.
+  const presentCode = codeAccountPresenter({});
+  for (const row of rows)
+    found.set(row.id, {
+      id: row.id,
+      name:
+        row.kind === "code"
+          ? (await presentCode({ name: row.account_name ?? "", title: row.title, status: row.status ?? undefined })).displayName
+          : (row.name ?? row.id),
+      kind: row.kind === "user" || row.kind === "group" || row.kind === "code" ? row.kind : "service_account",
+      ...(row.avatar_hash ? { avatarHash: row.avatar_hash } : {}),
+    });
   // Someone Cloud no longer knows keeps their id; the screens word them as deleted.
-  for (const id of all)
+  for (const id of ids)
     if (!found.has(id))
       found.set(id, { id, name: id, kind: id.startsWith("account:") ? "user" : id.startsWith("group:") ? "group" : "service_account" });
   return found;
+}
+
+/** Names of the given actor ids in one statement; an id Cloud no longer knows stays as itself. */
+export async function people(ids: Iterable<string>): Promise<Map<string, V2Person>> {
+  const all = [...new Set(ids)];
+  const query = selectPeople(all);
+  return resolvePeople(all, query ? await query : []);
 }
