@@ -41,6 +41,8 @@ const REVIEWED_ITEMS: Item[] = [
   // Chromium drops `:-moz-any(.a)` from the forgiving `:where()`, so the `:not()` matches every `.x`, also `.x.a`
   { wrap: ".x:not(:where(%))", args: ".a" },
   { wrap: ".x:not(:is(%))", args: ".a" },
+  // the same one level down: a vendor function inside the arguments
+  { wrap: ".x%", args: ".b,:not(:where(:-moz-any(.a)))" },
 ];
 
 /** A small deterministic generator (mulberry32). */
@@ -140,7 +142,9 @@ const part = (depth: number): string => {
   if (kind < 0.4) return `#${from(IDENTS, 7)}`;
   if (kind < 0.6) return attribute();
   if (kind < 0.85 || depth > 1) return from(PSEUDOS, 8);
-  return `:${from(["is", "where", "not", "IS"], 3)}(${list(depth + 1)})`;
+  // also a vendor function inside the arguments, as a rebundled sheet may hold one
+  const name = chance(0.12) ? pick(["-webkit-any", "-moz-any"]) : from(["is", "where", "not", "IS"], 3);
+  return `:${name}(${list(depth + 1)})`;
 };
 const compound = (depth: number): string => {
   const head = chance(0.4) ? from(HEADS, 6) : "";
@@ -170,17 +174,47 @@ const WRAPS = [
   ".x:not(:is(%))",
   ".x:not(.y, :where(%) .z)",
   ":not(:has(%)) .x",
+  ".x:not(% .z)",
+  ".x:not(.y %)",
 ];
 const item = (): Item => ({ wrap: chance(0.5) ? ".x%" : pick(WRAPS), args: list(0) });
 const rough = Array.from({ length: 1000 }, item);
 sound = true;
 const corpus = [...REVIEWED_ITEMS, ...rough, ...Array.from({ length: 1000 }, item)];
-const selectorOf = ({ wrap, args }: Item, name: string) => wrap.replace("%", () => `:${name}(${args})`);
+/** A rule's selector with its vendor function `name`; in the `:is()` copy every vendor function inside is `:is()` too. */
+const selectorOf = ({ wrap, args }: Item, name: string) =>
+  wrap.replace("%", () => `:${name}(${name === "is" ? args.replace(/:-(?:webkit|moz)-any\(/g, ":is(") : args})`);
 const tripleOf = (one: Item) => ["-webkit-any", "-moz-any", "is"].map((name) => `${selectorOf(one, name)}{color:red}`).join("");
 
 /** The page: a tree of elements whose tags, classes, IDs, attributes and language come from the corpus's names. */
 type Made = { tag: string; parent: number; classes: string[]; id?: string; attributes: [string, string][]; lang?: string };
 const NAMES = [...IDENTS.slice(0, 7), "y", "z"];
+// For the colours, a state pseudo-class in both copies becomes an attribute the page sets at random (`:hover` →
+// `[data-s-hover]`), so a rule that needs a state colours elements too; it weighs the same and keeps the structure.
+const STATES = [
+  "hover",
+  "focus-visible",
+  "focus-within",
+  "focus",
+  "active",
+  "visited",
+  "link",
+  "disabled",
+  "enabled",
+  "checked",
+  "indeterminate",
+  "required",
+  "optional",
+  "invalid",
+  "valid",
+  "placeholder-shown",
+  "read-only",
+  "read-write",
+  "target",
+];
+const STATE = new RegExp(`:(${STATES.join("|")})(?![a-zA-Z0-9_(-])`, "g");
+const stateless = (selector: string) => selector.replace(STATE, "[data-s-$1]");
+const nextState = generator(5623);
 const elements: Made[] = [
   // the element of the reviewed `:not()` case
   { tag: "div", parent: -1, classes: ["x", "a"], attributes: [] },
@@ -200,7 +234,10 @@ const elements: Made[] = [
       ...(chance(0.15) ? { lang: "ar" } : {}),
     };
   }),
-];
+].map((one) => ({
+  ...one,
+  attributes: [...one.attributes, ...STATES.filter(() => nextState() < 0.3).map((state): [string, string] => [`data-s-${state}`, ""])],
+}));
 
 /** Every selector the `:is()` copy keeps or drops one by one: its arguments and those of nested selector lists. */
 const argumentsOf = (args: string): string[] => {
@@ -282,19 +319,20 @@ test(`${browserName} gives every element the same colour without the vendor copi
         });
       }, rules);
     const rulesOf = (one: Item) => {
-      const [webkit, moz, is] = ["-webkit-any", "-moz-any", "is"].map((name) => selectorOf(one, name));
+      const [webkit, moz, is] = ["-webkit-any", "-moz-any", "is"].map((name) => stateless(selectorOf(one, name)));
       const kept = `${is} { color: rgb(0, 0, 255) }`;
       return { all: `${webkit} { color: rgb(255, 0, 0) } ${moz} { color: rgb(0, 255, 0) } ${kept}`, kept };
     };
-    // the judge itself: removing the vendor copies of the reviewed `:not()` cases would change an element
+    // the judge itself: removing the vendor copies of the reviewed `:not()` cases would change an element, also one level
+    // down
     // settled: a static page without motion; getComputedStyle reads each sheet's colours as soon as it is set
-    const judged = await compare(REVIEWED_ITEMS.slice(-2).map(rulesOf));
-    expect(judged.map((one) => one.changed > 0)).toEqual([true, true]);
+    const judged = await compare(REVIEWED_ITEMS.slice(-3).map(rulesOf));
+    expect(judged.map((one) => one.changed > 0)).toEqual([true, true, true]);
     // settled: as above
     const results = await compare(dropped.map(rulesOf));
     const changed = dropped.filter((_, index) => results[index]!.changed > 0).map(({ wrap, args }) => selectorOf({ wrap, args }, "is"));
     console.info(
-      `[${browserName}] ${dropped.length} rules on ${elements.length} elements: ${results.filter((one) => one.coloured > 0).length} colour some, ${results.reduce((sum, one) => sum + one.coloured, 0)} element colours compared`,
+      `[${browserName}] ${dropped.length} rules on ${elements.length} elements: ${results.filter((one) => one.coloured > 0).length} colour some, ${results.filter((one) => one.coloured === 0).length} none, ${results.reduce((sum, one) => sum + one.coloured, 0)} element colours compared`,
     );
     expect(changed).toEqual([]);
   } finally {

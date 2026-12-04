@@ -28,10 +28,9 @@ describe("dropVendorAnyCopies", () => {
     ])
       expect(dropVendorAnyCopies(triple(args))).toBe(`.x:is(${args}){color:red}`);
     expect(dropVendorAnyCopies(triple("h2,.b"))).toBe(".x:is(h2,.b){color:red}");
-    const nested = [":-webkit-any", ":-moz-any", ":is"]
-      .map((any) => `.x${any}(${any}(:first-child,:where(.a)),[dir=rtl]){color:red}`)
-      .join("");
-    expect(dropVendorAnyCopies(nested)).toBe(".x:is(:is(:first-child,:where(.a)),[dir=rtl]){color:red}");
+    expect(dropVendorAnyCopies(triple(":is(:first-child,:where(.a)),[dir=rtl]"))).toBe(
+      ".x:is(:is(:first-child,:where(.a)),[dir=rtl]){color:red}",
+    );
   });
 
   test("keeps every copy where the vendor copy is more specific than :is()", () => {
@@ -145,6 +144,17 @@ describe("dropVendorAnyCopies", () => {
     expect(dropVendorAnyCopies(twins(".x:not(.y, %)", ".a,.b"))).toBe(".x:not(.y, :is(.a,.b)){color:red}");
   });
 
+  test("keeps every copy with a vendor function inside its arguments", () => {
+    // Chromium drops the inner `:-moz-any(.a)` from `:where()`, so the vendor copy's `:not()` matches `.x.a`
+    const css = ".x{color:blue}.x:-webkit-any(.b,:not(:where(:-moz-any(.a)))){color:red}.x:is(.b,:not(:where(:is(.a)))){color:red}";
+    expect(dropVendorAnyCopies(css)).toBe(css);
+    // also as Bun writes a nested `:is()`, each copy with its own vendor function inside
+    const nested = [":-webkit-any", ":-moz-any", ":is"]
+      .map((any) => `.x${any}(${any}(:first-child,:where(.a)),[dir=rtl]){color:red}`)
+      .join("");
+    expect(dropVendorAnyCopies(nested)).toBe(nested);
+  });
+
   test("leaves a rule it cannot parse as written and goes on", () => {
     const broken = triple(":is(th,#ignored:),td");
     expect(dropVendorAnyCopies(broken + triple(".a,.b"))).toBe(`${broken}.x:is(.a,.b){color:red}`);
@@ -211,8 +221,8 @@ test.each([
     const vendor = (text: string) => text.match(/[^{}]*:-(?:webkit|moz)-any\([^{]*\{/g) ?? [];
     const shipped = dropVendorAnyCopies(css);
     // without vendor copies from Bun none may stay; with them at most a third. On 2026-12-04 the production sheets went
-    // from 4132 to 1320 (global) and from 1886 to 500 (v2): copies with a combinator, `:has()`, a tag-only group or a
-    // forgiving list around them stay.
+    // from 4132 to 1324 (global) and from 1886 to 500 (v2): copies with a combinator, `:has()`, a tag-only group, a
+    // forgiving list around them or a vendor function inside them stay.
     expect(3 * vendor(shipped).length).toBeLessThanOrEqual(vendor(css).length);
     expect(vendor(shipped).filter((rule) => vendorCopyMayGo(rule.slice(0, -1)))).toEqual([]);
   },

@@ -270,9 +270,10 @@ matching. A copy stays in three cases:
   or `:not()` of these let the copy go. A combinator, `:has()`,
   `:nth-child()`, `:dir()` or a pseudo-element keeps it.
 - The vendor function stands inside a pseudo-class other than `:not()`, such
-  as `:where(:is(.a, .b))`. A browser that cannot read the vendor function
-  drops only that argument from a forgiving list, not the whole rule, so the
-  copy could match more than `:is()`, above all under `:not()`.
+  as `:where(:is(.a, .b))`, or holds another one in its arguments. A browser
+  that cannot read the vendor function drops only that argument from a
+  forgiving list, not the whole rule, so the copy could match more than
+  `:is()`, above all under `:not()`.
 
 ### Render Mermaid diagrams with Cloud colors
 

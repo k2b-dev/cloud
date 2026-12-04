@@ -128,11 +128,15 @@ const isCopy = (selector: string): { twin: string; redundant: boolean } | undefi
   };
   root.each((node) => visit(node, false));
   if (outermost.length === 0) return undefined;
+  // safety on the arguments as written, before the rewrite below turns a vendor function inside them into `:is()`: one
+  // there keeps the copy, since a browser that cannot read it drops it from a forgiving list inside, as above
+  for (const any of outermost) {
+    const args = any.nodes.map(String).join(",");
+    if (VENDOR_ANY.test(args) || !plainList(args) || compare(max(any.nodes.map(specificity)), PSEUDO_CLASS) < 0) redundant = false;
+  }
   root.walkPseudos((pseudo) => {
     if (isVendorAny(pseudo)) pseudo.value = ":is";
   });
-  for (const any of outermost)
-    if (!plainList(any.nodes.map(String).join(",")) || compare(max(any.nodes.map(specificity)), PSEUDO_CLASS) < 0) redundant = false;
   return { twin: root.toString(), redundant };
 };
 
