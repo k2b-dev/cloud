@@ -109,7 +109,7 @@ describe("an admin page on v2", () => {
     expect(items.map((item) => item.name)).not.toContain("Übersicht");
     expect(items.filter((item) => item.current).map((item) => item.name)).toEqual(["Ankündigungen"]);
     // the waiting Code approvals stay a count on the entry
-    expect(nav).toMatch(/Code<\/span><span class="k2-ni-count">2<\/span>/);
+    expect(nav).toMatch(/Code<\/span><span class="k2-ni-count"[^>]*>2<\/span>/);
   });
 
   test("an area's sections stand one level in under its entry, and the open section is the current one", async () => {

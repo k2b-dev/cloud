@@ -210,6 +210,57 @@ describe("Grids v2 table rules", () => {
     expect(must(await getRecord(id, "entries", String(record.id), reader)).record).toEqual(record);
   });
 
+  rulesTest("rule services refuse reference sums and read-time fields with a visible field identifier", async () => {
+    const id = await base();
+    const engine = must(await openEngine(id));
+    await applySchema(
+      engine,
+      { id: "account:fixture" },
+      {
+        version: 2,
+        tables: [
+          ...engine.schema.tables,
+          {
+            ...entries,
+            name: "totals",
+            fields: [
+              ...entries.fields,
+              { name: "total", type: "refsum", table: "children", ref: "entry", of: "amount" },
+              { name: "twice", type: "decimal", scale: 0, formula: { op: "mul", args: [{ ref: "total" }, { const: "2" }] } },
+            ],
+          },
+          {
+            name: "children",
+            label: "Children",
+            fields: [
+              { name: "entry", type: "reference", table: "totals" },
+              { name: "amount", type: "integer" },
+            ],
+            rules: {},
+          },
+        ],
+      },
+      { expectVersion: 2, backupName: "computed" },
+    );
+    for (const field of ["total", "twice"]) {
+      const change: { version: number; rules: TableRules } = {
+        version: 3,
+        rules: {
+          checks: [{ name: "positive", message: "Positive total.", when: { op: "gt", args: [{ ref: field }, { const: "0" }] } }],
+        },
+      };
+      for (const result of [await previewRules(id, "totals", change, manager), await changeRules(id, "totals", change, manager)])
+        expect(result.ok ? result : result.error).toMatchObject({
+          code: "BAD_INPUT",
+          status: 400,
+          message: expect.stringContaining(field),
+        });
+    }
+    expect(must(await tableRules(id, "totals", reader))).toEqual({ id: "totals", schemaVersion: 3, rules: {} });
+    const record = must(await createRecord(id, "totals", { amount: 2 }, writer)).record;
+    expect(record).toMatchObject({ total: 0, twice: 0 });
+  });
+
   rulesTest("numbered legacy drafts appear in the rule preview, while record refusals retain field and row details", async () => {
     const id = await base();
     const table: Table = {
