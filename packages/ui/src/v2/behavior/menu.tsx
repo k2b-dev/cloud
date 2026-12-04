@@ -65,8 +65,9 @@ export type MenuLevelParts = {
   toggleQuietly: (event: Event) => void;
   /**
    * Opens the menu against another element than its button, with the focus on its first entry: for a host's button
-   * that stands in for a button that has left the page (`Menu hosted`). As it closes, the focus goes to that element,
-   * also where the press never gave it the focus (Safari), unless an entry moved it on purpose. Gives the id of the
+   * that stands in for a button that has left the page (`Menu hosted`). As it closes (Escape, a choice, a press on the
+   * backdrop), the focus goes to that element, also where the press never gave it the focus (Safari), unless an entry
+   * or the press moved it on purpose. Gives the id of the
    * open menu, for the element to name it (`aria-controls`), and a promise that resolves once it closes.
    */
   openAt: (anchor: HTMLElement) => { menu: string; closed: Promise<void> };
@@ -189,7 +190,16 @@ const levelParts = (handle: MenuHandle, choices: Choices): MenuLevelParts => {
       else handle.api.show({ focus: "none", event, by: "hover", reason: "trigger-press" });
     },
     openAt: (anchor) => {
-      const closed = handle.api.show({ anchor, payload: anchor, by: "keyboard", reason: "imperative" }).then(() => undefined);
+      const closed = handle.api.show({ anchor, payload: anchor, by: "keyboard", reason: "imperative" }).then(({ reason }) => {
+        // Core leaves the focus where a press beside the menu puts it, and a press on the sheet's backdrop puts it
+        // nowhere (or in the menu, which is on its way out): then it goes to the element the menu opened against, as on
+        // every other close. A press that focuses something (a field beside a popover) keeps it.
+        if (reason === "outside-press")
+          setTimeout(() => {
+            const active = document.activeElement;
+            if (!active || active === document.body || active.closest('[role="menu"]')) anchor.focus();
+          });
+      });
       // the id core gives the menu, which its own button names while it is open
       return { menu: `${handle.api.id}-content`, closed };
     },

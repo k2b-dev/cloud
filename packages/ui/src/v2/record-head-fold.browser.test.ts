@@ -323,6 +323,18 @@ test(`a hosted menu opened while another element has the focus gives the focus t
     await closeAll(page);
     expect(await focusName(page)).toBe("Bar");
 
+    // a press on the sheet's backdrop closes it and puts the focus nowhere: it goes to the host's button, too
+    await search.focus();
+    await page.evaluate(() => window.__openHosted?.());
+    await settled(page);
+    expect((await opened(page)).focusIn).toBe(true);
+    const sheet = await page.locator('[role="menu"]').filter({ visible: true }).boundingBox();
+    expect(sheet).not.toBeNull();
+    await page.mouse.click(300, Math.max(60, (sheet?.y ?? 400) / 2));
+    await settled(page);
+    expect((await opened(page)).open).toBe(false);
+    await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Bar");
+
     // as a popover (a sheet holds the page inert while it is open, so no entry can focus anything there)
     await page.setViewportSize({ width: 1440, height: 800 });
     await settled(page);
