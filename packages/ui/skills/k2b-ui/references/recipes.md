@@ -92,6 +92,10 @@ with `Facts` and the picker's one deed ("Übernehmen").
 - One stop of the Tab key per list; the arrows move the choice, a row's
   arrow or → and ← open and close a level. Rows hold no controls of their
   own.
+- The column's `StatusRow` names those keys with `shortcuts` ("↑ ↓
+  Wählen", "→ ← Auf- und zuklappen"): keycaps from `menuKeys` and a quiet
+  word, at the row's end. A touch screen does not show them. Name only keys
+  the list really has.
 - Keep the open levels and the choice in the address, so reload and back
   show them again.
 - States: `none` (nothing chosen, all levels closed), `deep` (a category on

@@ -361,10 +361,19 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
             .filter(inSight)
             .map((chip) => `[${chip.getAttribute("data-status") ? `${chip.getAttribute("data-status")} ` : ""}${quote(chip.textContent)}]`);
           const select = element.querySelector(".k2-mark, [data-k2-mark]") ? " select-all" : "";
+          // the deeds of its shortcuts, without the keycaps: StatusRow "15 Kategorien" · keys "Wählen", "Übernehmen"
+          const keys = [...element.querySelectorAll(".k2-status-key")].map((key) =>
+            quote(
+              [...key.childNodes]
+                .filter((node) => node.nodeType === 3)
+                .map((node) => node.textContent)
+                .join(""),
+            ),
+          );
           if (element.hasAttribute("data-selecting")) return `StatusRow selecting ${quote(lead)}: ${end ? words(end).join(" ") : ""}`;
           // the state the statement's sign shows: StatusRow warn "2 Quellen brauchen dich"
           const sign = element.querySelector(".k2-status-sign")?.getAttribute("data-status");
-          return `StatusRow ${sign ? `${sign} ` : ""}${quote(lead)}${marks.length ? ` ${marks.join(" ")}` : ""}${facts.length ? ` · ${facts.join(" · ")}` : ""}${select}${end ? ` | ${words(end).join(" ")}` : ""}`;
+          return `StatusRow ${sign ? `${sign} ` : ""}${quote(lead)}${marks.length ? ` ${marks.join(" ")}` : ""}${facts.length ? ` · ${facts.join(" · ")}` : ""}${keys.length ? ` · keys ${keys.join(", ")}` : ""}${select}${end ? ` | ${words(end).join(" ")}` : ""}`;
         }
         const startWords = start ? words(start) : [];
         const endWords = end ? words(end) : [];
