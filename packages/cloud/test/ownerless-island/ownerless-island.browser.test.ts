@@ -31,8 +31,6 @@ beforeAll(async () => {
   browser = await launchBrowser();
 }, launchHookMs);
 afterAll(async () => {
-  // the memos this file makes on purpose, each checked by its test, are no finding for the ratchet
-  ownerlessRatchet.consume();
   await browser?.close();
   rmSync(out, { recursive: true, force: true });
 });
@@ -51,6 +49,8 @@ test("an island built in development mode for a test page fails the test on a me
     await page.goto("http://islands.test/");
     await settled(page);
     expect(errors.some((error) => error.includes("computations created outside a createRoot"))).toBe(true);
+    // the island's one memo, made on purpose and checked: no finding for the ratchet
+    ownerlessRatchet.consume(1);
   } finally {
     await page.close();
   }

@@ -5,7 +5,7 @@ import { relative, resolve } from "node:path";
  * A ratchet for the guard against memos made outside any owner (`ownerless-guard.ts`): the browser test files that
  * still make such a memo are listed in `ownerless-known.txt`, one path from the repository per line, sorted. The
  * launcher counts every report of the guard for the running test file, whoever collects the page's errors, and decides
- * at the browser's close:
+ * when the test closes its browser, through `launchBrowser`'s browser or the one a page names:
  * - a listed file reports its memos in the test log and passes;
  * - any other file fails on one (and `pageErrors` fails the test that made it at once);
  * - a listed file that made none fails until it leaves the list, after a run of the whole file; a run filtered by test
@@ -18,6 +18,7 @@ export const createOwnerlessRatchet = (
   current: () => string,
   filtered: () => boolean,
   report: (line: string) => void,
+  selfTests: ReadonlySet<string> = new Set(),
 ) => {
   const seen = new Map<string, string[]>();
   return {
@@ -29,11 +30,12 @@ export const createOwnerlessRatchet = (
       seen.set(file, stacks);
       if (known.has(file)) report(`known memo outside an owner in ${file} (packages/ui/test/ownerless-known.txt): ${stack}`);
     },
-    /** The guard's own tests: takes the memos the running file made on purpose and checked, so its close passes. */
-    consume(): number {
-      const count = seen.get(current())?.length ?? 0;
-      seen.delete(current());
-      return count;
+    /** The guard's own tests only: takes back the `count` memos a test made on purpose and checked. */
+    consume(count: number) {
+      const stacks = seen.get(current()) ?? [];
+      if (!selfTests.has(current())) throw new Error(`${current()} is no test of the guard itself; it cannot consume memos`);
+      if (stacks.length < count) throw new Error(`${current()} made ${stacks.length} memo(s) outside an owner, not ${count}`);
+      stacks.splice(stacks.length - count, count);
     },
     /** Whether the running test file is listed: its memos are reported, not failed. */
     known: () => known.has(current()),
@@ -44,7 +46,7 @@ export const createOwnerlessRatchet = (
       if (!known.has(file) && stacks.length > 0)
         throw new Error(`${file} made ${stacks.length} memo(s) outside an owner, first at:\n${stacks[0]}`);
       if (!known.has(file) || stacks.length > 0) return;
-      const remove = `${file} made no memo outside an owner: remove it from packages/ui/test/ownerless-known.txt`;
+      const remove = `${file} made no memo outside an owner: remove it from packages/ui/test/ownerless-known.txt, unless the file ran only partly (test.only)`;
       if (filtered()) report(`${remove} (once a run of the whole file confirms it)`);
       else throw new Error(remove);
     },
@@ -72,4 +74,5 @@ export const ownerlessRatchet = createOwnerlessRatchet(
   () => relative(root, Bun.main),
   filteredRun,
   (line) => console.warn(line),
+  new Set(["packages/ui/src/v2/owner-guard.browser.test.ts", "packages/cloud/test/ownerless-island/ownerless-island.browser.test.ts"]),
 );

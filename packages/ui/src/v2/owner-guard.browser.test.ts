@@ -17,8 +17,6 @@ beforeAll(async () => {
   [css, browser] = await Promise.all([contractCss(), launchBrowser()]);
 }, launchHookMs);
 afterAll(async () => {
-  // the memos this file makes on purpose, each checked by its test, are no finding for the ratchet
-  ownerlessRatchet.consume();
   await browser?.close();
 });
 
@@ -27,6 +25,8 @@ test("a memo outside any owner before the mount fails the test", async () => {
   try {
     await settled(page);
     expect(pageErrors(page).some((error) => error.includes("computations created outside a createRoot"))).toBe(true);
+    // made on purpose and checked: no finding for the ratchet
+    ownerlessRatchet.consume(1);
   } finally {
     await page.close();
   }
@@ -43,7 +43,10 @@ const ownerless = async (script: string) => {
     await page.setContent("<!doctype html><html><body></body></html>");
     await page.addScriptTag({ content: script });
     await settled(page);
-    return errors.some((error) => error.includes("computations created outside a createRoot"));
+    const found = errors.some((error) => error.includes("computations created outside a createRoot"));
+    // the entry's one memo, made on purpose and checked by the caller: no finding for the ratchet
+    if (found) ownerlessRatchet.consume(1);
+    return found;
   } finally {
     await page.close();
   }
@@ -60,6 +63,48 @@ const productionSolid = (build: PluginBuilder): void => {
     return { path: Bun.resolveSync(`${args.path}/dist/${module}.js`, import.meta.dir) };
   });
 };
+
+// The launcher listens on the context before any page is there: a popup's first script, whose console messages arrive
+// before the popup is announced as a page, still reports its memo.
+test("a memo outside an owner in a popup's first script counts for the ratchet", async () => {
+  const script = await built({ conditions: ["browser"] });
+  const page = await browser.newPage();
+  try {
+    await page
+      .context()
+      .route("http://popup.test/**", (route) =>
+        route.fulfill({ contentType: "text/html", body: `<!doctype html><script>${script}</script>` }),
+      );
+    await page.setContent("<!doctype html><html><body></body></html>");
+    const opened = page.waitForEvent("popup");
+    await page.evaluate(() => void window.open("http://popup.test/", "_blank"));
+    const popup = await opened;
+    await popup.waitForLoadState("load");
+    await settled(popup);
+    // made on purpose: taking it back works only if the launcher counted it
+    expect(() => ownerlessRatchet.consume(1)).not.toThrow();
+  } finally {
+    await page.close();
+  }
+}, 20_000);
+
+// A test that closes the browser a page names, past `launchBrowser`'s own close, still meets the check.
+test("closing the browser a page names checks the file's memos outside an owner too", async () => {
+  const own = await launchBrowser();
+  const page = await own.newPage();
+  await page.setContent("<!doctype html><html><body></body></html>");
+  await page.addScriptTag({ content: await built({ conditions: ["browser"] }) });
+  await settled(page);
+  const browserOfPage = page.context().browser();
+  if (!browserOfPage) throw new Error("the page names no browser");
+  const closing = await browserOfPage.close().then(
+    () => "closed without a check",
+    (error: unknown) => String(error),
+  );
+  expect(closing).toContain("memo(s) outside an owner");
+  // made on purpose and met by the check: no finding left for the file
+  ownerlessRatchet.consume(1);
+}, 20_000);
 
 test("an app's harness bundle, built with a plain Bun.build, fails the test on a memo outside any owner", async () => {
   expect(await ownerless(await built({ conditions: ["browser"] }))).toBe(true);

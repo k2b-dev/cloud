@@ -3,13 +3,14 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createOwnerlessRatchet } from "./ownerless-known";
 
-const ratchetOf = (known: string[], filtered = false) => {
+const ratchetOf = (known: string[], filtered = false, selfTests: string[] = []) => {
   const state = { file: "", lines: [] as string[] };
   const ratchet = createOwnerlessRatchet(
     new Set(known),
     () => state.file,
     () => filtered,
     (line) => state.lines.push(line),
+    new Set(selfTests),
   );
   return { state, ratchet };
 };
@@ -40,16 +41,23 @@ test("a listed file without memos fails at its close after a whole run, and only
   filtered.state.file = "packages/a/fixed.browser.test.ts";
   expect(() => filtered.ratchet.check()).not.toThrow();
   expect(filtered.state.lines).toEqual([
-    "packages/a/fixed.browser.test.ts made no memo outside an owner: remove it from packages/ui/test/ownerless-known.txt (once a run of the whole file confirms it)",
+    "packages/a/fixed.browser.test.ts made no memo outside an owner: remove it from packages/ui/test/ownerless-known.txt, unless the file ran only partly (test.only) (once a run of the whole file confirms it)",
   ]);
 });
 
-test("the guard's own tests consume the memos they make on purpose", () => {
-  const { state, ratchet } = ratchetOf([]);
-  state.file = "packages/ui/src/v2/owner-guard.browser.test.ts";
+test("only the guard's own tests take back the memos they make on purpose, and only as many as they name", () => {
+  const guard = "packages/ui/src/v2/owner-guard.browser.test.ts";
+  const { state, ratchet } = ratchetOf([], false, [guard]);
+  state.file = guard;
   ratchet.found("on purpose");
-  expect(ratchet.consume()).toBe(1);
-  expect(() => ratchet.check()).not.toThrow();
+  ratchet.found("by mistake");
+  expect(() => ratchet.consume(3)).toThrow("made 2 memo(s) outside an owner, not 3");
+  ratchet.consume(1);
+  // the other one is still a finding
+  expect(() => ratchet.check()).toThrow("made 1 memo(s) outside an owner");
+  state.file = "packages/a/app.browser.test.ts";
+  ratchet.found("in an app");
+  expect(() => ratchet.consume(1)).toThrow("is no test of the guard itself");
 });
 
 test("the list names existing test files, one per line, sorted, each once", () => {
