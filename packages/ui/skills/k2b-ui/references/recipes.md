@@ -288,7 +288,7 @@ and a `Section` with `Facts`. Scrolled down, the head goes with the column
 and its line stays over the pane's top with the tabs under it. On the
 phone the head scrolls away whole and no line comes: the way back stays
 with the head's deeds at its end. The contract's fact also stands under
-"Angaben", so the phone leaves it out of the head (`drop`).
+"Angaben", so the phone leaves it out of the head (`wideOnly`).
 
 - For a tall head only: a head of one line stays a head `Bar`.
 - The head's facts in the order of their weight: the line keeps the first

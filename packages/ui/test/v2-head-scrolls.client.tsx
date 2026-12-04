@@ -65,7 +65,7 @@ const Controlled = () => {
           icon="info-circle"
           label="Hinweis"
           title="Hinweis"
-          drop
+          wideOnly
           open={open()}
           onOpenChange={setOpen}
           content={<Text>Abholung bis Freitag</Text>}
@@ -140,12 +140,12 @@ else if (window.__headLive === "controlled") {
                 facts={[{ label: "Stand", value: "Teilweise im Verkauf" }]}
                 actions={
                   <>
-                    <Button icon="archive" drop>
+                    <Button icon="archive" wideOnly>
                       Archivieren
                     </Button>
-                    <Menu icon="clock" label="Später" drop items={[{ label: "Morgen", icon: "sun" }]} />
-                    <Menu icon="flag" label="Markieren" drop keepFocus items={[{ label: "Wichtig", icon: "star" }]} />
-                    <Popover icon="info-circle" label="Hinweis" title="Hinweis" drop content={<Text>Abholung bis Freitag</Text>} />
+                    <Menu icon="clock" label="Später" wideOnly items={[{ label: "Morgen", icon: "sun" }]} />
+                    <Menu icon="flag" label="Markieren" wideOnly keepFocus items={[{ label: "Wichtig", icon: "star" }]} />
+                    <Popover icon="info-circle" label="Hinweis" title="Hinweis" wideOnly content={<Text>Abholung bis Freitag</Text>} />
                     <Button icon="printer">Laufzettel</Button>
                     <Menu label="Weitere Aktionen" items={[{ label: "Stornieren", icon: "x" }]} />
                   </>

@@ -1220,6 +1220,11 @@
 .k2-ui [data-slot="head"][data-block="line"] > .k2-bar > .k2-bar-end {
   min-width: max-content;
 }
+/* a menu named by a value gives way within the end: the place it keeps for its longest value is no width the end
+   must hold (`data-reserve`), so a very long option never pushes the head past its column */
+.k2-ui [data-slot="head"][data-block="line"] > .k2-bar > .k2-bar-end:has(.k2-btn-label[data-reserve]) {
+  min-width: 0;
+}
 .k2-ui [data-slot="head"][data-block="line"] > .k2-bar > [data-slot="status"] > :is(.k2-fbar, .k2-bar) {
   min-width: 0;
   margin-inline: 0;
@@ -3237,7 +3242,8 @@
   width: 32px;
 }
 .k2-ui .k2-row[data-avatar][data-lines="2"] > .k2-row-lead > .k2-av,
-.k2-ui .k2-row[data-avatar][data-lines="3"] > .k2-row-lead > .k2-av {
+.k2-ui .k2-row[data-avatar][data-lines="3"] > .k2-row-lead > .k2-av,
+.k2-ui .k2-av[data-lines] {
   width: 32px;
   height: 32px;
   font-size: 12px;
@@ -5629,6 +5635,35 @@
 .k2-ui .k2-btn[data-menu] {
   padding-right: 8px;
 }
+/* a menu named by a value: every value it can show lies in the words' one place, only the shown one is seen, so the
+   button is as wide as the longest and a new value moves nothing beside it; the words start at the button's start */
+.k2-ui .k2-btn-label[data-reserve] {
+  display: inline-grid;
+  /* the place of the longest value, but never more than the room there is: a very long value (a translation) cuts the
+     shown one with "…" only where the button has to give way, and a short one keeps its words whole */
+  grid-template-columns: minmax(0, max-content);
+  min-width: 0;
+  justify-items: start;
+  text-align: start;
+}
+.k2-ui .k2-btn-label[data-reserve] > :not(.k2-hidden-text) {
+  grid-area: 1 / 1;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* a button named by a value gives way to its room rather than standing out of its place */
+.k2-ui .k2-btn:has(> .k2-btn-label[data-reserve]) {
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 100%;
+}
+.k2-ui .k2-btn-label[data-reserve] > [data-value] {
+  visibility: hidden;
+}
+.k2-ui .k2-btn-label[data-reserve] > [data-value]::before {
+  content: attr(data-value);
+}
 /* the place picks the control height, so the air above and below is equal and at least 6 px:
    head 56 → 36, status row 52 → 36, bar 40 → 28, a row → 28. A control never turns square in a band. */
 /* A button a bar or `Tools` makes small (28 px, below) still gives a finger 44 px on a touch screen: a hit area around
@@ -6831,9 +6866,30 @@
      workspace's grip or a head beside it */
   isolation: isolate;
 }
-/* `sticky`: cut the same, but no scroll box of its own, so a sticky part of the drawing holds on the pane's scroll */
+/* `sticky`: cut the same, but no scroll box of its own, so a sticky part of the drawing holds on the pane's scroll.
+   `--k2-sticky-room` is what the column shows under what sticks at its top, for a part that holds beside a long one:
+   where the column has a height of its own it measures it for it (a size container), so a banner of the shell above
+   the page takes nothing off it; where the column follows its content (a split that wraps, a phone's split), the
+   window's. */
 .k2-ui .k2-canvas[data-sticky] {
   overflow: clip;
+  --k2-sticky-room: calc(100cqb - var(--k2-head-stick, 0px));
+}
+/* only a column whose height comes from its place, never from what it holds: a pane of the main column, also as a
+   column of a split; not a pane inside another pane's column, nor a split's column where the split wraps
+   (layout.tsx) or the page scrolls (the phone) */
+.k2-ui
+  :where(
+    .k2-ws-main > .k2-pane > .k2-scroll:has(> .k2-canvas[data-sticky]),
+    .k2-ws-main > .k2-split > .k2-pane > .k2-scroll:has(> .k2-canvas[data-sticky])
+  ) {
+  /* no weight of its own (`:where`), so a split that wraps and the phone take it back */
+  container-type: size;
+}
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-ws-main > .k2-split > .k2-pane > .k2-scroll {
+    container-type: normal;
+  }
 }
 /* the end fade of a column gives way to a sticky drawing: a part held at its bottom would be washed out */
 .k2-ui .k2-split > .k2-pane > .k2-scroll:has(> .k2-canvas[data-sticky]) {
@@ -8497,6 +8553,29 @@
   }
 }
 
+/* A task for a wide screen only (`Pane wideOnly`, `Button wideOnly`), such as setting up a table: on the phone the column
+   shows one sentence in place of its content, under its head, and such a deed is not there. Server and phone draw the
+   same; only this stylesheet chooses, so nothing moves when the page comes alive. */
+/* the sentence stands beside the column, so the column keeps its own order (its last part, a centred start) */
+.k2-ui .k2-pane > .k2-wide-note {
+  display: none;
+}
+@media not all and (min-width: 768px) {
+  /* the whole column gives way, its loose words too */
+  .k2-ui .k2-pane[data-wide-only] > .k2-scroll {
+    display: none;
+  }
+  .k2-ui .k2-pane[data-wide-only] > .k2-wide-note {
+    display: block;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .k2-ui .k2-btn[data-wide-only] {
+    display: none;
+  }
+}
+
 /* A head that scrolls away (`Pane headScrolls`; mockup warenfluss/waren-app-grob v46, approved as a v2 pattern on
    03.12.): the record's head stands first in the column and scrolls with it; on a wide screen its line (56 px) stands
    over the pane's top, unseen and out of reach until no more of the head is in sight than the line covers
@@ -8744,10 +8823,10 @@
     display: none;
   }
 }
-/* What drops away on the phone, as a table's column does (rule 7): a head's deed (`Button drop`) or a record's fact
-   (`RecordFact.drop`) that the app keeps elsewhere there, such as in its "…" or its foot. */
+/* A record's fact for a wide screen only (`RecordFact.wideOnly`), as a deed (`Button wideOnly` above): on the phone it is
+   not there, where the app keeps it elsewhere, such as in its "…". */
 @media not all and (min-width: 768px) {
-  .k2-ui :is(.k2-btn, .k2-ohead-fact)[data-drop] {
+  .k2-ui .k2-ohead-fact[data-wide-only] {
     display: none;
   }
 }
@@ -10674,6 +10753,185 @@
   border-color: var(--k2-danger-line);
 }
 
+/* ProgressTray: work that runs on while the person goes on (an upload), as a floating card at the end of its pane: the
+   surface with its edge and the float shadow of the floating bars, concentric (14 px: the 32 px buttons in its corner
+   with 6 px around them, the radius of a card), at the bottom right on a wide screen. While entries are chosen it stands
+   above the SelectionBar (22 + 44 + 8 px), never on it; on the phone across the pane, above the floating main action
+   or the SelectionBar. It floats over the list and moves nothing in it. */
+.k2-ui .k2-pane:has(> .k2-scroll > .k2-tray) {
+  position: relative;
+}
+.k2-ui .k2-tray {
+  /* the room of a floating layer under it, with the gap between them */
+  --k2-tray-under: 0px;
+  position: absolute;
+  z-index: 3;
+  right: 16px;
+  bottom: calc(22px + var(--k2-tray-under));
+  width: min(380px, calc(100% - 32px));
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  max-height: min(420px, calc(100% - 44px));
+  border-radius: var(--k2-r-card);
+  background: var(--k2-surface);
+  color: var(--k2-text);
+  box-shadow: 0 0 0 1px var(--k2-line), var(--k2-float);
+  overflow: hidden;
+  font: var(--k2-t-row);
+}
+.k2-ui :is(.k2-scroll:has(> .k2-selbar[data-on]), .k2-scroll:has(> .k2-unsaved)) > .k2-tray {
+  --k2-tray-under: calc(44px + 8px);
+}
+.k2-ui .k2-tray-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+  padding: 6px 6px 6px 14px;
+  min-height: 56px;
+  box-sizing: border-box;
+}
+.k2-ui .k2-tray-words {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.k2-ui :is(.k2-tray-title, .k2-tray-summary, .k2-tray-name, .k2-tray-detail, .k2-tray-left) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.k2-ui .k2-tray-title {
+  font-weight: 600;
+}
+.k2-ui :is(.k2-tray-summary, .k2-tray-detail, .k2-tray-left) {
+  font: var(--k2-t-meta);
+  color: var(--k2-muted);
+}
+.k2-ui .k2-tray-meter {
+  flex: none;
+  height: 3px;
+  background: var(--k2-line);
+}
+/* how far the work is (0 to 1, set by the tray on the line itself): the line grows from the start, by transform */
+.k2-ui .k2-tray-meter > span {
+  --k2-tray-done: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--k2-app, var(--k2-blue));
+  transform: scaleX(var(--k2-tray-done));
+  transform-origin: left;
+  transition: transform 0.2s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .k2-ui .k2-tray-meter > span {
+    transition: none;
+  }
+}
+/* the list scrolls inside the card without a scroll bar of its own, as a pane's column does: its rows reach both
+   edges of the card */
+.k2-ui .k2-tray-rows {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.k2-ui .k2-tray-rows::-webkit-scrollbar {
+  display: none;
+}
+.k2-ui .k2-tray-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  padding: 0 14px;
+  border-bottom: var(--k2-hairline-subtle);
+}
+.k2-ui .k2-tray-row > .k2-mk {
+  flex: none;
+}
+/* the name takes the row; a quiet note keeps its words at the end. A failed row says its reason in a line of its own
+   under the name (two lines before "…"), and "Erneut" stays beside the name's line. */
+.k2-ui .k2-tray-name {
+  flex: 1;
+}
+.k2-ui .k2-tray-detail {
+  flex: none;
+}
+.k2-ui .k2-tray-row[data-state="failed"] {
+  height: auto;
+  min-height: 40px;
+  align-items: flex-start;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  box-sizing: border-box;
+}
+.k2-ui .k2-tray-row[data-state="failed"] > :is(.k2-mk, .k2-btn) {
+  margin-top: 0;
+}
+.k2-ui .k2-tray-text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.k2-ui .k2-tray-error {
+  font: var(--k2-t-meta);
+  color: var(--k2-bad);
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.k2-ui .k2-tray-row > .k2-btn {
+  flex: none;
+  height: auto;
+  padding: 0;
+}
+.k2-ui .k2-tray-row[data-state="done"] > .k2-icon {
+  color: var(--k2-ok);
+}
+.k2-ui .k2-tray-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+  min-height: 40px;
+  padding: 0 14px;
+}
+.k2-ui .k2-tray-left {
+  flex: 1;
+}
+@media not all and (min-width: 768px) {
+  /* across the pane, 12 px from its edges, above the floating main action (16 + 48 + 8 px), the UnsavedBar
+     (16 + 44 + 8 px) or, while entries are chosen, the SelectionBar (16 + 56 + 8 px); and above an open on-screen
+     keyboard (`--keyboard-inset`, which the tray writes from the visible part of the window), its height within what
+     stays in sight */
+  .k2-ui .k2-tray {
+    left: 12px;
+    right: 12px;
+    width: auto;
+    bottom: calc(16px + var(--k2-tray-under) + env(safe-area-inset-bottom, 0px) + var(--keyboard-inset, 0px));
+    max-height: min(360px, calc(100% - 96px - var(--keyboard-inset, 0px)));
+  }
+  .k2-ui .k2-ws:has(> .k2-fab) :is(.k2-tray, .k2-scroll:has(> .k2-unsaved) > .k2-tray) {
+    --k2-tray-under: calc(48px + 8px);
+  }
+  /* the floating main action gives way while entries are chosen: the SelectionBar is what the tray stands above */
+  .k2-ui .k2-pane > .k2-scroll:has(> .k2-selbar[data-on]) > .k2-tray {
+    --k2-tray-under: calc(56px + 8px);
+  }
+}
+
 /* the main action floats on the phone only (K12) */
 .k2-ui .k2-fab {
   display: none;
@@ -10962,6 +11220,16 @@
   }
   .k2-ui .k2-ws-main:has(> .k2-split > .k2-pane[data-detail]) > [data-slot="top"] {
     display: none;
+  }
+  /* ... and while a detail is the page, its own column scrolls again, as without a top: its way back stays, and its
+     head scrolls away with that column (`Pane headScrolls` watches it) */
+  .k2-ui .k2-ws-main:has(> .k2-slot:where([data-slot="top"])):has(> .k2-split > .k2-pane[data-detail]) {
+    overflow: hidden;
+  }
+  .k2-ui .k2-ws-main:has(> .k2-slot:where([data-slot="top"])):has(> .k2-split > .k2-pane[data-detail]) > .k2-split {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden auto;
   }
   .k2-ui .k2-split > .k2-seam {
     width: auto;

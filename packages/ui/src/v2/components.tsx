@@ -1553,8 +1553,8 @@ export type RecordFact = {
   status?: Status;
   /** A quiet word after the value, such as "vor 8 Tagen" after a date. */
   hint?: string;
-  /** Drops away on the phone, as a table's column does (rule 7): a fact the app keeps elsewhere there, such as in its "…". */
-  drop?: boolean;
+  /** A fact for a wide screen only: on the phone it is not there, where the app keeps it elsewhere, such as in its "…". As `Button wideOnly`. */
+  wideOnly?: boolean;
 };
 
 export type RecordNote = {
@@ -1769,7 +1769,7 @@ const RecordHeadBlock = (
         <dl class="k2-ohead-facts">
           <For each={props.facts?.slice(0, 4)}>
             {(fact) => (
-              <div class="k2-ohead-fact" data-drop={fact.drop ? "" : undefined}>
+              <div class="k2-ohead-fact" data-wide-only={fact.wideOnly ? "" : undefined}>
                 <dt>{fact.label}</dt>
                 <dd>
                   <Show when={fact.status}>{(status) => <Dot status={status()} />}</Show>

@@ -656,7 +656,7 @@ for (const width of [1440, 390])
   });
 
 for (const width of [1440, 390])
-  test(`${width}: deeds (a button, a menu) and a fact that drop away on the phone are there on a wide screen only`, async () => {
+  test(`${width}: deeds (a button, a menu) and a fact for a wide screen only are there on a wide screen only`, async () => {
     await withPage(width, "split", async (page) => {
       const names = () =>
         page.evaluate(

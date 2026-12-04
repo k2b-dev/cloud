@@ -5,8 +5,17 @@ import { GridsDbError } from "./store";
 
 /** 384 KiB of bytes becomes 768 KiB of hex, below rsql's 1 MiB request and 4 MiB response limits. */
 export const FILE_CHUNK = 384 * 1024;
+/** An unpublished upload expires only after this much inactivity; every successful staging write renews it. */
+export const FILE_STAGING_IDLE_MS = 48 * 60 * 60 * 1000;
+/** A maintenance turn needs this many actual block bytes to make progress on its next file. */
+export class FileMaintenanceBudgetError extends GridsDbError {
+  constructor(readonly requiredBytes: number) {
+    super(`the next file needs a maintenance byte budget of ${requiredBytes}`, "file_budget", undefined, { bytes: requiredBytes });
+  }
+}
 export type FileInput = { sha256: string; type: string; size: number; chunks: number };
 export type FileMetadata = FileInput & { createdAt: string; createdBy: string; lockedAt: string | null; lockedBy: string | null };
+/** `startedAt`/`startedBy` name the latest staging activity, including an identical block retry. */
 export type FileUpload = { uploadId: string; startedAt: string; startedBy: string };
 export const FILE_HASH = /^[0-9a-f]{64}$/;
 const q = (name: string) => `"${name.replaceAll('"', '""')}"`;

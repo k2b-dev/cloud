@@ -31,7 +31,7 @@ const spies = [
 
 /**
  * A record whose head scrolls away (`Pane headScrolls`), as a detail beside its list: on the phone its way back carries
- * the head's deeds at its end; one deed drops away there (`drop`).
+ * the head's deeds at its end; one deed is for a wide screen only (`wideOnly`).
  */
 const record = () =>
   createComponent(RecordHead, {
@@ -39,7 +39,7 @@ const record = () =>
     facts: [{ label: "Stand", value: "offen" }],
     get actions() {
       return [
-        createComponent(Button, { icon: "archive", drop: true, children: "Archivieren" }),
+        createComponent(Button, { icon: "archive", wideOnly: true, children: "Archivieren" }),
         createComponent(Button, { icon: "printer", children: "Laufzettel" }),
         createComponent(Menu, { label: "Weitere Aktionen", items: [{ label: "Löschen", icon: "trash" }] }),
       ];
