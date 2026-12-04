@@ -65,6 +65,20 @@ test('only a comparison of a key counts as Enter, not the word "Enter" elsewhere
   expect(messages(`<input onKeyDown={(event) => { switch (event.key) { case "Enter": save(); } }} />`)).toHaveLength(1);
   expect(messages(`<input onKeyDown={(event) => { if (["Enter", " "].includes(event.key)) save(); }} />`)).toHaveLength(1);
   expect(messages(`<input onKeyDown={({ key }) => { if (key === "Enter") save(); }} />`)).toHaveLength(1);
+  // a key under another name: destructured, or kept in a variable; and the Enter of the number pad
+  expect(messages(`<input onKeyDown={({ key: pressed }) => { if (pressed === "Enter") save(); }} />`)).toHaveLength(1);
+  expect(
+    messages(`<input onKeyDown={(event) => { const { code: pressed } = event; if (pressed === "NumpadEnter") save(); }} />`),
+  ).toHaveLength(1);
+  expect(messages(`<input onKeyDown={(event) => { const pressed = event.key; if (pressed !== "Enter") return; save(); }} />`)).toHaveLength(
+    1,
+  );
+  expect(messages(`<input onKeyDown={(event) => { if (event.code === "NumpadEnter") save(); }} />`)).toHaveLength(1);
+  expect(messages(`const keys = ({ key: pressed }) => { if (pressed === "Enter" && !event.isComposing) save(); };`)).toEqual([
+    [1, "An Enter handler reads event.isComposing"],
+  ]);
+  // a name that holds no key, such as a mode, compares none
+  expect(messages(`<input onKeyDown={(event) => { const mode = props.mode; if (mode === "Enter") save(); }} />`)).toEqual([]);
   // a hint that names the key, and a handler of typed text that names it, compare no key
   expect(messages(`<input onKeyDown={(event) => { setHint("Enter"); save(); }} />`)).toEqual([]);
   expect(messages(`const typed = (event) => { if (event.isComposing) return; setHint("Enter"); };`)).toEqual([]);

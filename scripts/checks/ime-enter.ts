@@ -14,8 +14,9 @@ import type { Finding, Rule } from "./rule";
  *   `isComposingKey`. The handler is the attribute's own function or a function of the same file it names, and a
  *   function of the same file the handler calls; a name means the declaration of its own scope, as in the language.
  *
- * A key is compared with "Enter" by `key === "Enter"` (or `!==`, of `event.key`, `event.code` or a `key` taken from
- * the event), a `case "Enter":` of a switch on a key, or `[…, "Enter"].includes(key)`; any other "Enter" is a word.
+ * A key is compared with "Enter" (or "NumpadEnter") by `key === "Enter"` (or `!==`; of `event.key`, `event.code`, or a
+ * name declared for one in its scope, such as `({ key: pressed })` or `const pressed = event.key`), a `case "Enter":`
+ * of a switch on a key, or `[…, "Enter"].includes(key)`; any other "Enter" is a word.
  *
  * A handler elsewhere (a button, a row, a separator) never sees a composition, so it needs no check. A listener on an
  * element around the field, such as a form or a dialog, is not followed: guard it the same way.
@@ -32,11 +33,29 @@ const ownerFunction = (node: ts.Node): ts.Node | undefined => {
   return undefined;
 };
 
-/** A key of an event: `event.key`, `event.code`, or a `key` or `code` taken from it. */
+const KEYS = new Set(["key", "code"]);
+const ENTER = new Set(["Enter", "NumpadEnter"]);
+
+/**
+ * A key of an event: `event.key` or `event.code`, a `key` or `code` taken from it, or a name declared for one in its
+ * scope, such as `({ key: pressed })` or `const pressed = event.key`.
+ */
 const isKey = (node: ts.Node): boolean => {
   const inner = ts.isParenthesizedExpression(node) ? node.expression : node;
-  if (ts.isPropertyAccessExpression(inner)) return inner.name.text === "key" || inner.name.text === "code";
-  return ts.isIdentifier(inner) && (inner.text === "key" || inner.text === "code");
+  if (ts.isPropertyAccessExpression(inner)) return KEYS.has(inner.name.text);
+  if (!ts.isIdentifier(inner)) return false;
+  if (KEYS.has(inner.text)) return true;
+  const declared = declarationOf(inner.text, inner);
+  if (!declared || ts.isFunctionDeclaration(declared)) return false;
+  const holder = declared.parent;
+  if (ts.isBindingElement(holder))
+    return holder.propertyName !== undefined && ts.isIdentifier(holder.propertyName) && KEYS.has(holder.propertyName.text);
+  return (
+    ts.isVariableDeclaration(holder) &&
+    holder.initializer !== undefined &&
+    ts.isPropertyAccessExpression(holder.initializer) &&
+    KEYS.has(holder.initializer.name.text)
+  );
 };
 
 const EQUALS = new Set([
@@ -71,7 +90,7 @@ const comparesEnter = (fn: ts.Node): boolean => {
   let found = false;
   const visit = (node: ts.Node): void => {
     if (found) return;
-    if (ts.isStringLiteralLike(node) && node.text === "Enter" && ownerFunction(node) === fn && comparesKey(node)) found = true;
+    if (ts.isStringLiteralLike(node) && ENTER.has(node.text) && ownerFunction(node) === fn && comparesKey(node)) found = true;
     ts.forEachChild(node, visit);
   };
   ts.forEachChild(fn, visit);
@@ -80,20 +99,28 @@ const comparesEnter = (fn: ts.Node): boolean => {
 
 const callsHelper = (fn: ts.Node, sourceFile: ts.SourceFile) => /\bisComposingKey\s*\(/.test(fn.getText(sourceFile));
 
-/** Whether a binding (a name or a destructuring pattern) declares `name`. */
-const binds = (binding: ts.BindingName, name: string): boolean =>
-  ts.isIdentifier(binding)
-    ? binding.text === name
-    : binding.elements.some((element) => !ts.isOmittedExpression(element) && binds(element.name, name));
+/** The name a binding (a name or a destructuring pattern) declares as `name`, if it declares it. */
+const boundName = (binding: ts.BindingName, name: string): ts.Identifier | undefined => {
+  if (ts.isIdentifier(binding)) return binding.text === name ? binding : undefined;
+  for (const element of binding.elements) {
+    const found = ts.isOmittedExpression(element) ? undefined : boundName(element.name, name);
+    if (found) return found;
+  }
+  return undefined;
+};
 
 /**
- * The function `name` stands for where `use` names it, in its lexical scope: the nearest declaration of the name in a
- * block, a case or the file around it. Undefined when that declaration is no function of the file (a parameter, a
- * value, an import) or there is none.
+ * Where `name` is declared for `use`, in its lexical scope: the nearest declaration of the name in a block, a case, a
+ * function's parameters or the file around it. The declared name of a parameter or a variable (also destructured), or
+ * a function declaration; undefined when there is none (an import, a global).
  */
-const resolveFunction = (name: string, use: ts.Node): ts.Node | undefined => {
+const declarationOf = (name: string, use: ts.Node): ts.Identifier | ts.FunctionDeclaration | undefined => {
   for (let scope = use.parent; scope; scope = scope.parent) {
-    if (ts.isFunctionLike(scope) && scope.parameters.some((parameter) => binds(parameter.name, name))) return undefined;
+    if (ts.isFunctionLike(scope))
+      for (const parameter of scope.parameters) {
+        const found = boundName(parameter.name, name);
+        if (found) return found;
+      }
     const statements =
       ts.isSourceFile(scope) || ts.isBlock(scope) || ts.isModuleBlock(scope) || ts.isCaseClause(scope) || ts.isDefaultClause(scope)
         ? scope.statements
@@ -101,15 +128,21 @@ const resolveFunction = (name: string, use: ts.Node): ts.Node | undefined => {
     for (const statement of statements ?? []) {
       if (ts.isFunctionDeclaration(statement) && statement.name?.text === name) return statement;
       if (!ts.isVariableStatement(statement)) continue;
-      const declaration = statement.declarationList.declarations.find((each) => binds(each.name, name));
-      if (!declaration) continue;
-      const value = declaration.initializer;
-      return value && ts.isIdentifier(declaration.name) && (ts.isArrowFunction(value) || ts.isFunctionExpression(value))
-        ? value
-        : undefined;
+      for (const declaration of statement.declarationList.declarations) {
+        const found = boundName(declaration.name, name);
+        if (found) return found;
+      }
     }
   }
   return undefined;
+};
+
+/** The function `name` stands for where `use` names it: its declaration in scope, if that is a function of the file. */
+const resolveFunction = (name: string, use: ts.Node): ts.Node | undefined => {
+  const declared = declarationOf(name, use);
+  if (!declared || ts.isFunctionDeclaration(declared)) return declared;
+  const value = ts.isVariableDeclaration(declared.parent) ? declared.parent.initializer : undefined;
+  return value && (ts.isArrowFunction(value) || ts.isFunctionExpression(value)) ? value : undefined;
 };
 
 /** The function an attribute's value names: its own arrow or function, or a function of the file in its scope. */
