@@ -30,6 +30,7 @@ export { Button, type ButtonMutation, type ButtonProps } from "./button";
 // Layer 1: the primitives.
 export { Canvas, type CanvasProps } from "./canvas";
 export { Code, type CodeProps } from "./code";
+export { Combobox, type ComboboxProps } from "./combobox";
 // Layer 2: components made of the primitives.
 export {
   type ActivityEntry,

@@ -116,6 +116,14 @@ One choice from many options, in a list that opens.
 
 <Props of="Select SelectOption" />
 
+### Combobox
+
+A free text that suggests while a person types, such as a maker with the usual spellings a marketplace knows: the text is the value, and a suggestion only fills it in. The app loads the suggestions with `load`, as for `Lookup`: 200 ms after typing pauses, an older search aborted, placeholders when a search takes longer than 150 ms, and the same states when nothing matches or a search fails ("Erneut versuchen"). ↓ and ↑ mark a suggestion while the focus stays in the field, Enter or a press takes it, Escape closes the list and Tab leaves with the typed text; neither takes a marked suggestion. "Leeren" at the field's end empties it with one press and gives the focus back; it keeps its place while the field is empty, so the text never moves. With `allowCustom={false}` only a suggestion counts: a text no one chose goes back to the last chosen one when the list closes. Keys of an input method's composition stay with the text being composed. The list stands over the page, so nothing moves when it opens. Choose the state "Maker".
+
+<Example recipe="form" height="600" default="Maker" />
+
+<Props of="Combobox" />
+
 ### TagsInput
 
 Several short values, such as domains or server addresses, as chips in one field; Enter adds the typed text, `suggestions` offer values to pick. With `type="email"` it takes e-mail addresses: a comma, a semicolon or a paste of several turns them into chips, `Name <address>` and `"Berg, Anna" <address>` as well. A value is the address in the form it came in, and the same address in other letters is one chip. A text that is no address stays in the field with a sentence why, and the form is not sent until it is fixed. While a person types, an address becomes a chip when a separator closes it; the last one when they press Enter, paste or leave the field. Every `TagsInput` takes at most `max` values (200 addresses by default, as one To of Mail) and says how many it left out. Long values wrap inside their chip, leaving its remove button visible. Each chip's button is named for what it removes; Backspace in the empty field takes the last one back, and a status says what was added or removed.

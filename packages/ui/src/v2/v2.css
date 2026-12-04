@@ -6392,6 +6392,10 @@
   }
 }
 /* tags: chips and the typed text in one round field that grows by a line when the chips need one */
+/* Combobox: "Leeren" at the end keeps its place while the field is empty, unseen and out of reach */
+.k2-ui .k2-input[data-combobox] > .k2-input-end[data-empty] {
+  visibility: hidden;
+}
 .k2-ui .k2-input[data-tags] {
   height: auto;
   min-height: var(--k2-h-control);

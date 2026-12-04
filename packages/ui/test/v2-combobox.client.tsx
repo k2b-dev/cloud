@@ -1,0 +1,84 @@
+import { createSignal } from "solid-js";
+import { render } from "solid-js/web";
+import { Combobox, Field, Pane, Text, Workspace } from "../src/v2";
+import type { LookupItem } from "../src/v2/list-query";
+
+// A brand typed with suggestions (Combobox): the app filters the usual spellings of a marketplace after a short wait;
+// any text is a value. A supplier beside it takes only a suggestion (`allowCustom={false}`). `__k2Changes` holds every
+// `onChange` as "text|item value"; `__k2Loads` every search the app was asked for; `__k2LoadFails` makes the next
+// loads fail and `__k2LoadMs` sets how long a load takes.
+
+declare global {
+  interface Window {
+    __k2Mounted?: boolean;
+    __k2Changes?: string[];
+    __k2Loads?: string[];
+    __k2LoadFails?: boolean;
+    __k2LoadMs?: number;
+  }
+}
+
+const brands: LookupItem[] = [
+  { value: "holzwerk-brandt", label: "Holzwerk Brandt", meta: "Möbel" },
+  { value: "holzland", label: "Holzland", meta: "Baumarkt" },
+  { value: "hollandia", label: "Hollandia" },
+  { value: "kraus", label: "Kraus & Söhne" },
+  { value: "ikea", label: "IKEA", unavailable: "gesperrt" },
+];
+const suppliers: LookupItem[] = [
+  { value: "spedition-kraus", label: "Spedition Kraus" },
+  { value: "spedition-haas", label: "Spedition Haas" },
+];
+window.__k2Changes = [];
+window.__k2Loads = [];
+const load =
+  (list: LookupItem[]) =>
+  (query: string, { signal, limit }: { signal: AbortSignal; limit: number }) =>
+    new Promise<{ items: LookupItem[] }>((done, fail) => {
+      window.__k2Loads!.push(query);
+      const timer = setTimeout(() => {
+        if (window.__k2LoadFails) return fail(new Error("offline"));
+        const words = query.toLowerCase();
+        done({ items: list.filter((item) => item.label.toLowerCase().includes(words)).slice(0, limit) });
+      }, window.__k2LoadMs ?? 20);
+      signal.addEventListener("abort", () => clearTimeout(timer));
+    });
+
+const [brand, setBrand] = createSignal("");
+const [supplier, setSupplier] = createSignal("Spedition Kraus");
+
+const root = document.getElementById("root");
+if (!root) throw new Error("combobox: #root is missing");
+render(
+  () => (
+    <Workspace>
+      <Pane label="Artikel anlegen">
+        <Field name="brand" label="Marke" hint="Wie sie auf dem Etikett steht">
+          <Combobox
+            value={brand()}
+            onChange={(text, item) => {
+              window.__k2Changes!.push(`${text}|${item?.value ?? ""}`);
+              setBrand(text);
+            }}
+            load={load(brands)}
+            placeholder="Marke"
+          />
+        </Field>
+        <Field name="supplier" label="Lieferant">
+          <Combobox
+            value={supplier()}
+            allowCustom={false}
+            onChange={(text, item) => {
+              window.__k2Changes!.push(`${text}|${item?.value ?? ""}`);
+              setSupplier(text);
+            }}
+            load={load(suppliers)}
+          />
+        </Field>
+        <Text>Die Marke steht im Etikett und in der Suche.</Text>
+      </Pane>
+    </Workspace>
+  ),
+  root,
+);
+window.__k2Mounted = true;

@@ -151,6 +151,7 @@ place: [primitives](references/primitives.md).
 | something that needs this person | `Row yours` or `Chip yours` | `record-groups.tsx` |
 | a form | `Field` / `Field.Row` with `Input`, `Select`, `DateInput`, `TimeInput`, `DateTimeInput`, `Check`, `Choice` | `form.tsx` |
 | an editor for rows of several fields (positions, bank accounts) | one box per row, states on its cells: port recipe in a `Canvas` with `Input` and `Select` (gap #5197); one value per row: a `Field` per value | `row-box.tsx` |
+| a free text with suggestions while typing (a maker, a brand) | `Combobox` in a `Field`; the app loads the suggestions | `form.tsx` (state `maker`) |
 | several short values (domains, addresses), an image, a one-time code | `TagsInput`, `ImageInput`, `CodeInput` in a `Field` | `settings.tsx` |
 | a number on a range, a colour | `Slider`, `ColorInput` in a `Field` | `settings.tsx` |
 | stars to rate something (a visit); a given rating shown | `Rating` in a `Field` (`required`, hint, error); `Rating readOnly` | – |

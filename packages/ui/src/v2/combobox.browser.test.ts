@@ -1,0 +1,214 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import type { Browser, Page } from "playwright";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { bundleV2Entry } from "../../test/v2-bundle";
+import type {} from "../../test/v2-combobox.client";
+import { lookupTiming } from "./lookup-search";
+import { measureV2Layout } from "./testing";
+
+// A text field that suggests while a person types (Combobox, test/v2-combobox.client.tsx): the focus stays in the
+// field while ↓ and ↑ mark a suggestion (`aria-activedescendant`), Enter takes it, Escape closes, Tab leaves with the
+// typed text and takes no marked suggestion. "Leeren" empties the field and gives the focus back; it keeps its place
+// while the field is empty. Without `allowCustom` a text no one chose goes back to the last one. Keys of an input
+// method's composition never choose. Opening the list moves nothing.
+
+const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+const testCss =
+  "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; } .ti { display: inline-block; width: 1em; height: 1em; }";
+
+let browser: Browser;
+let client: string;
+beforeAll(async () => {
+  [client, browser] = await Promise.all([bundleV2Entry("v2-combobox.client.tsx", "dom"), launchBrowser()]);
+}, launchHookMs);
+afterAll(async () => {
+  await browser?.close();
+});
+
+const withPage = async (width: number, run: (page: Page) => Promise<void>) => {
+  const page = await browser.newPage({ viewport: { width, height: 800 } });
+  page.setDefaultTimeout(2000);
+  const errors = pageErrors(page);
+  try {
+    await page.setContent(
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+    );
+    await page.addScriptTag({ content: client });
+    await page.waitForFunction(() => window.__k2Mounted === true);
+    await settled(page);
+    await run(page);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+};
+
+const changes = (page: Page) => page.evaluate(() => window.__k2Changes!.splice(0));
+const brand = (page: Page) => page.getByRole("combobox", { name: "Marke" });
+const options = (page: Page) => page.getByRole("option").allTextContents();
+/** Types and waits until the suggestions for the typed text are there. */
+const typeAndWait = async (page: Page, text: string) => {
+  await brand(page).pressSequentially(text);
+  await page.waitForFunction((typed) => window.__k2Loads!.includes(typed), text);
+  await page.getByRole("listbox").waitFor({ state: "visible" });
+  await settled(page);
+};
+
+for (const width of [1440, 390])
+  test(`${width} px: typing suggests; ↓ marks one with the focus in the field, Enter takes it; opening moves nothing`, async () => {
+    await withPage(width, async (page) => {
+      const field = brand(page);
+      const before = await page.evaluate(() =>
+        [...document.querySelectorAll(".k2-input, .k2-text")].map((element) => JSON.stringify(element.getBoundingClientRect())),
+      );
+      expect(await field.getAttribute("aria-expanded")).not.toBe("true");
+      await field.focus();
+      await typeAndWait(page, "Hol");
+      // the app was asked once, after typing paused
+      expect(await page.evaluate(() => window.__k2Loads)).toEqual(["Hol"]);
+      expect(await field.getAttribute("aria-expanded")).toBe("true");
+      expect(await options(page)).toEqual(["Holzwerk BrandtMöbel", "HolzlandBaumarkt", "Hollandia"]);
+      // the list stands over the page: no field and no text moved
+      expect(
+        await page.evaluate(() =>
+          [...document.querySelectorAll(".k2-input, .k2-text")].map((element) => JSON.stringify(element.getBoundingClientRect())),
+        ),
+      ).toEqual(before);
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("ArrowDown");
+      const marked = await field.getAttribute("aria-activedescendant");
+      expect(marked).toBeTruthy();
+      expect(await page.locator(`[id="${marked}"]`).textContent()).toBe("HolzlandBaumarkt");
+      expect(await field.evaluate((element) => document.activeElement === element)).toBe(true);
+      await page.keyboard.press("Enter");
+      await settled(page);
+      expect(await field.inputValue()).toBe("Holzland");
+      expect((await changes(page)).at(-1)).toBe("Holzland|holzland");
+      expect(await field.getAttribute("aria-expanded")).not.toBe("true");
+      expect((await measureV2Layout(page)).problems).toEqual([]);
+    });
+  }, 20_000);
+
+test("Tab leaves with the typed text and takes no marked suggestion; Escape closes and keeps the text", async () => {
+  await withPage(1440, async (page) => {
+    const field = brand(page);
+    await field.focus();
+    await typeAndWait(page, "Holz");
+    await page.keyboard.press("ArrowDown");
+    expect(await field.getAttribute("aria-activedescendant")).toBeTruthy();
+    await page.keyboard.press("Tab");
+    await settled(page);
+    expect(await field.inputValue()).toBe("Holz");
+    expect(await page.evaluate(() => document.activeElement?.closest(".k2-input")?.getAttribute("data-k2-part"))).not.toBe("Combobox");
+    expect((await changes(page)).filter((change) => !change.endsWith("|"))).toEqual([]);
+    expect(await page.getByRole("listbox").count()).toBe(0);
+    // a typed brand no list knows stays a value
+    await field.focus();
+    await field.fill("");
+    await typeAndWait(page, "Holzmanufaktur Ost");
+    expect(await page.getByText("Nichts passt zu „Holzmanufaktur Ost“.").count()).toBe(1);
+    await page.keyboard.press("Escape");
+    await settled(page);
+    expect(await field.inputValue()).toBe("Holzmanufaktur Ost");
+    expect(await page.getByRole("listbox").count()).toBe(0);
+    expect((await changes(page)).at(-1)).toBe("Holzmanufaktur Ost|");
+  });
+}, 20_000);
+
+test("Leeren empties the field with one press, gives the focus back, and keeps its place while the field is empty", async () => {
+  await withPage(1440, async (page) => {
+    const field = brand(page);
+    const clear = page.getByRole("button", { name: "Leeren" });
+    const end = page.locator("[data-k2-part='Combobox'] > .k2-input-end").first();
+    const empty = { box: await end.boundingBox(), field: await field.boundingBox() };
+    // while the field is empty "Leeren" is out of sight and out of reach, but keeps its place
+    expect(await clear.count()).toBe(1);
+    expect(await end.evaluate((element) => getComputedStyle(element).visibility)).toBe("hidden");
+    await field.focus();
+    await typeAndWait(page, "Kra");
+    await page.keyboard.press("Enter");
+    await settled(page);
+    expect(await field.inputValue()).toBe("Kraus & Söhne");
+    expect(await end.evaluate((element) => getComputedStyle(element).visibility)).toBe("visible");
+    expect({ box: await end.boundingBox(), field: await field.boundingBox() }).toEqual(empty);
+    await changes(page);
+    await clear.click();
+    await settled(page);
+    expect(await field.inputValue()).toBe("");
+    expect(await changes(page)).toEqual(["|"]);
+    expect(await field.evaluate((element) => document.activeElement === element)).toBe(true);
+    expect(await page.getByRole("listbox").count()).toBe(0);
+  });
+}, 20_000);
+
+test("without allowCustom a text no one chose goes back to the last chosen one", async () => {
+  await withPage(1440, async (page) => {
+    const field = page.getByRole("combobox", { name: "Lieferant" });
+    await field.focus();
+    await field.fill("");
+    await field.pressSequentially("Hamburg");
+    await page.waitForFunction(() => window.__k2Loads!.includes("Hamburg"));
+    await settled(page);
+    await page.keyboard.press("Escape");
+    await settled(page);
+    expect(await field.inputValue()).toBe("Spedition Kraus");
+    expect((await changes(page)).at(-1)).toBe("Spedition Kraus|");
+    // a chosen suggestion is the new one to go back to
+    await field.fill("");
+    await field.pressSequentially("Haas");
+    await page.waitForFunction(() => window.__k2Loads!.includes("Haas"));
+    await page.getByRole("option", { name: "Spedition Haas" }).click();
+    await settled(page);
+    await field.pressSequentially(" Süd");
+    await page.keyboard.press("Tab");
+    await settled(page);
+    expect(await field.inputValue()).toBe("Spedition Haas");
+    expect((await changes(page)).at(-1)).toBe("Spedition Haas|spedition-haas");
+  });
+}, 20_000);
+
+test("keys of an input method's composition never choose a suggestion", async () => {
+  await withPage(1440, async (page) => {
+    const field = brand(page);
+    await field.focus();
+    await typeAndWait(page, "Hol");
+    await page.keyboard.press("ArrowDown");
+    await changes(page);
+    // Enter that ends a composition belongs to the input method
+    await field.evaluate((element) =>
+      element.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true, cancelable: true })),
+    );
+    await settled(page);
+    expect(await field.inputValue()).toBe("Hol");
+    expect(await changes(page)).toEqual([]);
+    expect(await page.getByRole("listbox").count()).toBe(1);
+    // the same Enter outside a composition takes it
+    await page.keyboard.press("Enter");
+    await settled(page);
+    expect(await field.inputValue()).toBe("Holzwerk Brandt");
+  });
+}, 20_000);
+
+test("a slow search shows placeholders after 150 ms, a failed one says so and loads again", async () => {
+  await withPage(1440, async (page) => {
+    await page.evaluate((ms) => (window.__k2LoadMs = ms), lookupTiming.placeholder * 4);
+    const field = brand(page);
+    await field.focus();
+    await field.pressSequentially("Hol");
+    await page.locator(".k2-lookup-skel[data-shown]").waitFor({ state: "visible" });
+    expect(await page.getByRole("listbox").getAttribute("aria-busy")).toBe("true");
+    await page.getByRole("option").first().waitFor({ state: "visible" });
+    expect(await page.locator(".k2-lookup-skel").count()).toBe(0);
+    await page.evaluate(() => {
+      window.__k2LoadMs = 20;
+      window.__k2LoadFails = true;
+    });
+    await field.pressSequentially("z");
+    await page.getByText("Konnte nicht geladen werden. Deine Auswahl bleibt.").waitFor({ state: "visible" });
+    await page.evaluate(() => (window.__k2LoadFails = false));
+    await page.getByRole("button", { name: "Erneut versuchen" }).click();
+    await page.getByRole("option", { name: /Holzwerk Brandt/ }).waitFor({ state: "visible" });
+  });
+}, 20_000);
