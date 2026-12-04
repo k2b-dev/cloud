@@ -1,3 +1,4 @@
+import { protectUnsavedInput } from "@k2b/ssr/nav";
 import { AppWorkspace, Button, InlineGuidance, MarkdownEditor, Placeholder, prompts, toast } from "@k2b/ui";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "../api/client";
@@ -149,13 +150,9 @@ export default function MarkdownDocument(props: {
       return confirmation;
     };
     props.onGuard(guard);
-    const beforeUnload = (event: BeforeUnloadEvent) => {
-      if (dirty() || saving()) {
-        event.preventDefault();
-        event.returnValue = "";
-      }
-    };
-    window.addEventListener("beforeunload", beforeUnload);
+    // A page swap (Back, Forward) asks the same question; a document load asks the browser's. A link the click below
+    // already let through passes.
+    protectUnsavedInput({ dirty: () => !replaying && (dirty() || saving()), confirm: guard });
     // Shell navigation outside the workspace still has to preserve the draft.
     const click = (event: MouseEvent) => {
       if (replaying || (!dirty() && !saving()) || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
@@ -173,10 +170,7 @@ export default function MarkdownDocument(props: {
       });
     };
     document.addEventListener("click", click, true);
-    onCleanup(() => {
-      window.removeEventListener("beforeunload", beforeUnload);
-      document.removeEventListener("click", click, true);
-    });
+    onCleanup(() => document.removeEventListener("click", click, true));
   });
   onCleanup(() => {
     request?.abort();

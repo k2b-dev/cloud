@@ -1,12 +1,13 @@
 import { text } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
 import { confirm, type DroppedFolders, FileDropTarget, type MenuEntry, ProgressTray, useToast } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, type JSX, on, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createRoot, createSignal, getOwner, type JSX, on, onCleanup, onMount, Show } from "solid-js";
+import { isServer } from "solid-js/web";
 import { apiClient } from "../../api/client";
 import { useBrowserMessages } from "../browser-messages";
 import { MAX_ENTRIES, uploadRelativePath } from "../dropped-files";
 import { apiFailure } from "../file-preview";
-import { createFilesUploads, type ReplacePolicy } from "../files-uploads";
+import { type AskReplace, createFilesUploads, type FilesUploads, type ReplacePolicy } from "../files-uploads";
 import { useFilesMessages } from "../messages";
 import { systemEntry, systemEntryLabel } from "../system-files";
 import type { UploadAnnouncement } from "../upload-batch";
@@ -38,6 +39,23 @@ const FAILURE_GATHER_MS = 1500;
 
 const parentPath = (path: string) => path.split("/").slice(0, -1).join("/");
 
+let shared: FilesUploads | undefined;
+/**
+ * The uploads of the whole document. A page swap to another folder disposes the folder's island, so the queue lives
+ * in a root of its own and keeps running; the next folder's tray shows it again. A document load ends it, so the
+ * browser asks first while it runs. The first folder's owner gives the queue its locale (a swap keeps the locale).
+ */
+function documentUploads(ask: AskReplace): FilesUploads {
+  shared ??= createRoot(() => {
+    const queue = createFilesUploads(ask);
+    window.addEventListener("beforeunload", (event) => {
+      if (queue.batch.phase === "running") event.preventDefault();
+    });
+    return queue;
+  }, getOwner() ?? undefined);
+  return shared;
+}
+
 /**
  * Uploading into a folder (cloud-dev/files-v2-mockup v4, images 05 and 06): "Dateien hochladen" and "Ordner hochladen"
  * in "Neu", files and whole folders dropped on the page, and the tray that shows how far it is, with "Erneut" for a
@@ -64,16 +82,15 @@ export function createFolderUpload(place: () => UploadPlace, onSettled: () => vo
     }))
       ? "overwrite"
       : "skip";
-  const queue = createFilesUploads(replace);
-  onMount(() => onCleanup(queue.onSettled(() => onSettled())));
-  // The page's links load a new page, and the upload would end with it: the browser asks first while it runs.
-  onMount(() => {
-    const leave = (event: BeforeUnloadEvent) => {
-      if (queue.batch.phase === "running") event.preventDefault();
-    };
-    window.addEventListener("beforeunload", leave);
-    onCleanup(() => window.removeEventListener("beforeunload", leave));
-  });
+  const queue = isServer ? createFilesUploads(replace) : documentUploads(replace);
+  // what lands in this folder shows in its list; an upload into a folder left earlier lands there unseen
+  onMount(() =>
+    onCleanup(
+      queue.onSettled((group) => {
+        if (group.baseId === place().baseId && group.root === place().path) onSettled();
+      }),
+    ),
+  );
 
   /** Only empty folders: nothing to transfer, so they are created as a new folder is. */
   const createFolders = async (folders: readonly string[]) => {

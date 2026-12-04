@@ -39,6 +39,8 @@ export const app = defineApp({
   nav: { href: "/app/filesv2", match: "/app/filesv2", section: "primary", requiresAuth: true, requiresRoles: ["user"] },
   openapi: "/api/filesv2/openapi.json",
   routes: ["/api/filesv2", "/app/filesv2", "/admin/filesv2", "/public/filesv2", "/share/filesv2"],
+  // Moving between folders replaces only the content column, so an upload keeps running; shares and admin load pages.
+  pageSwap: ["/app/filesv2"],
   settings: {
     "filesv2.configuration": {
       adminWrite: "application",

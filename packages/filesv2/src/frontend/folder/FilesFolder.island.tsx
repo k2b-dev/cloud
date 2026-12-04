@@ -1,3 +1,4 @@
+import type { LinkNavigateEvent } from "@k2b/ssr/nav";
 import { startOfDay, text } from "@k2b/stdlib";
 import { query as queries } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
@@ -194,6 +195,12 @@ export default function FilesFolder(props: FilesFolderProps) {
   /** A folder opens as this page, in the same layout; a file beside its folder (its detail is the old page). */
   const openHref = (entry: FileEntry) =>
     entry.directory ? folderHref(entry.path) : filesUrl(props.base.id, parentOf(entry.path), null, entry.path);
+  /**
+   * A folder swaps the page; a file's detail is the old page, which keeps another shell, so its link loads the document
+   * at once instead of a swap that would fetch it only to fall back.
+   */
+  const opens = (entry: FileEntry) =>
+    entry.directory ? { href: openHref(entry) } : { href: openHref(entry), onNavigate: (event: LinkNavigateEvent) => event.fallback() };
   const mark = (entry: FileEntry) => ({ ...entrySign(entry), image: pictureOf(props.base.id, entry, "small") });
   const meta = (entry: FileEntry) =>
     [
@@ -509,7 +516,7 @@ export default function FilesFolder(props: FilesFolderProps) {
                     title: entry.name,
                     meta: props.search ? place(entry) : entry.directory ? time(entry.modified) : bytes(entry.size),
                     image: pictureOf(props.base.id, entry, "large"),
-                    href: openHref(entry),
+                    ...opens(entry),
                     ...(entry.facts?.links ? { sign: { icon: "link", label: t().link } } : {}),
                   };
                 })}
@@ -535,7 +542,7 @@ export default function FilesFolder(props: FilesFolderProps) {
                 loading={!loaded() && pages.loading()}
                 paging={continuation}
                 virtual={{ restoreKey: `filesv2.folder:${href(props.state)}`, lines: props.search ? 2 : 1 }}
-                open={(entry) => ({ href: openHref(entry) })}
+                open={opens}
                 menu={(entry) => deeds.menu(entry, openHref(entry))}
                 {...(layout() === "tree"
                   ? {
