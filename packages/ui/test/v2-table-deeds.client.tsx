@@ -3,16 +3,27 @@ import { render } from "solid-js/web";
 import { Button, Dialog, Input, Pane, Table, Workspace } from "../src/v2";
 
 // A table of files with the deeds of each row (`Table menu`) in Files' groups: "Öffnen" and "Herunterladen", then
-// "Umbenennen" on F2 and "Duplizieren", then "In den Papierkorb" on Delete. Renaming "Aufmaß" fails; the trash takes a
-// moment. The rows open their detail (`#open=`, so the page stays); `?tree` lays them out in levels, where the row
-// itself takes the focus, and `?plain` opens nothing, so the rows take the focus. `?inner` puts a field in "Angebot"'s
-// row (a rename in place) and a button in each row that opens a dialog. The page has a key of its own, U, as Files'
-// "Dateien hochladen", and a field. What ran lands in `window.__deeds`.
+// "Umbenennen" on F2 and "Duplizieren", then "In den Papierkorb" on Delete. Renaming "Aufmaß" fails; the trash runs
+// until the test lets it finish (`__files.finish()`). The rows open their detail (`#open=`, so the page stays); `?tree`
+// lays them out in levels, where the row itself takes the focus, and `?plain` opens nothing, so the rows take the
+// focus. `?inner` puts a field in "Angebot"'s row (a rename in place) and a button in each row that opens a dialog;
+// `?nested` puts a table with deeds of its own in "Fotos"' row; `?virtual` shows 300 files in a virtual table.
+// `__files` changes the rows while a test runs. The page has a key of its own, U, as Files' "Dateien hochladen", and
+// a field. What ran lands in `window.__deeds`.
+
+type File = { id: string; name: string; size: string; locked?: boolean; children?: File[] };
 
 declare global {
   interface Window {
     __k2Mounted?: boolean;
     __deeds?: string[];
+    __files?: {
+      rename: (id: string, name: string) => void;
+      lock: (id: string) => void;
+      remove: (id: string) => void;
+      rotate: () => void;
+      finish: () => void;
+    };
   }
 }
 
@@ -20,23 +31,52 @@ const did = (deed: string) => {
   window.__deeds = [...(window.__deeds ?? []), deed];
 };
 
-type File = { id: string; name: string; size: string; children?: File[] };
-const files: File[] = [
-  { id: "fotos", name: "Fotos", size: "", children: [{ id: "front", name: "Ansicht Front Eiche.jpg", size: "4,2 MB" }] },
-  { id: "angebot", name: "Angebot 2026-118.pdf", size: "312 KB" },
-  { id: "aufmass", name: "Aufmaß Küche Lindqvist.dxf", size: "1,8 MB" },
-];
-
 const search = new URLSearchParams(location.search);
 const tree = search.has("tree");
 const plain = search.has("plain");
 const inner = search.has("inner");
+const nested = search.has("nested");
+const virtual = search.has("virtual");
+
+const start: File[] = virtual
+  ? Array.from({ length: 300 }, (_, index) => {
+      const number = String(index + 1).padStart(3, "0");
+      return { id: `file-${number}`, name: `Datei ${number}.pdf`, size: "12 KB" };
+    })
+  : [
+      { id: "fotos", name: "Fotos", size: "", children: [{ id: "front", name: "Ansicht Front Eiche.jpg", size: "4,2 MB" }] },
+      { id: "angebot", name: "Angebot 2026-118.pdf", size: "312 KB" },
+      { id: "aufmass", name: "Aufmaß Küche Lindqvist.dxf", size: "1,8 MB" },
+    ];
+const [files, setFiles] = createSignal(start);
+let trashing: (() => void)[] = [];
+window.__files = {
+  rename: (id, name) => setFiles((all) => all.map((file) => (file.id === id ? { ...file, name } : file))),
+  lock: (id) => setFiles((all) => all.map((file) => (file.id === id ? { ...file, locked: true } : file))),
+  remove: (id) => setFiles((all) => all.filter((file) => file.id !== id)),
+  rotate: () => setFiles(([first, ...rest]) => (first ? [...rest, first] : [])),
+  finish: () => {
+    for (const done of trashing) done();
+    trashing = [];
+  },
+};
 
 // the page's own key: U uploads, wherever the focus is but a field
 document.addEventListener("keydown", (event) => {
   if (event.defaultPrevented || event.key !== "u" || (event.target instanceof Element && event.target.closest("input"))) return;
   did("page:u");
 });
+
+/** A table of its own inside a cell, with deeds of its own. */
+const Inside = () => (
+  <Table
+    label="Inhalt"
+    rows={[{ id: "innen", name: "Innen.txt" }]}
+    rowKey={(file) => file.id}
+    columns={[{ title: "Datei", cell: (file) => file.name }]}
+    menu={(file) => [{ label: "Innen öffnen", icon: "external-link", onClick: () => did(`inner:${file.id}`) }]}
+  />
+);
 
 const root = document.getElementById("root");
 if (!root) throw new Error("table-deeds: #root is missing");
@@ -48,8 +88,9 @@ render(() => {
         <Input label="Notiz" />
         <Table
           label="Dateien"
-          rows={files}
+          rows={files()}
           rowKey={(file) => file.id}
+          virtual={virtual ? { restoreKey: "table-deeds" } : undefined}
           open={plain ? undefined : (file) => ({ href: `#open=${file.id}` })}
           columns={[
             { title: "Name", rest: true, width: { min: 200, default: 320 }, cell: (file) => file.name },
@@ -68,9 +109,10 @@ render(() => {
                   },
                 ]
               : []),
+            ...(nested ? [{ title: "Inhalt", width: { fixed: 260 }, cell: (file: File) => (file.id === "fotos" ? <Inside /> : "") }] : []),
           ]}
           menu={(file) => [
-            { label: "Öffnen", icon: "external-link", onClick: () => did(`open:${file.id}`) },
+            { label: "Öffnen", icon: "external-link", onClick: () => did(`open:${file.name}`) },
             { label: "Herunterladen", icon: "download", onClick: () => did(`download:${file.id}`) },
             "separator",
             {
@@ -78,6 +120,7 @@ render(() => {
               icon: "pencil",
               keys: "F2",
               key: "F2",
+              disabled: file.locked,
               onClick: () => (file.id === "aufmass" ? Promise.reject(new Error("gesperrt")) : did(`rename:${file.id}`)),
             },
             { label: "Duplizieren", icon: "copy", onClick: () => did(`duplicate:${file.id}`) },
@@ -87,7 +130,10 @@ render(() => {
               danger: true,
               keys: "Entf",
               key: "Delete",
-              onClick: () => new Promise<void>((done) => setTimeout(() => done(did(`trash:${file.id}`)), 300)),
+              onClick: () => {
+                did(`trash:${file.id}`);
+                return new Promise<void>((done) => trashing.push(done));
+              },
             },
           ]}
           phone={(file) => ({ lines: [file.name, file.size || "Ordner"] })}

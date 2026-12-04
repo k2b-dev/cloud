@@ -154,7 +154,9 @@ test("a right-click on a row opens the same menu at the pointer, and another row
     await page.waitForFunction(() => document.querySelector("tbody tr[data-menu-open]")?.textContent?.includes("Aufmaß"));
     expect(await page.locator("tbody tr[data-menu-open]").count()).toBe(1);
     await menu(page).getByRole("menuitem", { name: "In den Papierkorb" }).click();
-    await page.waitForFunction(() => window.__deeds?.includes("trash:aufmass"));
+    // a deed that runs keeps the menu open until it is done, as everywhere
+    await page.evaluate(() => window.__files?.finish());
+    await menu(page).waitFor({ state: "hidden" });
     expect([await deeds(page), await page.evaluate(() => location.hash)]).toEqual([["trash:aufmass"], ""]);
   });
 });
@@ -182,10 +184,13 @@ test("the keys: Shift+F10 opens the menu, F2 and Delete run once at a time on th
     await page.keyboard.press("u");
     // with Shift, Ctrl or a letter the row's keys stay out of it
     await page.keyboard.press("Shift+Delete");
-    await page.waitForFunction(() => window.__deeds?.includes("trash:angebot"));
-    await page.waitForTimeout(400);
-    expect(await deeds(page)).toEqual(["rename:angebot", "page:u", "trash:angebot"]);
-    expect(await row(page, "Angebot").getAttribute("data-pending")).toBe(null);
+    expect(await deeds(page)).toEqual(["rename:angebot", "trash:angebot", "page:u"]);
+    // once the deed is done, the key starts it again
+    await page.evaluate(() => window.__files?.finish());
+    await page.waitForFunction(() => !document.querySelector("tbody tr[data-pending]"));
+    await page.keyboard.press("Delete");
+    expect(await deeds(page)).toEqual(["rename:angebot", "trash:angebot", "page:u", "trash:angebot"]);
+    await page.evaluate(() => window.__files?.finish());
     // a deed that fails says so
     await row(page, "Aufmaß").locator(".k2-row-open").focus();
     await page.keyboard.press("F2");
@@ -194,8 +199,7 @@ test("the keys: Shift+F10 opens the menu, F2 and Delete run once at a time on th
     await page.getByRole("textbox", { name: "Notiz" }).focus();
     await page.keyboard.press("F2");
     await page.keyboard.press("Delete");
-    await page.waitForTimeout(400);
-    expect(await deeds(page)).toEqual(["rename:angebot", "page:u", "trash:angebot"]);
+    expect(await deeds(page)).toEqual(["rename:angebot", "trash:angebot", "page:u", "trash:angebot"]);
     expect(await page.evaluate(() => location.hash)).toBe("");
   });
 });
@@ -215,9 +219,7 @@ test("in levels the row takes the focus: it names Shift+F10, its keys run there,
       await page.keyboard.press("Shift+F10");
       await menu(page).getByRole("menuitem", { name: "Duplizieren" }).click();
       await menu(page).waitFor({ state: "hidden" });
-      await page.waitForFunction(() => window.__deeds?.includes("trash:aufmass"));
-      // the trash takes a moment, so it may land before or after the menu's entry
-      expect([...(await deeds(page))].sort()).toEqual(["duplicate:aufmass", "rename:angebot", "trash:aufmass"]);
+      expect(await deeds(page)).toEqual(["rename:angebot", "trash:aufmass", "duplicate:aufmass"]);
       await page.waitForFunction(() => document.activeElement?.textContent?.includes("Aufmaß"));
     },
     { search: "?tree" },
@@ -296,10 +298,13 @@ test("a finger held on a field in a cell opens no row menu", async () => {
     async (page) => {
       const box = await page.getByRole("textbox", { name: "Neuer Name" }).boundingBox();
       if (!box) throw new Error("no field");
+      // the clock runs well past core's hold before the finger lifts, whatever the machine's speed
+      await page.clock.install();
       const cdp = await page.context().newCDPSession(page);
       try {
         await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: box.x + 20, y: box.y + box.height / 2 }] });
-        await noMenu(page);
+        await page.clock.runFor(2000);
+        expect(await menu(page).count()).toBe(0);
         await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
       } finally {
         await cdp.detach();
@@ -327,8 +332,8 @@ test("390 with a keyboard and a pointer: the phone's rows name Shift+F10, show t
       await page.waitForFunction(() => document.activeElement?.closest(".k2-row")?.textContent?.includes("Angebot"));
       await page.keyboard.press("F2");
       await page.keyboard.press("Delete");
-      await page.waitForFunction(() => window.__deeds?.includes("trash:angebot"));
       expect(await deeds(page)).toEqual(["rename:angebot", "trash:angebot"]);
+      expect(await phone.getAttribute("data-pending")).toBe("");
       // the pointer over a row shows its "…", which opens the menu
       await hoverInPlace(phoneRow(page, "Aufmaß"));
       const more = phoneRow(page, "Aufmaß").locator("[data-row-deeds]");
@@ -386,5 +391,139 @@ test("390: a finger held on a row opens its deeds", async () => {
       expect(await deeds(page)).toEqual(["rename:angebot"]);
     },
     { width: 390, touch: true },
+  );
+});
+
+test("while a row's menu is open its entries follow the row's data, a new order keeps it on its row, and a removed row closes it", async () => {
+  await withPage(async (page) => {
+    await row(page, "Angebot").click({ button: "right", position: { x: 300, y: 10 } });
+    await menu(page).getByRole("menuitem", { name: "Umbenennen" }).waitFor();
+    // a new name and an entry that turned disabled reach the open menu
+    await page.evaluate(() => {
+      window.__files?.rename("angebot", "Angebot final.pdf");
+      window.__files?.lock("angebot");
+    });
+    await page.waitForFunction(() =>
+      document.querySelector('[role=menu] [role=menuitem][aria-disabled="true"]')?.textContent?.includes("Umbenennen"),
+    );
+    // a new order keeps the menu on its row
+    await page.evaluate(() => window.__files?.rotate());
+    await settled(page);
+    expect(await page.locator("tbody tr[data-menu-open]").textContent()).toContain("Angebot final.pdf");
+    await menu(page).getByRole("menuitem", { name: "Öffnen" }).click();
+    await menu(page).waitFor({ state: "hidden" });
+    expect(await deeds(page)).toEqual(["open:Angebot final.pdf"]);
+    // the row goes while its menu is open: the menu goes with it
+    await row(page, "Aufmaß").click({ button: "right", position: { x: 300, y: 10 } });
+    await menu(page).getByRole("menuitem", { name: "Duplizieren" }).waitFor();
+    await page.evaluate(() => window.__files?.remove("aufmass"));
+    await menu(page).waitFor({ state: "hidden" });
+    expect(await page.locator("tbody tr[data-menu-open]").count()).toBe(0);
+  });
+});
+
+test("a deed a key started runs once per row, also when the table turns into the phone's list meanwhile", async () => {
+  await withPage(async (page) => {
+    await row(page, "Angebot").locator(".k2-row-open").focus();
+    await page.keyboard.press("Delete");
+    await page.setViewportSize({ width: 390, height: 800 });
+    const phone = phoneRow(page, "Angebot");
+    await phone.waitFor();
+    await settled(page);
+    expect(await phone.getAttribute("data-pending")).toBe("");
+    await phone.locator(".k2-row-open").focus();
+    await page.keyboard.press("Delete");
+    expect(await deeds(page)).toEqual(["trash:angebot"]);
+    await page.evaluate(() => window.__files?.finish());
+    await page.waitForFunction(() => !document.querySelector(".k2-table-phone .k2-row[data-pending]"));
+    await page.keyboard.press("Delete");
+    expect(await deeds(page)).toEqual(["trash:angebot", "trash:angebot"]);
+    await page.evaluate(() => window.__files?.finish());
+  });
+});
+
+test("in a virtual table the menu keeps its row while the list scrolls far away, and gives the focus back to it", async () => {
+  await withPage(
+    async (page) => {
+      await row(page, "Datei 003.pdf").click({ button: "right", position: { x: 300, y: 10 } });
+      await menu(page).getByRole("menuitem", { name: "Umbenennen" }).waitFor();
+      await page.evaluate(() => {
+        let at = document.querySelector("tbody tr")?.parentElement ?? null;
+        while (at && !(at.scrollHeight > at.clientHeight + 10 && /auto|scroll/.test(getComputedStyle(at).overflowY))) at = at.parentElement;
+        if (!at) throw new Error("no scroller");
+        at.scrollTop = at.scrollHeight;
+      });
+      await page.waitForFunction(() => [...document.querySelectorAll("tbody tr")].some((row) => row.textContent?.includes("Datei 300")));
+      // the menu's row stays, still marked as the menu's
+      expect(await row(page, "Datei 003.pdf").getAttribute("data-menu-open")).toBe("");
+      await menu(page).getByRole("menuitem", { name: "Umbenennen" }).click();
+      await menu(page).waitFor({ state: "hidden" });
+      expect(await deeds(page)).toEqual(["rename:file-003"]);
+      await page.waitForFunction(() => document.activeElement?.closest("tr")?.textContent?.includes("Datei 003"));
+    },
+    { search: "?virtual" },
+  );
+});
+
+test("in a virtual table the arrows move between rows that open nothing, onto the row and never onto its '…'", async () => {
+  await withPage(
+    async (page) => {
+      await page.getByRole("textbox", { name: "Notiz" }).focus();
+      await page.keyboard.press("Tab");
+      await page.waitForFunction(
+        () => document.activeElement?.matches("tbody tr") && document.activeElement.textContent?.includes("Datei 001"),
+      );
+      await page.keyboard.press("ArrowDown");
+      await page.waitForFunction(
+        () => document.activeElement?.matches("tbody tr") && document.activeElement.textContent?.includes("Datei 002"),
+      );
+      await page.keyboard.press("F2");
+      expect(await deeds(page)).toEqual(["rename:file-002"]);
+    },
+    { search: "?virtual&plain" },
+  );
+});
+
+test("a table inside a row keeps its own presses and keys: one menu opens, its own", async () => {
+  await withPage(
+    async (page) => {
+      const inside = page.locator("table table tbody tr").filter({ hasText: "Innen.txt" });
+      await inside.click({ button: "right" });
+      await menu(page).getByRole("menuitem", { name: "Innen öffnen" }).waitFor();
+      expect(await menu(page).count()).toBe(1);
+      expect(await page.locator("tr[data-menu-open]").count()).toBe(1);
+      await menu(page).getByRole("menuitem", { name: "Innen öffnen" }).click();
+      await menu(page).waitFor({ state: "hidden" });
+      expect(await deeds(page)).toEqual(["inner:innen"]);
+      // the row around it keeps its own menu elsewhere
+      await row(page, "Fotos").click({ button: "right", position: { x: 100, y: 10 } });
+      await menu(page).getByRole("menuitem", { name: "Duplizieren" }).click();
+      await menu(page).waitFor({ state: "hidden" });
+      expect(await deeds(page)).toEqual(["inner:innen", "duplicate:fotos"]);
+    },
+    { search: "?nested" },
+  );
+});
+
+test("a finger held on a table inside a row opens its menu alone", async () => {
+  // Playwright drives WebKit touch only as a whole tap; a held finger needs Chromium's touch input
+  if (browserName !== "chromium") return;
+  await withPage(
+    async (page) => {
+      const box = await page.locator("table table tbody tr").filter({ hasText: "Innen.txt" }).boundingBox();
+      if (!box) throw new Error("no row");
+      const cdp = await page.context().newCDPSession(page);
+      try {
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: box.x + 20, y: box.y + box.height / 2 }] });
+        await page.getByRole("menuitem", { name: "Innen öffnen" }).waitFor();
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      } finally {
+        await cdp.detach();
+      }
+      await settled(page);
+      expect(await menu(page).count()).toBe(1);
+      expect(await page.getByRole("menuitem", { name: "Duplizieren" }).count()).toBe(0);
+    },
+    { search: "?nested", touch: true },
   );
 });

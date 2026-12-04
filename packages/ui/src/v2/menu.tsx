@@ -4,7 +4,6 @@ import {
   createEffect,
   createMemo,
   createSignal,
-  createUniqueId,
   DEV,
   For,
   type JSX,
@@ -70,8 +69,9 @@ export type MenuItem = {
    * The key that runs the entry while the thing the menu belongs to has the focus (a `Table` row's link, or the row),
    * as `KeyboardEvent.key` names it, such as "F2" or "Delete"; name it in `keys` too ("Entf"). Only a named key without
    * Ctrl, Alt, Cmd or Shift, never one that moves or opens (arrows, Home, End, Page Up and Down, Enter, Tab, Escape) nor
-   * a letter, which stays the page's (such as "U"). It runs `onClick` once per press, not again while that runs, and a
-   * failure says so in a toast.
+   * a letter, which stays the page's (such as "U"). It runs `onClick` once per press, not again for the same row while
+   * a Promise it returned runs, and a failure says so in a toast. A Promise that never settles keeps the key waiting on
+   * that row; a deed that may hang gives itself a timeout.
    */
   key?: string;
   /**
@@ -991,54 +991,72 @@ const MenuContext = (props: MenuContextProps) => {
 /** What a field is: it keeps the browser's own menu (cut, paste, spelling) and its keys. */
 const fields = "input, textarea, select, [contenteditable]:not([contenteditable='false'])";
 
-/** Where a row's focus stands: the row itself where it takes the focus, else its link or button that opens it. */
-const focusOf = (row: HTMLElement) => (row.hasAttribute("tabindex") ? row : (row.querySelector<HTMLElement>(".k2-row-open") ?? undefined));
+/**
+ * Where a row's focus stands (internal: `Table`'s rows, its virtual moves and `RowsMenu`): the row itself where it
+ * takes the focus, else its link or button that opens it, else a row inside that takes the focus (a phone's row in
+ * its virtual place). Never the "…", which is the pointer's only.
+ */
+export const rowFocus = (row: Element): HTMLElement | undefined =>
+  ((row.matches("[tabindex]") ? row : row.querySelector(".k2-row-open, .k2-row[tabindex]")) as HTMLElement | undefined) ?? undefined;
+
+/** A table's row as `RowsMenu` meets it: its stable key and the element that shows it where the event came from. */
+export type DeedsRow = { key: string; element: HTMLElement };
 
 /**
  * The menu of a table's rows (internal to `Table menu`): one menu and one set of listeners for all rows of a table
  * and of its phone list, not a menu on each row. A right-click or a long press on a row opens the row's deeds at the
  * pointer, its "…" (`data-row-deeds`) beside it, Shift+F10 on the row's focus at its "…" (also in WebKit, which sends
  * no context menu event for it). An entry's `key` runs it there. Only the row's focus takes these keys: a control, a
- * field or an overlay in a cell keeps its own; a field keeps the browser's menu too. The row whose menu is open carries
- * `data-menu-open`, and a closing menu gives the focus back to the row's focus.
+ * field or an overlay in a cell keeps its own; a field keeps the browser's menu too.
+ *
+ * The menu belongs to a row's key, not to its element: its entries follow the row's data while it is open (a new name,
+ * an entry that turned disabled), it stands for the row that shows the key now (a virtual list keeps that row while the
+ * focus is in the menu), and it closes once the key has no deeds any more (the row was removed). The focus a closing
+ * menu gives back goes to the row's focus while the row is there; where the focus goes after a removed row is the
+ * list's own rule. A deed that a key started runs once per row at a time, also across the table and the phone list; a
+ * Promise that never settles keeps its key waiting (give the deed its own timeout where that matters).
  */
 export const RowsMenu = (props: {
   /** Where the rows stand: the table, and its phone list once it shows. */
   areas: readonly HTMLElement[];
-  /** The row an element stands in and that row's deeds; none outside a row, or for a row without deeds. */
-  rowOf: (element: Element) => { row: HTMLElement; deeds: readonly MenuEntry[] } | undefined;
+  /** The row an element stands in; none outside a row of this table (also in a table or a menu area inside one). */
+  rowOf: (element: Element) => DeedsRow | undefined;
+  /** A row's deeds now, read reactively; none once the row is gone. */
+  deedsOf: (key: string) => readonly MenuEntry[] | undefined;
+  /** The element that shows the row of a key now, if any. */
+  elementOf: (key: string) => HTMLElement | undefined;
+  /** The row whose menu is open, for its look (`data-menu-open`). */
+  onOpen: (key: string | undefined) => void;
+  /** The rows that run a deed a key started, for their look (`data-pending`). */
+  onPending: (keys: ReadonlySet<string>) => void;
 }) => {
   const t = useOverlayMessages();
   const toast = useToast();
-  const back = createUniqueId();
-  const [deeds, setDeeds] = createSignal<readonly MenuEntry[]>([]);
-  let aimed: HTMLElement | undefined;
-  let open = false;
-  // the row the event in hand belongs to has deeds (read by core as the area's `disabled`)
+  const [aimed, setAimed] = createSignal<string>();
+  const [open, setOpen] = createSignal(false);
+  const entries = createMemo(() => {
+    const key = aimed();
+    return key === undefined ? [] : (props.deedsOf(key) ?? []);
+  });
+  // the row that event in hand belongs to has deeds (read by core as the area's `disabled`)
   let ready = false;
-  const level = useMenuLevels(() => ({
-    onOpenChange: (now: boolean) => {
-      open = now;
-      aimed?.toggleAttribute("data-menu-open", now);
-    },
-  }));
+  const level = useMenuLevels(() => ({ onOpenChange: setOpen }));
+  createEffect(() => props.onOpen(open() ? aimed() : undefined));
+  // a row that is gone takes its menu with it: nothing in it acts on that row any more
+  createEffect(() => {
+    if (open() && !entries().length) level.close();
+  });
   /** Makes the row of `target` the menu's; false outside a row with deeds and in a field. */
   const aim = (target: EventTarget | null) => {
-    const found = target instanceof Element && !target.closest(fields) ? props.rowOf(target) : undefined;
-    if (!found) return false;
-    if (found.row !== aimed) {
-      if (aimed) focusOf(aimed)?.removeAttribute("data-deeds-back");
-      aimed?.removeAttribute("data-menu-open");
-      aimed = found.row;
-      focusOf(aimed)?.setAttribute("data-deeds-back", back);
-      if (open) aimed.setAttribute("data-menu-open", "");
-    }
-    setDeeds(found.deeds);
+    const row = target instanceof Element && !target.closest(fields) ? props.rowOf(target) : undefined;
+    if (!row || !props.deedsOf(row.key)?.length) return false;
+    setAimed(row.key);
     return true;
   };
-  const running = new WeakMap<HTMLElement, Set<string>>();
-  /** As a click in the menu: once at a time, and a failure says so (a Promise marks the row busy while it runs). */
-  const run = (row: HTMLElement, entry: MenuItem, key: string) => {
+  const running = new Map<string, Set<string>>();
+  const pending = () => props.onPending(new Set(running.keys()));
+  /** As a click in the menu: once per row at a time, and a failure says so. */
+  const run = (row: string, entry: MenuItem, key: string) => {
     const busy = running.get(row) ?? new Set<string>();
     if (busy.has(key)) return;
     const failed = () => void toast(t().deedFailed({ deed: entry.label }), { status: "bad" });
@@ -1051,30 +1069,32 @@ export const RowsMenu = (props: {
     if (!(result instanceof Promise)) return;
     busy.add(key);
     running.set(row, busy);
-    row.setAttribute("data-pending", "");
+    pending();
     result.catch(failed).finally(() => {
       busy.delete(key);
-      if (!busy.size) row.removeAttribute("data-pending");
+      if (!busy.size) running.delete(row);
+      pending();
     });
   };
   const keys = (event: KeyboardEvent) => {
     if (event.defaultPrevented || !(event.target instanceof HTMLElement)) return;
-    const found = props.rowOf(event.target);
-    if (!found || focusOf(found.row) !== event.target) return;
+    const row = props.rowOf(event.target);
+    const deeds = row && props.deedsOf(row.key);
+    if (!row || !deeds?.length || rowFocus(row.element) !== event.target) return;
     if (event.key === "F10" && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
       // one menu: the browser that sends a context menu event for these keys sends none now
       event.preventDefault();
-      const dots = found.row.querySelector<HTMLElement>("[data-row-deeds]");
+      const dots = row.element.querySelector<HTMLElement>("[data-row-deeds]");
       // a context menu event that no pointer sent opens the menu at its target, with the focus on the first entry
       (dots?.getClientRects().length ? dots : event.target).dispatchEvent(
         new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
       );
       return;
     }
-    const entry = entryForKey(event, found.deeds);
+    const entry = entryForKey(event, deeds);
     if (!entry?.key) return;
     event.preventDefault();
-    if (!event.repeat) run(found.row, entry, entry.key);
+    if (!event.repeat) run(row.key, entry, entry.key);
   };
   /** The "…": the menu opens below its end, as from the pointer there. */
   const dots = (event: MouseEvent) => {
@@ -1107,14 +1127,23 @@ export const RowsMenu = (props: {
       });
     }
   });
-  onCleanup(() => {
-    if (aimed) focusOf(aimed)?.removeAttribute("data-deeds-back");
-    aimed?.removeAttribute("data-menu-open");
-  });
+  /** The element of the menu's row now: what the page layer stands for, and where the focus goes back. */
+  const origin = () => {
+    const key = aimed();
+    return key === undefined ? undefined : props.elementOf(key);
+  };
   return (
-    <PageLayer from={() => props.areas[0]}>
-      <level.Popup class="k2-menu" data-k2-part="Menu" collisionPadding={edgeRoom} finalFocus={`[data-deeds-back="${back}"]`}>
-        <Entries level={level} entries={deeds()} />
+    <PageLayer from={origin}>
+      <level.Popup
+        class="k2-menu"
+        data-k2-part="Menu"
+        collisionPadding={edgeRoom}
+        finalFocus={() => {
+          const row = origin();
+          return row && rowFocus(row);
+        }}
+      >
+        <Entries level={level} entries={entries()} />
       </level.Popup>
     </PageLayer>
   );

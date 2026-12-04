@@ -765,8 +765,12 @@ link, or the row itself where it opens nothing. An entry's `key` ("F2",
 "Delete") runs it there, once at a time, and a failure shows a toast; name
 it in `keys` ("Entf"). A field in a cell keeps the browser's menu and its
 keys; a control or a dialog in a cell keeps its keys. The phone's rows work
-the same. All rows share one menu. Not a `Menu` in a cell of its own: that
-stands on every row and reaches neither keys nor long press.
+the same. All rows share one menu. The open menu belongs to the row's
+`rowKey`: its entries follow the row's data, a virtual table keeps its row,
+and it closes when the row goes. A key's deed runs once per row, also across
+the table and the phone's rows. A table inside a row keeps its own menu. Not
+a `Menu` in a cell of its own: that stands on every row and reaches neither
+keys nor long press.
 
 A large table (Grids, a work list) adds, all optional: `rowKey(row)` (needed
 for the next three), `select: { selected, onChange, all, row, unavailable? }` (a box

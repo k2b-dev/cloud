@@ -434,12 +434,16 @@ export const useVirtualRows = (options: {
       };
       const focusIn = (event: FocusEvent) => {
         const row = owner(event.target);
-        if (!row) return;
+        // the focus landed outside the rows: a pin kept for a closing popup goes now
+        if (!row) return setFocus(undefined);
         const index = Number(row.dataset.virtualIndex);
         setFocus({ index, key: options.key?.(index) });
       };
       const focusOut = (event: FocusEvent) => {
         if (recycling || owner(event.relatedTarget)) return;
+        // A row's popup closes: its focus goes back to the row only after the popup is gone, so the row stays until
+        // the focus lands somewhere.
+        if (!event.relatedTarget && event.target instanceof Element && !root.contains(event.target) && owner(event.target)) return;
         // A keyed move can blur a still-mounted control. Let its owner restore it before dropping the focus pin.
         queueMicrotask(() => {
           if (!owner(document.activeElement)) setFocus(undefined);
