@@ -134,7 +134,9 @@ const AttachmentPicker = (props: Props) => {
       <Show when={(list.data() ?? []).length > 0}>
         <Section title={t().reuseExisting} level={3}>
           <For each={list.data() ?? []}>
-            {(att) => <Row lines={[att.filename]} icon={fileIcon(att)} time={formatBytes(att.sizeBytes, locale())} onOpen={() => pick(att)} />}
+            {(att) => (
+              <Row lines={[att.filename]} icon={fileIcon(att)} time={formatBytes(att.sizeBytes, locale())} onOpen={() => pick(att)} />
+            )}
           </For>
         </Section>
       </Show>
