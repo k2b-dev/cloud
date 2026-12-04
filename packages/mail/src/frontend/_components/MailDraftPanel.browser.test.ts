@@ -284,8 +284,16 @@ for (const width of [1440, 390])
         for (const edge of [...edges.left, ...edges.right]) expect(edge).toBeCloseTo(16, 0);
         // On wide screens To follows the intent in the same row; phones put it on its own row.
         if (width === 390) expect(edges.to).toBeCloseTo(16, 0);
+        const toolbarGap = await frame.locator(".mail-inline-draft-foot").evaluate((footer) => {
+          const buttons = Array.from(footer.querySelectorAll(".mail-inline-draft-tools button")).filter(
+            (button) => button.getClientRects().length > 0,
+          );
+          const toolsRight = Math.max(...buttons.map((button) => button.getBoundingClientRect().right));
+          return footer.querySelector(".mail-inline-draft-status")!.getBoundingClientRect().left - toolsRight;
+        });
+        expect(toolbarGap).toBeGreaterThanOrEqual(0);
         if (process.env.ASSISTANT_SCREENSHOT_DIR)
-          await page.screenshot({ path: `${process.env.ASSISTANT_SCREENSHOT_DIR}/mail-draft-light-${width}.png` });
+          await page.screenshot({ animations: "disabled", path: `${process.env.ASSISTANT_SCREENSHOT_DIR}/mail-draft-light-${width}.png` });
         const saved = page.waitForResponse(
           (response) => response.url().endsWith("/drafts/Draft1") && response.request().method() === "PUT",
         );
@@ -314,14 +322,22 @@ for (const width of [1440, 390])
           attachments: [{ id: "Att001" }],
         });
         if (process.env.ASSISTANT_SCREENSHOT_DIR)
-          await page.screenshot({ path: `${process.env.ASSISTANT_SCREENSHOT_DIR}/mail-draft-sent-light-${width}.png` });
+          await page.screenshot({
+            animations: "disabled",
+            path: `${process.env.ASSISTANT_SCREENSHOT_DIR}/mail-draft-sent-light-${width}.png`,
+          });
         await frame.getByRole("button", { name: "Undo", exact: true }).click();
         await frame.getByRole("button", { name: "Send", exact: true }).waitFor();
         await frame.getByRole("textbox", { name: "Message body", exact: true }).waitFor();
         expect(cancelled).toBe(true);
         expect(sends).toHaveLength(1);
-        if (process.env.ASSISTANT_SCREENSHOT_DIR)
-          await page.screenshot({ path: `${process.env.ASSISTANT_SCREENSHOT_DIR}/mail-draft-undo-light-${width}.png` });
+        if (process.env.ASSISTANT_SCREENSHOT_DIR) {
+          await frame.getByRole("button", { name: "Send", exact: true }).and(frame.locator(":enabled")).waitFor();
+          await page.screenshot({
+            animations: "disabled",
+            path: `${process.env.ASSISTANT_SCREENSHOT_DIR}/mail-draft-undo-light-${width}.png`,
+          });
+        }
         expect(errors).toEqual([]);
       } catch (error) {
         throw new AggregateError([error, ...errors], (await page.locator("body").textContent()) ?? "Mail provider failed");

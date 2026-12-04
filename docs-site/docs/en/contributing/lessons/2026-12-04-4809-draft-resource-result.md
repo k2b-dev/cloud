@@ -11,6 +11,9 @@ tint that reader's full width. In the standalone draft panel those assumptions
 put text at the frame edge. The browser guard uses the real panel-page styles
 and a suggestion draft, measures the 16 px content edge in both engines, and
 keeps the send/Undo path in the same frame.
+The toolbar must reserve its controls' full width; only the neighbouring status
+text may shorten. Measuring the last real button catches a shrinking wrapper
+whose children otherwise overlap that status.
 
 Stored result labels belong to the chat snapshot; current provider reads belong
 to the mounted card and resource tab. Integration checks that snapshot loading

@@ -1898,6 +1898,10 @@
   margin-inline: 0;
   padding-inline: var(--mail-compose-inset);
 }
+/* Controls keep their width; only the neighbouring suggestion/status text may shorten. */
+.k2b-ui .mail-draft-panel .mail-inline-draft-tools {
+  flex-shrink: 0;
+}
 
 /* The scroller keeps its scrollbar's room, so text never moves when the scrollbar appears. */
 .k2b-ui .mail-reader-scroll {
