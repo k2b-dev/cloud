@@ -27,13 +27,18 @@ Applications and Code now use one installation-wide RSQL connection:
 Application database connection**. The same fields are also available under
 **Code → Limits**, or with `cld admin settings set`. For the token, use
 `--from <file|->`; never put credentials in command arguments. No Cloud
-environment variable is introduced. The image and platform client use RSQL 1.3.0.
-Upgrade the RSQL server to 1.3.0 for safe concurrent namespace copies, imports and deletions.
+environment variable is introduced. **RSQL 1.3.0 is a hard minimum: upgrade
+the RSQL server before upgrading Cloud.** The image and platform client use
+1.3.0. Protected database creation refuses servers that do not confirm FTS
+overwriting; it does not continue with unprotected content.
 Applications can also enable FTS overwriting when creating their databases
 and finish committed erasures through the app-bound `purge()` operation.
 See [application databases](/en/docs/platform/application-databases) for
 completion errors and the requirement to enable FTS protection before writing
-protected contents. Upgrading the server alone does not erase older FTS residue.
+protected contents. Existing bases created without protection can retain older
+FTS residue. Upgrading the server or enabling protection later does not erase
+that residue; storage completion can remain refused until the authorized
+erasure path rebuilds the affected search indexes.
 
 Upgrade all Core replicas and the platform together before deploying apps that
 consume the [application database API](/en/docs/platform/application-databases).

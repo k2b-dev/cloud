@@ -4,6 +4,7 @@ import { type ServiceAccount, ServiceAccountSchema, type User } from "@k2b/cloud
 import type { LiveViewer } from "@k2b/cloud/events";
 import { createAppEventTestHarness, createLiveEngine, createMemoryLiveTopic } from "@k2b/cloud/events/testing";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
+import { connectRsql } from "@k2b/cloud/services/rsql";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
 import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
@@ -26,7 +27,7 @@ import { cleanBaseBackups, createBase, deleteBase, getBase, listBases, restoreBa
 import { acknowledgeChanges, publishStoreChanges } from "./change-delivery";
 import { CHANGE_BATCH, deliverChanges, startV2Changes, stopV2Changes, sweepPage } from "./changes";
 import { people } from "./people";
-import { attemptObject, PlatformHost } from "./platform-store";
+import { attemptObject, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 import { createRecord, deleteRecord, getRecord, recordPage, recordTitles, updateRecord } from "./records";
 import { addTable, changeFields, previewFields, removeTable, renameTable, setGroups, tableConfig } from "./tables";
 import { installPurgeGuard } from "./trash-contracts";
@@ -224,6 +225,12 @@ describe("Grids v2 base directory", () => {
       await expect(host.finishErasure(imported, AbortSignal.timeout(5000))).rejects.toMatchObject({ code: "fts_residue" });
       expect((await GridsBase.open(await host.open(imported), frozenClock())).schema.tables[0]?.name).toBe("notes");
       await expect(host.finishErasure(id, AbortSignal.abort())).rejects.toMatchObject({ code: "unavailable" });
+      const old = await connectRsql(GRIDS_RSQL_BUDGETS).database(`${id}:legacy`);
+      expect((await old.create(1048576, 30000, { ftsSecureDelete: false })).ok).toBe(true);
+      expect((await old.query.exec({ sql: "CREATE VIRTUAL TABLE search USING fts5(value)" })).ok).toBe(true);
+      expect((await old.query.exec({ sql: "INSERT INTO search VALUES ('old unprotected value')" })).ok).toBe(true);
+      await expect(host.finishErasure(`${id}:legacy`, AbortSignal.timeout(5000))).rejects.toMatchObject({ code: "fts_purge_disabled" });
+      await expect(host.finishErasure(`${id}:absent`, AbortSignal.timeout(5000))).rejects.toMatchObject({ code: "not_found" });
     } finally {
       await host.remove(id);
     }

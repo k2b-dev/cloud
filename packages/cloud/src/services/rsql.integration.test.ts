@@ -4,7 +4,7 @@ import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { requireInfraUrl, suiteFor, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../_internal/process-identity";
 import { sql } from "../runtime/clients";
-import { connectRsql } from "./rsql";
+import { connectRsql, RsqlCapabilityError } from "./rsql";
 import { migrateCodeRsqlNamespaces, migrateRsqlSchema } from "./rsql-migration";
 import { placedObjectsQuery } from "./rsql-namespace";
 import { encryptValue } from "./settings/crypto";
@@ -125,11 +125,15 @@ suiteFor(
     const copy = await app.database(copyId);
     const imported = await app.database(`${objectId}_imported`);
     try {
-      expect((await source.create(1048576, 15000, { ftsSecureDelete: true })).ok).toBe(true);
+      const created = await source.create(1048576, 15000, { ftsSecureDelete: true });
+      expect(created.ok).toBe(true);
+      if (created.ok) expect(created.data.config?.fts_secure_delete).toBe(true);
       expect((await imported.create(1048576, 15000, { ftsSecureDelete: true })).ok).toBe(true);
       expect((await source.query.exec({ sql: "CREATE VIRTUAL TABLE search USING fts5(value)" })).ok).toBe(true);
       expect((await source.query.exec({ sql: "INSERT INTO search VALUES ('erased')" })).ok).toBe(true);
-      expect((await source.configure(1048576, 15000, { ftsSecureDelete: true })).ok).toBe(true);
+      const resized = await source.configure(2097152, 15000, { ftsSecureDelete: true });
+      expect(resized.ok).toBe(true);
+      if (resized.ok) expect(resized.data.config).toMatchObject({ max_db_size: 2097152, fts_secure_delete: true });
       expect((await source.duplicate(copyId)).ok).toBe(true);
       const snapshot = await source.export();
       if (!snapshot.ok || !snapshot.data.body) throw new Error("No snapshot");
@@ -144,7 +148,7 @@ suiteFor(
       expect(unverified.ok).toBe(false);
       if (!unverified.ok) expect([unverified.status, unverified.error.error]).toEqual([409, "fts_residue"]);
       // Configuration replaces the complete settings; callers must repeat their storage option.
-      expect((await source.configure(1048576, 15000)).ok).toBe(true);
+      expect((await source.configure(1048576, 15000, { ftsSecureDelete: false })).ok).toBe(true);
       const reset = await source.purge();
       expect(reset.ok).toBe(false);
       if (!reset.ok) expect([reset.status, reset.error.error]).toEqual([409, "fts_purge_disabled"]);
@@ -156,6 +160,37 @@ suiteFor(
       await source.remove();
       await copy.remove();
       await imported.remove();
+    }
+  });
+  test("protected creation refuses servers that do not confirm the requested capability", async () => {
+    let response: object = { name: "old-server" };
+    let requests = 0;
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch() {
+        requests++;
+        return Response.json(response, { status: 201 });
+      },
+    });
+    try {
+      await writeKey("rsql.url", server.url.toString());
+      await writeKey("rsql.allowed_targets", ["127.0.0.1"]);
+      const database = await connection("rsql-capability").database(objectId);
+      for (const reply of [{ name: "old-server" }, { config: { fts_secure_delete: false } }]) {
+        response = reply;
+        await expect(database.create(1048576, 15000, { ftsSecureDelete: true })).rejects.toBeInstanceOf(RsqlCapabilityError);
+        await expect(database.create(1048576, 15000, { ftsSecureDelete: true })).rejects.toMatchObject({ code: "rsql_fts_unsupported" });
+      }
+      response = { config: { fts_secure_delete: true } };
+      expect((await database.create(1048576, 15000, { ftsSecureDelete: true })).ok).toBe(true);
+      // Old untyped callers cannot silently disable protection when changing only a quota.
+      const before = requests;
+      // @ts-expect-error configure requires an explicit storage policy, including for untyped clients.
+      expect(() => database.configure(2097152, 15000)).toThrow(TypeError);
+      expect(requests).toBe(before);
+    } finally {
+      await server.stop(true);
     }
   });
   test("adopted Code databases read through their original physical namespace", async () => {

@@ -1,4 +1,4 @@
-import { connectRsql, RsqlTransportError } from "@k2b/cloud/services/rsql";
+import { connectRsql, RsqlCapabilityError, RsqlTransportError } from "@k2b/cloud/services/rsql";
 import { unwrap } from "../engine/rsql-store";
 import { currentBackup } from "../engine/schema-change";
 import { type BaseStore, GRIDS_QUERY_BYTES, GridsDbError, type Host, type Result, type Statement } from "../engine/store";
@@ -37,6 +37,7 @@ const transport = async <T>(work: () => Promise<T>): Promise<T> => {
   try {
     return await work();
   } catch (error) {
+    if (error instanceof RsqlCapabilityError) throw new GridsDbError(error.message, "fts_protection_unavailable");
     if (error instanceof RsqlTransportError) throw new GridsDbError(error.code, error.code === "rsql_limit" ? "too_large" : "unavailable");
     throw error;
   }
@@ -160,7 +161,8 @@ export class PlatformHost implements Host {
       const result = await db.purge();
       if (!result.ok && (result.error.error === "fts_purge_disabled" || result.error.error === "fts_residue"))
         throw new GridsDbError(result.error.message, result.error.error);
-      unwrap(present(result), "unavailable");
+      if (!result.ok && result.status === 404) throw new GridsDbError("the erasure target no longer exists", "not_found");
+      unwrap(result, "unavailable");
     });
   }
 
