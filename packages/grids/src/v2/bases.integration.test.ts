@@ -188,6 +188,47 @@ describe("Grids v2 base directory", () => {
     await expect(GridsBase.open(store, frozenClock())).rejects.toMatchObject({ code: "trashed" });
   });
 
+  baseTest("FTS storage protection starts at creation; backups keep it and imports refuse unknown history", async () => {
+    const created = await createBase({ name: "FTS storage protection" }, anna.caller);
+    if (!created.ok) throw new Error(created.error.message);
+    const id = created.data.id;
+    const host = new PlatformHost(async () => 1_048_576);
+    try {
+      const base = await GridsBase.open(await host.open(id), frozenClock());
+      await applySchema(
+        base,
+        engineAnna,
+        {
+          version: base.schema.version,
+          tables: [{ name: "notes", label: "Notes", fields: [{ name: "text", type: "text" }], rules: { search: ["text"] } }],
+        },
+        { expectVersion: base.schema.version, backupName: "setup" },
+      );
+      const record = await base.insert(engineAnna, "notes", { text: "old search value" });
+      await base.update(engineAnna, "notes", record, { text: "current search value" });
+      expect(await base.store.query("SELECT rowid FROM notes_search WHERE notes_search MATCH ?", ["current"])).toEqual([{ rowid: record }]);
+      await host.finishErasure(id, AbortSignal.timeout(5000));
+      const backup = await base.store.duplicate("fts-protected");
+      await host.finishErasure(backup.name, AbortSignal.timeout(5000));
+      // The engine's restore reader selects the backup named by the committed schema change.
+      await base.store.transaction([
+        {
+          sql: "UPDATE grids_migrations SET report = json_set(report, '$.backup', ?) WHERE version = ?",
+          params: [backup.name, base.schema.version],
+        },
+      ]);
+      const next = await host.nextGeneration(id, attemptObject(id, 1, "fts-protected"));
+      await host.finishErasure(next, AbortSignal.timeout(5000));
+      const imported = `${id}:g2.fts-import`;
+      await host.importFile(imported, await base.store.exportFile());
+      await expect(host.finishErasure(imported, AbortSignal.timeout(5000))).rejects.toMatchObject({ code: "fts_residue" });
+      expect((await GridsBase.open(await host.open(imported), frozenClock())).schema.tables[0]?.name).toBe("notes");
+      await expect(host.finishErasure(id, AbortSignal.abort())).rejects.toMatchObject({ code: "unavailable" });
+    } finally {
+      await host.remove(id);
+    }
+  });
+
   baseTest("backup copies: every one is known, cleanups converge to one, and a lost reply after the commit is no failure", async () => {
     const created = await createBase({ name: "Sicherung" }, anna.caller);
     if (!created.ok) throw new Error(created.error.message);

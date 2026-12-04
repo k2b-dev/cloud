@@ -5,7 +5,7 @@ section: Platform services
 order: 537
 description: Use the installation's shared RSQL connection for app-owned SQLite databases.
 tags: [storage, sqlite, rsql, services]
-updated: 2026-12-01
+updated: 2026-12-04
 ---
 
 # Application databases
@@ -73,6 +73,25 @@ Quotas must be positive safe integers. Query timeouts must fit the connection's
 statement deadline. Namespaces use WAL, foreign keys and a busy timeout of at
 most five seconds. Removing an absent database returns RSQL's 404 result and
 also clears its placement; other failures retain placement for recovery.
+
+For databases whose contents will be erased under a retention policy, pass
+`{ ftsSecureDelete: true }` as the third argument to `create(bytes, timeoutMs,
+options)`. This enables RSQL's FTS overwriting before the first full-text index
+write. `configure(bytes, timeoutMs, options)` accepts the same option and
+replaces the settings: repeat `{ ftsSecureDelete: true }` on every configure
+call to keep it enabled. The default is false. Enabling it later does not
+erase previous FTS residue.
+
+After the application authorizes and commits an erasure, call
+`database.purge()` to finish RSQL's storage cleanup, including its WAL
+checkpoint. This keeps the database and its remaining rows. It uses the same
+app-bound placement, allowlist, statement deadline and cancellation signal as
+queries. Check the result before marking an erasure complete: retry
+`database_busy` or `sql_timeout`; `fts_purge_disabled` and `fts_residue` refuse
+completion. A successful SQL deletion alone does not establish that storage
+cleanup finished. Imported FTS segments have unverified protection history,
+including segments exported from RSQL, and can return `fts_residue` even in
+an opted-in target. RSQL 1.3.0 or later is required.
 
 `database.import(readableStream)` replaces an existing database of the calling
 application with a SQLite file. The application authorizes the operation and

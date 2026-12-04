@@ -29,6 +29,11 @@ Application database connection**. The same fields are also available under
 `--from <file|->`; never put credentials in command arguments. No Cloud
 environment variable is introduced. The image and platform client use RSQL 1.3.0.
 Upgrade the RSQL server to 1.3.0 for safe concurrent namespace copies, imports and deletions.
+Applications can also enable FTS overwriting when creating their databases
+and finish committed erasures through the app-bound `purge()` operation.
+See [application databases](/en/docs/platform/application-databases) for
+completion errors and the requirement to enable FTS protection before writing
+protected contents. Upgrading the server alone does not erase older FTS residue.
 
 Upgrade all Core replicas and the platform together before deploying apps that
 consume the [application database API](/en/docs/platform/application-databases).

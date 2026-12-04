@@ -86,12 +86,76 @@ suiteFor(
             expect(connectRsql(budgets)).toBe(app);
             const current = await app.database(objectId, { signal: new AbortController().signal });
             expect((await current.query.run({ sql: "SELECT 1 AS value", params: [] })).ok).toBe(true);
+            expect((await current.purge()).ok).toBe(true);
           }
         }),
       ).toEqual([]);
     } finally {
       await meter.close();
       await database.remove();
+    }
+  });
+  test("purge stays app-scoped and refuses FTS databases without storage protection", async () => {
+    const app = connection("rsql-purge-disabled");
+    const database = await app.database(objectId);
+    expect((await database.create(1048576, 15000)).ok).toBe(true);
+    try {
+      expect((await database.query.exec({ sql: "CREATE VIRTUAL TABLE search USING fts5(value)" })).ok).toBe(true);
+      expect((await database.query.exec({ sql: "INSERT INTO search VALUES ('retained')" })).ok).toBe(true);
+      const refused = await database.purge();
+      expect(refused.ok).toBe(false);
+      if (!refused.ok) expect([refused.status, refused.error.error]).toEqual([409, "fts_purge_disabled"]);
+      expect((await database.configure(1048576, 15000, { ftsSecureDelete: true })).ok).toBe(true);
+      const late = await database.purge();
+      expect(late.ok).toBe(false);
+      if (!late.ok) expect([late.status, late.error.error]).toEqual([409, "fts_residue"]);
+      const other = connection("rsql-purge-other");
+      expect((await (await other.database(objectId)).purge()).status).toBe(404);
+      expect((await (await other.database(database.name)).purge()).status).toBe(404);
+      const read = await database.query.run({ sql: "SELECT value FROM search" });
+      expect(read.ok && read.data.data).toEqual([{ value: "retained" }]);
+    } finally {
+      await database.remove();
+    }
+  });
+  test("FTS protection survives explicit configuration and duplication; imported FTS provenance is refused", async () => {
+    const app = connection("rsql-purge-protected");
+    const source = await app.database(objectId);
+    const copyId = `${objectId}_copy`;
+    const copy = await app.database(copyId);
+    const imported = await app.database(`${objectId}_imported`);
+    try {
+      expect((await source.create(1048576, 15000, { ftsSecureDelete: true })).ok).toBe(true);
+      expect((await imported.create(1048576, 15000, { ftsSecureDelete: true })).ok).toBe(true);
+      expect((await source.query.exec({ sql: "CREATE VIRTUAL TABLE search USING fts5(value)" })).ok).toBe(true);
+      expect((await source.query.exec({ sql: "INSERT INTO search VALUES ('erased')" })).ok).toBe(true);
+      expect((await source.configure(1048576, 15000, { ftsSecureDelete: true })).ok).toBe(true);
+      expect((await source.duplicate(copyId)).ok).toBe(true);
+      const snapshot = await source.export();
+      if (!snapshot.ok || !snapshot.data.body) throw new Error("No snapshot");
+      expect((await imported.import(snapshot.data.body)).ok).toBe(true);
+      for (const database of [source, copy]) {
+        expect((await database.query.exec({ sql: "DELETE FROM search" })).ok).toBe(true);
+        expect((await database.purge()).ok).toBe(true);
+        const read = await database.query.run({ sql: "SELECT value FROM search" });
+        expect(read.ok && read.data.data).toEqual([]);
+      }
+      const unverified = await imported.purge();
+      expect(unverified.ok).toBe(false);
+      if (!unverified.ok) expect([unverified.status, unverified.error.error]).toEqual([409, "fts_residue"]);
+      // Configuration replaces the complete settings; callers must repeat their storage option.
+      expect((await source.configure(1048576, 15000)).ok).toBe(true);
+      const reset = await source.purge();
+      expect(reset.ok).toBe(false);
+      if (!reset.ok) expect([reset.status, reset.error.error]).toEqual([409, "fts_purge_disabled"]);
+      const abort = new AbortController();
+      const cancelled = await app.database(objectId, { signal: abort.signal });
+      abort.abort();
+      await expect(cancelled.purge()).rejects.toMatchObject({ code: "rsql_unavailable" });
+    } finally {
+      await source.remove();
+      await copy.remove();
+      await imported.remove();
     }
   });
   test("adopted Code databases read through their original physical namespace", async () => {
