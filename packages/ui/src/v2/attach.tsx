@@ -503,6 +503,12 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
       void import("./pane-head-scroll").then(({ watchHeadScroll }) => {
         if (!stopped) for (const pane of rolling) stops.push(watchHeadScroll(pane));
       });
+    // a ProgressTray in the server's markup takes its place on the floating stack; loaded only for such a page
+    const working = own<HTMLElement>(element, ".k2-tray");
+    if (working.length > 0)
+      void import("./tray-stack").then(({ placeTray }) => {
+        if (!stopped) for (const tray of working) stops.push(placeTray(tray));
+      });
   }
 
   return () => {
