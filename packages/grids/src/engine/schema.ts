@@ -1,3 +1,4 @@
+import { CAPABILITY_RESOURCE_COLORS } from "@k2b/cloud/contracts";
 import { z } from "zod";
 import { searchDdl, systemColumns, tableSupport, tableTriggers } from "./ddl";
 import { conditionSql, FormulaError } from "./formula";
@@ -108,7 +109,16 @@ const moneyField = z
   })
   .strict();
 const dateField = z.object({ ...base, type: z.literal("date"), time: z.boolean().optional() }).strict();
-const selectField = z.object({ ...base, type: z.literal("select"), options: z.array(z.string().min(1).max(200)).min(1).max(500) }).strict();
+const option = z.string().min(1).max(200);
+const selectField = z
+  .object({
+    ...base,
+    type: z.literal("select"),
+    options: z.array(option).min(1).max(500),
+    // what an option shows in: a colour of the platform palette, by option (no colour of its own)
+    colors: z.record(option, z.enum(CAPABILITY_RESOURCE_COLORS)).optional(),
+  })
+  .strict();
 const listField = z.union([textField, integerField, decimalField, moneyField, selectField]);
 const field = z.union([
   textField,
@@ -237,6 +247,8 @@ function meaningIssue(schema: BaseSchema): string | null {
       const at = `${t.name}.${f.name}`;
       if (reserved.has(f.name) || f.name.startsWith("grids_")) return `${at} is a reserved name`;
       if (f.type === "reference" && !tables.has(f.table)) return `${at} points to an unknown table`;
+      if (f.type === "select" && Object.keys(f.colors ?? {}).some((choice) => !f.options.includes(choice)))
+        return `${at} colours a choice it does not offer`;
       if (f.type === "decimal" && f.min !== undefined && f.min.replace("-", "").split(".")[0]!.length + f.scale > 15)
         return `${at} minimum does not fit 15 digits`;
       if (f.type === "decimal" && f.min !== undefined && (f.min.split(".")[1]?.length ?? 0) > f.scale)

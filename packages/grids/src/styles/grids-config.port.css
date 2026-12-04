@@ -320,6 +320,20 @@
   font-size: 12.5px;
   color: var(--k2-n600);
 }
+
+/* the colours of a field's choices: one line per choice, its chip and the button that opens the palette */
+.gv-ef-colors {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.gv-ef-color {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
 .gv-suffix {
   color: var(--k2-n500);
   padding-inline-end: 10px;

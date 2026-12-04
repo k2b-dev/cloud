@@ -1,9 +1,10 @@
-import { Avatar, Check } from "@k2b/ui/v2";
+import { Avatar, Check, Chip } from "@k2b/ui/v2";
 import { createMemo, For, type JSX, Match, Show, Switch } from "solid-js";
 import type { Row } from "../../../engine/base";
 import type { Field } from "../../../engine/model";
 import type { PageGroup } from "../../../engine/page";
 import {
+  choiceColor,
   computed,
   labelOf,
   numberText,
@@ -203,6 +204,15 @@ export default function RecordsTable(props: RecordsTableProps) {
             <span class="gv-pamt">{amount(cell.row)}</span>
           </a>
         </td>
+      </Match>
+      <Match when={choiceColor(cell.field, cell.row[cell.field.name])}>
+        {(color) => (
+          <td>
+            <Chip tag color={color()}>
+              {text(cell.field, cell.row)}
+            </Chip>
+          </td>
+        )}
       </Match>
       <Match when={cell.field.type === "sequence"}>
         <td class={cell.row[cell.field.name] ? "gv-mono" : "gv-muted"}>

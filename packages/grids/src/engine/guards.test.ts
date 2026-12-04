@@ -152,8 +152,21 @@ describe("a schema from outside cannot change generated SQL", () => {
       },
       decimalMinTooPrecise: { version: 1, tables: [table("t", [{ name: "x", type: "decimal", scale: 2, min: "0.001" }])] },
       decimalMinTooLarge: { version: 1, tables: [table("t", [{ name: "x", type: "decimal", scale: 4, min: "-999999999999" }])] },
+      colourOutsidePalette: {
+        version: 1,
+        tables: [table("t", [{ name: "s", type: "select", options: ["a"], colors: { a: "#ff0000" } }])],
+      },
+      colourOfMissingOption: {
+        version: 1,
+        tables: [table("t", [{ name: "s", type: "select", options: ["a"], colors: { b: "blue" } }])],
+      },
     };
     for (const [name, bad] of Object.entries(schemas)) expect(() => parseSchema(bad), name).toThrow(GridsDbError);
+  });
+  test("a choice field colours its options with names of the platform palette, and only options it offers", () => {
+    const field: Field = { name: "s", label: "S", type: "select", options: ["a", "b"], colors: { a: "blue", b: "rose" } };
+    const parsed = parseSchema({ version: 1, tables: [{ name: "t", label: "T", fields: [field], rules: {} }] });
+    expect(parsed.tables[0]!.fields[0]).toEqual(field);
   });
   test("a base is created only from a valid schema", async () => {
     const bad = {

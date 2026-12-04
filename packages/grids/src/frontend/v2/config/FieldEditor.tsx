@@ -1,10 +1,11 @@
-import { Button, Check, Input, Menu, type MenuEntry, Select, TagsInput, useLocale } from "@k2b/ui/v2";
-import { createMemo, createSignal, on } from "solid-js";
+import { Button, Check, Chip, ColorInput, Input, Menu, type MenuEntry, Popover, Select, TagsInput, useLocale } from "@k2b/ui/v2";
+import { createMemo, createSignal, For, on } from "solid-js";
+import { BASE_COLOR_HEX, BASE_COLORS, optionColor } from "../bases/identity";
 import { describeColumn, FIELD_ICONS } from "../describe";
 import { decimalText, product } from "../exact";
 import { v2Messages } from "../messages";
 import type { Field, ListColumn, Rounding } from "../model";
-import FieldEditorView, { type EditorRow } from "./FieldEditorView";
+import FieldEditorView, { ChoiceColor, ChoiceColors, type EditorRow } from "./FieldEditorView";
 
 export type FieldEditorProps = {
   field: Field;
@@ -23,6 +24,8 @@ export type FieldEditorProps = {
 };
 
 const ROUNDINGS: Rounding[] = ["half-up", "half-even", "toward-zero"];
+/** The colours a choice may show in: the platform palette, as Grids draws a base's colour. */
+const OPTION_SWATCHES = BASE_COLORS.map((color) => BASE_COLOR_HEX[color]);
 const CURRENCIES = ["EUR", "CHF", "USD", "GBP"];
 
 /** A whole number typed into a field, or the fallback while it is no number. */
@@ -90,8 +93,11 @@ export default function FieldEditor(props: FieldEditorProps) {
     const value = of(type)();
     if (value) props.onChange(change(value));
   };
+  // memos, so a change of a value leaves them still: `on` runs again on every signal its sources read
+  const fieldId = createMemo(() => field().id);
+  const fieldType = createMemo(() => field().type);
   const rows = createMemo(
-    on([() => field().id, () => field().type], ([, type]): EditorRow[] => {
+    on([fieldId, fieldType], ([, type]): EditorRow[] => {
       const name: EditorRow = {
         label: t().name,
         control: <Input label={t().name} value={field().name} onInput={(text) => props.onChange({ ...field(), name: text })} />,
@@ -123,9 +129,62 @@ export default function FieldEditor(props: FieldEditorProps) {
               label: t().choices,
               control: (
                 <TagsInput
+                  label={t().choices}
                   value={of("select")()?.options ?? []}
                   onChange={(options) => patch("select", (value) => ({ ...value, options: [...options] }))}
                 />
+              ),
+            },
+            {
+              // one line per choice: the chip it shows as, and a button that opens the palette's swatches (all nine in
+              // one row); a pick closes the panel, and the focus goes back to its button
+              label: t().choiceColors,
+              control: (
+                <ChoiceColors>
+                  <For each={of("select")()?.options ?? []}>
+                    {(choice) => {
+                      const [open, setOpen] = createSignal(false);
+                      // the swatch as its hex, the chip as its tint for light and dark
+                      const named = () => of("select")()?.colors?.[choice];
+                      const color = () => {
+                        const name = named();
+                        return name ? BASE_COLOR_HEX[name] : undefined;
+                      };
+                      const tint = () => {
+                        const name = named();
+                        return name ? optionColor(name) : undefined;
+                      };
+                      return (
+                        <ChoiceColor>
+                          <Chip tag color={tint()}>
+                            {choice}
+                          </Chip>
+                          <Popover
+                            label={t().choiceColor({ choice })}
+                            title={t().choiceColor({ choice })}
+                            icon="palette"
+                            open={open()}
+                            onOpenChange={setOpen}
+                            content={
+                              <ColorInput
+                                label={t().choiceColor({ choice })}
+                                value={color()}
+                                swatches={OPTION_SWATCHES}
+                                custom={false}
+                                onChange={(hex) => {
+                                  const picked = BASE_COLORS.find((entry) => BASE_COLOR_HEX[entry] === hex.toLowerCase());
+                                  if (!picked) return;
+                                  patch("select", (value) => ({ ...value, colors: { ...value.colors, [choice]: picked } }));
+                                  setOpen(false);
+                                }}
+                              />
+                            }
+                          />
+                        </ChoiceColor>
+                      );
+                    }}
+                  </For>
+                </ChoiceColors>
               ),
             },
             required(),
@@ -331,65 +390,62 @@ export default function FieldEditor(props: FieldEditorProps) {
     setOpenColumn(id);
   };
 
-  // made once per open column, so its controls keep their focus; each reads the column as it is now
+  // made once per open column, so its controls keep their focus; each reads the column as it is now (a memo of the
+  // id, as for the field's rows)
+  const formulaId = createMemo(() => formula()?.id);
   const formulaRows = createMemo(
-    on(
-      () => formula()?.id,
-      (id): EditorRow[] => {
-        if (!id) return [];
-        const entry = () => formula();
-        const update = (change: (value: FormulaListColumn) => ListColumn) => {
-          const value = entry();
-          if (value) setColumn(change(value));
-        };
-        const currency = () => {
-          const result = entry()?.result;
-          return result?.type === "money" ? result.currency : undefined;
-        };
-        const resultLabel = (scale: number) =>
-          [t().type(entry()?.result.type ?? "money"), currency(), t().digits({ count: scale })]
-            .filter((part) => part !== undefined)
-            .join(" · ");
-        return [
-          {
-            label: t().formula,
-            control: (
-              <Input
-                label={t().formula}
-                value={entry()?.expression ?? ""}
-                onInput={(expression) => update((value) => ({ ...value, expression }))}
-              />
-            ),
-          },
-          {
-            label: t().result,
-            control: (
-              <Select
-                label={t().result}
-                options={[0, 2, 3, 4].map((scale) => ({ value: String(scale), label: resultLabel(scale) }))}
-                value={String(entry()?.result.scale ?? 2)}
-                onChange={(scale) =>
-                  update((value) => ({ ...value, result: { ...value.result, scale: whole(scale, value.result.scale) } }))
-                }
-              />
-            ),
-          },
-          {
-            label: t().roundingLabel,
-            control: (
-              <Select
-                label={t().roundingLabel}
-                options={ROUNDINGS.map((rounding) => ({ value: rounding, label: t().rounding(rounding) }))}
-                value={entry()?.rounding ?? "half-up"}
-                onChange={(choice) =>
-                  update((value) => ({ ...value, rounding: ROUNDINGS.find((rounding) => rounding === choice) ?? value.rounding }))
-                }
-              />
-            ),
-          },
-        ];
-      },
-    ),
+    on(formulaId, (id): EditorRow[] => {
+      if (!id) return [];
+      const entry = () => formula();
+      const update = (change: (value: FormulaListColumn) => ListColumn) => {
+        const value = entry();
+        if (value) setColumn(change(value));
+      };
+      const currency = () => {
+        const result = entry()?.result;
+        return result?.type === "money" ? result.currency : undefined;
+      };
+      const resultLabel = (scale: number) =>
+        [t().type(entry()?.result.type ?? "money"), currency(), t().digits({ count: scale })]
+          .filter((part) => part !== undefined)
+          .join(" · ");
+      return [
+        {
+          label: t().formula,
+          control: (
+            <Input
+              label={t().formula}
+              value={entry()?.expression ?? ""}
+              onInput={(expression) => update((value) => ({ ...value, expression }))}
+            />
+          ),
+        },
+        {
+          label: t().result,
+          control: (
+            <Select
+              label={t().result}
+              options={[0, 2, 3, 4].map((scale) => ({ value: String(scale), label: resultLabel(scale) }))}
+              value={String(entry()?.result.scale ?? 2)}
+              onChange={(scale) => update((value) => ({ ...value, result: { ...value.result, scale: whole(scale, value.result.scale) } }))}
+            />
+          ),
+        },
+        {
+          label: t().roundingLabel,
+          control: (
+            <Select
+              label={t().roundingLabel}
+              options={ROUNDINGS.map((rounding) => ({ value: rounding, label: t().rounding(rounding) }))}
+              value={entry()?.rounding ?? "half-up"}
+              onChange={(choice) =>
+                update((value) => ({ ...value, rounding: ROUNDINGS.find((rounding) => rounding === choice) ?? value.rounding }))
+              }
+            />
+          ),
+        },
+      ];
+    }),
   );
   const examples = (entry: FormulaListColumn) => {
     const currency = entry.result.type === "money" ? entry.result.currency : undefined;

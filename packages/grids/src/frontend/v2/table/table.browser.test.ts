@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { Page } from "playwright";
+import type { Locator, Page } from "playwright";
 import { launchHookMs, settled } from "../../../../../ui/test/browser";
 import type { GridsBase } from "../../../engine/base";
+import { applySchema } from "../../../engine/schema-change";
 import { serveWerkstatt, werkstattEngine, werkstattSchema } from "../_fixtures/werkstatt-engine";
 import {
   axeViolations,
@@ -38,10 +39,39 @@ beforeAll(async () => {
 
 const TABLE = "/app/grids/v2/werkstatt/rechnungen";
 const ALLE = `${TABLE}?group=state`;
+/** A choice's tint as the chip gets it: the palette colour in light, its light step in dark (`bases/identity.ts`). */
+const BLUE = "light-dark(#2563eb, #60a5fa)";
+const EMERALD = "light-dark(#047857, #34d399)";
 /** Text as a person reads it: the narrow spaces of numbers and units as plain spaces. */
 const words = async (locator: { innerText: () => Promise<string> }) => (await locator.innerText()).replace(/[\u00A0\u202F]/g, " ");
 const table = (tab: Page) => tab.locator("table.gv-tbl");
 const rows = (tab: Page) => table(tab).locator("tbody tr:not(.gv-grp, .gv-more)");
+/** The WCAG contrast of each coloured chip's words to its ground in the table, as the browser paints both. */
+const chipContrasts = (tab: Page) =>
+  table(tab)
+    .locator("td [data-k2-part=Chip]")
+    .evaluateAll((chips) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 1;
+      canvas.height = 1;
+      const pen = canvas.getContext("2d", { willReadFrequently: true });
+      if (!pen) return [];
+      const light = (color: string) => {
+        pen.clearRect(0, 0, 1, 1);
+        pen.fillStyle = color;
+        pen.fillRect(0, 0, 1, 1);
+        const [r = 0, g = 0, b = 0] = [...pen.getImageData(0, 0, 1, 1).data].map((value) => {
+          const s = value / 255;
+          return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      return chips.map((chip) => {
+        const style = getComputedStyle(chip);
+        const [a, b] = [light(style.color), light(style.backgroundColor)];
+        return Math.round(((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)) * 10) / 10;
+      });
+    });
 /** The shell names the table on the phone, as `table/page.tsx` gives it (`headTitle="page"`). */
 const shellOf = (address: string) => {
   const label = werkstattSchema.tables.find((t) => t.name === address.split(/[/?]/)[5])?.label;
@@ -293,6 +323,91 @@ describe("Tabelle", () => {
       await context.close();
     }
   }, 60_000);
+
+  test("a choice with colours shows its options as chips in their colour, in the table and in a finalised record", async () => {
+    const own = await werkstattEngine();
+    const anna = { id: "account:anna" };
+    const zahlart = {
+      name: "zahlart",
+      label: "Zahlart",
+      type: "select" as const,
+      options: ["Überweisung", "Karte", "Bar"],
+      colors: { Karte: "blue" as const, Bar: "emerald" as const },
+    };
+    // one table per step, as the configuration saves them
+    for (const name of ["kunden", "rechnungen"]) {
+      const schema = own.engine.schema;
+      await applySchema(
+        own.engine,
+        anna,
+        { ...schema, tables: schema.tables.map((t) => (t.name === name ? { ...t, fields: [...t.fields, zahlart] } : t)) },
+        { expectVersion: schema.version, backupName: `vor Zahlart in ${name}` },
+      );
+    }
+    const customers = await own.engine.store.query("SELECT id FROM kunden ORDER BY id");
+    for (const [index, customer] of customers.entries())
+      await own.engine.update(anna, "kunden", Number(customer.id), { zahlart: zahlart.options[index % 4] ?? null });
+    const invoice = await own.engine.insert(anna, "rechnungen", {
+      kunde: Number(customers[0]!.id),
+      datum: "2026-11-30",
+      zahlart: "Karte",
+      positionen: [{ bezeichnung: "Werkstattleistung", menge: 1_000, einzelpreis: 1_000_000, ust_satz: 1_900 }],
+    });
+    const net = Number((await own.engine.get("rechnungen", invoice))!.netto);
+    await own.engine.finalise(anna, "rechnungen", invoice, { ust: 1_900, brutto: net + 1_900 });
+    const tint = (chip: Locator) => chip.evaluate((element) => (element as HTMLElement).style.getPropertyValue("--k2-c"));
+
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await open("/app/grids/v2/werkstatt/kunden", view, own.engine);
+      try {
+        if (view === phone) {
+          // the phone row is the name and two quiet values in words, as the mockup draws it: no chip in that line
+          await tab.locator(".gv-pmeta", { hasText: "Karte" }).first().waitFor();
+          expect(await tab.locator("[data-k2-part=Chip]").filter({ visible: true }).count()).toBe(0);
+        } else {
+          await table(tab).locator("td [data-k2-part=Chip]").first().waitFor();
+          expect(await tint(table(tab).locator("td [data-k2-part=Chip]", { hasText: "Karte" }).first())).toBe(BLUE);
+          expect(await tint(table(tab).locator("td [data-k2-part=Chip]", { hasText: "Bar" }).first())).toBe(EMERALD);
+          // an option without a colour stays plain words
+          expect(await table(tab).locator("td [data-k2-part=Chip]", { hasText: "Überweisung" }).count()).toBe(0);
+          expect(await words(table(tab))).toContain("Überweisung");
+        }
+        await shoot(tab, `table-option-colors-light-${view.name}`);
+        await expectClean(tab);
+        expect(await axeViolations(tab)).toEqual([]);
+        if (view === wide) {
+          // axe cannot read a colour mixed by `color-mix`: the chips' words are measured against their ground here
+          expect(Math.min(...(await chipContrasts(tab)))).toBeGreaterThanOrEqual(4.5);
+          await tab.emulateMedia({ colorScheme: "dark" });
+          await tab.evaluate(
+            () => document.documentElement.classList.replace("light", "dark") || document.documentElement.classList.add("dark"),
+          );
+          await settled(tab);
+          await shoot(tab, `table-option-colors-dark-${view.name}`);
+          expect(await axeViolations(tab)).toEqual([]);
+          const dark = await chipContrasts(tab);
+          expect(dark.length).toBe(5);
+          expect(Math.min(...dark)).toBeGreaterThanOrEqual(4.5);
+        }
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await open(`${TABLE}/${invoice}`, view, own.engine);
+      try {
+        await tab.getByRole("heading", { level: 1, name: "RE-2026-00212" }).waitFor();
+        expect(await tint(tab.locator("dd [data-k2-part=Chip]", { hasText: "Karte" }))).toBe(BLUE);
+        await shoot(tab, `record-option-colors-light-${view.name}`);
+        await expectClean(tab);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 120_000);
 
   test("keeps the v2 rules and axe at 1440 and 390 px", async () => {
     for (const view of [wide, phone]) {

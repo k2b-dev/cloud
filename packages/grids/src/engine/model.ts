@@ -1,3 +1,4 @@
+import type { CapabilityResourceColor } from "@k2b/cloud/contracts";
 import type { MoneyRounding } from "@k2b/stdlib";
 
 /** Rounding is a field setting. Same names as @k2b/stdlib money. */
@@ -40,7 +41,8 @@ export type ScalarField =
   | (Base & { type: "money"; currency: string; scale?: number; rounding?: Rounding; formula?: Formula })
   /** A day (`2026-11-30`) or, with `time`, a moment in UTC (`2026-11-30T09:15:00Z`). */
   | (Base & { type: "date"; time?: boolean })
-  | (Base & { type: "select"; options: string[] });
+  /** `colors`: an option's colour of the platform palette (`CAPABILITY_RESOURCE_COLORS`), by option; only what it shows. */
+  | (Base & { type: "select"; options: string[]; colors?: Record<string, CapabilityResourceColor> });
 
 export type ListField = Extract<ScalarField, { type: "text" | "integer" | "decimal" | "money" | "select" }>;
 

@@ -25,6 +25,9 @@ afterAll(stopV2Browser);
 
 const RECHNUNGEN = "/app/grids/v2/werkstatt/rechnungen/konfiguration";
 const KUNDEN = "/app/grids/v2/werkstatt/kunden/konfiguration";
+/** A choice's tint as the chip gets it: the palette colour in light, its light step in dark (`bases/identity.ts`). */
+const BLUE = "light-dark(#2563eb, #60a5fa)";
+const EMERALD = "light-dark(#047857, #34d399)";
 
 const bar = (tab: Page) => tab.getByRole("region", { name: "Ungespeicherte Änderungen" });
 const field = (tab: Page, name: string) => tab.getByRole("link", { name: new RegExp(`^${name}\\b`) });
@@ -195,6 +198,92 @@ describe("Konfiguration › Felder", () => {
       await tab.getByRole("menuitem", { name: "Datum" }).click();
       await tab.getByRole("complementary", { name: "Neues Feld" }).waitFor();
       expect(await bar(tab).innerText()).toContain("1 Änderung");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a control keeps its focus and its node while the field changes: the editor's rows are made once per field", async () => {
+    const { context, tab, errors } = await openV2(wide, `${RECHNUNGEN}?field=positionen`);
+    try {
+      const editor = tab.getByRole("complementary", { name: "Positionen" });
+      for (const label of ["Name", "Formel"]) {
+        const input = editor.getByRole("textbox", { name: label, exact: true });
+        const typed = `${await input.inputValue()}  `;
+        await input.evaluate((element) => element.setAttribute("data-kept", ""));
+        await input.focus();
+        await tab.keyboard.press("End");
+        // two keys: a control made again after the first would lose the second
+        await tab.keyboard.type("  ");
+        await settled(tab);
+        expect(await input.inputValue()).toBe(typed);
+        expect(await tab.evaluate(() => document.activeElement?.hasAttribute("data-kept"))).toBe(true);
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("an option takes a colour of the palette by keyboard, without a shift; the saved version keeps it", async () => {
+    const { context, tab, errors } = await openV2(wide, `${KUNDEN}?field=zahlungsart`);
+    try {
+      const editor = tab.getByRole("complementary", { name: "Zahlungsart" });
+      const button = (choice: string) => editor.getByRole("button", { name: `Farbe von ${choice}` });
+      const swatches = (choice: string) => tab.getByRole("listbox", { name: `Farbe von ${choice}` });
+      const chip = (choice: string) => editor.locator("[data-k2-part=Chip]", { hasText: choice });
+      const tint = (choice: string) => chip(choice).evaluate((element) => (element as HTMLElement).style.getPropertyValue("--k2-c"));
+      const focused = () => tab.evaluate(() => document.activeElement?.getAttribute("role") ?? document.activeElement?.tagName);
+      expect(await tint("Karte")).toBe("");
+      const before = await chip("Bar").boundingBox();
+      // by keyboard: Enter opens the palette with the focus on its swatches, the arrows move, Enter picks; the panel
+      // closes and gives the focus back to its button, and the chip shows the colour
+      await button("Karte").focus();
+      await tab.keyboard.press("Enter");
+      await swatches("Karte").waitFor();
+      // the palette of the platform, nine colours in one row, and no own colour to type
+      expect(await swatches("Karte").getByRole("option").filter({ visible: true }).count()).toBe(9);
+      expect(await tab.getByRole("textbox", { name: "Farbcode" }).count()).toBe(0);
+      expect(await focused()).toBe("option");
+      await tab.keyboard.press("Enter");
+      await swatches("Karte").waitFor({ state: "hidden" });
+      expect(await tab.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Farbe von Karte");
+      expect(await tint("Karte")).toBe(BLUE);
+      await button("Bar").focus();
+      await tab.keyboard.press("Enter");
+      await swatches("Bar").waitFor();
+      await tab.keyboard.press("ArrowRight");
+      await settled(tab);
+      await shoot(tab, "config-option-colors-light-1440");
+      expect(await axeViolations(tab, "[data-k2-part=Popover]")).toEqual([]);
+      await tab.keyboard.press("Enter");
+      await swatches("Bar").waitFor({ state: "hidden" });
+      await settled(tab);
+      expect([await tint("Karte"), await tint("Bar"), await tint("Überweisung")]).toEqual([BLUE, EMERALD, ""]);
+      // a colour changes the chip's tint, never its size or the lines under it
+      expect(await chip("Bar").boundingBox()).toEqual(before);
+      expect(await bar(tab).innerText()).toContain("1 Änderung");
+      await shoot(tab, "config-option-colors-picked-light-1440");
+      await expectClean(tab);
+      expect(await axeViolations(tab)).toEqual([]);
+      await bar(tab).getByRole("button", { name: "Vorschau" }).click();
+      const dialog = tab.getByRole("dialog", { name: "„Zahlungsart“ ändert sich" });
+      await dialog.waitFor();
+      expect(await dialog.innerText()).toContain("Kein gespeicherter Wert ändert sich.");
+      await dialog.getByRole("button", { name: "Ändern" }).click();
+      await dialog.waitFor({ state: "detached" });
+      await tab.getByText("Version 5 gespeichert").waitFor();
+      await bar(tab).waitFor({ state: "detached" });
+      expect([await tint("Karte"), await tint("Bar")]).toEqual([BLUE, EMERALD]);
+      // the chips in the dark: the colour mixes with the dark surface and stays readable
+      await tab.emulateMedia({ colorScheme: "dark" });
+      await tab.evaluate(
+        () => document.documentElement.classList.replace("light", "dark") || document.documentElement.classList.add("dark"),
+      );
+      await settled(tab);
+      await shoot(tab, "config-option-colors-dark-1440");
+      expect(await axeViolations(tab)).toEqual([]);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

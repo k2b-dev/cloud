@@ -5,7 +5,7 @@ section: Work
 order: 140
 description: Structured data with bases, Views, Forms, Custom Apps, documents, and workflows.
 tags: [grids, tables, workflows]
-updated: 2026-12-03
+updated: 2026-12-04
 ---
 
 # Grids
@@ -335,6 +335,19 @@ not refetch these screens or dismiss an open schema-change preview. The event's
 retired generation can be removed once its drain committed with the switch
 and it is no longer the current backup; a lost cursor acknowledgement does
 not retain it indefinitely.
+
+### Colour the options of a choice field (Grids v2 preview)
+
+In a v2 table's field editor, each option of a choice field can take a colour
+from the platform palette: blue, emerald, violet, orange, red, amber, zinc,
+cyan or rose. Under **Colours**, select the palette button beside an option and
+pick a colour. The table shows a coloured option as a chip in that colour, and
+so does a finalized record. In dark mode the chip uses a lighter shade of the
+same colour. On a phone, the table row shows the option as plain text. The
+schema stores the colours with the field as
+`colors`, keyed by option, with palette names as values. Other values are
+refused. An option that is removed or renamed loses its colour. A colour
+change does not change any records.
 
 ### Configure Grids v2 table rules
 
