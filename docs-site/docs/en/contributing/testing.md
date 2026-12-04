@@ -2098,6 +2098,11 @@ and runs the Grids, Mail, and Chat browser smokes against that stack. It runs
 independently of the Assistant browser suites, so a failure in one does not hide
 the other's result.
 
+Timing budgets run nightly, not in the pull request gate, which checks
+deterministic work. The `mail-v2-boot` job boots Mail v2 nine times per state
+with the minified islands in Chromium and WebKit. It keeps each median within the
+budget that `mail-v2-boot-budget.test-fixture.ts` records with its measurements.
+
 The Nightly `grids` job retains complete phase logs, JUnit reports, and
 verification environment metadata in a `nightly-grids-certification-*` artifact
 when certification fails, as the pull request Grids job does. Read these
