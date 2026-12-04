@@ -1,4 +1,5 @@
 import { CloudAvatar } from "@k2b/cloud/account/ui";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { useLocale } from "@k2b/ui";
 import type { MenuItem } from "@k2b/ui/v2";
 import { createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
@@ -73,7 +74,7 @@ const EditBox = (props: { ui: CommentsUi; item: Annotation }) => {
       ref={box}
       class="notebook-comment__compose"
       onKeyDown={(event) => {
-        if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+        if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && !isComposingKey(event)) {
           event.preventDefault();
           void save();
         }
@@ -135,7 +136,7 @@ const ReplyBox = (props: { ui: CommentsUi; item: Annotation }) => {
         onKeyDown={(event) => {
           // Enter sends, Shift+Enter starts a new line; while an input method composes, Enter is its own. Safari reports
           // the Enter that confirms a composition with `isComposing` false but `keyCode` 229.
-          if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+          if (event.key !== "Enter" || event.shiftKey || isComposingKey(event)) return;
           event.preventDefault();
           void send();
         }}
