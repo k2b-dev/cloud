@@ -39,10 +39,15 @@ export type ConcurrentIndexOptions = {
 
 const IDENTIFIER = /^[a-z_][a-z0-9_]*$/;
 // Long enough for a renewal every third of it; a crashed holder frees the table after it.
-const LEASE_MS = 60_000;
+/** Shared Sync mutex options for specialized index builders; use the same serialization key and process Sync namespace. */
+export const CONCURRENT_INDEX_BUILD_MUTEX_OPTIONS = {
+  id: "cloud:concurrent-index-build",
+  ttlMs: 60_000,
+  retry: { maxAttempts: 1 },
+} as const;
 
 /** One build per resource across every replica; defaults to the table, or an explicit shared serialization key. */
-const buildLease = lazySync((sync) => sync.mutex({ id: "cloud:concurrent-index-build", ttlMs: LEASE_MS, retry: { maxAttempts: 1 } }));
+const buildLease = lazySync((sync) => sync.mutex(CONCURRENT_INDEX_BUILD_MUTEX_OPTIONS));
 
 const qualifiedTable = (table: string) => {
   const parts = table.split(".");
@@ -169,8 +174,9 @@ const buildTable = async (
   const lease = bound() ? buildLease() : null;
   const held = lease ? await lease.acquire({ resource: options.serializationKey ?? indexes[0]!.table }) : null;
   if (lease && !held) return "busy";
-  // runtime-timer: renews the build lease while one statement runs; cleared when it ends.
-  const renewal = lease && held ? setInterval(() => void lease.extend(held).catch(() => false), LEASE_MS / 3) : null;
+  const renewal =
+    // runtime-timer: renews the build lease while one statement runs; cleared when it ends.
+    lease && held ? setInterval(() => void lease.extend(held).catch(() => false), CONCURRENT_INDEX_BUILD_MUTEX_OPTIONS.ttlMs / 3) : null;
   renewal?.unref();
   try {
     // Bun may pipeline ordinary pool queries behind long DDL; a reserved connection keeps them out of its wait.

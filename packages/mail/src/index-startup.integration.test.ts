@@ -1,6 +1,6 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { lazySync, sql } from "@k2b/cloud";
-import { settleBackgroundIndexBuilds } from "@k2b/cloud/services/concurrent-index";
+import { CONCURRENT_INDEX_BUILD_MUTEX_OPTIONS, settleBackgroundIndexBuilds } from "@k2b/cloud/services/concurrent-index";
 import { suiteFor } from "../../../scripts/fixtures/test-infra";
 import { buildBackfillActivityIndex, buildCommandTargetIndex, buildOptionalSearchIndex, migrate, startMailIndexBuilds } from "./migrate";
 import { migrateReplyDrafts } from "./migrate-reply-drafts";
@@ -74,15 +74,24 @@ suite("Mail startup index boundaries", () => {
     await sql`DROP INDEX IF EXISTS mail.commands_message_target_idx`.simple();
     await sql`DROP INDEX IF EXISTS mail.activity_events_backfill_operation_idx`.simple();
     await sql`DROP INDEX IF EXISTS mail.message_contents_bm25_idx`.simple();
-    const mutex = lazySync((sync) => sync.mutex({ id: "cloud:concurrent-index-build", ttlMs: 60_000, retry: { maxAttempts: 1 } }))();
+    const mutex = lazySync((sync) => sync.mutex(CONCURRENT_INDEX_BUILD_MUTEX_OPTIONS))();
     const held = await mutex.acquire({ resource: "mail:indexes" });
     if (!held) throw new Error("Missing fixture index-build lease");
+    const logs = spyOn(console, "log");
     try {
       expect(await buildCommandTargetIndex()).toBe("busy");
       expect(await buildBackfillActivityIndex()).toBe("busy");
+      expect(logs).toHaveBeenCalledWith(expect.any(String), "Mail index startup deferred to the next start", {
+        step: "mail.activity_events_backfill_operation_idx",
+      });
       const [extension] = await sql`SELECT 1 FROM pg_extension WHERE extname=$$pg_textsearch$$`;
       expect(await buildOptionalSearchIndex()).toBe(extension ? "busy" : "unavailable");
+      if (extension)
+        expect(logs).toHaveBeenCalledWith(expect.any(String), "Mail index startup deferred to the next start", {
+          step: "message_contents_bm25_idx",
+        });
     } finally {
+      logs.mockRestore();
       await mutex.release(held);
       await buildCommandTargetIndex();
       await buildBackfillActivityIndex();

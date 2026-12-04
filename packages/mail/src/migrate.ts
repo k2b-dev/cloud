@@ -12,10 +12,15 @@
 import { sql } from "@k2b/cloud";
 import { migrateWorkflowAi } from "@k2b/cloud/ai/tasks";
 import { logger } from "@k2b/cloud/services";
-import { buildConcurrentIndexesInBackground, type ConcurrentIndex, ensureConcurrentIndexes } from "@k2b/cloud/services/concurrent-index";
+import {
+  buildConcurrentIndexesInBackground,
+  CONCURRENT_INDEX_BUILD_MUTEX_OPTIONS,
+  type ConcurrentIndex,
+  ensureConcurrentIndexes,
+} from "@k2b/cloud/services/concurrent-index";
 import { addColumns } from "@k2b/cloud/services/migration-ddl";
 import automationLogSchema from "./automation-log-schema.sql" with { type: "text" };
-import { INDEX_BUILD_LEASE_MS, indexBuildMutex, MAIL_INDEX_SERIALIZATION_KEY } from "./index-build-serialization";
+import { indexBuildMutex, MAIL_INDEX_SERIALIZATION_KEY } from "./index-build-serialization";
 import { MESSAGE_REPAIR_INDEXES } from "./message-repair-indexes";
 import { migrateAiDailyBudget } from "./migrate-ai-daily-budget";
 import {
@@ -1023,6 +1028,11 @@ const readBackgroundIndexState = async (db: SqlClient | IndexConnection, index: 
   return state ?? { present: false, valid: false, building: false };
 };
 
+const deferIndexStartup = (step: string): "busy" => {
+  log.info("Mail index startup deferred to the next start", { step });
+  return "busy";
+};
+
 /** One statement per step, no session state: safe through a transaction pooler. Never throws. */
 const buildBackgroundIndex = async (index: BackgroundIndex, pool: SqlClient): Promise<"ready" | "busy" | "built" | "failed"> => {
   if (!("ddl" in index))
@@ -1031,9 +1041,9 @@ const buildBackgroundIndex = async (index: BackgroundIndex, pool: SqlClient): Pr
     if ((await readBackgroundIndexState(pool, index)).valid) return "ready";
     const mutex = indexBuildMutex();
     const lease = await mutex.acquire({ resource: MAIL_INDEX_SERIALIZATION_KEY });
-    if (!lease) return "busy";
+    if (!lease) return deferIndexStartup(index.name);
     // runtime-timer: lease of a migration step during startup, which is not background work.
-    const renewal = setInterval(() => void mutex.extend(lease).catch(() => false), INDEX_BUILD_LEASE_MS / 3);
+    const renewal = setInterval(() => void mutex.extend(lease).catch(() => false), CONCURRENT_INDEX_BUILD_MUTEX_OPTIONS.ttlMs / 3);
     renewal.unref();
     try {
       // Bun must not pipeline foreground queries behind DDL waiting for old snapshots or writers.
@@ -1041,7 +1051,7 @@ const buildBackgroundIndex = async (index: BackgroundIndex, pool: SqlClient): Pr
       try {
         const before = await readBackgroundIndexState(db, index);
         if (before.valid) return "ready";
-        if (before.building) return "busy";
+        if (before.building) return deferIndexStartup(index.name);
         // Names are internal constants, never request input. Replace interrupted builds on restart.
         const drop = () => db.unsafe(`DROP INDEX CONCURRENTLY IF EXISTS ${index.name}`).simple();
         if (before.present) await drop();
@@ -1052,12 +1062,12 @@ const buildBackgroundIndex = async (index: BackgroundIndex, pool: SqlClient): Pr
         } catch (error) {
           const after = await readBackgroundIndexState(db, index);
           if (after.valid) return "ready";
-          if (after.building) return "busy";
+          if (after.building) return deferIndexStartup(index.name);
           log.warn("Mail background index build failed; the next start retries", { index: index.name, error: String(error) });
           await drop();
           return "failed";
         }
-        if (!(await readBackgroundIndexState(db, index)).valid) return "busy";
+        if (!(await readBackgroundIndexState(db, index)).valid) return deferIndexStartup(index.name);
         log.info("Built Mail background index", { index: index.name, durationMs: Math.round(performance.now() - startedAt) });
         return "built";
       } finally {
@@ -1102,7 +1112,7 @@ export const buildFolderIdentityIndexes = async (pool: SqlClient = sql): Promise
       await tx`SET LOCAL lock_timeout = '250ms'`;
       await tx`SELECT pg_advisory_xact_lock(hashtextextended(${MIGRATION_LOCK_KEY}, 0))`;
       for (const index of folderIdentityIndexes) {
-        if (!(await readBackgroundIndexState(tx, index)).valid) return "busy";
+        if (!(await readBackgroundIndexState(tx, index)).valid) return deferIndexStartup(index.name);
       }
       const [legacy] = await tx<{ present: boolean }[]>`
         SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'mail.binding_folder_refs'::regclass
@@ -1219,9 +1229,9 @@ export const buildOptionalSearchIndex = async (): Promise<"unavailable" | "ready
     if (before.valid) return "ready";
     const mutex = indexBuildMutex();
     const lease = await mutex.acquire({ resource: MAIL_INDEX_SERIALIZATION_KEY });
-    if (!lease) return "busy";
+    if (!lease) return deferIndexStartup(BM25_INDEX.name);
     // runtime-timer: lease of a migration step during startup, which is not background work.
-    const renewal = setInterval(() => void mutex.extend(lease).catch(() => false), INDEX_BUILD_LEASE_MS / 3);
+    const renewal = setInterval(() => void mutex.extend(lease).catch(() => false), CONCURRENT_INDEX_BUILD_MUTEX_OPTIONS.ttlMs / 3);
     renewal.unref();
     try {
       const db = await sql.reserve();
@@ -1245,7 +1255,7 @@ export const buildOptionalSearchIndex = async (): Promise<"unavailable" | "ready
 const buildBm25Index = async (db: IndexConnection): Promise<"ready" | "busy" | "built" | "failed"> => {
   const before = await readBm25IndexState(db);
   if (before.valid) return "ready";
-  if (before.building) return "busy";
+  if (before.building) return deferIndexStartup(BM25_INDEX.name);
   // A valid index using the wrong access method is not the BM25 index. The generic builder checks validity.
   if (before.present) await dropBm25Index(db);
   // The caller already holds MAIL_INDEX_SERIALIZATION_KEY across access-method repair.
@@ -1274,7 +1284,10 @@ export const startMailIndexBuilds = async (): Promise<void> => {
         { log, purpose: "Mail", serializationKey: MAIL_INDEX_SERIALIZATION_KEY },
       );
       // Preserve the existing busy retry window rather than spending it again for every remaining table.
-      if (result === "busy") return;
+      if (result === "busy") {
+        deferIndexStartup(table);
+        return;
+      }
       if (result === "failed") log.warn("Mail optimization indexes failed; continuing with the next table", { table });
     }
     // These UNIQUE replacement indexes keep their existing separate migration/constraint contract.

@@ -168,8 +168,12 @@ bound Sync instance, one-off scripts have no distributed serialization guarantee
 The lease covers one background attempt only. The wrapper holds no lease
 during its busy backoff or its wait for maintenance stage Ruhe to end before
 starting the next attempt. Never hold an outer lease across the wrapper. An app with a specialized
-build path must use the same platform mutex and resource if it needs to
-serialize with these helpers.
+build path must use the exported `CONCURRENT_INDEX_BUILD_MUTEX_OPTIONS` from
+`@k2b/cloud/services/concurrent-index` when declaring its `lazySync` mutex, and
+acquire the same serialization key. These options own the mutex name, lease
+lifetime and single-attempt acquisition; renew a held lease every
+`CONCURRENT_INDEX_BUILD_MUTEX_OPTIONS.ttlMs / 3` and release it after the attempt.
+Do not copy the options into application code.
 
 ## Move large changes out of startup
 

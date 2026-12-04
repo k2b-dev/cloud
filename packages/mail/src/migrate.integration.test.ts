@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { lazySync, sql } from "@k2b/cloud";
+import { CONCURRENT_INDEX_BUILD_MUTEX_OPTIONS } from "@k2b/cloud/services/concurrent-index";
 import { suiteFor } from "../../../scripts/fixtures/test-infra";
 import { newShortId } from "./lib/short-id";
 import { MESSAGE_REPAIR_INDEXES } from "./message-repair-indexes";
@@ -16,7 +17,7 @@ import { migrateDraftDocumentLogPolicy } from "./service/draft-document-log-poli
 import { migrateRoomAccessIndexes } from "./service/room-access-events";
 
 const suite = suiteFor("database", "nats");
-const indexBuildMutex = lazySync((sync) => sync.mutex({ id: "cloud:concurrent-index-build", ttlMs: 60_000, retry: { maxAttempts: 1 } }));
+const indexBuildMutex = lazySync((sync) => sync.mutex(CONCURRENT_INDEX_BUILD_MUTEX_OPTIONS));
 
 const liveFunctionDefinition = async (): Promise<string> => {
   const [row] = await sql<{ definition: string }[]>`
