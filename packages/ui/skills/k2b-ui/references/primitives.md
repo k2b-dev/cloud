@@ -931,6 +931,12 @@ hours (`from`, `to`, `now` from the server, `spans` with `start`, `end`,
 - `Progress`: `value`, `of`, `label` ("Arbeitstag 5 von 22"), `status`
   (`warn` almost full, `bad` full: the bar says it in colour too, beside the
   chip or words that say why).
+- Data palette: a colour the person gives a thing (a base, a choice, a
+  card) is one of `dataColors` by name; store the name, style with
+  `dataColor(name)` (a token: tone on light, light step on dark, chip text
+  4.5:1 in both), name it with `useDataColorNames()`, read old values (a
+  name or a tone's hex) with `dataColorOf`. Never own hex lists or own
+  dark steps.
 - `Mark`: what a thing looks like. `icon` + `color` (its data colour, or
   the colour of its kind: table, form, PDF), `image` (a thumbnail over the
   symbol; while it loads and when it fails the symbol shows), `kind` (the
@@ -1198,7 +1204,10 @@ screens. Compact buttons keep 28 px.
   `custom={false}`: the colour is one of `swatches` (a space's colour):
   only the row of square swatches (22 px, 6 px apart), after `preview` (what the colour marks,
   tinted by the caller: `<Mark icon color={value} />`), named by its field, one Tab stop, the arrows
-  move and Enter or Space picks, the chosen one carries its ring.
+  move and Enter or Space picks, the chosen one carries its ring. A swatch
+  that is a palette tone (`dataColorTones[name].light`) is named by its
+  colour ("Smaragd") with that name as its tip and drawn in its light step
+  on a dark page; an own colour brings its name as `{ value, label }`.
 - `DangerZone`: `label`, `items: { title, text, action }[]`; the deeds of a
   settings page that cannot be taken back, framed at its end with a thin
   edge in the colour of wrong, a row per deed, its button in that colour at

@@ -122,6 +122,17 @@
   /* a data colour turns into ink by mixing towards this: black on light, white on dark */
   --k2-ink-mix: #000000;
 
+  /* the named data palette (palette.ts): a base, a choice, a card by name; dark turns each to its light step */
+  --k2-data-blue: #2563eb;
+  --k2-data-emerald: #047857;
+  --k2-data-violet: #7c3aed;
+  --k2-data-orange: #c2410c;
+  --k2-data-red: #dc2626;
+  --k2-data-amber: #b45309;
+  --k2-data-zinc: #52525b;
+  --k2-data-cyan: #0e7490;
+  --k2-data-rose: #e11d48;
+
   /* the four type roles and three weights */
   --k2-font: "Onest", "Onest Fallback", system-ui, sans-serif;
   --k2-font-emoji: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
@@ -195,6 +206,16 @@
     --k2-sticky-edge: rgb(0 0 0 / 0.45);
     --k2-card-edge: rgb(255 255 255 / 0.08);
     --k2-ink-mix: #ffffff;
+
+    --k2-data-blue: #60a5fa;
+    --k2-data-emerald: #34d399;
+    --k2-data-violet: #a78bfa;
+    --k2-data-orange: #fb923c;
+    --k2-data-red: #f87171;
+    --k2-data-amber: #fbbf24;
+    --k2-data-zinc: #a1a1aa;
+    --k2-data-cyan: #22d3ee;
+    --k2-data-rose: #fb7185;
 
     --k2-float: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px -12px rgb(0 0 0 / 0.7);
     --k2-float-large: 0 2px 4px rgb(0 0 0 / 0.4), 0 24px 64px -16px rgb(0 0 0 / 0.75);
@@ -6743,6 +6764,34 @@
   border-radius: 50%;
   border: var(--k2-hairline);
   background: var(--color-picker-color);
+}
+/* a tone of the data palette is drawn as its token, so a dark page shows the light step its chips show */
+.k2-ui .k2-color-preset[data-k2-data="blue"] {
+  background: var(--k2-data-blue);
+}
+.k2-ui .k2-color-preset[data-k2-data="emerald"] {
+  background: var(--k2-data-emerald);
+}
+.k2-ui .k2-color-preset[data-k2-data="violet"] {
+  background: var(--k2-data-violet);
+}
+.k2-ui .k2-color-preset[data-k2-data="orange"] {
+  background: var(--k2-data-orange);
+}
+.k2-ui .k2-color-preset[data-k2-data="red"] {
+  background: var(--k2-data-red);
+}
+.k2-ui .k2-color-preset[data-k2-data="amber"] {
+  background: var(--k2-data-amber);
+}
+.k2-ui .k2-color-preset[data-k2-data="zinc"] {
+  background: var(--k2-data-zinc);
+}
+.k2-ui .k2-color-preset[data-k2-data="cyan"] {
+  background: var(--k2-data-cyan);
+}
+.k2-ui .k2-color-preset[data-k2-data="rose"] {
+  background: var(--k2-data-rose);
 }
 .k2-ui .k2-color-preset[data-selected] {
   box-shadow: 0 0 0 2px var(--k2-surface), 0 0 0 4px var(--k2-blue);
