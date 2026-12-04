@@ -1,5 +1,6 @@
 import type { MutationResult } from "@k2b/stdlib/solid";
 import {
+  createEffect,
   createMemo,
   createSignal,
   createUniqueId,
@@ -69,8 +70,14 @@ type ButtonBase = {
   menu?: boolean;
   /** The button leads further, to a page with more: a chevron to the right after the label. */
   forward?: boolean;
-  /** The deed cannot be taken now: dimmed, and pressed no time; say why in the sentence beside it. */
+  /** The deed cannot be taken now: dimmed, and pressed no time; say why in the sentence beside it, or in `reason`. */
   disabled?: boolean;
+  /**
+   * With `disabled`: why the deed cannot be taken now. The button keeps the focus, so the keyboard, a touch and
+   * assistive technology reach it: a press does nothing and shows the reason as its tip, as hover and the keyboard's
+   * focus do, and assistive technology hears it as the button's description.
+   */
+  reason?: string;
   /**
    * The deed of the button is under way, such as a save that waits for the server: a turning sign over the label, the
    * width kept, pressed no second time. Its name stays; assistive technology hears it as unavailable for now, and the
@@ -145,8 +152,36 @@ export type ButtonProps = ButtonBase &
       }
   );
 
+/** The tip with the reason of a disabled button (`reason`), loaded once by the first button that has one. */
+let reasonTip: Promise<typeof import("./mark-reason")> | undefined;
+const loadReasonTip = () =>
+  (reasonTip ??= import("./mark-reason").catch((error: unknown) => {
+    // the next button that needs it asks again; until then the browser's own hint shows the reason to a pointer
+    reasonTip = undefined;
+    throw error;
+  }));
+
 /** The one button: round, one height per place, a link through `href`. An icon button must have a label. */
-export const Button = (props: ButtonProps) => {
+export const Button: (props: ButtonProps) => JSX.Element = (props) => ButtonPart(props);
+
+/** The floating main action of the phone (internal to `Workspace`, its `primary` without `items`): the one `Button`. */
+export const FabButton = (props: { action: Action }) => (
+  <ButtonPart
+    fab
+    variant="primary"
+    icon={props.action.icon}
+    href={props.action.href}
+    onNavigate={props.action.onNavigate}
+    onClick={() => props.action.onClick?.()}
+    disabled={props.action.disabled}
+    reason={props.action.reason}
+    busy={props.action.busy}
+  >
+    {props.action.label}
+  </ButtonPart>
+);
+
+const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
   // the label is made once and read from here (reading `children` again would make its JSX again)
   const label = resolveChildren(() => props.children);
   // made once and read from here: reading `avatar` again would make its JSX again
@@ -181,6 +216,24 @@ export const Button = (props: ButtonProps) => {
   const busy = () => busyProp() || (["pending", "loading"].includes(mutation()?.status() ?? "") && !elsewhere());
   // while another bound button's call runs, this one takes no press (the mutation would drop it) and shows so
   const off = () => disabled() || busy() || elsewhere();
+  // A disabled button with its reason keeps the focus (`aria-disabled`, not `disabled`), so every way reaches the reason:
+  // its description, and a tip on hover, focus and press, loaded by the first such button (the browser's hint until).
+  const reason = createMemo(() => (disabled() ? props.reason : undefined));
+  const [box, setBox] = createSignal<HTMLElement>();
+  const [Reason, setReason] = createSignal<typeof import("./mark-reason").MarkReason>();
+  // a press before the tip is there opens it at once when it comes
+  let asked = false;
+  createEffect(() => {
+    if (reason() === undefined || Reason() || !box()) return;
+    let here = true;
+    onCleanup(() => {
+      here = false;
+    });
+    void loadReasonTip().then(
+      ({ MarkReason }) => here && setReason(() => MarkReason),
+      () => undefined,
+    );
+  });
   // Link reads this during a click; keep its condition out of JSX's lazily created memos.
   const navigation = () => (off() || href() === undefined || download() ? undefined : onNavigate());
   // A bound button reports the failures of its mutation; the watcher loads after mount, so an island pays for it only
@@ -226,18 +279,24 @@ export const Button = (props: ButtonProps) => {
       form={props.href ? undefined : props.form}
       name={props.href ? undefined : props.name}
       value={noMemo(() => (props.href ? undefined : props.value))}
-      disabled={noMemo(() => (href() ? undefined : disabled()))}
-      aria-disabled={(props.href && props.disabled) || busy() || elsewhere() ? "true" : undefined}
+      disabled={noMemo(() => (href() || reason() !== undefined ? undefined : disabled()))}
+      aria-disabled={(props.href && props.disabled) || busy() || elsewhere() || reason() !== undefined ? "true" : undefined}
+      aria-description={reason()}
+      // a disabled link with its reason is an anchor without an address, which takes no focus by itself
+      role={props.href !== undefined && reason() !== undefined ? "link" : undefined}
+      tabindex={props.href !== undefined && reason() !== undefined ? 0 : undefined}
       aria-busy={busy() ? "true" : undefined}
       aria-pressed={props.href === undefined && props.pressed !== undefined ? (props.pressed ? "true" : "false") : undefined}
       aria-label={props.label}
       id={props.about ? self : undefined}
       aria-labelledby={props.about ? `${self} ${props.about}` : undefined}
-      title={iconOnly() ? props.label : props.title}
+      title={reason() !== undefined ? (Reason() ? undefined : reason()) : iconOnly() ? props.label : props.title}
       aria-haspopup={props.menu ? "menu" : undefined}
       onClick={(event: MouseEvent & { currentTarget: HTMLElement; target: Element }) => {
-        if (off()) event.preventDefault();
-        else {
+        if (off()) {
+          event.preventDefault();
+          if (reason() !== undefined) asked = true;
+        } else {
           if (press) press();
           else {
             const bound = mutation();
@@ -249,8 +308,9 @@ export const Button = (props: ButtonProps) => {
       }}
       ref={(button: HTMLElement) => {
         element = button;
+        setBox(button);
       }}
-      class="k2-btn"
+      class={props.fab ? "k2-btn k2-fab" : "k2-btn"}
       data-k2-part="Button"
       data-busy={busy() ? "" : undefined}
       data-variant={props.variant && props.variant !== "secondary" ? props.variant : undefined}
@@ -279,6 +339,10 @@ export const Button = (props: ButtonProps) => {
           <span class="k2-btn-busy" aria-hidden="true">
             <Icon name="loader-2" />
           </span>
+        </Show>
+        {/* the tip stands at the end of the page (PageLayer), never inside the button or its name */}
+        <Show when={reason() !== undefined && box() ? Reason() : undefined}>
+          {(Tip) => <Dynamic component={Tip()} box={box()!} reason={reason() ?? ""} asked={asked} alone />}
         </Show>
       </>
     </Dynamic>
@@ -323,6 +387,7 @@ export const ActionButton = (props: {
           onNavigate={props.action.onNavigate}
           onClick={() => props.action.onClick?.()}
           disabled={props.action.disabled}
+          reason={props.action.reason}
           busy={props.action.busy}
           floats={props.floats}
         >
@@ -340,6 +405,7 @@ export const ActionButton = (props: {
           onNavigate={props.action.onNavigate}
           onClick={() => props.action.onClick?.()}
           disabled={props.action.disabled}
+          reason={props.action.reason}
           busy={props.action.busy}
         />
       )}

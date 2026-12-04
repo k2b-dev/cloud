@@ -25,7 +25,7 @@ import type { PageAccent } from "./accent";
 import { Announcer } from "./announce";
 import { type Fold, InBarStart, watchFold } from "./bar-fold";
 import { type GripOptions, RAIL_PX, useGrip } from "./behavior/resize";
-import { ActionButton, CopyButton } from "./button";
+import { ActionButton, CopyButton, FabButton } from "./button";
 import { type Column, ColumnsContext, type DetailEmpty, InnerContext, type Rail, RailContext, type RailLook } from "./columns-context";
 import { RowOpen } from "./content";
 import { MarkCheck } from "./controls";
@@ -33,7 +33,6 @@ import { HeadScrollsContext } from "./head-scrolls";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./marks";
 import { BarFold, FabMenu, Menu, type MenuEntry, type MenuItem } from "./menu";
-import { noMemo } from "./no-memo";
 import { useOverlayMessages } from "./overlay-messages";
 import { createPaneFloat, PaneFloatContext } from "./pane-float";
 import { safeProps } from "./safe-props";
@@ -550,23 +549,8 @@ export const Workspace = (incoming: WorkspaceProps) => {
           <Show
             when={action().items}
             fallback={
-              // a disabled link is an anchor without an address, as in `Button`
-              <Dynamic
-                component={action().disabled && action().href !== undefined ? "a" : linkOr(action().href, "button")}
-                type={action().href !== undefined ? undefined : "button"}
-                class="k2-btn k2-fab"
-                data-variant="primary"
-                href={noMemo(() => (action().disabled ? undefined : action().href))}
-                onNavigate={noMemo(() => (action().href !== undefined && !action().disabled ? action().onNavigate : undefined))}
-                disabled={noMemo(() => (action().href === undefined ? action().disabled : undefined))}
-                aria-disabled={action().href !== undefined && action().disabled ? "true" : undefined}
-                onClick={() => {
-                  if (!action().disabled) action().onClick?.();
-                }}
-              >
-                <Show when={action().icon}>{(name) => <Icon name={name()} />}</Show>
-                {action().label}
-              </Dynamic>
+              // the one `Button`, with the place's look: its reason, progress and disabled link come with it
+              <FabButton action={action()} />
             }
           >
             {/* further choices, such as what "Neu" makes: the floating button opens them as its menu, a sheet on the phone */}

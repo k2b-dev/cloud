@@ -50,6 +50,12 @@ export type Action = {
   forward?: boolean;
   /** The action cannot be taken now, such as while something it needs is missing: dimmed, not pressable. */
   disabled?: boolean;
+  /**
+   * With `disabled`: why the action cannot be taken now, such as "Erst die Lieferung prüfen". The button then keeps
+   * the focus (so the keyboard, a touch and assistive technology reach the reason): a press does nothing and shows the
+   * reason as its tip, as hover and the keyboard's focus do, and assistive technology hears it as the description.
+   */
+  reason?: string;
   /** The button's deed is running: progress keeps its dimensions, name and focus, and takes no repeat press. */
   busy?: boolean;
   /**
