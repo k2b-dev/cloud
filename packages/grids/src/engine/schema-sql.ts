@@ -7,13 +7,14 @@ export const SQL_TRANSACTION_STATEMENTS = 100;
 const SQL_PARAMETERS = 1000;
 
 /** Associative schema-sized expressions must not grow SQLite's expression depth linearly. */
-function balanced(terms: readonly string[], operator: "OR" | "+"): string {
-  if (!terms.length) return "0";
+function balanced(terms: readonly string[], operator: "AND" | "OR" | "+"): string {
+  if (!terms.length) return operator === "AND" ? "1" : "0";
   if (terms.length === 1) return `(${terms[0]})`;
   const middle = Math.floor(terms.length / 2);
   return `(${balanced(terms.slice(0, middle), operator)} ${operator} ${balanced(terms.slice(middle), operator)})`;
 }
 export const either = (terms: readonly string[]): string => balanced(terms, "OR");
+export const allSql = (terms: readonly string[]): string => balanced(terms, "AND");
 export const sumSql = (terms: readonly string[]): string => balanced(terms, "+");
 
 // The server re-encodes JSON with Go's HTML escaping before checking the request budget.

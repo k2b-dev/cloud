@@ -1,5 +1,6 @@
 import type { GridsBase, Row } from "./base";
 import { type Field, readTime, stored, type Table } from "./model";
+import { allSql, either } from "./schema-sql";
 import { GRIDS_QUERY_BYTES, GridsDbError } from "./store";
 
 /**
@@ -144,7 +145,7 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
       const nulls = filter.in.includes(null);
       const values = filter.in.filter((v) => v !== null);
       const parts = [values.length ? `${ref} IN (${values.map(bind).join(", ")})` : "", nulls ? `${ref} IS NULL` : ""].filter(Boolean);
-      return `(${parts.join(" OR ")})`;
+      return either(parts);
     }
     if ("contains" in filter) {
       if (c.kind !== "text") refuse(`${c.name} is no text`);
@@ -157,7 +158,7 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
       filter.max !== undefined ? `${ref} <= ${bind(filter.max)}` : "",
     ].filter(Boolean);
     if (!ends.length) refuse("a range names a minimum or a maximum");
-    return `(${ends.join(" AND ")})`;
+    return allSql(ends);
   });
   if (query.search !== undefined) {
     if (!query.search || query.search.length > TEXT_MAX) refuse(`a search has 1 to ${TEXT_MAX} characters`);
@@ -212,7 +213,7 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
     ? `, tt AS (SELECT field, id, title, sum(${wire(`json_quote(field) || json_quote(CAST(id AS TEXT)) || json_quote(title) || ':,{}'`)}) OVER (ORDER BY rank, field, id ROWS UNBOUNDED PRECEDING) AS used FROM (${titled.join(" UNION ALL ")}))`
     : "";
   // rsql's SQLite drops the JSON mark of a value that comes out of a subquery; json(…) sets it again, so the parts nest.
-  const sql = `WITH b AS (${base.selectSql(table)}), f AS (SELECT * FROM b${where.length ? ` WHERE ${where.join(" AND ")}` : ""}),
+  const sql = `WITH b AS (${base.selectSql(table)}), f AS (SELECT * FROM b${where.length ? ` WHERE ${allSql(where)}` : ""}),
     pg AS (SELECT * FROM f ORDER BY ${order} LIMIT ${bind(limit)} OFFSET ${bind(offset)}),
     head AS (SELECT json_object(
       'total', (SELECT count(*) FROM ${q(table)}),
