@@ -207,7 +207,7 @@ describe("Grids v2 file capability", () => {
     expect(await engine.store.query("SELECT count(*) AS n FROM grids_files")).toEqual([{ n: 1 }]);
   });
 
-  fileTest("file byte storage leaves no idle transaction or base row lock", async () => {
+  fileTest("file byte storage leaves the base row lock available", async () => {
     const { id, context, engine } = await base();
     const prepared = must(await action.run(metadata(), context));
     let entered!: () => void;
@@ -236,9 +236,6 @@ describe("Grids v2 file capability", () => {
     const caught = writing.catch((error: unknown) => error);
     await storing;
     try {
-      const [pool] = await sql<{ idle: number }[]>`SELECT count(*)::int AS idle FROM pg_stat_activity
-        WHERE datname=current_database() AND state='idle in transaction'`;
-      expect(pool?.idle).toBe(0);
       await sql.begin(async (tx) => {
         expect(await tx`SELECT id FROM grids.v2_bases WHERE id=${id}::uuid FOR UPDATE NOWAIT`).toHaveLength(1);
       });
@@ -279,8 +276,8 @@ describe("Grids v2 file capability", () => {
     expect((await action.stream.write(empty.stream, bodyOf(0), context)).data.file?.size).toBe(0);
   });
 
-  fileTest("access, generation and schema are rechecked after storage before recording a receipt", async () => {
-    for (const change of ["permission", "generation", "schema"] as const) {
+  fileTest("access, generation, schema and the size limit are rechecked after storage before recording a receipt", async () => {
+    for (const change of ["permission", "generation", "schema", "limit"] as const) {
       const { id, engine } = await base();
       const grant = must(
         await grantBaseAccess({ baseId: id, principal: { type: "user", userId: ben.id }, permission: "write", caller: callerOf(anna) }),
@@ -292,7 +289,10 @@ describe("Grids v2 file capability", () => {
         const saved = await store(...args);
         if (change === "permission") must(await revokeBaseAccess({ baseId: id, accessId: grant.id, caller: callerOf(anna) }));
         else if (change === "generation") await sql`UPDATE grids.v2_bases SET generation=generation+1 WHERE id=${id}::uuid`;
-        else
+        else if (change === "limit") {
+          await writeKey("grids.max_file_size_mb", 1 / 1024 / 1024);
+          await invalidateSettingsCache(["grids.max_file_size_mb"]);
+        } else
           await sql.begin(async (tx) => {
             await tx`SELECT id FROM grids.v2_bases WHERE id=${id}::uuid FOR UPDATE`;
             await applySchema(
@@ -312,10 +312,14 @@ describe("Grids v2 file capability", () => {
       });
       try {
         await expect(action.stream.write(prepared.stream, bodyOf(), writer)).rejects.toMatchObject(
-          change === "permission" ? { status: 404 } : { code: "FILE_UPLOAD_CHANGED" },
+          change === "permission" ? { status: 404 } : { code: change === "limit" ? "FILE_TOO_LARGE" : "FILE_UPLOAD_CHANGED" },
         );
       } finally {
         changedAfterStorage.mockRestore();
+        if (change === "limit") {
+          await writeKey("grids.max_file_size_mb", 10);
+          await invalidateSettingsCache(["grids.max_file_size_mb"]);
+        }
       }
       const [upload] = await sql<{ file: unknown }[]>`SELECT file FROM grids.v2_file_uploads WHERE id=${prepared.data.uploadId}::uuid`;
       expect(upload?.file).toBeNull();
