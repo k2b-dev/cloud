@@ -16,14 +16,15 @@ import {
 import { formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, scaleOf, stored, type Table } from "./model";
 import { checkSchemaGrowth, checkTypeChangeCapacity, parseSchema } from "./schema";
+import { checkSchemaStatements, checkSchemaTransaction, SQL_TRANSACTION_STATEMENTS, schemaBatches } from "./schema-sql";
 import { type BaseStore, GridsDbError, type Statement } from "./store";
 import { beginTableLifetime } from "./table-lifetimes";
 
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
 const NOW = "(SELECT now FROM grids_context WHERE id = 1)";
 const ACTOR = "(SELECT actor FROM grids_context WHERE id = 1)";
-/** rsql runs at most 100 statements in one transaction; context, schema and record take three. */
-const MAX_STATEMENTS = 97;
+/** Context start/end, migration insert/recheck and schema publication surround the plan. */
+const MAX_STATEMENTS = SQL_TRANSACTION_STATEMENTS - 5;
 
 /** What one schema change does, table by table. */
 export type SchemaStep =
@@ -289,6 +290,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
   // Keep refsum fills ahead of other backfills, as when they ran within the DDL phase.
   const statements = [...drops, ...ddl, ...refsumFills, ...backfill, ...searches, ...indexes, ...triggers];
   if (statements.length > MAX_STATEMENTS) throw new GridsDbError("too many changes for one step; save them in parts", "schema");
+  checkSchemaStatements(statements);
   return { next, steps, destructive, touches, retypes, recheck, statements };
 }
 
@@ -515,21 +517,23 @@ export async function applySchema(
     : plan.retypes.map((r) => `(SELECT count(*) FROM ${q(r.table)} WHERE NOT ${conversion(r.field, r.to).ok})`).join(" + ");
   const rows = plan.recheck.map((t) => `(SELECT count(*) FROM ${q(t.name)} r WHERE ${violationSql(t)})`).join(" + ");
   const report = JSON.stringify({ steps: plan.steps, backup, destructive: plan.destructive });
+  const statements: Statement[] = [
+    { sql: "UPDATE grids_context SET actor = ?, now = ? WHERE id = 1", params: [actor.id, new Date().toISOString()] },
+    {
+      sql: `INSERT INTO grids_migrations (version, at, actor, steps, report) VALUES (?, ${NOW}, ?, ?, json_set(?, '$.recheck', json_object('blocked', ${finalised || "0"}, 'failed', ${failed || "0"})))`,
+      params: [plan.next.version, actor.id, JSON.stringify(plan.steps), report],
+    },
+    ...plan.statements,
+    { sql: "UPDATE grids_meta SET value = ? WHERE key = 'schema'", params: [JSON.stringify(plan.next)] },
+    {
+      sql: `UPDATE grids_migrations SET report = json_set(report, '$.recheck.rows', ${rows || "0"}) WHERE version = ?`,
+      params: [plan.next.version],
+    },
+    { sql: "UPDATE grids_context SET actor = NULL, now = NULL WHERE id = 1" },
+  ];
+  checkSchemaTransaction(statements);
   try {
-    await base.store.transaction([
-      { sql: "UPDATE grids_context SET actor = ?, now = ? WHERE id = 1", params: [actor.id, new Date().toISOString()] },
-      {
-        sql: `INSERT INTO grids_migrations (version, at, actor, steps, report) VALUES (?, ${NOW}, ?, ?, json_set(?, '$.recheck', json_object('blocked', ${finalised || "0"}, 'failed', ${failed || "0"})))`,
-        params: [plan.next.version, actor.id, JSON.stringify(plan.steps), report],
-      },
-      ...plan.statements,
-      { sql: "UPDATE grids_meta SET value = ? WHERE key = 'schema'", params: [JSON.stringify(plan.next)] },
-      {
-        sql: `UPDATE grids_migrations SET report = json_set(report, '$.recheck.rows', ${rows || "0"}) WHERE version = ?`,
-        params: [plan.next.version],
-      },
-      { sql: "UPDATE grids_context SET actor = NULL, now = NULL WHERE id = 1" },
-    ]);
+    await base.store.transaction(statements);
   } catch (error) {
     // A reply can get lost after the commit: a change that did commit is done. Copies of changes that did not are
     // the store's to clean up (it knows every copy it made), never this function's.
@@ -626,7 +630,7 @@ export async function continueAuditAfter(store: BaseStore, floor: number, record
     ),
   ];
   // The copy is not visible yet. Partial preparation is safe to discard, and each rsql transaction stays bounded.
-  for (let at = 0; at < statements.length; at += MAX_STATEMENTS) await store.transaction(statements.slice(at, at + MAX_STATEMENTS));
+  for (const batch of schemaBatches(statements)) await store.transaction(batch);
 }
 
 /** The backup the base's newest committed change names: the one copy a base keeps. */

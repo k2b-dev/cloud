@@ -222,7 +222,15 @@ function listElementBad(list: { fields: ListField[] }): string {
       return `(${req}(${typed}))`;
     }),
   ];
-  return `CASE WHEN j.type IS NOT 'object' THEN 1 ELSE (${bad.join(" OR ") || "0"}) END`;
+  // A flat OR grows SQLite's expression depth with every column and formula (up to 128 terms).
+  // Balance the associative expression so the supported 64-column list fits rsql's depth limit of 100.
+  const either = (terms: string[]): string => {
+    if (!terms.length) return "0";
+    if (terms.length === 1) return terms[0]!;
+    const middle = Math.floor(terms.length / 2);
+    return `(${either(terms.slice(0, middle))} OR ${either(terms.slice(middle))})`;
+  };
+  return `CASE WHEN j.type IS NOT 'object' THEN 1 ELSE ${either(bad)} END`;
 }
 
 const personOk = (x: string) =>

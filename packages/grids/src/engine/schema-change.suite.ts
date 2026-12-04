@@ -1,9 +1,12 @@
+import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { GridsBase, importBase, verify } from "./base";
 import { anna, ben, convertField, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
-import { type BaseSchema, type Field, stored, type Table } from "./model";
+import { type BaseSchema, type Field, type ListField, stored, type Table } from "./model";
 import { tablePage } from "./page";
+import { parseSchema, TABLE_FIELDS_MAX } from "./schema";
 import { applySchema, continueAuditAfter, previewSchema, RESTORE_HEAD_SQL, retire, schemaVersions, unretire } from "./schema-change";
+import { SQL_REQUEST_BYTES, schemaBatches, schemaRequestBytes } from "./schema-sql";
 import { type BaseStore, GridsDbError, type Host } from "./store";
 
 const code = async (p: Promise<unknown>) =>
@@ -41,6 +44,131 @@ export function schemaChangeSuite(host: Host) {
     const empty = () => GridsBase.create(host, `sc${n++}`, { version: 1, tables: [] }, frozenClock());
     const apply = (base: GridsBase, next: BaseSchema) =>
       applySchema(base, anna, next, { expectVersion: base.schema.version, backupName: `pre_v${base.schema.version + 1}` });
+    for (const [lists, scale] of [
+      [1, 0],
+      [1, 6],
+      [17, 6],
+    ] as const) {
+      test(`schema SQL budgets: ${lists} lists with 62 formula products at scale ${scale}`, async () => {
+        const fields: ListField[] = [
+          { name: "quantity", type: "decimal", scale: 0 },
+          { name: "price", type: "money", currency: "EUR", scale },
+          ...Array.from(
+            { length: 62 },
+            (_, i): ListField => ({
+              name: `product_${i}`,
+              type: "money",
+              currency: "EUR",
+              scale: 0,
+              formula: { op: "mul", args: [{ ref: "quantity" }, { ref: "price" }] },
+            }),
+          ),
+        ];
+        const table: Table = {
+          name: "wide",
+          label: "Wide",
+          rules: {},
+          fields: Array.from({ length: lists }, (_, i) => ({ name: `lines_${i}`, type: "list", fields, maxItems: 100 })),
+        };
+        const schema = withTables(1, table);
+        // Stored-schema parsing stays independent of SQL execution limits.
+        expect(parseSchema(schema)).toEqual(schema);
+        if (scale === 0) {
+          const base = await GridsBase.create(host, `sc${n++}`, schema, frozenClock());
+          const id = await base.insert(anna, "wide", { lines_0: [{ quantity: 1, price: 100 }] });
+          const row = await base.get("wide", id);
+          expect(row?.lines_0).toEqual([{ quantity: 1, price: 100, ...Object.fromEntries(fields.slice(2).map((f) => [f.name, 100])) }]);
+          // A caller bypassing computation must still hit every list-column rule, including the last one.
+          const bad = JSON.stringify([
+            { quantity: 1, price: 100, ...Object.fromEntries(fields.slice(2).map((f) => [f.name, 100])), product_61: 99 },
+          ]);
+          await expect(
+            base.store.transaction([
+              { sql: "UPDATE grids_context SET actor = ?, now = ? WHERE id = 1", params: [ben.id, "2026-12-04T10:00:00.000Z"] },
+              {
+                sql: "UPDATE wide SET lines_0 = ?, revision = revision + 1, updated_by = (SELECT actor FROM grids_context), updated_at = (SELECT now FROM grids_context) WHERE id = ?",
+                params: [bad, id],
+              },
+              { sql: "UPDATE grids_context SET actor = NULL, now = NULL WHERE id = 1" },
+            ]),
+          ).rejects.toMatchObject({ code: "list_lines_0", details: { field: "lines_0", row: 1 } });
+          const changed = await empty();
+          await apply(changed, schema);
+          expect(await changed.insert(anna, "wide", { lines_0: [{ quantity: 1, price: 100 }] })).toBeGreaterThan(0);
+        } else {
+          let allocated = 0;
+          const target: Host = {
+            kind: host.kind,
+            create: (name) => {
+              allocated++;
+              return host.create(name);
+            },
+            importFile: (name, file) => {
+              allocated++;
+              return host.importFile(name, file);
+            },
+          };
+          const refusal = { code: "schema", message: expect.stringContaining("grids_wide_rules_ins") };
+          await expect(GridsBase.create(target, `sc${n++}`, schema, frozenClock())).rejects.toMatchObject(refusal);
+          expect(allocated).toBe(0);
+          const base = await empty();
+          const current = base.schema;
+          await expect(apply(base, schema)).rejects.toMatchObject(refusal);
+          expect(base.schema).toEqual(current);
+          const file = Database.deserialize(await base.store.exportFile());
+          try {
+            // Model a supplied file: its writer can also remove the catalog's metadata guard.
+            file.run("DROP TRIGGER grids_table_lifetimes_schema");
+            file.run("UPDATE grids_meta SET value = ? WHERE key = 'schema'", [JSON.stringify(schema)]);
+            await expect(
+              importBase(target, `sc${n++}`, new Uint8Array(file.serialize()), frozenClock(), { bytes: 64 * 1024 * 1024 }),
+            ).rejects.toMatchObject(refusal);
+            expect(allocated).toBe(0);
+          } finally {
+            file.close();
+          }
+        }
+      });
+    }
+
+    test("schema SQL budgets: private batches respect server JSON escaping as well as statement count", async () => {
+      const base = await empty();
+      const statements = Array.from({ length: 18 }, (_, i) => ({
+        sql: "INSERT INTO grids_meta (key, value) VALUES (?, ?)",
+        params: [`budget_${i}`, "&".repeat(12_000)],
+      }));
+      expect(schemaRequestBytes(statements)).toBeGreaterThan(SQL_REQUEST_BYTES);
+      const batches = schemaBatches(statements);
+      expect(batches).toHaveLength(2);
+      for (const batch of batches) {
+        expect(batch.length).toBeLessThanOrEqual(100);
+        expect(schemaRequestBytes(batch)).toBeLessThanOrEqual(SQL_REQUEST_BYTES);
+        await base.store.transaction(batch);
+      }
+      expect(await base.store.query("SELECT count(*) AS n FROM grids_meta WHERE key GLOB 'budget_*'")).toEqual([{ n: 18 }]);
+    });
+
+    test("schema SQL budgets: oversized schema metadata is refused before creation or atomic publication", async () => {
+      const schema: BaseSchema = withTables(
+        1,
+        ...Array.from(
+          { length: 5 },
+          (_, i): Table => ({
+            name: `wide_${i}`,
+            label: "Wide",
+            rules: {},
+            fields: Array.from({ length: TABLE_FIELDS_MAX }, (_, j) => ({ name: `field_${j}`, label: "&".repeat(200), type: "text" })),
+          }),
+        ),
+      );
+      const refusal = { code: "schema", message: expect.stringContaining("storage request") };
+      await expect(GridsBase.create(host, `sc${n++}`, schema, frozenClock())).rejects.toMatchObject(refusal);
+      const base = await empty();
+      const current = base.schema;
+      await expect(apply(base, schema)).rejects.toMatchObject(refusal);
+      expect(base.schema).toEqual(current);
+      expect(await base.store.query("SELECT name FROM sqlite_master WHERE name LIKE 'wide_%'")).toEqual([]);
+    });
     /** A base with customers and orders pointing to them, the case that rules out rebuilding tables. */
     const seeded = async () => {
       const base = await empty();

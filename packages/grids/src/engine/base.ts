@@ -41,6 +41,7 @@ import { compute, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, readTime, stored, type Table } from "./model";
 import { type OwnOperation, ownStatement } from "./own";
 import { checkSchemaGrowth, checkTypeChangeCapacity, parseSchema } from "./schema";
+import { checkSchemaStatements, schemaBatches } from "./schema-sql";
 import { type BaseStore, GRIDS_QUERY_BYTES, GridsDbError, type Host, type Statement } from "./store";
 import { backfillTableLifetimes, beginTableLifetime, tableLifetimeDdl, tableLifetimeSchemaGuard } from "./table-lifetimes";
 import { decodeTrash, type TrashedRow, trashFileRefs, trashInstallGuard, trashTables } from "./trash";
@@ -91,11 +92,11 @@ export class GridsBase {
   static async create(host: Host, name: string, schema: BaseSchema, clock: () => string) {
     const checked = parseSchema(schema);
     checkSchemaGrowth(checked);
+    const batches = schemaBatches(bootstrap(checked));
     const store = await host.create(name);
-    // A fresh object is not published yet. rsql accepts at most 100 statements per turn;
+    // A fresh object is not published yet. Bound each turn by rsql's statement and request byte limits;
     // format/schema are the final marker, so an interrupted bootstrap never opens as a usable base.
-    const statements = bootstrap(checked);
-    for (let at = 0; at < statements.length; at += 100) await store.transaction(statements.slice(at, at + 100));
+    for (const batch of batches) await store.transaction(batch);
     return new GridsBase(store, checked, clock);
   }
 
@@ -1054,6 +1055,7 @@ export async function rebuildImport(
       if (meta.format !== "1") throw new GridsDbError("unknown base format", "import");
       schema = parseSchema(JSON.parse(meta.schema ?? "null"));
       checkSchemaGrowth(schema);
+      checkSchemaStatements(bootstrap(schema));
     } catch (e) {
       if (e instanceof GridsDbError) throw e;
       throw new GridsDbError(`invalid base metadata: ${(e as Error).message}`, "import");
