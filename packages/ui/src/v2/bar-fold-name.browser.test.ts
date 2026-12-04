@@ -15,7 +15,7 @@ import { bundleV2Entry } from "../../test/v2-bundle";
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss =
-  "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0 auto 0 0; width: 1000px; display: flex; } .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }";
+  "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0 auto 0 0; width: 1400px; display: flex; } .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }";
 
 // one row per case, in the head's order after "Zuerst"
 const cases = [
@@ -53,7 +53,7 @@ const heard = async (page: Page, selector: string): Promise<string[]> => {
 };
 
 test("a folded button's entry has the name the button has where it stands", async () => {
-  const page = await browser.newPage({ viewport: { width: 1024, height: 700 } });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 700 } });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
   try {
