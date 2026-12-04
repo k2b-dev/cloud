@@ -4,6 +4,7 @@ import { type ServiceAccount, ServiceAccountSchema, type User } from "@k2b/cloud
 import type { LiveViewer } from "@k2b/cloud/events";
 import { createAppEventTestHarness, createLiveEngine, createMemoryLiveTopic } from "@k2b/cloud/events/testing";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
+import { connectRsql } from "@k2b/cloud/services/rsql";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
 import { fail, ok } from "@k2b/stdlib";
 import { Hono } from "hono";
@@ -29,7 +30,7 @@ import { cleanBaseBackups, createBase, deleteBase, getBase, listBases, restoreBa
 import { acknowledgeChanges, publishStoreChanges } from "./change-delivery";
 import { CHANGE_BATCH, deliverChanges, startV2Changes, stopV2Changes, sweepPage } from "./changes";
 import { people } from "./people";
-import { attemptObject, PlatformHost } from "./platform-store";
+import { attemptObject, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 import { createRecord, deleteRecord, getRecord, recordPage, recordTitles, updateRecord } from "./records";
 import { addTable, changeFields, previewFields, removeTable, renameTable, setGroups, tableConfig } from "./tables";
 import { installSchemaHoldGuard, type SchemaContentTarget } from "./trash-contracts";
@@ -95,6 +96,41 @@ describe("Grids v2 base directory", () => {
     for (const id of created) await deleteBase(id, anna.caller).catch(() => undefined);
     clearProcessApplicationId();
     await database?.drop();
+  });
+
+  baseTest("unconfirmed FTS protection gives localized guidance, logs once and removes the failed directory entry", async () => {
+    const create = spyOn(PlatformHost.prototype, "create").mockRejectedValue(
+      new GridsDbError("RSQL did not confirm protection", "fts_protection_unavailable"),
+    );
+    const warning = spyOn(console, "warn");
+    try {
+      for (const [locale, message] of [
+        [
+          "de",
+          "Die Base konnte nicht erstellt werden, weil der Datenbankserver den FTS-Speicherschutz nicht bestätigt. Bitte einen Administrator prüfen lassen, ob RSQL 1.3.0 oder neuer läuft.",
+        ],
+        [
+          "en",
+          "The base could not be created because the database server does not confirm FTS storage protection. Ask an administrator to check that RSQL 1.3.0 or later is running.",
+        ],
+      ] as const) {
+        warning.mockClear();
+        const name = `FTS refused ${locale}`;
+        const result = await createBase({ name }, { ...anna.caller, locale });
+        expect(result.ok).toBe(false);
+        if (!result.ok) expect(result.error).toMatchObject({ status: 503, message });
+        expect(warning).toHaveBeenCalledTimes(1);
+        expect(warning).toHaveBeenCalledWith(
+          "[grids:v2-create]",
+          "Base creation requires RSQL FTS storage protection",
+          expect.objectContaining({ code: "fts_protection_unavailable" }),
+        );
+        expect(await sql`SELECT id FROM grids.v2_bases WHERE name = ${name}`).toHaveLength(0);
+      }
+    } finally {
+      create.mockRestore();
+      warning.mockRestore();
+    }
   });
 
   baseTest("a new base is empty, its creator manages it, and nobody else sees it", async () => {
@@ -194,6 +230,53 @@ describe("Grids v2 base directory", () => {
     const store = await new PlatformHost(async () => 1_048_576).open(base.data.id);
     expect(await store.query("SELECT 1 AS n")).toEqual([{ n: 1 }]);
     await expect(GridsBase.open(store, frozenClock())).rejects.toMatchObject({ code: "trashed" });
+  });
+
+  baseTest("FTS storage protection starts at creation; backups keep it and imports refuse unknown history", async () => {
+    const created = await createBase({ name: "FTS storage protection" }, anna.caller);
+    if (!created.ok) throw new Error(created.error.message);
+    const id = created.data.id;
+    const host = new PlatformHost(async () => 1_048_576);
+    try {
+      const base = await GridsBase.open(await host.open(id), frozenClock());
+      await applySchema(
+        base,
+        engineAnna,
+        {
+          version: base.schema.version,
+          tables: [{ name: "notes", label: "Notes", fields: [{ name: "text", type: "text" }], rules: { search: ["text"] } }],
+        },
+        { expectVersion: base.schema.version, backupName: "setup" },
+      );
+      const record = await base.insert(engineAnna, "notes", { text: "old search value" });
+      await base.update(engineAnna, "notes", record, { text: "current search value" });
+      expect(await base.store.query("SELECT rowid FROM notes_search WHERE notes_search MATCH ?", ["current"])).toEqual([{ rowid: record }]);
+      await host.finishErasure(id, AbortSignal.timeout(5000));
+      const backup = await base.store.duplicate("fts-protected");
+      await host.finishErasure(backup.name, AbortSignal.timeout(5000));
+      // The engine's restore reader selects the backup named by the committed schema change.
+      await base.store.transaction([
+        {
+          sql: "UPDATE grids_migrations SET report = json_set(report, '$.backup', ?) WHERE version = ?",
+          params: [backup.name, base.schema.version],
+        },
+      ]);
+      const next = await host.nextGeneration(id, attemptObject(id, 1, "fts-protected"));
+      await host.finishErasure(next, AbortSignal.timeout(5000));
+      const imported = `${id}:g2.fts-import`;
+      await host.importFile(imported, await base.store.exportFile());
+      await expect(host.finishErasure(imported, AbortSignal.timeout(5000))).rejects.toMatchObject({ code: "fts_residue" });
+      expect((await GridsBase.open(await host.open(imported), frozenClock())).schema.tables[0]?.name).toBe("notes");
+      await expect(host.finishErasure(id, AbortSignal.abort())).rejects.toMatchObject({ code: "unavailable" });
+      const old = await connectRsql(GRIDS_RSQL_BUDGETS).database(`${id}:legacy`);
+      expect((await old.create(1048576, 30000, { ftsSecureDelete: false })).ok).toBe(true);
+      expect((await old.query.exec({ sql: "CREATE VIRTUAL TABLE search USING fts5(value)" })).ok).toBe(true);
+      expect((await old.query.exec({ sql: "INSERT INTO search VALUES ('old unprotected value')" })).ok).toBe(true);
+      await expect(host.finishErasure(`${id}:legacy`, AbortSignal.timeout(5000))).rejects.toMatchObject({ code: "fts_purge_disabled" });
+      await expect(host.finishErasure(`${id}:absent`, AbortSignal.timeout(5000))).rejects.toMatchObject({ code: "not_found" });
+    } finally {
+      await host.remove(id);
+    }
   });
 
   baseTest("backup copies: every one is known, cleanups converge to one, and a lost reply after the commit is no failure", async () => {
