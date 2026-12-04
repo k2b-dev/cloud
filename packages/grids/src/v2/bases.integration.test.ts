@@ -233,7 +233,7 @@ describe("Grids v2 base directory", () => {
     await expect(GridsBase.open(store, frozenClock())).rejects.toMatchObject({ code: "trashed" });
   });
 
-  baseTest("FTS storage protection starts at creation; backups keep it and imports refuse unknown history", async () => {
+  baseTest("FTS storage protection starts at creation; backups and imported search indexes finish storage cleanup", async () => {
     const created = await createBase({ name: "FTS storage protection" }, anna.caller);
     if (!created.ok) throw new Error(created.error.message);
     const id = created.data.id;
@@ -245,11 +245,21 @@ describe("Grids v2 base directory", () => {
         engineAnna,
         {
           version: base.schema.version,
-          tables: [{ name: "notes", label: "Notes", fields: [{ name: "text", type: "text" }], rules: { search: ["text"] } }],
+          tables: [
+            {
+              name: "notes",
+              label: "Notes",
+              fields: [
+                { name: "text", type: "text" },
+                { name: "items", type: "list", maxItems: 10, fields: [{ name: "label", type: "text" }], search: ["label"] },
+              ],
+              rules: { search: ["text"] },
+            },
+          ],
         },
         { expectVersion: base.schema.version, backupName: "setup" },
       );
-      const record = await base.insert(engineAnna, "notes", { text: "old search value" });
+      const record = await base.insert(engineAnna, "notes", { text: "old search value", items: [{ label: "listword" }] });
       await base.update(engineAnna, "notes", record, { text: "current search value" });
       expect(await base.store.query("SELECT rowid FROM notes_search WHERE notes_search MATCH ?", ["current"])).toEqual([{ rowid: record }]);
       await host.finishErasure(id, AbortSignal.timeout(5000));
@@ -265,9 +275,22 @@ describe("Grids v2 base directory", () => {
       const next = await host.nextGeneration(id, attemptObject(id, 1, "fts-protected"));
       await host.finishErasure(next, AbortSignal.timeout(5000));
       const imported = `${id}:g2.fts-import`;
-      await host.importFile(imported, await base.store.exportFile());
-      await expect(host.finishErasure(imported, AbortSignal.timeout(5000))).rejects.toMatchObject({ code: "fts_residue" });
-      expect((await GridsBase.open(await host.open(imported), frozenClock())).schema.tables[0]?.name).toBe("notes");
+      const store = await host.importFile(imported, await base.store.exportFile());
+      await host.finishErasure(imported, AbortSignal.timeout(5000));
+      const copy = await GridsBase.open(store, frozenClock());
+      expect(copy.schema).toEqual(base.schema);
+      expect(await copy.get("notes", record)).toEqual(await base.get("notes", record));
+      expect(await copy.audit("notes", record)).toEqual(await base.audit("notes", record));
+      expect(await store.query("SELECT * FROM grids_table_lifetimes")).toEqual(
+        await base.store.query("SELECT * FROM grids_table_lifetimes"),
+      );
+      for (const word of ["current", "listword"])
+        expect(await store.query("SELECT rowid FROM notes_search WHERE notes_search MATCH ?", [word])).toEqual([{ rowid: record }]);
+      await copy.update(engineAnna, "notes", record, { text: "changed after import" });
+      expect(await store.query("SELECT rowid FROM notes_search WHERE notes_search MATCH ?", ["changed"])).toEqual([{ rowid: record }]);
+      await host.finishErasure(imported, AbortSignal.timeout(5000));
+      expect((await base.get("notes", record))?.text).toBe("current search value");
+      expect(await backup.query("SELECT text FROM notes")).toEqual([{ text: "current search value" }]);
       await expect(host.finishErasure(id, AbortSignal.abort())).rejects.toMatchObject({ code: "unavailable" });
       const old = await connectRsql(GRIDS_RSQL_BUDGETS).database(`${id}:legacy`);
       expect((await old.create(1048576, 30000, { ftsSecureDelete: false })).ok).toBe(true);
@@ -279,6 +302,68 @@ describe("Grids v2 base directory", () => {
       await host.remove(id);
     }
   });
+
+  baseTest(
+    "imported search rebuilds separate atomic DDL from bounded refills and complete without search tables too",
+    async () => {
+      const id = testUuid();
+      const imported = `${id}:g0.import`;
+      const host = new PlatformHost(async () => 16 * 1024 ** 2);
+      const schema: BaseSchema = {
+        version: 1,
+        tables: [
+          ...Array.from({ length: 12 }, (_, n) => ({
+            name: `search${n}`,
+            label: `Search ${n}`,
+            fields: [{ name: "text", type: "text" as const }],
+            rules: { search: ["text"] },
+          })),
+          { name: "plain", label: "Plain", fields: [{ name: "text", type: "text" }], rules: {} },
+        ],
+      };
+      const turns: number[] = [];
+      const open = host.open.bind(host);
+      const observe = spyOn(host, "open").mockImplementation(async (name, signal) => {
+        const store = await open(name, signal);
+        if (name === imported) {
+          const transaction = store.transaction.bind(store);
+          store.transaction = (statements) => {
+            turns.push(statements.length);
+            return transaction(statements);
+          };
+        }
+        return store;
+      });
+      const completion = spyOn(host, "finishErasure");
+      try {
+        const base = await GridsBase.create(host, id, schema, frozenClock());
+        for (const table of ["search0", "search11", "plain"]) await base.insert(engineAnna, table, { text: "preserved" });
+        const gap = await base.insert(engineAnna, "search0", { text: "" });
+        await base.delete(engineAnna, "search0", gap);
+        await base.insert(engineAnna, "search0", { text: "preserved" });
+        const store = await host.importFile(imported, await base.store.exportFile());
+        expect(turns).toEqual([8, 1, ...Array(10).fill(8), 8, 1, 1]); // Eight-statement DDL per index, single-statement refills, then stamp.
+        expect(completion).toHaveBeenCalledTimes(1);
+        const copy = await GridsBase.open(store, frozenClock());
+        for (const table of ["search0", "search11"]) {
+          expect(
+            await store.query(`SELECT rowid FROM "${table}_search" WHERE "${table}_search" MATCH ? ORDER BY rowid`, ["preserved"]),
+          ).toEqual((table === "search0" ? [1, 3] : [1]).map((rowid) => ({ rowid })));
+          expect(await copy.get(table, 1)).toEqual(await base.get(table, 1));
+        }
+        expect(await copy.get("plain", 1)).toEqual(await base.get("plain", 1));
+        const empty = await GridsBase.create(host, `${id}:empty`, { version: 1, tables: [] }, frozenClock());
+        const noSearch = await host.importFile(`${id}:empty-import`, await empty.store.exportFile());
+        expect((await GridsBase.open(noSearch, frozenClock())).schema.tables).toEqual([]);
+        expect(completion).toHaveBeenCalledTimes(2);
+      } finally {
+        observe.mockRestore();
+        completion.mockRestore();
+        await host.remove(id);
+      }
+    },
+    60_000,
+  );
 
   baseTest("backup copies: every one is known, cleanups converge to one, and a lost reply after the commit is no failure", async () => {
     const created = await createBase({ name: "Sicherung" }, anna.caller);
@@ -811,6 +896,58 @@ describe("Grids v2 base directory", () => {
     expect(stale.ok ? 200 : stale.error.status).toBe(404);
     expect(must(await getRecord(id, "kunden", String(fresh.record.id), anna.caller)).record.name).toBe("Different record");
     must(await deleteBase(id, anna.caller));
+  });
+
+  baseTest("an older backup reserves later IDs for caller transactions and concurrent record creation", async () => {
+    const { id, must, version, engine, actor } = await restorable("Concurrent restored identities");
+    created.push(id);
+    const previous = await engine();
+    const old = await previous.insert(actor, "kunden", { name: "Only in the later generation" });
+    let duringRestore = 0;
+    must(
+      await restoreBackup(id, { version, before: version }, anna.caller, {
+        drained: async () => {
+          duringRestore = await previous.insert(actor, "kunden", { name: "Written after pre-drain, before retirement" });
+        },
+      }),
+    );
+    expect(duringRestore).toBeGreaterThan(old);
+    const next = await engine();
+    expect(await next.get("kunden", old)).toBeNull();
+    expect(await next.get("kunden", duringRestore)).toBeNull();
+    const stamps =
+      "(SELECT now FROM grids_context), (SELECT actor FROM grids_context), (SELECT now FROM grids_context), (SELECT actor FROM grids_context)";
+    const snapshot = () =>
+      Promise.all([
+        next.store.query("SELECT id, name FROM kunden ORDER BY id"),
+        next.store.query("SELECT id, row_id, actor, op FROM grids_audit ORDER BY id"),
+        next.store.query("SELECT value FROM grids_meta WHERE key = 'record_floor'"),
+        next.store.query("SELECT actor, now FROM grids_context"),
+      ]);
+    const before = await snapshot();
+    for (const statement of [
+      {
+        sql: `INSERT INTO kunden (id, name, created_at, created_by, updated_at, updated_by) VALUES (?, 'Reused', ${stamps})`,
+        params: [old],
+      },
+      { sql: `INSERT INTO kunden (name, created_at, created_by, updated_at, updated_by) VALUES ('Reused', ${stamps})` },
+    ]) {
+      const error = await next.tx(actor, [statement]).catch((error: unknown) => error);
+      expect(codeOf(error)).toBe("record_id");
+      expect(await snapshot()).toEqual(before);
+    }
+    const values = ["First concurrent insert", "Second concurrent insert"];
+    const saved = await Promise.all(values.map(async (name) => must(await createRecord(id, "kunden", { name }, anna.caller))));
+    expect(new Set(saved.map(({ record }) => record.id)).size).toBe(2);
+    for (const [index, { record }] of saved.entries()) {
+      const recordId = record.id;
+      if (typeof recordId !== "number") throw new Error("Record creation must return a numeric ID.");
+      expect(recordId).toBeGreaterThan(duringRestore);
+      expect(must(await getRecord(id, "kunden", String(recordId), anna.caller)).record.name).toBe(values[index]);
+      expect(await next.audit("kunden", recordId)).toHaveLength(1);
+    }
+    expect(await next.audit("kunden", old)).toEqual([]);
+    expect(await next.audit("kunden", duringRestore)).toEqual([]);
   });
 
   baseTest("a restored backup reserves identities of tables absent from that backup", async () => {

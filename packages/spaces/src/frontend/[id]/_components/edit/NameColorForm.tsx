@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import { Button, ColorInput, Dialog, Field, Input } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
@@ -64,7 +65,7 @@ export function NameColorDialog(props: {
             setMissing(false);
           }}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.isComposing) save();
+            if (event.key === "Enter" && !isComposingKey(event)) save();
           }}
         />
       </Field>

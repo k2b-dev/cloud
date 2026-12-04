@@ -6,6 +6,7 @@ import { compileSql, conditionSql, evaluate } from "./formula";
 import { MemoryHost } from "./memory-store";
 import type { BaseSchema, Condition, Field, Formula } from "./model";
 import { parseSchema, TableRulesSchema } from "./schema";
+import { continueAuditAfter } from "./schema-change";
 import { type BaseStore, GridsDbError, gridsError, type Host, type Result, type Statement } from "./store";
 
 const code = async (p: Promise<unknown>) =>
@@ -326,6 +327,16 @@ class CountingHost implements Host {
 }
 
 describe("hot paths have a fixed number of round trips", () => {
+  test("insert above a restored reservation stays at one round trip", async () => {
+    const host = new CountingHost();
+    const base = await GridsBase.create(host, "restored_count", invoicesSchema, frozenClock());
+    await continueAuditAfter(base.store, 50, 100);
+    host.calls.transaction = 0;
+    host.calls.query = 0;
+    expect(await base.insert(anna, "customer", { name: "After restore" })).toBe(101);
+    expect(host.calls).toEqual({ transaction: 1, query: 0 });
+  });
+
   test("insert 1, read 1, update and unchanged update 2, finalise 2", async () => {
     const host = new CountingHost();
     const base = await GridsBase.create(host, "count", invoicesSchema, frozenClock());
