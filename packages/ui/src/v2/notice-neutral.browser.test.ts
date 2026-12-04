@@ -94,7 +94,7 @@ for (const width of [1440, 390])
         signColour: found.subtle,
       };
       expect(found.notices.slice(0, 3).map(({ words: _words, ...rest }) => rest)).toEqual([neutral, neutral, neutral]);
-      // its words read as a note's: the row's type, not the meta type of a warning
+      // its words read as a note's: the row's type, as in every tone (notice-tones.browser.test.ts)
       expect(found.notices.map((notice) => notice.words)).toEqual(Array.from({ length: 4 }, () => found.rowSize));
       const note = found.notices[3]!;
       expect({ tone: note.tone, ground: note.ground, sign: note.sign }).toEqual({ tone: "note", ground: found.noteTint, sign: "note" });
