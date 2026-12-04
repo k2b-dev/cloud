@@ -85,7 +85,7 @@ test("390: the floating 'Neu' opens its entries as a menu, and an entry does wha
     }
     await menu.getByRole("menuitem", { name: "Neuer Ordner" }).tap();
     await menu.waitFor({ state: "hidden" });
-    expect(await page.evaluate(() => window.__k2Chosen)).toEqual(["Neuer Ordner"]);
+    expect(await page.evaluate(() => window.__k2FabChosen)).toEqual(["Neuer Ordner"]);
   });
 });
 

@@ -8,12 +8,12 @@ import { Pane, Row, Workspace } from "../src/v2";
 declare global {
   interface Window {
     __k2Mounted?: boolean;
-    __k2Chosen: string[];
+    __k2FabChosen: string[];
   }
 }
 
-window.__k2Chosen = [];
-const choose = (label: string) => () => void window.__k2Chosen.push(label);
+window.__k2FabChosen = [];
+const choose = (label: string) => () => void window.__k2FabChosen.push(label);
 const rows = Array.from({ length: 30 }, (_, index) => `Datei ${index + 1}.pdf`);
 
 const root = document.getElementById("root");
