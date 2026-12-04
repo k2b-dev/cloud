@@ -47,7 +47,7 @@ const open = async (
     );
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
-    // the workspace attaches itself once it mounts, and from then on keeps the mark of the fixed foot
+    // the workspace attaches itself once it mounts
     await page.locator("[data-k2-ws-live]").waitFor({ state: "attached" });
     await settled(page);
     await run(page);
@@ -301,16 +301,16 @@ test("on the phone a field that takes the focus near the end stands above the fo
   });
 });
 
-// ── Several feet: only the last that shows stands fixed (`data-k2-foot-fixed`) ─────────────────────────────────────
+// ── Several feet: only the last that shows stands fixed (v2.css chooses it) ────────────────────────────────────────
 
-/** Every foot of the page in its order: its main button, the mark, whether it shows, and where it stands. */
+/** Every foot of the page in its order: its main button, whether it is the fixed one, whether it shows, and where it stands. */
 const feet = (page: Page) =>
   page.evaluate(() =>
     [...document.querySelectorAll<HTMLElement>('[data-slot="foot"]')].map((foot) => {
       const box = foot.getBoundingClientRect();
       return {
         main: foot.querySelector(".k2-btn:last-child")?.textContent?.trim(),
-        fixed: foot.hasAttribute("data-k2-foot-fixed"),
+        fixed: getComputedStyle(foot).position === "fixed",
         shown: foot.getClientRects().length > 0,
         position: getComputedStyle(foot).position,
         top: box.top,
@@ -326,13 +326,15 @@ const feet = (page: Page) =>
 const reach = async (page: Page) => {
   await toEnd(page);
   return page.evaluate(() => {
-    const foot = document.querySelector<HTMLElement>("[data-k2-foot-fixed]")!;
+    const foot = [...document.querySelectorAll<HTMLElement>('[data-slot="foot"]')].find(
+      (each) => getComputedStyle(each).position === "fixed",
+    )!;
     let scroller: HTMLElement | null = foot.parentElement;
     while (scroller && !(/auto|scroll/.test(getComputedStyle(scroller).overflowY) && scroller.scrollHeight > scroller.clientHeight + 1))
       scroller = scroller.parentElement;
     const scope = scroller ?? document.querySelector<HTMLElement>("[data-k2-workspace]")!;
-    const parts = [...scope.querySelectorAll(".k2-band, .k2-field, .k2-row, [data-slot='foot']:not([data-k2-foot-fixed]) .k2-btn")].filter(
-      (part) => part.getClientRects().length > 0,
+    const parts = [...scope.querySelectorAll(".k2-band, .k2-field, .k2-row, [data-slot='foot'] .k2-btn")].filter(
+      (part) => part.getClientRects().length > 0 && !foot.contains(part),
     );
     const end = Math.max(...parts.map((part) => part.getBoundingClientRect().bottom));
     return {
@@ -358,7 +360,8 @@ const stack = (page: Page) =>
 /** Whether anything from the fixed foot up to the page fades it out. */
 const fixedMasked = (page: Page) =>
   page.evaluate(() => {
-    let element: Element | null = document.querySelector("[data-k2-foot-fixed]");
+    let element: Element | null =
+      [...document.querySelectorAll('[data-slot="foot"]')].find((each) => getComputedStyle(each).position === "fixed") ?? null;
     while (element) {
       if (getComputedStyle(element).maskImage !== "none") return element.className;
       element = element.parentElement;
@@ -416,7 +419,7 @@ test("on the phone a sheet with a foot over a page with one fixes the sheet's, a
   });
 });
 
-test("on the phone the mark moves when a detail with a foot opens and closes, and when a pane is hidden", async () => {
+test("on the phone the fixed foot moves when a detail with a foot opens and closes, and when a pane is hidden", async () => {
   await open(390, { layout: "toggle" }, async (page) => {
     const fixed = async () => (await feet(page)).filter((foot) => foot.fixed).map((foot) => foot.main);
     expect(await fixed()).toEqual(["Speichern"]);
@@ -449,15 +452,15 @@ test("on the phone the mark moves when a detail with a foot opens and closes, an
   });
 });
 
-test("the mark follows the window from wide to phone and back", async () => {
+test("the fixed foot follows the window from wide to phone and back", async () => {
   await open(1440, { layout: "toggle" }, async (page) => {
     await page.evaluate(() => window.__foot.detail(true));
     await settled(page);
-    // beside each other both forms show: the detail's foot is the last; on a wide screen the mark changes nothing
+    // beside each other both forms show, and on a wide screen neither foot stands fixed
     const wide = await feet(page);
     expect(wide.map((foot) => [foot.main, foot.fixed, foot.position])).toEqual([
       ["Speichern", false, "static"],
-      ["Kontakt speichern", true, "static"],
+      ["Kontakt speichern", false, "static"],
     ]);
     await page.setViewportSize({ width: 390, height: 800 });
     await settled(page);
@@ -468,11 +471,11 @@ test("the mark follows the window from wide to phone and back", async () => {
     await page.evaluate(() => window.__foot.detail(false));
     await settled(page);
     expect((await feet(page)).map((foot) => [foot.main, foot.fixed, foot.position])).toEqual([["Speichern", true, "fixed"]]);
-    // back on a wide screen the mark stays and changes nothing: the foot follows the content, nothing floats or waits
+    // back on a wide screen the foot follows the content, nothing floats or waits
     await page.setViewportSize({ width: 1440, height: 800 });
     await settled(page);
     const back = await place(page);
-    expect((await feet(page)).map((foot) => [foot.main, foot.fixed])).toEqual([["Speichern", true]]);
+    expect((await feet(page)).map((foot) => [foot.main, foot.fixed])).toEqual([["Speichern", false]]);
     expect(back.position).toBe("static");
     expect(Math.abs(back.top - back.lastBottom)).toBeLessThanOrEqual(0.5);
     expect(await stack(page)).toEqual(expect.objectContaining({ room: "", bar: "" }));
@@ -484,7 +487,7 @@ test("the mark follows the window from wide to phone and back", async () => {
   });
 });
 
-test("on the phone the mark follows two forms whose order turns round, with no pane coming or going", async () => {
+test("on the phone the fixed foot follows two forms whose order turns round, with no pane coming or going", async () => {
   await open(390, { layout: "reorder" }, async (page) => {
     const fixed = async () => (await feet(page)).filter((foot) => foot.fixed).map((foot) => foot.main);
     expect(await fixed()).toEqual(["Kontakt speichern"]);
@@ -515,16 +518,28 @@ test("on the phone a field that takes the focus stands above the foot also where
     await field.focus();
     await settled(page);
     const box = await field.boundingBox();
-    const foot = await page.locator("[data-k2-foot-fixed]").boundingBox();
+    const foot = await page.evaluate(
+      () =>
+        [...document.querySelectorAll<HTMLElement>('[data-slot="foot"]')]
+          .find((each) => getComputedStyle(each).position === "fixed")!
+          .getBoundingClientRect()
+          .toJSON() as DOMRect,
+    );
     // the main column is what scrolled
     expect(await page.evaluate(() => document.querySelector(".k2-ws-main")!.scrollTop)).toBeGreaterThan(0);
-    expect(box!.y + box!.height).toBeLessThanOrEqual(foot!.y);
+    expect(box!.y + box!.height).toBeLessThanOrEqual(foot.y);
   });
 });
 
 test("on the phone an UnsavedBar of a list that gives way adds nothing to the fixed foot's stack", async () => {
   await open(390, { layout: "unsavedList" }, async (page) => {
-    expect(await page.locator("[data-k2-foot-fixed]").getAttribute("data-k2-foot-fixed")).toBe("");
+    expect(
+      await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>('[data-slot="foot"]')]
+          .find((each) => getComputedStyle(each).position === "fixed")
+          ?.getAttribute("data-fixable"),
+      ),
+    ).toBe("");
     const foot = await place(page);
     await page.evaluate(() => window.__foot.toast());
     await page.locator(".k2-toast").waitFor();
@@ -534,21 +549,23 @@ test("on the phone an UnsavedBar of a list that gives way adds nothing to the fi
   });
 });
 
-// The UnsavedBar of the foot's own pane stands on the foot while it shows: the mark says so (`unsaved`), and the stack
-// holds it. When it hides (nothing changed any more) or goes, the mark and the stack follow at once.
-test("on the phone the mark follows the UnsavedBar of the foot's own pane as it shows, hides and goes", async () => {
+// The UnsavedBar of the foot's own pane stands on the foot while it shows: the foot says so (`data-fixable="unsaved"`),
+// and the stack holds it. When it hides (nothing changed any more) or goes, the foot and the stack follow at once.
+test("on the phone the fixed foot follows the UnsavedBar of its own pane as it shows, hides and goes", async () => {
   await open(390, { unsaved: true }, async (page) => {
     await page.evaluate(() => window.__foot.toast());
     await page.locator(".k2-toast").waitFor();
-    /** The mark's value, and what stands 8 px under the toast: the UnsavedBar or the foot. */
+    /** The fixed foot's `data-fixable`, and what stands 8 px under the toast: the UnsavedBar or the foot. */
     const state = async () => {
       await settled(page);
       return page.evaluate(() => {
         const toast = [...document.querySelectorAll(".k2-toast")].at(-1)!.getBoundingClientRect().bottom;
         const bar = document.querySelector(".k2-scroll > .k2-unsaved");
-        const foot = document.querySelector("[data-k2-foot-fixed]")!;
+        const foot = [...document.querySelectorAll<HTMLElement>('[data-slot="foot"]')].find(
+          (each) => getComputedStyle(each).position === "fixed",
+        )!;
         return {
-          mark: foot.getAttribute("data-k2-foot-fixed"),
+          mark: foot.getAttribute("data-fixable"),
           bar: bar !== null,
           under: Math.round((bar ?? foot).getBoundingClientRect().top - toast),
         };

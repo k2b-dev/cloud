@@ -1,6 +1,5 @@
 import { keyboardPlatform } from "../intl/shortcut";
 import type { GripHandle, Live } from "./attach-live";
-import { watchFeet } from "./foot-fixed";
 import type { ConfirmOptions } from "./overlays";
 import type { RailParts } from "./rail-base";
 import { keepSidebar } from "./rail-keep";
@@ -482,9 +481,6 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
     });
     stops.push(() => handle?.stop());
   };
-
-  // the one foot that stands fixed on the phone (`Pane foot`), in either kind of workspace: its panes may come and go
-  stops.push(watchFeet(element));
 
   // A workspace Solid renders keeps its grips and folds itself; the server's need them from here.
   if (!rendered) {

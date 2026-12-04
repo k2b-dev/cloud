@@ -270,7 +270,9 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   pane), only the last one stands fixed, and one in an open sheet before
   those of the page behind it; the others stay bars at the end of their
   panes. The foot of a column that gives way to an open detail
-  does not count. The fixed foot's main action is the page's one: while it
+  does not count. The stylesheet chooses from the server's markup on, so
+  nothing moves when the page comes alive. The fixed foot's main action is
+  the page's one: while it
   shows, `Workspace primary` does not float. The author decides: a form whose main action must stay in reach
   takes a `foot`; there is no rule that counts fields. A form whose foot
   saves needs no `UnsavedBar`. Where a pane has both, the bar stands 8 px

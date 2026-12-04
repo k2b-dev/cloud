@@ -220,7 +220,7 @@ Until they ship, use the nearest part and write `// k2b-ui gap: …` at that pla
 
 - Put every control in a `Field`; give it a `label` unless the control names itself, and use `Field.Row` for fields side by side, which stack on the phone.
 - Put an error at its field, and a conflict in a `Notice` that names the deed.
-- End the form with a `Bar` right after the fields: "Abbrechen", then the save.
+- End a form with a page of its own in its pane's `foot`: "Abbrechen", then the save. A short form whose save stays in reach on the phone may end in a plain `Bar` right after the fields instead.
 - Show `busy` while saving, and `disabled` while saving cannot work.
 
 ### Don't

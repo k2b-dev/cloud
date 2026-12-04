@@ -63,7 +63,7 @@ const read = (page: Page) =>
       // the same for assistive technology, which reads what is drawn
       named: saves.filter((button) => button.checkVisibility()).length,
       foot: { drawn: foot.getClientRects().length > 0, position: getComputedStyle(foot).position, bottom: box.bottom },
-      marked: foot.hasAttribute("data-k2-foot-fixed"),
+      marked: foot.hasAttribute("data-fixable"),
       window: window.innerHeight,
       room: getComputedStyle(workspace).getPropertyValue("--k2-foot-room").trim(),
       bar: getComputedStyle(workspace).getPropertyValue("--k2-stack-bar").trim(),
@@ -115,7 +115,7 @@ test("on the phone the action stands in the fixed foot and the head's buttons gi
 
 test("across 768 px both ways each width shows the action once, from the first picture on", async () => {
   await open(1440, async (page) => {
-    // on a wide screen the mark stays on the foot it does not draw, so the phone needs nothing but the stylesheet
+    // the server's mark that the foot may stand fixed holds at every width, so the phone needs nothing but the stylesheet
     expect((await read(page)).marked).toBe(true);
     for (const [width, place, position] of [
       [767, "foot", "fixed"],

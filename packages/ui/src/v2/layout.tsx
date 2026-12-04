@@ -1,5 +1,6 @@
 import {
   type Accessor,
+  createComputed,
   createContext,
   createEffect,
   createMemo,
@@ -16,7 +17,6 @@ import {
   Show,
   Switch,
   splitProps,
-  untrack,
   useContext,
 } from "solid-js";
 import { Dynamic, isServer } from "solid-js/web";
@@ -30,7 +30,6 @@ import { ActionButton, CopyButton } from "./button";
 import { type Column, ColumnsContext, type DetailEmpty, InnerContext, type Rail, RailContext, type RailLook } from "./columns-context";
 import { RowOpen } from "./content";
 import { MarkCheck } from "./controls";
-import { refreshFeet } from "./foot-fixed";
 import { HeadScrollsContext } from "./head-scrolls";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./marks";
@@ -636,6 +635,8 @@ const ContextualContext = createContext<Accessor<boolean>>();
  * that stands fixed. The pane around it has the later foot, or takes this one with it.
  */
 const FootInsideContext = createContext(false);
+/** The pane around: a pane inside it that holds a foot that may stand fixed counts itself there while it does. */
+const FootHoldContext = createContext<() => () => void>();
 
 export type PaneProps = {
   /** The head of this column: a `Bar` (56 px; 52 px for a reader beside a list) or `Tabs`. */
@@ -767,7 +768,8 @@ export type PaneProps = {
    * window's bottom. Where a page shows several feet (panes one under the other, a pane inside a pane), only the last
    * one stands fixed, and one in an open sheet before those of the page behind it; the others stay bars at the end of
    * their panes. A foot of a column that gives way on the phone (to an open detail, as a task for a wide screen) does
-   * not count. The fixed foot's main action is the page's one: the `Workspace primary` does not float on the phone
+   * not count. The stylesheet chooses, from the server's markup on, so nothing moves when the page comes alive. The
+   * fixed foot's main action is the page's one: the `Workspace primary` does not float on the phone
    * while it shows. The author decides: a form whose main action must
    * stay in reach takes a foot; a short one may end in a plain `Bar`. A form whose foot saves needs no `UnsavedBar`;
    * where a pane has both, the bar stands 8 px above the fixed foot on the phone.
@@ -843,25 +845,42 @@ export const Pane = (incoming: PaneProps) => {
   // the pane's floating bars, never two at once (pane-float.ts): its head, status and content share them
   const float = createPaneFloat();
   const foot = resolveChildren(() => props.foot);
-  // Of the feet that show on the phone, the last in the page's order stands fixed (`data-k2-foot-fixed`, foot-fixed.ts);
-  // a sheet stands over the page, so its feet come before those of the page behind it. What the pane knows while it
-  // renders decides the server's picture and the first one in the browser alike: a foot inside a pane with a foot, or
-  // in a task for a wide screen, never stands fixed, unless a sheet stands between them. Panes after this one (a second
-  // foot beside it, a detail that hides its column) are not known yet; the workspace moves the mark once it is attached.
+  // On the phone the last foot that shows stands fixed at the bottom of the window. v2.css alone chooses it, from two
+  // marks that the server's markup already carries, so the first picture is the live one and nothing moves when the
+  // page comes alive. A foot that may stand fixed carries `data-fixable`: not one inside a pane with a foot of its own
+  // or in a task for a wide screen (that pane ends the page, or takes the foot with it), unless a sheet stands between
+  // them; and not the pane's own while a sheet in it holds one (a sheet stands over the page). A pane that holds such a
+  // foot, its own or one in a pane inside it, carries `data-foot` (below).
   const opensSheet = props.detail === true && props.phone === "sheet" && props.back !== undefined;
   const inside = useContext(FootInsideContext) && !opensSheet;
-  const fixedAtFirst = Boolean(foot()) && !props.wideOnly && !inside;
+  // how many panes inside this one hold a foot that may stand fixed
+  const [held, setHeld] = createSignal(0);
+  const fixable = () => Boolean(foot()) && !props.wideOnly && !inside && held() === 0;
   // The content is made next, also on the server: its floating bars tell the pane which of them shows before the
-  // status row (which may take what is chosen) is made, so the server's picture is the live one.
+  // status row (which may take what is chosen) is made, so the server's picture is the live one; its panes with a foot
+  // count themselves here before this pane's marks are written.
   const content = resolveChildren(() => (
     <ColumnsContext.Provider value={undefined}>
       <PaneFloatContext.Provider value={float}>
         <FootInsideContext.Provider value={inside || Boolean(foot()) || Boolean(props.wideOnly)}>
-          <InnerContext.Provider value={registerInner}>{props.children}</InnerContext.Provider>
+          <FootHoldContext.Provider
+            value={() => {
+              setHeld((count) => count + 1);
+              return () => setHeld((count) => count - 1);
+            }}
+          >
+            <InnerContext.Provider value={registerInner}>{props.children}</InnerContext.Provider>
+          </FootHoldContext.Provider>
         </FootInsideContext.Provider>
       </PaneFloatContext.Provider>
     </ColumnsContext.Provider>
   ));
+  const holdsFoot = () => fixable() || held() > 0;
+  // after the content, so the server counts what it holds as well
+  const holdOuter = useContext(FootHoldContext);
+  createComputed(() => {
+    if (holdOuter && holdsFoot()) onCleanup(holdOuter());
+  });
   const status = resolveChildren(() => (
     <PaneFloatContext.Provider value={float}>
       <StatusToolbarContext.Provider value={setToolbars}>{props.status}</StatusToolbarContext.Provider>
@@ -945,18 +964,6 @@ export const Pane = (incoming: PaneProps) => {
       stop?.();
     });
   });
-  // A pane that comes or goes, or a foot that does, may change which foot stands fixed: the workspace measures again.
-  onMount(() => {
-    const workspace = section?.closest<HTMLElement>("[data-k2-workspace]");
-    if (!workspace) return;
-    createEffect(
-      on(
-        () => Boolean(foot()),
-        () => refreshFeet(workspace),
-      ),
-    );
-    onCleanup(() => refreshFeet(workspace));
-  });
   // A detail appears because something opened it, which then has the focus (the row). When the detail goes while the
   // focus is in it (its way back, its close button), the focus returns there instead of falling to the page.
   onMount(() => {
@@ -988,6 +995,9 @@ export const Pane = (incoming: PaneProps) => {
       data-k2-width-max={entry.persistence?.["data-k2-width-max"]}
       data-k2-width-default={draggable(props.width) ? props.width.default : undefined}
       data-detail={props.detail ? "" : undefined}
+      // takes part in the choice of the phone's fixed foot (v2.css): a pane that holds a foot that may stand fixed, and
+      // an open detail beside a list, which the phone shows alone; of panes side by side, the last marked shows last
+      data-foot={holdsFoot() || (props.detail && !opensSheet) ? "" : undefined}
       data-phone={sheet() ? "sheet" : undefined}
       data-sheet-head={sheet() && head() ? "" : undefined}
       data-side={props.side ? "" : undefined}
@@ -1029,15 +1039,15 @@ export const Pane = (incoming: PaneProps) => {
         {/* a head that scrolls away stands first in the column, its status after it (`headScrolls`) */}
         <Show when={rolls()}>{slots()}</Show>
         {content()}
-        {/* the form's buttons, in the column after its content: on the phone the one marked stays on the window's
-            bottom (`foot`); the mark is the first picture's, the workspace keeps it right after (foot-fixed.ts) */}
+        {/* the form's buttons, in the column after its content: on the phone the last that shows stands on the
+            window's bottom (`foot`, v2.css); `unsaved` while an UnsavedBar of this pane shows and stands on it (the
+            bar holds the pane's float while it is made, before this foot: the same on the server) */}
         <Show when={foot()}>
-          {/* an UnsavedBar of this pane holds the pane's float while it is made, before this foot: the same on the server */}
           <div
             class="k2-slot"
             data-slot="foot"
             data-phone-only={props.footPhoneOnly ? "" : undefined}
-            data-k2-foot-fixed={fixedAtFirst ? (untrack(float.unsaved) ? "unsaved" : "") : undefined}
+            data-fixable={fixable() ? (float.unsaved() ? "unsaved" : "") : undefined}
           >
             <div class="k2-bar">
               <div class="k2-bar-end">{foot()}</div>
@@ -1132,21 +1142,6 @@ const SplitBody = (props: {
   const resolved = resolveChildren(() => props.children);
   // a pane hidden by `Show` or `{open && <Pane …/>}` stays in the list as what renders nothing: it gets no seam
   const panes = () => resolved.toArray().filter((pane) => pane !== undefined && pane !== null && typeof pane !== "boolean" && pane !== "");
-  let element: HTMLDivElement | undefined;
-  // Panes that change their order (a keyed list) neither come nor go: the split tells its workspace, which measures
-  // again which foot is the last (foot-fixed.ts).
-  onMount(() =>
-    createEffect(
-      on(
-        () => panes(),
-        () => {
-          const workspace = element?.closest<HTMLElement>("[data-k2-workspace]");
-          if (workspace) refreshFeet(workspace);
-        },
-        { defer: true },
-      ),
-    ),
-  );
   const entryOf = (index: number) => {
     const pane = panes()[index];
     if (pane === undefined) return undefined;
@@ -1275,7 +1270,6 @@ const SplitBody = (props: {
     <>
       <Show when={rule()}>{(text) => <style data-k2-rule="">{text()}</style>}</Show>
       <div
-        ref={element}
         class="k2-split"
         data-k2-part="Pane.Split"
         data-k2-split={rule() === undefined ? undefined : id}
