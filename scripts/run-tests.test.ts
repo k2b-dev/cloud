@@ -17,6 +17,7 @@ import {
   planShards,
   runTestCommand,
   selectSuites,
+  shardPaceNotice,
   shardTargetMinutes,
   shardTimeNotice,
   suiteTimeNotice,
@@ -419,6 +420,7 @@ describe("root test orchestration", () => {
       } else {
         expect(run.exitCode).toBe(1);
         expect(stdout.split("::error title=Test shard over its time limit::")).toHaveLength(2);
+        expect(stdout).toContain("::notice title=Test shard pace against its weights::test run: no suite finished.");
         expect(stdout.trim().endsWith("All 0 test suites passed.")).toBeFalse();
       }
     }
@@ -682,6 +684,34 @@ test("a shard's time asks for fresh weights before it fails", () => {
   expect(shardTimeNotice("shard 1/5", 20.1, 20)).toStartWith("::error title=Test shard over its time limit::");
   expect(shardTimeNotice("shard 1/15", 10.9, 20, true)).toBeUndefined();
   expect(shardTimeNotice("shard 1/15", 11.1, 20, true)).toContain("above the 11-min target");
+});
+
+test("a shard over its budget says how far its suites ran over their weights, so a slow runner reads apart from a heavy suite", () => {
+  // Times of a shard that ran out of budget on a slow runner (#5637), next to weights near a healthy run's times:
+  // nearly every suite took several times its weight.
+  const slowRunner = [
+    { name: "chat maintenance", seconds: 54.1, weight: 5.1 },
+    { name: "chat discussions", seconds: 49.3, weight: 5.8 },
+    { name: "cloud output budget", seconds: 18.9, weight: 1.7 },
+    { name: "core database capacity", seconds: 13.7, weight: 1.8 },
+    { name: "cloud outgoing mail", seconds: 49.8, weight: 33.4 },
+  ];
+  expect(shardPaceNotice("shard 3/7", slowRunner, { name: "core scheduling", seconds: 41.6, weight: 6 })).toBe(
+    "::notice title=Test shard pace against its weights::shard 3/7: 5 finished suite(s) took 3.89x their weights (186 s for 48 s), median 8.50x, slowest cloud output budget at 11.12x; core scheduling had run 42 s of its 6 s weight. A median far above 1x points at a slow runner; a median near 1x at the slowest suite.",
+  );
+  // One heavy suite on a healthy runner: the median stays near 1x and the suite is named.
+  const heavySuite = [
+    { name: "a", seconds: 4.1, weight: 5 },
+    { name: "b", seconds: 9.5, weight: 10 },
+    { name: "heavy", seconds: 600, weight: 60 },
+    { name: "c", seconds: 2.4, weight: 3 },
+  ];
+  expect(shardPaceNotice("shard 1/7", heavySuite)).toContain(
+    "took 7.90x their weights (616 s for 78 s), median 0.82x, slowest heavy at 10.00x.",
+  );
+  expect(shardPaceNotice("shard 2/7", [], { name: "first", seconds: 1200, weight: 30 })).toBe(
+    "::notice title=Test shard pace against its weights::shard 2/7: no suite finished; first had run 1200 s of its 30 s weight. A median far above 1x points at a slow runner; a median near 1x at the slowest suite.",
+  );
 });
 
 test("a package's test parts run every file: the rest part excludes exactly what the other parts name", async () => {
