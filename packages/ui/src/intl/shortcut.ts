@@ -18,7 +18,7 @@ export const keyboardPlatform = (source?: string): KeyboardPlatform =>
  * @example `<head><script>${keyboardPlatformScript}</script>…`
  */
 export const keyboardPlatformScript =
-  '!function(){var n=navigator,p=n.userAgentData&&n.userAgentData.platform||n.platform||n.userAgent||"";/Mac|iPhone|iPad|iPod|iOS/.test(p)&&document.documentElement.setAttribute("data-k2-keyboard","apple")}()';
+  '!function(){var n=navigator,p=n.userAgentData&&n.userAgentData.platform||n.platform||n.userAgent||"";/mac|iphone|ipad|ipod|ios/i.test(p)&&document.documentElement.setAttribute("data-k2-keyboard","apple")}()';
 
 export type ShortcutKey = {
   /** What the cap shows: "⌘", "Strg", "K", "↵". */

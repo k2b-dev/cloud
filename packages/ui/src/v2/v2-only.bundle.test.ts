@@ -122,9 +122,10 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // attributes, the form stand-in and the tip's loader, which a failed load lets the next focus or press retry); the
 // reserve stays.
 // A menu entry's keycaps come with `menuKeys`, so a menu without shortcuts loads none of their code; the menu only
-// reads the entry's `keys`. Measured 04.12.2026 with main 9aa61a7c7a merged: 74 482 bytes, 27 more than the 74 455
+// reads the entry's `keys`. Measured 04.12.2026 with main f36a570a33 merged: 75 309 bytes, 27 more than the 75 282
 // above; the reserve stays.
-const leanBudget = Math.ceil(64_453 * 1.1) + 305 /* head block, measured 28.11.2026 on 1574c0a269 */ + 1_601 + 683 + 457 + 56 + 827 + 27 + 500;
+const leanBudget =
+  Math.ceil(64_453 * 1.1) + 305 /* head block, measured 28.11.2026 on 1574c0a269 */ + 1_601 + 683 + 457 + 56 + 827 + 27 + 500;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);
