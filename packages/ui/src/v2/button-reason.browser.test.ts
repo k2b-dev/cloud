@@ -173,3 +173,77 @@ test("while the tip is on its way, a press gets its answer when it comes, and a 
     await context.close();
   }
 });
+
+// the buttons from their chunks, with the tip's chunk answered by `chunk`
+const inChunks = async (chunk: (route: Route) => Promise<void> | void, run: (page: Page) => Promise<void>) => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 800 }, hasTouch: true });
+  const page = await context.newPage();
+  page.setDefaultTimeout(4000);
+  const errors = pageErrors(page);
+  try {
+    await page.route(`**/${chunkName}`, chunk);
+    await page.goto(`http://localhost:${chunks.port}/`);
+    await page.waitForFunction(() => window.__k2Rendered === true);
+    await settled(page);
+    await run(page);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+};
+const tipOf = (page: Page, reason: string) => page.locator(".k2-tip:visible").getByText(reason, { exact: true });
+
+for (const way of ["a press", "the keyboard"] as const)
+  test(`a tip that could not load keeps the browser's hint, and ${way} on a button with its reason loads it again`, async () => {
+    let requests = 0;
+    let failed = () => {};
+    const failure = new Promise<void>((resolve) => {
+      failed = resolve;
+    });
+    await inChunks(
+      async (route) => {
+        requests += 1;
+        // the first request (made while the buttons mount) fails, as on a lost connection
+        if (requests > 1) return route.continue();
+        await route.abort();
+        failed();
+      },
+      async (page) => {
+        await failure;
+        await settled(page);
+        expect(requests).toBe(1);
+        expect(await button(page, "Freigeben").getAttribute("title")).toBe("Noch nicht freigegeben");
+        if (way === "a press") await button(page, "Freigeben").tap({ force: true });
+        else
+          for (let step = 0; step < 40; step++) {
+            if (await button(page, "Freigeben").evaluate((element) => element === document.activeElement)) break;
+            await page.keyboard.press("Tab");
+          }
+        await tipOf(page, "Noch nicht freigegeben").waitFor();
+        expect(requests).toBe(2);
+      },
+    );
+  });
+
+for (const change of ["a new reason", "enabled and disabled again"] as const)
+  test(`a press while the tip is on its way is for the reason it saw: after ${change}, the tip opens only when asked again`, async () => {
+    const chunk = held();
+    await inChunks(chunk.route, async (page) => {
+      await button(page, "Prüfen").tap({ force: true });
+      if (change === "a new reason") await page.evaluate(() => window.__k2SetReason!("Erst zahlen"));
+      else {
+        await page.evaluate(() => window.__k2SetReason!(undefined));
+        await settled(page);
+        await page.evaluate(() => window.__k2SetReason!("Erst prüfen"));
+      }
+      await settled(page);
+      chunk.release();
+      // the tip is there once it took the browser's hint off a button
+      await page.waitForFunction(() => !document.querySelector('.k2-btn[title="Noch nicht freigegeben"]'));
+      await settled(page);
+      expect(await page.locator(".k2-tip:visible").count()).toBe(0);
+      // a new press asks for the reason it sees now
+      await button(page, "Prüfen").tap({ force: true });
+      await tipOf(page, change === "a new reason" ? "Erst zahlen" : "Erst prüfen").waitFor();
+    });
+  });

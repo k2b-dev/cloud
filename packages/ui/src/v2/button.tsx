@@ -156,7 +156,8 @@ export type ButtonProps = ButtonBase &
   );
 
 // The tip with the reason of a disabled button (`reason`), loaded by the first button that has one: a button without a
-// reason carries none of it. Where it cannot load, the browser's own hint (`title`) keeps showing the reason. A signal,
+// reason carries none of it. Where it cannot load, the browser's own hint (`title`) keeps showing the reason, and the
+// next focus or press on a button with its reason asks again (as a box's reason does, controls.tsx). A signal,
 // not `lazy`: the tip on its way suspends nothing, so a Suspense around the button never shows its fallback for it, and
 // no Suspense of its own is needed.
 const [reasonTip, setReasonTip] = createSignal<typeof MarkReason>();
@@ -166,7 +167,9 @@ const loadTip = () => {
   tipAsked = true;
   void import("./mark-reason").then(
     ({ MarkReason }) => setReasonTip(() => MarkReason),
-    () => undefined,
+    () => {
+      tipAsked = false;
+    },
   );
 };
 
@@ -210,8 +213,9 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
   // its description, and a tip on hover, focus and press, loaded by the first such button (the browser's hint until).
   const reason = createMemo(() => (disabled() ? props.reason : undefined));
   const [box, setBox] = createSignal<HTMLElement>();
-  // a press before the tip is there opens it at once when it comes
-  const [asked, setAsked] = createSignal(false);
+  // a press before the tip is there opens it at once when it comes, for the reason it saw: a new reason, or none in
+  // between (enabled and disabled again, below), takes the question back
+  const [asked, setAsked] = createSignal<string>();
   // Link reads this during a click; keep its condition out of JSX's lazily created memos.
   const navigation = () => (off() || href() === undefined || download() ? undefined : onNavigate());
   // A bound button reports the failures of its mutation; the watcher loads after mount, so an island pays for it only
@@ -276,10 +280,15 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
       aria-labelledby={props.about ? `${self} ${props.about}` : undefined}
       title={reason() ?? (iconOnly() ? props.label : props.title)}
       aria-haspopup={props.menu ? "menu" : undefined}
+      // a tip that could not load is asked for again by the next focus or press (below)
+      onFocusIn={() => reason() !== undefined && loadTip()}
       onClick={(event: MouseEvent & { currentTarget: HTMLElement; target: Element }) => {
         if (off()) {
           event.preventDefault();
-          if (reason() !== undefined) setAsked(true);
+          if (reason() !== undefined) {
+            setAsked(reason());
+            loadTip();
+          }
         } else {
           if (press) press();
           else {
@@ -327,10 +336,11 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
         {/* the tip stands at the end of the page (PageLayer), never inside the button or its name */}
         <Show when={reason() !== undefined && box()}>
           {(at) => {
+            setAsked();
             loadTip();
             return (
               <Show when={reasonTip()}>
-                {(tip) => <Dynamic component={tip()} box={at()} reason={reason() ?? ""} asked={asked()} alone />}
+                {(tip) => <Dynamic component={tip()} box={at()} reason={reason() ?? ""} asked={asked() === reason()} alone />}
               </Show>
             );
           }}

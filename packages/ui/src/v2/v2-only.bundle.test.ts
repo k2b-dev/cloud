@@ -115,9 +115,10 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // b9c439f4cb merged into #5418: 73 888 bytes, with it 74 345 (457 more: 319 the watch, 138 the menu); the reserve stays.
 // A disabled `Button` says why (#5565), and the floating main action renders through it: its focusable `aria-disabled`,
 // description, hint and form stand-in, which the server's first render and hydration need (the tip loads apart).
-// Measured 04.12.2026 on main 30116f1730 merged into #5565: 74 399 bytes, with it 75 176 (777 more: the reason's
-// attributes, the form stand-in and the tip's loader); the reserve stays.
-const leanBudget = Math.ceil(64_453 * 1.1) + 305 /* head block, measured 28.11.2026 on 1574c0a269 */ + 1_601 + 683 + 457 + 777 + 500;
+// Measured 04.12.2026 on main 30116f1730 merged into #5565: 74 399 bytes, with it 75 226 (827 more: the reason's
+// attributes, the form stand-in and the tip's loader, which a failed load lets the next focus or press retry); the
+// reserve stays.
+const leanBudget = Math.ceil(64_453 * 1.1) + 305 /* head block, measured 28.11.2026 on 1574c0a269 */ + 1_601 + 683 + 457 + 827 + 500;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);
@@ -250,7 +251,8 @@ test("Board brings the board along, and only it", async () => {
 // again 04.12.2026 on fix/ui-fab-disabled: 5,187 B, as a disabled submit button with its reason sends no form (its
 // unseen disabled stand-in takes Enter), a press before the tip loads opens it, and the tip on its way waits in a
 // Suspense of its own instead of the page's. Since 04.12.2026 the tip loads through a signal instead of `lazy` and that
-// Suspense, which suspends nothing and spares a Chat island Solid's Suspense (1,085 B): 5,352 B, within the budget.
+// Suspense, which suspends nothing and spares a Chat island Solid's Suspense (1,085 B): 5,352 B, within the budget. A
+// failed load is retried by the next focus or press, and a press counts only for the reason it saw: 5,395 B.
 const buttonBudget = Math.ceil(5_187 * 1.1);
 for (const bound of [false, true])
   test(`a Button ${bound ? "bound to a mutation" : "alone"} keeps failure reporting lazy and within its measure`, async () => {

@@ -9,6 +9,8 @@ declare global {
     __k2Submits?: number;
     /** The fallback of the Suspense around a button was put in the page at some time. */
     __k2Fallback?: boolean;
+    /** Changes the reason of the button "Prüfen"; `undefined` enables it. */
+    __k2SetReason?: (reason: string | undefined) => void;
   }
 }
 
