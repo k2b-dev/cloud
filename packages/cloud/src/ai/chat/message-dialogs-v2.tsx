@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { LocaleProvider } from "@k2b/ui";
 import { Button, Check, Dialog, Facts, Field, Input, Notice, overlayParent, Section, Text } from "@k2b/ui/v2";
 import { createSignal, For, type JSX, Show } from "solid-js";
@@ -266,7 +267,7 @@ export const messageDialogsV2: AiChatMessageDialogs = {
               value={name()}
               maxLength={120}
               onInput={setName}
-              onKeyDown={(event) => event.key === "Enter" && !event.isComposing && submit()}
+              onKeyDown={(event) => event.key === "Enter" && !isComposingKey(event) && submit()}
             />
           </Field>
           <Show when={step.failed()}>

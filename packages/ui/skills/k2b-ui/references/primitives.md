@@ -10,14 +10,14 @@ its "…"), `Width = { min, default }` (px), `Status =
 Tabler names without `ti-` (`plus`, `package`).
 
 `Action busy` uses the shared Button's busy state for Notice actions and
-primary, Row actions, Empty actions, StatusRow deeds and other actions
-rendered as buttons. Keep the label and icon unchanged while it runs: the
+primary, Row actions, Empty actions, StatusRow deeds, `Section.actions`,
+`Group.actions`, `Group.menu` and other actions rendered as buttons. Keep the label and icon unchanged while it runs: the
 button keeps its dimensions, name and focus, says `aria-busy="true"`, and
 takes no second press without becoming natively disabled. Reduced motion
 leaves the progress sign still. An action folded into a bar's menu is
 unavailable while its button is busy; the folded entry shows no spinner.
-`busy` is not supported on an action with `items`, `Workspace.primary`,
-`Section.actions`, `Group.actions`, `Group.menu` or `Section.more`. Menu entries
+`busy` is not supported on an action with `items` (also in a head),
+`Workspace.primary` or `Section.more`. Menu entries
 use their existing returned-Promise progress, rather than `Action.busy`.
 `Failed.onRetry` is a compact fallback outside Action: replace it with
 Loading for the retry, or use a kept Notice beside existing content.
@@ -256,6 +256,34 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   centred. No line or
   box of its own; CSS
   alone, so the server's first render already stands there.
+- `foot`: the buttons that end a form with a page of its own, the main
+  one last ("Abbrechen", "Speichern"), as in a dialog's foot. On a wide
+  screen a bar at the end of the content, its buttons at the end of the
+  form's 600 px column. With `footFixed` it stands fixed on the phone
+  (under 768 px) at the bottom of the window across its whole width, above
+  the safe area, whatever scrolls (the column, a split's page, a sheet):
+  its buttons 48 px high, the main one taking the room the others leave.
+  The page keeps 24 px and the bar free under its end, and a field that
+  takes the focus scrolls above the bar, so the bar covers nothing; a
+  toast or a `ProgressTray` stands 8 px above it. An on-screen keyboard
+  covers the bar. A foot without the mark stays a bar at the end of its
+  pane on the phone too. The author decides: a form whose main action must
+  stay in reach takes a `foot`; there is no rule that counts fields. A
+  form whose foot saves needs no `UnsavedBar`. Where a pane has both, the
+  bar stands 8 px above the fixed foot on the phone, and in the pane's
+  room under the column on a wide screen. Recipes: `form.tsx`,
+  `form-detail.tsx`.
+- `footFixed`: marks the one foot that stands fixed on the phone, the one
+  with the page's main action; while it shows, `Workspace primary` does
+  not float. At most one marked foot shows at a time; in development the
+  console warns once per workspace about a second one, and nothing
+  chooses between them. A marked foot counts only while its pane shows:
+  not under an element with `hidden`, not in a column beside an open
+  detail of its split (the phone shows the detail alone, or a sheet over
+  the page) and not in a `wideOnly` pane. So a list and its detail may
+  both mark their foot: while the detail is open, its foot stands fixed.
+  The mark is in the server's markup, so nothing moves when the page
+  comes alive.
 - children: bands, sections, groups, lists, tables, notices, `Text`.
 
 ### Pane.Split
@@ -364,7 +392,9 @@ The head of a page whose question is a number ("311 Serverfehler",
 them, `status`), `figures`
 (up to three `{ label, value, unit?, status?, link?, wide? }` at the end,
 24 px each side of a line; `wide` leaves in a pane under 1180 px; in a
-pane under 600 px the rest share equal columns under the main figure). Only where the figure answers
+pane under 600 px the rest share equal columns under the main figure; a
+value too long for its column breaks between its words, the state's dot
+before the first). Only where the figure answers
 the page's question, once per screen, at the top; never decoration.
 `href` and `onNavigate` on `Figures` or a side figure make the number a quiet
 “›” target. A side figure with `status` stays plain. A number's `href` takes
@@ -1138,8 +1168,8 @@ screens. Compact buttons keep 28 px.
   `rows` lines at least, 3 by default, or the lines of its value from the
   server's page on, and grows with its words up to ten lines, then scrolls), `min`, `max`, `onInput`; `label` when it stands without a `Field` (a search).
   `onKeyDown` (Enter to search, Escape to clear; while
-  `event.isComposing`, Enter belongs to the input method and must not
-  search), `ref` (the text field, to focus it), `end` (a symbol or a ghost
+  `isComposingKey(event)` from `@k2b/stdlib/browser` is true, Enter
+  belongs to the input method and must not search), `ref` (the text field, to focus it), `end` (a symbol or a ghost
   icon button, such as the filter of a search), `disabled` (a grey well
   that takes no input; the browser leaves it out of a sent form).
   `align="end"` puts an amount at the end with tabular figures; `end="€"` adds a quiet unit without changing ordinary inputs.
@@ -1473,11 +1503,21 @@ screens. Compact buttons keep 28 px.
   and on the phone it gives way there too while the chip stays.
   A head whose start holds only a quiet `Text` (a list's count, "12
   Gruppen") beside its search gives way on the phone in the same way.
-- `Steps`: `label`, `items: { label, meta?, state: "done" | "now" | "next" | "late"
-  }[]`; a way of a few steps, such as a delivery's way inside its `Group`.
+- `Steps`: `label`, `items: { label, meta?, href?, onNavigate?, state: "done" | "now" |
+  "next" | "partial" | "late" | "ended" }[]`; a way of a few steps, such as a
+  delivery's way inside its `Group`.
   A `late` step requires `reason`: visible words such as “14 days overdue”,
   also read by assistive technology. Its mark is an amber warning, never a
-  completion tick; only `now` has `aria-current="step"`.
+  completion tick; only `now` has `aria-current="step"`. `partial` is done in
+  part (a part payment; how much in `meta`), the done grey half filled.
+  `ended` is where a way stopped (cancelled, refused): a dark ring with a
+  square and a required `reason` that says how and by whom ("Storniert von
+  der Kundin am 2. Sep."); leave out the steps it never reaches. `href`
+  makes `meta` a link, such as a settlement's number. A way that continues
+  in another document is its own `Steps` with its own `label` below. Each
+  mark says its state in words (`steps-messages.ts`); forced colours keep
+  the half fill, the square and the dot in system colours.
+  Recipe `record-groups`, state `ways`.
   Measures and picture: [Steps in the look](look.md#steps-a-things-way).
 - `Notice`: `tone` `note`, `neutral`, `ai`, `bad`, `warn` (`note` is
   yellow and asks for care; `neutral` is grey with a quiet sign, for words
