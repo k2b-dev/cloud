@@ -3,7 +3,8 @@ import { render } from "solid-js/web";
 import { Button, Dialog, Field, Input, Pane, Text, Workspace } from "../src/v2";
 
 // A dialog whose foot says what follows from the choice (Dialog status): a short status stands beside the buttons, a
-// long one (`__k2SetStatus`) takes a line of its own above them.
+// long one (`__k2SetStatus`) takes a line of its own above them. Words under the amount give the content room it can
+// give up while the amount keeps the focus.
 
 declare global {
   interface Window {
@@ -38,6 +39,10 @@ render(
         <Field name="amount" label="Betrag">
           <Input align="end" end="€" value="1.240,50" />
         </Field>
+        <Text>
+          Die Zahlung wird mit dem Tag des Eingangs gebucht. Ein Rest bleibt als Teilzahlung bei der Rechnung stehen, bis die nächste
+          Zahlung kommt oder jemand ihn ausbucht; die Mahnung wartet so lange.
+        </Text>
       </Dialog>
     </Workspace>
   ),

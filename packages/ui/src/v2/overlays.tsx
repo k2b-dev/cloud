@@ -143,39 +143,72 @@ const DialogRoot = (incoming: DialogProps) => {
     queueMicrotask(() => measure(element));
   };
   // A status that changes while the dialog is open and so needs more or fewer lines, such as what is left of a payment
-  // as a person types, takes its room from the content or gives it back: the content then scrolls, and the dialog keeps
-  // its box, the content its top and the buttons their place. Anything else that changes the dialog's size (its
-  // content, its styles arriving) still does, as before. A stage has one fixed size anyway.
+  // as a person types, never moves what the person works in: the dialog keeps its top (it is not centred again), so
+  // the content and its fields stay where they are, and the dialog grows down, as far as its air under it allows. Only
+  // then does the content give room and scroll, and never more than keeps the field that has the focus whole in sight;
+  // where even that does not fit, the dialog moves up as far as it must. A sheet keeps its bottom on the window's, so
+  // its content gives the room first, down to that field, and the sheet grows up for the rest. Back at its first
+  // words, the status gives everything back. Anything else that changes the dialog's size (its content, its styles
+  // arriving) still does, as before. A stage has one fixed size anyway.
   const keepBox = (element: HTMLDivElement) => {
     foot = element;
     keeping?.disconnect();
     // the slot draws no box of its own (`display: contents`): its bar is the foot's box
     const bar = element.firstElementChild ?? element;
+    const box = element.parentElement;
     const words = () => bar.querySelector(".k2-dialog-status")?.textContent ?? null;
     // layout heights, as the observer reports them: an opening dialog's scale does not change them
     const heights = new Map<Element, number>();
-    // the foot, the content and the status's words while no status change is kept
-    let rest: { foot: number; body: number; words: string | null } | undefined;
+    // the dialog, the foot, the content and the status's words while no status change is kept
+    let rest: { dialog: number; foot: number; body: number; words: string | null } | undefined;
     let kept = false;
+    const release = () => {
+      kept = false;
+      if (body) body.style.height = "";
+      box?.style.removeProperty("margin-top");
+      box?.style.removeProperty("margin-bottom");
+    };
+    const fit = (content: HTMLElement, dialog: HTMLElement, at: NonNullable<typeof rest>, grown: number) => {
+      const sheet = dialog.getAttribute("data-presentation") === "sheet";
+      const view = window.innerHeight;
+      // the head and the foot (grown); a centred dialog stood with as much air above as below it
+      const frame = at.dialog - at.body + grown;
+      const top = (view - at.dialog) / 2;
+      // the content's room while the dialog keeps its top: a sheet keeps its height, a dialog grows down to its air
+      const room = (sheet ? at.dialog : view - 32 - top) - frame;
+      // the field that has the focus stays whole in sight: the content keeps room down to its end
+      const focused = document.activeElement;
+      const field = focused instanceof HTMLElement && focused !== content && content.contains(focused) ? focused : undefined;
+      const end = field
+        ? field.getBoundingClientRect().bottom -
+          content.getBoundingClientRect().top +
+          Number.parseFloat(getComputedStyle(content).paddingBottom)
+        : 0;
+      const floor = Math.min(at.body, Math.max(0, end));
+      let height = Math.min(at.body, room);
+      // not even the field fits: the dialog moves up as far as it must, within its air
+      if (height < floor) height = Math.max(0, Math.min(floor, view - (sheet ? 48 : 64) - frame));
+      content.style.height = `${height}px`;
+      if (sheet) return;
+      dialog.style.marginTop = `${Math.max(32, Math.min(top, view - 32 - frame - height))}px`;
+      dialog.style.marginBottom = "auto";
+    };
     keeping = new ResizeObserver((entries) => {
       for (const entry of entries) heights.set(entry.target, entry.borderBoxSize[0]?.blockSize ?? 0);
       const footNow = heights.get(bar);
-      if (!body || props.stage || footNow === undefined) return;
+      if (!body || !box || props.stage || footNow === undefined) return;
       const grown = rest ? footNow - rest.foot : 0;
       if (rest && Math.abs(grown) >= 0.5 && (kept || words() !== rest.words)) {
         kept = true;
-        body.style.height = `${Math.max(0, rest.body - grown)}px`;
+        fit(body, box, rest, grown);
         return;
       }
-      if (kept) {
-        // the status takes its first room again: the content gets its own height back
-        kept = false;
-        body.style.height = "";
-        return;
-      }
-      rest = { foot: footNow, body: heights.get(body) ?? 0, words: words() };
+      // the status takes its first room again: the dialog and its content get their own height back
+      if (kept) return release();
+      rest = { dialog: heights.get(box) ?? 0, foot: footNow, body: heights.get(body) ?? 0, words: words() };
     });
     if (body) keeping.observe(body);
+    if (box) keeping.observe(box);
     keeping.observe(bar);
   };
   return (

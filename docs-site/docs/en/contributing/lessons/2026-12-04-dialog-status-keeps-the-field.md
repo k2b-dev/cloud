@@ -1,0 +1,6 @@
+### A dialog's growing status moved or hid the field a person typed in
+
+- **What happened:** In `@k2b/ui` v2 a `Dialog` sits in the middle of the window. When its `status` grew from one line to several while a person typed an amount (what is left of a payment), the dialog was centred again and the amount field jumped up under the cursor. A first fix kept the dialog's box and took the whole growth from the content, which on a 390 px sheet left only a strip of the amount field.
+- **Root cause:** The dialog is centred with `inset: 0; margin: auto`, so any change of its height moves its top. Taking the growth from the content had no lower bound: nothing knew which part of the content the person was using.
+- **Error class:** A layout that reacts to a change in one part by moving or shrinking the part the person is working in, without a floor that names what must stay usable.
+- **Guard:** `packages/ui/src/v2/dialog-status.browser.test.ts` focuses the amount, sets a long status and types while it is long, at 1440 × 800, 390 × 800 (sheet) and 1440 × 360 (no air left under the dialog). It asserts that the dialog's top, the content's top and the field do not move, that the field stays whole in sight and takes the keys, that the foot stays in the window, and that a short status gives everything back.
