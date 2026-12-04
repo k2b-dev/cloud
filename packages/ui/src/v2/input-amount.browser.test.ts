@@ -4,10 +4,10 @@ import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
-import type {} from "../../test/v2-input-large.client";
+import type {} from "../../test/v2-input-amount.client";
 import { measureV2Layout } from "./testing";
 
-// The one amount of a dialog (Input size="large", test/v2-input-large.client.tsx): 24 px figures in a field of 48 px at
+// The one amount of a dialog (Input amount, test/v2-input-amount.client.tsx): 24 px figures in a field of 48 px at
 // every width, at its end before its quiet unit in 18/24; a button at its end keeps its own size; the ordinary field
 // beside it keeps 36 px (44 px on the phone).
 
@@ -18,7 +18,7 @@ const testCss =
 let browser: Browser;
 let client: string;
 beforeAll(async () => {
-  [client, browser] = await Promise.all([bundleV2Entry("v2-input-large.client.tsx", "dom"), launchBrowser()]);
+  [client, browser] = await Promise.all([bundleV2Entry("v2-input-amount.client.tsx", "dom"), launchBrowser()]);
 }, launchHookMs);
 afterAll(async () => {
   await browser?.close();
@@ -56,7 +56,7 @@ for (const [width, ordinary] of [
           const button = end?.querySelector<HTMLElement>(".k2-btn");
           const style = getComputedStyle(input);
           return {
-            size: field.dataset.size ?? null,
+            amount: field.hasAttribute("data-amount"),
             height: field.getBoundingClientRect().height,
             font: `${style.fontSize}/${style.lineHeight} ${style.fontWeight}`,
             align: style.textAlign,
@@ -74,7 +74,7 @@ for (const [width, ordinary] of [
       );
       expect(fields).toEqual([
         {
-          size: "large",
+          amount: true,
           height: 48,
           font: "24px/32px 500",
           align: "end",
@@ -85,7 +85,7 @@ for (const [width, ordinary] of [
           button: null,
         },
         {
-          size: null,
+          amount: false,
           height: ordinary,
           font: width < 768 ? "16px/20px 400" : "13px/20px 400",
           align: "start",
@@ -96,7 +96,7 @@ for (const [width, ordinary] of [
           button: null,
         },
         {
-          size: "large",
+          amount: true,
           height: 48,
           font: "24px/32px 500",
           align: "end",

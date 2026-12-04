@@ -319,11 +319,11 @@ type InputBase = {
   /** An amount at the end of the field, with tabular figures; pair with `end` for its unit. */
   align?: "end";
   /**
-   * `large`: the one amount a dialog or form is for, such as the sum of a payment: its value in 24 px figures in a field
-   * of 48 px, its `end` (a unit such as "€") quiet beside it. Pair with `align="end"`. One per dialog; every other
-   * field keeps its size. A field of several lines ignores it.
+   * The one amount a dialog or form is for, such as the sum of a payment: its value in 24 px figures at the end of a
+   * field of 48 px (as `align="end"`), its `end` (a unit such as "€") quiet beside it. One per dialog; every other
+   * field, other amounts too, keeps its size. A field of several lines ignores it.
    */
-  size?: "large";
+  amount?: boolean;
   /** A Tabler icon before the text, such as `search`. */
   icon?: string;
   /** A text of several lines: it shows `rows` lines at least and grows with its words up to ten lines, then scrolls. */
@@ -567,8 +567,8 @@ export const Input = (incoming: InputProps) => {
       data-invalid={field?.invalid ? "" : undefined}
       data-disabled={props.disabled ? "" : undefined}
       data-multiline={props.multiline ? "" : undefined}
-      data-align={props.align}
-      data-size={props.multiline ? undefined : props.size}
+      data-align={props.amount && !props.multiline ? "end" : props.align}
+      data-amount={props.amount && !props.multiline ? "" : undefined}
       data-search={props.type === "search" ? "" : undefined}
       style={props.multiline && props.rows !== undefined ? custom({ "--k2-rows": String(props.rows) }) : undefined}
     >

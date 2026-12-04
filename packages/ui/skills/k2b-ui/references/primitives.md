@@ -1128,9 +1128,9 @@ screens. Compact buttons keep 28 px.
   icon button, such as the filter of a search), `disabled` (a grey well
   that takes no input; the browser leaves it out of a sent form).
   `align="end"` puts an amount at the end with tabular figures; `end="€"` adds a quiet unit without changing ordinary inputs.
-  `size="large"` is the one amount of a dialog (a payment's sum): 24 px
-  figures in a field of 48 px at every width, the unit quiet in 18 px; once
-  per dialog, with `align="end"` and `end="€"`.
+  `amount` is the one amount of a dialog (a payment's sum): 24 px figures
+  at the end of a field of 48 px at every width, the unit (`end="€"`)
+  quiet in 18 px; once per dialog, other amounts keep `align="end"`.
   A search the server answers takes `name` and `send={{ action, params,
   onSearch }}`: the field is its own GET form, so Enter loads `action`
   with the text and `params` (the rest of the address) also without
