@@ -1008,6 +1008,17 @@ test("a button without a reason sends the markup it sent before; a disabled one 
   const link = draw({ disabled: true, href: "/x", reason: "Nur eine Admin-Person", children: "Öffnen" });
   for (const part of ['role="link"', 'tabindex="0"', 'aria-disabled="true"']) expect(link).toContain(part);
   expect(link).not.toContain("href=");
+  // a submit button without a reason stays one; with its reason it is a plain button after an unseen disabled submit
+  // button of the same form, which takes Enter in a field (the first submit button) and sends nothing
+  expect(draw({ type: "submit", form: "zahlung", children: "Buchen" })).toBe(
+    `<button type="submit" form="zahlung" class="k2-btn " data-k2-part="Button" >${words}</button>`,
+  );
+  const submit = draw({ type: "submit", form: "zahlung", disabled: true, reason: "Nur eine Admin-Person", children: "Buchen" });
+  expect(submit).toMatch(
+    /^<button type="submit" form="zahlung" disabled hidden aria-hidden="true" tabindex="-1"><\/button><button type="button" form="zahlung" /,
+  );
+  expect(submit.match(/<button/g)).toHaveLength(2);
+  expect(submit).toContain('aria-disabled="true"');
 });
 
 // A card's deeds stand in `Tools` on the server's page already, so v2.css draws them small before the page wakes.

@@ -11,6 +11,7 @@ import {
   children as resolveChildren,
   runWithOwner,
   Show,
+  Suspense,
 } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
@@ -75,7 +76,8 @@ type ButtonBase = {
   /**
    * With `disabled`: why the deed cannot be taken now. The button keeps the focus, so the keyboard, a touch and
    * assistive technology reach it: a press does nothing and shows the reason as its tip, as hover and the keyboard's
-   * focus do, and assistive technology hears it as the button's description.
+   * focus do, and assistive technology hears it as the button's description. A submit button with its reason sends
+   * its form neither by a press nor by Enter in a field, before and after the page wakes.
    */
   reason?: string;
   /**
@@ -202,7 +204,7 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
   const reason = createMemo(() => (disabled() ? props.reason : undefined));
   const [box, setBox] = createSignal<HTMLElement>();
   // a press before the tip is there opens it at once when it comes
-  let asked = false;
+  const [asked, setAsked] = createSignal(false);
   // Link reads this during a click; keep its condition out of JSX's lazily created memos.
   const navigation = () => (off() || href() === undefined || download() ? undefined : onNavigate());
   // A bound button reports the failures of its mutation; the watcher loads after mount, so an island pays for it only
@@ -237,14 +239,17 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
   // with `about`, the name is the button's own (its words, or its label for a symbol) and then what it is about
   // (made only then, so the ids of every other button and of the page around it stay as they were)
   const self = props.about ? createUniqueId() : "";
-  return (
-    // a disabled link is an anchor without an address: it leads nowhere and takes no `onNavigate`
+  // A submit button with its reason is a plain button (a press before the page wakes sends nothing), and a natively
+  // disabled submit button stands in its place, unseen, so Enter in a field of its form sends nothing either.
+  const standIn = () => reason() !== undefined && props.href === undefined && props.type === "submit";
+  // a disabled link is an anchor without an address: it leads nowhere and takes no `onNavigate`
+  const main = (
     <Dynamic
       component={off() && props.href !== undefined ? "a" : linkOr(props.href, "button")}
       href={noMemo(() => (off() ? undefined : href()))}
       onNavigate={navigation()}
       download={off() || props.href === undefined || !props.download ? undefined : props.download === true ? "" : props.download}
-      type={props.href ? undefined : (props.type ?? "button")}
+      type={props.href ? undefined : standIn() ? "button" : (props.type ?? "button")}
       form={props.href ? undefined : props.form}
       name={props.href ? undefined : props.name}
       value={noMemo(() => (props.href ? undefined : props.value))}
@@ -264,7 +269,7 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
       onClick={(event: MouseEvent & { currentTarget: HTMLElement; target: Element }) => {
         if (off()) {
           event.preventDefault();
-          if (reason() !== undefined) asked = true;
+          if (reason() !== undefined) setAsked(true);
         } else {
           if (press) press();
           else {
@@ -310,9 +315,22 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
           </span>
         </Show>
         {/* the tip stands at the end of the page (PageLayer), never inside the button or its name */}
-        <Show when={reason() !== undefined && box()}>{(at) => <ReasonTip box={at()} reason={reason() ?? ""} asked={asked} alone />}</Show>
+        {/* its own Suspense: the tip on its way never hands the page around it to that page's fallback */}
+        <Show when={reason() !== undefined && box()}>
+          {(at) => (
+            <Suspense>
+              <ReasonTip box={at()} reason={reason() ?? ""} asked={asked()} alone />
+            </Suspense>
+          )}
+        </Show>
       </>
     </Dynamic>
+  );
+  // one node, as before, for every button but a submit button with its reason
+  return (
+    <Show when={standIn()} fallback={main}>
+      {[<button type="submit" form={props.form} disabled hidden aria-hidden="true" tabindex={-1} />, main]}
+    </Show>
   );
 };
 
