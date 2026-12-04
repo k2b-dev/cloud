@@ -1,6 +1,7 @@
 import { fileHashSql, fileIndexes, fileTables, fileTableTriggers, invalidFileNameSql } from "./files";
 import { conditionSql, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, stored, type Table } from "./model";
+import { noOverlapCode, noOverlapIndexes, noOverlapTriggers, overlapViolation } from "./no-overlap";
 import type { Statement } from "./store";
 import { beginTableLifetime, tableLifetimeDdl } from "./table-lifetimes";
 import { DELETION_ID, restoreAllowed, tombstone, trashTables } from "./trash";
@@ -128,6 +129,11 @@ const jsonArray = (x: string) => `(CASE WHEN json_valid(${x}) THEN json_type(${x
 export function rowRules(t: Table, row: string, state?: "draft"): { code: string; bad: string; listRow?: string }[] {
   const col = (name: string) => (name === "state" && state === "draft" ? "'draft'" : `${row}.${q(name)}`);
   const out: { code: string; bad: string; listRow?: string }[] = [];
+  for (const rule of t.rules.noOverlap ?? [])
+    out.push({
+      code: noOverlapCode(rule),
+      bad: overlapViolation(t, rule, row),
+    });
   for (const f of t.fields) {
     if (!stored(t, f)) continue;
     const first = out.length;
@@ -336,7 +342,8 @@ export function tableTriggers(t: Table, schema: BaseSchema): { name: string; sql
     );
 
   // Every row rule in one insert and one update trigger: the first broken rule names the refusal.
-  const rules = rowRules(t, "NEW");
+  // Cross-record rules have their own indexed triggers; rowRules also supplies preview/import checks.
+  const rules = rowRules(t, "NEW").filter((rule) => !rule.code.startsWith("overlap:"));
   if (rules.length) {
     const raise = `SELECT CASE ${rules
       .map(
@@ -432,6 +439,7 @@ export function tableTriggers(t: Table, schema: BaseSchema): { name: string; sql
   }
 
   out.push(...fileTableTriggers(t));
+  out.push(...noOverlapTriggers(t));
 
   // Append-only audit with full before/after images, in the same transaction.
   const cols = storedColumns(t);
@@ -514,6 +522,7 @@ export function storedColumns(t: Table): string[] {
 export function tableIndexes(t: Table): string[] {
   return [
     ...fileIndexes(t),
+    ...noOverlapIndexes(t),
     `CREATE INDEX ${q(`grids_${t.name}_updated_at`)} ON ${q(t.name)} (updated_at)`,
     ...t.fields
       .filter((f) => f.type === "reference" && f.table !== t.name)

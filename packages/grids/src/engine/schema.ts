@@ -84,6 +84,10 @@ export const TableRulesSchema = z
       .array(z.object({ name, when: boundedCondition, message: z.string().max(500) }).strict())
       .max(100)
       .optional(),
+    noOverlap: z
+      .array(z.object({ name, reference: name, start: name, end: name, message: z.string().max(500) }).strict())
+      .max(100)
+      .optional(),
     search: z.array(name).max(500).optional(),
   })
   .strict();
@@ -313,7 +317,14 @@ function meaningIssue(schema: BaseSchema): string | null {
     if (t.rules.search?.some((n) => !field(n))) return `${t.name} searches an unknown field`;
     if ((t.rules.checks ?? []).some((c) => tooLarge(c.when))) return `${t.name} rule is too large`;
     if (!fin && (t.rules.checks ?? []).some((c) => usesDraft(c.when))) return `${t.name} uses a draft condition without finalisation`;
-    const dupRule = duplicate((t.rules.checks ?? []).map((c) => c.name));
+    for (const rule of t.rules.noOverlap ?? []) {
+      if (field(rule.reference)?.type !== "reference") return `${t.name} rule ${rule.name} needs a reference field`;
+      const start = field(rule.start),
+        end = field(rule.end);
+      if (start?.type !== "date" || end?.type !== "date" || rule.start === rule.end || !!start.time !== !!end.time)
+        return `${t.name} rule ${rule.name} needs two distinct dates with the same time setting`;
+    }
+    const dupRule = duplicate([...(t.rules.checks ?? []), ...(t.rules.noOverlap ?? [])].map((c) => c.name));
     if (dupRule) return `${t.name} rule ${dupRule} twice`;
     try {
       for (const c of t.rules.checks ?? [])

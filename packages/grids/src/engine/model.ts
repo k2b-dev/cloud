@@ -68,6 +68,8 @@ export type TableRules = {
   reversal?: { negate: string[]; invert: { list: string; column: string } };
   /** Cross-field rules that hold for every write path (compiled to a CHECK). */
   checks?: { name: string; when: Condition; message: string }[];
+  /** Half-open date/time intervals must not overlap for the same referenced record. */
+  noOverlap?: { name: string; reference: string; start: string; end: string; message: string }[];
   search?: string[];
 };
 

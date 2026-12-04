@@ -4,6 +4,7 @@ import { suiteFor, testInfra } from "../../../../scripts/fixtures/test-infra";
 import { automationSuite } from "./automation.suite";
 import { filesSuite } from "./files.suite";
 import { integritySuite } from "./integrity.suite";
+import { noOverlapSuite } from "./no-overlap.suite";
 import { pageSuite } from "./page.suite";
 import { propertySuite } from "./property.suite";
 import { recipeSuite } from "./recipe.suite";
@@ -31,6 +32,7 @@ suiteFor("rsql")("Grids engine on rsql", () => {
     for (const ns of all.data) if (ns.name.startsWith(prefix)) await client.namespaces.delete(ns.name);
   });
   rulesSuite(host);
+  noOverlapSuite(host);
   sumsSuite(host);
   tableLifetimesSuite(host);
   propertySuite(host);

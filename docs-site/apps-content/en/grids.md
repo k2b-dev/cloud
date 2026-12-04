@@ -398,6 +398,38 @@ preview grants no exception. Open screens receive the existing schema-change
 invalidation after a successful save.
 Rule changes appear as `edit_rules` in schema history.
 
+Use `noOverlap` to reserve a resource for one record at a time:
+
+```json
+{
+  "noOverlap": [{
+    "name": "resource_time",
+    "reference": "resource",
+    "start": "start",
+    "end": "end",
+    "message": "Choose a free interval with the end after its start."
+  }]
+}
+```
+
+`reference` names a reference field, and `start` and `end` name two distinct
+date fields with the same time setting. The end must follow the start.
+Intervals are half-open: a booking may start exactly when another ends.
+Different resources can share a time slot. Optional empty values do not
+reserve a complete interval; mark all three fields required to prevent
+incomplete bookings. Dates with time use the engine's UTC second precision.
+Rule names are unique across checks and overlap rules. A table accepts at most
+100 overlap rules, subject to the schema's storage SQL budget.
+
+Preview lists existing conflicting or invalid intervals in `violations`, with
+their count and up to 20 record IDs. Saving refuses them with
+`SCHEMA_SCHEMA_ROWS` (409); the schema transaction checks the records again.
+Writes through the API or SQL, including concurrent reservations, enforce the
+same rule. The record API returns `OVERLAP` (400) with the configured message
+and the rule's three field identifiers in `details`. Trashing a record releases its interval.
+Restoring it into an occupied interval is refused and preserves the trash
+entry. Export and import preserve the rule.
+
 A record write refused by a table rule returns HTTP 400 with `code: "CHECK"`,
 the rule's configured `message`, and, for example,
 `details: { "rule": "positive", "fields": ["amount"] }`. `fields` lists the

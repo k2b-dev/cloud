@@ -366,7 +366,8 @@ function checkableNow(current: Table, next: Table): Table {
   const rev = next.rules.reversal;
   const reversal =
     rev && names.has("reverses_id") && names.has(rev.invert.list) && rev.negate.every((name) => names.has(name)) ? rev : undefined;
-  return { ...next, fields, rules: { checks, finalise, reversal } };
+  const noOverlap = next.rules.noOverlap?.filter((rule) => [rule.reference, rule.start, rule.end].every((name) => names.has(name)));
+  return { ...next, fields, rules: { checks, finalise, reversal, noOverlap } };
 }
 const violationSql = (t: Table, draft = false) => {
   // Before the first finalisation rule, state and finalisation stamps have no physical columns yet.
