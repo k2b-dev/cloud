@@ -200,7 +200,8 @@ test("1440 px: two columns with their buttons at different heights: three toasts
     await toEnd(page);
     await show(page, 3);
     const found: string[] = [];
-    // the second form grows above its buttons, 12 px at a time, until they stand at the window's bottom
+    // the first column's buttons lift the toasts; the second form grows above its buttons, 12 px at a time, until
+    // they stand at the window's bottom, so on the way they reach the lifted toasts though not their place at rest
     for (let room = 0; room <= 480; room += 12) {
       await page.evaluate((room) => {
         const second = document.querySelectorAll<HTMLElement>(".k2-pane > .k2-scroll > [data-slot='foot']")[1]!;
@@ -227,7 +228,7 @@ test("1440 px: a bar moved by a transform counts where it is drawn, and one that
       await show(page);
       expect(await place(page, ".k2-selbar[data-on]")).toEqual({ where: "above", clear: true });
     },
-    { more: ".k2-ui .k2-selbar[data-on] { transform: translateY(-120px); }" },
+    { more: ".k2-ui .k2-selbar[data-on] { transform: translateY(-40px); }" },
   );
   await open(
     1440,

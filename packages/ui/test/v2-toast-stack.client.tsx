@@ -92,21 +92,23 @@ render(() => {
         <Pane label="Neuer Lieferant">{form()}</Pane>
       </Show>
       <Show when={mode === "two"}>
-        <For each={["Neuer Lieferant", "Neue Marke"]}>
-          {(label, index) => (
-            <Pane label={label} footFixed foot={<Button variant="primary">Speichern</Button>}>
-              <Band>
-                <For each={index() === 0 ? fields : fields.slice(0, 2)}>
-                  {(name) => (
-                    <Field name={`${label} ${name}`} label={name}>
-                      <Input value="" />
-                    </Field>
-                  )}
-                </For>
-              </Band>
-            </Pane>
-          )}
-        </For>
+        <Pane.Split>
+          <For each={["Neuer Lieferant", "Neue Marke"]}>
+            {(label, index) => (
+              <Pane label={label} footFixed foot={<Button variant="primary">Speichern</Button>}>
+                <Band>
+                  <For each={index() === 0 ? fields : fields.slice(0, 2)}>
+                    {(name) => (
+                      <Field name={`${label} ${name}`} label={name}>
+                        <Input value="" />
+                      </Field>
+                    )}
+                  </For>
+                </Band>
+              </Pane>
+            )}
+          </For>
+        </Pane.Split>
       </Show>
     </Workspace>
   );
