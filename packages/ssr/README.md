@@ -444,9 +444,12 @@ the declared attributes, mounts the new islands, scrolls to the top or to
 the hash, focuses the first rendered heading of the column, and announces the title in
 a polite live region. A swap started while a single-line text field of the
 column has focus (Enter in a search, say) keeps that field for the person when
-it still has focus at the commit: the same field of the new page (same tag,
-type, `name` and `aria-label` at the same place) takes its text, selection and
-the focus instead of the heading, so words typed while the page loaded stay. A newer navigation aborts a pending swap: another swap,
+it still has focus at the commit: the only field of the new page with the
+same `type` and `name` takes its text, selection and the focus instead of the
+heading, so words typed while the page loaded stay. Its place never decides:
+without exactly one such field on each page, and for fields without a `name`,
+passwords, and fields with `autocomplete="off"`, nothing is carried and the
+heading takes the focus. A newer navigation aborts a pending swap: another swap,
 Back or Forward, a native link or form submission, an enhanced `Link` click,
 or a call to `navigate()` or `documentNavigate()`. A swap that starts while
 a `Link` handler still loads wins as well: that handler's `push`,

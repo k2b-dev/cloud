@@ -23,12 +23,24 @@ let searchId: string;
 let gate: ReturnType<typeof Promise.withResolvers<void>> | undefined;
 let asked = Promise.withResolvers<void>();
 
-const page = (query: string) => {
-  const props = `<!--ssr-props:${JSON.stringify(toJSON({ q: query }))}-->`;
+/**
+ * The field each kind of page shows at the same place: the search (`q`), a field of another name (`form`), a password
+ * under the same name (`secret`), the search with `autocomplete="off"` (`off`), and one without a name (`unnamed`).
+ */
+const FIELDS = {
+  search: `type="search" name="q"`,
+  form: `type="search" name="name"`,
+  secret: `type="password" name="q"`,
+  off: `type="search" name="q" autocomplete="off"`,
+  unnamed: `type="search"`,
+};
+type Kind = keyof typeof FIELDS;
+const page = (query: string, kind: Kind, next: Kind) => {
+  const props = `<!--ssr-props:${JSON.stringify(toJSON({ q: query, kind, next }))}-->`;
   return `<!doctype html><html lang="en"><head><title>Results for ${query}</title></head><body>
     <div data-nav-shell="sig" data-nav-scope="/app"><solid-island data-id="${railId}"><!--ssr-props:${JSON.stringify(toJSON({}))}--></solid-island>
     <main data-nav-root><h1>Results for ${query}</h1>
-    <solid-island data-id="${searchId}">${props}<form role="search"><input type="search" name="q" aria-label="Search" value="${query}"></form></solid-island>
+    <solid-island data-id="${searchId}">${props}<form role="search"><input ${FIELDS[kind]} aria-label="Search" value="${kind === "form" ? "" : query}"></form></solid-island>
     <ul><li><a id="away" href="/app/list?q=other">other</a></li></ul></main></div>
     <script type="module" data-ssr-assets="/_ssr/v1">document.querySelectorAll("solid-island").forEach(e=>import("/_ssr/v1/"+e.dataset.id+".js"));</script>
     </body></html>`;
@@ -52,10 +64,12 @@ beforeAll(async () => {
     search,
     `import { createSignal } from "solid-js";
     import { swapPage } from ${nav};
+    const FIELDS = { search: { type: "search", name: "q" }, form: { type: "search", name: "name" }, secret: { type: "password", name: "q" }, off: { type: "search", name: "q", autocomplete: "off" }, unnamed: { type: "search" } };
     export default function Search(props) {
-      const [text, setText] = createSignal(props.q);
-      return <form role="search" data-mounted onSubmit={(e) => { e.preventDefault(); void swapPage("/app/list?q=" + encodeURIComponent(text().trim())); }}>
-        <input type="search" name="q" aria-label="Search" value={text()} onInput={(e) => { setText(e.currentTarget.value); document.documentElement.dataset.heard = e.currentTarget.value; }} />
+      const [text, setText] = createSignal(props.kind === "form" ? "" : props.q);
+      const send = (e) => { e.preventDefault(); void swapPage("/app/list?q=" + encodeURIComponent(text().trim()) + "&kind=" + props.next + "&next=" + props.next); };
+      return <form role="search" data-mounted onSubmit={send}>
+        <input {...FIELDS[props.kind]} aria-label="Search" value={text()} onInput={(e) => { setText(e.currentTarget.value); document.documentElement.dataset.heard = e.currentTarget.value; }} />
       </form>;
     }`,
   );
@@ -78,7 +92,9 @@ beforeAll(async () => {
         asked.resolve();
         await gate.promise;
       }
-      return new Response(page(url.searchParams.get("q") ?? ""), { headers: { "content-type": "text/html" } });
+      const kind = (url.searchParams.get("kind") ?? "search") as Kind;
+      const next = (url.searchParams.get("next") ?? kind) as Kind;
+      return new Response(page(url.searchParams.get("q") ?? "", kind, next), { headers: { "content-type": "text/html" } });
     },
   });
   origin = `http://127.0.0.1:${server.port}`;
@@ -101,20 +117,21 @@ afterAll(async () => {
   }
 });
 
-/** Opens the results for `query` with its islands mounted and the field focused, its words selected. */
-const open = async (query: string): Promise<Page> => {
+/** Opens the results for `query` with its islands mounted and the field focused, its words selected; Enter opens a `next` page. */
+const open = async (query: string, kind: Kind = "search", next: Kind = kind): Promise<Page> => {
   const tab = await browser.newPage();
-  await tab.goto(`${origin}/app/list?q=${encodeURIComponent(query)}`);
+  await tab.goto(`${origin}/app/list?q=${encodeURIComponent(query)}&kind=${kind}&next=${next}`);
   await tab.waitForFunction(() => document.documentElement.dataset.ready === "yes" && !!document.querySelector("[data-mounted]"));
-  await tab.locator("input[name=q]").focus();
-  await tab.locator("input[name=q]").selectText();
+  await tab.locator("main input").focus();
+  await tab.locator("main input").selectText();
   return tab;
 };
 const field = (tab: Page) =>
   tab.evaluate(() => {
-    const input = document.querySelector<HTMLInputElement>("main input[name=q]")!;
+    const input = document.querySelector<HTMLInputElement>("main input")!;
     return {
       title: document.querySelector("h1")?.textContent,
+      name: input.name,
       focused: document.activeElement === input,
       value: input.value,
       caret: [input.selectionStart, input.selectionEnd],
@@ -130,10 +147,10 @@ test("words typed while the searched page loads stay in its field, with the care
     await tab.keyboard.press("Enter");
     await asked.promise;
     await tab.keyboard.type(" neu");
-    await tab.evaluate(() => document.querySelector<HTMLInputElement>("main input[name=q]")!.setSelectionRange(2, 2));
+    await tab.evaluate(() => document.querySelector<HTMLInputElement>("main input")!.setSelectionRange(2, 2));
     await tab.keyboard.type("x");
     const before = await tab.evaluate(() => {
-      const input = document.querySelector("main input[name=q]");
+      const input = document.querySelector("main input");
       Object.assign(window, { departing: input });
       // from here on, only the new page's island can tell what it heard
       document.documentElement.dataset.heard = "";
@@ -145,6 +162,7 @@ test("words typed while the searched page loads stay in its field, with the care
     // the new page's field, its island told of the words, and the caret after the letter typed last
     expect(await field(tab)).toEqual({
       title: "Results for angebot",
+      name: "q",
       focused: true,
       value: "anxgebot neu",
       caret: [3, 3],
@@ -168,7 +186,7 @@ test("a field the person left while the page loaded gets the page's words, and t
     await tab.keyboard.press("Enter");
     await asked.promise;
     await tab.keyboard.type(" neu");
-    await tab.evaluate(() => document.querySelector<HTMLInputElement>("main input[name=q]")!.blur());
+    await tab.evaluate(() => document.querySelector<HTMLInputElement>("main input")!.blur());
     gate.resolve();
     await tab.waitForFunction(() => document.querySelector("h1")?.textContent === "Results for angebot");
     expect(await field(tab)).toMatchObject({ focused: false, value: "angebot" });
@@ -189,3 +207,27 @@ test("a link pressed in the page opens its page with the focus on the heading", 
     await tab.close();
   }
 });
+
+for (const [kind, next, what, words] of [
+  ["search", "form", "a page whose field at the same place has another name", ""],
+  ["secret", "secret", "a password field", "geheim"],
+  ["off", "off", "a field with autocomplete off", "geheim"],
+  // only its place would tie it to the field of the next page
+  ["unnamed", "unnamed", "a field without a name", "geheim"],
+] as const)
+  test(`${what} takes no typed text; the heading takes the focus`, async () => {
+    const tab = await open("rechnung", kind, next);
+    try {
+      await tab.keyboard.type("geheim");
+      gate = Promise.withResolvers<void>();
+      await tab.keyboard.press("Enter");
+      await asked.promise;
+      await tab.keyboard.type("x");
+      gate.resolve();
+      await tab.waitForFunction(() => document.querySelector("h1")?.textContent === "Results for geheim");
+      expect(await field(tab)).toMatchObject({ focused: false, value: words });
+      expect(await tab.evaluate(() => document.activeElement?.localName)).toBe("h1");
+    } finally {
+      await tab.close();
+    }
+  });

@@ -85,30 +85,51 @@ export const captureTypedFields = (root: Element): Carried[] => {
   return carried;
 };
 
-/** The focused single-line text field inside `root`, if any: a page swap it starts (Enter in a search) keeps it. */
-export const focusedTextField = (root: Element): HTMLInputElement | undefined => {
+/** A single-line text field a page swap may carry: named, no password (by type) and not `autocomplete="off"`. */
+const carriable = (field: Element): field is HTMLInputElement =>
+  field instanceof HTMLInputElement &&
+  TEXT_TYPES.includes(field.type) &&
+  field.name !== "" &&
+  field.getAttribute("autocomplete")?.toLowerCase() !== "off";
+/** The fields of `root` with the same tag, type and `name`; only one of them can stand for the other. */
+const namesakes = (root: Element, type: string, name: string): HTMLInputElement[] =>
+  [...root.querySelectorAll("input")].filter((field) => field.type === type && field.name === name);
+
+/** The text and selection a page swap carries from the field that started it to its namesake on the next page. */
+export type SwapCarry = { type: string; name: string; value: string; selection: Selection };
+
+/** The focused field of `root` when a page swap starts (Enter in a search), if a swap may carry it. */
+export const swapField = (root: Element): HTMLInputElement | undefined => {
   const field = document.activeElement;
-  return field instanceof HTMLInputElement && TEXT_TYPES.includes(field.type) && root.contains(field) ? field : undefined;
+  return field && carriable(field) && root.contains(field) ? field : undefined;
 };
 
-/** The focused field's text and selection, typed or not, to carry to the same field of the next markup. */
-export const captureFocusedField = (root: Element): Carried[] => {
-  for (const [key, list] of textFields(root)) {
-    const index = list.findIndex((field) => field === document.activeElement);
-    const field = list[index];
-    if (field)
-      return [
-        {
-          key,
-          index,
-          count: list.length,
-          value: field.value,
-          server: field.value,
-          selection: [field.selectionStart, field.selectionEnd, field.selectionDirection],
-        },
-      ];
+/** At the commit: the field's text and selection, when it is the only field of its type and name in `root`. */
+export const captureSwapField = (root: Element, field: HTMLInputElement): SwapCarry | undefined =>
+  namesakes(root, field.type, field.name).length === 1
+    ? {
+        type: field.type,
+        name: field.name,
+        value: field.value,
+        selection: [field.selectionStart, field.selectionEnd, field.selectionDirection],
+      }
+    : undefined;
+
+/**
+ * After the new page mounted: its only editable field of the same type and name takes the text and the selection. A
+ * page without exactly one such field takes nothing; a field at the same place but of another name never does.
+ */
+export const restoreSwapField = (root: Element, carry: SwapCarry): Focus | undefined => {
+  const found = namesakes(root, carry.type, carry.name);
+  const field = found.length === 1 ? found[0] : undefined;
+  if (!field || !carriable(field) || field.disabled || field.readOnly) return undefined;
+  const changed = field.value !== carry.value;
+  if (changed) {
+    field.value = carry.value;
+    // Like a browser's own replacement of the text, so the island hears it as it hears typing.
+    field.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertReplacementText" }));
   }
-  return [];
+  return { field, selection: carry.selection, ...(changed ? { restored: carry.value } : {}) };
 };
 
 type Focus = { field: TextField; selection: Selection; restored?: string };
