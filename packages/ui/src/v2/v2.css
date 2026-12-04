@@ -10237,6 +10237,25 @@
     bottom: calc(16px + env(safe-area-inset-bottom, 0px));
   }
 }
+/* Below 380 px of its pane the count and both buttons do not share one line ("12 Änderungen" beside "Verwerfen" and
+   "Speichern" at 320 or 360 px): the bar breaks into two lines, the dot and the whole count across it, the buttons
+   under them at its end. Nothing is cut and no button shrinks. Its column keeps the second line (20 px) and the 8 px
+   between them free as well, so the bar still covers no last row. */
+@container k2-pane (max-width: 379px) {
+  .k2-ui .k2-scroll > .k2-unsaved {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    row-gap: 8px;
+    height: auto;
+  }
+  /* the line beside the dot (8 px) and its 12 px gap */
+  .k2-ui .k2-scroll > .k2-unsaved > .k2-unsaved-text {
+    flex: 1 0 calc(100% - 20px);
+  }
+  .k2-ui .k2-pane > .k2-scroll:has(> .k2-unsaved) {
+    margin-bottom: 28px;
+  }
+}
 /* On the phone a split's list is the page and the page scrolls, not its column: there the bar keeps its place at the
    bottom of the window, in the column's flow, with the room of its own height at the end (the last row stands above
    it scrolled to the end), and the pane keeps no room of its own. */
@@ -10249,6 +10268,10 @@
     position: sticky;
     left: auto;
     right: auto;
+  }
+  /* there the bar stands in the column's flow and takes its own height, two lines too */
+  .k2-ui .k2-split > .k2-pane:not([data-detail]) > .k2-scroll:has(> .k2-unsaved) {
+    margin-bottom: 0;
   }
 }
 
