@@ -43,6 +43,11 @@
  * - **heads:** panes (`.k2-pane`) that stand side by side from the same top draw their first line, under the head or
  *   under the status row of a pane without a head, at the same height (K1). A head that grew for a title of two lines
  *   is left out.
+ * - **pixel:** no box is moved by a transform by a fraction of a device pixel, such as a bar or a toast centred with
+ *   `translate: -50%` at a width with a fraction: its frame and its words would smear over two pixels. Layout places
+ *   boxes on fractions too (equal columns, `margin: auto`), but the engines paint those on whole pixels, so only the
+ *   move counts: measured as the box's place with and without its transform. A turn, a scale and a box that is
+ *   moving are left out.
  *
  * ```ts
  * import { measureV2Layout } from "@k2b/ui/v2/testing";
@@ -306,15 +311,17 @@ function measureInPage(options: InPage): DomResult {
       },
     );
     // Whole device pixels: the engines put a box that layout places on a fraction of a pixel on the grid when they paint
-    // it, but not one a transform moves there (a centring `translate: -50%` of a width that is odd, or a fraction): its
-    // edges and its words are smeared over two pixels. Only a plain move counts (a turn or a scale is a drawing of its
-    // own), and only a box that holds still; what stands in a box already found is moved with it.
+    // it, but not a move by a transform of a fraction (a centring `translate: -50%` of a width that is odd, or itself a
+    // fraction): its edges and its words are smeared over two pixels. The move is measured as the box's place with and
+    // without its transform, so a thumb that layout puts at its value and a transform moves by a whole half of its
+    // width counts as whole. Only a plain move counts (a turn or a scale is a drawing of its own), and only a box that
+    // holds still; what stands in a box already found is moved with it.
     const pixel: string[] = [];
     const moved: Element[] = [];
     const scale = window.devicePixelRatio;
     const offGrid = (value: number) => Math.abs(value * scale - Math.round(value * scale)) > 0.02;
     for (const element of elements) {
-      if (element.localName === "k2-stand-in" || moved.some((box) => box.contains(element))) continue;
+      if (!(element instanceof HTMLElement) || moved.some((box) => box.contains(element))) continue;
       const style = getComputedStyle(element);
       if (style.transform === "none" && style.translate === "none") continue;
       if (style.rotate !== "none" || style.scale !== "none" || element.getAnimations().length) continue;
@@ -323,10 +330,26 @@ function measureInPage(options: InPage): DomResult {
         if (!matrix.is2D || matrix.a !== 1 || matrix.b !== 0 || matrix.c !== 0 || matrix.d !== 1) continue;
       }
       const r = element.getBoundingClientRect();
-      if (!offGrid(r.left) && !offGrid(r.top)) continue;
+      const styled = element.hasAttribute("style");
+      const inline = [element.style.getPropertyValue("transform"), element.style.getPropertyPriority("transform")] as const;
+      const inlineTranslate = [element.style.getPropertyValue("translate"), element.style.getPropertyPriority("translate")] as const;
+      const inlineTransition = [element.style.getPropertyValue("transition"), element.style.getPropertyPriority("transition")] as const;
+      // no transition may start from the moment without the transform: it is off while the style is read and restored
+      element.style.setProperty("transition", "none", "important");
+      element.style.setProperty("transform", "none", "important");
+      element.style.setProperty("translate", "none", "important");
+      const still = element.getBoundingClientRect();
+      element.style.setProperty("transform", ...inline);
+      element.style.setProperty("translate", ...inlineTranslate);
+      element.getBoundingClientRect();
+      element.style.setProperty("transition", ...inlineTransition);
+      if (!styled) element.removeAttribute("style");
+      const dx = r.left - still.left;
+      const dy = r.top - still.top;
+      if (!offGrid(dx) && !offGrid(dy)) continue;
       moved.push(element);
       pixel.push(
-        `${name(element)} is moved by a transform to ${round(r.left)}, ${round(r.top)} px, off the device pixel grid at DPR ${scale}: centre it in layout`,
+        `${name(element)} is moved by a transform of ${round(dx)}, ${round(dy)} px, a fraction of a device pixel at DPR ${scale}: centre it in layout`,
       );
     }
     // A box that cuts its content with a clip path `inset(…)` (as `Inline` does, so the focus rings of its controls stand

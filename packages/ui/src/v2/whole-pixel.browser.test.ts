@@ -53,44 +53,6 @@ for (const [width, column] of [
           if (overlay === "dialog") await page.locator('[role="dialog"]').waitFor();
           if (overlay === "toast") await page.getByText("Lieferung 4711 angenommen").waitFor();
           const { pixel } = await measureV2Layout(page);
-          console.log("PIXEL", width, deviceScaleFactor, overlay, JSON.stringify(pixel));
-          // the painted columns across the first divider of the cells and across the toast's left edge
-          const profile = async (x: number, y: number) => {
-            const png = await page.screenshot({ clip: { x: Math.floor(x) - 3, y: Math.floor(y), width: 7, height: 1 }, scale: "device" });
-            return page.evaluate(async (data) => {
-              const img = new Image();
-              img.src = `data:image/png;base64,${data}`;
-              await img.decode();
-              const canvas = document.createElement("canvas");
-              canvas.width = img.width;
-              canvas.height = img.height;
-              const context = canvas.getContext("2d")!;
-              context.drawImage(img, 0, 0);
-              const pixels = context.getImageData(0, 0, img.width, 1).data;
-              return Array.from({ length: img.width }, (_, i) => pixels[i * 4]).join(",");
-            }, png.toString("base64"));
-          };
-          const cell = await page.evaluate(() => {
-            const r = document.querySelectorAll(".k2-cell")[1]!.getBoundingClientRect();
-            return { x: r.left, y: r.top + 10 };
-          });
-          console.log("CELL", width, deviceScaleFactor, overlay, cell.x, await profile(cell.x, cell.y));
-          const toastBox = await page.evaluate(() => {
-            const t = document.querySelector(".k2-toasts > *");
-            if (!t) return null;
-            const r = t.getBoundingClientRect();
-            return { x: r.left, y: r.top + 22, style: getComputedStyle(t).border + " | " + getComputedStyle(t).boxShadow };
-          });
-          if (toastBox) console.log("TOASTEDGE", width, deviceScaleFactor, toastBox.x, toastBox.style, await profile(toastBox.x, toastBox.y));
-          console.log(
-            "TOAST",
-            await page.evaluate(() => {
-              const t = document.querySelector(".k2-toast, .k2-toasts > *");
-              if (!t) return null;
-              const s = getComputedStyle(t);
-              return [JSON.stringify(t.getBoundingClientRect()), s.border, s.boxShadow, s.borderRadius];
-            }),
-          );
           expect(pixel).toEqual([]);
           expect(errors).toEqual([]);
         } finally {
