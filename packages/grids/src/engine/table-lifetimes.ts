@@ -1,7 +1,7 @@
 import type { BaseStore, Statement } from "./store";
 import { GridsDbError } from "./store";
 
-/** A table name may return; an incarnation never does. Audit ranges are inclusive. */
+/** UUIDs identify incarnations within a generation line; restoring a backup may reactivate one. Audit ranges are inclusive. */
 export type TableLifetime = { id: string; name: string; firstAuditId: number; lastAuditId: number | null };
 export type TableLifetimePage = { complete: boolean; entries: TableLifetime[]; next: string | null };
 

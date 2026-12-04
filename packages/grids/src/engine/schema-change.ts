@@ -149,7 +149,17 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
     if (!old) {
       steps.push({ kind: "add_table", table: name });
       structural.add(name);
-      ddl.push(beginTableLifetime(name, AUDIT_ID), { sql: tableDdl(t) });
+      // Older replicas can remove a table without closing its catalog entry. The current
+      // schema excludes this name; repair it in the same schema-fenced write transaction
+      // as the new incarnation. The permission-aware service holds the base lock throughout.
+      ddl.push(
+        {
+          sql: `UPDATE grids_table_lifetimes SET last_audit_id = ${AUDIT_ID} - 1 WHERE name = ? AND last_audit_id IS NULL`,
+          params: [name],
+        },
+        beginTableLifetime(name, AUDIT_ID),
+        { sql: tableDdl(t) },
+      );
       const refsums = t.fields.filter((f) => f.type === "refsum");
       if (refsums.length)
         ddl.push({

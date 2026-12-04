@@ -15,11 +15,21 @@ table across deletion and recreation. The engine assigns each incarnation a
 UUID in its `grids_table_lifetimes` catalog. Removing a table closes that
 incarnation; adding the same name creates a new UUID. Changing its label or
 fields preserves its UUID. The UUID is engine metadata, not an editable field
-in the schema request.
+in the schema request. During a rolling deployment, an older replica may
+remove a table without closing its catalog entry. Adding that name through
+the new engine closes the orphan entry and creates a fresh UUID in the same
+schema transaction, while the service holds the base lock.
 
-Backups, generation restoration and verified imports preserve the catalog.
-Restoring an earlier generation restores its table identities; the replaced
-generation keeps its own identities and history. Retention and Holds must key
+Backups, generation restoration and checked uploads preserve the catalog's
+identities. An uploaded import always has `complete: false`, even if its file
+claims complete provenance: an upload cannot establish its historical origin
+or authorize destruction. Restore paths from the base's own backups preserve
+their existing provenance.
+
+A UUID identifies an incarnation within its generation line. Restoring an
+earlier generation can reactivate a previously closed UUID; the replaced
+generation keeps its own identities and history. Only the current catalog,
+read under the base lock, determines the active identity. Retention and Holds must key
 tables by base ID and incarnation UUID. They must not inherit a removed
 table's policy from its name.
 
@@ -58,6 +68,11 @@ guess which removed table owned an old image. Verified import preserves this
 state and rejects overlapping ranges, ranges beyond the next audit ID,
 missing catalogs with declared provenance, uncovered history declared
 complete, and active tables that do not match the schema.
+
+Opening also resumes a remaining identity, trash or file installation marker,
+even when another opener already committed the installed version. A crash
+after a stale opener re-established the write fence therefore recovers on
+the next open without replacing existing identities.
 
 ## Inspect a purge scope
 

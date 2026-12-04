@@ -47,12 +47,13 @@ export function tableLifetimesSuite(host: Host) {
       expect(new Set([...page.entries, ...tail.entries].map((entry) => entry.id))).toEqual(new Set([first, second]));
     });
 
-    test("backups and verified imports preserve table incarnations, including removed tables", async () => {
+    test("backups preserve complete provenance; uploaded imports preserve UUIDs but always have partial provenance", async () => {
       const base = await fresh();
       const identity = await activeTableIdentity(base.store, "entry");
       await base.insert(anna, "entry", { title: "Kept" });
       const backup = await base.store.duplicate("identity_copy");
       expect(await activeTableIdentity((await GridsBase.open(backup, frozenClock())).store, "entry")).toBe(identity);
+      expect((await tableLifetimes(backup)).complete).toBe(true);
       await change(base, []);
       await base.store.transaction([
         {
@@ -62,8 +63,43 @@ export function tableLifetimesSuite(host: Host) {
       const imported = await importBase(host, `identity_import${serial++}`, await base.store.exportFile(), frozenClock(), {
         bytes: 64 * 1024 * 1024,
       });
-      expect(await tableLifetimes(imported.store)).toEqual(await tableLifetimes(base.store));
+      const source = await tableLifetimes(base.store);
+      expect(source.complete).toBe(true);
+      expect(await tableLifetimes(imported.store)).toEqual({ ...source, complete: false });
       expect(await imported.store.query("SELECT key FROM grids_meta WHERE key IN ('snapshot_at', 'snapshot_of')")).toEqual([]);
+    });
+
+    test("adding a table repairs an orphan incarnation left by an older replica's removal", async () => {
+      const base = await fresh();
+      const first = await activeTableIdentity(base.store, "entry");
+      const record = await base.insert(anna, "entry", { title: "Older replica" });
+      const [oldAudit] = await base.audit("entry", record);
+      const backup = await base.store.duplicate(`identity_old_replica${serial++}`);
+      // Run the real schema-removal transaction as the previous engine did: all of its
+      // DDL and migration stamps, but no knowledge of the newly installed catalog.
+      const transaction = base.store.transaction.bind(base.store);
+      const older = spyOn(base.store, "transaction").mockImplementation((statements) =>
+        transaction(statements.filter((statement) => !statement.sql.startsWith("UPDATE grids_table_lifetimes"))),
+      );
+      try {
+        await change(base, []);
+      } finally {
+        older.mockRestore();
+      }
+      expect(await activeTableIdentity(base.store, "entry")).toBe(first);
+      const current = await GridsBase.open(base.store, frozenClock());
+      expect(current.schema.tables).toEqual([]);
+      await change(current, [table]);
+      const second = await activeTableIdentity(current.store, "entry");
+      expect(second).not.toBe(first);
+      const next = await current.insert(anna, "entry", { title: "New replica" });
+      const [newAudit] = await current.audit("entry", next);
+      expect(await auditTableIdentity(current.store, "entry", Number(oldAudit!.id))).toBe(first);
+      expect(await auditTableIdentity(current.store, "entry", Number(newAudit!.id))).toBe(second);
+      const catalog = await tableLifetimes(current.store);
+      expect(catalog.entries.find((entry) => entry.id === first)?.lastAuditId).not.toBeNull();
+      expect(catalog.entries.filter((entry) => entry.lastAuditId === null).map((entry) => entry.id)).toEqual([second]);
+      expect(await activeTableIdentity(backup, "entry")).toBe(first);
     });
 
     test("restoring an earlier incarnation preserves it and leaves the replaced generation attributable", async () => {
@@ -196,6 +232,50 @@ export function tableLifetimesSuite(host: Host) {
       expect((await tableLifetimes(resumed.store)).complete).toBe(false);
       expect(await activeTableIdentity((await GridsBase.open(base.store, frozenClock())).store, "entry")).toBe(identity);
     });
+
+    for (const [installed, fence] of [
+      ["lifetimes", "identity_install"],
+      ["trash", "trash_install"],
+      ["files", "file_install"],
+    ] as const) {
+      test(`a stale opener's crash after committing ${fence} repairs an already installed version`, async () => {
+        const base = await fresh();
+        const identity = await activeTableIdentity(base.store, "entry");
+        const query = base.store.query.bind(base.store);
+        let first = true;
+        // B read before A completed its final install transaction. By the time B writes,
+        // A's version marker and catalog are committed (the fresh base models that state).
+        const stale = spyOn(base.store, "query").mockImplementation(async (sql, params) => {
+          const rows = await query(sql, params);
+          if (first) {
+            first = false;
+            rows[0]![installed] = 0;
+          }
+          return rows;
+        });
+        const transaction = base.store.transaction.bind(base.store);
+        const crash = spyOn(base.store, "transaction").mockImplementation(async (statements) => {
+          const result = await transaction(statements);
+          if (statements.some((statement) => statement.sql.includes(`VALUES ('${fence}', '1')`)))
+            throw new Error("opener crashed after its fence committed");
+          return result;
+        });
+        try {
+          await expect(GridsBase.open(base.store, frozenClock())).rejects.toThrow("opener crashed after its fence committed");
+        } finally {
+          stale.mockRestore();
+          crash.mockRestore();
+        }
+        expect(await base.store.query("SELECT value FROM grids_meta WHERE key = ?", [fence])).toHaveLength(1);
+        await expect(base.insert(anna, "entry", { title: "Still fenced" })).rejects.toMatchObject({ code: "unavailable" });
+        const recovered = await GridsBase.open(base.store, frozenClock());
+        expect(await recovered.store.query("SELECT value FROM grids_meta WHERE key = ?", [fence])).toEqual([]);
+        expect(await activeTableIdentity(recovered.store, "entry")).toBe(identity);
+        expect((await tableLifetimes(recovered.store)).complete).toBe(true);
+        const record = await recovered.insert(anna, "entry", { title: "Recovered" });
+        expect((await recovered.get("entry", record))?.title).toBe("Recovered");
+      });
+    }
 
     test("legacy provenance stays unknown while new writes have a stable incarnation", async () => {
       const base = await fresh();
