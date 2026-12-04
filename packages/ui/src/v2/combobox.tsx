@@ -87,9 +87,10 @@ export const Combobox = (incoming: ComboboxProps) => {
   const back = () => {
     editing = false;
     found.stop();
-    if (props.value !== taken.text || chosen() !== taken.item) {
-      setChosen(taken.item);
-      props.onChange(taken.text, taken.item);
+    const to = taken;
+    if (props.value !== to.text || chosen() !== to.item) {
+      setChosen(to.item);
+      props.onChange(to.text, to.item);
     }
   };
   // the focus left the field and its list: with `allowCustom` the text is taken, otherwise it goes back
@@ -167,8 +168,9 @@ export const Combobox = (incoming: ComboboxProps) => {
       // on (a second Escape, on the closed list, goes back; see the keys below)
       if (details.reason === "item-press" || details.reason === "escape-key") return;
       // any other closing list (Enter, Tab, a press outside) ends the edit: it takes the typed text, unless only a
-      // suggestion counts
-      leave();
+      // suggestion counts. Only an edit: the way back sets the chosen suggestion, which core answers with its label
+      // here, and that must not take the text the edit had
+      if (editing) leave();
     },
     onValueChange: (value: string | null, details?: { reason: string }) => {
       // only a press or Enter on a suggestion takes it; a closing list, Tab or Escape never does
