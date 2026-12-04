@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { AnchoredPopover, Button, ChoiceSliderIndicator, IconButton, NoticeCard, RichSelect, TextInput, useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, For, type JSX, Match, on, Show, Switch, untrack } from "solid-js";
 import {
@@ -223,7 +224,7 @@ export function AiModelChooser(props: {
     } else if ((event.key === "Home" || event.key === "End") && !(event.target instanceof HTMLInputElement)) {
       event.preventDefault();
       moveTo(event.key === "Home" ? 0 : list.length - 1);
-    } else if (event.key === "Enter") {
+    } else if (event.key === "Enter" && !isComposingKey(event)) {
       const option = list[active()];
       if (option) {
         event.preventDefault();

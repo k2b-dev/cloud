@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import {
   createEffect,
   createMemo,
@@ -291,7 +292,7 @@ function RichSelectFooterControl(props: {
                   event.preventDefault();
                   setCreating(false);
                   queueMicrotask(() => start?.focus());
-                } else if (event.key === "Enter" && !event.isComposing) {
+                } else if (event.key === "Enter" && !isComposingKey(event)) {
                   event.preventDefault();
                   create();
                 }
@@ -436,7 +437,7 @@ export function RichSelect(props: RichSelectProps): JSX.Element {
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.isComposing) return;
+    if (isComposingKey(event)) return;
     const target = event.target;
     if (
       event.key !== "Escape" &&
