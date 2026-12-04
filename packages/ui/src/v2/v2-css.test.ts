@@ -36,7 +36,10 @@ test("the phone is one query, `not all and (min-width: 768px)`, so a fractional 
   root.walkAtRules("media", (rule) => {
     media.push(rule.params);
   });
-  expect(media.filter((params) => /width/.test(params))).toEqual(media.filter((params) => params === "not all and (min-width: 768px)"));
+  // A host's bar (Cloud's phone bar) shows under 48rem, which a browser font other than 16 px moves away from 768px.
+  // The rules that hand a part to that bar, or keep it where no such bar shows, use its edge: a query and its complement.
+  const edges = ["not all and (min-width: 768px)", "not all and (min-width: 48rem)", "(min-width: 48rem)"];
+  expect(media.filter((params) => /width/.test(params))).toEqual(media.filter((params) => edges.includes(params)));
   expect(media.filter((params) => /max-width/.test(params))).toEqual([]);
 });
 

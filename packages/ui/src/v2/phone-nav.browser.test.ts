@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { browserName, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { demoBundle, serverMarkup } from "../../test/v2-behavior/harness";
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
@@ -122,6 +122,108 @@ for (const { scope, marker } of scopes)
         await page.close();
       }
     }, 20_000);
+
+// A host's bar (Cloud's phone bar) shows under 48rem, not under 768px. With a 12 px browser font 48rem is 576 px: from
+// there to 768 px no host bar shows, so the hosted workspace keeps its own menu button, or its navigation is out of
+// reach. With a 20 px font 48rem is 960 px: from 768 px to there the host's bar stands above the wide layout, so the
+// workspace leaves its button to it instead of offering the navigation twice. Only Chromium sets the browser's font
+// size (Page.setFontSizes).
+const fonts = [
+  { font: 12, edge: 576, widths: [560, 575, 576, 700, 767] },
+  { font: 20, edge: 960, widths: [800, 900, 959, 960, 1000] },
+];
+for (const marker of ["data-k2-host-navigation", "data-k2-host-search", "data-k2-host-menu"])
+  for (const { font, edge, widths } of fonts)
+    for (const width of widths)
+      test.skipIf(browserName === "webkit")(
+        `${width}px with a ${font} px browser font: a hosted workspace has its menu button exactly where no host bar shows (${marker})`,
+        async () => {
+          const page = await browser.newPage({ viewport: { width, height: 900 } });
+          page.setDefaultTimeout(2000);
+          const errors = pageErrors(page);
+          try {
+            const cdp = await page.context().newCDPSession(page);
+            await cdp.send("Page.setFontSizes", { fontSizes: { standard: font } });
+            await page.route("http://phone-nav.test/**", (route) => {
+              const path = new URL(route.request().url()).pathname;
+              return path === "/"
+                ? route.fulfill({
+                    contentType: "text/html",
+                    body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>body{margin:0}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui" ${marker}><div id="root">${markup}</div></body></html>`,
+                  })
+                : route.fulfill({ path: resolve(dist, `.${path}`) });
+            });
+            await page.goto("http://phone-nav.test/");
+            await page.evaluate(() => document.fonts.ready);
+            await page.addScriptTag({ content: client });
+            await page.waitForFunction(() => window.__mounted === true);
+            await settled(page);
+            const hostBar = width < edge;
+            const toggle = page.getByRole("button", { name: "Seitenleiste zeigen" });
+            await toggle.waitFor({ state: hostBar ? "hidden" : "visible" });
+            expect(await page.locator(".k2-ws-side").evaluate((side) => side.getBoundingClientRect().width)).toBe(0);
+            if (!hostBar) {
+              await toggle.click();
+              const panel = page.getByRole("dialog", { name: "Seitenleiste", exact: true });
+              await panel.waitFor();
+              expect(await panel.locator('[data-k2-part="Nav"]').count()).toBe(1);
+              await page.keyboard.press("Escape");
+              await panel.waitFor({ state: "detached" });
+            }
+            expect(errors).toEqual([]);
+          } finally {
+            await page.close();
+          }
+        },
+        20_000,
+      );
+
+// The drawer is open with the focus in it, and the window narrows past 48rem: the host's bar takes the navigation, the
+// workspace's menu button leaves and the drawer closes. The focus goes to the host's own button for the navigation
+// (`data-k2-host-navigation-button`), not to the sidebar that no longer shows.
+for (const { font, from, to } of [
+  { font: 20, from: 1000, to: 900 },
+  { font: 12, from: 700, to: 560 },
+])
+  test.skipIf(browserName === "webkit")(
+    `${from} to ${to}px with a ${font} px browser font: the drawer that closes for the host's bar hands its focus to the host's button`,
+    async () => {
+      const page = await browser.newPage({ viewport: { width: from, height: 900 } });
+      page.setDefaultTimeout(2000);
+      const errors = pageErrors(page);
+      try {
+        const cdp = await page.context().newCDPSession(page);
+        await cdp.send("Page.setFontSizes", { fontSizes: { standard: font } });
+        await page.route("http://phone-nav.test/**", (route) => {
+          const path = new URL(route.request().url()).pathname;
+          return path === "/"
+            ? route.fulfill({
+                contentType: "text/html",
+                body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>body{margin:0}#root{position:fixed;inset:48px 0 0;display:flex}</style></head><body class="k2-ui" data-k2-host-navigation><button data-k2-host-navigation-button aria-label="Bar">Navigation</button><div id="root">${markup}</div></body></html>`,
+              })
+            : route.fulfill({ path: resolve(dist, `.${path}`) });
+        });
+        await page.goto("http://phone-nav.test/");
+        await page.evaluate(() => document.fonts.ready);
+        await page.addScriptTag({ content: client });
+        await page.waitForFunction(() => window.__mounted === true);
+        await settled(page);
+        await page.getByRole("button", { name: "Seitenleiste zeigen" }).click();
+        const panel = page.getByRole("dialog", { name: "Seitenleiste", exact: true });
+        await panel.waitFor();
+        await panel.locator("a[href], button").first().focus();
+        expect(await panel.evaluate((panel) => panel.contains(document.activeElement))).toBe(true);
+        await page.setViewportSize({ width: to, height: 900 });
+        await panel.waitFor({ state: "detached" });
+        await settled(page);
+        expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Bar");
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    },
+    20_000,
+  );
 
 for (const state of ["collapsible", "collapsed"] as const)
   for (const width of [1024, 390, 320])

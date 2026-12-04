@@ -94,7 +94,10 @@ The working surface of an app: one per screen.
   supplies a phone bar marks the v2 scope with `data-k2-host-search`,
   `data-k2-host-menu` or `data-k2-host-navigation`, so workspaces inside it,
   including nested `k2-ui` scopes, add no second menu button. Use
-  `data-k2-host-navigation` when the host offers neither search nor a page menu. The server already sends the
+  `data-k2-host-navigation` when the host offers neither search nor a page menu. The host hands these parts over
+  under 48rem, where its bar shows, so the edge follows the browser's font size. It marks its own button for the
+  navigation `data-k2-host-navigation-button`: an open drawer that closes as the bar takes over hands its focus
+  there. The server already sends the
   sidebar room and trigger; the phone head has its final height before
   the browser attaches its behaviour.
   Put the location and `Tabs` in `Bar start` inside an `Inline`: the active
