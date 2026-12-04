@@ -44,6 +44,69 @@ export function schemaChangeSuite(host: Host) {
     const empty = () => GridsBase.create(host, `sc${n++}`, { version: 1, tables: [] }, frozenClock());
     const apply = (base: GridsBase, next: BaseSchema) =>
       applySchema(base, anna, next, { expectVersion: base.schema.version, backupName: `pre_v${base.schema.version + 1}` });
+    test("schema SQL budgets: 120 sum predicates create and enforce their final field", async () => {
+      const sums: Field[] = Array.from({ length: 120 }, (_, i) => ({ name: `sum_${i}`, type: "sum", list: "items", of: "amount" }));
+      const table: Table = {
+        name: "sums",
+        label: "Sums",
+        fields: [{ name: "items", type: "list", maxItems: 10, fields: [{ name: "amount", type: "integer" }] }, ...sums],
+        rules: {},
+      };
+      const base = await GridsBase.create(host, `sc${n++}`, withTables(1, table), frozenClock());
+      const id = await base.insert(anna, "sums", { items: [{ amount: 7 }] });
+      expect((await base.get("sums", id))?.sum_119).toBe(7);
+      await expect(
+        base.tx(anna, [{ sql: "UPDATE sums SET sum_119 = 8, revision = revision + 1 WHERE id = ?", params: [id] }]),
+      ).rejects.toMatchObject({ code: "sum" });
+    });
+    test("schema SQL budgets: 120 row-rule predicates remain usable in preview and atomic recheck", async () => {
+      const fields: Field[] = Array.from({ length: 60 }, (_, i) => ({ name: `date_${i}`, type: "date", required: true }));
+      const table: Table = { name: "dates", label: "Dates", fields, rules: {} };
+      const base = await GridsBase.create(host, `sc${n++}`, withTables(1, table), frozenClock());
+      const id = await base.insert(anna, "dates", Object.fromEntries(fields.map((f) => [f.name, "2026-12-04"])));
+      const next = withTables(1, { ...table, fields: fields.map((f) => ({ ...f, label: "Date" })) });
+      expect((await previewSchema(base, next)).violations).toEqual([]);
+      await apply(base, next);
+      expect((await base.get("dates", id))?.date_59).toBe("2026-12-04");
+    });
+    test("schema SQL budgets: 120 unique predicates create and still refuse the final unique field", async () => {
+      const table: Table = {
+        name: "uniques",
+        label: "Unique",
+        fields: Array.from({ length: 120 }, (_, i) => ({ name: `key_${i}`, type: "text", unique: true })),
+        rules: {},
+      };
+      const base = await GridsBase.create(host, `sc${n++}`, withTables(1, table), frozenClock());
+      await base.insert(anna, "uniques", { key_119: "same" });
+      await expect(base.insert(ben, "uniques", { key_119: "same" })).rejects.toMatchObject({ code: "unique" });
+    });
+    test("schema SQL budgets: 120 finalisation and reversal predicates work in writes, recheck and import verification", async () => {
+      const numbers: Field[] = Array.from({ length: 120 }, (_, i) => ({ name: `amount_${i}`, type: "integer" }));
+      const names = numbers.map((f) => f.name);
+      const table: Table = {
+        name: "ledger",
+        label: "Ledger",
+        fields: [
+          { name: "number", type: "sequence", prefix: "N-", width: 4 },
+          { name: "reverses_id", type: "reference", table: "ledger" },
+          { name: "items", type: "list", maxItems: 10, fields: [{ name: "units", type: "integer" }] },
+          ...numbers,
+        ],
+        rules: {
+          finalise: { sequenceField: "number", requires: names },
+          reversal: { negate: names, invert: { list: "items", column: "units" } },
+        },
+      };
+      const base = await GridsBase.create(host, `sc${n++}`, withTables(1, table), frozenClock());
+      const id = await base.insert(anna, "ledger", { ...Object.fromEntries(names.map((name) => [name, 7])), items: [{ units: 1 }] });
+      await base.finalise(anna, "ledger", id, {});
+      const reversal = await base.reverse(anna, "ledger", id);
+      expect((await base.get("ledger", reversal))?.amount_119).toBe(-7);
+      const next = withTables(1, { ...table, fields: table.fields.map((f) => ({ ...f, label: "Field" })) });
+      expect((await previewSchema(base, next)).violations).toEqual([]);
+      await apply(base, next);
+      await verify(base);
+    });
     for (const [lists, scale] of [
       [1, 0],
       [1, 6],
@@ -168,6 +231,34 @@ export function schemaChangeSuite(host: Host) {
       await expect(apply(base, schema)).rejects.toMatchObject(refusal);
       expect(base.schema).toEqual(current);
       expect(await base.store.query("SELECT name FROM sqlite_master WHERE name LIKE 'wide_%'")).toEqual([]);
+    });
+    test("schema SQL budgets: an oversized atomic request refuses before allocating a destructive backup", async () => {
+      const base = await GridsBase.create(host, `sc${n++}`, withTables(1, customers), frozenClock());
+      let copies = 0;
+      const original = base.store;
+      const watched = new GridsBase(
+        {
+          name: original.name,
+          query: (sql, params) => original.query(sql, params),
+          transaction: (statements) => original.transaction(statements),
+          exportFile: () => original.exportFile(),
+          duplicate: (name) => {
+            copies++;
+            return original.duplicate(name);
+          },
+        },
+        base.schema,
+        frozenClock(),
+      );
+      // Each actor parameter fits a request; both occurrences together exceed the encoded transaction budget.
+      const actor = { id: "&".repeat(Math.ceil(SQL_REQUEST_BYTES / 10)) };
+      const next = withTables(1, { ...customers, fields: customers.fields.filter((f) => f.name !== "email") });
+      await expect(applySchema(watched, actor, next, { expectVersion: 1, backupName: "too-large" })).rejects.toMatchObject({
+        code: "schema",
+        message: expect.stringContaining("storage request"),
+      });
+      expect(copies).toBe(0);
+      expect(watched.schema).toEqual(base.schema);
     });
     /** A base with customers and orders pointing to them, the case that rules out rebuilding tables. */
     const seeded = async () => {

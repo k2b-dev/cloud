@@ -16,7 +16,7 @@ import {
 import { formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, scaleOf, stored, type Table } from "./model";
 import { checkSchemaGrowth, checkTypeChangeCapacity, parseSchema } from "./schema";
-import { checkSchemaStatements, checkSchemaTransaction, SQL_TRANSACTION_STATEMENTS, schemaBatches } from "./schema-sql";
+import { checkSchemaStatements, checkSchemaTransaction, either, SQL_TRANSACTION_STATEMENTS, schemaBatches } from "./schema-sql";
 import { type BaseStore, GridsDbError, type Statement } from "./store";
 import { beginTableLifetime } from "./table-lifetimes";
 
@@ -376,9 +376,9 @@ const violationSql = (t: Table, draft = false) => {
   const bad = rowRules(checkable, "r", draft ? "draft" : undefined).map((rule) => rule.bad);
   if (draft && t.rules.finalise) bad.push(`r.${q(t.rules.finalise.sequenceField)} IS NOT NULL`);
   const required = draft ? [] : (t.rules.finalise?.requires ?? []);
-  if (required.length) bad.push(`r.state = 'final' AND (${required.map((name) => `r.${q(name)} IS NULL`).join(" OR ")})`);
+  if (required.length) bad.push(`r.state = 'final' AND ${either(required.map((name) => `r.${q(name)} IS NULL`))}`);
   if (t.rules.reversal) bad.push(draft ? "r.reverses_id IS NOT NULL" : reversalBad(t, "r"));
-  return bad.length ? `(${bad.map((sql) => `(${sql})`).join(" OR ")})` : "0";
+  return either(bad);
 };
 
 /** What the change would do, from the stored records, without changing anything. */
@@ -506,9 +506,6 @@ export async function applySchema(
           throw new GridsDbError(`${f.name} is computed only by Grids and can be added to an empty table only`, "schema_empty");
       }
     }
-  // The new backup is a copy of its own; the one before it stays until this change has committed, so a change that
-  // fails never leaves the base without its last backup.
-  const backup = plan.destructive ? (await base.store.duplicate(opts.backupName)).name : null;
   const finalised = finalisedTouches(base.schema, plan)
     .map((x) => x.sql)
     .join(" + ");
@@ -516,13 +513,17 @@ export async function applySchema(
     ? ""
     : plan.retypes.map((r) => `(SELECT count(*) FROM ${q(r.table)} WHERE NOT ${conversion(r.field, r.to).ok})`).join(" + ");
   const rows = plan.recheck.map((t) => `(SELECT count(*) FROM ${q(t.name)} r WHERE ${violationSql(t)})`).join(" + ");
-  const report = JSON.stringify({ steps: plan.steps, backup, destructive: plan.destructive });
+  const report = (backup: string | null) => JSON.stringify({ steps: plan.steps, backup, destructive: plan.destructive });
+  // Memory uses the requested name; rsql prefixes source + '__'; platform prefixes source + ':backup:'.
+  // Reserve the longest spelling before copying, so a request-budget refusal creates no backup.
+  const reservedBackup = plan.destructive ? `${base.store.name}:backup:${opts.backupName}` : null;
+  const migration: Statement = {
+    sql: `INSERT INTO grids_migrations (version, at, actor, steps, report) VALUES (?, ${NOW}, ?, ?, json_set(?, '$.recheck', json_object('blocked', ${finalised || "0"}, 'failed', ${failed || "0"})))`,
+    params: [plan.next.version, actor.id, JSON.stringify(plan.steps), report(reservedBackup)],
+  };
   const statements: Statement[] = [
     { sql: "UPDATE grids_context SET actor = ?, now = ? WHERE id = 1", params: [actor.id, new Date().toISOString()] },
-    {
-      sql: `INSERT INTO grids_migrations (version, at, actor, steps, report) VALUES (?, ${NOW}, ?, ?, json_set(?, '$.recheck', json_object('blocked', ${finalised || "0"}, 'failed', ${failed || "0"})))`,
-      params: [plan.next.version, actor.id, JSON.stringify(plan.steps), report],
-    },
+    migration,
     ...plan.statements,
     { sql: "UPDATE grids_meta SET value = ? WHERE key = 'schema'", params: [JSON.stringify(plan.next)] },
     {
@@ -531,6 +532,11 @@ export async function applySchema(
     },
     { sql: "UPDATE grids_context SET actor = NULL, now = NULL WHERE id = 1" },
   ];
+  checkSchemaTransaction(statements);
+  // The previous backup stays until commit; a failed change never takes its last backup away.
+  const backup = plan.destructive ? (await base.store.duplicate(opts.backupName)).name : null;
+  migration.params![3] = report(backup);
+  // Also validate the returned name for hosts implementing the engine seam themselves.
   checkSchemaTransaction(statements);
   try {
     await base.store.transaction(statements);

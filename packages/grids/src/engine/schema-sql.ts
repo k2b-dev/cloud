@@ -6,6 +6,14 @@ export const SQL_REQUEST_BYTES = 1024 * 1024;
 export const SQL_TRANSACTION_STATEMENTS = 100;
 const SQL_PARAMETERS = 1000;
 
+/** Schema-sized disjunctions must not grow SQLite's expression depth linearly. */
+export function either(terms: readonly string[]): string {
+  if (!terms.length) return "0";
+  if (terms.length === 1) return `(${terms[0]})`;
+  const middle = Math.floor(terms.length / 2);
+  return `(${either(terms.slice(0, middle))} OR ${either(terms.slice(middle))})`;
+}
+
 // The server re-encodes JSON with Go's HTML escaping before checking the request budget.
 export const schemaRequestBytes = (statements: Statement[]) =>
   Buffer.byteLength(
