@@ -401,7 +401,7 @@ describe("Mail v2: Später and Erinnere mich offer times", () => {
       await page.keyboard.press("Escape");
       await page.keyboard.press("Escape");
       await openMenus(page, 0);
-      expect(await head(page).getByRole("button", { name: "Später" }).isVisible()).toBe(false);
+      await head(page).getByRole("button", { name: "Später" }).waitFor({ state: "hidden" });
       expect(errors).toEqual([]);
     } finally {
       await page.close();

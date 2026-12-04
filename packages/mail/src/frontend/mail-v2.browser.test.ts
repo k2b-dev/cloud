@@ -995,6 +995,7 @@ describe("Mail on the v2", () => {
       // at 900 px high the short demo thread ends while the foot is still half under the line (the column's end, not a
       // foot that holds); a lower window leaves room to scroll the band past
       await page.setViewportSize({ width: 1440, height: 640 });
+      await settled(page);
       const past = await place("past");
       await settled(page);
       // past, the foot went exactly as far as the page, and nothing of the band reaches below the line's edge
