@@ -6111,7 +6111,7 @@
   height: var(--k2-h-control-small);
 }
 /* a form in a section: 12 px between its rows of fields and choices, as in a dialog */
-.k2-ui :is(.k2-sec, .k2-sec-body) > :is(.k2-frow, .k2-field, .k2-choices, .k2-choice) + :is(.k2-frow, .k2-field, .k2-choices, .k2-choice) {
+.k2-ui :is(.k2-sec, .k2-sec-body) > :is(.k2-frow, .k2-fbeside, .k2-field, .k2-choices, .k2-choice) + :is(.k2-frow, .k2-fbeside, .k2-field, .k2-choices, .k2-choice) {
   margin-top: 12px;
 }
 /* Field: label 20 (up to two lines), control 36, hint or error; a field row shares one grid (K5) */
@@ -6157,7 +6157,7 @@
   padding: 0 var(--k2-edge);
 }
 /* a form reads down one column of a fixed width: its fields never run across a wide pane (settings stand as rows) */
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane) > :is(.k2-field:not([data-setting]), .k2-frow) {
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane) > :is(.k2-field:not([data-setting]), .k2-frow, .k2-fbeside) {
   max-width: 600px;
 }
 /* a control in the flow of a column without a field, such as a reply box in a band, stands on the text edge */
@@ -6356,6 +6356,63 @@
   }
   .k2-ui .k2-field[data-setting][data-action] > :not(.k2-field-label, .k2-field-message, .k2-field-was, .k2-field-action) {
     grid-row: auto;
+  }
+}
+/* Field.Beside: a form whose labels stand in one column beside their controls (the share dialog of the Files mockup:
+   132 px of label, 16 px of gap). It measures its own width, so a dialog, a pane and a sheet decide alike; its fields
+   stand 12 px apart, as in a dialog's body and a section. */
+.k2-ui .k2-fbeside {
+  container: k2-fbeside / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-pop-body) > .k2-fbeside {
+  padding: 0 var(--k2-edge);
+}
+/* the group keeps the text edge; a row of fields in it keeps none of its own */
+.k2-ui .k2-fbeside > .k2-frow {
+  padding: 0;
+}
+/* Beside from 428 px of content: the label's 132 and the gap's 16, and a control column of at least 280 px, the width
+   of a popover, so a selection's list or a date's picker opens as wide as its control. Narrower (a phone's sheet) the
+   fields stack as everywhere. Container queries decide before the first paint: the server's markup lays out the same. */
+@container k2-fbeside (min-width: 428px) {
+  .k2-ui .k2-fbeside > .k2-field:not([data-setting]) {
+    grid-template-columns: 132px minmax(0, 1fr);
+    grid-template-rows: none;
+    align-items: start;
+    column-gap: 16px;
+  }
+  .k2-ui .k2-fbeside > .k2-field:not([data-setting]) > * {
+    grid-column: 2;
+  }
+  /* the label's line stands in the middle of a 36 px control and wraps in its column; the mockup's label is a row's
+     text, quieter than its value */
+  .k2-ui .k2-fbeside > .k2-field:not([data-setting]) > .k2-field-label {
+    grid-row: 1;
+    grid-column: 1;
+    align-self: start;
+    padding-block: 8px;
+    font: var(--k2-t-row);
+    white-space: normal;
+  }
+  /* "optional" or a unit follows the name, not the column's end, which would stand it beside the control */
+  .k2-ui .k2-fbeside > .k2-field:not([data-setting]) > .k2-field-label > .k2-field-optional {
+    margin-left: 0;
+  }
+  /* a field's one deed stands under its label */
+  .k2-ui .k2-fbeside > .k2-field:not([data-setting]) > .k2-field-action {
+    grid-row: 2;
+    grid-column: 1;
+  }
+  .k2-ui .k2-fbeside > .k2-field:not([data-setting]) > .k2-field-action > .k2-btn {
+    margin: 0 0 0 -6px;
+  }
+  /* what is no field (a Check that names itself, a row of fields) starts on the controls' edge */
+  .k2-ui .k2-fbeside > :not(.k2-field) {
+    margin-inline-start: 148px;
   }
 }
 

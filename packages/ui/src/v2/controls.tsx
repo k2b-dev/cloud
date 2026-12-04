@@ -106,6 +106,20 @@ export const Field = /* @__PURE__ */ Object.assign((props: FieldProps) => <Field
       {props.children}
     </div>
   ),
+  /**
+   * A form whose labels stand in one column of 132 px beside their controls, as a dialog's form reads: the controls
+   * start on one edge, a hint or error stands under its control. By its own width, not the window's: narrower than
+   * 428 px it stacks its fields as `Field`s stand anywhere. A control that names itself (`Check`) stands under the
+   * controls.
+   */
+  Beside: (props: {
+    /** The `Field`s, one under the other. */
+    children: JSX.Element;
+  }) => (
+    <div class="k2-fbeside" data-k2-part="Field.Beside">
+      {props.children}
+    </div>
+  ),
 });
 
 export type SettingProps = Omit<FieldProps, "optional" | "required" | "label"> & {

@@ -22,6 +22,12 @@ A new appointment, opened from the Nav's "+" ("Neuer Termin") as a `Pane detail`
 
 <Example recipe="form-detail" height="640" default="Filled" />
 
+## A form in a dialog
+
+Sharing a file: "Öffentlich teilen" opens a dialog with a short form. `Field.Beside` sets its labels in one column of 132 px beside their controls, so the controls start on one edge and the form reads down it; a hint or an error stands under its control. The group decides by its own width, not by the window's: below 428 px, as in the phone's sheet, its labels stand over their controls as in every `Field`. What the link will allow stands quiet in the dialog's foot, beside its one primary. Switch the state: the dialog open, and open after the password was refused.
+
+<Example recipe="dialog-form" height="560" default="Folder" />
+
 ## A settings page
 
 Sign-in of an administration: the state first as key numbers with colour, symbol and word, then the settings by topic. A setting with a value per kind is a table; every other setting is a `Setting` row, with its name and hint on the left and its value in a column beside them, so the values stand in one line and read at a glance. The page saves as a whole: a changed setting says what it was. Switch the state: nothing changed yet.
@@ -84,9 +90,9 @@ The label accepts inline content, such as a coloured required mark when the form
 
 Omit `label` (or pass `null`) for a control that names itself, such as a consent `Check`: the Field adds only its hint or error below the control, with no empty label line or unnamed group, and keeps the control aligned in a `Field.Row`.
 
-Names one control with a label, a hint or an error, and "optional" or a unit, or one deed at the end of its label line (`action`, such as "Auf Standard zurücksetzen"); `Field.Row` puts fields side by side with label bottoms and control tops aligned even when a label wraps or only one field has a hint or error, and stacks independent fields on the phone. An `action` with `href` leads elsewhere, such as "Passwort vergessen?", and reads as a link in the link colour. An error carries the alert sign before its words.
+Names one control with a label, a hint or an error, and "optional" or a unit, or one deed at the end of its label line (`action`, such as "Auf Standard zurücksetzen"); `Field.Row` puts fields side by side with label bottoms and control tops aligned even when a label wraps or only one field has a hint or error, and stacks independent fields on the phone. `Field.Beside` sets the labels of a short form, such as a dialog's, in one column of 132 px beside their controls while the group is at least 428 px wide; narrower they stand over their controls. In it, a field's `action` stands under its label, and a control that names itself (`Check`) or a `Field.Row` starts on the controls' edge. An `action` with `href` leads elsewhere, such as "Passwort vergessen?", and reads as a link in the link colour. An error carries the alert sign before its words.
 
-<Props of="Field Field.Row" />
+<Props of="Field Field.Row Field.Beside" />
 
 ### Setting
 
@@ -224,12 +230,14 @@ Until they ship, use the nearest part and write `// k2b-ui gap: …` at that pla
 
 - Put every control in a `Field`; give it a `label` unless the control names itself, and use `Field.Row` for fields side by side, which stack on the phone.
 - Put an error at its field, and a conflict in a `Notice` that names the deed.
+- Put the fields of a short form in a dialog in one `Field.Beside`, so their controls start on one edge.
 - End the form with a `Bar` right after the fields: "Abbrechen", then the save.
 - Show `busy` while saving, and `disabled` while saving cannot work.
 
 ### Don't
 
 - Write a red line of your own under the form.
+- Set a label column of your own with CSS or a media query; `Field.Beside` switches by its own width.
 - Mark required fields with a star; mark the optional ones.
 - Add a second filled button beside the page's one primary.
 - Confirm a form with `Workspace primary`.

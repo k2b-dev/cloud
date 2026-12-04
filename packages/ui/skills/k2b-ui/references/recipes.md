@@ -36,7 +36,7 @@ bare look as the result.
 | `table`, `filtered-table`, `states` | hero with its trend (1), marks and a data column (3), the screen filled with real data, a context column on a large screen (12) |
 | `record`, `record-groups`, `record-scroll` | tinted object head with sign and key facts (5), people beside what they did (3) |
 | `form`, `form-detail`, `settings` | the object's tinted head (5); settings as `Setting` rows (10) |
-| `dialogs`, `content` | marks and people in rows (3), a large screen that uses its room (12) |
+| `dialogs`, `dialog-form`, `content` | marks and people in rows (3), a large screen that uses its room (12) |
 
 Each rebuilt recipe carries its screen brief (look.md, "Write the screen
 brief") at the top of its section here.
@@ -475,6 +475,24 @@ answers with a toast with `status` `ok` or `bad`.
 - One primary path. Form-changing alternatives go into a `Choice` at the
   top; alternatives using the same fields go into a quiet footer `Menu`.
   Never tabs inside a dialog ([Dialog details](primitives.md#overlays-dialog-menu-popover-toast)).
+
+## dialog-form.tsx: a form in a dialog
+
+![a form in a dialog at 1440 px](../images/dialog-form-1440.png)
+![a form in a dialog at 390 px](../images/dialog-form-390.png)
+
+A folder's files in a `Section`; a row's "Öffentlich teilen" opens a
+`Dialog` (`mark`, `meta` with the file's name) with one `Field.Beside`:
+the labels in a column of 132 px beside their controls, a hint or an
+error under its control. On the phone's sheet (below 428 px of the group)
+the labels stand over their controls. `status` says in the foot what the
+link will allow, beside "Abbrechen" and the one primary.
+
+- One `Field.Beside` holds the dialog's fields; it switches by its own
+  width, never by the window's.
+- "optional" marks the fields that may stay empty, as in every form.
+- States: `dialog` (open), `error` (open after the password was
+  refused).
 
 ## start.tsx: the first start of an app without data
 

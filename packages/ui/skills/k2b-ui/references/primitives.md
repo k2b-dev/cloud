@@ -1102,7 +1102,14 @@ screens. Compact buttons keep 28 px.
   of the label line instead, such as "Auf Standard zurücksetzen"; the field
   keeps its height), one control as child. Place fields directly in a
   `Band`, or in a titled `Section` for a detail form. `Field.Row`
-  aligns label bottoms and control tops across fields, with hints and errors below their controls (independent stacked fields on the phone). Labels of `Field`
+  aligns label bottoms and control tops across fields, with hints and errors below their controls (independent stacked fields on the phone). `Field.Beside`
+  holds the fields of a short form, such as a dialog's: their labels stand
+  in one column of 132 px beside the controls, which start on one edge,
+  and a hint or error stands under its control; a field's `action` stands
+  under its label, a `Check` that names itself or a `Field.Row` on the
+  controls' edge. It decides by its own width: below 428 px (the phone's
+  sheet) the labels stand over their controls. Never a label column of your
+  own. Labels of `Field`
   and `Setting` wrap to at most two lines, breaking a long token only when
   necessary, then end in an ellipsis. The complete label stays the control’s
   name through its native label or `aria-labelledby`. String labels supply
