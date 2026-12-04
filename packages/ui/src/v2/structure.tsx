@@ -12,8 +12,9 @@ import type { Action, TwoActions } from "./types";
 // An action of a head is the same `Action` as anywhere: `ActionButton` gives it its menu (`items`), its progress
 // (`busy`) and, with a symbol, its words as the hint. Each button keeps its action while the app rebuilds them (busy,
 // then done; new words), so it keeps its focus: an action is the same one as before when it is the same object, else
-// when it has the same words, else when it stands in the same place. So removing one of two "Bearbeiten" disposes the
-// removed one's button, and new words keep the button.
+// when it has the same words, else, while the head keeps its number of actions, when it stands in the same place. So
+// removing one of two "Bearbeiten" disposes the removed one's button, and new words keep the button; when the number
+// changes, an action that matches nothing gets a new button, so no button passes to another action.
 const HeadActions = (props: { actions?: TwoActions }) => {
   let next = 0;
   let slots: { key: number; action: Action }[] = [];
@@ -28,8 +29,9 @@ const HeadActions = (props: { actions?: TwoActions }) => {
     actions.forEach((action, index) => {
       keys[index] ??= take((slot) => slot.action.label === action.label);
     });
+    const same = actions.length === slots.length;
     actions.forEach((_, index) => {
-      const place = slots[index];
+      const place = same ? slots[index] : undefined;
       keys[index] ??= (place && take((slot) => slot === place)) ?? next++;
     });
     slots = actions.map((action, index) => ({ key: keys[index]!, action }));

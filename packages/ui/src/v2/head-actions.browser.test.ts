@@ -108,6 +108,31 @@ test("of two deeds with the same words, removing the first keeps the focused sec
   });
 }, 30_000);
 
+test("removing the first and rebuilding the second in one step gives no button to another action", async () => {
+  await withPage(1440, async (page) => {
+    const notes = page.locator('[data-k2-part="Section"]', { hasText: "Notizen" }).locator(".k2-sh-end .k2-btn");
+    expect(await notes.count()).toBe(2);
+    // the first has the focus: its button must go with it, not pass to the rebuilt second
+    await notes.nth(0).evaluate((element: HTMLElement) => {
+      element.dataset.probe = "first";
+      element.focus();
+    });
+    await notes.nth(1).evaluate((element: HTMLElement) => {
+      element.dataset.probe = "second";
+    });
+    await page.evaluate(() => window.__k2Notes?.("both"));
+    await settled(page);
+    expect(await notes.count()).toBe(1);
+    expect(await notes.nth(0).textContent()).toBe("Speichern");
+    expect(await notes.nth(0).getAttribute("data-probe")).not.toBe("first");
+    expect(await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.probe ?? null)).toBeNull();
+    await page.keyboard.press("Enter");
+    expect(await deeds(page)).toEqual([]);
+    await notes.nth(0).click();
+    expect(await deeds(page)).toEqual(["Bearbeiten 2"]);
+  });
+}, 30_000);
+
 test("the keyboard opens a head's menu with Enter, and Escape gives the focus back to its button", async () => {
   await withPage(1440, async (page) => {
     const add = page.getByRole("button", { name: "Hinzufügen", exact: true });

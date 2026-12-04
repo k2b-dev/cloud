@@ -13,7 +13,7 @@ declare global {
     __k2Mounted?: boolean;
     __k2Deeds?: string[];
     __k2Busy?: (busy: boolean) => void;
-    __k2Notes?: (state: "two" | "second" | "renamed") => void;
+    __k2Notes?: (state: "two" | "second" | "renamed" | "both") => void;
   }
 }
 
@@ -25,10 +25,11 @@ const [busy, setBusy] = createSignal(false);
 window.__k2Busy = setBusy;
 
 // Two deeds with the same words in the head of "Notizen": `__k2Notes("second")` removes the first (the second stays the
-// same object), `__k2Notes("renamed")` rebuilds the second with new words, as an app's state does.
+// same object), `__k2Notes("renamed")` rebuilds the second with new words, as an app's state does;
+// `__k2Notes("both")` does both in one step.
 const first = { label: "Bearbeiten", icon: "pencil", onClick: deed("Bearbeiten 1") };
 const second = { label: "Bearbeiten", icon: "pencil", onClick: deed("Bearbeiten 2") };
-const [notes, setNotes] = createSignal<"two" | "second" | "renamed">("two");
+const [notes, setNotes] = createSignal<"two" | "second" | "renamed" | "both">("two");
 window.__k2Notes = setNotes;
 const noteActions = () => {
   const state = notes();
