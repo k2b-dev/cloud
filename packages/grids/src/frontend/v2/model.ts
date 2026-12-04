@@ -130,7 +130,15 @@ export type TableConfig = {
   rules: number;
   fields: Field[];
   versions: SchemaVersion[];
+  /** Stored rows a formula column of a list multiplies, by list and column ("positionen/netto"). */
+  examples: Record<string, FormulaExample>;
 };
+
+/**
+ * A list's formula column `a × b` with the newest stored rows of its two columns: the editor works them out with the
+ * column's current places and rounding while its formula still reads `expression`.
+ */
+export type FormulaExample = { expression: string; factors: [string, string]; pairs: [string, string][] };
 
 /**
  * What a dry run of a change to one field found: how many values convert, are empty or fail, a few of them as an
