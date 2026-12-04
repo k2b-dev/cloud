@@ -1,7 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { GridsBase } from "./base";
 import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
-import { tablePage } from "./page";
+import { listProducts, tablePage } from "./page";
 import { GridsDbError, type Host } from "./store";
 
 const code = async (p: Promise<unknown>) =>
@@ -92,6 +92,31 @@ export function pageSuite(host: Host) {
       const many = Array.from({ length: 21 }, () => ({ field: "kind", in: ["invoice"] }));
       expect(await code(tablePage(base, "invoice", { filters: many }))).toBe("query");
       expect((await tablePage(base, "invoice", { limit: 5000 })).rows.length).toBeLessThanOrEqual(1000);
+    });
+
+    test("a product in a list takes its examples from the newest rows, in one statement", async () => {
+      const { base, mia } = await invoices();
+      const line = { description: "Schrauben", qty: 4000, unit_price: 1250, vat_rate: 1900 };
+      await base.insert(anna, "invoice", { customer_id: mia, issue_date: "2026-11-29", kind: "invoice", lines: [line] });
+      // a record without rows gives none; the next older ones fill up the examples
+      await base.insert(anna, "invoice", { customer_id: mia, issue_date: "2026-11-30", kind: "invoice", lines: [] });
+      const statements = spyOn(base.store, "query");
+      const products = await listProducts(base, "invoice", 2);
+      expect(statements).toHaveBeenCalledTimes(1);
+      expect(await listProducts(base, "customer", 2)).toEqual([]);
+      expect(statements).toHaveBeenCalledTimes(1);
+      statements.mockRestore();
+      expect(products).toEqual([
+        {
+          list: "lines",
+          column: "net",
+          factors: ["qty", "unit_price"],
+          rows: [
+            [4000, 1250],
+            [2500, 840336],
+          ],
+        },
+      ]);
     });
   });
 }

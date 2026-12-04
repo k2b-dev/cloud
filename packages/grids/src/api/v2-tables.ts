@@ -116,6 +116,11 @@ const TableConfigSchema = z.object({
       backup: z.boolean(),
     }),
   ),
+  // newest stored rows of each list column that multiplies two others, by `list/column`, as plain decimals
+  examples: z.record(
+    z.string(),
+    z.object({ expression: z.string(), factors: z.tuple([z.string(), z.string()]), pairs: z.array(z.tuple([z.string(), z.string()])) }),
+  ),
 });
 const PreviewSchema = z.object({
   issues: z.array(

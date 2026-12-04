@@ -3,15 +3,15 @@ import { createMemo, createSignal, on } from "solid-js";
 import { describeColumn, FIELD_ICONS } from "../describe";
 import { decimalText, product } from "../exact";
 import { v2Messages } from "../messages";
-import type { Field, ListColumn, Rounding } from "../model";
+import type { Field, FormulaExample, ListColumn, Rounding } from "../model";
 import FieldEditorView, { type EditorRow } from "./FieldEditorView";
 
 export type FieldEditorProps = {
   field: Field;
   /** The other tables of the base, for a reference. */
   tables: string[];
-  /** Rows the example of a formula column multiplies, by `<field>/<column>`. */
-  examples: Record<string, [string, string][]>;
+  /** Stored rows the example of a formula column multiplies, by `<field>/<column>`. */
+  examples: Record<string, FormulaExample>;
   onChange: (next: Field) => void;
   /** The type menu's entries, for "Typ ändern". */
   types: (pick: (type: Field["type"]) => void) => MenuEntry[];
@@ -392,12 +392,20 @@ export default function FieldEditor(props: FieldEditorProps) {
     ),
   );
   const examples = (entry: FormulaListColumn) => {
+    const example = props.examples[`${field().id}/${entry.id}`];
+    // the stored rows belong to the saved formula: an edited one shows no example until it is saved
+    if (!example || example.expression !== entry.expression.trim()) return [];
+    const currencyOf = (id: string) => {
+      const factor = list()?.columns.find((candidate) => candidate.id === id);
+      return factor?.type === "money" ? factor.currency : undefined;
+    };
+    const [left, right] = example.factors;
     const currency = entry.result.type === "money" ? entry.result.currency : undefined;
-    return (props.examples[`${field().id}/${entry.id}`] ?? []).map(([a, b]) => {
+    return example.pairs.map(([a, b]) => {
       const result = product(a, b, entry.result.scale, entry.rounding);
       return {
-        a: decimalText(a, locale()),
-        b: decimalText(b, locale(), currency),
+        a: decimalText(a, locale(), currencyOf(left)),
+        b: decimalText(b, locale(), currencyOf(right)),
         exact: decimalText(result.exact, locale(), currency),
         rounded: decimalText(result.rounded, locale(), currency),
       };

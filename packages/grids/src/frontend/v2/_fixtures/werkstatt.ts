@@ -117,6 +117,17 @@ export const TABLE_CONFIGS: Record<string, TableConfig> = {
       { version: 6, by: PEOPLE.anna, words: ["Neues Feld ", "E-Rechnung", ""], at: "19.11." },
       { version: 5, by: PEOPLE.ben, words: ["Neue Regel ", "Leistung vor Rechnung", ""], at: "12.11." },
     ],
+    // the rows "Positionen › Netto" multiplies in its example
+    examples: {
+      "positionen/netto": {
+        expression: "Menge × Einzelpreis",
+        factors: ["menge", "einzelpreis"],
+        pairs: [
+          ["2.500", "84.0336"],
+          ["3.000", "0.3333"],
+        ],
+      },
+    },
   },
   kunden: {
     id: "kunden",
@@ -132,6 +143,7 @@ export const TABLE_CONFIGS: Record<string, TableConfig> = {
       { version: 4, by: PEOPLE.anna, words: ["Neues Feld ", "Telefon", ""], at: "12.11." },
       { version: 3, by: PEOPLE.ben, words: ["Neue Regel ", "E-Mail nur einmal", ""], at: "03.11." },
     ],
+    examples: {},
   },
 };
 
@@ -165,12 +177,4 @@ export const dryRunFixture = (tableId: string, before: Field, after: Field): Dry
     return { kind: "convert", convertible: 338, empty: 3, failing: 1, samples, failingWord: "zehn" };
   }
   return { kind: "convert", convertible: TABLE_CONFIGS[tableId]?.records ?? 0, empty: 0, failing: 0, samples: [], failingWord: "" };
-};
-
-/** Rows of a list the example of a formula column multiplies, by list field and column ("Positionen › Netto"). */
-export const FORMULA_EXAMPLES: Record<string, [string, string][]> = {
-  "positionen/netto": [
-    ["2.500", "84.0336"],
-    ["3.000", "0.3333"],
-  ],
 };

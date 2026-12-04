@@ -294,3 +294,40 @@ export async function tableTitles(base: GridsBase, table: string, query: TitleQu
   const [row] = await base.store.query(sql, [...params, limit, TITLE_ROOM]);
   return (JSON.parse(String(row?.items ?? "[]")) as [number, string | number | null][]).map(([id, title]) => ({ id, title }));
 }
+
+/** A list column whose formula multiplies two other columns of its row ("Menge × Einzelpreis"), with stored rows of both. */
+export type ListProduct = { list: string; column: string; factors: [string, string]; rows: [number, number][] };
+
+/**
+ * Examples of the products in a table's lists: for every list column whose formula is `a × b` of two of its columns,
+ * the `count` newest rows in which both hold a value, as stored (scaled integers). They come from the table's newest page
+ * of records (`PAGE`), as a table view shows them first, so the read stays one page whatever the table holds. One
+ * statement for all of them; none for a table without such a column.
+ */
+export async function listProducts(base: GridsBase, table: string, count: number): Promise<ListProduct[]> {
+  const t = base.schema.tables.find((x) => x.name === table) ?? refuse(`unknown table ${table}`);
+  const products = t.fields.flatMap((f) => {
+    if (f.type !== "list") return [];
+    return f.fields.flatMap((c) => {
+      const formula = "formula" in c ? c.formula : undefined;
+      if (!formula || !("op" in formula) || formula.op !== "mul" || formula.args.length !== 2) return [];
+      const [a, b] = formula.args.map((arg) => ("ref" in arg ? arg.ref : undefined));
+      return a && b ? [{ list: f.name, column: c.name, factors: [a, b] as [string, string] }] : [];
+    });
+  });
+  if (!products.length) return [];
+  const limit = Math.max(1, Math.trunc(count));
+  const lists = [...new Set(products.map((p) => p.list))];
+  // the rows of one list in the order a record shows them, the newest record first; a row without both values has no example
+  const parts = products.map((p) => {
+    const [a, b] = p.factors.map((name) => `json_extract(j.value, '${`$.${name}`.replace(/'/g, "''")}')`) as [string, string];
+    return `json(coalesce((SELECT json_group_array(json_array(a, b)) FROM (
+        SELECT ${a} AS a, ${b} AS b FROM r, json_each(r.${q(p.list)}) j
+        WHERE ${a} IS NOT NULL AND ${b} IS NOT NULL ORDER BY r.id DESC, CAST(j.key AS INTEGER) LIMIT ${limit})), '[]'))`;
+  });
+  const sql = `WITH r AS (SELECT id, ${lists.map(q).join(", ")} FROM ${q(table)} ORDER BY id DESC LIMIT ${PAGE})
+    SELECT json_array(${parts.join(", ")}) AS products`;
+  const [row] = await base.store.query(sql);
+  const rows = JSON.parse(String(row?.products ?? "[]")) as [number, number][][];
+  return products.map((p, i) => ({ ...p, rows: rows[i] ?? [] }));
+}

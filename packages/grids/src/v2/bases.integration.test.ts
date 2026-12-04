@@ -585,6 +585,36 @@ describe("Grids v2 base directory", () => {
     expect(must(await getBase(id, anna.caller)).groups).toEqual([{ name: "Abrechnung", tables: ["rechnungen"] }]);
     const gone = await tableConfig(id, "zahlungen", anna.caller);
     expect(gone.ok ? 200 : gone.error.status).toBe(404);
+
+    // The field editor works out "Netto" from the first two stored rows of the newest record, at the factors' places.
+    const fieldId = (name: string) => current.fields.find((f) => f.name === name)?.id ?? "";
+    const lines = current.fields.find((f) => f.type === "list");
+    const columnId = (name: string) => (lines?.type === "list" ? lines.columns.find((c) => c.name === name)?.id : undefined) ?? "";
+    const [menge, einzelpreis, netto] = [columnId("Menge"), columnId("Einzelpreis"), columnId("Netto")];
+    const row = (bezeichnung: string, values: Record<string, number>) => ({ [columnId("Bezeichnung")]: bezeichnung, ...values });
+    await (await GridsBase.open(await new PlatformHost(async () => 1_048_576).open(id), frozenClock())).insert(
+      { id: `account:${anna.user.id}` },
+      "rechnungen",
+      {
+        [fieldId("Kunde")]: 1,
+        [fieldId("Datum")]: "2026-11-30",
+        [lines!.id]: [
+          row("Arbeitszeit", { [menge]: 2500, [einzelpreis]: 840336 }),
+          row("Kabelbinder", { [menge]: 3000, [einzelpreis]: 3333 }),
+          row("Kaffee", { [menge]: 1250, [einzelpreis]: 49900 }),
+        ],
+      },
+    );
+    expect(must(await tableConfig(id, "rechnungen", anna.caller)).examples).toEqual({
+      [`${lines!.id}/${netto}`]: {
+        expression: "Menge × Einzelpreis",
+        factors: [menge, einzelpreis],
+        pairs: [
+          ["2.500", "84.0336"],
+          ["3.000", "0.3333"],
+        ],
+      },
+    });
     expect((await deleteBase(id, anna.caller)).ok).toBe(true);
   });
   /** A restore test's base: a table with a note field that a destructive change removed again, so a backup exists. */
