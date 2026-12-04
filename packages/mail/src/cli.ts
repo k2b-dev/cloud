@@ -7007,6 +7007,7 @@ const specialistCommands = {
       },
       flags: {
         ...mailboxFlag,
+        asNew: flag.boolean({ name: "as-new", description: "Open refused device input as a new draft after its source closed" }),
         revision: flag.int({
           required: true,
           min: 1,
@@ -7017,11 +7018,13 @@ const specialistCommands = {
         if (flags.revision === undefined) throw new Error("Missing expected draft revision.");
         const mailbox = await resolveMailbox(ctx, flags.mailbox);
         const draftId = requireMailResourceId(args.draftId, "Draft id");
-        const lease = await readApi<AcquiredDraftLease>(
-          ctx,
-          `/mailboxes/${mailbox.id}/drafts/${draftId}/lease`,
-          jsonRequest("POST", { takeover: false }),
-        );
+        const lease = flags.asNew
+          ? null
+          : await readApi<AcquiredDraftLease>(
+              ctx,
+              `/mailboxes/${mailbox.id}/drafts/${draftId}/lease`,
+              jsonRequest("POST", { takeover: false }),
+            );
         let draft: MailDraft;
         try {
           draft = await readApi<MailDraft>(
@@ -7029,16 +7032,23 @@ const specialistCommands = {
             `/mailboxes/${mailbox.id}/drafts/${draftId}/recovery-copies/${args.recoveryId}/restore`,
             jsonRequest("POST", {
               expectedRevision: flags.revision,
-              leaseToken: lease.token,
+              ...(flags.asNew ? { asNew: true } : { leaseToken: lease?.token }),
             }),
           );
         } finally {
-          await readApi<void>(ctx, `/mailboxes/${mailbox.id}/drafts/${draftId}/lease`, jsonRequest("DELETE", { token: lease.token })).catch(
-            () => undefined,
-          );
+          if (lease)
+            await readApi<void>(
+              ctx,
+              `/mailboxes/${mailbox.id}/drafts/${draftId}/lease`,
+              jsonRequest("DELETE", { token: lease.token }),
+            ).catch(() => undefined);
         }
         if (printStructured(ctx, withCloudResourcePermalink(ctx, "mail.draft", draft))) return;
-        ctx.print(`Restored recovery copy into draft ${draft.id}; revision ${draft.revision}.`);
+        ctx.print(
+          flags.asNew
+            ? `Opened recovery copy as new draft ${draft.id}; revision ${draft.revision}.`
+            : `Restored recovery copy into draft ${draft.id}; revision ${draft.revision}.`,
+        );
       },
     }),
     command("draft attachment add", {

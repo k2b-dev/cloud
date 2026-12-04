@@ -25,7 +25,7 @@ export async function retentionSchemaHoldGuard(target: SchemaContentTarget, { tx
 
 /**
  * Record-removal decision under the caller's base lock, after its Manage check.
- * Deliberately not bound at startup until every destructive path has its guard.
+ * Bound separately at startup so this decision applies only to records.
  * The existing request selects the exact record revision; expiry never schedules a removal.
  */
 export const retentionPurgeGuard: PurgeGuard = async (target, { tx, caller }) => {
