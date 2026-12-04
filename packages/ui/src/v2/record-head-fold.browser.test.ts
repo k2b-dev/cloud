@@ -33,7 +33,7 @@ afterAll(async () => {
 const long = "Gateway antwortet nicht: Zeitüberschreitung bei der Verbindung zum Speicher im Lager Nord";
 const middle = "Gateway antwortet nicht: Zeitüberschreitung beim Speicher";
 
-const withPage = async (width: number, name: string, run: (page: Page) => Promise<void>) => {
+const withPage = async (width: number, name: string, run: (page: Page) => Promise<void>, back = false, fitted = true) => {
   const page = await browser.newPage({ viewport: { width, height: 800 } });
   page.setDefaultTimeout(3000);
   const errors = pageErrors(page);
@@ -41,13 +41,17 @@ const withPage = async (width: number, name: string, run: (page: Page) => Promis
     await page.setContent(
       `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}.ti{display:inline-block;width:1em;height:1em}${icons()}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
-    await page.evaluate((name) => {
-      window.__foldName = name;
-    }, name);
+    await page.evaluate(
+      ({ name, back }) => {
+        window.__foldName = name;
+        window.__foldBack = back;
+      },
+      { name, back },
+    );
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
     // the head's row is measured once it stands in the page
-    await page.waitForFunction(() => document.querySelector(".k2-ohead-top[data-k2-fitted]") !== null);
+    if (fitted) await page.waitForFunction(() => document.querySelector(".k2-ohead-top[data-k2-fitted]") !== null);
     await settled(page);
     await run(page);
     expect(errors).toEqual([]);
@@ -120,4 +124,42 @@ test("1440: the line of a head that scrolled away folds its own deeds beside a l
     expect(line.shown.at(-1)).toBe("Weitere Aktionen");
     if (line.shown.length > 1) expect(line.cut).toBe(false);
   });
+});
+
+test("390: with a way back, the deeds stand at its end and nothing folds there: the app keeps more for a wide screen", async () => {
+  await withPage(
+    390,
+    long,
+    async (page) => {
+      // the head's own deeds give way to those at the way back's end (Pane headScrolls on the phone)
+      await page.waitForFunction(() => document.querySelector(".k2-ohead-line[data-k2-fitted]") !== null);
+      await settled(page);
+      if (shots) await page.screenshot({ path: resolve(shots, "zurueck-390.png") });
+      const line = await row(page, ".k2-ohead-line");
+      expect(line.folded).toEqual([]);
+      expect(line.shown).toEqual(["Bestätigen", "Stummschalten", "Teilen", "Bearbeiten", "Weitere Aktionen"]);
+    },
+    true,
+  );
+});
+
+// Pictures only (`HEAD_FOLD_SHOTS`): the head and its line with a name of middle length, wide and on the phone. No wait
+// for the fold, so the same pictures come from a page that does not fold.
+test.if(Boolean(shots))("pictures of the head and its line at 1440 and 390", async () => {
+  for (const [width, name] of [
+    [1440, `${middle} im Lager Nord, Halle 3`],
+    [390, middle],
+  ] as const)
+    await withPage(
+      width,
+      name,
+      async (page) => {
+        await page.screenshot({ path: resolve(shots!, `bild-kopf-${width}.png`) });
+        await page.locator(".k2-pane[data-head-scrolls] > .k2-scroll").evaluate((column) => column.scrollTo(0, 600));
+        await settled(page);
+        await page.screenshot({ path: resolve(shots!, `bild-gescrollt-${width}.png`) });
+      },
+      false,
+      false,
+    );
 });

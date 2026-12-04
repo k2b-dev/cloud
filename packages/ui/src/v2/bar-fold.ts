@@ -130,7 +130,10 @@ const least = (start: HTMLElement | null, more: number, control: number) => {
 /** What one bar folds, read while it is measured: the buttons from the end, until the end fits beside the whole start. */
 const measure = (entry: Watched, tabsMore: number): Found => {
   const { bar, parts } = entry;
-  const starts = [...bar.querySelectorAll<HTMLElement>(parts.start)];
+  // a record's head counts only the parts it draws (on the phone its line is the deeds at the way back's end alone)
+  const starts = [...bar.querySelectorAll<HTMLElement>(parts.start)].filter(
+    (part) => parts === barParts || part.getClientRects().length > 0,
+  );
   const start = starts[0] ?? null;
   const end = bar.querySelector<HTMLElement>(parts.end);
   if (!end) return { folded: [], host: undefined };

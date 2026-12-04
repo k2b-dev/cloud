@@ -6,6 +6,8 @@ declare global {
     __k2Mounted?: boolean;
     /** The record's name: short, or long enough that its deeds no longer fit beside it. */
     __foldName: string;
+    /** The record is a detail with its way back, as on a list's page. */
+    __foldBack?: boolean;
   }
 }
 
@@ -18,6 +20,8 @@ render(
     <Workspace>
       <Pane
         headScrolls
+        detail={window.__foldBack}
+        back={window.__foldBack ? { label: "Alarme", href: "#alarme" } : undefined}
         label="Alarm"
         head={
           <RecordHead
