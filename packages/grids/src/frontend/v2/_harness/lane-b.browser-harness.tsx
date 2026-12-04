@@ -224,7 +224,8 @@ const RealTilesPage = () => {
       ]}
       view="1"
       viewQuery="lagerort=Regal+B&sort=name.asc"
-      query="lagerort=Regal+B&sort=name.asc"
+      // `quiet`: the view's filter removed in the address, so the head holds "+ Filter" in its row
+      query={variant === "quiet" ? "sort=name.asc" : "lagerort=Regal+B&sort=name.asc"}
       kind="tiles"
       writable
       tiles={{ records: rows.map((row) => tileOf(row, realContext(PARTS, PARTS_DISPLAY))), matching: rows.length, total: 642, size: 48 }}

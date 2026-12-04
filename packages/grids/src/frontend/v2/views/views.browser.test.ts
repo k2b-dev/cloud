@@ -92,4 +92,19 @@ describe("a real table's views", () => {
       await context.close();
     }
   }, 60_000);
+
+  test("tiles without a filter keep “+ Filter” in the head's row, with one line under the head", async () => {
+    const { context, tab, errors } = await open(wide, "/app/grids/v2/werkstatt/ersatzteile/view-tiles?variant=quiet");
+    try {
+      await tab.locator("[data-k2-canvas] .gk-grid .gk-card").first().waitFor();
+      await shoot(tab, "grids-v2-view-tiles-quiet-light-1440");
+      // nothing set: the head block is one row with the quiet filters in it
+      expect(await tab.locator('.k2-pane > [data-slot="head"]').first().getAttribute("data-block")).toBe("line");
+      expect(await tab.locator("[data-k2-canvas] .gk-grid .gk-card").count()).toBe(8);
+      await expectClean(tab);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
 });
