@@ -40,12 +40,10 @@ const initial: JmapSyncState = {
   mailboxState: "Mailbox:0",
   scan: null,
 };
-// Measured in the first gate: the statements of one mailbox batch with 1 and with 5 JMAP messages.
-// 46 per message: the unchanged parser, the transport fence before and after it (as in the IMAP
-// batch) and the message's live invalidation. 10 fixed: bounded target, fence, the loader's two reads,
-// candidates, fence checks and the invalidation transaction. The durable cursor replaces the old
-// follow-up target query, saving one statement per batch.
-const JMAP_HYDRATION_BUDGET: { one: number; five: number } = { one: 56, five: 240 };
+// SQL-meter: 26 statements per body after bundled blob/projection writes (previously 46).
+// The ten fixed statements cover the bounded target, transport, account loader,
+// candidate selection and invalidation transaction. Both paths keep per-body commits.
+const JMAP_HYDRATION_BUDGET: { one: number; five: number } = { one: 36, five: 140 };
 const noHeartbeat = async (): Promise<void> => undefined;
 const codeOf = (error: unknown): unknown => (error instanceof Error ? Reflect.get(error, "code") : undefined);
 
