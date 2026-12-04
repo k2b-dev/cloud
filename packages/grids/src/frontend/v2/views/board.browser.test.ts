@@ -307,6 +307,103 @@ describe("a board of tiles", () => {
     }
   }, 90_000);
 
+  describe("refused moves that overlap, with no read again to settle them", () => {
+    // a rule refuses a won deal without a closing day and the board is not read again: what shows is the undo alone
+    const overlapping = async () => {
+      const engine = await boardEngine("deals");
+      const calls: { path: string; body: unknown }[] = [];
+      const gates = new Map<string, { asked: PromiseWithResolvers<void>; answer: PromiseWithResolvers<void> }>();
+      const gate = (title: string) => {
+        const entry = { asked: Promise.withResolvers<void>(), answer: Promise.withResolvers<void>() };
+        gates.set(title, entry);
+        return entry;
+      };
+      const ids = new Map<string, string>();
+      const page = await open(wide, "/app/grids/v2/vertrieb/deals/view-board", (tab) =>
+        serveBoard(tab, engine, "deals", calls, async () => {
+          const id = calls.at(-1)?.path.split("/").at(-1) ?? "";
+          const held = [...ids].find(([, record]) => record === id);
+          const entry = held && gates.get(held[0]);
+          if (!entry) return;
+          entry.asked.resolve();
+          await entry.answer.promise;
+        }),
+      );
+      await page.tab.locator(".gb-card").first().waitFor();
+      const shown = await titles(page.tab, "Verhandlung");
+      for (const title of shown) {
+        const href = await column(page.tab, "Verhandlung").getByRole("link", { name: title, exact: true }).getAttribute("href");
+        ids.set(title, href?.split("/").at(-1) ?? "");
+      }
+      return { ...page, shown, gate, calls };
+    };
+    const idle = (tab: Page) => tab.waitForFunction(() => document.querySelector(".gb-card[aria-busy]") === null);
+
+    test("one refused while the card above it moved away for good: it stands where the order puts it now", async () => {
+      const { context, tab, errors, shown, gate } = await overlapping();
+      try {
+        expect(shown).toHaveLength(3);
+        const [a, b, c] = shown as [string, string, string];
+        const held = gate(b);
+        await drag(tab, b, "Gewonnen");
+        await held.asked.promise;
+        await settled(tab);
+        await drag(tab, a, "Neu");
+        // its own change answered: it stands in Neu and is no longer busy
+        await tab.waitForFunction((a) => {
+          const title = [...document.querySelectorAll('.gb-col[aria-label="Neu"] .gb-kt')].find((each) => each.textContent?.trim() === a);
+          return title?.closest(".gb-card")?.getAttribute("aria-busy") === null;
+        }, a);
+        held.answer.resolve();
+        await tab.getByText(`„${b}“ bleibt in Verhandlung: ${WON_NEEDS_A_DAY}`).waitFor();
+        await idle(tab);
+        await settled(tab);
+        expect(await titles(tab, "Verhandlung")).toEqual([b, c]);
+        expect(await head(tab, "Verhandlung")).toMatch(/^Verhandlung 2\b/);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 90_000);
+
+    for (const order of ["the order they moved in", "the other order"])
+      test(`two refused at once, answered in ${order}: the column is as it was`, async () => {
+        const { context, tab, errors, shown, gate } = await overlapping();
+        try {
+          const [a, b] = shown as [string, string, string];
+          const before = await head(tab, "Verhandlung");
+          const first = gate(a);
+          const second = gate(b);
+          await drag(tab, a, "Gewonnen");
+          await first.asked.promise;
+          await settled(tab);
+          await drag(tab, b, "Gewonnen");
+          await second.asked.promise;
+          const answers =
+            order === "the other order"
+              ? ([
+                  [second, b],
+                  [first, a],
+                ] as const)
+              : ([
+                  [first, a],
+                  [second, b],
+                ] as const);
+          for (const [held, title] of answers) {
+            held.answer.resolve();
+            await tab.getByText(`„${title}“ bleibt in Verhandlung: ${WON_NEEDS_A_DAY}`).waitFor();
+          }
+          await idle(tab);
+          await settled(tab);
+          expect(await titles(tab, "Verhandlung")).toEqual(shown);
+          expect(await head(tab, "Verhandlung")).toBe(before);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }, 90_000);
+  });
+
   test("a record someone else changed meanwhile is not overwritten: the board says so and reads again", async () => {
     const engine = await boardEngine("aufgaben");
     const { context, tab, errors } = await open(wide, "/app/grids/v2/projekte/aufgaben/view-board", (tab) =>

@@ -186,7 +186,7 @@ describe("a refused move undone", () => {
   test("stands again where it stood, also past the cards a column shows while it has more", () => {
     const there = moved(board, last, "Gewonnen", "desc");
     expect(there.columns[0]?.cards).toHaveLength(19);
-    const back = returned(there, last, "Gewonnen", 19);
+    const back = returned(there, last, "Gewonnen", "desc");
     expect(back.columns.map((column) => [column.count, column.sum, column.cards.map((card) => card.id)])).toEqual(
       board.columns.map((column) => [column.count, column.sum, column.cards.map((card) => card.id)]),
     );
@@ -194,8 +194,39 @@ describe("a refused move undone", () => {
     expect(back.columns[0]?.next).toEqual(board.columns[0]?.next);
   });
 
+  test("takes its place among the cards its column shows now, when another card left or came back meanwhile", () => {
+    // a column of three, all loaded: Deal 1, 2, 3 by value
+    const three = boardOf(
+      { rows: [deal(1, "Neu", 3000), deal(2, "Neu", 2000), deal(3, "Neu", 1000)], groups: [{ key: "Neu", count: 3, sums: {} }] },
+      ctx,
+      query,
+      labels,
+    );
+    const [a, b] = three.columns[0]!.cards;
+    const ids = (shown: typeof three) => shown.columns[0]?.cards.map((entry) => entry.id);
+    // 2 is refused while 1 moved away for good: 2 stands before 3, not at its old index after it
+    const awayAndBack = returned(moved(moved(three, b!, "Gewonnen", "desc"), a!, "Verhandlung", "desc"), b!, "Gewonnen", "desc");
+    expect(ids(awayAndBack)).toEqual(["2", "3"]);
+    expect(awayAndBack.columns[0]?.count).toBe(2);
+    // 1 and 2 are both refused, in either order: the column is as it was
+    const both = moved(moved(three, a!, "Gewonnen", "desc"), b!, "Gewonnen", "desc");
+    expect(ids(returned(returned(both, b!, "Gewonnen", "desc"), a!, "Gewonnen", "desc"))).toEqual(["1", "2", "3"]);
+    expect(ids(returned(returned(both, a!, "Gewonnen", "desc"), b!, "Gewonnen", "desc"))).toEqual(["1", "2", "3"]);
+    expect(returned(returned(both, a!, "Gewonnen", "desc"), b!, "Gewonnen", "desc").columns[2]?.cards).toHaveLength(0);
+  });
+
+  test("past the last card a column shows while it has more, it stands after that card and never disappears", () => {
+    const partial = {
+      ...board,
+      columns: board.columns.map((column, index) => (index === 0 ? { ...column, cards: column.cards.slice(0, 10) } : column)),
+    };
+    const back = returned(moved(partial, last, "Gewonnen", "desc"), last, "Gewonnen", "desc");
+    expect(back.columns[0]?.cards.at(-1)?.id).toBe(last.id);
+    expect(back.columns[0]?.cards).toHaveLength(11);
+  });
+
   test("a card that stands in its column already is not added twice", () => {
-    expect(returned(board, last, "Gewonnen", 19).columns[0]?.cards).toHaveLength(20);
+    expect(returned(board, last, "Gewonnen", "desc").columns[0]?.cards).toHaveLength(20);
   });
 });
 

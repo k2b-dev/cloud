@@ -255,10 +255,11 @@ export function moved(board: Board, card: BoardCard, key: string | null, directi
 }
 
 /**
- * A refused move undone: the card leaves the column it was moved to and stands again at its place in its own column
- * (`at`, where it stood when it was lifted), also where that column now shows more cards than its first page.
+ * A refused move undone: the card leaves the column it was moved to and stands again in its own column at its place
+ * in the order among the cards that column shows now (others may have left or come meanwhile). Past the last card a
+ * column shows while it has more, it stands after that card: it never disappears; a read again settles the rest.
  */
-export function returned(board: Board, card: BoardCard, to: string | null, at: number): Board {
+export function returned(board: Board, card: BoardCard, to: string | null, direction: "asc" | "desc"): Board {
   return {
     ...board,
     columns: board.columns.map((column) => {
@@ -270,7 +271,8 @@ export function returned(board: Board, card: BoardCard, to: string | null, at: n
           cards: column.cards.filter((shown) => shown.id !== card.id),
         };
       if (column.key !== card.key || to === card.key || column.cards.some((shown) => shown.id === card.id)) return column;
-      const place = at < 0 ? column.cards.length : Math.min(at, column.cards.length);
+      const at = column.cards.findIndex((shown) => before(card, shown, direction));
+      const place = at < 0 ? column.cards.length : at;
       return {
         ...column,
         count: column.count + 1,

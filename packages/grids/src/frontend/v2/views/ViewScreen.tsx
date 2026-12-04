@@ -328,7 +328,6 @@ export default function ViewScreen(props: ViewScreenProps) {
     const direction = boardQuery(state())?.sort?.direction ?? "desc";
     const label = (at: string | null) => shown.columns.find((column) => column.key === at)?.label ?? "";
     const at = generation;
-    const place = shown.columns.find((column) => column.key === card.key)?.cards.findIndex((entry) => entry.id === card.id) ?? -1;
     clearTimeout(unmark);
     setMarked(undefined);
     changes++;
@@ -356,7 +355,7 @@ export default function ViewScreen(props: ViewScreenProps) {
       // every refused move goes back at once, also a newer revision's: a read again only adds what changed elsewhere
       if (at === generation) {
         changes++;
-        setBoard((current) => current && returned(current, card, key, place));
+        setBoard((current) => current && returned(current, card, key, direction));
       }
       if (changed || at !== generation) void refreshBoard();
       if (changed) {
