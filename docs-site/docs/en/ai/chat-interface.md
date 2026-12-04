@@ -740,13 +740,18 @@ its private data object. Reader batches use `AI_RESOURCE_PRESENTATION_LIMIT`
 (100 references, eight at a time) and a shared `AI_RESOURCE_PRESENTATION_TIMEOUT_MS`
 (15 seconds). Both are exported from `@k2b/cloud/ai/server`; a request owner must
 allow this budget before answering, then restore its normal idle timeout.
+The timeout constant is also exported from the browser-safe `@k2b/cloud/ai/browser`.
 `readAiResourcePresentations({refs, authority, locale, signal})` returns a map
 keyed by `JSON.stringify([type, id])`; supply the current request authority,
 never an actor reconstructed from a stored result. Missing entries are unreadable,
 missing or stale resources.
 
 Assistant renders a resource result as a provider summary and opens it in a tab.
-Each card, restored tab and reload resolves the reader again. Only identity is
+SSR and context snapshots use the label saved when `present` delivered the
+reference; they do not wait for provider discovery or resource reads. A card
+without that label reserves the same height with a generic loading label. The
+first client render matches SSR, then the mounted card reads the current
+presentation. Each restored tab and reload resolves the reader again. Only identity is
 stored in the tab; cached titles and routes do not restore access. A reader's
 optional `frame` link opens its authorized `PanelLayout` page through the shared
 frame host. Without it, the tab shows the summary and an **Open** link to the

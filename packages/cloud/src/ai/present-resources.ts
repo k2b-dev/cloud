@@ -1,8 +1,7 @@
 import type { z } from "zod";
-import { CAPABILITY_DISCOVERY_TIMEOUT_MS } from "../_internal/capability-timeout";
 import type { CloudResourceReferenceSchema } from "../contracts/capabilities";
 import type { RequestAuthority } from "../server";
-import { type CloudAiPresentedResource, CloudAiPresentedResourceSchema } from "./presented-resource";
+import { AI_RESOURCE_PRESENTATION_TIMEOUT_MS, type CloudAiPresentedResource, CloudAiPresentedResourceSchema } from "./presented-resource";
 import {
   AI_RESOURCE_NAME_LIMIT,
   AI_RESOURCE_READER_CONCURRENCY,
@@ -12,10 +11,9 @@ import {
   readableApps,
 } from "./resource-readers";
 
-export { type CloudAiPresentedResource, CloudAiPresentedResourceSchema } from "./presented-resource";
+export { AI_RESOURCE_PRESENTATION_TIMEOUT_MS, type CloudAiPresentedResource, CloudAiPresentedResourceSchema } from "./presented-resource";
 /** Shared with the reader-name budget of one view. */
 export const AI_RESOURCE_PRESENTATION_LIMIT = AI_RESOURCE_NAME_LIMIT;
-export const AI_RESOURCE_PRESENTATION_TIMEOUT_MS = CAPABILITY_DISCOVERY_TIMEOUT_MS;
 
 /** The same bounded reader batch as resource names in a view. Unreadable, missing and stale references are omitted. */
 export const readAiResourcePresentations = async (input: {

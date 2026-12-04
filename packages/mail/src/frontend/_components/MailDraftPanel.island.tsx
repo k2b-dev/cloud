@@ -60,43 +60,45 @@ export default function MailDraftPanel(props: MailDraftPanelProps) {
   return (
     <LocaleProvider locale={locale()}>
       <MailContactDirectoryProvider value={props.contactDirectory}>
-        <Switch fallback={<MailComposer {...props} host={host} />}>
-          <Match when={!props.editable || outcome()}>
-            <Placeholder
-              variant="panel"
-              icon="ti ti-mail"
-              title={
-                outcome() === "sent"
-                  ? delivery()?.scheduledAt
-                    ? windowText().scheduledTitle
-                    : delivery()?.undoSeconds
-                      ? windowText().sendingTitle
-                      : windowText().sentTitle
-                  : t().draft
-              }
-              action={
-                <ButtonLink variant="secondary" href={props.returnHref} target="_top">
-                  {t().openCurrentDraft}
-                </ButtonLink>
-              }
-            />
-          </Match>
-        </Switch>
-        <Show when={reopenError()}>
-          {(error) => (
-            <NoticeCard tone="danger" title={windowText().reopenFailedTitle} detail={error()}>
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  const id = delivery()?.submissionId;
-                  if (id) void reopen(id);
-                }}
-              >
-                {windowText().retry}
-              </Button>
-            </NoticeCard>
-          )}
-        </Show>
+        <div class="mail-draft-panel">
+          <Switch fallback={<MailComposer {...props} host={host} />}>
+            <Match when={!props.editable || outcome()}>
+              <Placeholder
+                variant="panel"
+                icon="ti ti-mail"
+                title={
+                  outcome() === "sent"
+                    ? delivery()?.scheduledAt
+                      ? windowText().scheduledTitle
+                      : delivery()?.undoSeconds
+                        ? windowText().sendingTitle
+                        : windowText().sentTitle
+                    : t().draft
+                }
+                action={
+                  <ButtonLink variant="secondary" href={props.returnHref} target="_top">
+                    {t().openCurrentDraft}
+                  </ButtonLink>
+                }
+              />
+            </Match>
+          </Switch>
+          <Show when={reopenError()}>
+            {(error) => (
+              <NoticeCard tone="danger" title={windowText().reopenFailedTitle} detail={error()}>
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    const id = delivery()?.submissionId;
+                    if (id) void reopen(id);
+                  }}
+                >
+                  {windowText().retry}
+                </Button>
+              </NoticeCard>
+            )}
+          </Show>
+        </div>
       </MailContactDirectoryProvider>
     </LocaleProvider>
   );

@@ -103,9 +103,72 @@ afterAll(async () => {
   server?.stop(true);
 });
 
-// WebKit measured 5.040 s for the provider/host reload roundtrip. Its 10 s budget leaves
-// nearly one more 5 s locator wait; every individual locator still uses the normal 5 s.
+// Ten WebKit runs (30 cases with this budget): p50 3.901 s, p95 4.356 s, max 4.563 s.
+// Max + one 5 s action budget rounds up to 10 s; individual locators retain 5 s.
 const roundtripTimeout = 10_000;
+
+test("the first resource card reserves its final height while the provider read is pending", async () => {
+  reset();
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/capabilities/v1/queries/sketches/item.read", async (route) => {
+    await gate;
+    await route.continue();
+  });
+  try {
+    await page.goto(`${server.url.href}?resource=sketches.item&resourceId=one`);
+    const pending = page.getByRole("region", { name: "Results" }).getByRole("status");
+    await pending.waitFor();
+    expect(await pending.textContent()).toBe("Resource");
+    const before = await pending.boundingBox();
+    release();
+    const ready = page.getByRole("button", { name: "sketches current title" });
+    await ready.waitFor();
+    expect((await ready.boundingBox())?.height).toBe(before?.height);
+  } finally {
+    release();
+    await page.close();
+  }
+});
+
+test(
+  "an off-origin reader route shows a recoverable error without creating a frame",
+  async () => {
+    reset();
+    const page = await browser.newPage();
+    page.setDefaultTimeout(5000);
+    try {
+      await page.goto(server.url.href);
+      await page.getByRole("button", { name: "sketches current title" }).waitFor();
+      await page.route("**/api/capabilities/v1/queries/sketches/item.read", (route) =>
+        route.fulfill({
+          json: {
+            data: {},
+            refs: [{ type: "sketches.item", id: "one", title: "Reader title" }],
+            links: [
+              { rel: "open", href: "/app/sketches/items/one" },
+              { rel: "frame", href: "https://outside.example/panel" },
+            ],
+          },
+        }),
+      );
+      await page.getByRole("button", { name: "sketches current title" }).click();
+      await page.locator(".assistant-resource-tab[data-state='failed']").waitFor();
+      expect(await page.locator(".assistant-resource-tab iframe").count()).toBe(0);
+      expect(await page.locator(".assistant-resource-tab").getByRole("button", { name: "Try again" }).count()).toBe(1);
+      await page.unroute("**/api/capabilities/v1/queries/sketches/item.read");
+      await page.locator(".assistant-resource-tab").getByRole("button", { name: "Try again" }).click();
+      await page.frameLocator(".assistant-resource-tab iframe").getByRole("textbox").waitFor();
+    } finally {
+      await page.close();
+    }
+  },
+  roundtripTimeout,
+);
 
 test(
   "a provider result opens its own frame, survives reload and keeps unsaved provider work",

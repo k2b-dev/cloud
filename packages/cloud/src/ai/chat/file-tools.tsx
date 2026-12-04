@@ -2,7 +2,7 @@ import { fileIcons } from "@k2b/stdlib";
 import { Chat, Paper, useLocale } from "@k2b/ui";
 import { createMemo, Match, Show, Switch } from "solid-js";
 import { cloudResourceHref } from "../../contracts/resource-href";
-import { CloudResourceRefSchema } from "../../contracts/resource-reference";
+import { CloudResourceReferenceSchema } from "../../contracts/resource-reference";
 import { formatAiFileSize } from "../attachments";
 import type { AiTurnBlock } from "../protocol";
 import { CloudAiViewSummarySchema, isAiViewFile } from "../view-block";
@@ -55,7 +55,15 @@ export function PresentToolBlock(props: { block: ToolBlock; turnId: string; live
     const block = props.block;
     if (block.status !== "completed" || block.isError || !isRecord(block.result) || !isRecord(block.result.resource)) return null;
     const ref = block.result.resource;
-    return CloudResourceRefSchema.safeParse({ type: ref.type, id: ref.id }).data ?? null;
+    return (
+      CloudResourceReferenceSchema.safeParse({
+        type: ref.type,
+        id: ref.id,
+        title: ref.title,
+        preview: ref.preview,
+        icon: ref.icon,
+      }).data ?? null
+    );
   };
   return (
     <Switch>

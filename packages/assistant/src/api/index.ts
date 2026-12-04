@@ -1,5 +1,4 @@
 import { aiConversations, isCloudAiFirecrawlConfigured, isConversationResourceCursor, readWebPageForPerson } from "@k2b/cloud/ai";
-import { AI_RESOURCE_PRESENTATION_TIMEOUT_MS } from "@k2b/cloud/ai/server";
 import {
   type AuthContext,
   auth,
@@ -81,18 +80,12 @@ const app = new Hono<AuthContext>()
   .get("/workspace/conversations/:conversationId/context", async (c) => {
     const user = actorUser(c);
     if (!user) return respond(c, fail(err.forbidden("Assistant requires a user-backed actor")));
-    // Reader discovery can consume its full budget before this JSON response starts.
-    setRequestTimeout(c, Math.ceil(AI_RESOURCE_PRESENTATION_TIMEOUT_MS / 1000) + REQUEST_IDLE_TIMEOUT_SECONDS);
-    try {
-      const snapshot = await loadAssistantChatContextSnapshot(
-        { actor: c.get("actor"), accessSubject: c.get("accessSubject") },
-        c.req.param("conversationId")!,
-        { timeZone: getTimeZone(c), locale: getLocale(c), authority: auth.getAuthority(c), signal: c.req.raw.signal },
-      );
-      return snapshot ? respond(c, ok(snapshot)) : respond(c, fail(err.notFound("Conversation")));
-    } finally {
-      setRequestTimeout(c, REQUEST_IDLE_TIMEOUT_SECONDS);
-    }
+    const snapshot = await loadAssistantChatContextSnapshot(
+      { actor: c.get("actor"), accessSubject: c.get("accessSubject") },
+      c.req.param("conversationId")!,
+      { timeZone: getTimeZone(c), locale: getLocale(c) },
+    );
+    return snapshot ? respond(c, ok(snapshot)) : respond(c, fail(err.notFound("Conversation")));
   })
   .get("/workspace/conversations/:conversationId/tabs", async (c) => {
     const workspace = await loadAssistantChatWorkspace(auth.getAuthority(c), c.req.param("conversationId"));

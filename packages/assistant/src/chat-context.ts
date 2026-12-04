@@ -19,10 +19,10 @@ import {
   isAiViewPath,
   loadAiConversationFileOverview,
 } from "@k2b/cloud/ai";
-import { AI_RESOURCE_PRESENTATION_LIMIT, type CloudAiPresentedResource, readAiResourcePresentations } from "@k2b/cloud/ai/server";
-import type { RequestAuthority } from "@k2b/cloud/server";
+import type { CloudResourceRef } from "@k2b/cloud/contracts/resource-reference";
 import { logger } from "@k2b/cloud/services";
 import { i18n } from "@k2b/stdlib";
+import { workspaceMessages } from "./chat-code/workspace-messages";
 import { aiWakeupWhen } from "./wakeup-when";
 
 /** Snapshot limits: results and files come from people and stay small; sources and working files can grow. */
@@ -47,8 +47,8 @@ export type AssistantChatResult = {
   /** Chat position of the delivery, for `?message=`; null when its turn is gone. */
   messageSeq: number | null;
   file?: { path: string; mediaType: string; size: number };
-  /** Current provider-owned summary and route; refreshed with the viewer's authority on every snapshot. */
-  resource?: CloudAiPresentedResource;
+  /** Stored identity only; the client resolves its current presentation with the viewing person’s rights. */
+  resource?: CloudResourceRef;
   /**
    * A view file (chart, table, key figures …) the assistant delivered: lists name what it shows instead of a size, and
    * it opens drawn as in the chat. `view` stands for a view delivered before Cloud recorded what it shows.
@@ -246,8 +246,6 @@ export const loadAssistantChatContextSnapshot = async (
   options: {
     timeZone: string;
     locale?: string;
-    authority?: RequestAuthority;
-    signal?: AbortSignal;
     /** The chat, when the caller already read it with `ownerUserId` of this identity's user (the page's first view). */
     conversation?: AiConversation;
   },
@@ -281,15 +279,6 @@ export const loadAssistantChatContextSnapshot = async (
   ]);
   // An upload stays the person's file, also when the assistant hands it over with present.
   const uploads = new Set(overview.files.flatMap((file) => (file.origin === "user" ? [file.path] : [])));
-  const resourceRefs = delivered.sources.flatMap((source) => (source.ref ? [source.ref] : []));
-  const resources = options.authority
-    ? await readAiResourcePresentations({
-        refs: resourceRefs,
-        authority: options.authority,
-        locale: options.locale ?? "en",
-        signal: options.signal ?? new AbortController().signal,
-      })
-    : new Map<string, CloudAiPresentedResource>();
   const results = delivered.sources.flatMap((source): AssistantChatResult[] => {
     const base = {
       key: source.key,
@@ -300,19 +289,17 @@ export const loadAssistantChatContextSnapshot = async (
       messageSeq: source.sourceMessageSeq,
     };
     if (source.ref) {
-      const resource = resources.get(JSON.stringify([source.ref.type, source.ref.id]));
-      return resource
-        ? [
-            {
-              ...base,
-              kind: "resource",
-              title: resource.title,
-              description: resource.preview ?? resource.context ?? null,
-              icon: resource.icon ?? "ti ti-link",
-              resource,
-            },
-          ]
-        : [];
+      // Retired code_open results also carry refs, but were never delivered with present.
+      if (!source.key.startsWith("resource:")) return [];
+      return [
+        {
+          ...base,
+          kind: "resource",
+          title: source.title || workspaceMessages.resolve([options.locale ?? "en"]).t.resource,
+          icon: source.icon,
+          resource: { type: source.ref.type, id: source.ref.id },
+        },
+      ];
     }
     if (source.path) {
       // A result counts only while its file exists.
@@ -351,7 +338,7 @@ export const loadAssistantChatContextSnapshot = async (
     now,
     timeZone: options.timeZone,
     results,
-    resultsTruncated: delivered.truncated || resourceRefs.length > AI_RESOURCE_PRESENTATION_LIMIT,
+    resultsTruncated: delivered.truncated,
     files: overview.files,
     fileCount: overview.fileCount,
     working: {

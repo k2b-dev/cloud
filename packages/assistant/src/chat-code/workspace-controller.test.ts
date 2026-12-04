@@ -14,6 +14,7 @@ test("resource guards protect close, chat switch and a remote removal; stored ta
     value: { history: { state: null, replaceState() {} }, location: { href: "https://cloud.example/app/assistant" } },
   });
   let allowed = false;
+  const notifications: (boolean | undefined)[] = [];
   let calls = 0;
   const savedTitles: string[][] = [];
   const controller = createChatWorkspace(undefined, {
@@ -29,11 +30,16 @@ test("resource guards protect close, chat switch and a remote removal; stored ta
   });
   const tab = resourceTab("chat", { type: "sketches.item", id: "one" }, "Private cached title");
   controller.open(tab);
-  const unregister = controller.registerLeaveGuard(tab.key, () => allowed);
+  const unregister = controller.registerLeaveGuard(tab.key, (notify) => {
+    notifications.push(notify);
+    return allowed;
+  });
   controller.close(tab.key);
   controller.bindChat("other");
   expect(controller.state().tabs).toHaveLength(1);
+  expect(notifications).toEqual([true, true]);
   await controller.saved();
+  expect(notifications).toEqual([true, true, false]);
   expect(controller.state().tabs).toHaveLength(1);
   await controller.saved();
   expect(savedTitles).toEqual([[""], [""]]);

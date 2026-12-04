@@ -8,8 +8,8 @@ import type { ChatWorkspaceSnapshot, SaveChatWorkspaceInput } from "../../../../
 import { launchBrowser, pageErrors } from "../../../../ui/test/browser";
 import { draftEditableContentInputSchema, type MailDraft } from "../../contracts";
 
-// WebKit measured 9.204 s for open/edit/reload/review/send/Undo. Allow one further 5 s action
-// budget, rounded up to 15 s, for this multi-document roundtrip; individual locators retain 5 s.
+// Ten WebKit runs (30 Mail cases): p50 7.802 s, p95 8.474 s, max 9.353 s.
+// Max + one 5 s action budget rounds up to 15 s; individual locators retain 5 s.
 const roundtripTimeout = 15_000;
 const now = "2026-10-11T10:00:00.000Z";
 // Pin only Date: autosave, leases, request deadlines and animation frames retain their real timers.
@@ -53,8 +53,8 @@ const initial = (): MailDraft => ({
       createdAt: now,
     },
   ],
-  suggestion: false,
-  suggestedBy: null,
+  suggestion: true,
+  suggestedBy: "Gustav",
   createdBy: { kind: "user", userId: "Usr001" },
   lastEditedBy: { kind: "user", userId: "Usr001" },
   lastEditedByDisplayName: "Ada",
@@ -167,7 +167,8 @@ beforeAll(async () => {
           const input = z.object({ expectedRevision: z.number(), draft: draftEditableContentInputSchema }).parse(await request.json());
           if (input.expectedRevision !== draft.revision)
             return Response.json({ code: "CONFLICT", message: "Draft changed" }, { status: 409 });
-          draft = { ...draft, ...input.draft, revision: draft.revision + 1 };
+          // Match the real REST update: a human edit adopts a suggested draft.
+          draft = { ...draft, ...input.draft, suggestion: false, suggestedBy: null, revision: draft.revision + 1 };
         }
         return Response.json(draft);
       }
@@ -188,7 +189,7 @@ beforeAll(async () => {
         return Response.json({ code: "NOT_FOUND", message: `Unexpected ${request.method} ${path}` }, { status: 404 });
       const isComposer = path.endsWith("/panel");
       return new Response(
-        `<!doctype html><html lang="en" class="light" style="--app-accent:#0f766e"><meta charset="utf-8"><meta name="view-transition" content="same-origin"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/app.css"><body class="k2b-ui"><div id="root" ${isComposer ? "data-cloud-panel-page" : ""} style="position:fixed;inset:0;display:flex;flex-direction:column"></div><script type="module" src="/${isComposer ? "composer" : "bundle"}.js"></script>`,
+        `<!doctype html><html lang="en" class="light"><meta charset="utf-8"><meta name="view-transition" content="same-origin"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/app.css"><body class="k2b-ui app-accent-scope" style="--app-accent:#0f766e"><div id="root" ${isComposer ? 'class="cloud-panel-page" data-cloud-panel-page data-panel-provider="mail"' : 'style="position:fixed;inset:0;display:flex;flex-direction:column"'}></div><script type="module" src="/${isComposer ? "composer" : "bundle"}.js"></script>`,
         { headers: { "content-type": "text/html" } },
       );
     },
@@ -219,6 +220,13 @@ for (const width of [1440, 390])
         await page.getByRole("button", { name: draft.subject }).click();
         const frame = page.frameLocator(".assistant-resource-tab iframe");
         await frame.getByRole("button", { name: "Send", exact: true }).waitFor();
+        // Send can appear before the reactive suggestion attribute is committed.
+        // Measure the suggestion layout itself, rather than a different control’s readiness.
+        await frame.locator(".cloud-panel-page .mail-inline-draft[data-suggestion]").waitFor();
+        const subjectEdge = await frame
+          .getByRole("textbox", { name: "Subject", exact: true })
+          .evaluate((field) => field.getBoundingClientRect().left);
+        expect(subjectEdge).toBeGreaterThanOrEqual(16);
         const fill = await frame.getByRole("button", { name: "Send", exact: true }).evaluate((button) => {
           const canvas = document.createElement("canvas");
           canvas.width = canvas.height = 1;
@@ -248,6 +256,34 @@ for (const width of [1440, 390])
         expect(fill.contrast).toBeGreaterThanOrEqual(4.5);
         expect(await frame.locator("#cloud-panel, #cloud-canvas").count()).toBe(0);
         expect(await frame.locator("body").textContent()).toContain("proof.txt");
+        // The inline composer normally borrows its phone inset from the Mail reader. A standalone
+        // provider frame has no reader: measure the actual content, not just its wrapper's padding.
+        await frame.getByRole("textbox", { name: "Message body", exact: true }).waitFor();
+        const edges = await frame.locator(".mail-inline-draft").evaluate((composer) => {
+          const selectors = [
+            ".mail-inline-draft-head",
+            ".mail-inline-draft-meta .mail-inline-draft-field-label",
+            ".mail-inline-draft-rows .mail-inline-draft-field-label",
+            '[role="textbox"][aria-label="Message body"]',
+            '.mail-compose-content [role="listitem"]',
+            ".mail-inline-draft-tools",
+          ];
+          return {
+            to: composer.querySelector(".mail-inline-draft-head .mail-inline-draft-field-label")!.getBoundingClientRect().left,
+            left: selectors.flatMap((selector) =>
+              Array.from(composer.querySelectorAll(selector), (element) => element.getBoundingClientRect().left),
+            ),
+            right: Array.from(
+              composer.querySelectorAll(".mail-inline-draft-rows .mail-recipient-control"),
+              (element) => window.innerWidth - element.getBoundingClientRect().right,
+            ),
+          };
+        });
+        expect(edges.left).toHaveLength(7);
+        expect(edges.right).toHaveLength(2);
+        for (const edge of [...edges.left, ...edges.right]) expect(edge).toBeCloseTo(16, 0);
+        // On wide screens To follows the intent in the same row; phones put it on its own row.
+        if (width === 390) expect(edges.to).toBeCloseTo(16, 0);
         if (process.env.ASSISTANT_SCREENSHOT_DIR)
           await page.screenshot({ path: `${process.env.ASSISTANT_SCREENSHOT_DIR}/mail-draft-light-${width}.png` });
         const saved = page.waitForResponse(
@@ -258,6 +294,7 @@ for (const width of [1440, 390])
         await page.reload();
         await frame.getByRole("button", { name: "Send", exact: true }).waitFor();
         expect(await frame.getByRole("textbox", { name: "Subject", exact: true }).inputValue()).toBe("Reviewed offer");
+        expect(await frame.locator(".mail-inline-draft[data-suggestion]").count()).toBe(0);
         const review = page.waitForResponse((response) => response.url().endsWith("/safety-review"));
         await frame.getByRole("button", { name: "Send", exact: true }).click();
         await review;
@@ -276,10 +313,15 @@ for (const width of [1440, 390])
           bcc: [{ address: "hidden@example.test", name: null }],
           attachments: [{ id: "Att001" }],
         });
+        if (process.env.ASSISTANT_SCREENSHOT_DIR)
+          await page.screenshot({ path: `${process.env.ASSISTANT_SCREENSHOT_DIR}/mail-draft-sent-light-${width}.png` });
         await frame.getByRole("button", { name: "Undo", exact: true }).click();
         await frame.getByRole("button", { name: "Send", exact: true }).waitFor();
+        await frame.getByRole("textbox", { name: "Message body", exact: true }).waitFor();
         expect(cancelled).toBe(true);
         expect(sends).toHaveLength(1);
+        if (process.env.ASSISTANT_SCREENSHOT_DIR)
+          await page.screenshot({ path: `${process.env.ASSISTANT_SCREENSHOT_DIR}/mail-draft-undo-light-${width}.png` });
         expect(errors).toEqual([]);
       } catch (error) {
         throw new AggregateError([error, ...errors], (await page.locator("body").textContent()) ?? "Mail provider failed");

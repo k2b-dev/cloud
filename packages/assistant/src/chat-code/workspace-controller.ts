@@ -144,7 +144,8 @@ export function createChatWorkspace(
   const leaveGuards = new Map<string, (notify?: boolean) => boolean>();
   const canLeave = (key?: string, notify = true) =>
     key ? leaveGuards.get(key)?.(notify) !== false : [...leaveGuards.values()].every((guard) => guard(notify));
-  const canReplace = (next: TabsState) => [...leaveGuards].every(([key, guard]) => next.tabs.some((tab) => tab.key === key) || guard());
+  const canReplace = (next: TabsState) =>
+    [...leaveGuards].every(([key, guard]) => next.tabs.some((tab) => tab.key === key) || guard(false));
   let chatId: string | null = options.initial?.chatId ?? null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let saving: Promise<void> = Promise.resolve();

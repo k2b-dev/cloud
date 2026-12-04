@@ -4,3 +4,16 @@
 - **Root cause:** File presentation carried bytes, while draft identity, authorization, review and delivery belonged to Mail. Importing the file would create a second object and lose that ownership.
 - **Error class:** A cross-application result lost the identity and provider-owned interaction of its resource.
 - **Guard:** `present-resources.test.ts` roundtrips two independent providers and rejects stale or forbidden references. Mail's capability integration checks the real draft and revision. Frame-host behavior tests isolate two owners and reject stale windows or late disposal calls. Resource browser tests check fresh reads, reload, access loss and unfinished-work vetoes; Mail's panel browser tests exercise the existing composer review, send and undo path from an Assistant result.
+
+The provider frame must also own its layout edge: Mail's inline composer borrows
+padding from its normal reader, and phone suggestions use a negative margin to
+tint that reader's full width. In the standalone draft panel those assumptions
+put text at the frame edge. The browser guard uses the real panel-page styles
+and a suggestion draft, measures the 16 px content edge in both engines, and
+keeps the send/Undo path in the same frame.
+
+Stored result labels belong to the chat snapshot; current provider reads belong
+to the mounted card and resource tab. Integration checks that snapshot loading
+does not discover or call providers and ignores retired `code_open` results.
+The first card render keeps the delivered title or a fixed-height loading label,
+so provider latency cannot block SSR or move the surrounding content.

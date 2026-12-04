@@ -12,18 +12,10 @@ import {
 } from "@k2b/cloud/ai";
 import { buildAiMessageTimeline, collectAiWakeupLines } from "@k2b/cloud/ai/browser";
 import { aiLive } from "@k2b/cloud/ai/live";
-import { AI_RESOURCE_PRESENTATION_TIMEOUT_MS, loadPlaceAssistant } from "@k2b/cloud/ai/server";
+import { loadPlaceAssistant } from "@k2b/cloud/ai/server";
 import { invokeCapabilityWithDataSchema } from "@k2b/cloud/capabilities/server";
 import type { AuthContext } from "@k2b/cloud/server";
-import {
-  auth,
-  expectUserBackedActor,
-  getLocale,
-  getTimeZone,
-  loadPendingApprovals,
-  REQUEST_IDLE_TIMEOUT_SECONDS,
-  setRequestTimeout,
-} from "@k2b/cloud/server";
+import { auth, expectUserBackedActor, getLocale, getTimeZone, loadPendingApprovals } from "@k2b/cloud/server";
 import { coreSettings } from "@k2b/cloud/services";
 import { publicCloudOrigin } from "@k2b/cloud/shared";
 import { Layout, loadCodePage, PanelLayout, readPanelContext } from "@k2b/cloud/ssr";
@@ -242,20 +234,11 @@ export default ssr<AuthContext>(async (c) => {
         loadAiStreamState(activeConversation, c.get("actor").kind === "user" ? user.id : null, { locale, userId: user.id }),
         aiConversations.listConversationTimeline({ conversationId: activeConversation.id }),
         // The chat was read above with this person as its owner; the views take it instead of reading it again.
-        (async () => {
-          setRequestTimeout(c, Math.ceil(AI_RESOURCE_PRESENTATION_TIMEOUT_MS / 1000) + REQUEST_IDLE_TIMEOUT_SECONDS);
-          try {
-            return await loadAssistantChatContextSnapshot(identity, activeConversation.shortId, {
-              timeZone,
-              locale,
-              conversation: resolvedActiveConversation ?? undefined,
-              authority: auth.getAuthority(c),
-              signal: c.req.raw.signal,
-            });
-          } finally {
-            setRequestTimeout(c, REQUEST_IDLE_TIMEOUT_SECONDS);
-          }
-        })(),
+        loadAssistantChatContextSnapshot(identity, activeConversation.shortId, {
+          timeZone,
+          locale,
+          conversation: resolvedActiveConversation ?? undefined,
+        }),
         loadAssistantChatWorkspace(identity, activeConversation.shortId, activeConversation),
         aiConversations.markConversationViewed({ conversationId: activeConversation.id, ownerUserId: user.id }),
       ])

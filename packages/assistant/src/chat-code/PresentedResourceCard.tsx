@@ -1,26 +1,28 @@
 import type { CloudAiPresentedResource } from "@k2b/cloud/ai/browser";
-import type { CloudResourceRef } from "@k2b/cloud/contracts/resource-reference";
+import type { CloudResourceReference } from "@k2b/cloud/contracts/resource-reference";
 import { Button, useLocale } from "@k2b/ui";
-import { createResource, onCleanup, Show } from "solid-js";
+import { createResource, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { readPresentedResource } from "./read-presented-resource";
 import { workspaceMessages } from "./workspace-messages";
 
-/** A stored tool result contributes identity only; its card is the current provider reader's presentation. */
-export function PresentedResourceCard(props: { reference: CloudResourceRef; open: (resource: CloudAiPresentedResource) => void }) {
+/** SSR uses the delivered label; only the mounted client reads the current provider presentation. */
+export function PresentedResourceCard(props: { reference: CloudResourceReference; open: (resource: CloudAiPresentedResource) => void }) {
   const locale = useLocale();
   const t = () => workspaceMessages.resolve([locale()]).t;
   const request = new AbortController();
+  const [mounted, setMounted] = createSignal(false);
+  onMount(() => setMounted(true));
   onCleanup(() => request.abort());
   const [resource, { refetch }] = createResource(
-    () => (typeof window === "undefined" ? false : JSON.stringify(props.reference)),
+    () => mounted() && JSON.stringify(props.reference),
     () => readPresentedResource(props.reference, request.signal),
   );
   return (
     <Show
       when={resource.state === "ready" ? resource() : undefined}
       fallback={
-        <div role="status">
-          {resource.error ? t().resourceUnavailable : t().resource}
+        <div class="assistant-presented-resource" role="status">
+          <span class="truncate">{resource.error ? t().resourceUnavailable : (props.reference.title ?? t().resource)}</span>
           <Show when={resource.error}>
             <Button variant="ghost" onClick={() => void refetch()}>
               {t().resourceRetry}
@@ -30,12 +32,12 @@ export function PresentedResourceCard(props: { reference: CloudResourceRef; open
       }
     >
       {(current) => (
-        <Button variant="ghost" align="start" onClick={() => props.open(current())}>
+        <Button class="assistant-presented-resource" variant="ghost" align="start" onClick={() => props.open(current())}>
           <i class={current().icon ?? "ti ti-link"} aria-hidden="true" />
-          <span>
-            {current().title}
+          <span class="min-w-0">
+            <span class="block truncate">{current().title}</span>
             <Show when={current().preview}>
-              <span class="block text-sm font-normal text-dimmed">{current().preview}</span>
+              <span class="block truncate text-sm font-normal text-dimmed">{current().preview}</span>
             </Show>
           </span>
         </Button>
