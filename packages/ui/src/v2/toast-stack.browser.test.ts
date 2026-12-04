@@ -7,9 +7,10 @@ import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-toast-stack.client";
 
 // The toasts stand on what stands at the bottom of a column, also on a wide screen (Warenfluss 17): a pane's foot, a
-// SelectionBar with entries chosen and an UnsavedBar lift them, 8 px above its top, and they stand 16 px above the
-// window's bottom without one (test/v2-toast-stack.client.tsx). Read from the boxes on the page, never from numbers of
-// this test.
+// SelectionBar with entries chosen and an UnsavedBar that reach into their place lift them 8 px above the bar's top;
+// otherwise they stand 16 px above the window's bottom (test/v2-toast-stack.client.tsx). Read from the boxes as they
+// are drawn: form lengths, window heights, several toasts, a narrow column, a bar that comes later, a shell around
+// the workspace and a page that scrolls.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss = "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; }";
@@ -23,15 +24,20 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const open = async (width: number, mode: string, run: (page: Page) => Promise<void>) => {
-  const page = await browser.newPage({ viewport: { width, height: 700 } });
+const open = async (
+  width: number,
+  hash: string,
+  run: (page: Page) => Promise<void>,
+  { height = 700, more = "" }: { height?: number; more?: string } = {},
+) => {
+  const page = await browser.newPage({ viewport: { width, height } });
   page.setDefaultTimeout(3000);
   const errors = pageErrors(page);
   try {
     await page.setContent(
-      `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}${more}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
-    await page.evaluate((mode) => (window.location.hash = mode), mode);
+    await page.evaluate((hash) => (window.location.hash = hash), hash);
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
     await settled(page);
@@ -42,34 +48,24 @@ const open = async (width: number, mode: string, run: (page: Page) => Promise<vo
   }
 };
 
-/** Shows a toast and reads its box and the box of the line under it, every column scrolled to its end. */
-const read = async (page: Page, line: string) => {
-  await page.evaluate(() => {
-    for (const column of document.querySelectorAll<HTMLElement>(".k2-pane > .k2-scroll")) column.scrollTop = column.scrollHeight;
-  });
-  await page.evaluate(() => window.__k2StackToast());
-  await page.locator(".k2-toast").first().waitFor();
+/** Settles, then lets two frames pass: the region measures once per frame. */
+const drawn = async (page: Page) => {
   await settled(page);
-  return page.evaluate((line) => {
-    // the region ends with the lowest toast
-    const toast = document.querySelector(".k2-toasts")?.getBoundingClientRect();
-    const under = line ? document.querySelector(line)?.getBoundingClientRect() : undefined;
-    return {
-      top: toast ? Math.round(toast.top) : null,
-      bottom: toast ? Math.round(toast.bottom) : null,
-      lineTop: under ? Math.round(under.top) : null,
-      lineBottom: under ? Math.round(under.bottom) : null,
-      window: window.innerHeight,
-    };
-  }, line);
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
 };
 
-/** Hides the page's bottom line and reads the toasts once it is gone. */
-const withoutLine = async (page: Page, line: string) => {
-  await page.evaluate(() => window.__k2Bottom(false));
-  await page.waitForFunction((line) => !document.querySelector(line), line);
-  await settled(page);
-  return read(page, "");
+/** Scrolls every column to its end. */
+const toEnd = (page: Page) =>
+  page.evaluate(() => {
+    for (const column of document.querySelectorAll<HTMLElement>(".k2-pane > .k2-scroll")) column.scrollTop = column.scrollHeight;
+  });
+
+/** Shows `count` more toasts and waits until they stand. */
+const show = async (page: Page, count = 1) => {
+  const before = await page.locator(".k2-toast").count();
+  for (let index = 0; index < count; index++) await page.evaluate(() => window.__k2StackToast());
+  await page.waitForFunction((want) => document.querySelectorAll(".k2-toast").length >= want, before + count);
+  await drawn(page);
 };
 
 const foot = ".k2-pane > .k2-scroll > [data-slot='foot']";
@@ -79,47 +75,123 @@ const lines = [
   ["unsaved", ".k2-scroll > .k2-unsaved"],
 ] as const;
 
+/**
+ * Where the toasts stand against the line under them: `rest` 16 px above the window's bottom, `above` 8 px above the
+ * line's top, else the numbers; and whether they keep clear of it.
+ */
+const place = (page: Page, line: string) =>
+  page.evaluate((line) => {
+    // the region ends with the lowest toast and starts with the highest
+    const toasts = document.querySelector(".k2-toasts")!.getBoundingClientRect();
+    const under = line ? document.querySelector(line)?.getBoundingClientRect() : undefined;
+    const bottom = Math.round(toasts.bottom);
+    const top = Math.round(toasts.top);
+    const where =
+      window.innerHeight - bottom === 16
+        ? "rest"
+        : under && Math.round(under.top) - bottom === 8
+          ? "above"
+          : `bottom ${bottom}, line ${under ? Math.round(under.top) : "-"}, window ${window.innerHeight}`;
+    const clear = !under || under.height === 0 || bottom <= Math.round(under.top) - 8 || top >= Math.round(under.bottom);
+    return { where, clear };
+  }, line);
+
 for (const width of [1440, 1024])
   for (const [mode, line] of lines)
     test(`${width} px: a toast stands 8 px above the ${mode} line at the bottom of the column, and 16 px up without it`, async () => {
       await open(width, mode, async (page) => {
-        const on = await read(page, line);
-        expect({ mode, gap: on.lineTop === null || on.bottom === null ? null : on.lineTop - on.bottom }).toEqual({ mode, gap: 8 });
-        const off = await withoutLine(page, line);
-        expect({ mode, above: off.bottom === null ? null : off.window - off.bottom }).toEqual({ mode, above: 16 });
+        await toEnd(page);
+        await show(page);
+        expect({ mode, ...(await place(page, line)) }).toEqual({ mode, where: "above", clear: true });
+        await page.evaluate(() => window.__k2Bottom(false));
+        await page.waitForFunction((line) => !document.querySelector(line), line);
+        await drawn(page);
+        expect({ mode, ...(await place(page, "")) }).toEqual({ mode, where: "rest", clear: true });
       });
     }, 20_000);
 
-test("1440 px: a shell's room under the workspace adds to the stack, so the toast still stands 8 px above the bar", async () => {
-  await open(1440, "select", async (page) => {
-    // a shell that insets its card, as Cloud's does on a wide screen
-    await page.addStyleTag({ content: "#root { bottom: 8px; }" });
-    await settled(page);
-    const on = await read(page, ".k2-selbar[data-on]");
-    expect(on.lineTop === null || on.bottom === null ? null : on.lineTop - on.bottom).toBe(8);
+test("1440 px: forms of any length in windows of any height, with one toast or three: the toasts never cover the foot and rise only when it reaches them", async () => {
+  const found: string[] = [];
+  for (const height of [480, 700, 960])
+    for (const fields of [2, 5, 8, 14])
+      await open(
+        1440,
+        `foot&fields=${fields}`,
+        async (page) => {
+          await toEnd(page);
+          for (const count of [1, 2]) {
+            await show(page, count);
+            const at = await place(page, foot);
+            if (!at.clear || (at.where !== "rest" && at.where !== "above"))
+              found.push(`${height} px high, ${fields} fields, ${count === 1 ? 1 : 3} toasts: ${at.where}, clear ${at.clear}`);
+          }
+        },
+        { height },
+      );
+  expect(found).toEqual([]);
+}, 60_000);
+
+test("1440 px: a form whose foot ends far above the window's bottom keeps its toasts at rest", async () => {
+  await open(1440, "foot&fields=2", async (page) => {
+    await show(page, 3);
+    expect(await place(page, foot)).toEqual({ where: "rest", clear: true });
   });
 }, 20_000);
 
-test("1440 px: the foot of a short form stands higher; the toast stands lifted as for a long one and never covers it", async () => {
-  await open(1440, "short", async (page) => {
-    const on = await read(page, foot);
-    const bare = await withoutLine(page, foot);
-    expect({
-      clear:
-        on.top !== null &&
-        on.bottom !== null &&
-        on.lineTop !== null &&
-        on.lineBottom !== null &&
-        (on.top >= on.lineBottom || on.bottom <= on.lineTop),
-      lifted: on.bottom !== null && bare.bottom !== null && on.bottom < bare.bottom,
-    }).toEqual({ clear: true, lifted: true });
+test("1440 px: in a 340 px column the UnsavedBar takes its narrow form, and the toast stands 8 px above it", async () => {
+  await open(
+    1440,
+    "unsaved",
+    async (page) => {
+      await toEnd(page);
+      await show(page);
+      expect(await place(page, ".k2-scroll > .k2-unsaved")).toEqual({ where: "above", clear: true });
+    },
+    { more: "#root { right: auto; width: 340px; }" },
+  );
+}, 20_000);
+
+test("1440 px: a bar that shows while a toast stands lifts it", async () => {
+  await open(1440, "select&late", async (page) => {
+    await show(page);
+    expect(await place(page, "")).toEqual({ where: "rest", clear: true });
+    await page.evaluate(() => window.__k2Bottom(true));
+    await page.locator(".k2-selbar[data-on]").waitFor();
+    await drawn(page);
+    expect(await place(page, ".k2-selbar[data-on]")).toEqual({ where: "above", clear: true });
   });
+}, 20_000);
+
+test("1440 px: a shell's room under the workspace counts, so the toast still stands 8 px above the bar", async () => {
+  await open(1440, "select", async (page) => {
+    // a shell that insets its card, as Cloud's does on a wide screen
+    await page.addStyleTag({ content: "#root { bottom: 8px; }" });
+    await show(page);
+    expect(await place(page, ".k2-selbar[data-on]")).toEqual({ where: "above", clear: true });
+  });
+}, 20_000);
+
+test("1440 px: a page that scrolls a workspace of its own moves only its place, and the toast follows the bar", async () => {
+  await open(
+    1440,
+    "select",
+    async (page) => {
+      await page.evaluate(() => window.scrollTo(0, 180));
+      await show(page);
+      expect(await place(page, ".k2-selbar[data-on]")).toEqual({ where: "above", clear: true });
+      // only the position changes: no size, no tree; the bar stands 50 px higher
+      await page.evaluate(() => window.scrollTo(0, 230));
+      await drawn(page);
+      expect(await place(page, ".k2-selbar[data-on]")).toEqual({ where: "above", clear: true });
+    },
+    { more: "html, body { height: auto; } body { min-height: 1600px; } #root { position: absolute; inset: 200px 0 auto; height: 700px; }" },
+  );
 }, 20_000);
 
 test("1440 px: a page with nothing at the bottom of its columns keeps its toasts 16 px above the window's bottom", async () => {
   await open(1440, "plain", async (page) => {
-    const found = await read(page, "");
-    expect(found.bottom === null ? null : found.window - found.bottom).toBe(16);
+    await show(page);
+    expect(await place(page, "")).toEqual({ where: "rest", clear: true });
   });
 }, 20_000);
 
@@ -127,7 +199,8 @@ test("1440 px: a page with nothing at the bottom of its columns keeps its toasts
 for (const [mode, line] of lines)
   test(`390 px: a toast stands above the ${mode} line, never on it`, async () => {
     await open(390, mode, async (page) => {
-      const on = await read(page, line);
-      expect({ mode, clear: on.lineTop !== null && on.bottom !== null && on.bottom <= on.lineTop - 8 }).toEqual({ mode, clear: true });
+      await toEnd(page);
+      await show(page);
+      expect({ mode, clear: (await place(page, line)).clear }).toEqual({ mode, clear: true });
     });
   }, 20_000);
