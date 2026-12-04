@@ -460,6 +460,18 @@ every write changes, such as the revision, and the state are not among them.
 `finalised` is true for the update that finalised the record, a reversal draft
 included, however many columns it changed; it is derived from the state before
 and after the write.
+
+`GET …/records/titles?search=…&limit=…` requires Read and returns
+`{ "items": [{ "id": 12, "title": "Lindqvist" }] }`: the records whose title
+contains `search` (1–200 characters, ignoring case), ordered by title. A table
+without a title field returns its newest records and refuses `search`. `limit`
+defaults to 100 and permits 1–1000. A text title is cut to 500 characters, a
+running number stays a number, and a record without a title has `title: null`.
+Titles that do not fit the base's response-size budget are left out, so fewer
+items than `limit` may return. A page of records (`POST …/records/query`) names
+the records its references point to under `titles` in the same way; a title
+left out there appears as `#12`.
+
 Record IDs are not reused after deletion, after removing and recreating a
 table with the same name, or after a backup restore. A restore keeps the IDs of
 records it brings back and reserves every ID issued by the generation it

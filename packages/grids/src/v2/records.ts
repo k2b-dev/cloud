@@ -5,7 +5,7 @@ import { err, fail, ok, type Result, type ServiceError } from "@k2b/stdlib";
 import { z } from "zod";
 import type { GridsBase, Row } from "../engine/base";
 import type { Table } from "../engine/model";
-import { type Page, type PageQuery, tablePage } from "../engine/page";
+import { type Page, type PageQuery, type TitleItem, type TitleQuery, tablePage, tableTitles } from "../engine/page";
 import { GridsDbError, type GridsErrorDetails } from "../engine/store";
 import type { TrashedRow } from "../engine/trash";
 import { type BaseCaller, basePermission } from "./access";
@@ -131,6 +131,22 @@ export const recordPage = async (
   try {
     const page = await tablePage(opened.data.base, table, query);
     return ok({ ...page, people: await named(opened.data.table, page.rows) });
+  } catch (error) {
+    return refused(error, opened.data.table);
+  }
+};
+
+/** Records of a table by their titles, for a reference picker or filter (Read): only the titles, cut, in one answer. */
+export const recordTitles = async (
+  baseId: string,
+  table: string,
+  query: TitleQuery,
+  caller: BaseCaller,
+): Promise<Result<{ items: TitleItem[] }, RecordRefusal>> => {
+  const opened = await open(baseId, table, caller, "read");
+  if (!opened.ok) return opened;
+  try {
+    return ok({ items: await tableTitles(opened.data.base, table, query) });
   } catch (error) {
     return refused(error, opened.data.table);
   }
