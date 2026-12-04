@@ -434,7 +434,15 @@ export class GridsBase {
       fileCollectionPlan(this.schema.tables, { after: input.after ?? "", limit, cutoff, maxBytes: input.maxBytes }),
     );
     // Include the real context/fence envelope in both statement-count and encoded-byte reservations.
-    checkSchemaTransaction(statements);
+    try {
+      checkSchemaTransaction(statements);
+    } catch (error) {
+      if (!(error instanceof GridsDbError) || error.code !== "schema") throw error;
+      throw new GridsDbError(
+        "file cleanup for this base exceeds the storage request budget; remove file fields or shorten their names",
+        "file_collection_budget",
+      );
+    }
     const results = (await this.store.transaction(statements)).slice(2, -2);
     const result = results.at(-2)?.data?.[0];
     this.fileCleanupBudget(result);

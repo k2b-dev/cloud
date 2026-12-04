@@ -113,7 +113,8 @@ test("file collection reserves the complete write envelope and refuses before an
   try {
     const base = new GridsBase(store, { version: 1, tables }, frozenClock());
     await expect(base.collectUnusedFiles(anna, { olderThan: input.cutoff, maxBytes: input.maxBytes })).rejects.toMatchObject({
-      code: "schema",
+      code: "file_collection_budget",
+      message: "file cleanup for this base exceeds the storage request budget; remove file fields or shorten their names",
     });
     expect(write).not.toHaveBeenCalled();
   } finally {
