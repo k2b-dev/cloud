@@ -37,7 +37,8 @@ for (const width of [1440, 390])
         await page.waitForFunction(() => window.__k2Mounted === true);
         await settled(page);
         const found = await page.evaluate(() => {
-          const [marked, plain] = [...document.querySelectorAll<HTMLElement>(".k2-list")];
+          const marked = document.querySelector<HTMLElement>('.k2-list[aria-label="Mit Treffern"]')!;
+          const plain = document.querySelector<HTMLElement>('.k2-list[aria-label="Ohne Treffer"]')!;
           const layout = (list: HTMLElement) =>
             [...list.querySelectorAll<HTMLElement>(".k2-row, .k2-row-title, .k2-row-l2, .k2-row-time, .k2-row-meta")].map((part) => {
               const box = part.getBoundingClientRect();
