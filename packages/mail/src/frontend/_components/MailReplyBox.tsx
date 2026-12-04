@@ -125,6 +125,7 @@ export default function MailReplyBox(props: {
   currentUserEmail: string | null;
   dateConfig: DateContext;
   canAdmin: boolean;
+  canCreateMessage?: boolean;
   mailboxRecipientSuggestions: boolean;
   calendarIntegrationAvailable: boolean;
   liveDictation: boolean;
@@ -1060,6 +1061,7 @@ export default function MailReplyBox(props: {
               dateConfig={props.dateConfig}
               canShareAttachments={props.canAdmin}
               canManageMailbox={props.canAdmin}
+              canCreateMessage={props.canCreateMessage}
               currentUserEmail={props.currentUserEmail}
               calendarIntegrationAvailable={props.calendarIntegrationAvailable}
               liveDictation={props.liveDictation}

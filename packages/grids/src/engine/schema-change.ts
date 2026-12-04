@@ -22,8 +22,11 @@ import { beginTableLifetime } from "./table-lifetimes";
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
 const NOW = "(SELECT now FROM grids_context WHERE id = 1)";
 const ACTOR = "(SELECT actor FROM grids_context WHERE id = 1)";
-/** rsql runs at most 100 statements in one transaction; context, schema and record take three. */
-const MAX_STATEMENTS = 97;
+/** rsql's SQL transaction API accepts at most 100 statement entries. */
+const TRANSACTION_STATEMENTS = 100;
+/** applySchema opens/closes context, inserts/rechecks the migration, and writes the schema. */
+const SCHEMA_FIXED_STATEMENTS = 5;
+const MAX_STATEMENTS = TRANSACTION_STATEMENTS - SCHEMA_FIXED_STATEMENTS;
 
 /** What one schema change does, table by table. */
 export type SchemaStep =
