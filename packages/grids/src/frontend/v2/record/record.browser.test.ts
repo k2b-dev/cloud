@@ -114,9 +114,13 @@ describe("Datensatz", () => {
     );
     const invoice = own.ids.get("re-mia")!;
     const customer = Number((await own.engine.get("rechnungen", invoice))!.kunde);
-    const other = (await own.engine.store.query("SELECT id FROM kunden ORDER BY id")).map((row) => Number(row.id)).find((id) => id !== customer)!;
+    const other = (await own.engine.store.query("SELECT id FROM kunden ORDER BY id"))
+      .map((row) => Number(row.id))
+      .find((id) => id !== customer)!;
     // a very long name, and one long word
-    await own.engine.update(anna, "kunden", customer, { name: "Aleksandra Wiśniewska-Kowalczyk, Ersatzteilversorgung und Werkstattkoordination Nord" });
+    await own.engine.update(anna, "kunden", customer, {
+      name: "Aleksandra Wiśniewska-Kowalczyk, Ersatzteilversorgung und Werkstattkoordination Nord",
+    });
     await own.engine.update(anna, "kunden", other, { name: "Kraftfahrzeugersatzteilgroßhandelsgesellschaft" });
     await own.engine.update(anna, "rechnungen", invoice, { empfaenger: other });
     for (const view of [phone, { ...phone, width: 320, name: "320" }]) {
@@ -132,7 +136,9 @@ describe("Datensatz", () => {
           const parts = await value.evaluate((dd, name) => {
             const box = (element: Element | null) => {
               const rect = element?.getBoundingClientRect();
-              return rect ? { top: rect.top, middle: rect.top + rect.height / 2, left: rect.left, right: rect.right, height: rect.height } : undefined;
+              return rect
+                ? { top: rect.top, middle: rect.top + rect.height / 2, left: rect.left, right: rect.right, height: rect.height }
+                : undefined;
             };
             const words = dd.querySelector(".gv-ref");
             const range = document.createRange();
