@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { GridsBase } from "./base";
 import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
 import { tablePage } from "./page";
@@ -60,7 +60,11 @@ export function pageSuite(host: Host) {
       expect((await tablePage(base, "invoice", {})).reversals).toEqual({});
       await base.finalise(ben, "invoice", reversal);
       const numberOf = async (id: number) => String((await base.get("invoice", id))!.number);
+      // the reversals ride in the page's one statement, beside its rows and titles
+      const statements = spyOn(base.store, "query");
       const page = await tablePage(base, "invoice", {});
+      expect(statements).toHaveBeenCalledTimes(1);
+      statements.mockRestore();
       expect(page.reversals).toEqual({ [original]: await numberOf(reversal), [reversal]: await numberOf(original) });
       // each side alone on a page still names the other
       const only = (id: number) => tablePage(base, "invoice", { filters: [{ field: "id", in: [id] }] });
