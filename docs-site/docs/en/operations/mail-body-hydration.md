@@ -73,12 +73,24 @@ No mailbox uses JMAP yet; only tests call the JMAP path. For a JMAP account,
 Mail streams each message source from the server into the same parser and
 takes the same turns, priorities, and five attempts. Two JMAP messages with
 identical sources stay two messages: Mail may store the source once, but it
-never merges them into one message as it can for two IMAP copies.
+never merges them into one message as it can for two IMAP copies. A JMAP body
+download waits for the account's rate-limit pause, as the account's sync does,
+and a refused login or account stops both until the connection is checked again.
+When the server has no source for a message, Mail asks the account's sync to
+check whether the message is gone.
+
 An unavailable account fails with `JMAP_ACCOUNT_UNAVAILABLE`; its reason is
-logged and the requested message’s job retries with its existing backoff. Invalid
-Session origins,
-download templates and redirects also end the batch without consuming message
-attempts.
+logged and the requested message's job retries with its existing backoff. Invalid
+Session origins, download templates and redirects also end the batch without
+consuming message attempts.
+
+JMAP body selection uses the hydration queue index. When the newest pending
+bodies are readable, selection examines roughly one batch. If many bodies ahead
+of them are unreadable, it can examine the whole pending backlog before finding
+a readable batch. The integration plan with 79,980 unreadable bodies before
+20 readable ones inspected 80,001 body and reference rows and took about 597 ms;
+this measurement is not a request-time guarantee. Selection keeps the rights
+filter before its limit so older readable bodies remain eligible.
 
 ## Text missing from a complete message
 
