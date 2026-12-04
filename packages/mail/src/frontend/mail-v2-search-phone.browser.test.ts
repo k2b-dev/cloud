@@ -305,6 +305,27 @@ describe("Mail's search on a phone", () => {
     }
   }, 90_000);
 
+  // Another route brings its own search also when its search is the same as before (none here): words typed but not
+  // sent go, as they go when the search changes. The folder opens through the sidebar's link, as the phone menu opens it.
+  test("another folder with the same empty search takes the words typed but not sent", async () => {
+    const phone = await openPhone();
+    try {
+      await tapField(phone);
+      const typed: Typed = { value: "", caret: 0 };
+      await typeKeys(phone, typed, "Holz", () => 40);
+      await phone.page.locator('[data-k2-part="Nav"] a[href*="folder=Sent1"]').first().dispatchEvent("click");
+      await phone.page.waitForURL((url) => url.searchParams.get("folder") === "Sent1");
+      await phone.answered();
+      await settled(phone.page);
+      await viewTransitionEnded(phone.page);
+      expect(new URL(phone.page.url()).searchParams.has("q")).toBe(false);
+      const state = await fieldState(phone.page);
+      expect({ value: state.value, same: state.same }).toEqual({ value: "", same: true });
+    } finally {
+      await finish(phone);
+    }
+  }, 90_000);
+
   test.skipIf(browserName !== "chromium")(
     "an input method composing while the field's own search answers keeps its composition and the caret",
     async () => {

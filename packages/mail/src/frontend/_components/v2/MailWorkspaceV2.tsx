@@ -111,15 +111,20 @@ export default function MailWorkspaceV2(props: {
   const formatCount = (count: number) => count.toLocaleString(locale());
   const requestUrl = () => mailRouteUrl(c().requestPath());
   const [search, setSearch] = createSignal(c().data.query);
-  /** The search the field sent last with Enter, while it is on its way. */
-  let sent: { query: string } | null = null;
-  // The field shows the page's search: another mailbox, folder or view, Back and Forward bring their own text. The
-  // field's own search is no newer intent than the words typed while it was on its way: they stay, and the caret too.
+  /** The address of the search the field sent last with Enter, while it is on its way. */
+  let sent: { route: string } | null = null;
+  const routeKey = (href: string) => {
+    const url = mailRouteUrl(href);
+    return `${url.pathname}${url.search}`;
+  };
+  // The field shows the page's search: each route the page takes (another mailbox, folder or view, Back and Forward)
+  // brings its own text, also one with the same search, and words typed but not sent go. Only the field's own search is
+  // no newer intent than the words typed while it was on its way: they stay, and the caret too.
   createComputed(
     on(
-      () => c().data.query,
-      (query) => {
-        const own = query === sent?.query;
+      () => [c().requestPath(), c().data.query] as const,
+      ([route, query]) => {
+        const own = sent !== null && routeKey(route) === sent.route;
         sent = null;
         if (!own) setSearch(query);
       },
@@ -248,10 +253,11 @@ export default function MailWorkspaceV2(props: {
     if (event.key !== "Enter" || isComposingKey(event)) return;
     event.preventDefault();
     const query = search().trim();
-    const request = { query };
+    const href = query ? buildMailSearchHref(requestUrl(), { q: query }) : buildMailListHref(requestUrl(), true);
+    const request = { route: routeKey(href) };
     sent = request;
     void c()
-      .openWorkspaceHref(query ? buildMailSearchHref(requestUrl(), { q: query }) : buildMailListHref(requestUrl(), true))
+      .openWorkspaceHref(href)
       // failed, or the page already showed it: nothing of the field's is on its way anymore
       .finally(() => {
         if (sent === request) sent = null;
