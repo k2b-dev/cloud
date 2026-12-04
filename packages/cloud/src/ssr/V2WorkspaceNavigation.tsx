@@ -221,9 +221,7 @@ export default function V2WorkspaceNavigation(props: V2WorkspaceNavigationProps)
     const items = menuDeeds(click)(own.items, "page");
     // the head's hosted "…" itself opens from the bar, with every entry as the head holds it
     const open = (anchor: HTMLElement) => {
-      const hosted = islandMenu(hostedMenus(), island);
-      hosted?.open(anchor);
-      return hosted !== undefined;
+      return islandMenu(hostedMenus(), island)?.open(anchor);
     };
     return { label: own.label, items, open, run: (action) => click.get(action)?.() };
   });

@@ -85,13 +85,24 @@ for (const page of pages) {
       expect(await dots(tab)).toEqual([`shell: ${page.label}`]);
       await tab.locator('.layout-header [aria-label="Apps öffnen"]').first().waitFor({ state: "visible" });
       await shoot(tab, `phone-page-menu-${page.shot}-390`);
-      await tab.locator(".layout-header").getByRole("button", { name: page.label, exact: true }).click();
+      const bar = tab.locator(".layout-header").getByRole("button", { name: page.label, exact: true });
+      await bar.click();
       await tab.getByRole("menuitem").first().waitFor({ state: "visible" });
       const shown = await entries(tab);
       expect(shown).toHaveLength(page.entries.length);
       for (const [index, entry] of page.entries.entries()) expect(shown[index]).toStartWith(entry);
+      // the bar's "…" says that the head's menu is open, and names it
+      const named = await bar.evaluate((button) => {
+        const id = button.getAttribute("aria-controls");
+        const menu = id ? document.getElementById(id) : null;
+        return { expanded: button.getAttribute("aria-expanded"), role: menu?.getAttribute("role"), shows: menu?.checkVisibility() };
+      });
+      expect(named).toEqual({ expanded: "true", role: "menu", shows: true });
       await shoot(tab, `phone-page-menu-${page.shot}-390-open`);
       await tab.keyboard.press("Escape");
+      // closed again, with the focus back on the bar's "…"
+      await tab.locator('.layout-header [data-k2-host-menu-button][aria-expanded="false"]').filter({ visible: true }).waitFor();
+      await tab.waitForFunction(() => document.activeElement?.hasAttribute("data-k2-host-menu-button") === true);
       await expectClean(tab);
       expect(errors).toEqual([]);
     } finally {

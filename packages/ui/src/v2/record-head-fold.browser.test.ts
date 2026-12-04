@@ -198,7 +198,7 @@ const hostedPage = async (run: (page: Page) => Promise<void>) => {
   const errors = pageErrors(page);
   try {
     await page.setContent(
-      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:48px 0 0;display:flex}.ti{display:inline-block;width:1em;height:1em}</style></head><body class="k2-ui" data-k2-host-menu><button data-k2-host-menu-button aria-label="Bar">…</button><div id="root"></div></body></html>`,
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:48px 0 0;display:flex}.ti{display:inline-block;width:1em;height:1em}</style></head><body class="k2-ui" data-k2-host-menu><button data-k2-host-menu-button aria-label="Bar">…</button><input id="suche" aria-label="Suche"><div id="root"></div></body></html>`,
     );
     await page.evaluate((name) => {
       window.__foldName = name;
@@ -272,7 +272,7 @@ test(`a hosted "…" that has left the head opens from the host's button with ev
     await page.getByRole("button", { name: "Bar" }).click();
     await settled(page);
     const menu = await opened(page);
-    expect(menu.entries.map((entry) => entry.name)).toEqual([...top.folded, "Später", "Andere Zeit …", "Löschen"]);
+    expect(menu.entries.map((entry) => entry.name)).toEqual([...top.folded, "Später", "Andere Zeit …", "Löschen", "Suchen"]);
     expect(menu.focusIn).toBe(true);
     // the submenu holds its entries, the one that cannot be chosen still cannot
     await page.getByRole("menuitem", { name: "Später" }).click();
@@ -305,6 +305,34 @@ test(`a hosted "…" that has left the head opens from the host's button with ev
     }
     expect((await row(page, ".k2-ohead-top")).folded).toContain(standing!);
     expect(await focusName(page)).toBe("Bar");
+  });
+}, 30_000);
+
+// A press on the host's button need not focus it (Safari): the focus stays where it was, here in a search field, as the
+// menu opens. As the menu closes, the focus still goes to the host's button, not back into that field; an entry that
+// moves the focus on purpose keeps it where it put it.
+test(`a hosted menu opened while another element has the focus gives the focus to the host's button as it closes`, async () => {
+  await hostedPage(async (page) => {
+    await page.setViewportSize({ width: 600, height: 800 });
+    await settled(page);
+    const search = page.getByRole("textbox", { name: "Suche" });
+    await search.focus();
+    await page.evaluate(() => window.__openHosted?.());
+    await settled(page);
+    expect((await opened(page)).focusIn).toBe(true);
+    await closeAll(page);
+    expect(await focusName(page)).toBe("Bar");
+
+    // as a popover (a sheet holds the page inert while it is open, so no entry can focus anything there)
+    await page.setViewportSize({ width: 1440, height: 800 });
+    await settled(page);
+    await search.focus();
+    await page.evaluate(() => window.__openHosted?.());
+    await settled(page);
+    await page.getByRole("menuitem", { name: "Suchen" }).click();
+    await settled(page);
+    expect((await opened(page)).open).toBe(false);
+    expect(await focusName(page)).toBe("Suche");
   });
 }, 30_000);
 

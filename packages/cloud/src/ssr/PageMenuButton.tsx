@@ -31,6 +31,17 @@ export default function PageMenuButton() {
   const label = () => menu()?.label || t().pageMenu;
   const [open, setOpen] = createSignal(false);
   let button: HTMLElement | undefined;
+  // While the page's hosted "…" is open, this button says so and names that menu; `Dropdown.Trigger` writes both
+  // attributes only as its own list opens or closes, which stays closed meanwhile.
+  const showHosted = (element: HTMLElement, hosted: { menu: string; closed: Promise<void> }) => {
+    const own = element.getAttribute("aria-controls");
+    element.setAttribute("aria-expanded", "true");
+    element.setAttribute("aria-controls", hosted.menu);
+    void hosted.closed.then(() => {
+      element.setAttribute("aria-expanded", String(open()));
+      if (own) element.setAttribute("aria-controls", own);
+    });
+  };
   return (
     <Dropdown.Root
       class="layout-header-page-menu"
@@ -40,7 +51,8 @@ export default function PageMenuButton() {
       open={open()}
       onOpenChange={(next) => {
         // the page's own hosted "…" opens against this button, if the page has one; else this menu
-        if (next && button && menu()?.open?.(button)) return;
+        const hosted = next && button ? menu()?.open?.(button) : undefined;
+        if (hosted && button) return showHosted(button, hosted);
         setOpen(next);
       }}
     >

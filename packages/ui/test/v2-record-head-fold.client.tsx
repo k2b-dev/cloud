@@ -14,12 +14,18 @@ declare global {
     __foldHosted?: boolean;
     /** How many hosted "…" the page has (`hostedMenus`). */
     __hostedCount?: () => number;
+    /** Opens the hosted "…" against the host's button without focusing it, as a press in Safari does. */
+    __openHosted?: () => void;
   }
 }
 window.__hostedCount = () => hostedMenus().length;
+window.__openHosted = () => {
+  const button = document.querySelector<HTMLElement>("[data-k2-host-menu-button]");
+  if (button) void hostedMenus()[0]?.open(button);
+};
 // a host's button (`data-k2-host-menu-button`) that stands in for the hosted "…": it opens that menu against itself
 document.querySelector<HTMLElement>("[data-k2-host-menu-button]")?.addEventListener("click", (event) => {
-  if (event.currentTarget instanceof HTMLElement) hostedMenus()[0]?.open(event.currentTarget);
+  if (event.currentTarget instanceof HTMLElement) void hostedMenus()[0]?.open(event.currentTarget);
 });
 
 // A record's head with more deeds than fit beside a long name (src/v2/record-head-fold.browser.test.ts), in a pane whose
@@ -56,6 +62,8 @@ render(
                             { label: "Später", icon: "clock", items: [{ label: "Morgen" }, { label: "Gesperrt", disabled: true }] },
                             { label: "Andere Zeit …", panel: menuPanel(() => <p>Kalender</p>) },
                             { label: "Löschen", icon: "trash" },
+                            // an entry that moves the focus on purpose keeps it where it put it
+                            { label: "Suchen", icon: "search", onClick: () => document.querySelector<HTMLElement>("#suche")?.focus() },
                           ]
                         : [{ label: "Löschen", icon: "trash" }]
                     }

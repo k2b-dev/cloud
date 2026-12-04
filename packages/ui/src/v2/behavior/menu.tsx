@@ -65,9 +65,11 @@ export type MenuLevelParts = {
   toggleQuietly: (event: Event) => void;
   /**
    * Opens the menu against another element than its button, with the focus on its first entry: for a host's button
-   * that stands in for a button that has left the page (`Menu hosted`).
+   * that stands in for a button that has left the page (`Menu hosted`). As it closes, the focus goes to that element,
+   * also where the press never gave it the focus (Safari), unless an entry moved it on purpose. Gives the id of the
+   * open menu, for the element to name it (`aria-controls`), and a promise that resolves once it closes.
    */
-  openAt: (anchor: HTMLElement) => void;
+  openAt: (anchor: HTMLElement) => { menu: string; closed: Promise<void> };
 };
 
 /** The receivers of a menu's choices, by the name of their radio group; one for a menu and its submenus. */
@@ -128,7 +130,13 @@ const entriesHoldStill = (element: HTMLElement) => {
 
 const levelParts = (handle: MenuHandle, choices: Choices): MenuLevelParts => {
   handle.instance.use(menuCheckable);
-  const Content = popupComponent(handle, "content");
+  // Core returns the focus to the element that had it as the menu opened, else to the menu's button. Opened by
+  // `openAt`, the element it opened against is the open's payload (each open sets its own) and the focus goes there.
+  const opener = () => {
+    const anchor = handle.api.getPayload();
+    return anchor instanceof HTMLElement ? anchor : undefined;
+  };
+  const Content = popupComponent(handle, "content", () => ({ finalFocus: opener }));
   return {
     Trigger: slotComponent(handle, "trigger", "button"),
     Popup: (props) => (
@@ -180,7 +188,11 @@ const levelParts = (handle: MenuHandle, choices: Choices): MenuLevelParts => {
       // opened as by hovering: core's popup then places no focus of its own either (a touch would focus the menu)
       else handle.api.show({ focus: "none", event, by: "hover", reason: "trigger-press" });
     },
-    openAt: (anchor) => void handle.api.show({ anchor, by: "keyboard", reason: "imperative" }),
+    openAt: (anchor) => {
+      const closed = handle.api.show({ anchor, payload: anchor, by: "keyboard", reason: "imperative" }).then(() => undefined);
+      // the id core gives the menu, which its own button names while it is open
+      return { menu: `${handle.api.id}-content`, closed };
+    },
   };
 };
 

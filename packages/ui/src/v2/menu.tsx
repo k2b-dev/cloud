@@ -724,7 +724,7 @@ const MenuRoot = (incoming: MenuRootProps) => {
   onMount(() => {
     if (fold && trigger && iconOnly() && props.icon === undefined) onCleanup(fold.offer(trigger));
   });
-  // a hosted "…" opens from the host's own "…" too; the focus goes back there as it closes, as to any button that opened it
+  // a hosted "…" opens from the host's own "…" too; the focus goes there as it closes (`openAt`)
   onMount(() => {
     const own = trigger;
     if (!props.hosted || !own) return;
@@ -893,9 +893,11 @@ export type HostedMenu = {
   /**
    * Opens the menu itself, with every entry as in the head (the head's folded buttons first, submenus, ticks, choices
    * and panels), against the host's own "…", with the focus on its first entry; on the phone as a sheet. As it
-   * closes, the focus goes back to that "…".
+   * closes, the focus goes to that "…", unless an entry moved it on purpose. Gives the menu's id and a promise that
+   * resolves once it closes, so the host's "…" names the menu (`aria-controls`) and says it is open (`aria-expanded`)
+   * for exactly as long.
    */
-  open: (anchor: HTMLElement) => void;
+  open: (anchor: HTMLElement) => { menu: string; closed: Promise<void> };
 };
 const hosted = new Set<HostedMenu>();
 /**

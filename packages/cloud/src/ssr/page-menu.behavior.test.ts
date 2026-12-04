@@ -85,7 +85,12 @@ test("the bar's button opens the page's hosted menu against itself, and its own 
     import("./PageMenuButton"),
   ]);
   const owner = snapshot({ label: "Projekt Nord", items: [] });
-  const open = mock((_anchor: HTMLElement) => true);
+  let close = () => {};
+  const closed = new Promise<void>((resolve) => {
+    close = resolve;
+  });
+  type Opened = { menu: string; closed: Promise<void> } | undefined;
+  const open = mock((_anchor: HTMLElement): Opened => ({ menu: "hosted-menu", closed }));
   window.__cloudWorkspaceNavigation = {
     owner,
     label: "Projekt Nord",
@@ -96,19 +101,28 @@ test("the bar's button opens the page's hosted menu against itself, and its own 
   try {
     const button = dom.root.querySelector<HTMLButtonElement>("[data-k2-host-menu-button]");
     expect(button).not.toBeNull();
+    const own = button?.getAttribute("aria-controls");
+    expect(own).toBeTruthy();
     button?.click();
     await dom.settlePopupTimers();
     expect(open).toHaveBeenCalledTimes(1);
     // against the bar's own button
     expect(open.mock.calls[0]?.[0]?.outerHTML).toBe(button?.outerHTML);
-    // the bar's own list stays closed
+    // while the hosted menu is open, the button says so and names it; its own list stays closed
+    expect(button?.getAttribute("aria-expanded")).toBe("true");
+    expect(button?.getAttribute("aria-controls")).toBe("hosted-menu");
+    // the hosted menu closes (Escape, a choice): the button is closed again and names its own list
+    close();
+    await dom.settlePopupTimers();
     expect(button?.getAttribute("aria-expanded")).toBe("false");
+    expect(button?.getAttribute("aria-controls")).toBe(own ?? "");
     // the page has no hosted "…" (`open` says so): the bar's own list opens
-    open.mockImplementation(() => false);
+    open.mockImplementation(() => undefined);
     button?.click();
     await dom.settlePopupTimers();
     expect(open).toHaveBeenCalledTimes(2);
     expect(button?.getAttribute("aria-expanded")).toBe("true");
+    expect(button?.getAttribute("aria-controls")).toBe(own ?? "");
     expect(document.querySelector('[role="menu"]')?.textContent).toContain("Archivieren");
   } finally {
     dispose();
@@ -128,7 +142,7 @@ test("the page's hosted menu is the one of its own island, not of an island nest
   document.body.append(page);
   const loose = document.createElement("button");
   document.body.append(loose);
-  const menus = [inNested, inPage, loose].map((trigger) => ({ trigger, open: () => {} }));
+  const menus = [inNested, inPage, loose].map((trigger) => ({ trigger, open: () => ({ menu: "", closed: Promise.resolve() }) }));
   expect(islandMenu(menus, page)?.trigger).toBe(inPage);
   expect(islandMenu(menus, nested)?.trigger).toBe(inNested);
   expect(islandMenu(menus, document.body)?.trigger).toBe(loose);

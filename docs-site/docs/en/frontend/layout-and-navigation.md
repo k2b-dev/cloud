@@ -321,8 +321,10 @@ button opens the head's own menu (`hostedMenus` of `@k2b/ui/v2`), on a phone
 as a sheet. It holds the same entries as in the head: when a long title leaves
 no room for the head's buttons, those buttons come first, then a line, then the
 page's own entries, with their submenus, ticks, choices, in-place links and
-panels such as a date picker. As the menu closes, the focus goes back to the
-bar's button. A head button that folds while it has the focus, or the head's
+panels such as a date picker. While it is open, the bar's button says so
+(`aria-expanded`) and names that menu. As the menu closes, the focus goes to
+the bar's button, also when the press did not focus it, unless an entry moved
+the focus on purpose. A head button that folds while it has the focus, or the head's
 menu button as it leaves the head with the focus, hands the focus to the bar's
 button too. Only a hosted menu of the page's own island opens there; before the
 island runs, the bar lists the `menu` entries that came with the page. On wider

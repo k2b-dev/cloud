@@ -7,9 +7,10 @@ export type PageMenu = {
   items: readonly NavigationItem[];
   /**
    * Opens the page's own hosted "…" (`Menu hosted`, `hostedMenus` of `@k2b/ui/v2`) against the bar's button, with every
-   * entry as its head holds it; `false` where the page has none. Only in the browser, never in the page's snapshot.
+   * entry as its head holds it: the id of the open menu and a promise that resolves once it closes; `undefined` where
+   * the page has none. Only in the browser, never in the page's snapshot.
    */
-  open?: (anchor: HTMLElement) => boolean;
+  open?: (anchor: HTMLElement) => { menu: string; closed: Promise<void> } | undefined;
   run: (action: string) => void;
 };
 export type WorkspaceNavigationState = { navigation: NavigationController; label: string; owner: Element; menu?: PageMenu };
