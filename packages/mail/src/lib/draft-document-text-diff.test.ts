@@ -47,6 +47,10 @@ for (const { label, before, next } of [
   test(`realistic medium edits accept ${label}`, () => result(before, next));
 }
 
+test("a complete 201-character replacement exceeds the measured search budget", () => {
+  expect(() => compileDraftTextChanges("a".repeat(201), "b".repeat(201))).toThrow("editing budget");
+});
+
 test("a genuinely large scattered change is refused", () => {
   const before = Array.from({ length: 2048 }, (_, i) => `Item ${i}: status x, details unchanged.\n`).join("");
   expect(() => compileDraftTextChanges(before, before.replaceAll("status x", "status y"))).toThrow("editing budget");

@@ -152,13 +152,13 @@ test("a 200-character external replacement merges with a peer's retained text", 
   try {
     Y.applyUpdate(peer, Y.encodeStateAsUpdate(own));
     const vector = Y.encodeStateVector(own);
-    peer.getText(DRAFT_BODY).insert(before.length, "Peer footer");
+    peer.getText(DRAFT_BODY).delete(before.indexOf("remaining "), "remaining ".length);
     spliceDraftText(own.getText(DRAFT_BODY), next);
     const ownUpdate = Y.encodeStateAsUpdate(own, vector),
       peerUpdate = Y.encodeStateAsUpdate(peer, vector);
     Y.applyUpdate(own, peerUpdate);
     Y.applyUpdate(peer, ownUpdate);
-    expect(readDraftDocument(own).body).toBe(next + "Peer footer");
+    expect(readDraftDocument(own).body).toBe(next.replace("remaining ", ""));
     expect(readDraftDocument(peer)).toEqual(readDraftDocument(own));
   } finally {
     own.destroy();
