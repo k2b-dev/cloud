@@ -155,9 +155,10 @@ const DialogRoot = (incoming: DialogProps) => {
     keeping?.disconnect();
     // the slot draws no box of its own (`display: contents`): its bar is the foot's box
     const bar = element.firstElementChild ?? element;
-    const box = element.parentElement;
+    // the dialog itself: read when it is measured, as this ref runs before the foot stands in it
+    const dialogOf = () => element.parentElement;
     const words = () => bar.querySelector(".k2-dialog-status")?.textContent ?? null;
-    // layout heights, as the observer reports them: an opening dialog's scale does not change them
+    // layout heights, as the observer reports them (and `offsetHeight`): an opening dialog's scale does not change them
     const heights = new Map<Element, number>();
     // the dialog, the foot, the content and the status's words while no status change is kept
     let rest: { dialog: number; foot: number; body: number; words: string | null } | undefined;
@@ -165,8 +166,8 @@ const DialogRoot = (incoming: DialogProps) => {
     const release = () => {
       kept = false;
       if (body) body.style.height = "";
-      box?.style.removeProperty("margin-top");
-      box?.style.removeProperty("margin-bottom");
+      dialogOf()?.style.removeProperty("margin-top");
+      dialogOf()?.style.removeProperty("margin-bottom");
     };
     const fit = (content: HTMLElement, dialog: HTMLElement, at: NonNullable<typeof rest>, grown: number) => {
       const sheet = dialog.getAttribute("data-presentation") === "sheet";
@@ -196,6 +197,7 @@ const DialogRoot = (incoming: DialogProps) => {
     keeping = new ResizeObserver((entries) => {
       for (const entry of entries) heights.set(entry.target, entry.borderBoxSize[0]?.blockSize ?? 0);
       const footNow = heights.get(bar);
+      const box = dialogOf();
       if (!body || !box || props.stage || footNow === undefined) return;
       const grown = rest ? footNow - rest.foot : 0;
       if (rest && Math.abs(grown) >= 0.5 && (kept || words() !== rest.words)) {
@@ -205,10 +207,9 @@ const DialogRoot = (incoming: DialogProps) => {
       }
       // the status takes its first room again: the dialog and its content get their own height back
       if (kept) return release();
-      rest = { dialog: heights.get(box) ?? 0, foot: footNow, body: heights.get(body) ?? 0, words: words() };
+      rest = { dialog: box.offsetHeight, foot: footNow, body: heights.get(body) ?? 0, words: words() };
     });
     if (body) keeping.observe(body);
-    if (box) keeping.observe(box);
     keeping.observe(bar);
   };
   return (
