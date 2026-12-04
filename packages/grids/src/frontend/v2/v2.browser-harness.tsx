@@ -129,7 +129,7 @@ render(
 performance.mark("grids-render-end");
 
 // The shell's islands do not load in these pictures. Where the page gives the phone bar its menu "…" (the test marks the
-// shell, as the page's server render does), the shell's own button runs, as its island does in Cloud.
+// shell, as the page's server render does), the shell's own button runs, as its island does on a v2 page in Cloud.
 const pageMenuSlot = document.querySelector(".layout-shell-content[data-page-menu] .layout-header-page-menu");
 if (pageMenuSlot) {
   const own = document.createElement("span");
@@ -138,7 +138,7 @@ if (pageMenuSlot) {
   render(
     () => (
       <LocaleProvider locale="de">
-        <PageMenuButton />
+        <PageMenuButton hostsMenu />
       </LocaleProvider>
     ),
     own,

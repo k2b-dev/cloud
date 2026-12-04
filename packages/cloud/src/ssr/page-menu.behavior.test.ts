@@ -97,7 +97,7 @@ test("the bar's button opens the page's hosted menu against itself, and its own 
     navigation: createNavigation({ items: () => [] }),
     menu: { label: "Weitere Aktionen", items: [{ id: "page:1", label: "Archivieren", action: "page:1" }], open, run: () => {} },
   };
-  const dispose = render(() => createComponent(PageMenuButton, {}), dom.root);
+  const dispose = render(() => createComponent(PageMenuButton, { hostsMenu: true }), dom.root);
   try {
     const button = dom.root.querySelector<HTMLButtonElement>("[data-k2-host-menu-button]");
     expect(button).not.toBeNull();

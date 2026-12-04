@@ -20,7 +20,10 @@ export const pageMenuEntries = (menu: PageMenu | undefined): DropdownAction[] =>
  * head's "…" is `Menu hosted` opens that very menu here (`PageMenu.open`): the head's folded deeds first, then its own
  * entries, with their submenus, ticks, choices and panels, as the head's "…" holds them on a wide screen.
  */
-export default function PageMenuButton() {
+export default function PageMenuButton(props: {
+  /** The page is built with `@k2b/ui/v2`: its head's hosted "…" may stand here (`data-k2-host-menu-button`). */
+  hostsMenu?: boolean;
+}) {
   const locale = useLocale();
   const t = () => platformMessages.resolve([locale()]).t;
   const [menu, setMenu] = createSignal<PageMenu | undefined>();
@@ -60,7 +63,7 @@ export default function PageMenuButton() {
       <Dropdown.Trigger
         iconOnly
         label={label()}
-        data-k2-host-menu-button=""
+        data-k2-host-menu-button={props.hostsMenu ? "" : undefined}
         ref={(element: HTMLButtonElement) => {
           button = element;
         }}
