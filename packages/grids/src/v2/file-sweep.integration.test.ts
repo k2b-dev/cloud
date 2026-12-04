@@ -7,7 +7,7 @@ import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { app } from "../config";
 import { GridsBase } from "../engine/base";
-import { FILE_STAGING_IDLE_MS } from "../engine/files";
+import { FILE_CHUNK, FILE_STAGING_IDLE_MS } from "../engine/files";
 import type { BaseSchema } from "../engine/model";
 import { RsqlHost } from "../engine/rsql-store";
 import type { BaseStore } from "../engine/store";
@@ -134,11 +134,7 @@ describe("Grids scheduled attachment cleanup", () => {
         duplicate: (id) => base.store.duplicate(id),
       };
       const perBase = await meter.during(() =>
-        sweepBaseFiles(
-          measured,
-          { signal: new AbortController().signal, heartbeat: async () => {} },
-          { olderThan: cutoff, maxBytes: 1, maxBaseBytes: 64 * 1024 * 1024 },
-        ),
+        sweepBaseFiles(measured, { signal: new AbortController().signal, heartbeat: async () => {} }, { olderThan: cutoff, maxBytes: 1 }),
       );
       expect(perBase).toEqual([]);
       expect({ reads, turns }).toEqual({ reads: 1, turns: [9, 8] }); // schema read, staging turn, header turn
@@ -245,6 +241,41 @@ describe("Grids scheduled attachment cleanup", () => {
     } finally {
       await writeKey("grids.max_file_size_mb", 10);
       await invalidateSettingsCache(["grids.max_file_size_mb"]);
+      await sql`DELETE FROM grids.v2_bases`;
+    }
+  });
+  sweepTest("lowering the quota for new bases does not prevent cleanup of a larger existing file", async () => {
+    const object = `files-sweep-existing-quota-${database!.name}`;
+    objects.push(object);
+    const base = await GridsBase.create(host, object, schema, () => old);
+    await sql`INSERT INTO grids.v2_bases (id, name, object) VALUES (${idOf(5)}::uuid, 'Existing quota', ${object})`;
+    const bytes = new Uint8Array(1_048_577).fill(1);
+    const sha256 = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+    const chunks = Math.ceil(bytes.length / FILE_CHUNK);
+    for (let n = 0; n < chunks; n++)
+      await base.stageFileChunk(actor, {
+        sha256,
+        n,
+        bytes: bytes.subarray(n * FILE_CHUNK, (n + 1) * FILE_CHUNK),
+        maxBytes: bytes.length,
+      });
+    await base.publishFile(actor, {
+      sha256,
+      type: "application/octet-stream",
+      size: bytes.length,
+      chunks,
+      uploadId: (await base.readFileUpload(sha256))!.uploadId,
+    });
+    const previous = await app.settings.get("grids.v2_base_bytes");
+    await writeKey("grids.v2_base_bytes", 1_048_576); // valid minimum, applies only to newly created bases
+    await invalidateSettingsCache(["grids.v2_base_bytes"]);
+    try {
+      await sweepV2Files({ signal: new AbortController().signal, heartbeat: async () => {} }, now);
+      expect(await base.readFile(sha256)).toBeNull();
+      expect(await base.readFileChunk(sha256, 0)).toBeNull();
+    } finally {
+      await writeKey("grids.v2_base_bytes", previous);
+      await invalidateSettingsCache(["grids.v2_base_bytes"]);
       await sql`DELETE FROM grids.v2_bases`;
     }
   });

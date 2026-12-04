@@ -150,6 +150,9 @@ const resourceReaders: Record<string, string> = {
 test("container targets stay out of Grids input and flat tools use the fixed type", () => {
   const manifest = compileCapabilityManifest("grids", gridsCapabilities);
   expect(Object.fromEntries(manifest.actions.map((action) => [action.localId, action.target]))).toEqual({
+    "v2.record.create": "v2_base",
+    "v2.record.update": "v2_base",
+    "v2.record.finalize": "v2_base",
     "document.create": "table",
     "record.atomic": "base",
     "record.close": "table",
@@ -505,6 +508,9 @@ describe("Grids capabilities", () => {
       "record.read",
       "table.read",
       "v2.base.read",
+      "v2.record.next-number",
+      "v2.record.read",
+      "v2.records.list",
       "view.read",
       "workflow.record-actions",
       "workflow.run.read",
@@ -521,6 +527,9 @@ describe("Grids capabilities", () => {
       "record.finalize",
       "record.update",
       "record.upsert-external",
+      "v2.record.create",
+      "v2.record.finalize",
+      "v2.record.update",
       "view.create",
       "workflow.record-action",
     ]);

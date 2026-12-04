@@ -14,6 +14,7 @@ import {
   type RecordRefusal,
   recordHistory,
   recordPage,
+  recordTitles,
   reverseRecord,
   updateRecord,
 } from "../v2/records";
@@ -97,6 +98,9 @@ const PageAnswer = z.object({
   titles: z.record(z.string(), z.record(z.string(), z.string())),
   people: z.record(z.string(), PersonSchema),
 });
+const TitlesAnswer = z.object({
+  items: z.array(z.object({ id: z.number(), title: z.union([z.string(), z.number(), z.null()]) })),
+});
 const TableParam = z.object({ id: z.string().uuid(), table: name });
 const RecordParam = TableParam.extend({ record: z.string().max(16) });
 const RecordErrorSchema = ErrorResponseSchema.extend({
@@ -154,6 +158,23 @@ const v2RecordsApi = new Hono<AuthContext>()
     async (c) => {
       const { id, table } = c.req.valid("param");
       return answer(c, await nextRecordNumber(id, table, caller(c)));
+    },
+  )
+  .get(
+    "/titles",
+    describeRoute({
+      tags: ["Grids v2:Record"],
+      summary: "Records by their titles, as a reference picker offers them: titles cut to 500 characters, in one answer (Read)",
+      responses: { 200: jsonResponse(TitlesAnswer, "Records by title, ordered by it; a table without a title, newest first"), ...errors },
+    }),
+    v("param", TableParam),
+    v(
+      "query",
+      z.object({ search: z.string().min(1).max(200).optional(), limit: z.coerce.number().int().min(1).max(1000).optional() }).strict(),
+    ),
+    async (c) => {
+      const { id, table } = c.req.valid("param");
+      return answer(c, await recordTitles(id, table, c.req.valid("query"), caller(c)));
     },
   )
   .get(
