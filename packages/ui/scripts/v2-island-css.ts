@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import postcss from "postcss";
 import selectorParser, { type Node, type Selector } from "postcss-selector-parser";
 import { v2Parts } from "./v2-parts";
@@ -329,6 +331,22 @@ const ruleSelectors = (selector: Selector, context: Context): string[] => {
 /** v2.css as it ships: every relation also holds through one island wrapper, except where an inner part needs none. */
 export const shippedV2Css = (css: string): string => transparentIslands(css, v2Parts());
 
+/**
+ * The sources of the shipped v2.css in order, relative to the package: v2.css through island wrappers, then the chart's
+ * own stylesheet as written, so a chart sizes and styles itself in a page that loads only v2.css.
+ */
+export const V2_SHEET_SOURCES = [
+  { path: "src/v2/v2.css", islands: true },
+  { path: "src/styles/chart.css", islands: false },
+] as const;
+
+/** The shipped v2.css of the package at `uiRoot`: its sources in order, one line break between them. */
+export const shippedV2Sheet = (uiRoot: string): string =>
+  V2_SHEET_SOURCES.map(({ path, islands }) => {
+    const css = readFileSync(resolve(uiRoot, path), "utf8");
+    return islands ? shippedV2Css(css) : css;
+  }).join("\n");
+
 /** A list of selectors as whole selectors that also hold through one island wrapper (see `ruleSelectors`). */
 const throughIslands = (list: string, parts: ReadonlySet<string>): string =>
   selectorParser()
@@ -343,7 +361,13 @@ const throughIslands = (list: string, parts: ReadonlySet<string>): string =>
  * The prelude of `@scope (roots) to (limits)` with its roots and limits through island wrappers, as a rule's selector:
  * a bar whose root crosses a wrapper (`.k2-scroll > solid-island > .k2-unsaved`) still starts its scope.
  */
-const scopePrelude = (params: string, parts: ReadonlySet<string>): string => {
+const scopePrelude = (params: string, parts: ReadonlySet<string>): string =>
+  scopeLists(params)
+    .map((list) => `(${throughIslands(list, parts)})`)
+    .join(" to ");
+
+/** The selector lists of an `@scope` prelude in order: the roots, then the limits after `to`. */
+export const scopeLists = (params: string): string[] => {
   const lists: string[] = [];
   let rest = params.trim();
   while (rest.startsWith("(")) {
@@ -357,13 +381,13 @@ const scopePrelude = (params: string, parts: ReadonlySet<string>): string => {
       }
     }
     if (end < 0) throw new Error(`v2-island-css: an unclosed @scope prelude: ${params}`);
-    lists.push(throughIslands(rest.slice(1, end), parts));
+    lists.push(rest.slice(1, end));
     rest = rest.slice(end + 1).trim();
     if (rest.startsWith("to")) rest = rest.slice(2).trim();
     else break;
   }
   if (rest) throw new Error(`v2-island-css: an @scope prelude this cannot read: ${params}`);
-  return lists.map((list) => `(${list})`).join(" to ");
+  return lists;
 };
 
 /** `css` with every relation also through one island wrapper; `parts`: the inner parts of primitives, which need none. */

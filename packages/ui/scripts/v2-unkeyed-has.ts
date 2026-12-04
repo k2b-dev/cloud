@@ -1,5 +1,6 @@
 import postcss from "postcss";
 import selectorParser, { type Node, type Selector } from "postcss-selector-parser";
+import { scopeLists } from "./v2-island-css";
 
 // WebKit files a `:has()` argument under a class, id, attribute or tag of its subject, the last compound of the
 // argument. An argument whose subject names none of them (`> *`, `> :not(.a)`, `> :is(.a, .b)`, `:focus-visible`) it
@@ -18,37 +19,54 @@ export const unkeyed = (argument: Selector): boolean => {
     .some((node) => node.type === "class" || node.type === "id" || node.type === "attribute" || node.type === "tag");
 };
 
-/** The style rules of a sheet in order, without the steps of keyframes. */
-export const styleRules = (css: string): postcss.Rule[] => {
-  const rules: postcss.Rule[] = [];
-  postcss.parse(css).walkRules((rule) => {
-    if (!(rule.parent?.type === "atrule" && /keyframes$/.test((rule.parent as postcss.AtRule).name))) rules.push(rule);
+/** The nodes of a sheet that hold selectors, in order: style rules (not the steps of keyframes) and `@scope` preludes. */
+export const selectorNodes = (css: string): (postcss.Rule | postcss.AtRule)[] => {
+  const nodes: (postcss.Rule | postcss.AtRule)[] = [];
+  postcss.parse(css).walk((node) => {
+    if (node.type === "atrule" && node.name.toLowerCase() === "scope") nodes.push(node);
+    if (node.type === "rule" && !(node.parent?.type === "atrule" && /keyframes$/i.test((node.parent as postcss.AtRule).name)))
+      nodes.push(node);
   });
-  return rules;
+  return nodes;
+};
+
+/** An argument's text with every run of whitespace between its parts made one space; strings and escapes stay. */
+const keyOf = (argument: Selector): string => {
+  const copy = argument.clone({});
+  const collapse = (text: string) => text.replace(/\s+/g, " ");
+  copy.walk((node: Node) => {
+    node.spaces.before = collapse(node.spaces.before);
+    node.spaces.after = collapse(node.spaces.after);
+    if (node.type === "combinator") node.value = collapse(node.value);
+  });
+  return String(copy).trim();
 };
 
 export type UnkeyedHas = { line: number; key: string; selector: string };
 
 /**
- * Every unkeyed `:has()` argument of a sheet, keyed by the argument's text with whitespace collapsed. `lines`: the
- * source line of each rule in order, for a sheet built from a source that keeps every rule in its place.
+ * Every unkeyed `:has()` argument of a sheet, in style rules and `@scope` preludes, keyed by the argument's text with
+ * whitespace collapsed. `lines`: the source line of each node of `selectorNodes` in order, for a sheet built from a
+ * source that keeps every rule in its place.
  */
 export const unkeyedHas = (css: string, lines?: readonly number[]): UnkeyedHas[] => {
   const found: UnkeyedHas[] = [];
-  styleRules(css).forEach((rule, index) => {
-    selectorParser((root) => {
-      for (const selector of root.nodes)
-        selector.walk((node: Node) => {
-          if (node.type !== "pseudo" || node.value.toLowerCase() !== ":has") return;
-          for (const argument of node.nodes as Selector[])
-            if (unkeyed(argument))
-              found.push({
-                line: lines?.[index] ?? rule.source?.start?.line ?? 0,
-                key: String(argument).trim().replace(/\s+/g, " "),
-                selector: String(selector).trim(),
-              });
-        });
-    }).processSync(rule.selector);
+  selectorNodes(css).forEach((node, index) => {
+    const lists = node.type === "rule" ? [node.selector] : scopeLists(node.params);
+    for (const list of lists)
+      selectorParser((root) => {
+        for (const selector of root.nodes)
+          selector.walk((pseudo: Node) => {
+            if (pseudo.type !== "pseudo" || pseudo.value.toLowerCase() !== ":has") return;
+            for (const argument of pseudo.nodes as Selector[])
+              if (unkeyed(argument))
+                found.push({
+                  line: lines?.[index] ?? node.source?.start?.line ?? 0,
+                  key: keyOf(argument),
+                  selector: String(selector).trim(),
+                });
+          });
+      }).processSync(list);
   });
   return found;
 };

@@ -2,14 +2,17 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { unkeyedHas } from "../../packages/ui/scripts/v2-unkeyed-has";
 import { rule } from "./v2-unkeyed-has";
 
-const run = async (css: string, baseline?: string, fix = false) => {
+const run = async (css: string, baseline?: string, fix = false, chart?: string) => {
   const root = await mkdtemp(join(tmpdir(), "cloud-v2-unkeyed-has-"));
   try {
     await mkdir(join(root, "packages/ui/src/v2"), { recursive: true });
+    await mkdir(join(root, "packages/ui/src/styles"), { recursive: true });
     await mkdir(join(root, "scripts/checks"), { recursive: true });
     await writeFile(join(root, "packages/ui/src/v2/v2.css"), css);
+    if (chart !== undefined) await writeFile(join(root, "packages/ui/src/styles/chart.css"), chart);
     if (baseline !== undefined) await writeFile(join(root, "scripts/checks/v2-unkeyed-has.baseline"), baseline);
     const found = await rule.run({ workspaceRoot: root, fix, flags: new Set() });
     const written = baseline === undefined ? "" : await readFile(join(root, "scripts/checks/v2-unkeyed-has.baseline"), "utf8");
@@ -60,4 +63,21 @@ test("the baseline holds known arguments with their reasons, and --fix removes t
   expect(fixed.written.split("\n").filter((line) => line && !line.startsWith("#"))).toEqual([
     ":focus-visible:where(:not(solid-island):not(solid-client)) # a reason",
   ]);
+});
+
+test("the roots and limits of an @scope prelude count like a rule's selector", async () => {
+  const css = [".a { color: red; }", "@scope (.b:has(> *)) to (.c:has(:focus-visible)) {", "  .d { color: red; }", "}"].join("\n");
+  expect((await run(css)).found).toEqual(["packages/ui/src/v2/v2.css:2", "packages/ui/src/v2/v2.css:2", "packages/ui/src/v2/v2.css:2"]);
+});
+
+test("the chart's stylesheet, which the shipped v2.css carries as written, counts at its own lines", async () => {
+  const chart = [".k2b-chart { color: red; }", ".k2-ui .k2b-chart:has(> *) { color: red; }"].join("\n");
+  expect((await run(".a:has(> .b) { color: red; }", undefined, false, chart)).found).toEqual(["packages/ui/src/styles/chart.css:2"]);
+});
+
+test("an argument's key collapses whitespace between its parts but keeps strings as written", () => {
+  const keys = unkeyedHas(
+    ['.a:has(>\n    :not([title="a  b"])) { color: red; }', '.a:has(> :not([title="a b"])) { color: red; }'].join("\n"),
+  ).map((found) => found.key);
+  expect(keys).toEqual(['> :not([title="a  b"])', '> :not([title="a b"])']);
 });
