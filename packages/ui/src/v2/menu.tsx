@@ -559,7 +559,7 @@ export const EntryFace = (props: { item: MenuItem; lead: boolean; end?: JSX.Elem
           </span>
         )}
       </Show>
-      <Show when={props.item.keys}>{(keys) => keys().Caps()}</Show>
+      {props.item.keys?.Caps()}
       <Show when={props.item.endIcon}>
         {(name) => (
           <>
