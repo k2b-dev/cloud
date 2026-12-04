@@ -311,6 +311,32 @@ export function schemaChangeSuite(host: Host) {
       expect(await base.store.query("SELECT id FROM grids_views WHERE table_name = 'orders'")).toEqual([]);
     });
 
+    test("a destructive change reuses its locked preview with one conversion scan and one sample query", async () => {
+      const { base } = await seeded();
+      const statements: string[] = [];
+      const store: BaseStore = {
+        name: base.store.name,
+        query: (sql, params) => base.store.query(sql, params),
+        transaction: (batch) => {
+          statements.push(...batch.map((statement) => statement.sql));
+          return base.store.transaction(batch);
+        },
+        exportFile: () => base.store.exportFile(),
+        duplicate: (target) => base.store.duplicate(target),
+      };
+      const watched = new GridsBase(store, base.schema, frozenClock());
+      const next = withTables(base.schema.version, customers, withFields(orders, [orders.fields[0]!, { name: "note", type: "integer" }]));
+      const preview = await previewSchema(watched, next);
+      expect(preview.destructive).toBe(true);
+      await applySchema(watched, anna, next, { expectVersion: base.schema.version, backupName: "once", preview });
+      expect(statements.filter((sql) => sql.startsWith("SELECT count(*) AS rows"))).toHaveLength(1);
+      expect(statements.filter((sql) => sql.startsWith('SELECT id, "note" AS value'))).toHaveLength(1);
+      expect((await watched.get("orders", 1))?.note).toBe(12);
+      expect(await code(applySchema(watched, anna, next, { expectVersion: watched.schema.version, backupName: "stale", preview }))).toBe(
+        "changed",
+      );
+    });
+
     test("schema rechecks read changed tables only in preview and commit", async () => {
       const { base } = await seeded();
       const statements: string[] = [];
