@@ -445,11 +445,11 @@ the hash, focuses the first rendered heading of the column, and announces the ti
 a polite live region. A `swapPage()` called while a single-line text field of
 the column has focus (Enter in a search, say) keeps that field for the person
 when it still has focus at the commit: the only field of the new page with the
-same `type` and `name` takes its text, selection and the focus instead of the
-heading, so words typed while the page loaded stay. Its place never decides:
-without exactly one such field on each page, and for fields without a `name`,
-passwords, and fields with `autocomplete="off"`, nothing is carried and the
-heading takes the focus. A link, Back and Forward, and a refresh never carry a
+same `type`, `name` and `aria-label` takes its text, selection and the focus
+instead of the heading, so words typed while the page loaded stay. Its place
+never decides: without exactly one such field on each page, and for fields
+without a `name`, passwords, and fields whose `autocomplete` is `off` (their
+own, or their form's), nothing is carried and the heading takes the focus. A link, Back and Forward, and a refresh never carry a
 field. While the field builds a character with an input method, the commit
 waits for `compositionend`. The island hears an `input` event only when the
 person typed since the swap started; the page's own words written differently

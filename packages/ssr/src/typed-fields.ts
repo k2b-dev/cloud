@@ -85,20 +85,34 @@ export const captureTypedFields = (root: Element): Carried[] => {
   return carried;
 };
 
+/**
+ * The field's effective `autocomplete`: its own attribute, or without one that of its form, as browsers inherit it.
+ * `off` asks the browser to keep no copy of the words, and a swap keeps none either.
+ */
+const optedOut = (field: HTMLInputElement): boolean => {
+  const own = field.getAttribute("autocomplete")?.trim().toLowerCase();
+  return (own || field.form?.getAttribute("autocomplete")?.trim().toLowerCase()) === "off";
+};
 /** A single-line text field a page swap may carry: named, no password (by type) and not `autocomplete="off"`. */
 const carriable = (field: Element): field is HTMLInputElement =>
-  field instanceof HTMLInputElement &&
-  TEXT_TYPES.includes(field.type) &&
-  field.name !== "" &&
-  field.getAttribute("autocomplete")?.toLowerCase() !== "off";
-/** The fields of `root` with the same tag, type and `name`; only one of them can stand for the other. */
-const namesakes = (root: Element, type: string, name: string): HTMLInputElement[] =>
-  [...root.querySelectorAll("input")].filter((field) => field.type === type && field.name === name);
+  field instanceof HTMLInputElement && TEXT_TYPES.includes(field.type) && field.name !== "" && !optedOut(field);
+
+/** What makes two fields the same across pages: tag (an input), type, `name` and `aria-label`. Never their place. */
+type Identity = { type: string; name: string; label: string };
+const identity = (field: HTMLInputElement): Identity => ({
+  type: field.type,
+  name: field.name,
+  label: field.getAttribute("aria-label") ?? "",
+});
+/** The fields of `root` with this identity; only the single one can stand for the field of the other page. */
+const namesakes = (root: Element, { type, name, label }: Identity): HTMLInputElement[] =>
+  [...root.querySelectorAll("input")].filter(
+    (field) => field.type === type && field.name === name && (field.getAttribute("aria-label") ?? "") === label,
+  );
 
 /** The text and selection a page swap carries from the field that started it to its namesake on the next page. */
 export type SwapCarry = {
-  type: string;
-  name: string;
+  identity: Identity;
   value: string;
   /** The person typed since the swap started: the text at the commit differs from the text at the start. */
   typed: boolean;
@@ -111,12 +125,14 @@ export const swapField = (root: Element): HTMLInputElement | undefined => {
   return field && carriable(field) && root.contains(field) ? field : undefined;
 };
 
-/** At the commit: the field's text and selection, when it is the only field of its type and name in `root`. */
+/**
+ * At the commit: the field's text and selection, when it may still be carried (its `autocomplete` may have changed
+ * since the start) and it is the only field of its identity in `root`.
+ */
 export const captureSwapField = (root: Element, field: HTMLInputElement, start: string): SwapCarry | undefined =>
-  namesakes(root, field.type, field.name).length === 1
+  carriable(field) && namesakes(root, identity(field)).length === 1
     ? {
-        type: field.type,
-        name: field.name,
+        identity: identity(field),
         value: field.value,
         typed: field.value !== start,
         selection: [field.selectionStart, field.selectionEnd, field.selectionDirection],
@@ -124,13 +140,13 @@ export const captureSwapField = (root: Element, field: HTMLInputElement, start: 
     : undefined;
 
 /**
- * After the new page mounted: its only editable field of the same type and name takes the text and the selection. A
+ * After the new page mounted: its only editable field of the same identity takes the text and the selection. A
  * page without exactly one such field takes nothing; a field at the same place but of another name never does.
  * `restored` is set when the field took words the page has not seen yet: the caller focuses the field, then lets the
  * island hear them (`announceSwapField`).
  */
 export const restoreSwapField = (root: Element, carry: SwapCarry): Focus | undefined => {
-  const found = namesakes(root, carry.type, carry.name);
+  const found = namesakes(root, carry.identity);
   const field = found.length === 1 ? found[0] : undefined;
   if (!field || !carriable(field) || field.disabled || field.readOnly) return undefined;
   if (field.value === carry.value) return { field, selection: carry.selection };

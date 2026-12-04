@@ -1389,7 +1389,7 @@ const commit = (
     remember(state, shown, snapshot);
     state.pendingScroll = undefined;
     // The field that started the swap and still has focus is not replaced for the person: the only field of the same
-    // type and name on the new page takes its text, caret and focus, so words typed while the page loaded stay.
+    // type, name and label on the new page takes its text, caret and focus, so words typed while the page loaded stay.
     // Read before the islands go.
     const typing = options.typing;
     const carried =

@@ -508,9 +508,9 @@ and each app's swap tests check it in Chromium and WebKit:
   a new page opens at the top or its hash. Focus moves to the first visible heading,
   and the title is announced to screen readers. A swap that a focused search
   field started (Enter) keeps that field instead: the only field of the new
-  page with the same `type` and `name` takes the words typed while the page
-  loaded, the caret and the focus. Unnamed fields, passwords and fields with
-  `autocomplete="off"` carry nothing, and only `swapPage()` carries a field,
+  page with the same `type`, `name` and `aria-label` takes the words typed
+  while the page loaded, the caret and the focus. Unnamed fields, passwords and
+  fields with `autocomplete="off"` (also from their form) carry nothing, and only `swapPage()` carries a field,
   never a link. The island hears an `input` event only for words typed while
   the page loaded, so a search that trims its words does not start again.
 - **Head:** title and description follow the page. Language, theme, user,

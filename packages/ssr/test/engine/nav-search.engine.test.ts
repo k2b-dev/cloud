@@ -28,8 +28,9 @@ let swaps = 0;
 
 /**
  * The field each kind of page shows at the same place: the search (`q`), a field of another name (`form`), a password
- * under the same name (`secret`), the search with `autocomplete="off"` (`off`), one without a name (`unnamed`), and
- * a search that asks for its trimmed words on every key (`live`).
+ * under the same name (`secret`), the search with `autocomplete="off"` (`off`), one without a name (`unnamed`),
+ * a search that asks for its trimmed words on every key (`live`), the search under another label (`relabel`), and the
+ * search in a form with `autocomplete="off"` (`formoff`).
  */
 const FIELDS = {
   search: `type="search" name="q"`,
@@ -38,6 +39,8 @@ const FIELDS = {
   off: `type="search" name="q" autocomplete="off"`,
   unnamed: `type="search"`,
   live: `type="search" name="q"`,
+  relabel: `type="search" name="q" aria-label="Filter"`,
+  formoff: `type="search" name="q"`,
 };
 type Kind = keyof typeof FIELDS;
 const page = (query: string, kind: Kind, next: Kind) => {
@@ -45,7 +48,7 @@ const page = (query: string, kind: Kind, next: Kind) => {
   return `<!doctype html><html lang="en"><head><title>Results for ${query}</title></head><body><script>${TYPED_INPUT_SCRIPT}</script>
     <div data-nav-shell="sig" data-nav-scope="/app"><solid-island data-id="${railId}"><!--ssr-props:${JSON.stringify(toJSON({}))}--></solid-island>
     <main data-nav-root><h1>Results for ${query}</h1>
-    <solid-island data-id="${searchId}">${props}<form role="search"><input ${FIELDS[kind]} aria-label="Search" value="${kind === "form" ? "" : query}"></form></solid-island>
+    <solid-island data-id="${searchId}">${props}<form role="search"${kind === "formoff" ? ' autocomplete="off"' : ""}><input ${FIELDS[kind]} aria-label="Search" value="${kind === "form" ? "" : query}"></form></solid-island>
     <ul><li><a id="away" href="/app/list?q=other">other</a></li></ul></main></div>
     <script type="module" data-ssr-assets="/_ssr/v1">document.querySelectorAll("solid-island").forEach(e=>import("/_ssr/v1/"+e.dataset.id+".js"));</script>
     </body></html>`;
@@ -69,12 +72,12 @@ beforeAll(async () => {
     search,
     `import { createSignal } from "solid-js";
     import { swapPage } from ${nav};
-    const FIELDS = { search: { type: "search", name: "q" }, form: { type: "search", name: "name" }, secret: { type: "password", name: "q" }, off: { type: "search", name: "q", autocomplete: "off" }, unnamed: { type: "search" }, live: { type: "search", name: "q" } };
+    const FIELDS = { search: { type: "search", name: "q" }, form: { type: "search", name: "name" }, secret: { type: "password", name: "q" }, off: { type: "search", name: "q", autocomplete: "off" }, unnamed: { type: "search" }, live: { type: "search", name: "q" }, relabel: { type: "search", name: "q", "aria-label": "Filter" }, formoff: { type: "search", name: "q" } };
     export default function Search(props) {
       const [text, setText] = createSignal(props.kind === "form" ? "" : props.q);
       const send = (e) => { e.preventDefault(); void swapPage("/app/list?q=" + encodeURIComponent(text().trim()) + "&kind=" + props.next + "&next=" + props.next); };
-      return <form role="search" data-mounted onSubmit={send}>
-        <input {...FIELDS[props.kind]} aria-label="Search" value={text()} onInput={(e) => {
+      return <form role="search" data-mounted autocomplete={props.kind === "formoff" ? "off" : undefined} onSubmit={send}>
+        <input aria-label="Search" {...FIELDS[props.kind]} value={text()} onInput={(e) => {
           setText(e.currentTarget.value);
           document.documentElement.dataset.heard = e.currentTarget.value;
           if (props.kind === "live") void swapPage("/app/list?q=" + encodeURIComponent(text().trim()) + "&kind=live&next=live");
@@ -292,6 +295,11 @@ for (const [kind, next, what, words] of [
   // the opt-out on one side is enough
   ["off", "search", "a field with autocomplete off before a page without it", "geheim"],
   ["search", "off", "a page whose field of the same name has autocomplete off", "geheim"],
+  // a form's autocomplete="off" holds for its fields that set none
+  ["formoff", "formoff", "a field in a form with autocomplete off", "geheim"],
+  ["search", "formoff", "a page whose field of the same name sits in a form with autocomplete off", "geheim"],
+  // the same type and name under another label is another field
+  ["search", "relabel", "a page whose field of the same name has another label", "geheim"],
   // only its place would tie it to the field of the next page
   ["unnamed", "unnamed", "a field without a name", "geheim"],
 ] as const)
