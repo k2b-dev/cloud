@@ -4,11 +4,13 @@ import selectorParser, { type Node } from "postcss-selector-parser";
 import { browserName, launchBrowser, launchHookMs } from "../../ui/test/browser";
 import { dropVendorAnyCopies } from "./css-vendor-any";
 
-// The browser as the judge of `dropVendorAnyCopies`: a vendor copy may go only where the `:is()` copy keeps every
-// argument, so each argument it drops for (and each argument of a nested `:is()`, `:where()` or `:not()`) must be a
-// selector the engine reads. A fixed seed makes the corpus the same on every run: valid and broken selectors mixed
-// (digits and dashes first, `*` and types out of place, escapes, whitespace, namespaces, modifiers, combinators,
-// nesting) and the cases of earlier reviews.
+// The browser as the judge of `dropVendorAnyCopies`, twice. First: a vendor copy may go only where the `:is()` copy
+// keeps every argument, so each argument it drops for (and each argument of a nested `:is()`, `:where()` or `:not()`)
+// must be a selector the engine reads. Second: removing the vendor copies changes no element's colour, on a page of a
+// few hundred elements with the corpus's names. A fixed seed makes the corpus and the page the same on every run:
+// valid and broken selectors mixed (digits and dashes first, `*` and types out of place, escapes, whitespace,
+// namespaces, modifiers, combinators, nesting), each in a rule that may hold its vendor function under `:where()`,
+// `:is()` or `:not()`, and the cases of earlier reviews.
 
 const REVIEWED = [
   ":is(th,#ignored::before),td",
@@ -31,6 +33,14 @@ const REVIEWED = [
   ":is(th,#a\u000b),td",
   "th,#a\u000b,td",
   ':is(th,#a[x="\n]"]\n,td),td',
+];
+/** A rule's selector around its vendor function (`%`). */
+type Item = { wrap: string; args: string };
+const REVIEWED_ITEMS: Item[] = [
+  ...REVIEWED.map((args) => ({ wrap: ".x%", args })),
+  // Chromium drops `:-moz-any(.a)` from the forgiving `:where()`, so the `:not()` matches every `.x`, also `.x.a`
+  { wrap: ".x:not(:where(%))", args: ".a" },
+  { wrap: ".x:not(:is(%))", args: ".a" },
 ];
 
 /** A small deterministic generator (mulberry32). */
@@ -147,9 +157,50 @@ const list = (depth: number): string => {
   if (chance(sound ? 0.005 : 0.03)) text = `${text}${pick(EDGES)}`;
   return text;
 };
-const rough = Array.from({ length: 1000 }, () => list(0));
+const WRAPS = [
+  ".x%",
+  "% .x",
+  ".x:where(%)",
+  ".x:is(%)",
+  ".x:has(%)",
+  ".x:not(%)",
+  ".x:not(.y, %)",
+  ".x:not(%) .z",
+  ".x:not(:where(%))",
+  ".x:not(:is(%))",
+  ".x:not(.y, :where(%) .z)",
+  ":not(:has(%)) .x",
+];
+const item = (): Item => ({ wrap: chance(0.5) ? ".x%" : pick(WRAPS), args: list(0) });
+const rough = Array.from({ length: 1000 }, item);
 sound = true;
-const corpus = [...REVIEWED, ...rough, ...Array.from({ length: 1000 }, () => list(0))];
+const corpus = [...REVIEWED_ITEMS, ...rough, ...Array.from({ length: 1000 }, item)];
+const selectorOf = ({ wrap, args }: Item, name: string) => wrap.replace("%", () => `:${name}(${args})`);
+const tripleOf = (one: Item) => ["-webkit-any", "-moz-any", "is"].map((name) => `${selectorOf(one, name)}{color:red}`).join("");
+
+/** The page: a tree of elements whose tags, classes, IDs, attributes and language come from the corpus's names. */
+type Made = { tag: string; parent: number; classes: string[]; id?: string; attributes: [string, string][]; lang?: string };
+const NAMES = [...IDENTS.slice(0, 7), "y", "z"];
+const elements: Made[] = [
+  // the element of the reviewed `:not()` case
+  { tag: "div", parent: -1, classes: ["x", "a"], attributes: [] },
+  ...Array.from({ length: 300 }, (_, index): Made => {
+    const tag = pick(["div", "span", "p", "th", "td", "li", "section", "input", "div", "span"]);
+    return {
+      tag,
+      parent: index === 0 ? -1 : Math.floor(next() * index),
+      classes: [...(chance(0.85) ? ["x"] : []), ...Array.from({ length: Math.floor(next() * 3) }, () => pick(NAMES))],
+      ...(chance(0.3) ? { id: pick(NAMES) } : {}),
+      attributes: [
+        ...Array.from({ length: Math.floor(next() * 3) }, (): [string, string] => [pick(NAMES), pick([...NAMES, "", "v", "a b"])]),
+        ...(tag === "input"
+          ? [["type", "checkbox"] as [string, string], ...(chance(0.5) ? [["checked", ""] as [string, string]] : [])]
+          : []),
+      ],
+      ...(chance(0.15) ? { lang: "ar" } : {}),
+    };
+  }),
+];
 
 /** Every selector the `:is()` copy keeps or drops one by one: its arguments and those of nested selector lists. */
 const argumentsOf = (args: string): string[] => {
@@ -171,13 +222,10 @@ afterAll(async () => {
   await browser?.close();
 });
 
+const dropped = corpus.filter((one) => dropVendorAnyCopies(tripleOf(one)) !== tripleOf(one));
+
 test(`${browserName} reads every argument of each :is() copy a vendor copy goes for`, async () => {
-  const dropped: string[] = [];
-  for (const args of corpus) {
-    const css = `.x:-webkit-any(${args}){color:red}.x:-moz-any(${args}){color:red}.x:is(${args}){color:red}`;
-    if (dropVendorAnyCopies(css) !== css) dropped.push(args);
-  }
-  const pieces = [...new Set(dropped.flatMap(argumentsOf))];
+  const pieces = [...new Set(dropped.flatMap((one) => argumentsOf(one.args)))];
   const page = await browser.newPage();
   try {
     // the judge itself: it tells a broken argument from a sound one
@@ -192,7 +240,63 @@ test(`${browserName} reads every argument of each :is() copy a vendor copy goes 
     );
     expect(unread).toEqual([]);
     // the reviewed cases all keep their copy
-    expect(dropped.filter((args) => REVIEWED.includes(args))).toEqual([]);
+    expect(dropped.filter((one) => REVIEWED_ITEMS.includes(one))).toEqual([]);
+  } finally {
+    await page.close();
+  }
+});
+
+test(`${browserName} gives every element the same colour without the vendor copies that go`, async () => {
+  const page = await browser.newPage();
+  try {
+    await page.setContent("<!doctype html><html><head><style id=probe></style></head><body></body></html>");
+    await page.evaluate((list) => {
+      const made: HTMLElement[] = [];
+      for (const one of list) {
+        const element = document.createElement(one.tag);
+        if (one.classes.length > 0) element.className = one.classes.join(" ");
+        if (one.id) element.id = one.id;
+        for (const [name, value] of one.attributes) element.setAttribute(name, value);
+        if (one.lang) element.lang = one.lang;
+        // an input renders no children, so none of them would take a colour
+        const parent = made[one.parent];
+        (parent && parent.localName !== "input" ? parent : document.body).append(element);
+        made.push(element);
+      }
+    }, elements);
+    /** For each rule, the elements whose colour changes once its vendor copies are gone, and how many it colours. */
+    const compare = (rules: { all: string; kept: string }[]) =>
+      page.evaluate((rules) => {
+        const style = document.getElementById("probe")!;
+        const all = [...document.body.querySelectorAll("*")];
+        const colours = (css: string) => {
+          style.textContent = `* { color: rgb(1, 1, 1) } ${css}`;
+          return all.map((element) => getComputedStyle(element).color);
+        };
+        return rules.map(({ all: before, kept }) => {
+          const [a, b] = [colours(before), colours(kept)];
+          return {
+            changed: a.filter((colour, index) => colour !== b[index]).length,
+            coloured: b.filter((c) => c !== "rgb(1, 1, 1)").length,
+          };
+        });
+      }, rules);
+    const rulesOf = (one: Item) => {
+      const [webkit, moz, is] = ["-webkit-any", "-moz-any", "is"].map((name) => selectorOf(one, name));
+      const kept = `${is} { color: rgb(0, 0, 255) }`;
+      return { all: `${webkit} { color: rgb(255, 0, 0) } ${moz} { color: rgb(0, 255, 0) } ${kept}`, kept };
+    };
+    // the judge itself: removing the vendor copies of the reviewed `:not()` cases would change an element
+    // settled: a static page without motion; getComputedStyle reads each sheet's colours as soon as it is set
+    const judged = await compare(REVIEWED_ITEMS.slice(-2).map(rulesOf));
+    expect(judged.map((one) => one.changed > 0)).toEqual([true, true]);
+    // settled: as above
+    const results = await compare(dropped.map(rulesOf));
+    const changed = dropped.filter((_, index) => results[index]!.changed > 0).map(({ wrap, args }) => selectorOf({ wrap, args }, "is"));
+    console.info(
+      `[${browserName}] ${dropped.length} rules on ${elements.length} elements: ${results.filter((one) => one.coloured > 0).length} colour some, ${results.reduce((sum, one) => sum + one.coloured, 0)} element colours compared`,
+    );
+    expect(changed).toEqual([]);
   } finally {
     await page.close();
   }

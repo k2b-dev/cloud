@@ -103,7 +103,13 @@ const specificity = (selector: Selector): Specificity =>
  * does not parse, there is no copy and the rule stays as written.
  * WebKit, Blink and Gecko count a vendor `any()` as one pseudo-class, `:is()` as its most specific argument. The
  * `:is()` copy is at least as specific as the vendor copy when every outermost vendor `any()` is a {@link plainList} with
- * an argument as specific as a class. `:is(h2, h3)` has none: its vendor copy wins where a class rule competes. */
+ * an argument as specific as a class. `:is(h2, h3)` has none: its vendor copy wins where a class rule competes.
+ * And the vendor copy may go only where no pseudo-class but `:not()` holds its vendor `any()`, at any depth. `:not()`
+ * forgives nothing: a browser that cannot read the vendor function drops the whole rule, as at the top, so the vendor
+ * copy matches at most what the `:is()` copy matches. A forgiving `:is()` or `:where()` (and `:has()`, forgiving in
+ * older browsers) drops only that argument instead: under `:not()` that turns around, `.x:not(:where(:-moz-any(.a)))`
+ * matches every `.x` in Chromium, also `.x.a`, which the `:is()` copy leaves out; and WebKit keeps `:-moz-any()` in a
+ * forgiving list and matched some elements with it that the `:is()` copy did not (`css-vendor-any.browser.test.ts`). */
 const isCopy = (selector: string): { twin: string; redundant: boolean } | undefined => {
   let root: ReturnType<ReturnType<typeof selectorParser>["astSync"]>;
   try {
@@ -113,11 +119,14 @@ const isCopy = (selector: string): { twin: string; redundant: boolean } | undefi
   }
   let redundant = true;
   const outermost: Pseudo[] = [];
-  const visit = (node: Node): void => {
-    if (isVendorAny(node)) outermost.push(node);
-    else if (selectorParser.isContainer(node)) node.each(visit);
+  const visit = (node: Node, nested: boolean): void => {
+    const inside = nested || (selectorParser.isPseudo(node) && !isNot(node));
+    if (isVendorAny(node)) {
+      outermost.push(node);
+      if (nested) redundant = false;
+    } else if (selectorParser.isContainer(node)) node.each((child) => visit(child, inside));
   };
-  root.each(visit);
+  root.each((node) => visit(node, false));
   if (outermost.length === 0) return undefined;
   root.walkPseudos((pseudo) => {
     if (isVendorAny(pseudo)) pseudo.value = ":is";

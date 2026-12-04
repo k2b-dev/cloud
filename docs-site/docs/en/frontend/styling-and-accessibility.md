@@ -257,7 +257,7 @@ and `color-mix()`, without fallbacks for older browsers.
 Bun writes two vendor copies beside each `:is()` rule, as `:-webkit-any()` and
 `:-moz-any()`. Every supported browser reads `:is()`, so the `@k2b/cloud` build
 and preload scripts remove these copies; they only cost the browser selector
-matching. A copy stays in two cases:
+matching. A copy stays in three cases:
 
 - All arguments of `:is()` are tags, such as `:is(th, td)`. Browsers count
   the vendor copy as specific as a class, but `:is(th, td)` only as a tag, so
@@ -269,6 +269,10 @@ matching. A copy stays in two cases:
   pseudo-classes, `:lang()` with one language code, and `:is()`, `:where()`
   or `:not()` of these let the copy go. A combinator, `:has()`,
   `:nth-child()`, `:dir()` or a pseudo-element keeps it.
+- The vendor function stands inside a pseudo-class other than `:not()`, such
+  as `:where(:is(.a, .b))`. A browser that cannot read the vendor function
+  drops only that argument from a forgiving list, not the whole rule, so the
+  copy could match more than `:is()`, above all under `:not()`.
 
 ### Render Mermaid diagrams with Cloud colors
 

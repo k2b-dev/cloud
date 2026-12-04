@@ -124,6 +124,27 @@ describe("dropVendorAnyCopies", () => {
     expect(dropVendorAnyCopies(css)).toBe(css);
   });
 
+  test("keeps every copy whose vendor function stands in a forgiving list, where it may match more than :is()", () => {
+    // Chromium drops `:-moz-any(.a)` from the forgiving `:where()`, so the `:not()` around it matches every `.x`
+    const twins = (wrap: string, args: string) =>
+      ["-webkit-any", "-moz-any", "is"].map((name) => `${wrap.replace("%", () => `:${name}(${args})`)}{color:red}`).join("");
+    for (const wrap of [
+      ".x:not(:where(%))",
+      ".x:not(:is(%))",
+      ".x:not(.y, :where(%) .z)",
+      ":not(:has(%)) .x",
+      ".x:where(%)",
+      ".x:is(%)",
+      ".x:has(%)",
+    ]) {
+      const css = `.x{color:blue}${twins(wrap, ".a,.b")}`;
+      expect(dropVendorAnyCopies(css)).toBe(css);
+    }
+    // under `:not()` alone, which forgives nothing, the copies still go
+    expect(dropVendorAnyCopies(twins(".x:not(%)", ".a,.b"))).toBe(".x:not(:is(.a,.b)){color:red}");
+    expect(dropVendorAnyCopies(twins(".x:not(.y, %)", ".a,.b"))).toBe(".x:not(.y, :is(.a,.b)){color:red}");
+  });
+
   test("leaves a rule it cannot parse as written and goes on", () => {
     const broken = triple(":is(th,#ignored:),td");
     expect(dropVendorAnyCopies(broken + triple(".a,.b"))).toBe(`${broken}.x:is(.a,.b){color:red}`);
@@ -190,7 +211,8 @@ test.each([
     const vendor = (text: string) => text.match(/[^{}]*:-(?:webkit|moz)-any\([^{]*\{/g) ?? [];
     const shipped = dropVendorAnyCopies(css);
     // without vendor copies from Bun none may stay; with them at most a third. On 2026-12-04 the production sheets went
-    // from 4132 to 1094 (global) and from 1886 to 348 (v2): copies with a combinator, `:has()` or a tag-only group stay.
+    // from 4132 to 1320 (global) and from 1886 to 500 (v2): copies with a combinator, `:has()`, a tag-only group or a
+    // forgiving list around them stay.
     expect(3 * vendor(shipped).length).toBeLessThanOrEqual(vendor(css).length);
     expect(vendor(shipped).filter((rule) => vendorCopyMayGo(rule.slice(0, -1)))).toEqual([]);
   },
