@@ -126,6 +126,9 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // colour of its thing's scope, and of the page around it, while a popup is open (`page-layer`). Measured 04.12.2026 on
 // main 5dfbb77f86 and again on d1d494ce43: 75 282 bytes (46 of the reserve left), with #5514 merged 76 126 (844
 // more: 420 the layer, 233 the menu, 191 its behaviour); the budget takes the tenth for growing on top.
+// While its sidebar is a drawer, a Workspace shows its main action (`primary`) beside the drawer's button in its head
+// (#5059): from 768 px nothing floats, and the closed drawer hides the action in the sidebar's name row. Measured
+// 04.12.2026 on main 0ffdae7796: 76 126 bytes, with it 76 329 (203 more: the head's copy of the action).
 // A hosted "…" (`Menu hosted`) opens from the host's own "…" (`hostedMenus`): every `Menu` can be one, so its registry,
 // its hand-over of the focus as it leaves the head, and its open against the host's button with the focus returned there
 // (also after a press on the backdrop) load with it. Measured 04.12.2026 on main f4d0682101 (after #5514): 76 223
@@ -140,6 +143,7 @@ const leanBudget =
   827 +
   500 +
   Math.ceil(844 * 1.1) +
+  203 +
   1_041;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
