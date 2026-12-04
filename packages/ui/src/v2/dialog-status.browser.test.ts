@@ -62,7 +62,12 @@ const read = (page: Page) =>
       // the status's line reaches the end of the foot's text; the buttons end there
       statusEnd: Math.round(box(foot).right - edge - box(status).right),
       buttonsEnd: Math.round(box(foot).right - edge - box(buttons).right),
-      lines: Math.round(box(status).height / Number.parseFloat(getComputedStyle(status).lineHeight)),
+      // the lines its text takes (the status itself is as tall as the bar's line of controls)
+      lines: (() => {
+        const range = document.createRange();
+        range.selectNodeContents(status);
+        return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+      })(),
       text: status.innerText,
     };
   });
