@@ -8,6 +8,7 @@ import {
   addTable,
   changeFields,
   changeRules,
+  FORMULA_EXAMPLES,
   previewFields,
   previewRules,
   removeTable,
@@ -124,6 +125,15 @@ const TableConfigSchema = z.object({
         z.object({ kind: StepKind, field: z.object({ id: z.string(), name: z.string() }).optional(), before: z.number().optional() }),
       ),
       backup: z.boolean(),
+    }),
+  ),
+  // newest stored rows of each list column that multiplies two others, by `list/column`, as plain decimals
+  examples: z.record(
+    z.string(),
+    z.object({
+      expression: z.string(),
+      factors: z.tuple([z.string(), z.string()]),
+      pairs: z.array(z.tuple([z.string(), z.string()])).max(FORMULA_EXAMPLES),
     }),
   ),
 });

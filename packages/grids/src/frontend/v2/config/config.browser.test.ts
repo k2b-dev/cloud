@@ -90,8 +90,28 @@ describe("Konfiguration › Felder", () => {
       expect(await editor.innerText()).toContain("Spalte „Netto“");
       expect(await words(editor)).toContain("2,500 × 84,0336 € = 210,084 € → 210,08 €");
       expect(await words(editor)).toContain("3,000 × 0,3333 € = 0,9999 € → 1,00 €");
+      // the stored rows belong to the saved formula: an edited one shows no example, the saved one again
+      const formula = editor.getByRole("textbox", { name: "Formel" });
+      await formula.fill("Menge + Einzelpreis");
+      await editor.locator(".gv-example").waitFor({ state: "detached" });
+      await formula.fill("Menge × Einzelpreis");
+      await editor.locator(".gv-example").waitFor();
       await tab.goBack();
       await editor.waitFor({ state: "detached" });
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a computed money factor keeps its currency in the example", async () => {
+    const { context, tab, errors } = await openV2(wide, "/app/grids/v2/werkstatt/angebote/konfiguration?field=posten");
+    try {
+      const editor = tab.getByRole("complementary", { name: "Posten" });
+      await editor.waitFor();
+      await editor.getByRole("button", { name: "Netto", exact: true }).click();
+      await editor.getByText("Spalte „Netto“").waitFor();
+      expect(await words(editor)).toContain("2,000 × 9,45 € = 18,90 € → 18,90 €");
       expect(errors).toEqual([]);
     } finally {
       await context.close();

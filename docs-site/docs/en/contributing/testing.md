@@ -1447,6 +1447,11 @@ The proxy stays for the whole process, and the last `close()` binds the
 handle to the database directly again. A pool that a module creates while a
 meter is open keeps the proxy and still works after `close()`.
 
+The meter drains earlier asynchronous logger writes before opening a window
+or rebinding the pool. Logger writes started by the measured operation drain
+before the window closes and count toward its SQL cost. It does not filter
+logging statements or pause other background work.
+
 Warm the caches with one event before the measured window. Keep the window to
 the events under test, because timers that fire inside it count too. Settings
 and other cache-aside reads live in the Valkey that every integration file of a
