@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { finaliseColumns, searchDdl, storedColumns, systemColumns, tableSupport, tableTriggers } from "./ddl";
-import { conditionSql, FormulaError } from "./formula";
+import { conditionSql, FormulaError, formulaRefs } from "./formula";
 import { type BaseSchema, type Condition, type Field, type Formula, type ListField, stored, type Table } from "./model";
 import { GridsDbError } from "./store";
 
@@ -216,15 +216,6 @@ const reserved = new Set([...systemColumns, "state", "finalised_at", "finalised_
 const numeric = (f: Field | ListField | undefined) => !!f && ["integer", "decimal", "money", "sum", "refsum"].includes(f.type);
 const duplicate = (names: string[]) => names.find((n, i) => names.indexOf(n) !== i);
 
-function formulaRefs(f: Formula, out: string[] = []): string[] {
-  if ("ref" in f) out.push(f.ref);
-  else if ("op" in f) {
-    if (f.op === "if") for (const x of [f.cond, f.then, f.else]) formulaRefs(x, out);
-    else for (const x of f.args) formulaRefs(x, out);
-  }
-  return out;
-}
-
 /**
  * Exact rationals have no size bound of their own (stdlib decimal review): a formula or rule tree
  * is at most 8 levels deep (as Grids formulas today) and 64 nodes large. With constants of at most
@@ -359,5 +350,5 @@ function meaningIssue(schema: BaseSchema): string | null {
     ),
   ]);
   const clash = duplicate(objects);
-  return clash ? `${clash} is generated twice` : null;
+  return clash ? `generated schema object ${clash} collides; rename the table, field or rule` : null;
 }

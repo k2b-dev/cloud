@@ -417,7 +417,7 @@ the same bounded condition trees as checks; only a true condition participates.
 Tuples containing a null value do not conflict. Text compares exactly as
 stored; no case folding or trimming is added.
 
-The preview's `duplicates` entries include `rule`, `fields`, the first `field`
+The preview's `duplicates` entries include `rule` and `fields` (`field` is included for a single-field key)
 and the count of excess matching records in `values`. Saving refuses existing
 duplicates with `SCHEMA_UNIQUE` (409); a conflict that arrives after preview
 still rolls back the schema transaction. Record writes return `UNIQUE` (400),
@@ -425,6 +425,10 @@ the rule's message and `{ "rule": "vendor_number", "fields": ["vendor", "number"
 in `details`. Trashed records release their key; restoring a conflicting record
 is refused and keeps it in trash. Direct SQL and imported files enforce the
 same rules. Disable a uniqueness rule before converting one of its key or condition fields.
+
+On a reversal table, use `when: { "op": "empty", "ref": "reverses_id" }`
+when correction records must not participate in the key. Without that condition,
+corrections obey the same uniqueness rule as other records.
 
 A record write refused by a table rule returns HTTP 400 with `code: "CHECK"`,
 the rule's configured `message`, and, for example,

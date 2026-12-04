@@ -147,7 +147,7 @@ const PreviewSchema = z.object({
       duplicates: z.array(
         z.object({
           table: z.string(),
-          field: z.string(),
+          field: z.string().optional(),
           values: z.number(),
           rule: z.string().optional(),
           fields: z.array(z.string()).optional(),

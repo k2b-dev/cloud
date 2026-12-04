@@ -1,10 +1,12 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { GridsBase, importBase } from "./base";
 import { anna, frozenClock } from "./engine.test-fixture";
 import type { BaseSchema, TableRules } from "./model";
 import { parseSchema, TABLE_FIELDS_MAX } from "./schema";
 import { applySchema, previewSchema } from "./schema-change";
 import type { Host } from "./store";
+import { uniqueRuleConflict } from "./unique-rules";
 
 const compound: TableRules = {
   unique: [{ name: "supplier_number", fields: ["supplier", "number"], message: "A supplier's number must be unique." }],
@@ -38,6 +40,15 @@ export function uniqueRulesSuite(host: Host) {
       const first = await base.insert(anna, "entries", { supplier: "A", number: "1" });
       const other = await base.insert(anna, "entries", { supplier: "B", number: "1" });
       await base.insert(anna, "entries", { supplier: "A", number: "2" });
+      const [explained] = await base.store.transaction([
+        {
+          sql: `EXPLAIN QUERY PLAN SELECT r.id FROM entries r WHERE ${uniqueRuleConflict(base.table("entries"), compound.unique![0]!, "r", "r.id")}`,
+          mode: "query",
+        },
+      ]);
+      expect(explained!.data!.map((row) => row.detail).join(" ")).toMatch(
+        /SEARCH o(?: EXISTS)? USING COVERING INDEX grids_unique_index_entries_supplier_number \(supplier=\? AND number=\?\)/,
+      );
       for (let i = 0; i < 2; i++) await base.insert(anna, "entries", { supplier: "A" });
       await expect(base.insert(anna, "entries", { supplier: "A", number: "1" })).rejects.toMatchObject({
         code: "unique",
@@ -68,10 +79,13 @@ export function uniqueRulesSuite(host: Host) {
       await base.update(anna, "entries", first, { returned: "2026-12-03" });
       await base.update(anna, "entries", closed, { returned: null });
       const [explained] = await base.store.transaction([
-        { sql: `EXPLAIN QUERY PLAN SELECT 1 FROM entries o WHERE o.returned IS NULL AND o.supplier = ?`, params: ["A"], mode: "query" },
+        {
+          sql: `EXPLAIN QUERY PLAN SELECT r.id FROM entries r WHERE ${uniqueRuleConflict(base.table("entries"), conditional.unique![0]!, "r", "r.id")}`,
+          mode: "query",
+        },
       ]);
       const plan = explained!.data!;
-      expect(plan.map((row) => row.detail).join(" ")).toContain("grids_entries_unique_open_loan");
+      expect(plan.map((row) => row.detail).join(" ")).toContain("grids_unique_index_entries_open_loan");
     });
 
     test("direct SQL cannot replace a conflicting record or bypass the partial predicate", async () => {
@@ -104,7 +118,7 @@ export function uniqueRulesSuite(host: Host) {
       const second = await base.insert(anna, "entries", { supplier: "A", number: "1" });
       const next = schema(compound);
       expect((await previewSchema(base, next)).duplicates).toEqual([
-        { table: "entries", field: "supplier", fields: ["supplier", "number"], rule: "supplier_number", values: 1 },
+        { table: "entries", fields: ["supplier", "number"], rule: "supplier_number", values: 1 },
       ]);
       await expect(applySchema(base, anna, next, { expectVersion: 1, backupName: "unique-backup" })).rejects.toMatchObject({
         code: "unique",
@@ -169,6 +183,83 @@ export function uniqueRulesSuite(host: Host) {
       const row = Object.fromEntries(fields.map((f) => [f.name, "x"]));
       await base.insert(anna, "wide", row);
       await expect(base.insert(anna, "wide", row)).rejects.toMatchObject({ code: "unique" });
+    });
+
+    test("100 unique rules keep one trigger pair and allow adding a field; unchanged rules are not previewed again", async () => {
+      const base = await fresh({ unique: Array.from({ length: 100 }, (_, i) => ({ ...compound.unique![0]!, name: `key_${i}` })) });
+      await base.insert(anna, "entries", { supplier: "A", number: "1" });
+      const next = {
+        ...base.schema,
+        tables: base.schema.tables.map((t) => ({ ...t, fields: [...t.fields, { name: "note", type: "text" as const }] })),
+      };
+      const tx = spyOn(base.store, "transaction");
+      try {
+        await applySchema(base, anna, next, { expectVersion: 1, backupName: "many_rules" });
+        const sql = tx.mock.calls.flatMap(([statements]) => statements.map((statement) => statement.sql));
+        expect(sql.filter((sql) => sql.startsWith("CREATE TRIGGER") && sql.includes("grids_unique_trigger_"))).toHaveLength(2);
+        expect(sql.filter((sql) => sql.includes("GROUP BY"))).toHaveLength(0);
+      } finally {
+        tx.mockRestore();
+      }
+      await expect(base.insert(anna, "entries", { supplier: "A", number: "1" })).rejects.toMatchObject({ code: "unique" });
+    });
+
+    test("import refuses existing duplicate tuples even when the file never had their index", async () => {
+      const base = await fresh({});
+      await base.insert(anna, "entries", { supplier: "A", number: "1" });
+      await base.insert(anna, "entries", { supplier: "A", number: "1" });
+      const file = Database.deserialize(await base.store.exportFile());
+      let bytes: Uint8Array;
+      try {
+        for (const trigger of file.query<{ name: string }, []>("SELECT name FROM sqlite_schema WHERE type='trigger'").all())
+          file.run(`DROP TRIGGER "${trigger.name}"`);
+        file.run("UPDATE grids_meta SET value=? WHERE key='schema'", [JSON.stringify(schema(compound))]);
+        bytes = new Uint8Array(file.serialize());
+      } finally {
+        file.close();
+      }
+      await expect(importBase(host, `unique_bad${n++}`, bytes, frozenClock(), { bytes: 8 * 1024 * 1024 })).rejects.toMatchObject({
+        code: "import",
+      });
+    });
+
+    test("rule index names do not collide with field indexes and condition text is not a field dependency", async () => {
+      const source = schema({
+        unique: [
+          {
+            name: "slot_unique",
+            fields: ["supplier"],
+            when: { op: "eq", args: [{ ref: "number" }, { text: 'a "ref":"returned" literal' }] },
+            message: "Distinct.",
+          },
+        ],
+      });
+      source.tables[0]!.fields.push({ name: "unique_slot", type: "text", unique: true });
+      const base = await GridsBase.create(host, `unique_names${n++}`, source, frozenClock());
+      const text = schema({
+        unique: [
+          {
+            name: "literal",
+            fields: ["supplier"],
+            when: { op: "eq", args: [{ ref: "supplier" }, { text: 'a "ref":"number" literal' }] },
+            message: "Distinct.",
+          },
+        ],
+      });
+      const other = await GridsBase.create(host, `unique_text${n++}`, text, frozenClock());
+      await applySchema(
+        other,
+        anna,
+        {
+          ...text,
+          tables: text.tables.map((t) => ({
+            ...t,
+            fields: t.fields.map((field) => (field.name === "number" ? { name: "number", type: "integer" as const } : field)),
+          })),
+        },
+        { expectVersion: 1, backupName: "literal" },
+      );
+      expect(base.schema.tables[0]!.rules.unique).toHaveLength(1);
     });
 
     test("invalid rule names, fields, predicates and duplicate names are refused at the schema boundary", () => {

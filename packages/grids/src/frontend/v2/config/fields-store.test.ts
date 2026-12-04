@@ -49,6 +49,28 @@ const preview = (over: Partial<SchemaPreview>): SchemaPreview => ({
 });
 
 describe("fields screen store", () => {
+  test("compound duplicate preview names every field instead of blaming the first field", async () => {
+    const fetch = spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json({
+        issues: [],
+        preview: preview({ duplicates: [{ table: "kunden", rule: "pair", fields: ["rabatt", "name"], values: 1 }] }),
+      }),
+    );
+    try {
+      const store = apiFieldsStore(
+        "base",
+        "kunden",
+        () => t,
+        () => "de",
+      );
+      expect(await store.check(7, [...stored.fields, { id: "name", name: "Name", type: "text" }], [])).toEqual({
+        ok: false,
+        reason: t.valuesRepeat({ field: "Rabatt, Name" }),
+      });
+    } finally {
+      fetch.mockRestore();
+    }
+  });
   for (const locale of ["de", "en"]) {
     test(`a preservation hold has its own ${locale} refusal, without a retry or stale-schema message`, async () => {
       const words = v2Messages.resolve([locale]).t;

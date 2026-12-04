@@ -497,6 +497,13 @@ describe("Grids v2 table rules", () => {
             const duplicatePreview = await uniqueCall("POST", "rules/preview", { version: 3, rules: uniqueRules });
             expect(duplicatePreview.status).toBe(200);
             expect(await duplicatePreview.json()).toMatchObject({ duplicates: [] });
+            expect((await uniqueCall("POST", "records", { values: { title: "Other invoice", amount: 12 } })).status).toBe(200);
+            const refusedUnique = await uniqueCall("PUT", "rules", {
+              version: 3,
+              rules: { unique: [{ name: "amount", fields: ["amount"], message: "Distinct amounts." }] },
+            });
+            expect(refusedUnique.status).toBe(409);
+            expect(await refusedUnique.json()).toMatchObject({ code: "SCHEMA_UNIQUE" });
             await writeKey("grids.v2_preview", false);
             await invalidateSettingsCache(["grids.v2_preview"]);
             try {

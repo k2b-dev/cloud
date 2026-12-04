@@ -13,7 +13,7 @@ import {
   tableIndexes,
   tableTriggers,
 } from "./ddl";
-import { formulaSql } from "./formula";
+import { conditionRefs, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, scaleOf, stored, type Table } from "./model";
 import { checkSchemaGrowth, checkTypeChangeCapacity, parseSchema } from "./schema";
 import { type BaseStore, GridsDbError, type Statement } from "./store";
@@ -54,8 +54,8 @@ export type SchemaPreview = {
   }[];
   /** Records that would break the new rules (required, options, length, minimum, table rules). */
   violations: { table: string; rows: number; ids: number[] }[];
-  /** Fields that become unique while values repeat. */
-  duplicates: { table: string; field: string; values: number; rule?: string; fields?: string[] }[];
+  /** Fields or compound keys that become unique while values repeat. */
+  duplicates: { table: string; field?: string; values: number; rule?: string; fields?: string[] }[];
 };
 
 type Plan = {
@@ -204,7 +204,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
           throw new GridsDbError(`changing ${fname} from ${prev.type} to ${f.type} is not available yet`, "schema");
         if (
           prev.unique ||
-          old.rules.unique?.some((rule) => rule.fields.includes(fname) || JSON.stringify(rule.when ?? {}).includes(`"ref":"${fname}"`))
+          old.rules.unique?.some((rule) => rule.fields.includes(fname) || (rule.when && conditionRefs(rule.when).includes(fname)))
         )
           throw new GridsDbError(`${fname} is unique; it cannot change its type`, "schema");
         steps.push({ kind: "change_type", table: name, field: fname });
@@ -362,7 +362,7 @@ function checkableNow(current: Table, next: Table): Table {
   const fields = next.fields.filter((f) => was.get(f.name)?.type === f.type && stored(current, was.get(f.name)!));
   const names = new Set(fields.map((f) => f.name));
   const checks = (next.rules.checks ?? []).filter((c) =>
-    [...JSON.stringify(c.when).matchAll(/"ref":"([^"]+)"/g)].every((m) => names.has(m[1]!)),
+    conditionRefs(c.when).every((name) => names.has(name) || (name === "state" && !!next.rules.finalise)),
   );
   const finalise =
     next.rules.finalise && names.has(next.rules.finalise.sequenceField)
@@ -427,13 +427,20 @@ export async function previewSchema(base: GridsBase, requested: BaseSchema): Pro
   for (const t of plan.recheck) {
     const old = base.schema.tables.find((x) => x.name === t.name)!;
     for (const rule of t.rules.unique ?? []) {
+      if (old.rules.unique?.some((before) => sameShape(before, rule))) continue;
       // Newly added/converted fields are checked by the index in the schema transaction.
-      const refs = rule.when ? [...JSON.stringify(rule.when).matchAll(/"ref":"([^"]+)"/g)].map((m) => m[1]!) : [];
-      if ([...rule.fields, ...refs].some((name) => !old.fields.some((f) => f.name === name))) continue;
-      if (rule.when && !old.rules.finalise && JSON.stringify(rule.when ?? {}).includes('"draft"')) continue;
+      const refs = rule.when ? conditionRefs(rule.when) : [];
+      if ([...rule.fields, ...refs].some((name) => !old.fields.some((f) => f.name === name) && !(name === "state" && old.rules.finalise)))
+        continue;
       const [row] = await read(base, uniqueRuleDuplicates(t, rule));
       if (Number(row!.n) > 0)
-        duplicates.push({ table: t.name, field: rule.fields[0]!, fields: rule.fields, rule: rule.name, values: Number(row!.n) });
+        duplicates.push({
+          table: t.name,
+          ...(rule.fields.length === 1 ? { field: rule.fields[0]! } : {}),
+          fields: rule.fields,
+          rule: rule.name,
+          values: Number(row!.n),
+        });
     }
     const bad = violationSql(checkableNow(old, t), !old.rules.finalise);
     const ids = (await read(base, `SELECT r.id FROM ${q(t.name)} r WHERE ${bad} ORDER BY r.id LIMIT 20`)).map((row) => row.id as number);
@@ -479,7 +486,7 @@ export function assertSchemaPreview(preview: SchemaPreview, opts: { clearFailing
   if (!opts.clearFailing && preview.conversions.some((c) => c.failingCount > 0))
     throw new GridsDbError("values cannot be converted", "conversion");
   if (preview.violations.length) throw new GridsDbError("records would break the new rules", "schema_rows");
-  if (preview.duplicates.length) throw new GridsDbError("values repeat in a field that becomes unique", "unique");
+  if (preview.duplicates.length) throw new GridsDbError("values repeat in a field or combination of fields that becomes unique", "unique");
 }
 
 /**

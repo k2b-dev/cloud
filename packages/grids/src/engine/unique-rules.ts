@@ -11,22 +11,30 @@ const applies = (table: Table, rule: UniqueRule, row: string) =>
 export const uniqueRuleIndexes = (table: Table): string[] =>
   (table.rules.unique ?? []).map(
     (rule) =>
-      `CREATE UNIQUE INDEX ${q(`grids_${table.name}_unique_${rule.name}`)} ON ${q(table.name)} (${rule.fields.map(q).join(", ")}) WHERE ${applies(table, rule, "")}`,
+      `CREATE UNIQUE INDEX ${q(`grids_unique_index_${table.name}_${rule.name}`)} ON ${q(table.name)} (${rule.fields.map(q).join(", ")})${rule.when ? ` WHERE ${applies(table, rule, "")}` : ""}`,
   );
 
 /** Row-value comparison avoids an AND chain growing with a compound key's width. NULL follows SQLite UNIQUE semantics. */
 export function uniqueRuleTriggers(table: Table): { name: string; sql: string }[] {
-  return (table.rules.unique ?? []).flatMap((rule) => {
-    const tuple = (row: string) => `(${rule.fields.map((name) => col(row, name)).join(", ")})`;
-    const refusal = lit(`grids:unique:rule_${rule.name}${rule.fields.map((name) => `:fields_${name}`).join("")}`);
-    return ["INSERT", "UPDATE"].map((op) => {
-      const name = `grids_${table.name}_unique_${rule.name}_${op.toLowerCase()}`;
-      return {
-        name,
-        sql: `CREATE TRIGGER ${q(name)} BEFORE ${op} ON ${q(table.name)} WHEN ${applies(table, rule, "NEW")} AND EXISTS (SELECT 1 FROM ${q(table.name)} o WHERE ${applies(table, rule, "o")} AND ${tuple("o")} = ${tuple("NEW")}${op === "UPDATE" ? " AND o.id IS NOT OLD.id" : ""}) BEGIN SELECT RAISE(ABORT, ${refusal}); END`,
-      };
-    });
+  const rules = table.rules.unique ?? [];
+  if (!rules.length) return [];
+  // Flat statements keep expression depth and schema-change statement count independent of the number of rules.
+  return ["INSERT", "UPDATE"].map((op) => {
+    const name = `grids_unique_trigger_${table.name}_${op.toLowerCase()}`;
+    const body = rules
+      .map((rule) => {
+        const refusal = lit(`grids:unique:rule_${rule.name}${rule.fields.map((field) => `:fields_${field}`).join("")}`);
+        return `SELECT RAISE(ABORT, ${refusal}) WHERE ${uniqueRuleConflict(table, rule, "NEW", op === "UPDATE" ? "OLD.id" : undefined)};`;
+      })
+      .join(" ");
+    return { name, sql: `CREATE TRIGGER ${q(name)} BEFORE ${op} ON ${q(table.name)} BEGIN ${body} END` };
   });
+}
+
+/** Shared with the plan pin: the exact tuple probe used in the write trigger. */
+export function uniqueRuleConflict(table: Table, rule: UniqueRule, row: string, exclude?: string): string {
+  const tuple = (alias: string) => `(${rule.fields.map((name) => col(alias, name)).join(", ")})`;
+  return `${applies(table, rule, row)} AND EXISTS (SELECT 1 FROM ${q(table.name)} o WHERE ${applies(table, rule, "o")} AND ${tuple("o")} = ${tuple(row)}${exclude ? ` AND o.id IS NOT ${exclude}` : ""})`;
 }
 
 /** Excess matching rows, excluding tuples with an empty value, as for the existing single-field preview. */
