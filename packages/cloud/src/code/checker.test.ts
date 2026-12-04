@@ -211,8 +211,10 @@ test("stdlib declarations reject wrong argument types and missing exports", asyn
   expect(missing).toMatchObject({ ok: false });
 });
 
-test("stdlib package subpaths and dynamic imports remain forbidden", async () => {
-  for (const suffix of ["browser", "solid", "bun", "finance/validate", "qr", "src/index"]) {
+// Every case starts a real isolated checker. Keep each in Bun's ordinary per-test budget.
+test.each(["browser", "solid", "bun", "finance/validate", "qr", "src/index"])(
+  "stdlib subpath @k2b/stdlib/%s remains forbidden",
+  async (suffix) => {
     const result = await check(
       `import { app } from "@sdk"; import * as forbidden from "@k2b/stdlib/${suffix}"; app.get("/", c => c.json(forbidden)); export default app;`,
     );
@@ -220,7 +222,10 @@ test("stdlib package subpaths and dynamic imports remain forbidden", async () =>
       ok: false,
       diagnostics: expect.arrayContaining([expect.objectContaining({ code: "code_import_forbidden" })]),
     });
-  }
+  },
+);
+
+test("dynamic stdlib imports remain forbidden", async () => {
   expect(
     await check('import { app } from "@sdk"; app.get("/", async c => c.json(await import("@k2b/stdlib"))); export default app;'),
   ).toMatchObject({ ok: false, diagnostics: expect.arrayContaining([expect.objectContaining({ code: "code_import_forbidden" })]) });
