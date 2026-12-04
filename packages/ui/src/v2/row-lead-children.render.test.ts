@@ -140,7 +140,7 @@ test("each component a lead holds renders its root with the class the list names
     Dot: renderToString(() => createComponent(Dot, { status: "new" })),
     Avatar: renderToString(() => createComponent(Avatar, { name: "Alex Turner" })),
     Mark: renderToString(() => createComponent(Mark, { icon: "folder" })),
-    MarkCheck: renderToString(() => createComponent(MarkCheck, { checked: false, onChange: () => {} })),
+    MarkCheck: renderToString(() => createComponent(MarkCheck, { label: "Select", checked: false, onChange: () => {} })),
   };
   for (const [component, html] of Object.entries(rendered)) {
     const first = html.match(/^(?:<!--[^>]*-->)*<[a-z]+[^>]*\bclass="([^"]*)"/)?.[1]?.split(/\s+/) ?? [];
