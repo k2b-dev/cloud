@@ -132,5 +132,12 @@ export const colorStyle = (value: string | undefined): Record<string, string> | 
 export const appTint = { light: 0.07, dark: 0.18 } as const;
 /** The blue tint of a chosen row (`--k2-blue-tint`), light and dark; a test pins them to the stylesheet. */
 export const selectedTint = { light: [239, 246, 255], dark: [23, 37, 84] } as const;
+/**
+ * The scopes v2.css turns dark (on screen): a `.dark` page, `.dark` or `data-theme="dark"` on a scope, and not under a
+ * `data-theme="light"`. A layer that stands outside its thing's scope asks it with `matches`; a test pins the selector
+ * to the stylesheet.
+ */
+export const darkScopes =
+  '.dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui),\n  .k2-ui.dark,\n  .k2-ui[data-theme="dark"]';
 /** A value for a custom property that cannot end its declaration or open another one. */
 export const safeValue = (value: string) => !/[;{}<>\\]/.test(value);

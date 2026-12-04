@@ -1,5 +1,6 @@
 import { WorkspaceNavigationProvider } from "@k2b/cloud/ssr/islands";
 import { dates } from "@k2b/stdlib";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import type { NavigationController } from "@k2b/ui";
 import { useLocale } from "@k2b/ui";
 import { Bar, Button, Canvas, Empty, Input, Menu, Pane, Row, Section, Tabs, Text, Workspace } from "@k2b/ui/v2";
@@ -169,7 +170,7 @@ function GraphView(props: Omit<GraphFrameProps, "graph"> & { graph: NoteGraph })
                   value={g.query()}
                   onInput={(q) => g.update({ q })}
                   onKeyDown={(event) => {
-                    if (event.key !== "Enter") return;
+                    if (event.key !== "Enter" || isComposingKey(event)) return;
                     event.preventDefault();
                     jump();
                   }}

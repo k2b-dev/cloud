@@ -59,6 +59,24 @@ export async function activeTableIdentity(store: BaseStore, name: string): Promi
   return String(row.id);
 }
 
+/** Batch scope for a schema change; one query regardless of the number of affected tables. */
+export async function activeTableIdentities(store: BaseStore, names: string[]): Promise<Map<string, string>> {
+  if (names.length > 1000 || names.some((name) => !/^[a-z][a-z0-9_]{0,62}$/.test(name)))
+    throw new GridsDbError("invalid table-incarnation scope", "table_identity");
+  const rows = await store.query(
+    "SELECT name, id FROM grids_table_lifetimes WHERE last_audit_id IS NULL AND name IN (SELECT value FROM json_each(?))",
+    [JSON.stringify(names)],
+  );
+  const found = new Map<string, string>();
+  for (const row of rows) {
+    if (typeof row.name !== "string" || typeof row.id !== "string")
+      throw new GridsDbError("the table's incarnation cannot be established", "table_identity");
+    found.set(row.name, row.id);
+  }
+  if (names.some((name) => !found.has(name))) throw new GridsDbError("the table's incarnation cannot be established", "table_identity");
+  return found;
+}
+
 /** Historical attribution is explicit; an unmapped legacy image has no inferred incarnation. */
 export async function auditTableIdentity(store: BaseStore, name: string, auditId: number): Promise<string | null> {
   if (!Number.isSafeInteger(auditId) || auditId < 1) throw new GridsDbError("invalid audit ID", "table_identity");

@@ -43,10 +43,30 @@ const swap = (pairs: readonly (readonly [HTMLElement | null, HTMLElement | null]
     coming.inert = false;
     if (waiting) continue;
     const focused = document.activeElement;
-    const index = focused instanceof HTMLElement ? deeds(leaving).indexOf(focused) : -1;
-    if (index >= 0) deeds(coming)[index]?.focus({ preventScroll: true });
+    if (focused instanceof HTMLElement) equivalent(focused, leaving, coming)?.focus({ preventScroll: true });
     leaving.inert = true;
   }
+};
+
+/**
+ * The same deed on the other side: the same place among its deeds. The head and its line each fold their deeds into a
+ * "…" of their own room (bar-fold.ts), so a deed folded there is reached through that side's "…" (its own, or the
+ * menu that took the folded deeds), and a "…" of its own that the other side does not have at that place hands on to
+ * the first deed it held that stands there, else to that side's "…". A menu of the deeds that took them is a deed.
+ */
+const equivalent = (deed: HTMLElement, from: HTMLElement, to: HTMLElement) => {
+  const ours = deeds(from);
+  const theirs = deeds(to);
+  const index = ours.indexOf(deed);
+  if (index < 0) return undefined;
+  const folded = (control: HTMLElement | undefined) => !control || control.hasAttribute("data-k2-folded");
+  const more = () => to.querySelector<HTMLElement>(":scope > .k2-bar-fold .k2-btn, [data-k2-fold-host]") ?? undefined;
+  if (deed.closest(".k2-bar-fold")) {
+    const held = ours.flatMap((control, at) => (control.hasAttribute("data-k2-folded") ? [theirs[at]] : []));
+    return held.find((twin) => !folded(twin)) ?? more() ?? theirs[index];
+  }
+  const twin = theirs[index];
+  return folded(twin) ? (more() ?? twin) : twin;
 };
 
 export const watchHeadScroll = (pane: HTMLElement): (() => void) => {
@@ -123,8 +143,7 @@ export const watchHeadScroll = (pane: HTMLElement): (() => void) => {
         [one, other],
         [other, one],
       ] as const) {
-        const index = deeds(from).indexOf(deed as HTMLElement);
-        if (index >= 0) return { twin: deeds(to)[index], side: to };
+        if (deeds(from).includes(deed as HTMLElement)) return { twin: equivalent(deed as HTMLElement, from, to), side: to };
       }
     }
     return undefined;

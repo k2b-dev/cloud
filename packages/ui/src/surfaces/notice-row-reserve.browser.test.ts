@@ -147,6 +147,10 @@ for (const label of ["Enable", "Send the question about invoice 2026-118 to Mrs 
     for (const width of [390, 320]) {
       const { page, errors, sent } = await open(width, "light", { label, eyebrow: true });
       try {
+        // The island shows the question before an answer elsewhere ends it: the row holds its height from its first
+        // frame on. Ended before that frame, it never held one, and the test would depend on the runner's speed.
+        const shown = await geometry(page);
+        expect([width, shown.card, shown.below]).toEqual([width, sent.card, sent.below]);
         await set(page, "elsewhere");
         const ended = await geometry(page);
         expect([width, ended.card, ended.below]).toEqual([width, sent.card, sent.below]);

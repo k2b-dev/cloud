@@ -5,7 +5,7 @@ section: Data
 order: 420
 description: Evolve application schemas safely and keep related writes atomic.
 tags: [data, postgres, migrations, transactions]
-updated: 2026-11-27
+updated: 2026-12-04
 ---
 
 # Migrations and transactions
@@ -143,6 +143,37 @@ The helpers check their input before any SQL runs:
 > the table's column limit even when only a few columns remain visible.
 
 Small deterministic corrections may run in startup migration.
+
+## Build optimization indexes in the background
+
+Use `buildConcurrentIndexesInBackground(indexes, { log, purpose })` from
+`@k2b/cloud/services/concurrent-index` after migration, without awaiting it
+in setup. Queries must work while these non-unique indexes are absent.
+For correctness constraints, use synchronous migration DDL before workers start.
+
+`ensureConcurrentIndexes` performs one attempt; the background wrapper retries
+`busy` outcomes five times over about ten minutes. A `failed` outcome is logged
+and ends that call. To continue after one table fails, call the wrapper once
+per table and await those calls in sequence inside your background task.
+
+By default, the platform mutex `cloud:concurrent-index-build` serializes builds
+by table within the process Sync namespace. Both helpers accept an optional
+`serializationKey` to serialize builds across tables whose partial or expression
+indexes can wait on snapshots held by other builds. Choose a stable app-prefixed key,
+such as `mail:indexes`. Like Sync mutex resource names, it must contain 1–96
+UTF-8 bytes; invalid keys return `failed` and log the validation error before SQL.
+All cooperating callers must use the same key and Sync namespace. Without a
+bound Sync instance, one-off scripts have no distributed serialization guarantee.
+
+The lease covers one background attempt only. The wrapper holds no lease
+during its busy backoff or its wait for maintenance stage Ruhe to end before
+starting the next attempt. Never hold an outer lease across the wrapper. An app with a specialized
+build path must use the exported `CONCURRENT_INDEX_BUILD_MUTEX_OPTIONS` from
+`@k2b/cloud/services/concurrent-index` when declaring its `lazySync` mutex, and
+acquire the same serialization key. These options own the mutex name, lease
+lifetime and single-attempt acquisition; renew a held lease every
+`CONCURRENT_INDEX_BUILD_MUTEX_OPTIONS.ttlMs / 3` and release it after the attempt.
+Do not copy the options into application code.
 
 ## Move large changes out of startup
 
