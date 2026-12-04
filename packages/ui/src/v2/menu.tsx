@@ -161,13 +161,13 @@ export type TriggerProps = {
    * floating button stands for it, so the head lets it go there. As `Button floats`.
    */
   floats?: boolean;
-  /** Drops away on the phone, where the app keeps it elsewhere, such as in its foot. As `Button drop`. */
-  drop?: boolean;
+  /** A deed for a wide screen only: on the phone it is not there (the app keeps it elsewhere, such as in its foot). As `Button wideOnly`. */
+  wideOnly?: boolean;
 } & (
   | {
-      /** The words on the button; a chevron follows them. */
+      /** The words on the button; a chevron follows them. They are its name (a `Menu` can put a `name` before them). */
       children: JSX.Element;
-      /** Another name for assistive technology, only where the words alone do not say enough. */
+      /** Not used while the button has words: its words are its name. */
       label?: string;
     }
   | {
@@ -200,6 +200,17 @@ export type MenuProps = TriggerProps & {
    * choices; a submenu or a panel takes the focus.
    */
   keepFocus?: boolean;
+  /**
+   * With words: what they name, said before them to assistive technology, so a button that shows a value has the
+   * name "Textstil: Normal" while it shows "Normal" (its words stay in its name).
+   */
+  name?: string;
+  /**
+   * With words: every value the button can show, such as "Normal", "H1" … "H6" of a text style, so it keeps the width
+   * of the longest and a new value moves nothing beside it. A menu whose words are the chosen option of one of its
+   * `choice` sections does so by itself.
+   */
+  values?: readonly string[];
 };
 
 /**
@@ -238,27 +249,35 @@ export const menuEntries = (entries: readonly MenuEntry[]): MenuEntry[] => {
 };
 
 /** The inside of a menu's or popover's button, as `Button` draws it. */
-export const TriggerFace = (props: { icon?: string; label: JSX.Element; iconOnly: boolean; chevron: boolean }) => (
+export const TriggerFace = (props: {
+  icon?: string;
+  label: JSX.Element;
+  iconOnly: boolean;
+  chevron: boolean;
+  /** Said before the words to assistive technology only, such as "Textstil" before "Normal". */
+  prefix?: string;
+  /**
+   * The other words the button can show, laid unseen into the words' one place, so the button is as wide as the
+   * longest from the first paint and a new value moves nothing beside it.
+   */
+  reserve?: readonly string[];
+}) => (
   <>
     <Show when={props.icon}>{(name) => <Icon name={name()} />}</Show>
     <Show when={!props.iconOnly}>
-      <span class="k2-btn-label">{props.label}</span>
+      <span class="k2-btn-label" data-reserve={props.reserve ? "" : undefined}>
+        {props.prefix && <span class="k2-hidden-text">{`${props.prefix}: `}</span>}
+        {props.reserve ? <span>{props.label}</span> : props.label}
+        {/* drawn by the stylesheet (`content: attr(…)`), so no text of the page holds them: a fold, a name or a test reading
+            the button's words reads the shown value alone */}
+        <For each={props.reserve}>{(words) => <span aria-hidden="true" data-value={words} />}</For>
+      </span>
     </Show>
     <Show when={props.chevron}>
       <Icon name="chevron-down" />
     </Show>
   </>
 );
-
-/**
- * Internal to @k2b/ui: the overlay of a button that drops away on the phone (`drop`) closes the usual way (`close`)
- * when the window turns to the phone while it is open, instead of staying beside a button that has gone. In a head,
- * the pane's watcher hands the focus on to a deed in sight (pane-head-scroll.ts).
- */
-export const useDropAway = (drop: () => boolean | undefined, phone: Accessor<boolean>, open: () => boolean, close: () => void) =>
-  createEffect(() => {
-    if (drop() && phone() && untrack(open)) close();
-  });
 
 /** Where a popup lines up with its button: under its start, or under its end when the button sits on the right. */
 export const alignTo = (element: HTMLElement | undefined): "start" | "end" => {
@@ -674,6 +693,21 @@ const MenuRoot = (incoming: MenuRootProps) => {
   const words = resolveChildren(() => props.children);
   const iconOnly = () => words() === undefined;
   const name = () => props.label ?? t().moreActions;
+  // A menu named by a value ("Monat ▾", "Normal ▾"): its button keeps the width of the longest value it can show, those
+  // its author names or the options of the choice whose chosen one its words are.
+  const reserve = () => {
+    const shown = words();
+    if (props.values || typeof shown !== "string") return props.values;
+    // the choice whose chosen option the words are: its value (or its label) is the section's `choice`
+    for (const entry of props.items)
+      if (
+        entry !== "separator" &&
+        isSection(entry) &&
+        entry.choice !== undefined &&
+        entry.items.some((item) => (item.value ?? item.label) === entry.choice && item.label === shown)
+      )
+        return entry.items.map((item) => item.label);
+  };
   let trigger: HTMLElement | undefined;
   // The "…" at the end of a bar takes the buttons the bar has no room for, as its first section (see `Bar`), so no
   // second "…" stands beside it. Every "…" offers itself: no words and no symbol of its own, whatever its name says
@@ -719,19 +753,16 @@ const MenuRoot = (incoming: MenuRootProps) => {
       if (props.items.some((entry) => entry !== "separator" && !isSection(entry) && !!(entry.items || entry.panel)))
         console.warn("Menu keepFocus holds flat menus and choices only: a submenu or a panel takes the focus.");
     });
-  // a menu that drops away on the phone keeps its open state here, so it can close when the window turns there
+  // A menu for a wide screen only (`wideOnly`) keeps its open state here: when the window turns there it closes the usual
+  // way, instead of staying beside a button that has gone; in a head, the pane's watcher hands the focus on
+  // (pane-head-scroll.ts).
   const [opened, setOpened] = createSignal(false);
-  useDropAway(
-    () => props.drop,
-    phone,
-    opened,
-    () => setOpened(false),
-  );
+  createEffect(() => props.wideOnly && phone() && setOpened(false));
   const level = useMenuLevels(() => ({
     // keepFocus: beside its button also on the phone (a sheet traps the focus), and a press beside it reaches the page
     presentation: phone() && !props.keepFocus ? "sheet" : "popover",
     ...(props.keepFocus ? { modal: false } : {}),
-    ...(props.drop ? { open: opened() } : {}),
+    ...(props.wideOnly ? { open: opened() } : {}),
     onOpenChange: (open: boolean) => {
       setOpened(open);
       if (!open) {
@@ -781,7 +812,7 @@ const MenuRoot = (incoming: MenuRootProps) => {
         data-icon-only={iconOnly() ? "" : undefined}
         data-menu={iconOnly() ? undefined : ""}
         data-floats={props.floats ? "" : undefined}
-        data-drop={props.drop ? "" : undefined}
+        data-wide-only={props.wideOnly ? "" : undefined}
         data-hosted={props.hosted ? "" : undefined}
         data-grouping={props.grouping ? "" : undefined}
         aria-label={iconOnly() ? name() : undefined}
@@ -789,7 +820,14 @@ const MenuRoot = (incoming: MenuRootProps) => {
         tabindex={props.pointerOnly ? -1 : undefined}
         aria-hidden={props.pointerOnly ? "true" : undefined}
       >
-        <TriggerFace icon={props.icon ?? (iconOnly() ? "dots" : undefined)} label={words()} iconOnly={iconOnly()} chevron={!iconOnly()} />
+        <TriggerFace
+          icon={props.icon ?? (iconOnly() ? "dots" : undefined)}
+          label={words()}
+          iconOnly={iconOnly()}
+          chevron={!iconOnly()}
+          prefix={props.name}
+          reserve={reserve()}
+        />
       </level.Trigger>
       <level.Popup
         class={popup().class}

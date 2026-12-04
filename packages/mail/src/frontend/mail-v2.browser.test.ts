@@ -4,6 +4,7 @@ import type { Browser, Page } from "playwright";
 import { browserName, launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 import { summaryState } from "./_components/mail-summary-fixtures";
 import { MAIL_V2_NOW } from "./mail-v2.browser-clock";
+import { mailV2Page, waitForMailV2 } from "./mail-v2-ready.test-fixture";
 
 // Mail's mailbox on the @k2b/ui v2: the real island and controller with the mockup's data. The boxes of its
 // parts are the numbers measured in the approved mockup (mail.html, the same frame as the Fibel screen tests), and
@@ -69,11 +70,11 @@ const layoutProblems = async (page: Page) =>
 /** The errors each page threw from its start; `pageErrors` collects only from the call on, so `open` keeps its list. */
 const errorsOf = new WeakMap<Page, string[]>();
 const open = async (path: string, width = 1440, height = width < 768 ? 844 : 900): Promise<Page> => {
-  const page = await browser.newPage({ viewport: { width, height } });
+  const page = await mailV2Page(browser, server, { viewport: { width, height } });
   errorsOf.set(page, pageErrors(page));
   await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
   await page.goto(`${server.url}${path}`);
-  await page.waitForFunction(() => document.documentElement.dataset.mailV2Ready === "true", undefined, { timeout: 30_000 });
+  await waitForMailV2(page);
   return page;
 };
 /** A conversation of the list (the reader's message heads are rows too). */
@@ -91,6 +92,7 @@ describe("Mail on the v2", () => {
     test(`keeps the mockup at ${width} px`, async () => {
       const page = await open(path, width);
       try {
+        await settled(page);
         expect(await layoutProblems(page)).toEqual([]);
         const boxes = await page.evaluate((parts) => {
           const ws = document.querySelector("[data-k2-workspace]")!.getBoundingClientRect();
@@ -344,7 +346,8 @@ describe("Mail on the v2", () => {
     const page = await open(MAIL_V2_PATH);
     try {
       await row(page, "Holzwerk Brandt").click({ button: "right" });
-      await page.getByRole("menuitem", { name: "Antworten" }).waitFor();
+      // the writing part keeps its heading, as in the reader's "…"
+      await page.getByRole("menu").getByRole("group", { name: "Schreiben" }).getByRole("menuitem", { name: "Antworten" }).waitFor();
       await page.getByRole("menuitem", { name: "Tags verwalten" }).waitFor();
       // the deed reaches the server for this row's conversation
       const acted = page.waitForRequest(
@@ -390,6 +393,8 @@ describe("Mail on the v2", () => {
 
       const asked = page.waitForRequest((request) => new URL(request.url()).pathname.endsWith("/workspace-detail/Demo01"));
       await row(page, "Holzwerk Brandt").click({ button: "right" });
+      // the rare parts open beside the menu: copying is under "Weitere"
+      await page.getByRole("menuitem", { name: "Weitere", exact: true }).click();
       await page.getByRole("menuitem", { name: "Als Text kopieren" }).click();
       await asked;
       await toastSaid("Kopiert").waitFor();
@@ -424,6 +429,8 @@ describe("Mail on the v2", () => {
     try {
       await page.route("**/workspace-detail/Demo01**", (route) => route.fulfill({ status: 500, json: { error: "invented" } }));
       await row(page, "Holzwerk Brandt").click({ button: "right" });
+      // the rare parts open beside the menu: copying is under "Weitere"
+      await page.getByRole("menuitem", { name: "Weitere", exact: true }).click();
       await page.getByRole("menuitem", { name: "Als Text kopieren" }).click();
       await page.locator("[data-k2b-toast-container] .k2b-toast", { hasText: "Nicht kopiert" }).waitFor();
     } finally {
@@ -472,6 +479,41 @@ describe("Mail on the v2", () => {
   }, 60_000);
 
   // v1's menus, built by the same shared parts: no button in the reader stands there without doing something.
+  test("the reader's More lays its parts side by side, each under its heading with its sign; the phone's sheet in one column", async () => {
+    for (const width of [1440, 390]) {
+      const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, width);
+      try {
+        // the head scrolls away with the thread (it stands in the column); on the phone its deeds stand at the way back
+        const head = page.locator('[data-k2-part="Pane"][data-detail] [data-slot="head"]');
+        await head.getByRole("button", { name: "Weitere Aktionen" }).click();
+        // three columns on the desktop; the phone's sheet has none
+        const menu = page.locator(width === 1440 ? '.k2-menu[data-columns="3"]' : '.k2-menu[data-presentation="sheet"]');
+        await menu.waitFor();
+        await settled(page);
+        // the parts keep their headings, each a named group with its sign
+        for (const name of ["Schreiben", "Markieren", "Organisieren"]) expect(await menu.getByRole("group", { name }).count()).toBe(1);
+        // the rare parts are one entry each that opens beside the menu; every deed stays
+        for (const name of ["Unterhaltung", "Verknüpfen", "Weitere"])
+          expect(await menu.getByRole("menuitem", { name, exact: true }).getAttribute("aria-haspopup")).toBe("menu");
+        expect(await menu.getByRole("group", { name: "Weitere" }).count()).toBe(0);
+        // at most about half the window high on the desktop
+        if (width === 1440) expect((await menu.boundingBox())!.height).toBeLessThanOrEqual(450);
+        const heads = await menu.locator(".k2-mh").count();
+        expect(await menu.locator(".k2-mh-tile").count()).toBe(heads);
+        const tops = await menu
+          .locator(":scope > .k2-mgroup")
+          .evaluateAll((groups) => groups.map((group) => Math.round(group.getBoundingClientRect().top)));
+        // side by side on the desktop, under each other in the phone's sheet
+        if (width === 1440) expect(new Set(tops.slice(0, 3)).size).toBe(1);
+        else expect(tops).toEqual([...tops].sort((a, b) => a - b).filter((top, index, all) => all.indexOf(top) === index));
+        await page.keyboard.press("Escape");
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }
+  }, 60_000);
+
   test("the reader's Later and More and each message's More offer v1's entries", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
     try {
@@ -481,6 +523,7 @@ describe("Mail on the v2", () => {
       await page.keyboard.press("Escape");
       await head.getByRole("button", { name: "Weitere Aktionen" }).click();
       await page.getByRole("menuitem", { name: /^Als (un)?gelesen markieren$/ }).waitFor();
+      await page.getByRole("menuitem", { name: "Weitere", exact: true }).click();
       await page.getByRole("menuitem", { name: "Aktivität anzeigen" }).waitFor();
       // "…" holds the rare deeds: what the head shows as a button is not repeated there.
       expect(await page.getByRole("menuitem", { name: "Archivieren" }).count()).toBe(0);
@@ -488,7 +531,9 @@ describe("Mail on the v2", () => {
       const message = page.locator('[data-k2-part="Pane"][data-detail] article').first();
       await message.getByRole("button", { name: "Nachrichtenaktionen" }).click();
       await page.getByRole("menuitem", { name: "Technische Details" }).waitFor();
-      await page.getByRole("menuitem", { name: "Antworten" }).waitFor();
+      // the writing part keeps its heading, as in the conversation's "…"
+      const writing = page.getByRole("menu").getByRole("group", { name: "Schreiben" });
+      await writing.getByRole("menuitem", { name: "Antworten" }).waitFor();
       await page.getByRole("menuitem", { name: "Als neue Nachricht verwenden" }).waitFor();
       await page.keyboard.press("Escape");
       // The head's "…": the open mailbox's rare deeds, led by pinning and hiding it (v1's mailbox menu).
@@ -649,12 +694,12 @@ describe("Mail on the v2", () => {
   // the island's first load; Cancel leaves the mailbox as it was, without the dialog's parameters.
   test("`?compose` opens the draft at once over the mailbox, without a dialog, and the URL drops its parameters", async () => {
     // the draft's API answers before the page asks for it
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const page = await mailV2Page(browser, server, { viewport: { width: 1440, height: 900 } });
     errorsOf.set(page, pageErrors(page));
     const api = await answerReplyApi(page);
     await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
     await page.goto(`${server.url}${MAIL_V2_PATH}?compose=choose`);
-    await page.waitForFunction(() => document.documentElement.dataset.mailV2Ready === "true", undefined, { timeout: 30_000 });
+    await waitForMailV2(page);
     try {
       await page.locator('[data-mail-compose-window="DrfNew"]').waitFor();
       // the draft's window is named "Neue Nachricht" too; no v2 dialog stood before it
@@ -670,7 +715,7 @@ describe("Mail on the v2", () => {
   // At 390 px the window's head is title over "von … · Gespeichert" beside Send. A sender not yet chosen ("Absender
   // auswählen") made that row run under Send; the row now ends with "…" before Send.
   test("on the phone a draft's head keeps sender and save state before Send, even with no sender chosen", async () => {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const page = await mailV2Page(browser, server, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     errorsOf.set(page, pageErrors(page));
     await answerReplyApi(page, { noSender: true });
     await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
@@ -1285,6 +1330,7 @@ describe("Mail on the v2", () => {
             placeholder: style && { size: style.fontSize, line: style.lineHeight, family: style.fontFamily, color: style.color },
           };
         });
+      await settled(page);
       const resting = await row();
       await page.locator(".k2-composer-start").click();
       await page.locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"] [contenteditable="true"]').first().waitFor();
@@ -1372,7 +1418,7 @@ describe("Mail on the v2", () => {
   // the way back.
   test("an unsaved message's own window saves it and opens its draft's window, or says it is gone and leads back", async () => {
     const { MAIL_V2_SEED_ID, mailV2SeedStorage } = await import("./mail-v2.browser-fixture");
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const page = await mailV2Page(browser, server, { viewport: { width: 1440, height: 900 } });
     const errors = pageErrors(page);
     try {
       await page.addInitScript((entries) => {
@@ -1394,7 +1440,7 @@ describe("Mail on the v2", () => {
       expect(await page.evaluate((id) => Object.keys(localStorage).some((key) => key.includes(id)), MAIL_V2_SEED_ID)).toBe(false);
       expect(errors).toEqual([]);
 
-      const gone = await browser.newPage({ viewport: { width: 1024, height: 768 } });
+      const gone = await mailV2Page(browser, server, { viewport: { width: 1024, height: 768 } });
       try {
         await gone.goto(`${server.url}/app/mail/Box001/compose/local/${MAIL_V2_SEED_ID}?window=1&seedPage=1`);
         await gone.locator('[data-k2-part="Empty"]', { hasText: "Diese Nachricht ist nicht mehr verfügbar" }).waitFor();
@@ -1417,7 +1463,7 @@ describe("Mail on the v2", () => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     // each step starts on a page whose islands are loaded, as a person sees it before the next click
     const ready = async () => {
-      await page.waitForFunction(() => document.documentElement.dataset.mailV2Ready === "true", undefined, { timeout: 30_000 });
+      await waitForMailV2(page);
       await settled(page);
     };
     try {
@@ -1512,7 +1558,7 @@ describe("Mail on the v2", () => {
       createdAt: MAIL_V2_NOW,
       updatedAt: MAIL_V2_NOW,
     };
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const page = await mailV2Page(browser, server, { viewport: { width: 1440, height: 900 } });
     errorsOf.set(page, pageErrors(page));
     await answerReplyApi(page, { draft: takenOver });
     const asked: unknown[] = [];
@@ -1524,7 +1570,7 @@ describe("Mail on the v2", () => {
     });
     await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
     await page.goto(`${server.url}${MAIL_V2_PATH}?folder=Drafts1&draftView=Drf001&reader=1`);
-    await page.waitForFunction(() => document.documentElement.dataset.mailV2Ready === "true", undefined, { timeout: 30_000 });
+    await waitForMailV2(page);
     try {
       const deed = page
         .locator('[data-k2-part="Pane"][data-detail]')
@@ -1613,7 +1659,7 @@ describe("Mail on the v2", () => {
       [1440, 900],
       [390, 844],
     ] as const) {
-      const page = await browser.newPage({ viewport: { width, height } });
+      const page = await mailV2Page(browser, server, { viewport: { width, height } });
       const errors = pageErrors(page);
       try {
         await page.goto(`${server.url}${MAIL_V2_PATH}?folder=Drafts1&draftView=Drf001&reader=1&review=worst`);
@@ -1683,7 +1729,7 @@ describe("Mail on the v2", () => {
   for (const width of [1440, 390]) {
     test(`at ${width} px a draft's window starts its fields on one edge and speaks in one type step`, async () => {
       const { MAIL_V2_SEED_ID, mailV2SeedStorage } = await import("./mail-v2.browser-fixture");
-      const page = await browser.newPage({ viewport: { width, height: width < 768 ? 844 : 900 } });
+      const page = await mailV2Page(browser, server, { viewport: { width, height: width < 768 ? 844 : 900 } });
       const errors = pageErrors(page);
       try {
         await page.addInitScript((entries) => {

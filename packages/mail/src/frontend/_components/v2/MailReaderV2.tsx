@@ -48,7 +48,7 @@ import type { MailSummaryDialogV2 as SummaryDialog } from "./MailSummaryDialogV2
 import MailSummaryV2 from "./MailSummaryV2";
 import { copyMailAsText } from "./mail-copy-text-action";
 import { mailV2FileIcon, mailV2FileSize } from "./mail-v2-files";
-import { mailV2MenuEntries } from "./mail-v2-menu";
+import { mailV2SectionEntries } from "./mail-v2-menu";
 import type { MailV2Text } from "./mail-v2-messages";
 import { createMailV2ReaderMenus } from "./mail-v2-reader-menus";
 import { mailV2MessageTime } from "./mail-v2-time";
@@ -254,7 +254,8 @@ function MessageV2(props: {
           <Show when={props.onReply}>
             {(reply) => <Button variant="ghost" icon="arrow-back-up" label={props.text.reply} onClick={() => reply()()} />}
           </Show>
-          <Menu label={menu.label()} items={mailV2MenuEntries(menu.items())} />
+          {/* its parts keep their headings ("Schreiben", "Darstellung"), in one column */}
+          <Menu label={menu.label()} items={mailV2SectionEntries(menu.items(), {})} />
         </>
       }
       notices={notices()}
@@ -405,6 +406,7 @@ export default function MailReaderV2(props: {
           ? [
               {
                 title: props.text.factAssignee,
+                icon: "user-check",
                 items: [
                   {
                     label: first
@@ -424,6 +426,7 @@ export default function MailReaderV2(props: {
           ? [
               {
                 title: props.text.factLinked,
+                icon: "link",
                 items: linked.map((entry) => ({ label: entry.title, icon: entry.icon.replace(/^ti\s+ti-/, ""), href: entry.href })),
               },
             ]
@@ -488,7 +491,7 @@ export default function MailReaderV2(props: {
             {
               label: props.text.factAssignee,
               // on the phone it waits in "…"; the head there holds where it stands and its tags
-              drop: true,
+              wideOnly: true,
               value: (
                 <Show
                   when={assignees()[0]}
@@ -517,7 +520,7 @@ export default function MailReaderV2(props: {
         ? [
             {
               label: props.text.factLinked,
-              drop: true,
+              wideOnly: true,
               value: (
                 // what other apps linked to the conversation: one item opens directly, several in a menu (v1's chip)
                 <Show
@@ -569,7 +572,7 @@ export default function MailReaderV2(props: {
         ? [
             {
               label: props.text.factReading,
-              drop: true,
+              wideOnly: true,
               value: (
                 <>
                   <For each={readers().slice(0, 3)}>{(reader) => <Avatar name={reader.displayName} />}</For>
@@ -610,11 +613,11 @@ export default function MailReaderV2(props: {
               </Show>
               <Show when={c().canWrite()}>
                 {/* the phone keeps Erledigt and "…" at its way back: Archive and Later stand in its foot, Delete in "…" */}
-                <Button variant="ghost" icon="archive" label={props.text.archive} onClick={() => run("archive")} drop />
-                <Button variant="ghost" icon="trash" label={props.text.delete} onClick={() => run("trash")} drop />
+                <Button variant="ghost" icon="archive" label={props.text.archive} onClick={() => run("archive")} wideOnly />
+                <Button variant="ghost" icon="trash" label={props.text.delete} onClick={() => run("trash")} wideOnly />
               </Show>
-              <Menu icon="clock" label={props.text.later} items={menus.later()} drop />
-              <Menu items={menus.more()} />
+              <Menu icon="clock" label={props.text.later} items={menus.later()} wideOnly />
+              <Menu items={menus.more()} columns={3} />
               <Button
                 variant="ghost"
                 icon="x"

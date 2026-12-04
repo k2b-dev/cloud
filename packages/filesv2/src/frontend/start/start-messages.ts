@@ -7,6 +7,7 @@ export const startMessages = i18n.define({
   messages: {
     en: {
       files: "Files",
+      searchFiles: "Search files",
       recent: "Recent",
       activity: "Activity",
       shares: "Shares",
@@ -85,6 +86,7 @@ export const startMessages = i18n.define({
     },
     de: {
       files: "Dateien",
+      searchFiles: "Dateien suchen",
       recent: "Zuletzt",
       activity: "Aktivität",
       shares: "Freigaben",

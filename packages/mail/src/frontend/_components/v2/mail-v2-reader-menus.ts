@@ -18,7 +18,7 @@ import { captureMailWorkspaceRefreshError } from "../mail-workspace-refresh";
 import type { MailSummaryTarget } from "./MailSummaryDialogV2";
 import { MailV2TimePicker } from "./MailV2TimePicker";
 import { mailV2LaterTimes, mailV2LaterValue, mailV2TimeZone } from "./mail-v2-later";
-import { mailV2MenuEntries } from "./mail-v2-menu";
+import { mailV2RareAsSubmenus, mailV2SectionEntries } from "./mail-v2-menu";
 import { mailV2Messages } from "./mail-v2-messages";
 
 /**
@@ -259,7 +259,7 @@ export function createMailV2ReaderMenus(props: {
 
   /**
    * "…" holds the rare deeds (design guide): what the head shows as a button (Done, Later, Assign, Archive, Delete)
-   * stays out of it. On the phone the head keeps only Erledigt and "…" at its way back (`Button drop`): Archive and
+   * stays out of it. On the phone the head keeps only Erledigt and "…" at its way back (`Button wideOnly`): Archive and
    * Later stand in the reader's foot there, and Delete comes back into "…". Asked when the menu opens.
    */
   const phone = () => typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches;
@@ -353,9 +353,25 @@ export function createMailV2ReaderMenus(props: {
 
   return {
     later: laterItems,
+    // its frequent parts side by side (`Menu columns`), each under its heading with its sign; the rare ones (the
+    // conversation, links, the rest) open beside it from a short row at its foot, so the menu stays about half a screen
     more: (): MenuEntry[] => {
+      const words = t();
+      const icons = {
+        [words.draftTag]: "pencil",
+        [words.respond]: "arrow-back-up",
+        [words.followUp]: "user-check",
+        [words.mark]: "bookmark",
+        [words.organize]: "folders",
+        [words.conversationSection]: "messages",
+        [words.link]: "link",
+        [words.other]: "dots",
+        [words.replyBoxPlace]: "layout-navbar",
+      };
+      const entries = mailV2RareAsSubmenus(mailV2SectionEntries(moreItems(), icons), [words.conversationSection, words.link, words.other]);
+      // on the phone the facts its head drops (Zuständig, Verknüpft) open "…", as the deeds they are
       const facts = phone() ? (props.phoneFacts?.() ?? []) : [];
-      return facts.length > 0 ? [...facts, "separator", ...mailV2MenuEntries(moreItems())] : mailV2MenuEntries(moreItems());
+      return facts.length > 0 ? [...facts, "separator", ...entries] : entries;
     },
     /** What other apps linked to the open conversation, for the head's "n verknüpft". */
     linked: () => links.items(),

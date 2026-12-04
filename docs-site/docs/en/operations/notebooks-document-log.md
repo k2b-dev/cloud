@@ -5,7 +5,7 @@ section: Operations
 order: 1138
 description: JetStream storage reserved for Notebook live editing, how it is sized, and how per-note topics from older releases are retired.
 tags: [notebooks, nats, jetstream, storage, migration]
-updated: 2026-11-08
+updated: 2026-12-03
 ---
 
 # Size and migrate the Notebook document log
@@ -22,6 +22,11 @@ partitions, retries and reconcile schedule.
 For a legacy note with Markdown but no binary snapshot, the first reader
 persists a shared Yjs base before live editing begins. Editors, server writes
 and the snapshot worker then start from the same content.
+
+Notebooks prepares its `notebooks:note-restore` mutex during startup, before
+starting workers or accepting requests. If NATS cannot provision the mutex,
+startup fails. The first version restore no longer provisions this lock;
+its ID, lifetime, and restore semantics are unchanged.
 
 Releases up to 0.10 created one log per note. JetStream reserves every
 stream's configured byte limit against the account, whether or not data is

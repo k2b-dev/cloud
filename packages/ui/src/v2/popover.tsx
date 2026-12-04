@@ -1,8 +1,8 @@
-import { createEffect, createSignal, type JSX, onCleanup, children as resolveChildren, Show } from "solid-js";
+import { createEffect, createSignal, type JSX, onCleanup, children as resolveChildren, Show, untrack } from "solid-js";
 import { usePopover } from "./behavior/overlays";
 import { useTip } from "./behavior/tip";
 import { OverPage } from "./columns-context";
-import { alignTo, TriggerFace, type TriggerProps, useDropAway } from "./menu";
+import { alignTo, TriggerFace, type TriggerProps } from "./menu";
 import { useOverlayMessages } from "./overlay-messages";
 import { usePhone } from "./overlays";
 import { PageLayer } from "./page-layer";
@@ -43,21 +43,18 @@ const Panel = (incoming: PopoverPanelProps) => {
   const phone = usePhone();
   let trigger: HTMLElement | undefined;
   const [align, setAlign] = createSignal<"start" | "end">("start");
-  // a panel that drops away on the phone keeps its open state here (or its caller's), so it can close when the window
-  // turns there
+  // a panel for a wide screen only (`wideOnly`) keeps its open state here (or its caller's): when the window turns there it
+  // closes the usual way, as a `Menu wideOnly` does
   const [opened, setOpened] = createSignal(false);
-  useDropAway(
-    () => props.drop,
-    phone,
-    () => props.open ?? opened(),
-    () => {
-      setOpened(false);
-      props.onOpenChange?.(false);
-    },
-  );
+  createEffect(() => {
+    if (!props.wideOnly || !phone()) return;
+    setOpened(false);
+    // only the turn to the phone closes it: a caller that opens it there itself (from its "…") keeps it open
+    if (untrack(() => props.open)) props.onOpenChange?.(false);
+  });
   const popover = usePopover(() => ({
     presentation: phone() ? "sheet" : "popover",
-    ...(props.open !== undefined ? { open: props.open } : props.drop ? { open: opened() } : {}),
+    ...(props.open !== undefined ? { open: props.open } : props.wideOnly ? { open: opened() } : {}),
     onOpenChange: (open: boolean) => {
       setOpened(open);
       if (open) setAlign(alignTo(trigger));
@@ -77,7 +74,7 @@ const Panel = (incoming: PopoverPanelProps) => {
         data-icon-only={iconOnly() ? "" : undefined}
         data-menu={iconOnly() ? undefined : ""}
         data-floats={props.floats ? "" : undefined}
-        data-drop={props.drop ? "" : undefined}
+        data-wide-only={props.wideOnly ? "" : undefined}
         aria-label={iconOnly() ? name() : undefined}
         title={iconOnly() ? name() : undefined}
       >

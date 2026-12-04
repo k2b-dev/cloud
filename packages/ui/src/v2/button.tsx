@@ -105,15 +105,15 @@ type ButtonBase = {
    */
   floats?: boolean;
   /**
+   * A deed for a wide screen only, such as setting up a table, which is done on a computer: on the phone the button
+   * is not there. Server and phone draw the same; the stylesheet chooses, so nothing moves when the page comes alive.
+   */
+  wideOnly?: boolean;
+  /**
    * The close x of a detail's head. On the phone the detail is a page with its way back (`Pane back`) above it, which
    * stands for the x there, so the head lets it go: the detail has one way back.
    */
   closes?: boolean;
-  /**
-   * Drops away on the phone, as a table's column does (rule 7): a deed of a head that the app keeps elsewhere there,
-   * such as in its "…" or its foot. The app says which; nothing gives way on its own.
-   */
-  drop?: boolean;
   /**
    * A hint under the pointer, for a button whose words give way to its symbol in a narrow place (the bar of a
    * selection). An icon button shows its label as the hint by itself.
@@ -258,8 +258,8 @@ export const Button = (props: ButtonProps) => {
       data-menu={props.menu ? "" : undefined}
       data-keep={props.keep ? "" : undefined}
       data-floats={props.floats ? "" : undefined}
+      data-wide-only={props.wideOnly ? "" : undefined}
       data-closes={props.closes ? "" : undefined}
-      data-drop={props.drop ? "" : undefined}
     >
       <>
         <Show when={avatar()} fallback={<Show when={props.icon}>{(name) => <Icon name={name()} />}</Show>}>

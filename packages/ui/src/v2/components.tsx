@@ -6,6 +6,7 @@ import {
   createMemo,
   createSignal,
   createUniqueId,
+  DEV,
   For,
   Index,
   type JSX,
@@ -37,7 +38,7 @@ import { useOverlayMessages } from "./overlay-messages";
 import { PaneFloatContext, type StatusSelection } from "./pane-float";
 import { safeProps } from "./safe-props";
 import { useStatusToolbar } from "./status-toolbar";
-import type { Action, OnNavigate, Person, Status, TwoActions } from "./types";
+import type { Action, FourActions, OnNavigate, Person, Status, TwoActions } from "./types";
 
 // Layer 2: components made only of the primitives. They exist where a form must be the same everywhere.
 
@@ -1222,7 +1223,10 @@ type NoticeBase = {
   inset?: boolean;
 };
 
-/** At most two deeds in all: two quiet text buttons, or the one thing to do and one quiet deed beside it. */
+/**
+ * At most two deeds at the end: two quiet text buttons, or the one thing to do and one quiet deed beside it. A state
+ * with more ways out takes up to four `deeds` on a line of their own under the words instead.
+ */
 export type NoticeProps = NoticeBase &
   (
     | {
@@ -1239,14 +1243,32 @@ export type NoticeProps = NoticeBase &
          */
         primary: Action;
       }
-  );
+  ) & {
+    /**
+     * Up to four deeds for a state with several ways out, such as a copy that a device could not save ("Erneut
+     * versuchen", "In diesem Tab bearbeiten", "Text kopieren", "Verwerfen"): on a line of their own under the words, on
+     * their edge, all of one size; the first is framed (the one thing to do), the others quiet. They wrap, two to a
+     * line on a phone. The notice then has as much room above and below as at its side. With them, `actions` and
+     * `primary` do not show.
+     */
+    deeds?: FourActions;
+  };
 
 const toneIcon = { note: "note", ai: "sparkles", bad: "alert-circle", warn: "alert-triangle" } as const;
 
-/** A band with a sign, a sentence and its consequence, and at most two deeds. The tint is its edge. */
+let warnedDeedsBeside = false;
+
+/** A band with a sign, a sentence and its consequence, and at most two deeds (or four under it). The tint is its edge. */
 export const Notice = (props: NoticeProps) => {
   // Read the caller's getter in one owning computation; a child must not re-read cleared failure state during disposal.
-  const actions = createMemo(() => props.actions ?? []);
+  const actions = createMemo((): readonly Action[] => props.actions ?? []);
+  const deeds = createMemo((): readonly Action[] => props.deeds ?? []);
+  if (DEV)
+    createEffect(() => {
+      if (warnedDeedsBeside || !deeds().length || !(actions().length || props.primary)) return;
+      warnedDeedsBeside = true;
+      console.warn("Notice: `deeds` replace `actions` and `primary`; give the notice one of them. The deeds show, the others do not.");
+    });
   return (
     <div
       class="k2-notice"
@@ -1255,6 +1277,7 @@ export const Notice = (props: NoticeProps) => {
       data-title={props.title ? "" : undefined}
       data-inset={props.inset ? "" : undefined}
       data-bare={props.icon === false ? "" : undefined}
+      data-deeds={deeds().length ? "" : undefined}
       role={props.tone === "bad" ? "alert" : "note"}
     >
       <Show when={props.icon !== false}>
@@ -1270,7 +1293,21 @@ export const Notice = (props: NoticeProps) => {
         </span>
       </Show>
       <span class="k2-notice-text">{props.children}</span>
-      <Show when={actions().length || props.primary}>
+      <Show when={deeds().length}>
+        <span class="k2-notice-deeds">
+          <For each={deeds().map((deed) => deed.label)}>
+            {(_, index) => {
+              const deed = createMemo<Action>(
+                (previous) => deeds()[index()] ?? previous,
+                untrack(() => deeds()[index()]!),
+              );
+              // a long name wraps to two lines; one longer still ends in "…" and keeps its whole name as its title
+              return <ActionButton action={deed()} variant={index() === 0 ? "secondary" : "text"} titled />;
+            }}
+          </For>
+        </span>
+      </Show>
+      <Show when={!deeds().length && (actions().length || props.primary)}>
         <span class="k2-notice-end">
           {/* A deed keeps its words while busy: key those, so rebuilt action data keeps focus and a reorder cannot give it to another deed. */}
           <For each={actions().map((action) => action.label)}>
@@ -1516,8 +1553,8 @@ export type RecordFact = {
   status?: Status;
   /** A quiet word after the value, such as "vor 8 Tagen" after a date. */
   hint?: string;
-  /** Drops away on the phone, as a table's column does (rule 7): a fact the app keeps elsewhere there, such as in its "…". */
-  drop?: boolean;
+  /** A fact for a wide screen only: on the phone it is not there, where the app keeps it elsewhere, such as in its "…". As `Button wideOnly`. */
+  wideOnly?: boolean;
 };
 
 export type RecordNote = {
@@ -1640,19 +1677,17 @@ const RecordBlock = (props: RecordHeadProps) => {
 };
 
 /**
- * The line of a head that has scrolled away: its sign, its name, its problem's sign, its quiet line and the facts that
- * fit, which repeat the head and stay hidden from assistive technology, and the same deeds (its own copies of them; on
+ * The line of a head that has scrolled away: its sign, its name, its quiet line and the facts that fit, which repeat
+ * the head and stay hidden from assistive technology, and the same deeds (its own copies of them; on
  * the phone their symbols), which are there to press and to reach while the line shows. Unseen it is `inert`, from
  * the server on, so nothing in it is a stop of the Tab key (pane-head-scroll.ts takes `inert` while it shows).
  * A fact stands here only with a value that can be said twice, a text or a number; a fact with other content stays in
- * the head alone.
+ * the head alone. No sign of a problem or a note stands beside the name: the line stays quiet there, and the head
+ * says it (Valentin 03.12.).
  */
 const RecordHeadLine = (props: RecordHeadProps & { back?: Action }) => {
   // its own copy of the deeds, made once (#5378)
   const actions = resolveChildren(() => props.actions);
-  // the record's one problem, or a note that is one, as its sign in its tone
-  const trouble = () =>
-    props.problem ? { icon: "alert-triangle", tone: "warn" } : props.note && props.note.tone !== "note" ? props.note : undefined;
   // its pane says when the head has scrolled away (pane-head-scroll.ts), loaded only for such a pane; a server page
   // that only attaches its workspace starts the same watch from there (attach.tsx)
   let line: HTMLDivElement | undefined;
@@ -1683,13 +1718,6 @@ const RecordHeadLine = (props: RecordHeadProps & { back?: Action }) => {
       <b class="k2-ohead-line-name" aria-hidden="true">
         {props.name}
       </b>
-      <Show when={trouble()}>
-        {(sign) => (
-          <span class="k2-ohead-line-sign" data-tone={sign().tone} aria-hidden="true">
-            <Icon name={sign().icon} />
-          </span>
-        )}
-      </Show>
       <span class="k2-ohead-line-facts" aria-hidden="true">
         <Show when={props.meta}>
           <span class="k2-ohead-line-fact k2-ohead-line-meta">{props.meta}</span>
@@ -1741,7 +1769,7 @@ const RecordHeadBlock = (
         <dl class="k2-ohead-facts">
           <For each={props.facts?.slice(0, 4)}>
             {(fact) => (
-              <div class="k2-ohead-fact" data-drop={fact.drop ? "" : undefined}>
+              <div class="k2-ohead-fact" data-wide-only={fact.wideOnly ? "" : undefined}>
                 <dt>{fact.label}</dt>
                 <dd>
                   <Show when={fact.status}>{(status) => <Dot status={status()} />}</Show>

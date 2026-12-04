@@ -81,32 +81,3 @@
     display: none;
   }
 }
-
-/* a desktop task (_frame/DesktopOnly.port.tsx): the page on a wide screen, one sentence in its place on the phone */
-.gv-desk-only {
-  display: contents;
-}
-.gv-desk {
-  display: contents;
-}
-.gv-phone {
-  display: none;
-}
-@media not all and (min-width: 768px) {
-  .gv-desk {
-    display: none;
-  }
-  .gv-phone {
-    display: block;
-    padding: 32px 16px;
-  }
-}
-/* deeds of a desktop task in a head, such as a table's settings: not on the phone */
-.gv-desk-deed {
-  display: contents;
-}
-@media not all and (min-width: 768px) {
-  .gv-desk-deed {
-    display: none;
-  }
-}

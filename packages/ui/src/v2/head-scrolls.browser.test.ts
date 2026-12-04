@@ -43,7 +43,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
-type Live = "server" | "render" | "attach" | "sheet" | "dialog" | "split" | "hydrate" | "room" | "crowded";
+type Live = "server" | "render" | "attach" | "sheet" | "dialog" | "split" | "hydrate" | "room" | "crowded" | "controlled";
 /** What the last page warned of in the console, from its first line on. */
 let warnings: string[] = [];
 const withPage = async (width: number, live: Live, run: (page: Page) => Promise<void>, motion: "reduce" | "no-preference" = "reduce") => {
@@ -70,7 +70,7 @@ const withPage = async (width: number, live: Live, run: (page: Page) => Promise<
         });
       // the watcher loads on its own: the pane says its state once it watches
       // the watch has started: the pane says so once it observes its head (a sheet takes no head that scrolls away)
-      if (live !== "sheet")
+      if (live !== "sheet" && live !== "controlled")
         await page.waitForFunction(() => document.querySelector(".k2-pane[data-head-scrolls][data-head-watched]") !== null);
     }
     await settled(page);
@@ -275,7 +275,11 @@ for (const width of [1440, 390]) {
           return {
             name: line.querySelector(".k2-ohead-line-name")!.textContent,
             back: shown(".k2-ohead-line-back .k2-btn"),
-            sign: shown(".k2-ohead-line-sign"),
+            // no sign beside the name (the problem stays in the head): a symbol stands only in the mark, the deeds and
+            // the way back
+            signs: [...line.querySelectorAll<HTMLElement>(".k2-icon")].filter(
+              (icon) => icon.checkVisibility() && !icon.closest(".k2-mk, .k2-av, .k2-ohead-line-end, .k2-ohead-line-back"),
+            ).length,
             facts: [...line.querySelectorAll<HTMLElement>(".k2-ohead-line-fact")].filter((fact) => {
               const box = fact.getBoundingClientRect();
               const room = line.querySelector(".k2-ohead-line-facts")!.getBoundingClientRect();
@@ -288,10 +292,25 @@ for (const width of [1440, 390]) {
           };
         }, pane);
         expect(line.name).toBe("Einlieferung EL-2611-00038");
-        expect(line.sign).toBe(1);
+        expect(line.signs).toBe(0);
         expect(line.inert).toBe(false);
         expect(line.repeats).toEqual(["true", "true"]);
         expect(line.deeds).toBe(2);
+        // a name that fills the line still keeps the deeds at a distance: at least as far as the deeds from each other
+        const room = await page.evaluate((pane) => {
+          const line = document.querySelector<HTMLElement>(`${pane} .k2-ohead-line`)!;
+          const name = line.querySelector<HTMLElement>(".k2-ohead-line-name")!;
+          const before = name.textContent;
+          name.textContent = "Einlieferung EL-2611-00038 – Erika Brandl, Kundin 10482, Abholung in der Werkstatt Nord ".repeat(3);
+          const deeds = [...line.querySelectorAll<HTMLElement>(".k2-ohead-line-end > .k2-btn")].map((deed) => deed.getBoundingClientRect());
+          const found = {
+            name: Math.round(deeds[0]!.left - name.getBoundingClientRect().right),
+            deeds: Math.round(deeds[1]!.left - deeds[0]!.right),
+          };
+          name.textContent = before;
+          return found;
+        }, pane);
+        expect(room.name).toBeGreaterThanOrEqual(Math.max(room.deeds, 16));
         // the line's first deed takes the focus and stands in sight
         await page.locator(`${pane} .k2-ohead-line-end .k2-btn`).first().focus();
         expect(await page.evaluate(() => document.activeElement?.closest(".k2-ohead-line") !== null)).toBe(true);
@@ -637,7 +656,7 @@ for (const width of [1440, 390])
   });
 
 for (const width of [1440, 390])
-  test(`${width}: deeds (a button, a menu) and a fact that drop away on the phone are there on a wide screen only`, async () => {
+  test(`${width}: deeds (a button, a menu) and a fact for a wide screen only are there on a wide screen only`, async () => {
     await withPage(width, "split", async (page) => {
       const names = () =>
         page.evaluate(
@@ -766,6 +785,17 @@ for (const [deed, overlay] of [
       ).toBe(true);
     });
   });
+
+test("390: a panel that drops away, which its caller opens on the phone itself, stays open", async () => {
+  await withPage(390, "controlled", async (page) => {
+    await page.evaluate(() => window.__openPanel?.(true));
+    await page.getByRole("dialog").waitFor();
+    await settled(page);
+    // only the turn to the phone closes it, not its caller opening it there: once the page settled, it is still open
+    await page.getByRole("dialog").waitFor({ state: "visible" });
+    expect(await page.evaluate(() => document.querySelector("[role='dialog']")?.checkVisibility() === true)).toBe(true);
+  });
+});
 
 test("without a way back, a deed of the line that has the focus hands it to the head's when the window narrows", async () => {
   await withPage(1440, "dialog", async (page) => {

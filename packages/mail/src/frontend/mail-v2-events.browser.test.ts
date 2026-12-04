@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors } from "../../../ui/test/browser";
 import { MAIL_V2_NOW } from "./mail-v2.browser-clock";
+import { mailV2Page, waitForMailV2 } from "./mail-v2-ready.test-fixture";
 
 // Events of Mail's v2 pilot: the mailbox's feed in the list's place, one section per day, its filters in the status
 // row (kind, person, "Betrifft mich", reset) over the same route as v1, older days on request, and the states. The
@@ -38,11 +39,11 @@ afterAll(async () => {
 });
 
 const open = async (query: string) => {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const page = await mailV2Page(browser, server, { viewport: { width: 1440, height: 900 } });
   const errors = pageErrors(page);
   await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
   await page.goto(`${server.url}${MAIL_V2_PATH}${query}`);
-  await page.waitForFunction(() => document.documentElement.dataset.mailV2Ready === "true", undefined, { timeout: 30_000 });
+  await waitForMailV2(page);
   return { page, errors };
 };
 const status = (page: Page) => page.locator('[data-k2-part="StatusRow"]');
@@ -141,12 +142,12 @@ describe("Mail v2 Events", () => {
   // Review of #4597: the feed's clock ticks every minute and presents every event anew; the sections and rows stand by
   // their keys, so a focused event keeps its element and its focus over the tick.
   test("a focused event keeps the focus when the feed's clock ticks", async () => {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const page = await mailV2Page(browser, server, { viewport: { width: 1440, height: 900 } });
     const errors = pageErrors(page);
     try {
       await page.clock.install({ time: new Date(MAIL_V2_NOW) });
       await page.goto(`${server.url}${MAIL_V2_PATH}?view=events`);
-      await page.waitForFunction(() => document.documentElement.dataset.mailV2Ready === "true", undefined, { timeout: 30_000 });
+      await waitForMailV2(page);
       const link = rows(page).nth(1).locator(".k2-row-open");
       await link.focus();
       await link.evaluate((element) => {

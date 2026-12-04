@@ -275,7 +275,15 @@ describe("Personen in the Cloud shell", () => {
         await pane.locator(".k2-ohead").waitFor();
         if (shots) await tab.screenshot({ path: join(shots, `kopf-person-${width}.png`) });
         await pane.locator(":scope > .k2-scroll").evaluate((column) => column.scrollTo(0, column.scrollHeight));
-        await tab.locator(".k2-pane[data-detail][data-head-rolled]").waitFor();
+        // wide the line comes; on the phone the head goes whole and no line comes (@k2b/ui Pane headScrolls)
+        if (width === 390) {
+          await tab.waitForFunction(() => {
+            const pane = document.querySelector(".k2-pane[data-detail]")!;
+            const column = pane.querySelector(":scope > .k2-scroll")!.getBoundingClientRect();
+            return pane.querySelector(".k2-ohead")!.getBoundingClientRect().bottom <= column.top + 1;
+          });
+          expect(await pane.getAttribute("data-head-rolled")).toBeNull();
+        } else await tab.locator(".k2-pane[data-detail][data-head-rolled]").waitFor();
         await settled(tab);
         const where = await pane.evaluate((element) => {
           const column = element.querySelector(":scope > .k2-scroll")!;
@@ -288,7 +296,7 @@ describe("Personen in the Cloud shell", () => {
             line: Boolean(document.elementFromPoint(name.left + name.width / 2, name.top + name.height / 2)?.closest(".k2-ohead-line")),
           };
         });
-        // the phone's bar stays the way back; whether a line comes there belongs to @k2b/ui
+        // the phone's bar stays the way back, and no line comes there (no name to find on top)
         expect(width === 390 ? { ...where, line: true } : where).toEqual({ scrolled: true, gone: true, line: true });
         if (shots) await tab.screenshot({ path: join(shots, `gerollt-person-${width}.png`) });
         expect(errors).toEqual([]);
