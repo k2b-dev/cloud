@@ -1207,12 +1207,10 @@
 .k2-ui [data-slot="head"][data-block] > .k2-bar > [data-slot="status"] > .k2-fbar {
   padding-top: 0;
 }
-/* Tabs mark the open view on the very bottom edge of their row (1 px below it): while the filters stand under it, in two
-   rows, they keep their air, so nothing touches the mark. */
-@container k2-pane (max-width: 1079.98px) {
-  .k2-ui [data-slot="head"][data-block=""] > .k2-bar:has(> .k2-bar-start .k2-tabs) > [data-slot="status"] > .k2-fbar {
-    padding-top: 8px;
-  }
+/* Tabs mark the open view on the very bottom edge of their row (1 px below it): the filters stand under it in a row of
+   their own on every width (a FilterBar with a filter set), and keep their air, so nothing touches the mark. */
+.k2-ui [data-slot="head"][data-block=""] > .k2-bar:has(> .k2-bar-start .k2-tabs) > [data-slot="status"] > .k2-fbar {
+  padding-top: 8px;
 }
 /* a head without a start shares the toolbar's row, as high as a status row: a detail beside it meets its line (K1) */
 .k2-ui [data-slot="head"][data-block="row"] > .k2-bar {
@@ -1231,20 +1229,25 @@
 .k2-ui [data-slot="head"][data-block="row"] > .k2-bar[data-k2-measuring] > [data-slot="status"] > :is(.k2-fbar, .k2-bar) {
   width: max-content;
 }
+/* From 1080 px of the pane a toolbar of state (a StatusRow, a selection) joins the head's one row, as the approved list
+   heads draw it (#4537, #4665). Filters that are set never do: a FilterBar with a filter keeps its row under the start
+   and the end on every width, as on the phone, so its statements wrap there instead of being cut in a row of 52 px,
+   and the head row stays where the quiet head (`"line"`, 48 px) had it (Valentin 28.11.). The exception is `:where`, so
+   it adds no weight: a StatusRow's own height in the block (44 px) still wins over the row's padding here. */
 @container k2-pane (min-width: 1080px) {
-  .k2-ui [data-slot="head"][data-block=""] > .k2-bar {
+  .k2-ui [data-slot="head"][data-block=""] > .k2-bar:where(:not(:has(> [data-slot="status"] > .k2-fbar))) {
     grid-template-columns: auto minmax(0, 1fr) auto;
     grid-template-rows: var(--k2-h-status);
     grid-template-areas: "start status end";
   }
-  .k2-ui [data-slot="head"][data-block=""] > .k2-bar > [data-slot="status"] > :is(.k2-fbar, .k2-bar) {
+  .k2-ui [data-slot="head"][data-block=""] > .k2-bar:where(:not(:has(> [data-slot="status"] > .k2-fbar))) > [data-slot="status"] > .k2-bar {
     min-width: 0;
     margin-inline: 0;
     padding-inline: 12px;
     padding-block: 6px;
     height: auto;
   }
-  .k2-ui [data-slot="head"][data-block=""] > .k2-bar[data-k2-measuring] > [data-slot="status"] > :is(.k2-fbar, .k2-bar) {
+  .k2-ui [data-slot="head"][data-block=""] > .k2-bar[data-k2-measuring]:where(:not(:has(> [data-slot="status"] > .k2-fbar))) > [data-slot="status"] > .k2-bar {
     width: max-content;
   }
   /* in the head's one row the bar of a selection is the row's middle, not a band of its own: no tint that would stop
@@ -1456,12 +1459,8 @@
 .k2-ui .k2-fbar-tail [data-k2-wrapped] {
   visibility: hidden;
 }
-/* the row keeps the height the block takes with a filter, so the head's start and end stand still when one comes */
-@container k2-pane (min-width: 1200px) {
-  .k2-ui [data-slot="head"][data-block="line"] > .k2-bar {
-    grid-template-rows: var(--k2-h-status);
-  }
-}
+/* the quiet head's row is the head row of the block with a filter set (48 px on every width, the filters under it), so
+   the head's start and end stand still when the first filter comes or the last one goes */
 .k2-ui .k2-pane[data-detail] > [data-slot="head"] > .k2-bar {
   padding-right: 12px;
   gap: 4px;
@@ -4584,8 +4583,9 @@
   padding: 0 var(--k2-edge);
 }
 /* A line of things that has no room wraps, in a column of any width, so no chip or action is cut in half (or lost);
-   a line that fits stays one line. */
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane) > .k2-inline {
+   a line that fits stays one line. `Inline wrap` does so wherever it stands (a field, a ported value). */
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane) > .k2-inline,
+.k2-ui .k2-inline[data-wrap] {
   flex-wrap: wrap;
   row-gap: 8px;
 }
@@ -9477,10 +9477,21 @@
 .k2-ui .k2-dialog[data-stage] > [data-slot="foot"] {
   border-top: var(--k2-hairline);
 }
-/* The foot's status: one quiet line before the buttons, which give it the room they do not need. */
+/* The foot's status: one quiet line before the buttons, which give it the room they do not need. A status that does not
+   fit beside them in one line takes a line of its own above them, as wide as the foot, and wraps there; the buttons keep
+   their place at the end of the line under it. A foot whose status fits keeps the height of a head: its room above and
+   below is what the head leaves around a button. */
+.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar:has(> .k2-dialog-status) {
+  flex-wrap: wrap;
+  row-gap: 8px;
+  height: auto;
+  min-height: var(--k2-h-head);
+  padding-block: calc((var(--k2-h-head) - var(--k2-h-control)) / 2);
+}
 .k2-ui .k2-dialog-status {
-  flex: 1 1 auto;
+  flex: 1 0 auto;
   min-width: 0;
+  max-width: 100%;
   font: var(--k2-t-row);
   color: var(--k2-muted);
   overflow-wrap: anywhere;
@@ -10236,8 +10247,11 @@
    concentric: its radius is that of the button in its corner plus the room around it (16, 14 or 12 px).
    Surface and ink come only together: the bar's colours stand in the donut scope below, with its controls' (`@scope`).
    A browser without it shows the bar as the page shows it, its surface, words, a line and the float shadow, so its
-   plain v2 buttons read on it. */
-.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar) {
+   plain v2 buttons read on it.
+   A toast that reports or reports success floats at the bottom as these bars do and takes their surface and ink too
+   (approved mockup cloud/toast-app-colour v2, #5589); an error toast keeps its own look (n950, the theme's strongest
+   ink) with the red sign, so a failure never wears the colour of a success. */
+.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"])) {
   --k2-bar-bg: var(--k2-surface);
   --k2-bar-ink: var(--k2-text);
   --k2-bar-quiet: var(--k2-muted);
@@ -10253,10 +10267,10 @@
    descendant, also in the top layer) keeps the colours of that surface. A donut scope: each bar's rules stop at an
    overlay inside it, and a bar inside that overlay (or a bar in a dialog or sheet) starts a scope of its own. `.k2-btn`
    stands three times to keep the weight these rules had before the scope (a scope's root adds none). */
-@scope (.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar)) to (:is([popover], [role="menu"], [role="listbox"], [role="dialog"])) {
+@scope (.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"]))) to (:is([popover], [role="menu"], [role="listbox"], [role="dialog"])) {
   /* without relative colours (an older browser) the light bar is the neutral one of the mockup's variant C; `:is()` gives
      the root the weight of the plain rule above, which it follows */
-  :scope:is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar) {
+  :scope:is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"])) {
     --k2-bar-bg: var(--k2-n800);
     --k2-bar-ink: var(--k2-n50);
     --k2-bar-quiet: color-mix(in srgb, var(--k2-bar-ink) 80%, var(--k2-bar-bg));
@@ -10271,7 +10285,7 @@
      or more. The query asks for every part the colours use (relative OKLCH and linear sRGB, `sign()`): a browser that
      has relative colours but not `sign()` would make the surface invalid, transparent under white words, and keeps C. */
   @supports (color: oklch(from red l c h / sign(h))) and (color: color(from red srgb-linear r g b)) {
-    :scope:is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar) {
+    :scope:is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"])) {
       /* shadow-tokens: allow a colour reckoned from the app colour's channels, not a shadow */
       --k2-bar-tone: oklch(
         from var(--k2-app, var(--k2-blue)) l c h / calc(1 - max(0, sign(h - 55)) * max(0, sign(115 - h)) * max(0, sign(c - 0.03)))
@@ -10310,9 +10324,15 @@
   :scope .k2-btn.k2-btn.k2-btn:focus-visible {
     box-shadow: 0 0 0 2px var(--k2-bar-bg), 0 0 0 4px var(--k2-bar-ink);
   }
+  /* a toast reached with F6: the focus ring stands off its surface by a gap of the page's, so it shows also where the
+     surface is the focus colour itself (a blue app); here in the scope, so no rule of the bar's own shadow wins over it */
+  :scope.k2-toast:focus-visible {
+    box-shadow: 0 0 0 2px var(--k2-surface), 0 0 0 4px var(--k2-blue), var(--k2-float);
+  }
   /* with forced colours the shadows are gone: the focus is an outline in the system's colour */
   @media (forced-colors: active) {
-    :scope .k2-btn.k2-btn.k2-btn:focus-visible {
+    :scope .k2-btn.k2-btn.k2-btn:focus-visible,
+    :scope.k2-toast:focus-visible {
       outline: 2px solid Highlight;
       outline-offset: 2px;
     }
@@ -10320,9 +10340,9 @@
 }
 /* dark: the light grey bar with its darkest ink, and the filled action keeps the page's primary, as the mockup draws it
    (its own controls only, as above) */
-@scope (.dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar), .k2-ui.dark :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar), .k2-ui[data-theme="dark"] :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar)) to (:is([popover], [role="menu"], [role="listbox"], [role="dialog"])) {
+@scope (.dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"])), .k2-ui.dark :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"])), .k2-ui[data-theme="dark"] :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"]))) to (:is([popover], [role="menu"], [role="listbox"], [role="dialog"])) {
   @media screen {
-    :scope:is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar) {
+    :scope:is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"])) {
       --k2-bar-bg: var(--k2-n600);
       --k2-bar-ink: var(--k2-n50);
       --k2-bar-quiet: color-mix(in srgb, var(--k2-bar-ink) 80%, var(--k2-bar-bg));
@@ -10330,6 +10350,10 @@
       --k2-bar-edge: var(--k2-n600);
       --k2-bar-hover: color-mix(in srgb, var(--k2-bar-ink) 14%, var(--k2-bar-bg));
       box-shadow: var(--k2-float);
+    }
+    /* the toast's focus ring as in light (above): after the bar's own shadow, which would hide it */
+    :scope.k2-toast:focus-visible {
+      box-shadow: 0 0 0 2px var(--k2-surface), 0 0 0 4px var(--k2-blue), var(--k2-float);
     }
     :scope .k2-btn.k2-btn.k2-btn[data-variant="primary"] {
       border-color: var(--k2-primary);
@@ -10967,9 +10991,16 @@
 .k2-ui .k2-toast > .k2-icon[data-tone="bad"] {
   color: var(--k2-bad-dot);
 }
+/* a toast in the floating bars' colours (above) draws its sign in their ink, as a bar draws its count and dot; only an
+   error toast keeps the red sign on its own surface */
+.k2-ui .k2-toast:not([data-type="error"]) > .k2-icon[data-tone] {
+  color: var(--k2-bar-ink);
+}
 .k2-ui .k2-toast .k2-btn[data-variant="text"] {
   flex: none;
-  color: var(--k2-surface);
+  /* the ink of a toast in the bars' colours (also the page's words where a browser has no @scope), else the error
+     toast's light words */
+  color: var(--k2-bar-ink, var(--k2-surface));
   font: var(--k2-t-row);
   font-weight: 500;
 }

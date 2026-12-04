@@ -33,6 +33,7 @@ import {
   CloudResourceRefSchema,
   type CloudResourceView,
   capabilityPage,
+  codeOwnerPages,
   defineCapabilities,
   geoContract,
   geoMapContract,
@@ -63,6 +64,7 @@ import { readCodeDetails } from "./code/database";
 import { cancelCodeEventCatchup, readCodeEventCatchup, resumeCodeEventCatchup, startCodeEventCatchup } from "./code/event-catchup";
 import { listCodeRunsWithEvents, replayCodeEventDelivery } from "./code/events";
 import { generatedFileQueries } from "./code/files/capabilities";
+import { readCodeOwnerPages } from "./code/owner-pages";
 import { effectiveCodePolicy, previewCodePolicy, readCodePolicy, updateCodePolicy } from "./code/policy";
 import { CODE_POLICY_ROWS, codePolicyContracts } from "./code/policy-contracts";
 import { runCodeQuery } from "./code/queries";
@@ -781,6 +783,13 @@ export const aiCapabilities = defineCapabilities({
       ...codeAttentionContracts.attention,
       openWorld: false,
       run: (input, context) => runCodeQuery(context, (ctx) => readCodeAttention(input, ctx)),
+    },
+    "code.owner.pages": {
+      title: "List an owner's Code pages",
+      description: "Read bounded member-page navigation for one resource's active Code with the caller's current Code rights.",
+      ...codeOwnerPages,
+      openWorld: false,
+      run: (input, context) => runCodeQuery(context, (ctx) => readCodeOwnerPages(input, ctx)),
     },
     "code.summary": {
       title: "Summarize an owner's Code",
