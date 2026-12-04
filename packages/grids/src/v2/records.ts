@@ -13,7 +13,7 @@ import { type BaseCaller, basePermission } from "./access";
 import { openBase, openEngine } from "./bases";
 import { notifyChanges } from "./changes";
 import { checkFileRefs, redeemFileClaims } from "./files";
-import { actorIdOf, people, type V2Person } from "./people";
+import { actorIdOf, type PersonRow, people, resolvePeople, selectPeople, type V2Person } from "./people";
 import { checkPurge, type TrashPage, type TrashPageInput, trashCursor, trashPage } from "./trash-contracts";
 
 /**
@@ -64,15 +64,30 @@ const personIds = (t: Table, rows: Row[]) => {
 };
 const named = async (t: Table, rows: Row[]) => Object.fromEntries(await people(personIds(t, rows)));
 
-/** One bounded lookup for the current generation, never a lookup per trash entry. */
-const pendingRemovals = async (baseId: string, table: string, rows: TrashedRow[]) => {
-  if (!rows.length) return new Map<string, string>();
-  const pending = await sql<{ row_id: string; revision: number; started_at: string }[]>`
-    SELECT p.row_id::text,p.revision,p.started_at::text FROM grids.v2_record_purges p
-    JOIN grids.v2_bases b ON b.id=p.base_id AND b.generation=p.generation
-    WHERE p.base_id=${baseId}::uuid AND p.table_name=${table} AND p.completed_at IS NULL
-      AND p.row_id=ANY(${rows.map((row) => Number(row.record.id))}::bigint[])`;
-  return new Map(pending.map((row) => [`${row.row_id}:${row.revision}`, row.started_at]));
+/** Actor names and pending removals share one bounded statement after authorization, for get and list alike. */
+const trashContext = async (baseId: string, table: Table, rows: TrashedRow[]) => {
+  if (!rows.length) return { names: new Map<string, V2Person>(), pending: new Map<string, string>() };
+  const ids = personIds(
+    table,
+    rows.flatMap((row) => [row.record, { created_by: row.deletion.deletedBy }]),
+  );
+  const directory = selectPeople(ids);
+  const [context] = await sql<
+    {
+      people: PersonRow[];
+      pending: { row_id: string; revision: number; started_at: string }[];
+    }[]
+  >`SELECT
+    ${directory ? sql`coalesce((SELECT jsonb_agg(person) FROM (${directory}) AS person),'[]'::jsonb)` : sql`'[]'::jsonb`} AS people,
+    coalesce((SELECT jsonb_agg(jsonb_build_object('row_id',p.row_id::text,'revision',p.revision,'started_at',p.started_at::text))
+      FROM grids.v2_record_purges p JOIN grids.v2_bases b ON b.id=p.base_id AND b.generation=p.generation
+      WHERE p.base_id=${baseId}::uuid AND p.table_name=${table.name} AND p.completed_at IS NULL
+        AND p.row_id=ANY(${rows.map((row) => Number(row.record.id))}::bigint[])), '[]'::jsonb) AS pending`;
+  if (!context) throw new GridsDbError("Trash context is unavailable", "unavailable");
+  return {
+    names: await resolvePeople(ids, context.people),
+    pending: new Map(context.pending.map((row) => [`${row.row_id}:${row.revision}`, row.started_at])),
+  };
 };
 
 /** Engine refusals as answers with stable codes; what the caller can fix is 4xx, a base that cannot answer is 503. */
@@ -372,12 +387,12 @@ export const getTrashedRecord = async (
   if (!opened.ok) return opened;
   try {
     const saved = await opened.data.base.getTrashed(table, Number(record));
-    const pending = await pendingRemovals(baseId, table, saved ? [saved] : []);
+    const { names, pending } = await trashContext(baseId, opened.data.table, saved ? [saved] : []);
     return saved
       ? ok({
           ...saved,
           purgeStartedAt: pending.get(`${record}:${saved.record.revision}`) ?? null,
-          people: await named(opened.data.table, [saved.record, { created_by: saved.deletion.deletedBy }]),
+          people: Object.fromEntries(names),
         })
       : fail(err.notFound("Record"));
   } catch (error) {
@@ -400,16 +415,12 @@ export const listTrashedRecords = async (
   if (!opened.ok) return opened;
   try {
     const rows = await opened.data.base.listTrashed(table, { after, limit });
-    const pending = await pendingRemovals(baseId, table, rows);
-    const names = await named(
-      opened.data.table,
-      rows.flatMap((row) => [row.record, { created_by: row.deletion.deletedBy }]),
-    );
+    const { names, pending } = await trashContext(baseId, opened.data.table, rows);
     return ok({
       entries: rows.map((row) => {
         const people: Record<string, V2Person> = {};
         for (const id of personIds(opened.data.table, [row.record, { created_by: row.deletion.deletedBy }]))
-          if (names[id]) people[id] = names[id]!;
+          if (names.has(id)) people[id] = names.get(id)!;
         return { ...row, people, purgeStartedAt: pending.get(`${row.record.id}:${row.record.revision}`) ?? null };
       }),
       next: rows.length === limit ? trashCursor(`record:${baseId}:${table}`, Number(rows.at(-1)!.record.id)) : null,

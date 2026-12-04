@@ -19,7 +19,7 @@ import { testUuid } from "../integration-test-utils";
 import type { BaseCaller } from "./access";
 import { createBase, deleteBase, getTrashedBase, openEngine } from "./bases";
 import { PlatformHost } from "./platform-store";
-import { createRecord, deleteRecord, getTrashedRecord } from "./records";
+import { createRecord, deleteRecord, getTrashedRecord, listTrashedRecords } from "./records";
 import { installPurgeGuard } from "./trash-contracts";
 import { trashBasesPage, trashBasesScreenPage, trashRecordsPage } from "./trash-views";
 
@@ -184,6 +184,24 @@ describe("Grids v2 trash HTTP", () => {
     expect(typeof (await listed.json()).entries[0].purgeStartedAt).toBe("string");
     const saved = await request("read", `${item.path}/${item.id}`);
     expect(typeof (await saved.json()).purgeStartedAt).toBe("string");
+    const meter = await meterSql();
+    try {
+      expect(
+        await meter.during(async () => {
+          const row = must(await getTrashedRecord(item.base, "entries", item.id, caller));
+          expect(typeof row.purgeStartedAt).toBe("string");
+          expect(row.people[`service_account:${accountId}`]?.name).toBe("Trash API fixture");
+        }),
+      ).toHaveLength(2);
+      expect(
+        await meter.during(async () => {
+          const page = must(await listTrashedRecords(item.base, "entries", { limit: 100 }, caller));
+          expect(typeof page.entries[0]?.purgeStartedAt).toBe("string");
+        }),
+      ).toHaveLength(2);
+    } finally {
+      await meter.close();
+    }
     const restore = await request("write", `${item.path}/${item.id}/restore`, "POST", { revision: item.revision });
     expect(restore.status).toBe(409);
     expect(await restore.json()).toMatchObject({ code: "RECORD_PURGING" });
@@ -289,7 +307,7 @@ describe("Grids v2 trash HTTP", () => {
         expect(view.base.activity).toEqual([]);
         expect(view.base.tables[0]?.records).toBe(1);
       });
-      expect(statements).toHaveLength(7);
+      expect(statements).toHaveLength(6);
       expect(queries.some((query) => query.includes("FROM grids_audit"))).toBe(false);
       const denied = await trashRecordsPage(
         item.base,
