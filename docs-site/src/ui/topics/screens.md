@@ -46,6 +46,10 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 
 <Example recipe="tree" height="560" />
 
+## A list the keyboard walks
+
+<Example recipe="list-keys" height="560" default="Chosen" />
+
 ## Conversations in the sidebar
 
 <Example recipe="conversations" height="640" />

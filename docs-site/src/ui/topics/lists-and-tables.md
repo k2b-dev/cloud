@@ -30,6 +30,12 @@ Files with its folder tree: the sidebar's `Nav` group takes a `tree`, the table 
 
 <Example recipe="tree" height="560" />
 
+## A list the keyboard walks
+
+A category picker: the categories stand in levels in a `List` with `selection` and `onExpandedChange`. The Tab key enters the list once, on the chosen category. The arrows move the choice; a row's arrow or → opens a level, ← closes it or goes back to the level above. The chosen category shows beside the list with the picker's one deed. The open levels and the choice belong to the app; keep them in the address, so reload and back show them again.
+
+<Example recipe="list-keys" height="560" default="Chosen" />
+
 ## List or table?
 
 ### List
@@ -70,6 +76,8 @@ Many like things, one per line; `label` names it. Every pair of rows parts with 
 A row that can be chosen (`select`) shows its box under the pointer and with the keyboard's focus, over its symbol, person or dot and in their place, so nothing moves; while anything is chosen (`active`) every row shows it. A click on the box with Shift, and Shift with an arrow key, mark a range (`range`): the app sets every row from the last one changed without Shift up to this one to `selected`. Space chooses the row. A row with `drag` can be dragged with the mouse onto a sidebar place with `drop: navDrop({ accepts, onDrop })`, such as a mail onto a folder; the place shows that it takes it, and one that refuses stays as it is. Offer the same move in the row's menu for the keyboard and the phone.
 
 Set `Row select.unavailable` to the reason a row cannot be selected. Its disabled checkbox appears under the same conditions as other selection boxes, with the reason as its tip and accessible description: on hover, on the keyboard focus of the box or its row, and on a tap. The row still opens. Space leaves it alone and Shift+arrow skips it. The app also skips unavailable rows when applying a range. For a table, `select.unavailable(row)` returns that reason or `undefined`; select-all replaces the selection with the eligible visible keys; clearing it clears the selection, also while no row or only unavailable rows show. If a selected row becomes unavailable, the app must remove its key from the controlled selection.
+
+With `keys`, `onExpandedChange` or `selection` the keyboard walks the rows of a list; each row needs a `value`. The list is one stop of the Tab key: the row last focused, else the chosen one, else the first. When that row goes, another row takes the stop. ↑ and ↓ move one row, Home and End go to the first and last, and nothing wraps; keys with Ctrl, Alt or Cmd belong to the page. Enter calls `keys.onAction(value)`; without it Enter follows the row's own link. With `onExpandedChange` the list is a tree: a row with `expanded` opens a level. Its arrow, as in a `Table tree`, opens and closes the level without choosing the row; → opens it and then enters it, and ← closes it or goes back to the row above. The words of every row at one level start at one edge, with an arrow or without. The app shows the rows of an open level, each with its `level`. `selection` takes a `createCollectionSelection` and chooses as a `DataTable` does: a press chooses one row, Ctrl or Cmd adds or removes one, and Shift chooses a range; the arrows move the choice and Shift with an arrow extends it; Space chooses the focused row, Ctrl+A chooses all and Escape clears. With `checklist` a press adds or removes a row and the arrows only move the focus. Assistive technology hears a `tree` or a `listbox` with `aria-selected`, and the row's link is no stop of its own. A row of such a list holds no controls (`end`, `action`, `select`, `tick`). Without these props a list stays a list, and its links stay stops of the Tab key.
 
 <Props of="List" />
 

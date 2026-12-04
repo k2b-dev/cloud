@@ -305,6 +305,8 @@ type ListScope = {
     made: (value: string) => void;
     focused: (value: string) => void;
     selection: () => CollectionSelection | undefined;
+    /** The row's level opens or closes (its arrow, → and ←). */
+    expand: (value: string, now: boolean) => void;
   };
 };
 const ListContext = createContext<ListScope | undefined>();
@@ -433,6 +435,7 @@ export const List = (props: ListProps) => {
             props.selection?.markFocused(value);
           },
           selection: () => props.selection,
+          expand: (value, now) => props.onExpandedChange?.(value, now),
         },
       }
     : {};
@@ -454,8 +457,8 @@ export const List = (props: ListProps) => {
     if (!step) return;
     event.preventDefault();
     if ("focus" in step) focusRow(step.focus);
-    else if ("expand" in step) props.onExpandedChange?.(step.expand, true);
-    else if ("collapse" in step) props.onExpandedChange?.(step.collapse, false);
+    else if ("expand" in step) scope.walk?.expand(step.expand, true);
+    else if ("collapse" in step) scope.walk?.expand(step.collapse, false);
     else if (props.keys?.onAction) props.keys.onAction(step.open);
     else row.querySelector<HTMLElement>(":scope > .k2-row-open")?.click();
   };
@@ -543,7 +546,8 @@ export type RowProps = {
   /**
    * The depth of the entry in a flat list, 1 to 6, such as the headings of a note: each level stands 20 px further
    * in (`--k2-level-step`, the step of `Table tree`), and in a `List` assistive technology hears it as
-   * `aria-level`. Nothing folds; for places that open and close, use a `Nav` group's `tree` or `Table tree`.
+   * `aria-level`. Nothing folds, except in a `List` with `onExpandedChange` (`expanded`); for places that load as they
+   * open, use a `Nav` group's `tree` or `Table tree`.
    */
   level?: 1 | 2 | 3 | 4 | 5 | 6;
   /** The row's stable key in a `List` the keyboard walks (`keys`, `onExpandedChange`, `selection`). */
@@ -821,6 +825,26 @@ export const Row = (incoming: RowProps) => {
       // a deed or an end beside the time: on one line both stand at the end, the time first
       data-end={end() !== undefined || props.action ? "" : undefined}
     >
+      {/* In a tree the arrow at the row's level folds its level open and shut, as in a Table tree, for the pointer and
+          for touch; → and ← on the row do the same. A press on it chooses nothing. */}
+      <Show when={value() !== undefined && walk?.role() === "treeitem"}>
+        <span
+          class="k2-tree-chev"
+          aria-hidden="true"
+          data-branch={props.expanded !== undefined ? "" : undefined}
+          data-expanded={props.expanded ? "" : undefined}
+          onClick={(event) => {
+            const key = value();
+            if (props.expanded === undefined || key === undefined) return;
+            event.stopPropagation();
+            walk?.expand(key, !props.expanded);
+          }}
+        >
+          <Show when={props.expanded !== undefined}>
+            <Icon name="chevron-right" />
+          </Show>
+        </span>
+      </Show>
       {/* What opens the row lies over all of it and is named by the title; it holds no part of the row, so a link in
           the title stays a link of its own (no link inside a link). */}
       <Show when={props.href !== undefined || props.onOpen}>

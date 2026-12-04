@@ -127,7 +127,8 @@ test("Tab enters each list once on its stop, and Shift+Tab comes back to the row
     expect(await focused(page)).toEqual({ list: "Orte", value: "lager" });
     // the plain list keeps its links in the order of the Tab key
     await page.keyboard.press("Tab");
-    expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Start");
+    // (the row's link lies over the row and is named by its lines, so it holds no text itself)
+    expect(await page.evaluate(() => document.activeElement?.getAttribute("href"))).toBe("#start");
     await page.keyboard.press("Shift+Tab");
     await page.keyboard.press("Shift+Tab");
     await page.keyboard.press("Shift+Tab");
@@ -199,6 +200,33 @@ test("→ opens a level and enters it, ← closes it and goes back to the parent
   });
 });
 
+test("the arrow opens and closes a level for the pointer, and the words of every row at one level start at one edge", async () => {
+  await withPage(async (page) => {
+    const arrow = row(page, "Kategorien", "metall").locator(".k2-tree-chev");
+    await arrow.click();
+    await settled(page);
+    expect(await row(page, "Kategorien", "metall").getAttribute("aria-expanded")).toBe("true");
+    expect(await row(page, "Kategorien", "stahl").count()).toBe(1);
+    await arrow.click();
+    await settled(page);
+    expect(await row(page, "Kategorien", "metall").getAttribute("aria-expanded")).toBe("false");
+    expect(await row(page, "Kategorien", "stahl").count()).toBe(0);
+    expect(await page.evaluate(() => window.__listKeys.expanded)).toEqual([
+      ["metall", true],
+      ["metall", false],
+    ]);
+    // a leaf has no arrow, and its words stand where a branch's words stand at its level
+    expect(await row(page, "Kategorien", "stein").locator(".k2-tree-chev .k2-icon").count()).toBe(0);
+    const left = (value: string) =>
+      row(page, "Kategorien", value)
+        .locator(".k2-row-title")
+        .evaluate((element) => element.getBoundingClientRect().left);
+    expect(await left("stein")).toBe(await left("metall"));
+    expect(await left("nadelholz")).toBe(await left("laubholz"));
+    expect((await left("laubholz")) - (await left("holz"))).toBe(20);
+  });
+});
+
 test("rows to choose follow DataTable's rules: a press, Ctrl, Shift, the arrows, Ctrl+A and Escape", async () => {
   await withPage(async (page) => {
     await row(page, "Farben", "rot").click();
@@ -208,18 +236,20 @@ test("rows to choose follow DataTable's rules: a press, Ctrl, Shift, the arrows,
     await row(page, "Farben", "blau").click({ modifiers: ["Shift"] });
     // a range from the row last changed (gelb) to this one, in place of the choice
     expect([...(await chosen(page)).colours].sort()).toEqual(["blau", "gelb"]);
-    // the arrows move the choice along, Shift+arrow extends it
+    // the arrows move the choice along from the focused row (blau), Shift+arrow extends it
     await page.keyboard.press("ArrowDown");
-    expect((await chosen(page)).colours).toEqual(["gruen"]);
-    expect(await focused(page)).toEqual({ list: "Farben", value: "gruen" });
+    expect((await chosen(page)).colours).toEqual(["gelb"]);
+    expect(await focused(page)).toEqual({ list: "Farben", value: "gelb" });
     await page.keyboard.press("Shift+ArrowDown");
-    expect([...(await chosen(page)).colours].sort()).toEqual(["blau", "gruen"]);
+    expect([...(await chosen(page)).colours].sort()).toEqual(["gelb", "schwarz"]);
     await page.keyboard.press("ControlOrMeta+a");
     expect((await chosen(page)).colours).toHaveLength(5);
     await page.keyboard.press("Escape");
     expect((await chosen(page)).colours).toEqual([]);
+    // Space chooses the focused row (schwarz)
     await page.keyboard.press(" ");
-    expect((await chosen(page)).colours).toEqual(["blau"]);
+    expect((await chosen(page)).colours).toEqual(["schwarz"]);
+    await settled(page);
     // aria-selected and the blue tint
     const look = await page.evaluate(() => {
       const probe = document.createElement("i");
@@ -229,9 +259,9 @@ test("rows to choose follow DataTable's rules: a press, Ctrl, Shift, the arrows,
       probe.remove();
       const rowOf = (value: string) => document.querySelector(`.k2-list[aria-label="Farben"] > .k2-row[data-value="${value}"]`)!;
       return {
-        blue: getComputedStyle(rowOf("blau")).backgroundColor === blue,
+        blue: getComputedStyle(rowOf("schwarz")).backgroundColor === blue,
         plain: getComputedStyle(rowOf("rot")).backgroundColor !== blue,
-        selected: [rowOf("blau").getAttribute("aria-selected"), rowOf("rot").getAttribute("aria-selected")],
+        selected: [rowOf("schwarz").getAttribute("aria-selected"), rowOf("rot").getAttribute("aria-selected")],
       };
     });
     expect(look).toEqual({ blue: true, plain: true, selected: ["true", "false"] });
@@ -277,6 +307,7 @@ test("the focus ring of a row stands inside it, so nothing moves", async () => {
     const before = await boxes();
     await row(page, "Kategorien", "holz").focus();
     await page.keyboard.press("ArrowDown");
+    await settled(page);
     const ring = await row(page, "Kategorien", "laubholz").evaluate((element) => ({
       shadow: getComputedStyle(element).boxShadow,
       outline: getComputedStyle(element).outlineStyle,

@@ -1,6 +1,6 @@
 // Recipe: a category picker. A `List` the keyboard walks holds the categories in levels: one stop of the Tab key, the
-// arrows move the choice, → and ← open and close a level, Enter takes the category. The chosen category shows beside
-// it. The open levels and the choice are the app's: here signals, in an app the address, so reload and back show them.
+// arrows move the choice, → and ← open and close a level. The chosen category shows beside it, with the picker's one
+// deed. The open levels and the choice are the app's: here signals, in an app the address, so reload and back show them.
 import { Bar, Button, createCollectionSelection, Facts, List, Pane, Row, Section, Text, Workspace } from "@k2b/ui/v2";
 import { createSignal, For, Show } from "solid-js";
 
@@ -55,8 +55,6 @@ export default function CategoryPicker(props: Props) {
           <List
             label="Kategorien"
             selection={chosen}
-            // Enter takes the category, as the button of the detail does
-            keys={{ onAction: () => {} }}
             onExpandedChange={(value, now) =>
               setOpen((all) => {
                 const next = new Set(all);
