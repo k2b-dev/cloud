@@ -1136,6 +1136,16 @@ const applyImportedDraft = async (params: {
   connectionId: string;
   secretRevision: number;
 }): Promise<{ draftId: string; revision: number; state: "active" | "conflict" }> => {
+  // Reuse the room-admission read to choose the reply slot without locking the
+  // draft. The transaction rechecks this context after acquiring its row lock.
+  // Closed or scheduled drafts need recovery only, not the editable room fence.
+  const [observed] = params.draftId
+    ? await sql<{ editable: boolean; state: string; conversation_id: string | null }[]>`
+        SELECT edit_mode = 'shared' AND state = 'draft' AS editable, state, conversation_id
+        FROM mail.drafts
+        WHERE id = ${params.draftId}::uuid AND mailbox_id = ${params.snapshot.mailbox_id}::uuid AND origin = 'user'
+      `
+    : [];
   const apply = async (tx: typeof sql, replace?: ReplaceDraftDocument, signal?: AbortSignal) => {
     // Match the snapshot writer's coverage-before-draft lock order. The shared
     // admission outside this transaction excludes new room input until commit.
@@ -1177,15 +1187,6 @@ const applyImportedDraft = async (params: {
     // A headerless copy can stop belonging to its linked draft when a send
     // closes it. Decide which slot we need without locking that draft row:
     // reply creation owns the slot before it locks the occupying reply.
-    // Without In-Reply-To this path cannot take a reply slot, so the existing
-    // row lock is enough; do not add a context lookup to ordinary replacements.
-    const [observed] =
-      draftId && params.parsed.inReplyTo
-        ? await tx<{ state: string; conversation_id: string | null }[]>`
-          SELECT state, conversation_id FROM mail.drafts
-          WHERE id = ${draftId}::uuid AND mailbox_id = ${params.snapshot.mailbox_id}::uuid AND origin = 'user'
-        `
-        : [];
     const createsDraft = !observed || (!params.parsed.cloudDraftId && observed.state !== "draft");
     const [thread] =
       createsDraft && params.parsed.inReplyTo
@@ -1537,13 +1538,7 @@ const applyImportedDraft = async (params: {
     `;
     return { draftId, revision: Number(updated.revision), state: "active" as const };
   };
-  // Closed or scheduled drafts only need a recovery copy. They must not try
-  // to acquire the editable room's replacement fence.
-  const [target] = params.draftId
-    ? await sql<{ editable: boolean }[]>`SELECT edit_mode = 'shared' AND state = 'draft' AS editable
-        FROM mail.drafts WHERE id = ${params.draftId}::uuid`
-    : [];
-  return params.draftId && target?.editable ? withDraftDocumentReplacement(params.draftId, apply) : withDraftDocumentCommit(apply);
+  return params.draftId && observed?.editable ? withDraftDocumentReplacement(params.draftId, apply) : withDraftDocumentCommit(apply);
 };
 
 export const processImportSnapshot = async (snapshotId: string, jobHeartbeat: () => Promise<void>): Promise<void> => {

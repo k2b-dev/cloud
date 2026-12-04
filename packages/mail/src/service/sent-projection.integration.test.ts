@@ -31,7 +31,6 @@ import {
 import { imapSmtpConnector } from "./connectors";
 import { mapFetchedEnvelope } from "./connectors/imap-smtp";
 import { mergeConversations } from "./conversations";
-import * as draftDocumentLog from "./draft-document-log";
 import { pruneDraftDocumentLog } from "./draft-document-log";
 import { withDraftDocumentReplacement } from "./draft-document-replacement";
 import { mailDraftRoom } from "./draft-document-room";
@@ -4470,12 +4469,11 @@ suite("mail sent message projection", () => {
     "a headerless provider import and reply creation take the slot before the row: $name",
     async ({ state, changeWhileWaiting }) => {
       const provider = createProvider("imap");
-      const importAtCoverage = Promise.withResolvers<void>();
+      const importAtCopyCheck = Promise.withResolvers<void>();
       const releaseImport = Promise.withResolvers<void>();
       const creatorOwnsSlot = Promise.withResolvers<void>();
       const importAtSlot = Promise.withResolvers<void>();
       const releaseCreator = Promise.withResolvers<void>();
-      let restoreCoverage = () => {};
       let restoreSlot = () => {};
       let importing: Promise<unknown> | undefined;
       let creating: Promise<unknown> | undefined;
@@ -4501,21 +4499,20 @@ suite("mail sent message projection", () => {
         `;
         if (!snapshot) throw new Error("Missing external provider draft observation");
         expect(snapshot.draft_id).toBe(draft.id);
-        const realCoverage = draftDocumentLog.lockDraftDocumentCoverage;
-        const coverage = spyOn(draftDocumentLog, "lockDraftDocumentCoverage").mockImplementation(async (db) => {
-          await realCoverage(db);
-          importAtCoverage.resolve();
+        spyOn(imapSmtpConnector, "getMessageState").mockImplementationOnce(async (_config, target) => {
+          const message = provider.folder(target.folderPath).entries.get(target.uid);
+          const flags = [...(message?.flags.get(target.folderPath) ?? [])];
+          importAtCopyCheck.resolve();
           await releaseImport.promise;
+          return { exists: Boolean(message), flags, keywords: [], messageId: message?.messageId ?? null, modseq: null };
         });
-        restoreCoverage = () => coverage.mockRestore();
         // Classification still sees an editable draft. Its state changes before
         // applyImportedDraft reads and locks it, as a concurrent send can do.
         importing = processImportSnapshot(snapshot.id, async () => {}).then(
           () => null,
           (error: unknown) => error,
         );
-        await importAtCoverage.promise;
-        restoreCoverage();
+        await importAtCopyCheck.promise;
         await sql`UPDATE mail.drafts SET state = ${state} WHERE id = ${draft.id}::uuid`;
         const realSlot = replyBox.lockConversationReplyDraft;
         let calls = 0;
@@ -4563,7 +4560,6 @@ suite("mail sent message projection", () => {
         releaseImport.resolve();
         releaseCreator.resolve();
         await Promise.allSettled([...(importing ? [importing] : []), ...(creating ? [creating] : [])]);
-        restoreCoverage();
         restoreSlot();
         await startDraftProjectionRuntime();
         provider.restore();
@@ -4604,9 +4600,9 @@ suite("mail sent message projection", () => {
       await writer<[]>`BEGIN`.simple();
       const [backend] = await writer<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
       if (!backend) throw new Error("Missing scheduling backend");
-      await writer`UPDATE mail.drafts SET state = 'scheduled' WHERE id = ${draft.id}::uuid`;
-      // The uncommitted schedule is invisible to the unlocked context read.
-      // Import sees an editable reply, then waits for this transaction's row lock.
+      await writer`SELECT id FROM mail.drafts WHERE id = ${draft.id}::uuid FOR UPDATE`;
+      // Import observes the editable reply without a lock, then blocks on this
+      // transaction's row lock. Schedule it only after import reaches the lock.
       importing = processImportSnapshot(snapshot.id, async () => {}).then(
         () => null,
         (error: unknown) => error,
@@ -4618,6 +4614,7 @@ suite("mail sent message projection", () => {
         ) AS waiting`;
         return blocked?.waiting === true;
       }, "provider import to reach the scheduled reply's row lock");
+      await writer`UPDATE mail.drafts SET state = 'scheduled' WHERE id = ${draft.id}::uuid`;
       await writer<[]>`COMMIT`.simple();
       expect(await importing, "retry before acquiring a slot under the newly scheduled row").toMatchObject({
         code: "DRAFT_IMPORT_CONTEXT_CHANGED",
@@ -4640,7 +4637,7 @@ suite("mail sent message projection", () => {
     }
   });
 
-  test("a headerless provider import has a fixed SQL statement count", async () => {
+  test.each([false, true])("a headerless provider import has a fixed SQL statement count: In-Reply-To=%s", async (inReplyTo) => {
     const provider = createProvider("imap");
     let closeMeter = async () => {};
     try {
@@ -4653,7 +4650,10 @@ suite("mail sent message projection", () => {
       const copies = provider.folder(provider.draftsPath).entries;
       const original = [...copies.values()][0]!;
       copies.clear();
-      await provider.saveDraftElsewhere(draftElsewhere(original.messageId!, draft.subject, "External replacement"));
+      const source = draftElsewhere(original.messageId!, draft.subject, "External replacement");
+      await provider.saveDraftElsewhere(
+        inReplyTo ? source.replace("Content-Type:", `In-Reply-To: ${inbound.messageId}\r\nContent-Type:`) : source,
+      );
       await mailbox.syncAll();
       const [snapshot] = await sql<{ id: string }[]>`SELECT id FROM mail.draft_provider_snapshots
         WHERE mailbox_id = ${mailbox.mailboxId}::uuid AND direction = 'import' AND state = 'external'`;
@@ -4663,8 +4663,8 @@ suite("mail sent message projection", () => {
       const statements = await meter.during(() => processImportSnapshot(snapshot.id, async () => {}));
       // Complete one-source import, including MIME storage and BEGIN/COMMIT.
       // Single-chunk MIME storage now costs one statement instead of seven.
-      // A replacement without In-Reply-To cannot need a reply slot, so it
-      // does not read its context a second time.
+      // Both replacements reuse the pre-transaction editable/context read;
+      // In-Reply-To must not cause another context lookup.
       expect(statements.length, JSON.stringify(statements)).toBe(38);
       expect(await mailboxDrafts(mailbox.mailboxId)).toEqual([
         expect.objectContaining({ id: draft.id, state: "draft", body: "External replacement", recoveries: 0 }),
