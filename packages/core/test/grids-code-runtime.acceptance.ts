@@ -1,0 +1,486 @@
+import { expect, test } from "bun:test";
+import { mkdtemp, rmdir, unlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { appRegistry, bindProcessSync, capabilityRegistry, sql, unbindProcessSync } from "@k2b/cloud";
+import { formatAppKey } from "@k2b/cloud/app-key";
+import { RUNNER_PATHS } from "@k2b/cloud/code/runner";
+import { AppAccessRuleSchema } from "@k2b/cloud/contracts/app-access";
+import { PlatformPermissionSchema } from "@k2b/cloud/contracts/outgoing-mail";
+import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
+import { accounts } from "@k2b/cloud/services";
+import { appEventBroker, startAppEventBroker } from "@k2b/cloud/services/app-events";
+import { appKeys } from "@k2b/cloud/services/app-keys";
+import { CLOUD_INVOCATION_JWKS_PATH } from "@k2b/cloud/services/identity/constants";
+import { initializeIdentityAuthority, listIdentityJwks, prepareIdentitySigner } from "@k2b/cloud/services/identity/key-ring";
+import { invalidateIdentityRuntimeConfig } from "@k2b/cloud/services/identity/runtime-config";
+import { connectRsql } from "@k2b/cloud/services/rsql";
+import { migrateRsqlSchema } from "@k2b/cloud/services/rsql-migration";
+import { set as setSetting } from "@k2b/cloud/services/settings";
+import { registerSettings, toLegacySettingDefs } from "@k2b/cloud/services/settings/defaults";
+import { createSync } from "@k2b/sync";
+import { Hono } from "hono";
+import { createLocalJWKSet } from "jose";
+import { z } from "zod";
+import { APP_KEY_FIXTURES } from "../../../scripts/fixtures/app-key-fixtures";
+import {
+  AcceptanceProviderSchema,
+  acceptanceCoreCapabilityRoutes,
+  acceptanceProvider,
+  startAppEventDelivery,
+} from "../../../scripts/fixtures/code-acceptance-provider";
+import { bindProcessApplicationId, clearProcessApplicationId } from "../../../scripts/fixtures/platform";
+import { connectTestNats, requireInfraUrl, suiteFor, testSyncNamespace, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
+import { aiCapabilities } from "../src/capabilities";
+import type { CodeContext } from "../src/code/access";
+import { activateCodeVersion, processCodeActivation, readCodeActivation } from "../src/code/activation";
+import { codeAuthoringServices } from "../src/code/authoring";
+import { CODE_RSQL_BUDGETS, type CodeDatabaseClient, createCodeDatabaseClient } from "../src/code/database-client";
+import { startCodeEventConsumer } from "../src/code/events";
+import { codeRequestVersion, requestCodeRoute } from "../src/code/requests";
+import { createCodeBridgeRoutes, createCodeRunnerRoutes } from "../src/code/runner-routes";
+import { codeJobOutbox, codeRunOutbox } from "../src/code/scheduling-runtime";
+import { CODE_SETTINGS } from "../src/code/settings";
+import { findCode } from "../src/code/store";
+import { decideCodeVersion, setCodePaused, startCodeVersionApprovals } from "../src/code/versions";
+import { app as coreApp } from "../src/config";
+
+// Explicit opt-in probe: this needs Docker and the installed production AppArmor profile.
+// It is not part of the infrastructure-only Core integration suite.
+if (Bun.argv.includes("--help")) {
+  console.log(
+    "Usage: bun test ./test/grids-code-runtime.acceptance.ts\nRun from packages/core with CLOUD_TEST_DATABASE_URL, CLOUD_TEST_NATS_SERVERS, CLOUD_TEST_VALKEY_URL and CLOUD_TEST_RSQL_URL. Requires Docker and cloud-code-runner AppArmor in enforce mode.",
+  );
+  process.exit(0);
+}
+const root = resolve(import.meta.dir, "../../..");
+const image = "cloud-runner:grids-code-runtime-acceptance";
+const issuer = "https://cloud.example";
+registerSettings(toLegacySettingDefs(CODE_SETTINGS));
+
+const Row = z.record(z.string(), z.unknown());
+const ScenarioSchema = z.object({
+  baseId: z.uuid(),
+  recordId: z.string(),
+  createInvoice: z.function({ input: [], output: z.promise(z.string()) }),
+  read: z.function({ input: [z.string()], output: z.promise(Row) }),
+  update: z.function({ input: [z.string(), z.number(), Row], output: z.promise(Row) }),
+  history: z.function({ input: [z.string()], output: z.promise(z.object({ entries: z.array(Row), next: z.number().nullable() })) }),
+  grant: z.function({ input: [z.uuid()], output: z.promise(z.uuid()) }),
+  revoke: z.function({ input: [z.uuid()], output: z.promise(z.void()) }),
+  deliver: z.function({ input: [], output: z.promise(z.number()) }),
+  cleanup: z.function({ input: [], output: z.promise(z.void()) }),
+});
+const MetaSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  icon: z.string(),
+  description: z.string(),
+  routes: z.array(z.string()),
+  access: AppAccessRuleSchema,
+  platformPermissions: z.array(PlatformPermissionSchema).optional(),
+});
+const GridsFixtureSchema = z.object({
+  provider: AcceptanceProviderSchema.extend({ fetch: AcceptanceProviderSchema.shape.fetch.unwrap() }),
+  meta: MetaSchema,
+  createScenario: z.function({ input: [z.uuid()], output: z.promise(ScenarioSchema) }),
+  vatProject: z.record(z.string(), z.string()),
+});
+
+async function publishProvider(
+  meta: z.infer<typeof MetaSchema>,
+  provider: { manifest: z.infer<typeof AcceptanceProviderSchema>["manifest"] },
+  baseUrl: string,
+) {
+  await capabilityRegistry().upsert({ key: `capabilities/${meta.id}`, value: { appId: meta.id, manifest: provider.manifest } });
+  await appRegistry().upsert({
+    key: `apps/${meta.id}`,
+    value: {
+      ...meta,
+      baseUrl,
+      capabilities: { protocolVersion: provider.manifest.protocolVersion, manifestHash: provider.manifest.manifestHash },
+    },
+  });
+}
+
+async function until(description: string, predicate: () => Promise<boolean>) {
+  const deadline = performance.now() + 30_000;
+  do {
+    if (await predicate()) return;
+    await Bun.sleep(50);
+  } while (performance.now() < deadline);
+  throw new Error(`Timed out: ${description}`);
+}
+
+async function docker(...args: string[]) {
+  const child = Bun.spawn(["docker", ...args], { cwd: root, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  const [exit, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+  if (exit !== 0) throw new Error(`docker ${args[0]} failed (${exit}): ${stderr.slice(-8000)}`);
+  return stdout.trim();
+}
+
+suiteFor(
+  "database",
+  "nats",
+  "valkey",
+  "rsql",
+  "gotenberg",
+)("Grids invoice Code in the production sandbox", () => {
+  test("calculates VAT from real saved events, ends its own event chain and respects pause and grants", async () => {
+    let database: Awaited<ReturnType<typeof useMigratedDatabase>> | undefined;
+    let connection: Awaited<ReturnType<typeof connectTestNats>> | undefined;
+    let sync: ReturnType<typeof createSync> | undefined;
+    let boundProcess = false;
+    let boundSync = false;
+    let jobsStarted = false;
+    let runsStarted = false;
+    let directory: string | undefined;
+    let server: ReturnType<typeof Bun.serve> | undefined;
+    let container: string | undefined;
+    let network: string | undefined;
+    let phase = "setup";
+    let databaseClient: CodeDatabaseClient | undefined;
+    let restoreApprovals: ReturnType<typeof startCodeVersionApprovals> | undefined;
+    let scenario: z.infer<typeof ScenarioSchema> | undefined;
+    let gridsServer: ReturnType<typeof Bun.serve> | undefined;
+    const stops: Array<() => unknown | Promise<unknown>> = [];
+    const oldOrigin = process.env.CLOUD_CORE_INTERNAL_ORIGIN;
+    const oldKey = process.env.CLOUD_APP_KEY;
+    try {
+      // Build the exact checkout; no mutable registry tag or prebuilt fixture bundle is accepted.
+      await docker(
+        "build",
+        "--target",
+        "production",
+        "--build-arg",
+        "INSTALL_LIMIT_SECONDS=120",
+        "-f",
+        "packages/runner/Dockerfile",
+        "-t",
+        image,
+        ".",
+      );
+      database = await useMigratedDatabase("grids_code_runtime");
+      bindProcessApplicationId("core");
+      boundProcess = true;
+      connection = await connectTestNats();
+      sync = createSync({ connection, namespace: testSyncNamespace("grids-code-runtime"), application: "core", defaults: { replicas: 1 } });
+      bindProcessSync(sync, connection);
+      boundSync = true;
+      restoreApprovals = startCodeVersionApprovals();
+      await sync.ready();
+      createAppEventTestHarness("core", aiCapabilities);
+      await setSetting("app.url", issuer);
+      await setSetting("app.timezone", "UTC");
+      await sql.begin(migrateRsqlSchema);
+      const rsqlUrl = new URL(requireInfraUrl("rsql"));
+      await setSetting("rsql.url", rsqlUrl.toString());
+      await setSetting("rsql.allowed_targets", [rsqlUrl.hostname]);
+      await setSetting("rsql.api_token", process.env.RSQL_API_TOKEN ?? "cloud-code-test-token");
+      databaseClient = createCodeDatabaseClient(await connectRsql(CODE_RSQL_BUDGETS).snapshot());
+      const gridsModule: unknown = await import(new URL("../../grids/src/code-acceptance.test-fixture.ts", import.meta.url).href);
+      const grids = GridsFixtureSchema.parse(gridsModule);
+      await setSetting("grids.v2_preview", true);
+      await setSetting("gotenberg.url", requireInfraUrl("gotenberg"));
+      await initializeIdentityAuthority();
+      const [person] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile,display_name,admin)
+        VALUES('grids-code-runtime-owner','local','user','Runner owner',true) RETURNING id`;
+      const user = await accounts.users.get({ id: person!.id });
+      if (!user) throw new Error("Missing runner owner");
+      const sessionId = crypto.randomUUID();
+      const sessionExpiry = new Date(Date.now() + 300_000);
+      const sessionSigner = await prepareIdentitySigner("session");
+      await sql`INSERT INTO auth.session_families(sid,user_id,auth_epoch,signing_kid,issued_at,expires_at,legal_pending)
+        VALUES(${sessionId}::uuid,${user.id}::uuid,0,${sessionSigner.kid},clock_timestamp(),${sessionExpiry},false)`;
+      const context: CodeContext = {
+        authority: {
+          actor: { kind: "user", user },
+          accessSubject: { type: "user", userId: user.id },
+          credentialKind: "session",
+          scopes: [],
+          credentialProof: {
+            kind: "session",
+            userId: user.id,
+            sid: sessionId,
+            authEpoch: 0,
+            expiresAt: sessionExpiry.toISOString(),
+          },
+        },
+        locale: "en",
+        signal: AbortSignal.timeout(90_000),
+      };
+      scenario = await grids.createScenario(user.id);
+      const key = APP_KEY_FIXTURES[0];
+      const enrollment = await appKeys.register({ actor: user, appId: "runner", publicKey: key.publicKey });
+      if (!enrollment.ok) throw new Error(enrollment.error.message);
+      // The public RFC fixture is staged through the same file entrypoint as deployment.
+      directory = await mkdtemp(join(tmpdir(), "code-grids-code-runtime-"));
+      const keyPath = join(directory, "runner-key.fixture");
+      await Bun.write(keyPath, formatAppKey({ appId: "runner", seed: key.seed, ...enrollment.data }), { mode: 0o600 });
+      network = await docker("network", "create", "--internal", `code-native-${crypto.randomUUID()}`);
+      const gateway = z.ipv4().parse(await docker("network", "inspect", "--format", "{{(index .IPAM.Config 0).Gateway}}", network));
+      const token = { issuer, key: createLocalJWKSet(await listIdentityJwks("invocation")) };
+      const coreProvider = acceptanceProvider("core", aiCapabilities);
+      const seen = new Set<string>();
+      const router = new Hono();
+      router.use("*", async (c, next) => {
+        seen.add(new URL(c.req.url).pathname);
+        await next();
+      });
+      router.route("/", createCodeRunnerRoutes({ token }));
+      router.route("/", createCodeBridgeRoutes({ token }));
+      router.get(CLOUD_INVOCATION_JWKS_PATH, async (c) => c.json(await listIdentityJwks("invocation")));
+      router.route("/api", acceptanceCoreCapabilityRoutes());
+      router.all("*", (c) => coreProvider.fetch(c.req.raw));
+      gridsServer = Bun.serve({ hostname: gateway, port: 0, idleTimeout: 0, fetch: (request) => grids.provider.fetch!(request) });
+      server = Bun.serve({ hostname: gateway, port: 0, idleTimeout: 0, fetch: (request, server) => router.fetch(request, server) });
+      process.env.CLOUD_CORE_INTERNAL_ORIGIN = `http://${gateway}:${server.port}`;
+      const coreKey = APP_KEY_FIXTURES[1];
+      const coreEnrollment = await appKeys.register({ actor: user, appId: "core", publicKey: coreKey.publicKey });
+      if (!coreEnrollment.ok) throw new Error(coreEnrollment.error.message);
+      process.env.CLOUD_APP_KEY = formatAppKey({ appId: "core", seed: coreKey.seed, ...coreEnrollment.data });
+      invalidateIdentityRuntimeConfig();
+      await publishProvider(grids.meta, grids.provider, `http://${gateway}:${gridsServer.port}`);
+      await publishProvider(MetaSchema.parse(coreApp.meta), coreProvider, process.env.CLOUD_CORE_INTERNAL_ORIGIN);
+      expect((await router.request(`http://core.test${RUNNER_PATHS.config}`, { method: "POST", body: "{}" })).status).toBe(401);
+      container = await docker(
+        "run",
+        "--detach",
+        "--init",
+        "--network",
+        network,
+        "--read-only",
+        "--cap-drop",
+        "ALL",
+        "--cap-add",
+        "SETUID",
+        "--cap-add",
+        "SETGID",
+        "--cap-add",
+        "KILL",
+        "--cap-add",
+        "CHOWN",
+        "--cap-add",
+        "DAC_OVERRIDE",
+        "--security-opt",
+        "no-new-privileges",
+        "--security-opt",
+        `seccomp=${join(root, "packages/runner/seccomp.json")}`,
+        "--security-opt",
+        "apparmor=cloud-code-runner",
+        "--security-opt",
+        "systempaths=unconfined",
+        "--memory",
+        "1g",
+        "--pids-limit",
+        "256",
+        "--tmpfs",
+        "/tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777",
+        "--volume",
+        `${keyPath}:/run/runner-key/source:ro`,
+        "--env",
+        "CLOUD_APP_KEY_FILE=/run/runner-key/source",
+        "--env",
+        `CLOUD_CORE_INTERNAL_ORIGIN=http://${gateway}:${server.port}`,
+        image,
+      );
+      codeJobOutbox.start();
+      jobsStarted = true;
+      codeRunOutbox.start();
+      runsStarted = true;
+      phase = "create owned Code";
+      const created = await codeAuthoringServices.init(
+        { title: "Rechnung ausstellen", owner: { kind: "resource", ref: { type: "grids.v2_base", id: scenario.baseId } } },
+        context,
+      );
+      const codeId = created.config.codeId;
+      const code = await findCode(codeId);
+      if (!code?.serviceAccountId) throw new Error("Owned Code has no execution account");
+      let baseVersionId: string | null = null;
+      const activate = async (files: Record<string, string>) => {
+        // Renew the actual discovery leases before another bounded authoring operation.
+        await publishProvider(grids.meta, grids.provider, `http://${gateway}:${gridsServer!.port}`);
+        await publishProvider(MetaSchema.parse(coreApp.meta), coreProvider, process.env.CLOUD_CORE_INTERNAL_ORIGIN!);
+        const submission = await codeAuthoringServices.submit({ codeId, entry: "code.ts", baseVersionId, files }, context);
+        if (submission.submission.status === "pending")
+          await decideCodeVersion(submission.submission.binding, { outcome: "approved" }, context);
+        const activation = await activateCodeVersion(
+          { codeId, versionId: submission.submission.version.id, activationId: crypto.randomUUID() },
+          context,
+        );
+        await processCodeActivation(activation.id);
+        expect(await readCodeActivation({ codeId, activationId: activation.id }, context)).toMatchObject({
+          state: "active",
+          failure: null,
+        });
+        baseVersionId = submission.submission.version.id;
+      };
+      const page = async () => {
+        const version = await codeRequestVersion(codeId);
+        return requestCodeRoute({
+          codeId,
+          versionId: version.versionId,
+          entrypoint: "route:GET:/invoices/:record",
+          signal: AbortSignal.timeout(30_000),
+          request: {
+            codeId,
+            method: "GET",
+            path: `/invoices/${scenario!.recordId}`,
+            query: "",
+            params: { record: scenario!.recordId },
+            contentType: "text/plain",
+            body: "",
+            user: null,
+          },
+        });
+      };
+      phase = "no implicit target grant";
+      await activate({
+        "code.ts": `import { app, owner } from "@sdk"; app.get("/invoices/:record", async c => c.json(await owner.v2.record.read({ table: "invoice", record: c.req.param("record") }))); export default app;`,
+      });
+      await expect(page()).rejects.toMatchObject({ code: "code_request_failed", status: 503 });
+      phase = "direct Code grant";
+      const grantId = await scenario.grant(code.serviceAccountId);
+      expect(await page()).toMatchObject({ kind: "json", status: 200 });
+      phase = "activate VAT automation";
+      stops.push(startCodeEventConsumer());
+      stops.push(await startAppEventBroker());
+      const stopPublisher = await startAppEventDelivery("grids");
+      if (stopPublisher) stops.push(stopPublisher);
+      // Discard setup writes through the real delivery cursor before subscribing Code.
+      let acceptedChanges = 0;
+      const publishChanges = async () => {
+        acceptedChanges += await scenario!.deliver();
+        await until(
+          "committed Grids changes accepted by Core",
+          async () =>
+            (
+              await sql`SELECT id FROM events.app_events WHERE source='grids' AND state='accepted' AND envelope->'place'->>'id'=${scenario!.baseId}`
+            ).length === acceptedChanges,
+        );
+      };
+      await publishChanges();
+      await activate(grids.vatProject);
+      const before = await scenario.read(scenario.recordId);
+      await scenario.update(scenario.recordId, z.number().parse(before.revision), { order_ref: "VAT-acceptance" });
+      await publishChanges();
+      phase = "VAT write and terminating follow-up";
+      await until("VAT amounts", async () => (await scenario!.read(scenario!.recordId)).vat_total === 4055);
+      await publishChanges();
+      await until(
+        "two completed VAT event runs",
+        async () => (await sql`SELECT id FROM code.runs WHERE code_id=${codeId} AND trigger='event' AND state='succeeded'`).length === 2,
+      );
+      await appEventBroker.work();
+      await until(
+        "event deliveries settled",
+        async () =>
+          (
+            await sql`SELECT d.id FROM events.app_deliveries d JOIN events.app_events e ON e.id=d.event_id
+          WHERE e.source='grids' AND e.envelope->'place'->>'id'=${scenario!.baseId} AND d.state IN ('pending','retrying')`
+          ).length === 0,
+      );
+      const after = await scenario.read(scenario.recordId);
+      expect(after).toMatchObject({
+        net_total: 21732,
+        vat_total: 4055,
+        gross_total: 25787,
+        revision: z.number().parse(before.revision) + 2,
+      });
+      expect(await scenario.deliver()).toBe(0);
+      expect(
+        await sql`SELECT id FROM code.runs WHERE code_id=${codeId} AND trigger='event' AND state IN ('queued','running')`,
+      ).toHaveLength(0);
+      expect((await scenario.history(scenario.recordId)).entries.at(-1)).toMatchObject({
+        by: { id: `service_account:${code.serviceAccountId}`, kind: "code" },
+      });
+      phase = "manual pause preserves page reads";
+      expect(await setCodePaused(codeId, true, context)).toEqual({ state: "paused" });
+      await scenario.update(scenario.recordId, z.number().parse(after.revision), { order_ref: "paused" });
+      await publishChanges();
+      await appEventBroker.work();
+      expect(await page()).toMatchObject({ kind: "json", status: 200 });
+      expect(await sql`SELECT id FROM code.runs WHERE code_id=${codeId} AND trigger='event'`).toHaveLength(2);
+      phase = "grant revocation";
+      await scenario.revoke(grantId);
+      await expect(page()).rejects.toMatchObject({ code: "code_request_failed", status: 503 });
+      // Resume checks the event place afresh and cannot recreate the revoked share.
+      await expect(setCodePaused(codeId, false, context)).rejects.toThrow();
+      await docker("stop", "--time", "10", container);
+      expect(await docker("inspect", "--format", "{{.State.ExitCode}}", container)).toBe("0");
+      await docker("rm", container);
+      container = undefined;
+    } catch (error) {
+      console.error(`Native runner acceptance failed during ${phase}`);
+      try {
+        if (database) console.error(await sql`SELECT kind,state,result FROM code.jobs`);
+      } catch {
+        console.error("Could not read runner failure diagnostics");
+      }
+      throw error;
+    } finally {
+      const cleanup: (() => unknown | Promise<unknown>)[] = [
+        async () => {
+          if (container) console.error(await docker("logs", "--tail", "50", container));
+        },
+        async () => {
+          if (container) await docker("stop", "--time", "10", container);
+        },
+        async () => {
+          if (container) await docker("rm", container);
+        },
+        async () => {
+          if (jobsStarted) await codeJobOutbox.stop();
+        },
+        async () => {
+          if (runsStarted) await codeRunOutbox.stop();
+        },
+        () => server?.stop(true),
+        async () => {
+          if (network) await docker("network", "rm", network);
+        },
+        ...stops.reverse(),
+        () => scenario?.cleanup(),
+        () => gridsServer?.stop(true),
+        () => {
+          if (oldOrigin === undefined) delete process.env.CLOUD_CORE_INTERNAL_ORIGIN;
+          else process.env.CLOUD_CORE_INTERNAL_ORIGIN = oldOrigin;
+          if (oldKey === undefined) delete process.env.CLOUD_APP_KEY;
+          else process.env.CLOUD_APP_KEY = oldKey;
+          invalidateIdentityRuntimeConfig();
+        },
+        () => restoreApprovals?.(),
+        () => {
+          if (boundSync) unbindProcessSync();
+        },
+        () => sync?.drain(),
+        () => connection?.drain(),
+        async () => {
+          if (databaseClient)
+            for (const row of await sql<{ namespace: string }[]>`SELECT namespace FROM code.databases`)
+              await databaseClient.remove(row.namespace);
+        },
+        () => {
+          if (boundProcess) clearProcessApplicationId();
+        },
+        () => database?.drop(),
+        async () => {
+          if (directory) {
+            const keyPath = join(directory, "runner-key.fixture");
+            if (await Bun.file(keyPath).exists()) await unlink(keyPath);
+            await rmdir(directory);
+          }
+        },
+      ];
+      const errors: unknown[] = [];
+      for (const close of cleanup) {
+        try {
+          await close();
+        } catch (error) {
+          errors.push(error);
+        }
+      }
+      if (errors.length) throw new AggregateError(errors, "Native runner cleanup failed");
+    }
+  }, 240_000);
+});

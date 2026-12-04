@@ -134,5 +134,7 @@ export function acceptanceProvider(appId: string, definitions: CapabilityDefinit
   };
 }
 
+export { createCapabilityRoutes as acceptanceCoreCapabilityRoutes } from "../../packages/cloud/src/api/capabilities";
+export { startAppEventDelivery } from "../../packages/cloud/src/events/app-event-delivery";
 /** Page loader seam for acceptance assertions against real Core query results. */
 export { loadCodePage, targetKey } from "../../packages/cloud/src/ssr/code-page/load";
