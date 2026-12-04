@@ -364,8 +364,7 @@ The head of a page whose question is a number ("311 Serverfehler",
 them, `status`), `figures`
 (up to three `{ label, value, unit?, status?, link?, wide? }` at the end,
 24 px each side of a line; `wide` leaves in a pane under 1180 px; in a
-pane under 600 px the rest share equal columns under the main figure, unit
-and link under the value). Only where the figure answers
+pane under 600 px the rest share equal columns under the main figure). Only where the figure answers
 the page's question, once per screen, at the top; never decoration.
 `href` and `onNavigate` on `Figures` or a side figure make the number a quiet
 “›” target. A side figure with `status` stays plain. A number's `href` takes
@@ -374,10 +373,12 @@ Omit `href` when the target already stands on this page.
 Linked words shorten with an ellipsis before the chevron; the full value stays in the accessible name. Number targets have at least 24 × 24 px of touch area without growing their row. Values without a target retain their plain markup; an empty `href` still names a target.
 
 `loading` on `Figures` (and `Figures.List`) works as on `Cells.Cell` and
-`Facts`: a bar on each value and on the quiet line, labels stay; a refresh
-keeps every room unseen (value, unit, dot, link, history), so nothing moves;
-a value not there yet (`""`, also `meta=""`) is a short bar of its line. A
-refresh after the first render is said once ("Konten: Wird geladen…").
+`Facts`: a bar on each value and on the quiet line, labels stay; toggling
+`loading` moves nothing, as what is there keeps its room unseen (value,
+unit, dot, link, history); a value not there yet (`""`, also `meta=""`) is
+a short bar of its line. Values that come or change may take more room, as
+any text. A refresh after the first render is said once ("Konten: Wird
+geladen…").
 
 `Figures.List` (`figures`, `label`, `loading`) is the figures alone, for a statement
 a ported screen draws in its `Canvas`: put it at the end of that row.

@@ -54,7 +54,7 @@ const NumberValue = (props: { value: string | number; href?: string; onNavigate?
 
 /**
  * A value as it is, or on its way: the bar of `PlaceholderValue` over it, while what it holds (a link too) keeps its
- * room unseen and out of reach, so nothing moves when the newer value comes. A value not there yet (`empty`, such as
+ * room unseen and out of reach, so setting or clearing `loading` moves nothing. A value not there yet (`empty`, such as
  * "") is a short bar of its line, also when it has a target.
  */
 const Loaded = (props: { loading?: boolean; said?: boolean; empty?: boolean; children: JSX.Element }) => (
@@ -131,7 +131,7 @@ export type FiguresProps = {
   label: string;
   /**
    * A quiet line under the label, such as "0,68 % von 45.530 Anfragen". `""` is a line not there yet: it keeps its
-   * line (a short bar while `loading`), so the head does not grow when its words come.
+   * one line (a short bar while `loading`); only a missing `meta` leaves the line out.
    */
   meta?: string;
   /** The main figure in the ink of the app, for a figure that is the page's own subject, such as its accounts. */
@@ -147,7 +147,8 @@ export type FiguresProps = {
   /**
    * The figures are on their way: a quiet bar lies on each value and on the quiet line, while the labels stay. A value
    * that is there (a refresh) keeps its exact room unseen under the bar, and so do its unit, its state's dot and the
-   * short history; a value not there yet is a short bar of one line. So nothing moves when they come. Assistive
+   * short history; a value not there yet is a short bar of one line. So setting or clearing it moves nothing; values
+   * that come or change are text like any other and may take more room. Assistive
    * technology finds "Wird geladen…" at each value, and a refresh that starts once the figures are shown is said once
    * ("Konten: Wird geladen…"); figures that come loading with the page are not said.
    */
@@ -176,7 +177,7 @@ const FiguresBand = (incoming: FiguresProps) => {
             </Loaded>
           </span>
           <span class="k2-figures-label">{props.label}</span>
-          {/* a quiet line not there yet ("") keeps its line, so the head does not grow when its words come */}
+          {/* a quiet line not there yet ("") keeps its one line */}
           <Show when={props.meta !== undefined}>
             <span class="k2-figures-meta">
               <Loaded loading={props.loading} said={false} empty={props.meta === ""}>
