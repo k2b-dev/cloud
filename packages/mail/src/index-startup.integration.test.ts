@@ -95,4 +95,14 @@ suite("Mail startup index boundaries", () => {
     ).toHaveLength(1);
     expect(await sql`SELECT 1 FROM mail.schema_migrations WHERE version=4 AND (details->>$$completed$$)::boolean`).toHaveLength(1);
   });
+
+  test("a completed F6 marker still requires a genuinely unique index", async () => {
+    await sql`DROP INDEX mail.drafts_one_open_reply_idx`.simple();
+    await sql`CREATE INDEX drafts_one_open_reply_idx ON mail.drafts (conversation_id)`.simple();
+    await withoutSnapshotWait(migrateReplyDrafts);
+    expect(
+      await sql`SELECT 1 FROM pg_index WHERE indexrelid=to_regclass('mail.drafts_one_open_reply_idx')
+      AND indisvalid AND indisready AND indislive AND indisunique`,
+    ).toHaveLength(1);
+  });
 });

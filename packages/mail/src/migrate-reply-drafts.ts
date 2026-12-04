@@ -228,7 +228,7 @@ export const migrateReplyDrafts = async (): Promise<ReplyDraftMigrationResult> =
     const [index] = await tx<{ valid: boolean; present: boolean }[]>`SELECT
       to_regclass('mail.drafts_one_open_reply_idx') IS NOT NULL AS present,
       EXISTS (SELECT 1 FROM pg_index WHERE indexrelid=to_regclass('mail.drafts_one_open_reply_idx')
-        AND indisvalid AND indisready AND indislive) AS valid`;
+        AND indisvalid AND indisready AND indislive AND indisunique) AS valid`;
     if (index?.present && !index.valid) await tx`DROP INDEX mail.drafts_one_open_reply_idx`.simple();
     await createIndexes(tx, "mail.drafts", [
       {
