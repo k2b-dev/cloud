@@ -198,13 +198,13 @@ test("a legacy schema's refused collection logs its base and stable code and con
   const base = await GridsBase.create(new MemoryHost(), "legacy", { version: 1, tables: [] }, () => old);
   spyOn(PlatformHost.prototype, "open").mockResolvedValue(base.store);
   spyOn(GridsBase.prototype, "collectUnusedFiles").mockRejectedValue(
-    new GridsDbError("cleanup request exceeds the storage budget", "schema"),
+    new GridsDbError("cleanup request exceeds the storage budget", "file_collection_budget"),
   );
   const warning = spyOn(console, "warn");
   await sweepV2Files({ signal: new AbortController().signal, heartbeat: async () => {} }, now);
   expect(warning).toHaveBeenCalledWith("[grids:v2-file-sweep]", expect.stringContaining("cleanup failed"), {
     baseId: "legacy",
-    code: "schema",
+    code: "file_collection_budget",
     error: "cleanup request exceeds the storage budget",
   });
   expect(warning).toHaveBeenCalledTimes(1);

@@ -15,7 +15,7 @@ import { GridsDbError } from "./store";
 export const FILE_CHUNK = 384 * 1024;
 /** An unpublished upload expires only after this much inactivity; every successful staging write renews it. */
 export const FILE_STAGING_IDLE_MS = 48 * 60 * 60 * 1000;
-/** Measured with SQLite's EXPR_DEPTH=100; leave room for the statement's fixed subqueries. */
+/** A margin below the measured 92-term flat EXISTS limit; marking statements avoid reused CTEs. */
 export const FILE_REFERENCE_GROUP = 32;
 export const FILE_SWEEP_ACTOR = { id: "system:grids-file-sweep" };
 /** A maintenance turn needs this many actual block bytes to make progress on its next file. */

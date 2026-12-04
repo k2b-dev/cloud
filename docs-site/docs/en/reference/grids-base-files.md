@@ -75,7 +75,8 @@ the upload bytes and calls these methods on its open `GridsBase`:
   statements and groups of 32 references. Long names can reach the request-byte
   limit earlier. Create, schema changes and upload import validate the cleanup
   request before mutation. Stored legacy schemas remain readable and can
-  shrink; a refused scheduled cleanup logs the base ID and stable error code.
+  shrink; a refused scheduled cleanup logs the base ID and error code
+  `file_collection_budget`, with guidance to remove file fields or shorten names.
 
 Pass the request identity as `actor`; the access subject decides grants.
 These methods establish the engine transaction context and enforce schema
