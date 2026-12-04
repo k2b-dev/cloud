@@ -6,7 +6,7 @@ import { parseSchema } from "../engine/schema";
 import { currentBackup } from "../engine/schema-change";
 import { type BaseStore, GRIDS_QUERY_BYTES, GridsDbError, type Host, type Result, type Statement } from "../engine/store";
 import { tableLifetimes } from "../engine/table-lifetimes";
-import type { ContentObjectPage } from "./trash-contracts";
+import type { ContentObject, ContentObjectPage } from "./trash-contracts";
 
 /**
  * Budgets of the platform rsql connection for Grids bases: a transaction may run as long as rsql allows one
@@ -250,23 +250,27 @@ export class PlatformHost implements Host {
     const entries = [];
     for (const object of names) {
       signal.throwIfAborted();
-      const store = await this.open(object, signal);
-      const [meta] = await store.query(`SELECT
+      entries.push(await this.content(object, object === id ? createdAt : null, signal));
+    }
+    return { entries, next: names.length === limit ? names.at(-1)! : null };
+  }
+
+  /** One object selected under the base lock, with the same deadline as its inventory. */
+  async content(object: string, originalCreatedAt: string | null, signal: AbortSignal): Promise<ContentObject> {
+    const store = await this.open(object, signal);
+    const [meta] = await store.query(`SELECT
         (SELECT value FROM grids_meta WHERE key = 'table_lifetimes') AS provenance,
         (SELECT value FROM grids_meta WHERE key = 'snapshot_at') AS snapshot_at,
         (SELECT value FROM grids_meta WHERE key = 'snapshot_of') AS snapshot_of,
         EXISTS (SELECT 1 FROM sqlite_schema WHERE name = 'grids_table_lifetimes' AND type = 'table') AS catalog`);
-      entries.push({
-        object,
-        // The original object was made with its directory. Copies need their own creation stamp.
-        createdAt:
-          object === id ? createdAt : meta?.snapshot_of === object && typeof meta.snapshot_at === "string" ? meta.snapshot_at : null,
-        complete: meta?.provenance === "1" && Boolean(meta.catalog),
-        tables: (page?: { after?: string; limit?: number }) =>
-          meta?.catalog ? tableLifetimes(store, page) : Promise.resolve({ complete: false, entries: [], next: null }),
-      });
-    }
-    return { entries, next: names.length === limit ? names.at(-1)! : null };
+    return {
+      object,
+      // The original object was made with its directory. Copies need their own creation stamp.
+      createdAt: originalCreatedAt ?? (meta?.snapshot_of === object && typeof meta.snapshot_at === "string" ? meta.snapshot_at : null),
+      complete: meta?.provenance === "1" && Boolean(meta.catalog),
+      tables: (page?: { after?: string; limit?: number }) =>
+        meta?.catalog ? tableLifetimes(store, page) : Promise.resolve({ complete: false, entries: [], next: null }),
+    };
   }
 
   /**
@@ -291,6 +295,26 @@ export class PlatformHost implements Host {
       await this.remove(name, { backup: false, signal: opts.signal });
       removed++;
     }
+  }
+
+  /** The bounded removal selection; a service can check it and delete that exact selection under its lock. */
+  async backupCleanupPlan(
+    id: string,
+    now: () => Promise<{ generation: number; object: string }>,
+    opts: { limit?: number; signal?: AbortSignal; paused?: () => Promise<void> } = {},
+  ): Promise<string[]> {
+    const limit = opts.limit ?? 20;
+    const listed = [id, ...(await transport(() => connectRsql(GRIDS_RSQL_BUDGETS).objects(`${id}:`, { limit: 200, signal: opts.signal })))];
+    await opts.paused?.();
+    const removable = await this.removable(id, await now(), opts.signal);
+    const selected: string[] = [];
+    for (const name of listed) {
+      if (selected.length >= limit) break;
+      if (!(await removable(name))) continue;
+      opts.signal?.throwIfAborted();
+      selected.push(name);
+    }
+    return selected;
   }
 
   /**

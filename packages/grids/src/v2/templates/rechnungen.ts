@@ -115,7 +115,7 @@ export function invoicesTemplate(locale: string): BaseTemplate {
         value: {
           title: "name",
           facts: ["e_mail"],
-          tiles: { picture: null, fields: ["e_mail"], choice: null },
+          tiles: { picture: null, fields: ["e_mail"], choice: null, sum: null },
           calendar: { start: null, end: null, color: null },
         },
       },
@@ -124,7 +124,7 @@ export function invoicesTemplate(locale: string): BaseTemplate {
         value: {
           title: "nr",
           facts: ["kunde", "brutto", "offen"],
-          tiles: { picture: "pdf", fields: ["kunde", "brutto", "offen"], choice: null },
+          tiles: { picture: "pdf", fields: ["kunde", "brutto", "offen"], choice: null, sum: null },
           calendar: { start: "faellig", end: null, color: null },
         },
       },
@@ -133,7 +133,7 @@ export function invoicesTemplate(locale: string): BaseTemplate {
         value: {
           title: "notiz",
           facts: ["rechnung", "betrag"],
-          tiles: { picture: null, fields: ["rechnung", "betrag"], choice: null },
+          tiles: { picture: null, fields: ["rechnung", "betrag"], choice: null, sum: null },
           calendar: { start: "datum", end: null, color: null },
         },
       },

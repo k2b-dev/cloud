@@ -89,12 +89,17 @@ active base or matching-table Hold. A missing or disabled policy returns
 `RETENTION_PENDING` (409), and a Hold returns `PURGE_HELD` (409).
 Expiry never schedules removal.
 
-Backup restore checks active preservation holds while holding the base lock.
-It returns `PURGE_HELD` (409) while any Hold is active, including when the
-backup has a complete incarnation catalog. With no active Hold, restoration
-continues through its version and backup checks. This replaces the earlier
-`BACKUP_IDENTITY_UNKNOWN` (409) response for a table Hold combined with an
-incomplete backup catalog.
+The runtime backup guard checks holds for restoration and cleanup while the
+base lock is held, including cleanup without a request caller. An unbound
+or unavailable guard returns `PURGE_GUARD_UNAVAILABLE` (503) for restore and
+keeps every copy during cleanup. With the guard installed, any active Hold
+refuses restore with `PURGE_HELD` (409), including backups with complete
+incarnation catalogs. Hold-free cleanup keeps its existing behavior.
+A selected batch containing a held copy is preserved as a whole, including
+unrelated copies. Cleanup does not advance past that batch while the Hold
+lasts. The `grids:v2-backup-cleanup` warning reports the base ID and refusal
+or failure code when cleanup is deferred. Holds now cover restore and backup
+cleanup; retention deadlines for backups follow separately.
 
 Trash lifecycle markers contain only record identity, revision and deletion
 stamps; historical record images remain separately stored.

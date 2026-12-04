@@ -22,20 +22,27 @@ process.once("exit", () => rmSync(root, { recursive: true, force: true }));
  * SSR plugin that loads an island compiles it (a render test's or another harness's), so the plugin above may never
  * build into `root`; island ids follow the file's path, so these chunks match the server's markup either way.
  */
-let islands: Promise<string> | undefined;
-const buildIslands = () =>
-  (islands ??= (async () => {
-    const entry = join(root, "islands-entry.ts");
-    const build = await Bun.build({
-      entrypoints: [entry],
-      files: { [entry]: "export {};" },
-      outdir: join(root, "islands"),
-      // Solid's development build, which warns about a computation without an owner (the launcher's guard, #5338)
-      plugins: [createConfig({ dev: true, verbose: false, rootDir: root, componentRoots: [import.meta.dir] }).plugin()],
-    });
-    if (!build.success) throw new AggregateError(build.logs, "Mail v2 islands failed");
-    return join(root, "islands", "_ssr");
-  })());
+const islands = new Map<IslandBuild, Promise<string>>();
+type IslandBuild = "development" | "production";
+const buildIslands = (mode: IslandBuild) => {
+  const built =
+    islands.get(mode) ??
+    (async () => {
+      const entry = join(root, `islands-${mode}-entry.ts`);
+      const build = await Bun.build({
+        entrypoints: [entry],
+        files: { [entry]: "export {};" },
+        outdir: join(root, `islands-${mode}`),
+        // Solid's development build warns about a computation without an owner (the launcher's guard, #5338); the
+        // production build is the minified one a person's browser loads (the boot budget's).
+        plugins: [createConfig({ dev: mode === "development", verbose: false, rootDir: root, componentRoots: [import.meta.dir] }).plugin()],
+      });
+      if (!build.success) throw new AggregateError(build.logs, "Mail v2 islands failed");
+      return join(root, `islands-${mode}`, "_ssr");
+    })();
+  islands.set(mode, built);
+  return built;
+};
 
 const { default: Fixture, mailV2Data, mailV2ReceivedPerDay, MAIL_V2_SIGNATURE } = await import("./mail-v2.browser-fixture");
 // Cloud's app bar for the images (`?rail=1`), loaded after the SSR plugin like the fixture
@@ -67,8 +74,10 @@ export type MailV2Server = {
 };
 
 /** `now` freezes the demo's clock (the tests); without it the demo's mails are as old as the mockup says, from now. */
-export const startMailV2Server = async (options: { port?: number; hostname?: string; now?: () => number } = {}): Promise<MailV2Server> => {
-  const ssr = await buildIslands();
+export const startMailV2Server = async (
+  options: { port?: number; hostname?: string; now?: () => number; islands?: IslandBuild } = {},
+): Promise<MailV2Server> => {
+  const ssr = await buildIslands(options.islands ?? "development");
   const builds = await Promise.all(
     [resolve(import.meta.dir, "../../../../styles.css"), resolve(import.meta.dir, "../styles/app.css")].map((entry) =>
       Bun.build({ entrypoints: [entry], plugins: [tailwind] }),

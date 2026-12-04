@@ -11,6 +11,7 @@
 @import "./grids-record.port.css";
 @import "./grids-transfer.port.css";
 @import "./grids-tiles.port.css";
+@import "./grids-board.port.css";
 @import "./grids-views.port.css";
 @import "./grids-calendar.port.css";
 @source "../**/*.{ts,tsx}";

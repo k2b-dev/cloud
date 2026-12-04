@@ -20,6 +20,11 @@ export { addressOf } from "./addresses";
 // News for assistive technology that the page shows nowhere as it happens (a run that changed its state).
 export { announce } from "./announce";
 export { type AttachOptions, attachWorkspace, attachWorkspaces, toggleWorkspaceSidebar } from "./attach";
+export {
+  type CollectionSelection,
+  createCollectionSelection,
+  type SelectionModifiers,
+} from "./behavior/collection-selection";
 // The grip of a column a screen draws itself (a side panel in a Canvas): the seams' drag and keys, values in px.
 export { type GripOptions, useGrip } from "./behavior/resize";
 export type { VirtualOptions, VirtualPaging } from "./behavior/virtual";

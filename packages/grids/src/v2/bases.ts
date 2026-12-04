@@ -161,6 +161,7 @@ export const baseStore = async (id: string, tx?: SQL) => {
   return host.open(row.object ?? id);
 };
 const log = logger("grids:v2-restore");
+const cleanupLog = logger("grids:v2-backup-cleanup");
 const creationLog = logger("grids:v2-create");
 const clock = () => new Date().toISOString();
 
@@ -709,24 +710,57 @@ export const cleanBaseBackups = (id: string, paused?: () => Promise<void>, calle
   sql
     .begin(async (tx) => {
       const [row] = await tx<
-        { created_at: Date }[]
-      >`SELECT created_at FROM grids.v2_bases WHERE id = ${id}::uuid AND deleted_at IS NULL FOR UPDATE SKIP LOCKED`;
+        { created_at: Date; generation: number; object: string | null }[]
+      >`SELECT created_at, generation, object FROM grids.v2_bases WHERE id = ${id}::uuid AND deleted_at IS NULL FOR UPDATE SKIP LOCKED`;
       if (row) {
         const signal = AbortSignal.timeout(CLEANUP_MS);
+        // Check and remove the same bounded selection, using the locked placement throughout.
+        let selection: Promise<string[]> | undefined;
+        const selected = () =>
+          (selection ??= host.backupCleanupPlan(id, async () => ({ generation: row.generation, object: row.object ?? id }), {
+            signal,
+            paused,
+          }));
         const allowed = await checkPurge(
           {
             kind: "base",
             baseId: id,
             operation: "backup_cleanup",
-            contents: contentsWithin(id, row.created_at.toISOString(), signal),
+            contents: async (page = {}) => {
+              const limit = page.limit ?? PAGE;
+              if (!Number.isSafeInteger(limit) || limit < 1 || limit > PAGE_MAX || (page.after && !page.after.startsWith(id)))
+                throw new GridsDbError("invalid content inventory page", "table_identity");
+              const names = (await selected())
+                .slice()
+                .sort()
+                .filter((name) => !page.after || name > page.after);
+              const entries = [];
+              for (const name of names.slice(0, limit))
+                entries.push(await host.content(name, name === id ? row.created_at.toISOString() : null, signal));
+              return { entries, next: names.length > limit ? names[limit - 1]! : null };
+            },
           },
           tx,
           caller,
         );
-        if (allowed.ok) await host.cleanBackups(id, () => placementOf(id, true), { signal, paused });
+        if (!allowed.ok) {
+          cleanupLog.warn("Backup cleanup deferred", { baseId: id, code: allowed.error.code });
+          return;
+        }
+        if (selection) {
+          for (const name of await selection) {
+            signal.throwIfAborted();
+            await host.remove(name, { backup: false, signal });
+          }
+        } else {
+          // Hold-free decisions do not inspect contents: retain incremental cleanup, including partial progress on failure.
+          await host.cleanBackups(id, async () => ({ generation: row.generation, object: row.object ?? id }), { signal, paused });
+        }
       }
     })
-    .catch(() => undefined);
+    .catch((error: unknown) => {
+      cleanupLog.warn("Backup cleanup deferred", { baseId: id, code: error instanceof GridsDbError ? error.code : "unavailable" });
+    });
 
 /** Already authorized. A lock holder passes its directory object to avoid a second pool connection or stale placement. */
 export const openEngine = async (id: string, lockedObject?: string): Promise<Result<GridsBase>> => {
@@ -818,12 +852,6 @@ export const restoreBackup = async (
       if (base.schema.version !== input.version) return fail(err.conflict("The base changed in the meantime. Reload and try again."));
       const newest = (await schemaVersions(base, 200)).find((v) => v.backup);
       if (newest?.version !== input.before) return fail(err.conflict("There is no backup from before this version."));
-      // Hold writers acquire this same base lock. Conservatively keep the current
-      // generation while any contents are held, even with a complete target catalog.
-      const [held] = await tx<{ present: boolean }[]>`SELECT EXISTS (
-        SELECT 1 FROM grids.v2_preservation_holds WHERE base_id=${id}::uuid AND released_at IS NULL
-      ) AS present`;
-      if (held?.present) return fail({ code: "PURGE_HELD", status: 409, message: "A preservation hold prevents restoring this backup." });
       const version = input.version + 1;
       attempt = { from: { generation, object: row.object ?? id }, next: attemptObject(id, generation + 1, token) };
       await probes.started?.();

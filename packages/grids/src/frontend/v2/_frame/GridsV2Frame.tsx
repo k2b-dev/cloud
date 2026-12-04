@@ -32,6 +32,11 @@ export type GridsV2FrameProps = {
    */
   menu?: { label: string; items: readonly MenuEntry[] };
   live?: BaseLive;
+  /**
+   * The page's menu "…" in the phone bar, for what its head lets go on the phone (such as the kind of a view and the
+   * table's settings); a wide screen keeps those in the head.
+   */
+  menu?: { label: string; items: readonly MenuEntry[] };
   children: JSX.Element;
 };
 

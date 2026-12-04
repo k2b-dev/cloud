@@ -213,7 +213,7 @@ const SectionMore = (props: { more?: Action }) => (
 );
 
 export type GroupProps = {
-  /** A Tabler icon before the title. */
+  /** A Tabler icon before the title; without it, the title starts on the text edge of the group. */
   icon?: string;
   /** The data colour of the group's area. */
   color?: string;
@@ -254,8 +254,9 @@ export const Group = (props: GroupProps) => {
   const fold = useDisclosure(() => ({ defaultOpen: !props.folded, onOpenChange: setOpen }));
   return (
     <section class="k2-group" data-k2-part="Group" aria-label={props.title} data-folded={props.folded && !open() ? "" : undefined}>
-      <div class="k2-gh" data-meta={meta() !== undefined ? "" : undefined}>
-        <Show when={props.icon} fallback={<span />}>
+      {/* the sign's column and its gap stand only with a sign, a second line only with meta (v2.css) */}
+      <div class="k2-gh" data-icon={props.icon ? "" : undefined} data-meta={meta() !== undefined ? "" : undefined}>
+        <Show when={props.icon}>
           {(name) => (
             <Show when={props.color} fallback={<Icon name={name()} />}>
               <span class="k2-stile" style={custom({ "--k2-c": props.color })}>
