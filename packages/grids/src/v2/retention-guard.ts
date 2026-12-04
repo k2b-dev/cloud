@@ -9,6 +9,43 @@ const DAY_MS = 86_400_000;
 const unavailable = () =>
   fail({ code: "PURGE_GUARD_UNAVAILABLE", message: "Holds and retention cannot be checked right now. Try again.", status: 503 });
 
+/** Only backup operations are enabled by this runtime binding; purge still needs its complete fences. */
+export const retentionBackupHoldGuard: PurgeGuard = async (target, { tx, caller }) => {
+  if (target.kind !== "base" || (target.operation !== "backup_restore" && target.operation !== "backup_cleanup")) return unavailable();
+  if (target.operation === "backup_restore" && !caller) return unavailable();
+  const [state] = await tx<{ base_held: boolean; table_held: boolean }[]>`SELECT
+    EXISTS (SELECT 1 FROM grids.v2_preservation_holds WHERE base_id=${target.baseId}::uuid AND released_at IS NULL AND table_id IS NULL) AS base_held,
+    EXISTS (SELECT 1 FROM grids.v2_preservation_holds WHERE base_id=${target.baseId}::uuid AND released_at IS NULL AND table_id IS NOT NULL) AS table_held`;
+  if (!state) return unavailable();
+  const held = () =>
+    fail({ code: "PURGE_HELD", message: "A preservation hold prevents restoring this base or removing its backups.", status: 409 });
+  // Restore replaces the whole active generation, including every held table and field.
+  if (state.base_held || (state.table_held && target.operation === "backup_restore")) return held();
+  if (!state.table_held) return ok();
+  // Cleanup supplies only the exact objects it will remove, including historical incarnations.
+  let after: string | undefined;
+  do {
+    const objects = await target.contents({ after });
+    for (const object of objects.entries) {
+      if (!object.complete) return unavailable();
+      let tableAfter: string | undefined;
+      do {
+        const tables = await object.tables({ after: tableAfter });
+        if (!tables.complete) return unavailable();
+        const ids = tables.entries.map((table) => table.id);
+        const [match] = await tx<{ held: boolean }[]>`SELECT EXISTS (
+          SELECT 1 FROM grids.v2_preservation_holds WHERE base_id=${target.baseId}::uuid AND released_at IS NULL AND table_id=ANY(${ids}::uuid[])
+        ) AS held`;
+        if (!match) return unavailable();
+        if (match.held) return held();
+        tableAfter = tables.next ?? undefined;
+      } while (tableAfter);
+    }
+    after = objects.next ?? undefined;
+  } while (after);
+  return ok();
+};
+
 /** Manage and the base lock are owned by the schema service and retained through its write. */
 export async function retentionSchemaHoldGuard(target: SchemaContentTarget, { tx, caller }: { tx: SQL; caller?: BaseCaller }) {
   if (!caller) return unavailable();

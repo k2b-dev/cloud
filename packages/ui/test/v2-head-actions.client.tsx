@@ -3,7 +3,7 @@ import { render } from "solid-js/web";
 import { LocaleProvider } from "../src/intl/locale";
 import { Group, Pane, Row, Section, Workspace } from "../src/v2";
 
-// The deeds of a head are `Action`s as anywhere (Warenfluss "Angaben"): "Hinzufügen" with `items` opens its choices as
+// The deeds of a head are `Action`s as anywhere (an app's "Angaben"): "Hinzufügen" with `items` opens its choices as
 // a menu, "Prüfen" shows its progress while `busy`; a Group's text deed and its "…" (`menu`) with `items` open theirs
 // too. `window.__k2Busy(true)` rebuilds the section's actions with "Prüfen" busy, as an app's state does. Every choice
 // writes its words to `window.__k2Deeds`.

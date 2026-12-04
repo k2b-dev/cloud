@@ -3,7 +3,7 @@ import { render } from "solid-js/web";
 import { LocaleProvider } from "../src/intl/locale";
 import { Button, Cells, Dialog, Pane, Row, Section, Steps, Text, useToast, Workspace } from "../src/v2";
 
-// The framed parts that centre themselves or share a width in equal parts (Warenfluss "Einlieferung"): an open Dialog
+// The framed parts that centre themselves or share a width in equal parts (an app's "Einlieferung"): an open Dialog
 // and a Toast in the middle of the window, Steps and Cells in equal columns of a pane whose width the test sets
 // (`#root` width, so a column comes out on a fraction of a pixel). `__k2Overlay` "dialog" or "toast" opens one.
 
