@@ -268,7 +268,10 @@ const open = async (state: string, width: number, height: number) => {
           body: JSON.stringify({ code: "path_conflict", message: "Dieser Name ist schon vergeben" }),
         });
       const at = `${body.path.split("/").slice(0, -1).join("/")}/${body.name}`;
-      return json({ base: { id: "werkstatt" }, entry: { name: body.name, path: at, directory: false, size: 1, modified: "2026-12-02T10:00:00Z" } });
+      return json({
+        base: { id: "werkstatt" },
+        entry: { name: body.name, path: at, directory: false, size: 1, modified: "2026-12-02T10:00:00Z" },
+      });
     }
     if (/^\/api\/filesv2\/bases\/[^/]+\/(copy|delete)$/.test(path)) {
       const deed = path.endsWith("/copy") ? "copy" : "delete";
@@ -276,7 +279,11 @@ const open = async (state: string, width: number, height: number) => {
       calls.push(`${deed}:${body.paths.join(",")}`);
       return json({
         base: { id: "werkstatt" },
-        results: body.paths.map((at) => ({ path: at, ok: true, entry: { name: at.split("/").at(-1), path: at, directory: false, size: 1, modified: "2026-12-02T10:00:00Z" } })),
+        results: body.paths.map((at) => ({
+          path: at,
+          ok: true,
+          entry: { name: at.split("/").at(-1), path: at, directory: false, size: 1, modified: "2026-12-02T10:00:00Z" },
+        })),
         entries: [],
       });
     }
@@ -906,8 +913,7 @@ test("a row's menu marks a thing as a favorite or no longer, says why a full lis
         value: {
           writeText: async (text: string) => void copied.push(text),
           write: async (items: ClipboardItem[]) => {
-            for (const item of items)
-              if (item.types.includes("text/plain")) copied.push(await (await item.getType("text/plain")).text());
+            for (const item of items) if (item.types.includes("text/plain")) copied.push(await (await item.getType("text/plain")).text());
           },
         },
       });

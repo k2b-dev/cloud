@@ -139,7 +139,8 @@ suite("Files listing facts in one batched page read", () => {
   });
 
   test("an entry is a favorite only for the reader who marked it, in this storage and at this path", async () => {
-    const mark = (user_id: string, path: string) => favorites.add({ user_id, base_id: historyBinding.id, path, name: path, directory: true });
+    const mark = (user_id: string, path: string) =>
+      favorites.add({ user_id, base_id: historyBinding.id, path, name: path, directory: true });
     const f = fixture();
     expect((await f.reader(call, page)).get("new")?.favorite).toBeUndefined();
     await mark(otherId, "new");

@@ -6,8 +6,8 @@ import { Button, confirm, Dialog, Field, Input, type MenuEntry, useToast } from 
 import { createSignal, type JSX, onCleanup, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { FileEntry } from "../../contracts";
-import { useBrowserMessages } from "../browser-messages";
 import { ENTRY_TYPE, entryRefId } from "../../resource-ref";
+import { useBrowserMessages } from "../browser-messages";
 import { apiFailure, contentLease, FilesApiError } from "../file-preview";
 import { useFilesMessages } from "../messages";
 import { activityUrl } from "../urls";
@@ -132,7 +132,11 @@ export function createFolderDeeds(place: () => DeedsPlace, onChanged: (entry: Fi
       "separator",
       ...(movable ? [{ label: b().rename, icon: "pencil", keys: "F2", key: "F2", onClick: () => setRenaming(entry) }] : []),
       { label: b().duplicate, icon: "copy", onClick: () => duplicate(entry) },
-      { label: f().history, icon: "history", href: activityUrl({ baseId: place().baseId, path: entry.path, scope: entry.directory ? "folder" : "item" }) },
+      {
+        label: f().history,
+        icon: "history",
+        href: activityUrl({ baseId: place().baseId, path: entry.path, scope: entry.directory ? "folder" : "item" }),
+      },
       ...(id ? [{ label: cloudIdMessages.resolve([locale()]).t.copy, icon: "id", onClick: () => cloudId.copy(id) }] : []),
       ...(movable
         ? [

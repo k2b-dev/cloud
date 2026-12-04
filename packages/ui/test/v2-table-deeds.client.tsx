@@ -149,7 +149,9 @@ render(() => {
             },
             { label: "Duplizieren", icon: "copy", onClick: () => did(`duplicate:${file.id}`) },
             // in a scope: a submenu, so two popups stand open at once in the menu's layer
-            ...(scope ? [{ label: "Markieren", icon: "tag", items: [{ label: "Rot", icon: "circle", onClick: () => did(`red:${file.id}`) }] }] : []),
+            ...(scope
+              ? [{ label: "Markieren", icon: "tag", items: [{ label: "Rot", icon: "circle", onClick: () => did(`red:${file.id}`) }] }]
+              : []),
             {
               label: "In den Papierkorb",
               icon: "trash",

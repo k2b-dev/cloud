@@ -703,9 +703,7 @@ test("a menu and its submenu open at once share one watcher of the scope; a menu
       await page.getByRole("menuitem", { name: "Rot" }).waitFor({ state: "hidden" });
       expect(await watchers()).toBe(1);
       await scope("dark");
-      await page.waitForFunction(
-        () => document.querySelector(".k2-menu")?.closest(".k2-ui")?.getAttribute("data-theme") === "dark",
-      );
+      await page.waitForFunction(() => document.querySelector(".k2-menu")?.closest(".k2-ui")?.getAttribute("data-theme") === "dark");
       // the page goes while the menu is open: no menu and no watcher stay
       await page.evaluate(() => window.__files?.unmount());
       await settled(page);

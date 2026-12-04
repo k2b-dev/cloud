@@ -338,7 +338,10 @@ export const BrowseQuerySchema = BrowseOptionsSchema.extend({
 });
 /** The folder listing of the browser: `facts=1` gives each entry its listing facts (one more read per page). */
 export const FolderQuerySchema = BrowseQuerySchema.extend({
-  facts: z.enum(["1"]).optional().describe("1: each entry carries its listing facts (last content author, own active download links, own favorite)."),
+  facts: z
+    .enum(["1"])
+    .optional()
+    .describe("1: each entry carries its listing facts (last content author, own active download links, own favorite)."),
 });
 export const DownloadInputSchema = z.object({ path: z.string().min(1).max(4096) });
 /**
@@ -418,7 +421,10 @@ export const SearchQuerySchema = SearchQueryFields.superRefine(checkSearch);
 export type SearchQuery = z.infer<typeof SearchQuerySchema>;
 /** The browser's search below a folder: `facts=1` gives each hit its listing facts, as the folder listing does. */
 export const FolderSearchQuerySchema = SearchQueryFields.extend({
-  facts: z.enum(["1"]).optional().describe("1: each hit carries its listing facts (last content author, own active download links, own favorite)."),
+  facts: z
+    .enum(["1"])
+    .optional()
+    .describe("1: each hit carries its listing facts (last content author, own active download links, own favorite)."),
 }).superRefine(checkSearch);
 export const searchSort = (input: { q?: string; sort?: SearchSort }): SearchSort => input.sort ?? (input.q ? "relevance" : "name");
 export const AdminQuerySchema = z.object({
