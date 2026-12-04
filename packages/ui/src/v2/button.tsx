@@ -77,7 +77,9 @@ type ButtonBase = {
    * With `disabled`: why the deed cannot be taken now. The button keeps the focus, so the keyboard, a touch and
    * assistive technology reach it: a press does nothing and shows the reason as its tip, as hover and the keyboard's
    * focus do, and assistive technology hears it as the button's description. A submit button with its reason sends
-   * its form neither by a press nor by Enter in a field, before and after the page wakes.
+   * its form by no press, before and after the page wakes, and by no Enter in a field while it is its form's first
+   * submit button. While a reason holds, the button is no submitter: do not send a form through it
+   * (`requestSubmit(button)` throws).
    */
   reason?: string;
   /**
@@ -240,7 +242,10 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
   // (made only then, so the ids of every other button and of the page around it stay as they were)
   const self = props.about ? createUniqueId() : "";
   // A submit button with its reason is a plain button (a press before the page wakes sends nothing), and a natively
-  // disabled submit button stands in its place, unseen, so Enter in a field of its form sends nothing either.
+  // disabled submit button stands in its place, unseen. Enter in a field sends nothing only while that stand-in is its
+  // form's first submit button in the document: after an enabled submit button of the form (such as this button outside
+  // its form with `form=`, after an enabled submit button inside it), Enter goes to that one. While a reason holds, the button is no submitter
+  // (`requestSubmit(button)` and `new FormData(form, button)` throw).
   const standIn = () => reason() !== undefined && props.href === undefined && props.type === "submit";
   // a disabled link is an anchor without an address: it leads nowhere and takes no `onNavigate`
   const main = (

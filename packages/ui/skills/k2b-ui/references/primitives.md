@@ -1054,7 +1054,10 @@ screens. Compact buttons keep 28 px.
   `disabled`: why the deed cannot be taken now, such as "Erst die Zahlung
   zuordnen"; the button keeps the focus (`aria-disabled`), a press does
   nothing and shows the reason as its tip, as hover and the keyboard's focus
-  do, and assistive technology hears it as the description), `busy` (a
+  do, and assistive technology hears it as the description; while a reason
+  holds, the button is no submitter: do not send a form through it, as
+  `requestSubmit(button)` throws; Enter in a field sends nothing only while
+  the button is its form's first submit button), `busy` (a
   turning sign over the label while its deed runs, such as a save: the
   width, the look and the focus stay, a second press and a second sending
   of the form do nothing), `pressed` (a toggle such as a favourite star:
