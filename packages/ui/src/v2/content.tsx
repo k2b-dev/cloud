@@ -1126,31 +1126,6 @@ type TreePlace = { level: number; parent: string | null; position: number; size:
 
 /** The details of the open row (`Table expand`), right after it. */
 type DetailItem = { detail: { key: string } };
-// A control in a row's details, told by what it is, what it is called, and where it stands among their controls.
-type ControlPlace = { role: string; name: string; index: number };
-const controlsIn = (region: Element) => [
-  ...region.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea, summary, [tabindex], [contenteditable]"),
-];
-const roleOf = (control: Element) => control.getAttribute("role") ?? `${control.localName}:${control.getAttribute("type") ?? ""}`;
-const nameOf = (control: Element) =>
-  (
-    control.getAttribute("aria-label") ??
-    (control instanceof HTMLInputElement || control instanceof HTMLTextAreaElement || control instanceof HTMLSelectElement
-      ? control.labels?.[0]?.textContent
-      : control.textContent) ??
-    ""
-  ).trim();
-const controlPlace = (region: Element, focused: Element): ControlPlace => ({
-  role: roleOf(focused),
-  name: nameOf(focused),
-  index: controlsIn(region).findIndex((control) => control === focused),
-});
-const controlAt = (region: Element, place: ControlPlace) => {
-  const controls = controlsIn(region);
-  const same = controls.find((control) => roleOf(control) === place.role && nameOf(control) === place.name);
-  const there = controls[place.index];
-  return same ?? (there && roleOf(there) === place.role ? there : undefined);
-};
 
 type TableItem<T> = { group: TableGroup } | { row: T; index: number; tree?: TreePlace } | { more: MoreRow } | DetailItem;
 
@@ -1493,6 +1468,14 @@ export const Table = <T,>(incoming: TableProps<T>) => {
       if (scroller) scrollsOf(scroller).removeEventListener("scroll", look);
     });
   };
+  // the own name's id of each phone row, by its key: its title carries it while the row is not open
+  const phoneNames = new Map<string, string>();
+  const nameRow = (rowKey: string, id: string) => {
+    phoneNames.set(rowKey, id);
+    onCleanup(() => {
+      if (phoneNames.get(rowKey) === id) phoneNames.delete(rowKey);
+    });
+  };
   // the form on the screen: the phone list or the table
   const phoneForm = () => (phoneBody?.getClientRects().length ?? 0) > 0;
   /**
@@ -1506,7 +1489,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     const found = find();
     if (found) {
       found.focus();
-      return true;
+      return document.activeElement === found;
     }
     const item = lastItems.get(rowKey);
     const index = item && (phone ? phonePositions() : itemPositions()).get(item);
@@ -1533,31 +1516,40 @@ export const Table = <T,>(incoming: TableProps<T>) => {
         const scroller = scrollerOf(item);
         if (scroller) keepRoom(scroller, item.getBoundingClientRect().height);
         if (!item.contains(document.activeElement) || !rowsByKey().has(before)) return;
-        const row = rowOfDetail(item, phone);
         queueMicrotask(() => {
-          if (!document.activeElement || document.activeElement === document.body) focusStayingRow(before, phone, row);
+          if (!document.activeElement || document.activeElement === document.body) focusStayingRow(before, phone);
         });
       },
       { defer: true },
     ),
   );
-  // the row the details follow directly; on the phone it stands in its own item
-  const rowOfDetail = (item: Element, phone: boolean) => {
-    const holder = item.previousElementSibling;
-    return phone && !holder?.matches(".k2-row") ? holder?.querySelector<HTMLElement>(".k2-row") : holder;
+  /**
+   * The row of a key as it stands now: a refetch or a change to `tree` can make it again, so it is never an element
+   * kept from before. On the desktop by its element, on the phone by its title, which always carries its name's id.
+   */
+  const rowNow = (rowKey: string, phone: boolean) => {
+    if (!phone) return rowElements.get(rowKey);
+    const id = openKey() === rowKey ? `${phoneDetailId}-name` : phoneNames.get(rowKey);
+    return (id && document.getElementById(id)?.closest<HTMLElement>(".k2-row")) || undefined;
   };
-  // A row that stays takes the focus on its chevron while it unfolds, else on its own link or button, else itself.
-  const focusStayingRow = (rowKey: string, phone: boolean, row: Element | null | undefined) => {
-    if (focusChevron(rowKey, phone) || !(row instanceof HTMLElement) || !row.isConnected) return;
-    const opens = row.querySelector<HTMLElement>(".k2-row-open");
-    if (opens) return opens.focus({ preventScroll: true });
+  /**
+   * A row that stays takes the focus on its chevron while it unfolds, else on its own link or button in the Tab order,
+   * else itself. Each step counts only when the focus arrived (a control can be disabled or hidden).
+   */
+  const focusStayingRow = (rowKey: string, phone: boolean) => {
+    if (focusChevron(rowKey, phone)) return;
+    const row = rowNow(rowKey, phone);
+    if (!row?.isConnected) return;
+    const opens = row.querySelector<HTMLElement>(".k2-row-open:not([tabindex='-1'])");
+    opens?.focus({ preventScroll: true });
+    if (opens && document.activeElement === opens) return;
     if (!row.hasAttribute("tabindex")) row.tabIndex = -1;
     row.focus({ preventScroll: true });
   };
   /**
    * The open row's details. A new object for the row (a refetch) makes them again, as it makes its cells, and so ends
-   * their own state; a focus in them comes back to the control with the same role and name in the new details, else to
-   * the one at the same place among their controls, else to the row. Read before the new details replace the old.
+   * their own state; a focus in them that went with the old details goes to the row (its chevron). Read before the new
+   * details replace the old.
    */
   const detailContent = (rowKey: string, phone: boolean, row: () => T | undefined) => {
     let made = false;
@@ -1566,15 +1558,12 @@ export const Table = <T,>(incoming: TableProps<T>) => {
         {(open) => {
           const region = made ? document.getElementById(phone ? phoneDetailId : detailId) : null;
           const focused = region ? document.activeElement : null;
-          const was = region && focused && region.contains(focused) ? controlPlace(region, focused) : undefined;
+          const was = region && focused && region.contains(focused) ? focused : undefined;
           made = true;
-          if (was && region)
+          if (was)
             queueMicrotask(() => {
-              if (document.activeElement && document.activeElement !== document.body) return;
-              const control = region.isConnected ? controlAt(region, was) : undefined;
-              if (control) return control.focus({ preventScroll: true });
-              const item = region.closest("tr, .k2-row-detail-item");
-              focusStayingRow(rowKey, phone, item && rowOfDetail(item, phone));
+              const lost = !document.activeElement || document.activeElement === document.body;
+              if (!was.isConnected && lost) focusStayingRow(rowKey, phone);
             });
           return expandConfig()?.content(open);
         }}
@@ -1891,7 +1880,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   const isTabStop = createSelector(tabStop);
   // The focus a moved row lost goes to the page itself; a focus anywhere else is where the person went meanwhile.
   const focusLost = () => document.activeElement === null || document.activeElement === document.body;
-  // the element of each row of the tree, by its key
+  // the element of each row, by its key
   const rowElements = new Map<string, HTMLElement>();
   const rowRef = (rowKey: string) => (element: HTMLElement) => {
     rowElements.set(rowKey, element);
@@ -2547,7 +2536,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                               aria-current={props.current !== undefined && props.current === rowKey ? "true" : undefined}
                               onClick={openRow}
                               data-tree-row={inTree ? "" : undefined}
-                              ref={inTree ? rowRef(rowKey) : undefined}
+                              ref={rowRef(rowKey)}
                               tabindex={inTree ? (isTabStop(rowKey) ? 0 : -1) : undefined}
                               aria-level={at()?.level}
                               aria-posinset={at()?.position}
@@ -2773,6 +2762,10 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                               const unfolds = createMemo(() => expandConfig() !== undefined && !item.tree && expandable(current()));
                               // the row's title names its chevron (`expand`), as it stands rendered, and the open row's its details
                               const ownName = createUniqueId();
+                              nameRow(
+                                untrack(() => key(current(), item.index)),
+                                ownName,
+                              );
                               const nameId = () => (openKey() === key(current(), item.index) ? `${phoneDetailId}-name` : ownName);
                               const row = () => (
                                 <Show when={!retainingGroups()} fallback={<PhonePlaceholder form={form()} />}>

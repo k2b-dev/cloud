@@ -8,9 +8,18 @@ declare global {
     /**
      * `paging`: the rows come in pages of 50 up to 200, without `virtual` unless `virtual` is set too, as a query's pages
      * do. `plain`: neither, in the page itself, which the document scrolls. `jsx`: the row's name is markup (a
-     * `<strong>`), not a string. `rows`: the table begins with that many rows (50 without).
+     * `<strong>`), not a string. `rows`: the table begins with that many rows (50 without). `removes`: the details hold
+     * three buttons of one name ("Remove") in place of "Reorder".
      */
-    __expandTableConfig: { linked: boolean; paging?: boolean; virtual?: boolean; plain?: boolean; jsx?: boolean; rows?: number };
+    __expandTableConfig: {
+      linked: boolean;
+      paging?: boolean;
+      virtual?: boolean;
+      plain?: boolean;
+      jsx?: boolean;
+      rows?: number;
+      removes?: boolean;
+    };
     /** The boxes a page began to observe inside a ResizeObserver delivery. */
     __observedInDelivery: string[];
     __expandTable: {
@@ -25,10 +34,12 @@ declare global {
       hide: (id: string) => void;
       /** Every row comes again as a new object, as after a refetch. */
       refetch: () => void;
-      /** The row comes again as a new object with a new name. */
-      rename: (id: string, name: string) => void;
+      /** Every row comes again as a new object, and the details' button can no longer be pressed. */
+      lock: () => void;
       /** The table loses `expand`. */
       unexpand: () => void;
+      /** The table becomes a tree (`tree`), with the same keys. */
+      treeify: () => void;
     };
   }
 }
@@ -49,6 +60,8 @@ render(() => {
   const [rows, setRows] = createSignal<Article[]>(articles(config.rows ?? 50));
   const opened: (string | undefined)[] = [];
   const [expands, setExpands] = createSignal(true);
+  const [locked, setLocked] = createSignal(false);
+  const [tree, setTree] = createSignal(false);
   const [hidden, setHidden] = createSignal<ReadonlySet<string>>(new Set());
   const [loadingMore, setLoadingMore] = createSignal(false);
   let loads = 0;
@@ -67,8 +80,12 @@ render(() => {
     remove: (id) => setRows((all) => all.filter((row) => row.id !== id)),
     hide: (id) => setHidden((all) => new Set([...all, id])),
     refetch: () => setRows((all) => all.map((row) => ({ ...row }))),
-    rename: (id, name) => setRows((all) => all.map((row) => (row.id === id ? { ...row, name } : row))),
+    lock: () => {
+      setLocked(true);
+      setRows((all) => all.map((row) => ({ ...row })));
+    },
     unexpand: () => setExpands(false),
+    treeify: () => setTree(true),
   };
   const name = (row: Article) => (config.jsx ? <strong>{row.name}</strong> : row.name);
   const table = () => (
@@ -79,6 +96,7 @@ render(() => {
       virtual={config.plain || (config.paging && !config.virtual) ? undefined : { restoreKey: "expand-rows" }}
       paging={config.paging ? { hasMore: () => rows().length < 200, loadingMore, error: () => null, loadMore } : undefined}
       open={config.linked ? (row) => ({ href: `#${row.id}` }) : undefined}
+      tree={tree() ? { children: () => undefined, branch: () => false } : undefined}
       expand={
         expands()
           ? {
@@ -95,7 +113,17 @@ render(() => {
                   />
                   {/* Facts shows a few warehouses; many more stand for long details, such as a long text */}
                   <div style={{ height: `${Math.max(0, row.places - 9) * 28}px` }} />
-                  <button type="button">Reorder {row.name}</button>
+                  {config.removes ? (
+                    <>
+                      <button type="button">Remove</button>
+                      <button type="button">Remove</button>
+                      <button type="button">Remove</button>
+                    </>
+                  ) : (
+                    <button type="button" disabled={locked()}>
+                      Reorder {row.name}
+                    </button>
+                  )}
                 </>
               ),
             }
