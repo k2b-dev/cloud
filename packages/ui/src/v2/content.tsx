@@ -478,7 +478,7 @@ export const List = (props: ListProps) => {
     onCleanup(() => watch.disconnect());
   });
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: the keys move the focus between the rows, which take it themselves
+    // biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useAriaPropsSupportedByRole: the keys move the focus between the rows, which take it themselves; aria-multiselectable stands only with the listbox or tree role
     <div
       ref={list}
       class="k2-list"

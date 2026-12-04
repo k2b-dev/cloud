@@ -8,7 +8,7 @@ import type { TreegridRow } from "./treegrid";
  * Each row with its value (`data-value`), its level (`data-level`, 1 without), the nearest row above it at a lower level
  * as its parent, and whether it opens (`aria-expanded`). Rows without a value are skipped.
  */
-export const listRows = (rows: Iterable<HTMLElement>): TreegridRow[] => {
+export const listRows = (rows: Iterable<Pick<HTMLElement, "dataset" | "getAttribute">>): TreegridRow[] => {
   const out: TreegridRow[] = [];
   const above: TreegridRow[] = [];
   for (const row of rows) {

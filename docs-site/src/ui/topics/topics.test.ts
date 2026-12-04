@@ -39,6 +39,7 @@ describe("recipes", () => {
   test("the recipes of topic 2 offer their states", () => {
     expect(Object.keys(recipeStates("table"))).toEqual(["empty", "loading", "failed"]);
     expect(Object.keys(recipeStates("list-detail"))).toEqual(["closed", "loading"]);
+    expect(Object.keys(recipeStates("list-keys"))).toEqual(["none", "deep"]);
   });
 });
 
