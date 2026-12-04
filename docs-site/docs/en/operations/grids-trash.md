@@ -60,18 +60,23 @@ record revision to finish. Hold writers must reject pending affected intents
 under the base lock. Completion failures after rsql committed can be retried
 without a second removal event or audit.
 
-An installed guard checks holds for backup restoration and cleanup while the
-base lock is held, including cleanup without a request caller. Before the
-retention module installs a guard, those backup operations keep working;
-removal from trash remains refused. An installed guard that cannot answer
-preserves the backups. Trash lifecycle markers contain only
+The runtime backup guard checks holds for restoration and cleanup while the
+base lock is held, including cleanup without a request caller. An unbound
+or unavailable guard returns `PURGE_GUARD_UNAVAILABLE` (503) for restore and
+keeps every copy during cleanup. With the guard installed, active Holds
+refuse restore and preserve held backup selections; hold-free cleanup keeps
+its existing behavior. A selected batch containing a held copy is preserved
+as a whole, including unrelated copies. Cleanup does not advance past that
+batch while the Hold lasts. The `grids:v2-backup-cleanup` warning reports the
+base ID and refusal or failure code when cleanup is deferred.
+Trash lifecycle markers contain only
 record identity, revision and deletion stamps; historical record images have
 their separate retention contract.
 
 Grids binds the schema Hold guard at runtime startup with the schema-content
-contract. It is separate from the overall purge guard: backup restoration
-and cleanup retain their current behavior until complete destruction fences
-are installed. Active base or affected table Holds refuse the schema change
+contract. It is separate from the backup guard. Holds cover backup restoration
+and cleanup; backup retention deadlines and complete physical destruction
+fences follow separately. Active base or affected table Holds refuse the schema change
 with `PURGE_HELD` (409).
 Without an effective guard, removing tables, fields or list columns and
 converting stored values returns `PURGE_GUARD_UNAVAILABLE` (503). Additions and

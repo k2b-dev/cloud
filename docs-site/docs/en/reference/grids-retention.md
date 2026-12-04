@@ -13,8 +13,9 @@ updated: 2026-12-03
 Grids v2 stores table retention policies and preservation holds separately
 from a base's SQLite file. This is groundwork for the engine integration:
 there are no mounted retention HTTP routes, hold controls or destruction
-jobs yet. The production schema Hold guard protects destructive schema changes;
-the record, base, audit-image and backup destruction guards are not installed.
+jobs yet. Production guards protect destructive schema changes and cover
+backup restore and cleanup. Record/base purge and audit-image erasure remain
+separate, unbound destruction paths.
 Enable retention controls only after every affected path uses the shared guards.
 
 Policies and table holds use the engine's persistent table-incarnation UUID,
@@ -103,7 +104,9 @@ as Hold changes. An active base or table Hold refuses restoring the whole base.
 Cleanup checks the exact bounded removal selection against held incarnation
 UUIDs, including historical tables. A base Hold or a matching table Hold
 preserves the selection. Unknown attribution preserves it while a table Hold
-exists. An unbound or unavailable guard refuses restore with
+exists. Cleanup conservatively preserves the whole selected batch if any
+selected copy is held. Unrelated copies in that batch wait too; cleanup
+does not skip past a held copy to later candidates. An unbound or unavailable guard refuses restore with
 `PURGE_GUARD_UNAVAILABLE` (503) and preserves backups. Hold-free cleanup keeps
 its existing behavior; retention deadlines for backups follow separately.
 This binding does not authorize base or record purge or audit-image erasure.

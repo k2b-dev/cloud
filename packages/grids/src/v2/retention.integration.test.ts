@@ -135,7 +135,26 @@ describe("Grids v2 retention foundations", () => {
       ok: false,
       error: { code: "PURGE_GUARD_UNAVAILABLE", status: 503 },
     });
-    await cleanBaseBackups(id);
+    const warning = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await cleanBaseBackups(id);
+      expect(warning.mock.calls).toEqual([
+        ["[grids:v2-backup-cleanup]", "Backup cleanup deferred", { baseId: id, code: "PURGE_GUARD_UNAVAILABLE" }],
+      ]);
+      warning.mockClear();
+      installPurgeGuard(retentionBackupHoldGuard);
+      const clean = spyOn(PlatformHost.prototype, "cleanBackups").mockRejectedValueOnce(
+        new GridsDbError("private record data", "unavailable"),
+      );
+      try {
+        await cleanBaseBackups(id);
+        expect(warning.mock.calls).toEqual([["[grids:v2-backup-cleanup]", "Backup cleanup deferred", { baseId: id, code: "unavailable" }]]);
+      } finally {
+        clean.mockRestore();
+      }
+    } finally {
+      warning.mockRestore();
+    }
     expect(await host.copies(id)).toEqual(copies);
   });
 
@@ -211,8 +230,10 @@ describe("Grids v2 retention foundations", () => {
       { ...base.schema, tables: base.schema.tables.filter((table) => table.name !== "entry") },
       { expectVersion: 2, backupName: "before-removal" },
     );
+    const mixed = await GridsBase.create(host, `${id}:backup:mixed-unrelated`, { version: 1, tables: [] }, frozenClock());
     await cleanBaseBackups(id);
     expect(await host.copies(id)).toContain(historical.name);
+    expect(await host.copies(id)).toContain(mixed.store.name);
     expect((await releaseHold(id, held.id, { reason: "Check the next attribution case" }, caller)).ok).toBe(true);
     await cleanBaseBackups(id);
     expect(await host.copies(id)).not.toContain(historical.name);
@@ -222,6 +243,28 @@ describe("Grids v2 retention foundations", () => {
     expect((await createHold(id, { ...held, id: testUuid() }, caller)).ok).toBe(true);
     await cleanBaseBackups(id);
     expect(await host.copies(id)).toContain(partial.name);
+  });
+
+  retentionTest("a Hold on a recreated table does not hold a copy of only its old incarnation", async () => {
+    const id = await fixture();
+    const opened = await openBase(id, caller, "admin");
+    if (!opened.ok) throw new Error(opened.error.message);
+    const old = await opened.data.store.duplicate("old-incarnation");
+    const oldId = identity(id, "entry");
+    // Keep this historical fixture through the schema services' automatic cleanup.
+    installPurgeGuard();
+    expect((await removeTable(id, "entry", { version: 2 }, caller)).ok).toBe(true);
+    expect((await addTable(id, { version: 3, name: "entry" }, caller)).ok).toBe(true);
+    installPurgeGuard(retentionBackupHoldGuard);
+    const host = new PlatformHost(async () => 64 * 1024 * 1024);
+    expect(await host.copies(id)).toContain(old.name);
+    const current = await openBase(id, caller, "admin");
+    if (!current.ok) throw new Error(current.error.message);
+    const newId = await activeTableIdentity(current.data.store, "entry");
+    expect(newId).not.toBe(oldId);
+    expect((await createHold(id, { ...holdInput(), scope: { type: "table", table: "entry", tableId: newId } }, caller)).ok).toBe(true);
+    await cleanBaseBackups(id);
+    expect(await host.copies(id)).not.toContain(old.name);
   });
 
   retentionTest("a Hold writer waits for the cleanup decision and protects subsequent copies", async () => {

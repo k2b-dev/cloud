@@ -159,6 +159,7 @@ export const baseStore = async (id: string, tx?: SQL) => {
   return host.open(row.object ?? id);
 };
 const log = logger("grids:v2-restore");
+const cleanupLog = logger("grids:v2-backup-cleanup");
 const clock = () => new Date().toISOString();
 
 /**
@@ -691,20 +692,24 @@ export const cleanBaseBackups = (id: string, paused?: () => Promise<void>, calle
           tx,
           caller,
         );
-        if (allowed.ok) {
-          if (selection) {
-            for (const name of await selection) {
-              signal.throwIfAborted();
-              await host.remove(name, { backup: false, signal });
-            }
-          } else {
-            // Hold-free decisions do not inspect contents: retain incremental cleanup, including partial progress on failure.
-            await host.cleanBackups(id, async () => ({ generation: row.generation, object: row.object ?? id }), { signal, paused });
+        if (!allowed.ok) {
+          cleanupLog.warn("Backup cleanup deferred", { baseId: id, code: allowed.error.code });
+          return;
+        }
+        if (selection) {
+          for (const name of await selection) {
+            signal.throwIfAborted();
+            await host.remove(name, { backup: false, signal });
           }
+        } else {
+          // Hold-free decisions do not inspect contents: retain incremental cleanup, including partial progress on failure.
+          await host.cleanBackups(id, async () => ({ generation: row.generation, object: row.object ?? id }), { signal, paused });
         }
       }
     })
-    .catch(() => undefined);
+    .catch((error: unknown) => {
+      cleanupLog.warn("Backup cleanup deferred", { baseId: id, code: error instanceof GridsDbError ? error.code : "unavailable" });
+    });
 
 /** Already authorized. A lock holder passes its directory object to avoid a second pool connection or stale placement. */
 export const openEngine = async (id: string, lockedObject?: string): Promise<Result<GridsBase>> => {
