@@ -1478,27 +1478,11 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   };
   // the form on the screen: the phone list or the table
   const phoneForm = () => (phoneBody?.getClientRects().length ?? 0) > 0;
-  /**
-   * Gives the focus to a row's chevron, after bringing the row into the window when it was out of it. Whether the
-   * row has one: a row that went, that has no details now, or a table without `expand` has none.
-   */
-  const focusChevron = (rowKey: string, phone: boolean) => {
+  // A row's chevron, while the row unfolds; a row that went, that has no details now, or a table without `expand` has none.
+  const chevronOf = (rowKey: string, phone: boolean) => {
     const row = rowsByKey().get(rowKey);
-    if (!expandConfig() || row === undefined || !expandable(row)) return false;
-    const find = () => (phone ? phoneBody : body)?.querySelector<HTMLElement>(`.k2-row-expand[data-expand-key="${CSS.escape(rowKey)}"]`);
-    const found = find();
-    if (found) {
-      found.focus();
-      return document.activeElement === found;
-    }
-    const item = lastItems.get(rowKey);
-    const index = item && (phone ? phonePositions() : itemPositions()).get(item);
-    if (index === undefined) return false;
-    (phone ? phoneWindow : windowed).scrollToIndex(index);
-    const shown = find();
-    if (shown) shown.focus();
-    else requestAnimationFrame(() => find()?.focus());
-    return true;
+    if (!expandConfig() || row === undefined || !expandable(row)) return undefined;
+    return (phone ? phoneBody : body)?.querySelector<HTMLElement>(`.k2-row-expand[data-expand-key="${CSS.escape(rowKey)}"]`) ?? undefined;
   };
   // Where the open row stood among the rows, kept while it is open: once it is gone, its place still says which rows
   // came after it.
@@ -1534,17 +1518,32 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   };
   /**
    * A row that stays takes the focus on its chevron while it unfolds, else on its own link or button in the Tab order,
-   * else itself. Each step counts only when the focus arrived (a control can be disabled or hidden).
+   * else itself. Each step counts only when the focus arrived (a control can be disabled or hidden). A virtual window
+   * can hold focused details without their row: the row is brought into the window first and looked up again, and
+   * once more in the next frame, only while the focus is still nowhere (a focus set meanwhile stays).
    */
   const focusStayingRow = (rowKey: string, phone: boolean) => {
-    if (focusChevron(rowKey, phone)) return;
-    const row = rowNow(rowKey, phone);
-    if (!row?.isConnected) return;
-    const opens = row.querySelector<HTMLElement>(".k2-row-open:not([tabindex='-1'])");
-    opens?.focus({ preventScroll: true });
-    if (opens && document.activeElement === opens) return;
-    if (!row.hasAttribute("tabindex")) row.tabIndex = -1;
-    row.focus({ preventScroll: true });
+    const arrived = (element: HTMLElement | undefined, scroll: boolean) => {
+      element?.focus({ preventScroll: !scroll });
+      return element !== undefined && document.activeElement === element;
+    };
+    const attempt = () => {
+      if (arrived(chevronOf(rowKey, phone), true)) return true;
+      const row = rowNow(rowKey, phone);
+      if (!row?.isConnected) return false;
+      if (arrived(row.querySelector<HTMLElement>(".k2-row-open:not([tabindex='-1'])") ?? undefined, false)) return true;
+      if (!row.hasAttribute("tabindex")) row.tabIndex = -1;
+      return arrived(row, false);
+    };
+    if (attempt()) return;
+    const item = lastItems.get(rowKey);
+    const index = item && (phone ? phonePositions() : itemPositions()).get(item);
+    if (index === undefined) return;
+    (phone ? phoneWindow : windowed).scrollToIndex(index);
+    if (attempt()) return;
+    requestAnimationFrame(() => {
+      if (focusLost()) attempt();
+    });
   };
   /**
    * The open row's details. A new object for the row (a refetch) makes them again, as it makes its cells, and so ends
@@ -1584,7 +1583,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     if (!inDetail && !chevron) return;
     event.preventDefault();
     setOpenKey(undefined);
-    focusChevron(open, phone);
+    focusStayingRow(open, phone);
   };
   // A press that ends a selection of the row's words, or that something else took, unfolds nothing.
   const pressUnfolds = (event: MouseEvent, row: Element) => {

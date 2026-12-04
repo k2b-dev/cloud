@@ -418,6 +418,34 @@ for (const width of [1440, 390]) {
     });
   });
 
+  // The window keeps the focused details but not their row once both are far out of view: the row is brought back
+  // into the window for the focus.
+  for (const change of ["hide", "unexpand"] as const)
+    test(`expandable Table at ${width}: when the open row, far out of view, loses its details (${change}), the focus goes to it`, async () => {
+      await withPage(width, {}, async (page) => {
+        await chevron(page, "a5").click();
+        await settled(page);
+        await page.locator(`${root} .k2-row-detail button`).focus();
+        await scrollTo(page, 200_000);
+        // the focused details stay made, their row does not
+        expect(await page.locator(`${root} .k2-row-detail`).count()).toBe(1);
+        expect(await chevron(page, "a5").count()).toBe(0);
+        await page.evaluate((change) => (change === "hide" ? window.__expandTable.hide("a5") : window.__expandTable.unexpand()), change);
+        await settled(page);
+        expect(await page.locator(`${root} .k2-row-detail`).count()).toBe(0);
+        expect(
+          await page.evaluate((root) => {
+            const active = document.activeElement;
+            const row = active?.closest(`${root} tr, ${root} .k2-row`);
+            return {
+              onRow: active === row || active?.matches(".k2-row-open"),
+              name: row?.querySelector(".k2-row-title, td .k2-cell-line")?.textContent,
+            };
+          }, root),
+        ).toEqual({ onRow: true, name: "Article 5" });
+      });
+    });
+
   test(`expandable Table at ${width}: when the table loses expand, the focus in the details goes to their row`, async () => {
     await withPage(width, {}, async (page) => {
       await chevron(page, "a6").click();
