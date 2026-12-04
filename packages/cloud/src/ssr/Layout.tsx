@@ -1,13 +1,19 @@
 import type { DateContext } from "@k2b/stdlib";
 import { AppWorkspace, appWorkspaceLayoutStyle, keyboardPlatform, LocaleProvider, NoticeCard, PageTrailProvider } from "@k2b/ui";
+import { WorkspaceLayout } from "@k2b/ui/v2";
 import type { JSX } from "solid-js/jsx-runtime";
-import { readAppWorkspaceLayoutCookie, resolveAppWorkspaceLayoutForSidebar } from "../_internal/app-workspace-state";
+import {
+  appWorkspaceCookieName,
+  readAppWorkspaceLayoutCookie,
+  readSearchListWidthCookie,
+  resolveAppWorkspaceLayoutForSidebar,
+} from "../_internal/app-workspace-state";
 import { readPanelCookie } from "../_internal/panel-cookie";
 import { readShellFocusCookie } from "../_internal/shell-focus";
 import { resolveNavMatch } from "../contracts/app"; // ==========================
 import { type CloudResourceRef, CloudResourceRefSchema } from "../contracts/capabilities";
 import { MAINTENANCE_BYPASS_HEADER } from "../contracts/maintenance-signals";
-import { PANEL_HELP_ID_MAX_LENGTH, PanelPageContextSchema } from "../contracts/panel-context";
+import { PanelPageContextSchema } from "../contracts/panel-context";
 import { isPwaShellAvailable } from "../contracts/pwa";
 import { defaultRailPreferences } from "../contracts/rail-preferences";
 import { defaultScreenPreferences } from "../contracts/screen-preferences";
@@ -23,12 +29,10 @@ import AnnouncementBanners from "./AnnouncementBanners";
 import { appAppearanceStyle, resolveCurrentApp } from "./app-appearance";
 import { declaredIconColor } from "./app-icon-style";
 import { resolveRuntimeRoute, visibleNavigationApps, visiblePanelProviders } from "./app-navigation";
-import { getLayoutHelp, layoutHelpFailed } from "./help";
 import LayoutFooter from "./LayoutFooter";
 import LayoutHeader from "./LayoutHeader";
 import LayoutRail, { type LayoutAppLink } from "./LayoutRail";
 import type { LayoutContext } from "./layout-context";
-import { HELP_VIEW_LIMIT } from "./layout-help-start";
 import type { LayoutBreadcrumb } from "./layout-runtime";
 import PageTrailRow from "./PageTrailRow";
 import PanelSlot from "./PanelSlot";
@@ -42,6 +46,8 @@ import { getDisplayRuntimeContext, getLocalizedRuntimeContext, type RuntimeConte
 import ShellRuntime from "./ShellRuntime.island";
 import { type ShellContentState, ShellContentStateContext } from "./shell-content-state";
 import { type ShellData, ShellDataProvider, ShellDataScript } from "./shell-data";
+import { requireShellData } from "./shell-preload";
+import WorkspaceFrame from "./WorkspaceFrame.island";
 
 // Types
 type Breadcrumb = LayoutBreadcrumb;
@@ -49,12 +55,16 @@ type LayoutProps = {
   children: JSX.Element;
   c: LayoutContext;
   title?: string | Breadcrumb[];
-  /** Up to three ids of the current app's Help articles that fit this page; Help lists them first under "For this view". Unknown ids and articles the reader may not see are ignored. */
-  help?: readonly string[];
   /** Share only the current place with the visible panel; false disables context for this document. */
   context?: { scope?: CloudResourceRef } | false;
   fullPage?: boolean /** Keep the shell viewport-bound and suppress its footer. */;
   fullWidth?: boolean /** Delegate scrolling and clipping to the page's work surface. */;
+  /**
+   * `false`: the page's content stands on the page background itself, without the content card (on the phone the card
+   * under the title row); for a page of tiles that are cards of their own, such as the start page. Pair it with
+   * `Workspace plain` on a v2 page.
+   */
+  surface?: false;
   /** Hide the panel slot on this page (sign-in, print, presentation, public pages). */
   panel?: false;
   focusMode?: boolean /** Render only the app canvas and content for dedicated editors or pop-out windows. */;
@@ -172,6 +182,8 @@ function ExpiryWarnings({ user, dateConfig, locale }: { user: User; dateConfig: 
 // below; eager destructuring would render children before `LocaleProvider`
 // (and the workspace layout provider) exist.
 export default function Layout(props: LayoutProps) {
+  // the shell's data (rail, announcements, panel consent, screen) is read for a page that shows it, here
+  requireShellData(props.c);
   const { c, title, fullPage, fullWidth, focusMode, flushCanvas, workspaceSidebarCollapsible } = props;
   const runtime = getLocalizedRuntimeContext(c);
   const cookie = c.req.raw.headers.get("Cookie") ?? "";
@@ -193,12 +205,26 @@ export default function Layout(props: LayoutProps) {
   const pathname = new URL(c.req.raw.url).pathname;
   const currentRoute = resolveRuntimeRoute(runtime.apps, pathname);
   const currentApp = resolveCurrentApp(runtime.apps, pathname);
-  const registeredHelp = getLayoutHelp(c);
-  const runtimeHelp = registeredHelp ? { documents: registeredHelp.documents, pageBase: registeredHelp.pageBase } : undefined;
+  // the result list's width the person dragged in the global search, which opens at it from its first frame
+  const searchListWidth = readSearchListWidthCookie(cookie);
   const workspaceLayout = resolveAppWorkspaceLayoutForSidebar(
     readAppWorkspaceLayoutCookie(cookie, currentApp?.id),
     workspaceSidebarCollapsible,
   );
+  // A v2 page's Workspace renders on the server with the sidebar as the person left it; one frame entry attaches it.
+  const pageContent = () =>
+    props.ui === "v2" ? (
+      <WorkspaceLayout
+        sidebarCollapsed={workspaceLayout?.sidebarCollapsed}
+        sidebarCookie={currentApp && appWorkspaceCookieName(currentApp.id)}
+        navigation=".layout-header-title-menu, .cloud-launchpad-news button"
+      >
+        {props.children}
+        <WorkspaceFrame />
+      </WorkspaceLayout>
+    ) : (
+      props.children
+    );
   const { primary: primaryApps, more: moreApps } = buildNavLinks(displayApps, user, lang);
   const allApps = sortRailApps([...primaryApps, ...moreApps], lang);
   const visibleAppIds = new Set(allApps.map((app) => app.id));
@@ -241,7 +267,7 @@ export default function Layout(props: LayoutProps) {
   // The app bar and the app's navigation hidden with Cmd/Ctrl+\ or the sidebar buttons; phones ignore it in CSS.
   const shellFocus = showRail && readShellFocusCookie(cookie);
   // The profile menu offers the mobile app only while the installation runs it.
-  const appHref = user && isPwaShellAvailable(displayApps) ? "/me/app" : undefined;
+  const appHref = user && isPwaShellAvailable(displayApps) ? "/me/security" : undefined;
   const privacyTimerSeconds = (c.get("page").screen ?? defaultScreenPreferences()).privacyTimerSeconds;
   // Browser sessions only: the mobile app's phone is never a shared workstation.
   const browserSession = !!user && !isAppSessionActor(c.get("actor"));
@@ -275,10 +301,6 @@ export default function Layout(props: LayoutProps) {
       .filter(Boolean)
       .join(";") || undefined;
   const appLabel = currentApp?.name ?? (pathname.startsWith("/admin") ? t.admin : undefined);
-  const helpIds = new Set(registeredHelp?.documents.map((topic) => topic.id));
-  const viewHelp = [...new Set(props.help)]
-    .filter((id) => helpIds.has(id) && id.length <= PANEL_HELP_ID_MAX_LENGTH)
-    .slice(0, HELP_VIEW_LIMIT);
   const scope = props.context && CloudResourceRefSchema.safeParse(props.context.scope);
   // Fail closed: a page whose place does not validate shares nothing rather than failing to render.
   const pageContext =
@@ -290,7 +312,6 @@ export default function Layout(props: LayoutProps) {
         pageId: crypto.randomUUID(),
         app: currentApp?.id,
         ...(scope && scope.success ? { scope: scope.data } : {}),
-        ...(viewHelp.length ? { help: viewHelp } : {}),
       }).data) ||
     null;
   const panel: ShellData["panel"] = providers.length
@@ -301,8 +322,6 @@ export default function Layout(props: LayoutProps) {
     ...(cloudOrigin ? { cloudOrigin } : {}),
     ...(panel ? { panel } : {}),
     platform: keyboardPlatform(c.req.raw.headers.get("User-Agent") ?? ""),
-    ...(viewHelp.length ? { help: viewHelp } : {}),
-    ...(layoutHelpFailed(c) ? { helpFailed: true as const } : {}),
     apps: allApps,
     ...(user
       ? {
@@ -332,12 +351,15 @@ export default function Layout(props: LayoutProps) {
         kind: user ? "app" : "anonymous",
         user: user?.id ?? null,
         appSession: isAppSessionActor(c.get("actor")),
+        session: signedInBrowser?.sid ?? null,
         locale: lang,
         theme: c.get("page").theme,
         build: swapBuild,
         shell: {
           // The document's <html> theme and the profile menu keep this preference.
           themePreference: theme,
+          // A v2 page's body carries its app's v2 inks (`page.appUi`); a swap keeps the body, so v1 and v2 pages do not swap.
+          ui: props.ui ?? null,
           providers,
           apps: allApps,
           legalLinks,
@@ -346,12 +368,11 @@ export default function Layout(props: LayoutProps) {
           home: shellData.home,
           profile: shellData.profile,
           announcements: user ? (announcements?.latestAnnouncementVersion ?? null) : null,
-          help: registeredHelp?.manifestHash ?? (layoutHelpFailed(c) ? "failed" : null),
         },
       })
     : undefined;
   if (focusMode) {
-    const focusContent: ShellContentState = { workspaceNavigation: false, ownTitle: false };
+    const focusContent: ShellContentState = { workspaceNavigation: false, ownTitle: false, pageMenu: false };
     return (
       <LocaleProvider locale={lang}>
         <div
@@ -367,7 +388,6 @@ export default function Layout(props: LayoutProps) {
           <ShellRuntime
             {...(currentApp?.access ? { appAccess: { id: currentApp.id, routes: currentApp.routes } } : {})}
             pageTrail
-            help={runtimeHelp}
             panel={panel ? true : undefined}
             privacy={user ? { timerSeconds: privacyTimerSeconds, name: appName } : undefined}
             browserSession={signedInBrowser}
@@ -384,7 +404,7 @@ export default function Layout(props: LayoutProps) {
               // As in the full shell: the page renders first, so its area can say whether it shows its own title.
               const page = (
                 <ShellContentStateContext.Provider value={focusContent}>
-                  <AppWorkspace.LayoutStateProvider state={workspaceLayout}>{props.children}</AppWorkspace.LayoutStateProvider>
+                  <AppWorkspace.LayoutStateProvider state={workspaceLayout}>{pageContent()}</AppWorkspace.LayoutStateProvider>
                 </ShellContentStateContext.Provider>
               );
               return (
@@ -438,6 +458,7 @@ export default function Layout(props: LayoutProps) {
         data-app-base={currentRoute?.prefix}
         data-page-trail-title-only={titleOnly ? "" : undefined}
         data-layout-full-page={fullPage ? "true" : undefined}
+        data-layout-plain={props.surface === false ? "" : undefined}
         data-layout-authenticated={showRail ? "true" : undefined}
         data-shell-focus={shellFocus ? "true" : undefined}
         data-workspace-sidebar-collapsed={workspaceLayout?.sidebarCollapsed ? "true" : undefined}
@@ -449,8 +470,7 @@ export default function Layout(props: LayoutProps) {
           workspace={{ appId: currentApp?.id }}
           pageTrail
           focus={showRail}
-          help={runtimeHelp}
-          commands={{ searchResources: !!user }}
+          commands={{ searchResources: !!user, ...(searchListWidth ? { listWidth: searchListWidth } : {}) }}
           push={!!user}
           announcements={
             user && announcements?.announcements.length
@@ -468,33 +488,55 @@ export default function Layout(props: LayoutProps) {
           {(() => {
             // The page renders before the shell's element, so its attributes can say what the page holds. The parts
             // render in their document order, so their ids stay as they were.
-            const content: ShellContentState = { workspaceNavigation: false, ownTitle: false };
+            const content: ShellContentState = { workspaceNavigation: false, ownTitle: false, pageMenu: false };
             const script = swap && <ShellDataScript data={shellData} />;
+            // the notices above the page stand in one landmark of their own, so no content is outside one
+            const notices = [
+              user && announcements && <AnnouncementBanners banners={announcements.banners} />,
+              user && <ProfileWarnings user={user} locale={lang} />,
+              user && <ExpiryWarnings user={user} dateConfig={dateConfig} locale={lang} />,
+            ].filter(Boolean);
             const header = [
               <LayoutHeader
                 panelOpen={panel ? panelState.open : undefined}
                 authenticated={showRail}
+                pageSearch={props.ui === "v2"}
                 title={props.headTitle === "page" ? breadcrumbs.at(-1)?.title : (appLabel ?? breadcrumbs.at(-1)?.title)}
                 launchpad={!!(user || appLabel)}
                 breadcrumbs={user ? undefined : breadcrumbs}
                 loginHref={user ? undefined : createLoginRedirectUrl(c.req.raw.url)}
               />,
-              user && announcements && <AnnouncementBanners banners={announcements.banners} />,
-              user && <ProfileWarnings user={user} locale={lang} />,
-              user && <ExpiryWarnings user={user} dateConfig={dateConfig} locale={lang} />,
+              notices.length > 0 && (
+                <section class="flex shrink-0 flex-col" aria-label={t.shellNotices}>
+                  {notices}
+                </section>
+              ),
             ].filter(Boolean);
             const page = (
               <ShellContentStateContext.Provider value={content}>
                 <PageTrailProvider trail={pageTrail} onOwnTitle={() => (content.ownTitle = true)}>
                   <PageTrailRow trail={pageTrail} />
-                  <main
-                    // A v2 page's content is the v2 scope; its app colours sit on the body (see `page.appUi`).
-                    class={`layout-content-main min-h-0 min-w-0 flex-1 ${mainLayoutClass}${props.ui === "v2" ? " k2-ui" : ""}`}
-                    data-scroll-preserve={swap ? "cloud-main" : undefined}
-                    data-scroll-page={swap ? "" : undefined}
-                  >
-                    <AppWorkspace.LayoutStateProvider state={workspaceLayout}>{props.children}</AppWorkspace.LayoutStateProvider>
-                  </main>
+                  {(() => {
+                    // the page renders before its element, so the element can say what the page holds (its menu)
+                    const body = (
+                      <AppWorkspace.LayoutStateProvider state={workspaceLayout}>{pageContent()}</AppWorkspace.LayoutStateProvider>
+                    );
+                    return (
+                      <main
+                        // A v2 page's content is the v2 scope; its app colours sit on the body (see `page.appUi`).
+                        class={`layout-content-main min-h-0 min-w-0 flex-1 ${mainLayoutClass}${props.ui === "v2" ? " k2-ui" : ""}`}
+                        data-scroll-preserve={swap ? "cloud-main" : undefined}
+                        data-scroll-page={swap ? "" : undefined}
+                        // the phone bar's search opens the search of a v2 page's head, which then leaves that head
+                        data-k2-host-search={props.ui === "v2" && showRail ? "" : undefined}
+                        data-k2-host-navigation={props.ui === "v2" && showRail ? "" : undefined}
+                        // the phone bar repeats the page's menu "…" beside its search; the head's twin (`Menu hosted`) leaves
+                        data-k2-host-menu={content.pageMenu && showRail ? "" : undefined}
+                      >
+                        {body}
+                      </main>
+                    );
+                  })()}
                 </PageTrailProvider>
               </ShellContentStateContext.Provider>
             );
@@ -506,6 +548,8 @@ export default function Layout(props: LayoutProps) {
                 data-k2b-title-host=""
                 data-k2b-own-title={content.ownTitle ? "" : undefined}
                 data-workspace-navigation={content.workspaceNavigation ? "" : undefined}
+                // the phone bar shows the page's menu "…" beside its search
+                data-page-menu={content.pageMenu && showRail ? "" : undefined}
               >
                 {script}
                 {header}

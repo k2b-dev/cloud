@@ -56,6 +56,7 @@ import {
   UpdateMemberSchema,
   UpdateThreadSchema,
 } from "../service/contracts";
+import { messagePreview } from "../system-messages";
 import type { ChatWorkspaceProps } from "./ChatWorkspace.island";
 
 type Conversation = z.infer<typeof ConversationSchema>;
@@ -149,6 +150,7 @@ const buildHarness = async () => {
           setup(builder) {
             // Exercise the current shared component source without a separate UI build.
             builder.onResolve({ filter: /^@k2b\/ui$/ }, () => ({ path: resolve(ui, "src/index.ts") }));
+            builder.onResolve({ filter: /^@k2b\/ui\/v2$/ }, () => ({ path: resolve(ui, "src/v2/index.ts") }));
             builder.onLoad({ filter: /\.tsx$/ }, async ({ path }) => {
               const result = await transformAsync(await Bun.file(path).text(), {
                 filename: path,
@@ -178,12 +180,12 @@ const buildCss = async (entry: string): Promise<string> => {
 };
 
 // The fonts Core serves, so rows have their real heights and icons show.
-const uiDist = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/plex.css")));
+const uiDist = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css")));
 const fonts = async () => {
   const icons = await Bun.file(resolve(uiDist, "tabler.css")).text();
   return {
     css:
-      (await Bun.file(resolve(uiDist, "plex.css")).text()).replaceAll("./fonts/", "/fonts/") +
+      (await Bun.file(resolve(uiDist, "onest.css")).text()).replaceAll("./fonts/", "/fonts/") +
       icons.replace(/\.\/tabler-icons-[\w-]+\.woff2(\?[^)]*)?/, "/tabler-icons.woff2"),
     icons: resolve(uiDist, /tabler-icons-[\w-]+\.woff2/.exec(icons)![0]),
   };
@@ -391,7 +393,9 @@ export const startChatHarness = async (
   };
   const lastIn = (chat: Chat, thread: string | null) => {
     const message = chat.messages.findLast((entry) => entry.thread === thread && entry.kind === "text" && !entry.deletedAt);
-    return message ? { id: message.id, author: message.author, preview: message.body ?? "", createdAt: message.createdAt } : null;
+    return message
+      ? { id: message.id, author: message.author, preview: messagePreview(message.body ?? ""), createdAt: message.createdAt }
+      : null;
   };
   const threadList = (chat: Chat): z.infer<typeof ThreadListSchema> => ({
     general: { unread: unreadIn(chat, null), lastMessage: lastIn(chat, null) },
@@ -417,6 +421,13 @@ export const startChatHarness = async (
         }),
       ),
   });
+  /** As the server: a place's General stream brings its four most recent discussions, its cards, not the directory. */
+  const generalCards = (chat: Chat, view: string) => {
+    const list = threadList(chat);
+    if (chat.conversation.kind !== "system" || view !== "general") return list;
+    const recent = [...list.items].sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt) || a.id.localeCompare(b.id));
+    return { ...list, items: recent.slice(0, 4), nextCursor: recent.length > 4 ? recent[3]!.id : null };
+  };
   const project = (chat: Chat) => {
     const unread = [null, ...chat.threads.map((thread) => thread.id)].reduce((sum, thread) => sum + unreadIn(chat, thread), 0);
     chat.conversation = {
@@ -558,7 +569,7 @@ export const startChatHarness = async (
               thread: thread ? { id: thread, name: entry.threads.find((candidate) => candidate.id === thread)!.name } : null,
               id: message.id,
               author: message.author,
-              preview: body,
+              preview: messagePreview(body),
               createdAt: message.createdAt,
             },
           }
@@ -606,7 +617,7 @@ export const startChatHarness = async (
       kind,
       author,
       createdAt,
-      preview: message.body,
+      preview: messagePreview(message.body ?? ""),
       mention: false,
     });
   };
@@ -784,7 +795,7 @@ export const startChatHarness = async (
     return {
       cursor: `c.${cursor}`,
       conversation: chat.conversation,
-      threads: threadList(chat),
+      threads: generalCards(chat, view),
       page: {
         items,
         seqHead: chat.messages.length,
@@ -874,7 +885,15 @@ export const startChatHarness = async (
       if (harness.has(url.pathname))
         return new Response(harness.get(url.pathname), { headers: { "Content-Type": "text/javascript; charset=utf-8" } });
       if (url.pathname === "/styles.css") return new Response(css, { headers: { "Content-Type": "text/css; charset=utf-8" } });
+      // Cloud's own logo, as Core serves it, so the shell in the pictures is the real one.
+      if (url.pathname === "/branding/logo")
+        return new Response(Bun.file(resolve(import.meta.dir, "../../../cloud/public/logo.svg")), {
+          headers: { "Content-Type": "image/svg+xml" },
+        });
       if (url.pathname === "/fonts.css") return new Response(fontAssets.css, { headers: { "Content-Type": "text/css; charset=utf-8" } });
+      // @k2b/ui v2 for the pages on it, as the Layout loads it beside the global stylesheet.
+      if (url.pathname === "/v2.css")
+        return new Response(Bun.file(resolve(ui, "src/v2/v2.css")), { headers: { "Content-Type": "text/css; charset=utf-8" } });
       if (url.pathname === "/tabler-icons.woff2") return new Response(Bun.file(fontAssets.icons));
       if (url.pathname.startsWith("/fonts/")) return new Response(Bun.file(resolve(uiDist, `.${url.pathname}`)));
       if (url.pathname === "/api/accounts/entities" && request.method === "GET") {
@@ -1307,14 +1326,14 @@ export const startChatHarness = async (
           if (reply.replyTo && "id" in reply.replyTo && reply.replyTo.id === message.id)
             reply.replyTo = message.deletedAt ? { deleted: true } : { ...reply.replyTo, preview: message.body ?? "" };
         if (entry.conversation.lastMessage?.id === message.id) {
-          if (!message.deletedAt) entry.conversation.lastMessage.preview = message.body ?? "";
+          if (!message.deletedAt) entry.conversation.lastMessage.preview = messagePreview(message.body ?? "");
           else {
             const latest = entry.messages.findLast((row) => row.kind === "text" && !row.deletedAt);
             entry.conversation.lastMessage = latest
               ? {
                   id: latest.id,
                   author: latest.author,
-                  preview: latest.body ?? "",
+                  preview: messagePreview(latest.body ?? ""),
                   createdAt: latest.createdAt,
                   thread: latest.thread
                     ? { id: latest.thread, name: entry.threads.find((thread) => thread.id === latest.thread)!.name }

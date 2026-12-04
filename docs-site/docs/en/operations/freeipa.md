@@ -96,13 +96,30 @@ the service account does not give them administrative access.
 | --- | --- |
 | `freeipa.groups.base_sync` | Groups whose members receive Cloud accounts |
 | `freeipa.groups.base_ipa_realm` | Groups whose members become full users |
-| `freeipa.groups.admin` | Groups that grant the Cloud administrator role |
+| `freeipa.admin_groups` | Groups the FreeIPA source reports as administrators |
 | `freeipa.groups.excluded` | Groups omitted from mirrored memberships and hierarchy |
 
 `base_sync` and `base_ipa_realm` are required. Cloud does not guess them.
 
+Administrator authority is stored on the account. The source's permission to
+set administrators determines whether its reports apply to that field.
+See the [administrator upgrade note](/en/docs/operations/account-admin-upgrade)
+before rolling out this change alongside older applications.
+
 Excluded groups remain available while Cloud evaluates sync scope. Cloud does
 not mirror those groups or their membership and hierarchy edges.
+
+When FreeIPA may determine administrators, its full scheduled sync applies
+`freeipa.admin_groups`, including excluded and nested groups. Sign-in
+synchronization does not change that report. When Core owns the decision,
+directory reports remain available but do not change administrator authority.
+
+If a report would remove the last usable administrator, or the last usable
+administrator without an expiry date, Core holds all affected withdrawals.
+Those accounts keep administrator authority and appear in the protected-report
+list with the directory observation time. A later report or another usable
+administrator can release the protection. A directory lock, expiry or deletion
+still takes effect; Core records a warning when no usable administrator remains.
 
 ## Email changes through Cloud
 

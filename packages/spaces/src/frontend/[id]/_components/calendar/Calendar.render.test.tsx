@@ -10,6 +10,7 @@ import { registerSsrTestPlugin } from "../../../../../../ui/test/ssr-test-plugin
 import { spaceMessages } from "../../messages";
 import { CALENDAR_NEUTRAL_COLOR, CALENDAR_PRIORITY_COLORS, calendarPersonColor } from "./colors";
 import { type CalendarColorBy, defaultCalendarFilter } from "./filter";
+import { spaceCalendarQuery } from "./query";
 import type { CalendarView } from "./types";
 
 beforeEach(() => setSystemTime(new Date("2026-10-24T12:00:00Z")));
@@ -20,7 +21,7 @@ registerSsrTestPlugin({ dev: true, rootDir: root });
 
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 
-const { default: Calendar } = await import("./index");
+const { default: Calendar, countOfRoute } = await import("./Calendar.port");
 
 describe("Spaces calendar toolbar", () => {
   for (const [locale, title, first] of [
@@ -55,7 +56,7 @@ describe("Spaces calendar toolbar", () => {
     });
   }
 
-  test("uses an input button for New event", () => {
+  test("leaves creating and the filters to the page's head and status row, and selects a day by a click", () => {
     const html = renderToString(() =>
       createComponent(Calendar, {
         spaceId: "Space1",
@@ -71,13 +72,10 @@ describe("Spaces calendar toolbar", () => {
       }),
     );
 
-    expect(html).toMatch(
-      /data-variant="input"[^>]*>.*<span class="max-sm:sr-only">New event<\/span><i class="ti ti-chevron-down[^>]*><\/i><\/span><\/button>/,
-    );
-    // The filters and the count sit in the toolbar after the title; there is no second row.
-    expect(html).toMatch(
-      /<div class="k2b-calendar-header__content">.*aria-label="Scope".*aria-label="Priority".*aria-label="Status".*0 shown/,
-    );
+    // The v2 page's head holds New event, its status row the filters and the count; the calendar keeps none of them.
+    expect(html).not.toContain("New event");
+    expect(html).not.toContain('aria-label="Scope"');
+    expect(html).not.toContain("0 shown");
     // A day is selected, not opened, by a click: it links nowhere, and its week number opens the week.
     expect(html).toContain('role="gridcell"');
     expect(html).not.toMatch(/<a[^>]*class="k2b-calendar-month__day-number/);
@@ -224,8 +222,8 @@ const chip = (html: string, title: string) => {
   return match[0];
 };
 
-describe("Spaces calendar month toolbar", () => {
-  test("counts only the entries of the month it names, not those on the padding days, in English and German", () => {
+describe("Spaces calendar month count", () => {
+  test("counts only the entries of the month it names, not those on the padding days, on the server as in the browser", () => {
     const monthItems = [
       base({ id: "Event1", startsAt: "2026-09-29T10:00:00+02:00", endsAt: "2026-09-29T11:00:00+02:00" }),
       base({ id: "Event2", startsAt: "2026-09-30T23:30:00+02:00", endsAt: "2026-09-30T23:59:00+02:00" }),
@@ -234,29 +232,17 @@ describe("Spaces calendar month toolbar", () => {
       base({ id: "Event5", allDay: true, startsAt: "2026-10-31T23:00:00.000Z", endsAt: "2026-11-01T23:00:00.000Z" }),
       base({ id: "Task01", deadline: "2026-10-14T22:00:00.000Z" }),
     ];
-    for (const locale of ["en", "de"] as const) {
-      const html = renderToString(() =>
-        createComponent(LocaleProvider, {
-          locale,
-          get children() {
-            return createComponent(Calendar, {
-              spaceId: "Space1",
-              items: monthItems,
-              columns,
-              tags: [],
-              filter: defaultCalendarFilter,
-              view: "month",
-              date: new Date("2026-10-14T22:00:00.000Z"),
-              baseUrl: "/app/spaces/Space1",
-              dateConfig: { locale, timeZone: "Europe/Berlin", weekStartsOn: 1 },
-              canWrite: false,
-            });
-          },
-        }),
-      );
-      expect(html).toContain(locale === "de" ? "3 angezeigt" : "3 shown");
-      expect(html).not.toContain(locale === "de" ? "6 angezeigt" : "6 shown");
-    }
+    // The page's status row starts from this count before the calendar lays out its weeks.
+    const count = countOfRoute({
+      items: monthItems,
+      columns,
+      filter: defaultCalendarFilter,
+      view: "month",
+      date: new Date("2026-10-14T22:00:00.000Z"),
+      baseUrl: "/app/spaces/Space1",
+      dateConfig: { locale: "en", timeZone: "Europe/Berlin", weekStartsOn: 1 },
+    });
+    expect(count).toBe(3);
   });
 });
 
@@ -264,11 +250,49 @@ describe("Spaces calendar colors", () => {
   // Before the items' day, so the open tasks are not overdue yet; one test reads them past it.
   beforeEach(() => setSystemTime(new Date("2026-08-01T12:00:00Z")));
 
+  // The month frame (mockup v7) keeps what was done on its day: the ring filled with a check, the title struck through.
+  test("a task done on its day stays in the month and the week, struck through, and never turns red", () => {
+    setSystemTime(new Date("2026-10-24T12:00:00Z"));
+    const done = base({
+      id: "Task03",
+      title: "Order the welcome packs",
+      deadline: "2026-08-12T16:00:00.000Z",
+      completedAt: "2026-08-12T15:00:00.000Z",
+    });
+    const render = (view: CalendarView) =>
+      renderToString(() =>
+        createComponent(LocaleProvider, {
+          locale: "en",
+          get children() {
+            return createComponent(Calendar, {
+              spaceId: "Space1",
+              items: [done],
+              columns,
+              tags: [fair, press],
+              filter: defaultCalendarFilter,
+              view,
+              date: new Date("2026-08-12T00:00:00.000Z"),
+              baseUrl: "/app/spaces/Space1",
+              dateConfig: { locale: "en", timeZone: "UTC", weekStartsOn: 1 },
+              canWrite: true,
+            });
+          },
+        }),
+      );
+    const month = chip(render("month"), "Order the welcome packs");
+    expect(month).toMatch(/class="sp-cal-rg" data-on=""[^>]*><i class="ti ti-check"/);
+    expect(month).toMatch(/class="sp-cal-t" data-done=""/);
+    expect(month).not.toContain('data-overdue="true"');
+    const week = render("week");
+    expect(week).toMatch(/data-checked="true"[^>]*>(?:(?!<\/a>).)*Order the welcome packs/s);
+    expect(week).not.toMatch(/data-overdue="true"[^>]*>(?:(?!<\/a>).)*Order the welcome packs/s);
+  });
+
   test("an open task past its deadline turns red and says so", () => {
     setSystemTime(new Date("2026-10-24T12:00:00Z"));
     const urgent = chip(renderView("month", "en"), "Send the press kit");
     expect(urgent).toContain('data-overdue="true"');
-    expect(urgent).toContain('aria-label="Send the press kit, overdue, Deadline, Priority: Urgent"');
+    expect(urgent).toContain('aria-description="Send the press kit, 16:00, overdue, Deadline, Priority: Urgent"');
   });
 
   for (const locale of ["en", "de"] as const) {
@@ -286,24 +310,25 @@ describe("Spaces calendar colors", () => {
           /data-spaces-calendar-dots[^>]*>(?:<!--[^>]*-->)*<span class="size-1\.5 rounded-full" style="background-color:#ec4899"/,
         );
         expect(event).not.toContain("ti-checkbox");
-        // A task takes its tag's color too, as a marker instead of a band: in the month with a checkbox in its content,
-        // in the day and week views as a dashed line whose real checkbox the calendar draws.
+        // A task takes its tag's color too, as a marker instead of a band: in the month with the mockup's ring in its
+        // content, in the day and week views as a marker whose real checkbox the calendar draws.
         expect(urgent).toContain('data-display="marker"');
         expect(urgent).toContain("--k2b-calendar-accent:#ec4899");
-        if (view === "month") expect(urgent).toContain("ti ti-checkbox");
+        if (view === "month") expect(urgent).toContain('class="sp-cal-rg"');
         else expect(html).toContain(`aria-label="${locale === "de" ? "Erledigt" : "Done"}: Send the press kit"`);
         expect(urgent).toContain(`title="${locale === "de" ? "Dringend" : "Urgent"}"`);
-        // Marker and flag are visual only; the accessible name says what they show.
-        // In the day and week views a deadline is a moment and names its one time.
-        const at = (time: string) => (view === "month" ? "" : `, ${time}`);
+        // The visible content names the entry; its description also says what the marker and flag show.
+        // A deadline is a moment and names its one time in every view; the month shows it before the title (mockup v7).
+        const at = (time: string) => `, ${time}`;
+        if (view === "month") expect(urgent).toContain('<span class="sp-cal-tm">16:00</span>');
         expect(urgent).toContain(
           locale === "de"
-            ? `aria-label="Send the press kit${at("16:00")}, Fälligkeitsdatum, Priorität: Dringend"`
-            : `aria-label="Send the press kit${at("16:00")}, Deadline, Priority: Urgent"`,
+            ? `aria-description="Send the press kit${at("16:00")}, Fälligkeitsdatum, Priorität: Dringend"`
+            : `aria-description="Send the press kit${at("16:00")}, Deadline, Priority: Urgent"`,
         );
-        expect(calm).toContain(`aria-label="Count the chairs${at("17:00")}, ${locale === "de" ? "Fälligkeitsdatum" : "Deadline"}"`);
+        expect(calm).toContain(`aria-description="Count the chairs${at("17:00")}, ${locale === "de" ? "Fälligkeitsdatum" : "Deadline"}"`);
         expect(event).toContain(
-          locale === "de" ? 'aria-label="Stand meeting, 09:00 bis 10:00"' : 'aria-label="Stand meeting, 09:00 to 10:00"',
+          locale === "de" ? 'aria-description="Stand meeting, 09:00 bis 10:00"' : 'aria-description="Stand meeting, 09:00 to 10:00"',
         );
         // Without a tag, the status color; without one either, the calm neutral. Low priority shows no flag.
         expect(calm).toContain(`--k2b-calendar-accent:${CALENDAR_NEUTRAL_COLOR}`);
@@ -336,41 +361,27 @@ describe("Spaces calendar colors", () => {
     expect(chip(person, "Send the press kit")).toContain(`--k2b-calendar-accent:${CALENDAR_NEUTRAL_COLOR}`);
   });
 
-  test("offers Reset in the scope menu for a changed filter, not for another color, and Reset keeps the color", () => {
-    const resetSection = /role="group" aria-label="Filter actions"/;
-    expect(renderView("month", "en", "person")).not.toMatch(resetSection);
-    const filtered = renderToString(() =>
-      createComponent(Calendar, {
-        spaceId: "Space1",
-        items,
-        columns,
-        tags: [fair, press],
-        filter: { ...defaultCalendarFilter, type: "task", colorBy: "person" },
-        view: "month",
-        date: new Date("2026-08-12T00:00:00.000Z"),
-        baseUrl: "/app/spaces/Space1",
-        dateConfig: { locale: "en", timeZone: "UTC", weekStartsOn: 1 },
-        canWrite: true,
-      }),
-    );
-    expect(filtered).toMatch(resetSection);
+  test("a reset of the filters keeps the color choice, which is no filter", () => {
+    const query = spaceCalendarQuery("en", { columns, tags: [fair, press] });
+    const address = "view=calendar&ctype=task&ccolor=person&cv=month";
+    const reset = query.serialize(query.reset(), address);
+    expect(reset.get("ccolor")).toBe("person");
+    expect(reset.get("cv")).toBe("month");
+    expect(reset.has("ctype")).toBe(false);
   });
 
   test("keeps the color choice in every calendar link", () => {
     const html = renderView("month", "de", "person");
-    expect(html).toContain("view=calendar&amp;cv=day");
+    // the week numbers link the week; the views are the page's menu ("Month ▾", mockup v7)
+    expect(html).toContain("view=calendar&amp;cv=week");
     expect([...html.matchAll(/href="([^"]*view=calendar[^"]*)"/g)].every(([, href]) => href!.includes("ccolor=person"))).toBe(true);
     expect(renderView("month", "en")).not.toContain("ccolor=");
   });
 
-  test("offers the day, week, month, and year views, and no timeline", () => {
+  test("leaves the views to the page's menu (mockup v7: Monat ▾), and offers no timeline", () => {
     const html = renderView("month", "de");
-    expect([...html.matchAll(/role="radio"[^>]*href="[^"]*cv=(\w+)[^"]*"/g)].map(([, view]) => view)).toEqual([
-      "day",
-      "week",
-      "month",
-      "year",
-    ]);
+    expect(html).toContain('data-view-switcher="false"');
+    expect(html).not.toContain('role="radio"');
     expect(html).not.toContain("cv=timeline");
     expect(html).not.toContain("Zeitleiste");
   });
@@ -453,13 +464,14 @@ describe("Spaces task tray below the day view", () => {
     // Items open their detail on the day shown.
     expect(html).toContain('href="/app/spaces/Space1?view=calendar&amp;cv=day&amp;cd=2026-10-08&amp;item=Late01"');
     // A blocked task has no checkbox and says why; every other task can be checked off.
-    expect(html).toContain('aria-label="Mark complete: Countersign the contract"');
-    expect(html).not.toContain('aria-label="Mark complete: Send wireframe feedback"');
+    expect(html).toContain('data-k2-part="Check" data-label-hidden=""');
+    expect(html).toContain("Mark complete: Countersign the contract");
+    expect(html).not.toContain("Mark complete: Send wireframe feedback");
     expect(html).toContain("Blocked by 1");
     expect(html.match(/type="checkbox"/g)).toHaveLength(3);
     // Only a part with more tasks than it shows links to the list with all of them, under the same query.
     expect(html).toContain('aria-label="Show all 7 overdue tasks"');
-    expect(html).toContain('href="/app/spaces/Space1?view=list&amp;type=task&amp;deadline=overdue&amp;sortDesc=true"');
+    expect(html).toContain('href="/app/spaces/Space1?view=list&amp;type=task&amp;deadline=overdue&amp;sort=deadline.desc"');
     expect(html).not.toContain("Show all 2");
   });
 
@@ -468,7 +480,7 @@ describe("Spaces task tray below the day view", () => {
     const html = render({ filter, tray: { overdue: { items: [], total: 0 }, undated: { items: undated, total: 9 } } });
     expect(html).not.toContain(">Overdue</h3>");
     expect(html).toContain(
-      'href="/app/spaces/Space1?view=list&amp;type=task&amp;priority=urgent&amp;tags=Tag001&amp;assignedTo=me&amp;deadline=none&amp;sort=priority"',
+      'href="/app/spaces/Space1?view=list&amp;type=task&amp;priority=urgent&amp;tags=Tag001&amp;assignedTo=me&amp;deadline=none&amp;sort=priority.asc"',
     );
   });
 

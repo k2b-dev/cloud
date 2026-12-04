@@ -117,6 +117,7 @@ describe("weather capabilities", () => {
   test("declares the complete local v1 surface", () => {
     expect(Object.keys(weatherCapabilities.types)).toEqual(["location"]);
     expect(Object.keys(weatherCapabilities.queries).sort()).toEqual([
+      "current",
       "forecast.current",
       "forecast.get",
       "location.list",

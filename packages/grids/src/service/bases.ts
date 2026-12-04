@@ -18,7 +18,7 @@ const log = logger("grids:bases");
 
 type DbRow = Record<string, unknown>;
 
-const COLS = () => sql`id, short_id, name, description, document_defaults, created_by, deleted_at, created_at, updated_at`;
+const COLS = () => sql`id, short_id, name, description, icon, color, document_defaults, created_by, deleted_at, created_at, updated_at`;
 
 const mapDocumentDefaults = (value: unknown): Base["documentDefaults"] => {
   return DocumentDefaultsSchema.parse(parseJsonbRow(value, {}));
@@ -29,6 +29,8 @@ const mapRow = (row: DbRow): Base => ({
   shortId: row.short_id as string,
   name: row.name as string,
   description: (row.description as string | null) ?? null,
+  icon: (row.icon as string | null) ?? null,
+  color: (row.color as string | null) ?? null,
   documentDefaults: mapDocumentDefaults(row.document_defaults),
   createdBy: (row.created_by as string | null) ?? null,
   deletedAt: row.deleted_at ? (row.deleted_at as Date).toISOString() : null,
@@ -226,8 +228,9 @@ export const create = async (input: CreateBaseInput, actorId: string | null, loc
 
   const row = await insertWithShortId<DbRow>(async (shortId) => {
     const [r] = await sql<DbRow[]>`
-      INSERT INTO grids.bases (short_id, name, description, document_defaults, created_by)
-      VALUES (${shortId}, ${name}, ${input.description ?? null}, ${input.documentDefaults ?? {}}::jsonb, ${actorId}::uuid)
+      INSERT INTO grids.bases (short_id, name, description, icon, color, document_defaults, created_by)
+      VALUES (${shortId}, ${name}, ${input.description ?? null}, ${input.icon ?? null}, ${input.color ?? null},
+              ${input.documentDefaults ?? {}}::jsonb, ${actorId}::uuid)
       RETURNING ${COLS()}
     `;
     if (!r) throw new Error("insert returned no row");
@@ -278,6 +281,8 @@ export const update = async (id: string, input: UpdateBaseInput, actorId: string
   const next = {
     name: name ?? existing.name,
     description: input.description !== undefined ? input.description : existing.description,
+    icon: input.icon !== undefined ? input.icon : (existing.icon ?? null),
+    color: input.color !== undefined ? input.color : (existing.color ?? null),
     documentDefaults: input.documentDefaults !== undefined ? input.documentDefaults : existing.documentDefaults,
   };
 
@@ -286,6 +291,8 @@ export const update = async (id: string, input: UpdateBaseInput, actorId: string
       UPDATE grids.bases
       SET name = ${next.name},
           description = ${next.description},
+          icon = ${next.icon},
+          color = ${next.color},
           document_defaults = ${next.documentDefaults}::jsonb,
           updated_at = now()
       WHERE id = ${id}::uuid AND deleted_at IS NULL
@@ -297,6 +304,8 @@ export const update = async (id: string, input: UpdateBaseInput, actorId: string
     if (next.description !== existing.description) {
       diff.description = { old: existing.description, new: next.description };
     }
+    if (next.icon !== (existing.icon ?? null)) diff.icon = { old: existing.icon ?? null, new: next.icon };
+    if (next.color !== (existing.color ?? null)) diff.color = { old: existing.color ?? null, new: next.color };
     if (JSON.stringify(next.documentDefaults) !== JSON.stringify(existing.documentDefaults)) {
       diff.documentDefaults = { old: existing.documentDefaults, new: next.documentDefaults };
     }
@@ -423,7 +432,7 @@ export const adminList = async (params: {
 
   const rows = await sql<DbRow[]>`
     SELECT
-      b.id, b.short_id, b.name, b.description, b.document_defaults, b.created_by, b.deleted_at, b.created_at, b.updated_at,
+      b.id, b.short_id, b.name, b.description, b.icon, b.color, b.document_defaults, b.created_by, b.deleted_at, b.created_at, b.updated_at,
       (SELECT COUNT(*)::int FROM grids.tables WHERE base_id = b.id AND deleted_at IS NULL) AS table_count,
       (SELECT COUNT(*)::int FROM grids.records r JOIN grids.tables t ON t.id = r.table_id WHERE t.base_id = b.id AND t.deleted_at IS NULL AND r.deleted_at IS NULL) AS record_count,
       (SELECT COUNT(*)::int FROM grids.base_access WHERE base_id = b.id) AS access_count

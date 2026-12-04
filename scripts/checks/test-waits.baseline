@@ -21,7 +21,7 @@ packages/cloud/src/ssr/global-search-host.behavior.test.ts | 1
 packages/cloud/src/ssr/shell-search.behavior.test.tsx | 1
 packages/contacts/test/contact-actions-feedback.behavior.test.tsx | 1
 packages/contacts/test/contact-editing-feedback.behavior.test.tsx | 1
-packages/core/test/app-approval.behavior.test.tsx | 4
+packages/core/test/app-approval.behavior.test.tsx | 1
 packages/editor/src/markdown/list-commands.behavior.test.ts | 1
 packages/editor/src/markdown/mermaid.behavior.test.ts | 1
 packages/filesv2/test/filegate-transfer.integration.test.ts | 1
@@ -34,7 +34,6 @@ packages/grids/src/frontend/custom-app/RecordsTable.actions.behavior.test.tsx | 
 packages/mail/src/cli.test.ts | 1
 packages/mail/src/frontend/MailWorkspace.list-actions.behavior.test.tsx | 5
 packages/mail/src/frontend/_components/MailCalendarInvitation.behavior.test.tsx | 2
-packages/mail/src/frontend/_components/MailComposeIntentPage.behavior.test.tsx | 3
 packages/mail/src/frontend/_components/MailConversationList.behavior.test.tsx | 1
 packages/mail/src/frontend/_components/MailFolderSettings.browser.test.ts | 1
 packages/mail/src/frontend/_components/MailRecipientInput.behavior.test.tsx | 4
@@ -44,14 +43,11 @@ packages/mail/src/frontend/_components/mail-composer-attachment-manager.behavior
 packages/mail/src/frontend/_components/mail-draft-session.behavior.test.tsx | 1
 packages/notebooks/src/frontend/[id]/_components/book/book-charts.behavior.test.ts | 1
 packages/notebooks/src/frontend/[id]/_components/book/book-mermaid.behavior.test.ts | 1
-packages/notebooks/src/frontend/[id]/_components/detail/NotebookDetailPanel.behavior.test.tsx | 1
 packages/notebooks/src/frontend/[id]/_components/detail/duplicate-note.behavior.test.tsx | 1
 packages/notebooks/src/frontend/lib/editor/late-parse.behavior.test.ts | 1
 packages/notebooks/src/frontend/lib/editor/query-blocks.behavior.test.tsx | 1
 packages/oauth/src/device-grant.integration.test.ts | 1
 packages/spaces/src/frontend/[id]/_components/calendar/calendar-tray.browser-suite.ts | 1
-packages/spaces/test/assignee-picker.behavior.test.tsx | 1
-packages/spaces/test/detail-properties.behavior.test.tsx | 1
 packages/ui/test/calendar-month-drag.behavior.test.ts | 3
 packages/ui/test/dropdown-sheet-dispose.behavior.test.tsx | 1
 packages/ui/test/dropdown-sheet-immediate.behavior.test.tsx | 1

@@ -1,6 +1,5 @@
 // Recipe: where deeds stand. The head holds the views, a hint, a filter menu with ticks, a view menu and the one main action;
-// each row has its deeds behind its own "…" and on a right-click or a long press (a shortcut as keycaps), plus a star
-// that is pressed or not and says so in the row's status.
+// each row has its deeds behind its own "…" and on a right-click or a long press, plus a star that is pressed or not.
 // An offer the address names opens beside the list with its own deeds in its head; "Senden" turns while it sends, and a deed that cannot be
 // taken now is disabled in a notice that says why. Deleting an offer answers with a toast and "Rückgängig".
 import {
@@ -48,12 +47,7 @@ export default function OfferActions(props: Props) {
   const [mine, setMine] = createSignal(true);
   const [expiring, setExpiring] = createSignal(false);
   const open = () => list().find((offer) => offer.id === props.open);
-  // what just happened to a row, heard politely in its status ("Gemerkt")
-  const [said, setSaid] = createSignal<Record<string, string>>({});
-  const star = (offer: Offer) => {
-    setList(list().map((each) => (each.id === offer.id ? { ...each, starred: !each.starred } : each)));
-    setSaid({ ...said(), [offer.id]: offer.starred ? "Nicht mehr gemerkt" : "Gemerkt" });
-  };
+  const star = (offer: Offer) => setList(list().map((each) => (each.id === offer.id ? { ...each, starred: !each.starred } : each)));
   const remove = (offer: Offer) => {
     const before = list();
     setList(before.filter((each) => each.id !== offer.id));
@@ -61,7 +55,6 @@ export default function OfferActions(props: Props) {
   };
   // The same deeds behind the row's "…" and on its right-click: one list, given to both.
   const deeds = (offer: Offer): MenuEntry[] => [
-    { label: "Öffnen", icon: "external-link", href: `#${offer.id}` },
     { label: "Duplizieren", icon: "copy", keys: "mod+d" },
     { label: "Verschieben nach", icon: "folder", items: [{ label: "Werkstatt" }, { label: "Montage" }, { label: "Archiv" }] },
     { label: "Löschen", icon: "trash", danger: true, onClick: () => remove(offer) },
@@ -87,6 +80,18 @@ export default function OfferActions(props: Props) {
       primary={{ label: "Neues Angebot", icon: "plus" }}
       sidebar={
         <Nav
+          primary={{
+            label: "Neues Angebot",
+            icon: "plus",
+            items: [
+              { label: "Leeres Angebot", icon: "file" },
+              {
+                label: "Aus Vorlage",
+                icon: "template",
+                items: [{ label: "Einbauschrank" }, { label: "Küchenfront" }, { label: "Reparatur" }],
+              },
+            ],
+          }}
           title="Werkstatt"
           icon="hammer"
           groups={[
@@ -128,20 +133,6 @@ export default function OfferActions(props: Props) {
                 Filter
               </Menu>
               <Menu label="Ansicht" icon="adjustments-horizontal" items={view()} />
-              <Menu
-                variant="primary"
-                icon="plus"
-                items={[
-                  { label: "Leeres Angebot", icon: "file" },
-                  {
-                    label: "Aus Vorlage",
-                    icon: "template",
-                    items: [{ label: "Einbauschrank" }, { label: "Küchenfront" }, { label: "Reparatur" }],
-                  },
-                ]}
-              >
-                Neues Angebot
-              </Menu>
             </>
           }
         />
@@ -161,7 +152,6 @@ export default function OfferActions(props: Props) {
                     icon="file-invoice"
                     lines={[offer.title, offer.customer]}
                     meta={offer.amount}
-                    status={said()[offer.id] ?? ""}
                     current={offer.id === open()?.id}
                     href={`#${offer.id}`}
                     end={
@@ -198,7 +188,7 @@ export default function OfferActions(props: Props) {
                         Senden
                       </Button>
                       <Menu label="Weitere Aktionen" items={deeds(offer())} />
-                      <Button variant="ghost" icon="x" label="Schließen" href="#" />
+                      <Button variant="ghost" icon="x" label="Schließen" href="#" closes />
                     </>
                   }
                 />
@@ -211,7 +201,10 @@ export default function OfferActions(props: Props) {
                 <Facts
                   items={[
                     { label: "Nummer", value: offer().id, copy: offer().id },
-                    { label: "Kunde", value: offer().customer },
+                    {
+                      label: "Kunde",
+                      value: <Text href={`/customers?name=${encodeURIComponent(offer().customer)}`}>{offer().customer}</Text>,
+                    },
                     { label: "Betrag", value: offer().amount },
                     { label: "Gültig bis", value: "12. Dez. 2026" },
                   ]}

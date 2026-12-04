@@ -1,4 +1,5 @@
 import { sql } from "@k2b/cloud";
+import { createIndexes } from "@k2b/cloud/services/migration-ddl";
 import type { SQL } from "bun";
 
 /** Additive C8 evidence; executable versions remain immutable and pending versions never replace active_version_id. */
@@ -38,6 +39,11 @@ export async function migrate(db: SQL = sql): Promise<void> {
           outcome IN ('approved','changes_requested','rejected') AND approved=(outcome='approved'));
       END IF;
     END $$`.simple();
+    // Administration › Code lists the latest decisions first.
+    // One row per decided version, so the first deploy builds it once; later starts find it and take no lock.
+    await createIndexes(tx, "code.version_decisions", [
+      { name: "version_decisions_recent", definition: "(decided_at DESC, version_id DESC)" },
+    ]);
     await tx`CREATE TABLE IF NOT EXISTS code.version_comments (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
       version_id UUID NOT NULL REFERENCES code.version_submissions(version_id) ON DELETE CASCADE,
@@ -104,6 +110,20 @@ export async function migrate(db: SQL = sql): Promise<void> {
       FOR EACH ROW EXECUTE FUNCTION code.guard_version_evidence();
       CREATE OR REPLACE TRIGGER immutable_decision BEFORE UPDATE ON code.version_decisions
       FOR EACH ROW EXECUTE FUNCTION code.guard_version_evidence();`.simple();
+    await tx`CREATE TABLE IF NOT EXISTS code.version_revocations (
+      version_id UUID PRIMARY KEY REFERENCES code.version_decisions(version_id) ON DELETE CASCADE,
+      revoked_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+      revoked_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )`.simple();
+    await tx`CREATE OR REPLACE FUNCTION code.guard_version_revocation() RETURNS TRIGGER AS $$
+    BEGIN
+      IF NEW.revoked_by IS NULL AND (to_jsonb(NEW)-'revoked_by')=(to_jsonb(OLD)-'revoked_by') THEN RETURN NEW; END IF;
+      RAISE EXCEPTION 'code version revocation is immutable' USING ERRCODE='55000';
+    END $$ LANGUAGE plpgsql`.simple();
+    await tx`CREATE OR REPLACE TRIGGER immutable_revocation BEFORE UPDATE ON code.version_revocations
+      FOR EACH ROW EXECUTE FUNCTION code.guard_version_revocation();
+      CREATE OR REPLACE TRIGGER revocation_live AFTER INSERT ON code.version_revocations
+      FOR EACH ROW EXECUTE FUNCTION code.version_card_live();`.simple();
     await tx`CREATE OR REPLACE TRIGGER decision_live AFTER INSERT ON code.version_decisions
       FOR EACH ROW EXECUTE FUNCTION code.version_card_live();
       CREATE OR REPLACE TRIGGER withdrawal_live AFTER INSERT ON code.version_withdrawals

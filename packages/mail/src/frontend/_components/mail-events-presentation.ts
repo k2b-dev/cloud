@@ -119,6 +119,10 @@ const describe = (event: MailActivityEvent, context: MailEventContext): Sentence
       detail: event.actor.kind === "system" && typeof metadata.messageId === "string" ? t.reopenedByMessage : null,
     };
   }
+  if (event.action === "draft.created" && metadata.moved === "in")
+    return { icon: "ti ti-arrow-move-right", tone: "draft", before: t.draftMovedIn, after: "", detail: null, subject: null };
+  if (event.action === "draft.discarded" && metadata.reason === "moved")
+    return { icon: "ti ti-arrow-move-right", tone: "draft", before: t.draftMovedAway, after: "", detail: null, subject: null };
   if (event.action === "draft.created" || event.action === "draft.derived")
     return event.conversationId
       ? { icon: "ti ti-pencil", tone: "draft", before: t.draftStartedBefore, after: t.draftStartedAfter, detail: null }

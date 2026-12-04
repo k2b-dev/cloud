@@ -188,6 +188,74 @@ test("range, limit, dates, deadlines and write inputs enforce the calendar contr
   ).toBe(true);
 });
 
+const countDateTimeFormats = (body: () => void) => {
+  const DateTimeFormat = globalThis.Intl.DateTimeFormat;
+  let constructions = 0;
+  try {
+    globalThis.Intl.DateTimeFormat = new Proxy(DateTimeFormat, {
+      construct(target, args) {
+        constructions++;
+        return Reflect.construct(target, args);
+      },
+    });
+    body();
+  } finally {
+    globalThis.Intl.DateTimeFormat = DateTimeFormat;
+  }
+  return constructions;
+};
+
+test("a source page checks each distinct time zone once instead of once per item", () => {
+  // Earlier tests in this process may already have checked some of these zones, so counts are upper bounds.
+  const zones = ["Europe/Berlin", "America/New_York", "Asia/Tokyo", "Australia/Sydney", "Mars/Olympus_Mons"];
+  const common = { calendarId: "a", title: "Item", occurrence: null, ref: null, open: null, version: "v" };
+  const items = Array.from({ length: calendar.CALENDAR_SOURCE_PAGE_LIMIT }, (_, index) => {
+    const timeZone = zones[index % zones.length];
+    return index % 10 === 9
+      ? { type: "deadline", id: `d${index}`, ...common, due: { kind: "instant", at: "2026-03-02T09:00:00Z", timeZone }, done: false }
+      : {
+          type: "event",
+          id: `e${index}`,
+          ...common,
+          time: { kind: "instant", start: "2026-03-02T09:00:00Z", end: "2026-03-02T10:00:00Z", timeZone },
+          location: null,
+          status: "confirmed",
+          transparency: "busy",
+        };
+  });
+  const page = { items, next: null };
+  let result: ReturnType<typeof calendar.CalendarEventsDataSchema.safeParse> | undefined;
+  expect(countDateTimeFormats(() => (result = calendar.CalendarEventsDataSchema.safeParse(page)))).toBeLessThanOrEqual(zones.length);
+  // The unknown zone is still refused at every item that uses it, with the same message and path.
+  expect(result?.error?.issues.map((issue) => [issue.path, issue.message])).toEqual(
+    items.flatMap((item, index) =>
+      index % zones.length === 4
+        ? [[["items", index, item.type === "event" ? "time" : "due", "timeZone"], "Expected an IANA time zone"]]
+        : [],
+    ),
+  );
+  expect(countDateTimeFormats(() => calendar.CalendarEventsDataSchema.parse({ items: items.slice(0, 4), next: null }))).toBe(0);
+  expect(countDateTimeFormats(() => calendar.CalendarEventsDataSchema.safeParse(page))).toBe(0);
+});
+
+test("the time-zone cache stays bounded against strings a source makes up", () => {
+  const due = (timeZone: string) => calendar.CalendarDueTimeSchema.safeParse({ kind: "instant", at: "2026-03-02T09:00:00Z", timeZone });
+  const first = "Invented/Zone_0";
+  expect(countDateTimeFormats(() => expect(due(first).success).toBe(false))).toBe(1);
+  expect(countDateTimeFormats(() => due(first))).toBe(0);
+  // More made-up names than the cache holds push the first one out, so it is checked again.
+  countDateTimeFormats(() => {
+    for (let index = 1; index <= 2048; index++) due(`Invented/Zone_${index}`);
+  });
+  expect(countDateTimeFormats(() => expect(due(first).success).toBe(false))).toBe(1);
+  // Names over the 200-character field limit are refused and never cached.
+  const long = `Invented/${"x".repeat(200)}`;
+  expect(countDateTimeFormats(() => due(long))).toBe(1);
+  expect(countDateTimeFormats(() => due(long))).toBe(1);
+  expect(due("Europe/Berlin").success).toBe(true);
+  expect(due("+01:00").success).toBe(false);
+});
+
 test("reader projection retains no extra or private busy fields, including nested fields", () => {
   const raw = {
     type: "busy",

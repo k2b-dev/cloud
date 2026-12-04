@@ -1,0 +1,197 @@
+/**
+ * The place of a `ProgressTray` on the phone: on the floating stack of its workspace (v2.css, `--k2-stack-bar`) and
+ * above an open on-screen keyboard, with room for the toasts above it. The tray Solid renders places itself when it
+ * mounts; a tray in the server's markup of a Workspace outside an island is placed by `attachWorkspaces`. A toast
+ * region measures itself when it mounts.
+ */
+
+/**
+ * The trays a workspace holds and their heights. The workspace owns the room they take (`--k2-stack-tray`, the
+ * highest of them and the 8 px above it), so a tray that leaves or hides takes back only its own. Kept on the
+ * workspace's element: every island bundles its own copy of `@k2b/ui`, so a list in this module would not see a tray
+ * another island renders.
+ */
+const trays = Symbol.for("k2b.ui.v2.trayStack");
+const toasts = Symbol.for("k2b.ui.v2.toastStack");
+const placed = Symbol.for("k2b.ui.v2.trayPlaced");
+
+/** The heights of the layers of one kind an element owns, kept on the element under `key`. */
+const stackOf = (owner: HTMLElement, key: symbol): Map<Element, number> => {
+  const found: unknown = Reflect.get(owner, key);
+  if (found instanceof Map) return found;
+  const made = new Map<Element, number>();
+  Reflect.set(owner, key, made);
+  return made;
+};
+
+/** Writes the highest of them, and `gap` above it, as `property` on their owner; none while all are 0. */
+const write = (owner: HTMLElement, stack: Map<Element, number>, property: string, gap: number) => {
+  const height = Math.max(0, ...stack.values());
+  if (height > 0) owner.style.setProperty(property, `${Math.ceil(height) + gap}px`);
+  else owner.style.removeProperty(property);
+};
+
+/** Measures `layer` into its owner's stack of `key` until the returned function takes it back. */
+const measure = (layer: HTMLElement, owner: HTMLElement, key: symbol, property: string, gap: number): (() => void) => {
+  const stack = stackOf(owner, key);
+  const observer = new ResizeObserver(() => {
+    stack.set(layer, layer.getBoundingClientRect().height);
+    write(owner, stack, property, gap);
+  });
+  observer.observe(layer);
+  return () => {
+    observer.disconnect();
+    stack.delete(layer);
+    write(owner, stack, property, gap);
+  };
+};
+
+/**
+ * Measures a toast region (`useToast`): its toasts' height, the highest of the page's regions, stands on the page's
+ * root as `--k2-stack-toasts`. The phone's tray leaves that room above it, and the toasts never stand higher than the
+ * window lets them (v2.css). Returns what takes the region back.
+ */
+export const measureToasts = (region: HTMLElement): (() => void) => {
+  const root = region.ownerDocument.documentElement;
+  if (typeof ResizeObserver === "undefined") return () => {};
+  return measure(region, root, toasts, "--k2-stack-toasts", 0);
+};
+
+/** What stands at the bottom of a column: a pane's foot, a SelectionBar with entries chosen, an UnsavedBar. */
+const columnBars = '.k2-pane > .k2-scroll > [data-slot="foot"], .k2-selbar[data-on], .k2-scroll > .k2-unsaved';
+
+/**
+ * On a wide screen, while a toast region shows toasts: how far they must rise so that no bar at the bottom of a column
+ * stands under them, as `--k2-stack-column` on the workspace (v2.css). They start 16 px above the window's bottom; a
+ * bar that shares their width and reaches into their place lifts them to 8 px above its top, and from there the next
+ * one that reaches the lifted toasts, until none does; where the lifted toasts would not stand whole in the window,
+ * they stay at rest. Read from the boxes as they are drawn (transforms included), so a narrow column's bar, a column
+ * beside the toasts, a short form's foot, a shell around the workspace and a page that scrolls count without numbers
+ * of their own. It measures once per frame after a change of size, of the page's tree, of a bar's own class or style,
+ * a scroll, a transition or the window, and watches the bars only while toasts show. The phone has its own stack.
+ * Returns what stops it.
+ */
+export const liftAboveColumnBars = (region: HTMLElement): (() => void) => {
+  const workspace = region.closest<HTMLElement>(".k2-ws");
+  const view = region.ownerDocument.defaultView;
+  if (!workspace || !view || typeof ResizeObserver === "undefined" || typeof MutationObserver === "undefined") return () => {};
+  const wide = view.matchMedia("(min-width: 768px)");
+  let frame = 0;
+  // the bars that are watched, their size and their look (a class or a style of their own that shows, hides or moves
+  // them without a change of size): those of the last measure while toasts showed
+  let watched = new Set<HTMLElement>();
+  const watch = (bars: HTMLElement[]) => {
+    const next = new Set(bars);
+    if (next.size === watched.size && bars.every((bar) => watched.has(bar))) return;
+    for (const bar of watched) if (!next.has(bar)) sizes.unobserve(bar);
+    for (const bar of next) if (!watched.has(bar)) sizes.observe(bar);
+    looks.disconnect();
+    for (const bar of next) looks.observe(bar, { attributes: true, attributeFilter: ["class", "style"] });
+    watched = next;
+  };
+  const measure = () => {
+    frame = 0;
+    const toasts = region.getBoundingClientRect();
+    const bars = wide.matches && toasts.height > 0 ? [...workspace.querySelectorAll<HTMLElement>(columnBars)] : [];
+    watch(bars);
+    // the bars that can stand under the toasts: drawn, seen, in sight, and sharing their width
+    const under = bars
+      .filter((bar) => bar.checkVisibility?.({ visibilityProperty: true }) !== false)
+      .map((bar) => bar.getBoundingClientRect())
+      .filter((box) => box.height > 0 && box.top < view.innerHeight && box.right > toasts.left && box.left < toasts.right);
+    // the toasts' bottom: 16 px above the window's, then 8 px above each bar that reaches into them with 8 px between
+    const rest = view.innerHeight - 16;
+    let bottom = rest;
+    for (let moved = true; moved; ) {
+      moved = false;
+      for (const box of under)
+        if (box.top - 8 < bottom && box.bottom > bottom - toasts.height - 8) {
+          bottom = box.top - 8;
+          moved = true;
+        }
+    }
+    // toasts never leave the window: where the lifted toasts would not stand whole in it, 16 px from its top, they stay
+    // at rest and stand over the bar
+    if (bottom < rest && bottom - toasts.height >= 16) workspace.style.setProperty("--k2-stack-column", `${Math.ceil(rest - bottom)}px`);
+    else workspace.style.removeProperty("--k2-stack-column");
+  };
+  const soon = () => {
+    if (!frame) frame = view.requestAnimationFrame(measure);
+  };
+  // a watched bar's own class or style; the lift is written on the workspace, so it starts no measure of its own
+  const looks = new MutationObserver(soon);
+  // the page's tree: a bar that comes, goes or shows its entries
+  const tree = new MutationObserver(soon);
+  let listening = false;
+  const listen = (on: boolean) => {
+    if (on === listening) return;
+    listening = on;
+    if (on) {
+      view.addEventListener("scroll", soon, { capture: true, passive: true });
+      view.addEventListener("resize", soon);
+      workspace.addEventListener("transitionend", soon, true);
+      workspace.addEventListener("animationend", soon, true);
+      tree.observe(workspace, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-on", "hidden"] });
+      return;
+    }
+    view.removeEventListener("scroll", soon, { capture: true });
+    view.removeEventListener("resize", soon);
+    workspace.removeEventListener("transitionend", soon, true);
+    workspace.removeEventListener("animationend", soon, true);
+    tree.disconnect();
+  };
+  // the region's size says whether toasts show; the workspace's and each watched bar's size move the bars
+  const sizes = new ResizeObserver(() => {
+    listen(region.getBoundingClientRect().height > 0);
+    soon();
+  });
+  sizes.observe(region);
+  sizes.observe(workspace);
+  wide.addEventListener("change", soon);
+  return () => {
+    sizes.disconnect();
+    looks.disconnect();
+    listen(false);
+    wide.removeEventListener("change", soon);
+    if (frame) view.cancelAnimationFrame(frame);
+    workspace.style.removeProperty("--k2-stack-column");
+  };
+};
+
+/** Places one tray; returns what takes it back. A tray placed already stays as it is. */
+export const placeTray = (tray: HTMLElement): (() => void) => {
+  if (Reflect.get(tray, placed)) return () => {};
+  Reflect.set(tray, placed, true);
+  const stops: (() => void)[] = [() => Reflect.deleteProperty(tray, placed)];
+  // what stands on it, a toast, stands above its height: the workspace's room of its trays
+  const workspace = tray.closest<HTMLElement>(".k2-ws");
+  if (workspace && typeof ResizeObserver !== "undefined") stops.push(measure(tray, workspace, trays, "--k2-stack-tray", 8));
+  // An on-screen keyboard shrinks only the visible part of the window: the tray stands above it (`--keyboard-inset`,
+  // the height it covers, as the behaviour layer writes it on a popup), so the work stays in sight while a field is
+  // typed in.
+  const view = tray.ownerDocument.defaultView;
+  const visible = view?.visualViewport;
+  if (view && visible) {
+    const place = () => {
+      const covered = Math.max(0, Math.round(view.innerHeight - (visible.offsetTop + visible.height)));
+      if (covered > 0) tray.style.setProperty("--keyboard-inset", `${covered}px`);
+      else tray.style.removeProperty("--keyboard-inset");
+      // iOS may pan the page down to show a field: what of the tray's pane then stands above the part on screen is
+      // room the tray may not take (`--k2-tray-panned`)
+      const pane = tray.offsetParent;
+      const panned = pane ? Math.max(0, Math.round(visible.offsetTop - pane.getBoundingClientRect().top)) : 0;
+      if (panned > 0) tray.style.setProperty("--k2-tray-panned", `${panned}px`);
+      else tray.style.removeProperty("--k2-tray-panned");
+    };
+    place();
+    visible.addEventListener("resize", place);
+    visible.addEventListener("scroll", place);
+    stops.push(() => {
+      visible.removeEventListener("resize", place);
+      visible.removeEventListener("scroll", place);
+    });
+  }
+  return () => {
+    for (const stop of stops.splice(0).reverse()) stop();
+  };
+};

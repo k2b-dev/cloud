@@ -43,6 +43,16 @@ describe("mailbox event presentation", () => {
     expect(present([removed])[0]?.detail).toBe("Antwortentwurf bei der Zusammenführung entfernt.");
     expect(present([removed], "en")[0]?.detail).toBe("Reply draft removed during consolidation.");
   });
+  test("names a draft that moved between mailboxes in both mailboxes, without the other mailbox's name", () => {
+    const rows = present([
+      event({ id: "Away", conversationId: null, action: "draft.discarded", metadata: { reason: "moved", movedToMailboxId: null } }),
+      event({ id: "In", conversationId: null, action: "draft.created", metadata: { moved: "in", movedFromMailboxId: null } }),
+    ]);
+    expect(rows.map((row) => row.before).sort()).toEqual([
+      "Entwurf aus einem anderen Postfach übernommen",
+      "Entwurf in ein anderes Postfach verschoben",
+    ]);
+  });
   test("names assignments, completions, drafts, comments, sends and automations in German", () => {
     const rows = present([
       event({

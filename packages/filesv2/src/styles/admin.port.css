@@ -1,0 +1,1135 @@
+/* Ported under the MOCKUP-PORT standard (29.11.) from cloud-dev/files-admin-v2 v2 (mockup.html, approved 30.11.): the
+   Files administration's five views. The mockup's markup and CSS nearly 1:1; values map to @k2b/ui v2 tokens where one
+   exists (--n* → --k2-n*, --line → --k2-line, --hair → --k2-line-subtle, --warn* and --bad* → --k2-warn* and --k2-bad*,
+   --tint → the app tint). Mockup numbers without a token: the hero figure 30/34 (the fifth type step, once per
+   screen), the meter 220 × 6 px, the strip's 20 px gaps, the table heads 36 px and rows 40 px, the detail column 400 px,
+   the record head's 40 px sign, the facts' label column 116 px, the settings control column 360 px, the phone rows
+   56 px. Scope: `.fa`, inside the screens' Canvas; it reads tokens and never names a v2 class. */
+
+.fa {
+  /* the data are Files', so their figure, bar and open things carry the Files blue, not the admin bar's colour */
+  --fa-app: var(--k2-blue);
+  --fa-tint: color-mix(in srgb, var(--fa-app) 5%, var(--k2-surface));
+  --fa-tint2: color-mix(in srgb, var(--fa-app) 10%, var(--k2-surface));
+  --fa-ink: color-mix(in srgb, var(--fa-app) 84%, var(--k2-n950));
+  container: fa / inline-size;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+.fa :where(h1, h2, h3, p, dl, dd, ul) {
+  margin: 0;
+  padding: 0;
+}
+.fa :where(ul) {
+  list-style: none;
+}
+.fa :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+.fa :where(code, .fa-mono) {
+  font-family: var(--k2-font-mono);
+  font-size: 12px;
+}
+.fa-muted {
+  color: var(--k2-n500);
+}
+.fa-small {
+  font-size: 12px;
+}
+.fa-tab {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.fa-pb {
+  flex: 1;
+  min-width: 0;
+}
+.fa-sp {
+  flex: 1;
+}
+.fa-trunc {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.fa-lnk {
+  color: var(--k2-blue-ink);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+}
+
+/* ── states: a dot and a word; good is neutral, only problems carry colour ── */
+.fa-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  color: var(--k2-n600);
+}
+.fa-state::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--k2-n300);
+  flex: none;
+}
+.fa-state[data-tone="warn"] {
+  color: var(--k2-warn-ink);
+}
+.fa-state[data-tone="warn"]::before {
+  background: var(--k2-warn-dot);
+}
+.fa-state[data-tone="bad"] {
+  color: var(--k2-bad);
+}
+.fa-state[data-tone="bad"]::before {
+  background: var(--k2-bad-dot);
+}
+.fa-state[data-tone="run"] {
+  color: var(--k2-blue-ink);
+}
+.fa-state[data-tone="run"]::before {
+  background: var(--k2-blue);
+}
+.fa-state[data-tone="quiet"] {
+  color: var(--k2-n500);
+}
+
+/* a change that still runs or ended unclear: its state before the word of what happened */
+.fa-what {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+/* a note under a list, such as the limit of a search */
+.fa-lnote {
+  padding: 0 var(--k2-edge) 12px;
+}
+
+/* signs that are no face: a group, an account, an unknown one, a file type */
+.fa-sign {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  display: inline-grid;
+  place-items: center;
+  font-size: 13px;
+  flex: none;
+  background: var(--k2-n100);
+  color: var(--k2-n600);
+}
+.fa-sign[data-kind="bot"] {
+  background: #ede9fe;
+  color: #6d28d9;
+}
+.fa-sign[data-kind="unknown"] {
+  border-radius: 50%;
+  color: var(--k2-n500);
+}
+.fa-sign[data-kind="folder"] {
+  background: #fff4e6;
+  color: #c2410c;
+}
+.fa-sign[data-kind="pdf"] {
+  background: #fdecec;
+  color: #c62f35;
+}
+.fa-sign[data-kind="xls"] {
+  background: #e7f6ec;
+  color: #15803d;
+}
+.fa-sign[data-kind="doc"] {
+  background: #e8effd;
+  color: #1d4ed8;
+}
+.fa-sign[data-kind="img"] {
+  background: #e6f6f8;
+  color: #0e7490;
+}
+.fa-sign[data-kind="warn"] {
+  background: var(--k2-warn-tint);
+  color: var(--k2-warn-ink);
+}
+.fa-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--k2-n100);
+  color: var(--k2-n600);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.fa-copy {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-left: 4px;
+}
+
+/* ── hero: the one statement of the root ── */
+.fa-hero {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 8px 32px;
+  align-items: end;
+  padding: 18px var(--k2-edge) 16px;
+  border-bottom: 1px solid var(--k2-line);
+}
+.fa-fig {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 220px;
+}
+.fa-big {
+  font: var(--k2-t-figure);
+  font-size: 30px;
+  line-height: 34px;
+  font-weight: 600;
+  color: var(--fa-ink);
+  letter-spacing: -0.01em;
+}
+.fa-big small {
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--k2-n600);
+  letter-spacing: 0;
+  margin-left: 6px;
+}
+.fa-meter {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--k2-n100);
+  overflow: hidden;
+  width: 220px;
+}
+.fa-meter > b {
+  display: block;
+  height: 100%;
+  background: color-mix(in srgb, var(--fa-app) 70%, var(--k2-surface));
+  border-radius: 3px;
+}
+.fa-strip {
+  display: flex;
+  margin: 0;
+  align-self: end;
+}
+.fa-strip > div {
+  padding: 0 20px;
+  border-left: 1px solid var(--k2-line);
+}
+.fa-strip > div:first-child {
+  border-left: 0;
+  padding-left: 0;
+}
+.fa-strip dt {
+  font-size: 12px;
+  color: var(--k2-n500);
+}
+.fa-strip dd {
+  margin: 2px 0 0;
+  font-size: 14px;
+  color: var(--k2-n950);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.fa-strip dd span {
+  font-size: 12px;
+  color: var(--k2-n500);
+  font-weight: 400;
+}
+.fa-acts {
+  display: flex;
+  gap: 8px;
+  align-self: end;
+}
+.fa-hnote {
+  grid-column: 1 / -1;
+  color: var(--k2-n500);
+  font-size: 12px;
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+/* how far the figures can be trusted, when the last scan does not confirm them; also on the phone */
+.fa-hobs {
+  grid-column: 1 / -1;
+  color: var(--k2-n600);
+  font-size: 12px;
+  line-height: 18px;
+}
+.fa-exc {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px var(--k2-edge);
+  border-bottom: 1px solid var(--k2-line);
+  color: var(--k2-n800);
+}
+.fa-exc .fa-state {
+  font-weight: 500;
+}
+.fa-exc[data-top] {
+  align-items: flex-start;
+}
+
+/* ── the list and the detail beside it ── */
+.fa-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 400px;
+  flex: 1;
+  min-height: 0;
+}
+.fa-split[data-single] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.fa-split > .fa-lst {
+  min-width: 0;
+}
+.fa-split > .fa-det {
+  border-left: 1px solid var(--k2-line);
+  min-width: 0;
+}
+.fa-split:not([data-single]) .fa-hide-det {
+  display: none;
+}
+
+/* tables */
+.fa-t {
+  width: 100%;
+  border-collapse: collapse;
+}
+.fa-t th {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--k2-n500);
+  text-align: left;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--k2-line);
+  white-space: nowrap;
+  height: 36px;
+}
+.fa-t td {
+  padding: 0 12px;
+  height: 40px;
+  border-bottom: 1px solid var(--k2-line-subtle);
+  vertical-align: middle;
+}
+.fa-t tbody tr:last-child td {
+  border-bottom: 0;
+}
+/* Pending reads keep only the port's measured columns and row counts; discarded values leave the DOM. */
+.fa-t[data-loading] tbody tr:not([data-day]) td,
+.fa-t tbody tr[data-loading] td {
+  position: relative;
+  color: transparent;
+}
+.fa-t[data-loading] tbody tr:not([data-day]) td > *,
+.fa-t tbody tr[data-loading] td > * {
+  visibility: hidden;
+}
+.fa-t[data-loading] tbody tr:not([data-day]) td::after,
+.fa-t tbody tr[data-loading] td::after {
+  content: "";
+  position: absolute;
+  inset-inline: 12px;
+  top: calc(50% - 5px);
+  height: 10px;
+  border-radius: 2px;
+  background: var(--k2-n100);
+}
+.fa-t[data-loading] tbody tr:not([data-day]) td:first-child::after,
+.fa-t tbody tr[data-loading] td:first-child::after {
+  left: var(--k2-edge);
+}
+.fa-t th:first-child,
+.fa-t td:first-child {
+  padding-left: var(--k2-edge);
+}
+.fa-t th:last-child,
+.fa-t td:last-child {
+  padding-right: 16px;
+}
+.fa-t :is(td, th)[data-num] {
+  white-space: nowrap;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+/* a column of names or paths takes the room that is left and cuts what does not fit (the cells hold a .fa-trunc) */
+.fa-t td[data-fit] {
+  max-width: 0;
+  width: 40%;
+}
+.fa-t td[data-fit] .fa-trunc,
+.fa-t td[data-fit] > code {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fa-t td[data-end] {
+  text-align: right;
+  white-space: nowrap;
+  width: 1%;
+}
+.fa-ttl {
+  font-weight: 500;
+  color: var(--k2-n950);
+  white-space: nowrap;
+}
+.fa-sub2 {
+  color: var(--k2-n500);
+  font-size: 12px;
+  margin-left: 8px;
+  white-space: nowrap;
+}
+.fa-t tr[data-sel] td {
+  background: var(--fa-tint);
+}
+.fa-t tr[data-dim] td {
+  color: var(--k2-n500);
+}
+.fa-t tr[data-dim] .fa-ttl {
+  color: var(--k2-n600);
+  font-weight: 400;
+}
+.fa-t tr[data-day] td {
+  height: 36px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--k2-n800);
+  border-bottom: 1px solid var(--k2-line);
+  padding-top: 10px;
+}
+.fa-t tr[data-day] td span:not(.fa-day-label) {
+  font-weight: 400;
+  color: var(--k2-n500);
+  margin-left: 6px;
+}
+.fa-t[data-loading] tr[data-day] td > span {
+  display: inline-block;
+  width: 80px;
+  height: 20px;
+  vertical-align: middle;
+  position: relative;
+  visibility: hidden;
+}
+.fa-t[data-loading] tr[data-day] td > .fa-day-label {
+  width: 32px;
+}
+.fa-t[data-loading] tr[data-day] td > span::after {
+  content: "";
+  position: absolute;
+  visibility: visible;
+  inset-inline: 0;
+  top: calc(50% - 5px);
+  height: 10px;
+  border-radius: 2px;
+  background: var(--k2-n100);
+}
+.fa-t tbody tr:not([data-day], [data-sel]):hover td {
+  background: var(--k2-n50);
+}
+.fa-t tr[data-open] {
+  cursor: pointer;
+}
+/* the row's deeds and its "…" show on the hovered, focused or open row only */
+.fa-ra,
+.fa-dots {
+  display: inline-flex;
+  gap: 2px;
+  vertical-align: middle;
+  visibility: hidden;
+}
+.fa-t tr:is(:hover, :focus-within, [data-sel]) :is(.fa-ra, .fa-dots),
+.fa-grow:is(:hover, :focus-within) .fa-dots {
+  visibility: visible;
+}
+.fa-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.fa-open {
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+}
+button.fa-open {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+}
+button.fa-open.fa-ttl {
+  font-weight: 500;
+}
+.fa-open:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.fa-lfoot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px var(--k2-edge);
+  color: var(--k2-n500);
+  font-size: 12px;
+  border-top: 1px solid var(--k2-line);
+}
+
+.fa-only-phone {
+  display: none;
+}
+/* the way back of an open thing, on the phone only; a name for assistive technology only */
+.fa-pback {
+  display: none;
+}
+.fa-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* phone rows: two lines, the table goes */
+.fa-prow,
+.fa-pday {
+  display: none;
+}
+
+/* ── the record head of an open thing ── */
+.fa-rhead {
+  background: var(--fa-tint);
+  border-bottom: 1px solid var(--k2-line);
+  padding: 16px 20px;
+}
+.fa-nm {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.fa-mk {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  font-size: 20px;
+  flex: none;
+  background: var(--k2-surface);
+  color: var(--fa-ink);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fa-app) 22%, var(--k2-surface));
+}
+/* a person: their face, the initials on their colour (set by the screen from the name), as their avatar in the list */
+.fa-mk[data-kind="person"] {
+  --fa-c: var(--k2-n500);
+  border-radius: 999px;
+  background: var(--fa-c);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  box-shadow: none;
+}
+.fa-mk[data-kind="bot"] {
+  background: #ede9fe;
+  color: #6d28d9;
+  box-shadow: none;
+}
+.fa-rhead h1 {
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 600;
+  color: var(--k2-n950);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fa-meta {
+  color: var(--k2-n600);
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+.fa-x {
+  margin-left: auto;
+  display: flex;
+  gap: 4px;
+  flex: none;
+}
+.fa-problem {
+  margin-top: 12px;
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  color: var(--k2-bad);
+}
+.fa-problem[data-tone="warn"] {
+  color: var(--k2-warn-ink);
+}
+.fa-rhead .fa-acts {
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+.fa-dsec {
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--k2-line);
+}
+.fa-dsec:last-child {
+  border-bottom: 0;
+}
+.fa-dsec h2 {
+  font-size: 13px;
+  font-weight: 600;
+  margin: 0 0 10px;
+  color: var(--k2-n950);
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.fa-dsec h2 .fa-c {
+  font-weight: 400;
+  color: var(--k2-n500);
+}
+.fa-dsec h2 .fa-end {
+  margin-left: auto;
+}
+.fa-facts {
+  display: grid;
+  grid-template-columns: 116px minmax(0, 1fr);
+  gap: 8px 12px;
+}
+.fa-facts dt {
+  color: var(--k2-n500);
+}
+.fa-facts dd {
+  color: var(--k2-n950);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.fa-grow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  border-bottom: 1px solid var(--k2-line-subtle);
+}
+.fa-grow:last-child {
+  border-bottom: 0;
+}
+.fa-grow[data-tone="bad"] {
+  color: var(--k2-bad);
+}
+.fa-lv {
+  margin-left: auto;
+  color: var(--k2-n500);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.fa-pv {
+  padding: 9px 0;
+  border-bottom: 1px solid var(--k2-line-subtle);
+}
+.fa-pv:last-of-type {
+  border-bottom: 0;
+}
+.fa-hint {
+  color: var(--k2-n600);
+}
+.fa-hint.fa-small {
+  color: var(--k2-n500);
+}
+.fa-rhead .fa-strip {
+  margin-top: 14px;
+}
+
+/* ── the head of a drilled-in directory: object and path ── */
+.fa-ohead {
+  background: var(--fa-tint);
+  border-bottom: 1px solid var(--k2-line);
+  padding: 16px var(--k2-edge) 0;
+}
+.fa-ohead .fa-nm {
+  align-items: center;
+}
+.fa-ohead h1 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--k2-n950);
+}
+.fa-crumbs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 44px;
+  color: var(--k2-n600);
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+.fa-crumbs b {
+  color: var(--k2-n950);
+  font-weight: 500;
+}
+
+/* ── settings rows: label and hint left, the control at a fixed width right ── */
+.fa-sec {
+  padding: 20px var(--k2-edge);
+  border-bottom: 1px solid var(--k2-line);
+}
+.fa-sec:last-child {
+  border-bottom: 0;
+}
+.fa-sec-h {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+.fa-sec h2 {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--k2-n950);
+}
+.fa-lead {
+  color: var(--k2-n600);
+  max-width: 680px;
+  margin-bottom: 4px;
+}
+.fa-srow {
+  display: grid;
+  grid-template-columns: minmax(240px, 1fr) 360px;
+  gap: 6px 32px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--k2-line-subtle);
+  align-items: start;
+  max-width: 980px;
+}
+.fa-srow:last-child {
+  border-bottom: 0;
+}
+.fa-srow[data-switch] {
+  grid-template-columns: minmax(240px, 1fr) auto;
+}
+.fa-l {
+  font-weight: 500;
+  color: var(--k2-n950);
+}
+.fa-d {
+  color: var(--k2-n500);
+  font-size: 12px;
+  margin-top: 2px;
+  max-width: 460px;
+}
+.fa-ctl {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.fa-stline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--k2-n600);
+}
+.fa-disc {
+  padding-top: 12px;
+}
+.fa-disc > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--k2-n800);
+  font-weight: 500;
+  cursor: pointer;
+  list-style: none;
+}
+.fa-disc > summary::-webkit-details-marker {
+  display: none;
+}
+.fa-disc > summary .fa-muted {
+  font-weight: 400;
+}
+.fa-disc[open] > summary .fa-chev {
+  rotate: 90deg;
+}
+
+/* notices inside the content */
+.fa-notice {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border-radius: var(--k2-r-control);
+  background: var(--k2-warn-tint);
+  color: var(--k2-n800);
+  margin: 16px var(--k2-edge) 0;
+  max-width: 980px;
+}
+.fa-notice > .fa-ic {
+  color: var(--k2-warn-ink);
+  margin-top: 1px;
+}
+.fa-t1 {
+  font-weight: 600;
+  color: var(--k2-n950);
+}
+.fa-notice .fa-acts {
+  margin-top: 10px;
+}
+
+/* the filter row, only while a filter is active */
+.fa-fbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px var(--k2-edge);
+  border-bottom: 1px solid var(--k2-line);
+  flex-wrap: wrap;
+}
+.fa-fchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 4px 0 10px;
+  border-radius: 14px;
+  background: var(--k2-blue-tint);
+  color: var(--k2-blue-ink);
+  white-space: nowrap;
+  font-weight: 500;
+}
+.fa-fchip .fa-k {
+  color: var(--k2-n600);
+  font-weight: 400;
+}
+.fa-fbar .fa-cnt {
+  margin-left: auto;
+  color: var(--k2-n500);
+  font-size: 12px;
+}
+
+/* empty and failed */
+.fa-empty {
+  padding: 56px var(--k2-edge);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: 520px;
+}
+.fa-empty .fa-ic {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--k2-n100);
+  display: grid;
+  place-items: center;
+  font-size: 19px;
+  color: var(--k2-n800);
+}
+.fa-empty .fa-ic[data-tone="bad"] {
+  background: var(--k2-bad-tint);
+  color: var(--k2-bad);
+}
+.fa-empty .fa-t1 {
+  font-size: 14px;
+}
+.fa-empty .fa-t2 {
+  color: var(--k2-n600);
+}
+.fa-empty .fa-acts {
+  margin-top: 4px;
+}
+
+/* inside a dialog: the path to retype, the versions table */
+.fa.fa-dlg {
+  height: auto;
+  overflow: visible;
+}
+.fa-dlg {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: var(--k2-n800);
+}
+.fa-dlg .fa-t[data-loading] tbody tr td:first-child::after {
+  left: 0;
+}
+.fa-dlg .fa-t[data-loading] tbody tr td[data-end]::before {
+  content: "";
+  display: block;
+  width: var(--k2-h-control);
+  height: var(--k2-h-control);
+  margin-left: auto;
+}
+.fa-dlg .fa-t[data-loading] tbody tr td[data-end]::after {
+  left: auto;
+  right: calc((var(--k2-h-control) - 16px) / 2);
+  top: calc(50% - 8px);
+  width: 16px;
+  height: 16px;
+}
+.fa-pathbox {
+  background: var(--k2-n50);
+  border-radius: var(--k2-r-control);
+  padding: 8px 10px;
+  font-family: var(--k2-font-mono);
+  font-size: 12px;
+  color: var(--k2-n950);
+  overflow-wrap: anywhere;
+}
+.fa-dlg .fa-t td:first-child,
+.fa-dlg .fa-t th:first-child {
+  padding-left: 0;
+}
+.fa-dlg .fa-t td:last-child,
+.fa-dlg .fa-t th:last-child {
+  padding-right: 0;
+}
+
+/* ── narrower: the list keeps its room beside an open detail ── */
+@container fa (max-width: 1100px) {
+  .fa-split {
+    grid-template-columns: minmax(0, 1fr) 360px;
+  }
+  .fa-hero {
+    grid-template-columns: auto 1fr;
+  }
+  .fa-hero > .fa-acts {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+}
+
+/* ── the phone ── */
+@container fa (max-width: 640px) {
+  .fa-hero {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 16px;
+    gap: 12px 16px;
+  }
+  .fa-fig {
+    min-width: 0;
+  }
+  .fa-meter {
+    width: 100%;
+  }
+  .fa-strip {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(3, auto);
+    justify-content: start;
+    gap: 10px 0;
+  }
+  .fa-strip > div {
+    padding: 0 14px 0 12px;
+  }
+  .fa-strip > div:first-child {
+    padding-left: 0;
+  }
+  .fa-hero > .fa-acts {
+    grid-row: 1;
+    grid-column: 2;
+    align-self: start;
+    justify-self: end;
+  }
+  .fa-hnote,
+  .fa-hide-phone {
+    display: none;
+  }
+  .fa-only-phone {
+    display: contents;
+  }
+  /* an open thing is a page of its own: the root's head gives way, the way back leads it */
+  .fa[data-det] > :is(.fa-hero, .fa-exc) {
+    display: none;
+  }
+  .fa-pback {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--k2-n800);
+    font-weight: 500;
+    margin: -2px 0 12px;
+  }
+  .fa-exc,
+  .fa-fbar,
+  .fa-lfoot {
+    padding-inline: 16px;
+  }
+  .fa-split {
+    display: block;
+  }
+  .fa-split:not([data-single]) > .fa-lst {
+    display: none;
+  }
+  .fa-split > .fa-det {
+    border-left: 0;
+  }
+  .fa-t[data-rows] {
+    display: none;
+  }
+  .fa-prow {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 0 16px;
+    min-height: 56px;
+    border-bottom: 1px solid var(--k2-line-subtle);
+    width: 100%;
+    text-align: left;
+    background: none;
+    border-inline: 0;
+    border-top: 0;
+    font: inherit;
+    color: inherit;
+  }
+  .fa-prow:last-child {
+    border-bottom: 0;
+  }
+  .fa-actor {
+    display: inline-flex;
+    flex: none;
+  }
+  .fa-prow[data-loading] .fa-actor:empty {
+    width: 22px;
+    height: 22px;
+  }
+  .fa-prow[data-loading] .fa-actor[data-person]:empty {
+    width: 24px;
+    height: 24px;
+  }
+  .fa-prow[data-loading] .fa-time[data-blank] {
+    width: 69px;
+    height: 20px;
+    flex: none;
+  }
+  .fa-prow[data-loading] :is(.fa-l1, .fa-l2) {
+    height: 20px;
+  }
+  .fa-prow[data-loading] :is(.fa-actor, .fa-l1, .fa-l2, .fa-time) {
+    position: relative;
+    visibility: hidden;
+  }
+  .fa-prow[data-loading] :is(.fa-actor, .fa-l1, .fa-l2, .fa-time)::after {
+    content: "";
+    position: absolute;
+    border-radius: 2px;
+    background: var(--k2-n100);
+    visibility: visible;
+    inset-inline: 0;
+    top: calc(50% - 5px);
+    height: 10px;
+  }
+  .fa-prow[data-loading] .fa-actor::after {
+    inset: 0;
+    height: auto;
+    border-radius: 6px;
+  }
+  .fa-prow[data-loading] .fa-time::after {
+    left: auto;
+    width: 48px;
+  }
+  .fa-prow[data-loading] .fa-actor[data-person]::after {
+    border-radius: 50%;
+  }
+  .fa-l1 {
+    font-weight: 500;
+    color: var(--k2-n950);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .fa-l2 {
+    color: var(--k2-n500);
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    margin-top: 1px;
+  }
+  .fa-prow[data-dim] .fa-l1 {
+    color: var(--k2-n600);
+    font-weight: 400;
+  }
+  .fa-pday {
+    padding: 14px 16px 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--k2-n800);
+    border-bottom: 1px solid var(--k2-line);
+  }
+  .fa-pday span {
+    font-weight: 400;
+    color: var(--k2-n500);
+    margin-left: 6px;
+  }
+  .fa-rhead,
+  .fa-dsec {
+    padding: 14px 16px;
+  }
+  .fa-ohead {
+    padding: 14px 16px 0;
+  }
+  .fa-sec {
+    padding: 18px 16px;
+  }
+  .fa-srow {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .fa-srow[data-switch] {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .fa-notice {
+    margin: 12px 16px 0;
+  }
+  .fa-empty {
+    padding: 40px 16px;
+  }
+  .fa-facts {
+    grid-template-columns: 104px minmax(0, 1fr);
+  }
+}
+
+/* Footer controls reserve their space without showing a prior result during a new source read. */
+.fa[data-loading] :is(.fa-lfoot, .fa-lnote) {
+  visibility: hidden;
+}
+
+.fa-loading-control {
+  display: block;
+  width: 80px;
+  height: var(--k2-h-control);
+}
+.fa-loading-note {
+  display: block;
+  height: 20px;
+}

@@ -4,6 +4,7 @@ import { activeAdminLink } from "./admin-active-link";
 import { buildAdminGroups } from "./admin-navigation";
 import { platformMessages } from "./platform-messages";
 import { getDisplayRuntimeContext, type RuntimeContext } from "./runtime";
+import { requireShellData } from "./shell-preload";
 
 type AdminNavContext = {
   get(key: "runtime"): RuntimeContext;
@@ -33,6 +34,7 @@ const v2Icon = (icon: string) => icon.replace(/^ti\s+/, "").replace(/^ti-/, "");
  * so a page hands it to its island.
  */
 export const adminNavigation = (c: AdminNavContext, sections: readonly AdminNavigationSection[] = []): NavProps => {
+  requireShellData(c);
   const locale = getLocale(c);
   const t = platformMessages.resolve([locale]).t;
   const url = new URL(c.req.raw.url);
@@ -41,6 +43,9 @@ export const adminNavigation = (c: AdminNavContext, sections: readonly AdminNavi
     `${url.pathname}${url.search}`,
     groups.flatMap((group) => group.links),
   )?.href;
+  // A section named like another entry of the bar, such as Code's "Gruppen" beside "Anmeldung › Gruppen", tells a screen
+  // reader its area: "Gruppen, Code". The words on screen stay the section's own.
+  const entries = new Set(groups.flatMap((group) => group.links.map((link) => link.label)));
   return {
     title: t.admin,
     icon: "settings",
@@ -60,6 +65,7 @@ export const adminNavigation = (c: AdminNavContext, sections: readonly AdminNavi
           entry,
           ...sections.map((section) => ({
             label: section.label,
+            ...(entries.has(section.label) ? { spokenLabel: `${section.label}, ${link.label}` } : {}),
             icon: v2Icon(section.icon),
             href: section.href,
             nested: true,

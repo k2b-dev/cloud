@@ -5,7 +5,6 @@ import { join } from "node:path";
 import type { CloudRuntime, User } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
 import * as services from "@k2b/cloud/services";
-import * as layoutHelp from "@k2b/cloud/ssr/help";
 import { err, fail, ok } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { stubRailSnapshot } from "../../../../tests/fixtures/rail-snapshot";
@@ -74,7 +73,6 @@ afterEach(() => {
 });
 beforeEach(() => {
   spies.push(stubRailSnapshot());
-  spies.push(spyOn(layoutHelp, "preloadLayoutHelp").mockResolvedValue(null));
   spies.push(spyOn(services.coreSettings, "get").mockResolvedValue("https://cloud.example.test"));
   spies.push(spyOn(services, "get").mockResolvedValue("https://cloud.example.test"));
   // A mailbox outside the list is readable only where a test says so.
@@ -194,17 +192,6 @@ test("an old Focus view opens the same view in the mailbox Mail opens", async ()
   expect(location(await request("?view=nonsense&recent=true", "Box002"))).toBe("/app/mail/Box002");
 });
 
-test("without a mailbox, the page offers to create one", async () => {
-  arrange({ denied: ["Box001"] });
-  const response = await request();
-  expect(response.status).toBe(200);
-  const html = await response.text();
-  expect(html).toContain("No mailbox yet");
-  expect(await selectHtml(html, ".mail-landing-workspace .mail-sidebar")).toHaveLength(1);
-  expect(html).not.toContain("Mail could not open your mailboxes");
-  expect(html).not.toContain("Focus");
-});
-
 test("a failed read shows the error with a way to retry, never the empty state", async () => {
   for (const failure of [
     () => spyOn(mailboxes, "listMailboxes").mockResolvedValue(fail(err.internal("Database unavailable"))),
@@ -223,8 +210,9 @@ test("a failed read shows the error with a way to retry, never the empty state",
       expect(html).not.toContain("No mailbox yet");
       expect(html).not.toContain("connection reset");
       expect(await selectHtml(html, ".mail-landing-workspace .mail-sidebar")).toHaveLength(0);
-      // Retry asks for the same view again.
-      expect((await selectHtml(html, 'a[href="/app/mail?view=waiting"]')).some((link) => link.text.includes("Retry"))).toBe(true);
+      // Retry asks for the same view again: the server already shows Retry, and the page hands it that same address.
+      expect((await selectHtml(html, "button")).some((button) => button.text.includes("Retry"))).toBe(true);
+      expect(html).toMatch(/retryHref[^/]*\/app\/mail\?view=waiting/);
     } finally {
       list.mockRestore();
       preferences.mockRestore();
@@ -240,4 +228,26 @@ test("the German page names the error and the retry in German", async () => {
   const html = await (await request("", null, "de")).text();
   expect(html).toContain("Mail konnte deine Postfächer nicht öffnen");
   expect(html).toContain("Erneut versuchen");
+});
+
+test("the page without a mailbox offers to create one on UI v2", async () => {
+  arrange({ mailboxes: [] });
+  const response = await request();
+  expect(response.status).toBe(200);
+  const html = await response.text();
+  expect(await selectHtml(html, '[data-k2-part="Empty"]')).toHaveLength(1);
+  expect(html).toContain("Create a mailbox to read and send mail");
+  expect(html).toContain("New mailbox");
+  expect(await selectHtml(html, ".mail-sidebar")).toHaveLength(0);
+  expect(html).not.toContain("Mail could not open your mailboxes");
+});
+
+test("on UI v2 a failed read shows the error with a way to retry, never the empty state", async () => {
+  spies.push(spyOn(mailboxes, "listMailboxes").mockResolvedValue(fail(err.internal("Database unavailable"))));
+  const response = await request();
+  expect(response.status).toBe(200);
+  const html = await response.text();
+  expect(await selectHtml(html, '[data-k2-part="Failed"]')).toHaveLength(1);
+  expect(html).toContain("Mail could not open your mailboxes");
+  expect(html).not.toContain("Create a mailbox to read and send mail");
 });

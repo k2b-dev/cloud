@@ -4,7 +4,11 @@ thumbnail: form
 
 # Forms and input
 
-Fields people fill in and send. Every control stands in a `Field` that names it; an error stands at its field, a conflict blocks saving, and each page has one primary button.
+Fields people fill in and send. Every control has a name; a `Field` holds its question and feedback, an error stands at its field, a conflict blocks saving, and each page has one primary button.
+
+Long `Field` and `Setting` labels wrap to at most two lines, including a name without spaces. Longer names end in an ellipsis; the complete label still names the control. String labels supply their own title hint; for inline JSX, pass the plain text as `labelText`. Short labels keep their single 20 px line. In a form bar, `Text` beside a mark in `Inline` ends in an ellipsis on one line; pass the complete name as its `title`. Picked things and the button that adds one, such as Cloud's people picker, stand in `Inline wrap`: in a narrow field the button wraps under the chips instead of running past the field's edge.
+
+Put `Field` and `Field.Row` directly in a `Section` when a detail form has a topic heading. Use `Band` for fields without a section title; the fields keep their labels, hints and errors in either container.
 
 ## A form on its own page
 
@@ -14,17 +18,36 @@ A new source with required fields, a range limit, an option and a switch. The se
 
 ## A form beside a list
 
-A new appointment, opened from the head's "Neuer Termin" as a `Pane detail`, so the week's appointments stay in view while it is filled in. The page keeps that one primary, so the form saves with a default button in its own footer. On the phone the form is the page, with one way back to the list. A form that opens over the page is a `Dialog`; see [Dialogs and overlays](/en/ui/v2/dialogs-and-overlays).
+A new appointment, opened from the Nav's "+" ("Neuer Termin") as a `Pane detail`, so the week's appointments stay in view while it is filled in. Creating stays the page's one primary, so the form saves with a default button in its own footer. On the phone the form is the page, with one way back to the list. A form that opens over the page is a `Dialog`; see [Dialogs and overlays](/en/ui/v2/dialogs-and-overlays).
 
 <Example recipe="form-detail" height="640" default="Filled" />
 
+## A settings page
+
+Sign-in of an administration: the state first as key numbers with colour, symbol and word, then the settings by topic. A setting with a value per kind is a table; every other setting is a `Setting` row, with its name and hint on the left and its value in a column beside them, so the values stand in one line and read at a glance. The page saves as a whole: a changed setting says what it was. Switch the state: nothing changed yet.
+
+<Example recipe="settings-page" height="720" default="Changed" />
+
+## Settings with more than text
+
+The sign-in settings of an app: a field that goes back to its default through the deed at the end of its label line, a choice the operator fixed (a dimmed `Select`), allowed domains as tags, a logo, an accent colour, how dark the background is, a code from another device, and questions that open in place. The values live in a `createDraft`; a change brings the `UnsavedBar`. Switch the state: nothing set yet, every control locked while a save runs or for a person who may only read, and one change not saved yet.
+
+<Example recipe="settings" height="760" />
+
+## Rows of several fields
+
+The positions of an offer: each row is one box in field height, quiet vertical lines part its fields, and space parts the rows. A state (filled by AI, missing, wrong, locked) stands on its cell; a long text makes its cell grow. Tab goes from cell to cell, Enter in the last cell of the last row adds a row, and Alt+Up or Alt+Down moves a row. The editor follows the width of its column. Use it for two or more fields per row that people add and move; one value per row is a `Field`, and data to read is a `Table`. Until v2 has this part, the recipe draws it in a `Canvas` with the real `Input` and `Select`.
+
+<Example recipe="row-box" height="480" default="Positions" />
+
 ## Errors, conflicts and saving
 
-- **At the field:** a server error or "Pflichtfeld." goes into the `error` of its field. It replaces the hint and marks the control.
-- **Required and optional:** `required` keeps the form from being sent empty, and the label shows nothing for it. A field that may stay empty says "optional", or its unit, in `optional`.
+- **At the field:** a server error or "Pflichtfeld." goes into the `error` of its field. It replaces the hint and keeps the hint's room, so the buttons under the field stay where they are, and it marks the control.
+- **Required and optional:** `required` keeps the form from being sent empty; it adds no visible mark automatically. A field that may stay empty says "optional", or its unit, in `optional`.
 - **Conflict:** what blocks the whole form, such as a change by someone else, is a `Notice tone="warn"` above the fields with the deed that solves it. The save button is `disabled` while it lasts.
 - **Saving:** `Button busy` while the save runs. The button keeps its width and focus, and a second press does nothing.
-- **One primary:** a form page without a head action has "Speichern" as its one primary in the footer `Bar`. A form beside a page with a head primary saves with a default button.
+- **Unsaved changes:** settings that change stored values keep them in a `createDraft` and save with the `UnsavedBar`, last in the form's `Pane`. It floats at the bottom of the pane, in the middle (across the pane on the phone, above the safe area), and shows only while something changed, in the one look of the floating bars (the app's colour with the ink that reads on it, a light grey in dark): a dot, "**1 Änderung** nicht gespeichert", a quiet "Verwerfen" and "Speichern". While it shows, the pane keeps a room of its own at its bottom and the column ends above that room, so it covers no field, scrolled or not, also where a `Canvas` draws the form; nothing moves when it comes. A save that throws keeps it with the reason and "Erneut versuchen". A save that takes a step first names it with `saveLabel` ("Vorschau" for a schema change checked in a dialog); its `onSave` resolves `false` when the person steps back, and the bar and the changes stay. Escape discards and asks first when more than one change would go. Leaving the page with changes asks first: a page swap with `Dialog.confirm`, a reload or a closed tab with the browser's own question.
+- **One primary:** a form that makes something new has "Speichern" as its one primary in its pane's `foot`, the main action last. On a wide screen the foot is a bar at the end of the content, its buttons at the end of the form's column. Marked `footFixed`, it stands fixed on the phone at the bottom of the window across the whole width, its buttons 48 px high, whatever scrolls; the page keeps 24 px and the bar free under its end and a focused field scrolls above the bar, so the bar covers no field, and toasts and a `ProgressTray` stand above it. An on-screen keyboard covers the bar. A form whose foot saves needs no `UnsavedBar`; where a pane has both, the `UnsavedBar` stands 8 px above the foot on the phone. While the marked foot shows, `Workspace primary` does not float, so the page has one main action. The author marks at most one foot a page shows; a marked foot beside an open detail, under `hidden` or in a `wideOnly` pane does not count, so a list and its detail may both mark theirs. In development a second one that shows is a console warning. The author decides which form takes a foot; nothing counts fields. A page whose main action stands at the top right of its head on a wide screen gives the head's buttons `wideOnly` and the foot `footPhoneOnly` and `footFixed`: the foot is not drawn from 768 px on, so each width shows the action once (recipe `form-head-action`). Settings with the `UnsavedBar` have no foot.
 
 ## Choice or select?
 
@@ -33,12 +56,23 @@ A new appointment, opened from the head's "Neuer Termin" as a `Pane detail`, so 
 - A few options (two to four), all visible at once.
 - The person compares them before choosing, such as who does the work.
 - Inside a `Field` the field's label is its question.
+- People to choose show their face: give an option a `person`; the option is still named by its words.
+- With `multiple` several options can be chosen, as boxes; the form sends one entry for each.
+- With `multiple inline` a few short options stand as one row of chips to press, such as the days of a week. A chosen chip stands in the accent, with its tint and its edge. Give each option a `short` form ("Mo"), and its `label` ("Montag") still names it. The row wraps on a narrow column.
+
+### SegmentedControl
+
+- Two to five short values side by side, such as the format of an image ("JPEG", "PNG", "WebP") or a unit.
+- A choice of a value, never a way between views: views are `Tabs`.
+- Takes one line; the values are words, not sentences.
+- A value the page is about, such as the kind of account above a sign-in form, is an address of its own: give every option an `href`, and each value is a link, the chosen one current, so reload and back keep it. `wide` lets the values share the whole width.
 
 ### Select
 
 - Many options, or options that come from data, such as customers.
 - Takes little room; `placeholder` says what to pick.
-- An option that cannot be chosen now is `disabled`.
+- An option that cannot be chosen now is `disabled`; so is the whole select while it cannot be changed.
+- A long address, such as a sender, keeps its start and its domain and gives way in the middle; the whole address is its hint.
 
 ## Parts
 
@@ -46,13 +80,35 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 ### Field
 
-Names one control with a label, a hint or an error, and "optional" or a unit; `Field.Row` puts fields side by side.
+The label accepts inline content, such as a coloured required mark when the form's design calls for one. Pass its plain text as `labelText` for the title hint, available in server markup too. The native label or `aria-labelledby` names the control from the rendered content. Keep it readable as one accessible question; `required` still declares whether the control needs a value.
+
+Omit `label` (or pass `null`) for a control that names itself, such as a consent `Check`: the Field adds only its hint or error below the control, with no empty label line or unnamed group, and keeps the control aligned in a `Field.Row`.
+
+Names one control with a label, a hint or an error, and "optional" or a unit, or one deed at the end of its label line (`action`, such as "Auf Standard zurücksetzen"); `Field.Row` puts fields side by side with label bottoms and control tops aligned even when a label wraps or only one field has a hint or error, and stacks independent fields on the phone. An `action` with `href` leads elsewhere, such as "Passwort vergessen?", and reads as a link in the link colour. An error carries the alert sign before its words.
 
 <Props of="Field Field.Row" />
 
+### Setting
+
+One setting of a settings page: name and hint on the left, the control in a column of 300 px beside them, "geändert · vorher …" under it; one column on the phone.
+
+<Props of="Setting" />
+
+### Control sizes
+
+Below 768 px, text-entry fields are 44 px high with 16 px input text, including selects, dates, times, colour codes, one-time codes and searches. This is the default from the server page onward; focus, errors and disabled fields keep the same size. Textareas keep their rows and growth; tags can wrap onto further lines. From 768 px, fields keep their desktop size of 36 px with 13 px text.
+
+Compact buttons keep their 28 px size. Text-entry fields in bars and filter editors use the phone size too; a bar in the content flow makes room for its field. Heads, status rows and footers keep their frame heights, and a folded search keeps its 36 px icon width. A wide touch screen keeps the desktop field sizes.
+
 ### Input
 
-A text field of one line or several (`multiline`), a number, an address or a search.
+A text field of one line or several (`multiline`), a number, an address or a search. A field of several lines shows `rows` lines at least (3 by default) and grows with its words up to ten lines, then it scrolls. `autofocus` gives the focus to the one field a page is for, such as the code on a page of its own: the server's markup carries it, and a field rendered anew in the browser takes the focus itself without scrolling, unless the person already put it elsewhere. Never in a dialog or beside other content.
+
+Use `align="end"` for an amount with tabular figures at the end of the field, and `end="€"` for a quiet unit beside it; a unit or symbol at the end keeps the field's own room there, a button reaches into it; ordinary inputs keep their usual alignment.
+
+The one amount a dialog or form is for, such as the sum of a payment, takes `amount`: its value in 24 px figures at the end of a field of 48 px, at every width, its unit (`end="€"`) quiet beside it in 18 px. Use it once per dialog; the other fields, other amounts too, keep their size. The table recipe shows it in its state "Paying" ([Lists and tables](/en/ui/v2/lists-and-tables)).
+
+Fields and choices in a `<fieldset disabled>` look disabled like fields that are `disabled` themselves. Use it while a whole form is locked, not for a short save: there `busy` on the button is enough.
 
 <Props of="Input" />
 
@@ -62,11 +118,63 @@ One choice from many options, in a list that opens.
 
 <Props of="Select SelectOption" />
 
+### Combobox
+
+A free text that suggests while a person types, such as a maker with the usual spellings a marketplace knows: the text is the value, and a suggestion only fills it in. The app loads the suggestions with `load`, as for `Lookup`: 200 ms after typing pauses, an older search aborted, placeholders when a search takes longer than 150 ms, and the same states when nothing matches or a search fails ("Erneut versuchen"). ↓ and ↑ mark a suggestion while the focus stays in the field, Enter or a press takes it, and Tab leaves without taking a marked suggestion. Escape works in two steps, as the ARIA combobox pattern has it: on the open list it only closes the list, the text stays and the edit goes on; on the closed list it puts back the last text taken and ends the edit. With `allowCustom` only Enter and the focus leaving the field and its list take a typed text. "Leeren" at the field's end empties it with one press and gives the focus back; it keeps its place while the field is empty, so the text never moves. With `allowCustom={false}` only a suggestion counts: a text no one chose goes back to the last chosen one when the edit ends. The field tells a person's edit from the app's own value without any timing: while a person edits (from the first key until a choice, Enter with `allowCustom`, Escape on the closed list, "Leeren" or the focus leaving the field and its list; a focus on "Erneut versuchen" in the list stays in the edit), a `value` the app sets only changes the text, also one it normalised, at once or later. A value it sets outside of editing, such as a record it loaded, is the one a text no one chose goes back to. Keys of an input method's composition stay with the text being composed. The list stands over the page, so nothing moves when it opens. Choose the state "Maker".
+
+<Example recipe="form" height="600" default="Maker" />
+
+<Props of="Combobox" />
+
+### TagsInput
+
+Several short values, such as domains or server addresses, as chips in one field; Enter adds the typed text, `suggestions` offer values to pick. With `type="email"` it takes e-mail addresses: a comma, a semicolon or a paste of several turns them into chips, `Name <address>` and `"Berg, Anna" <address>` as well. A value is the address in the form it came in, and the same address in other letters is one chip. A text that is no address stays in the field with a sentence why, and the form is not sent until it is fixed. While a person types, an address becomes a chip when a separator closes it; the last one when they press Enter, paste or leave the field. Every `TagsInput` takes at most `max` values (200 addresses by default, as one To of Mail) and says how many it left out. Long values wrap inside their chip, leaving its remove button visible. Each chip's button is named for what it removes; Backspace in the empty field takes the last one back, and a status says what was added or removed.
+
+<Props of="TagsInput" />
+
+### ImageInput
+
+One image with its preview, a button to choose or change it and one to remove it; a dropped or pasted file counts as chosen.
+
+<Props of="ImageInput" />
+
+### Slider
+
+A number on a range, such as an opacity or a zoom, with the number as it reads at the end, followed by its `unit` (such as `px`); `onCommit` saves when a drag ends. On a phone the slider is 44 px high, so a finger takes it.
+
+<Props of="Slider" />
+
+### ColorInput
+
+A colour: its swatch and code in one line, and the given swatches. The swatch opens a panel with a surface of saturation and brightness and a hue slider. A colour that is one of a few, such as a space's, takes `custom={false}`: only the row of square swatches, one Tab stop, the arrows move and Enter picks. `preview` stands before them: what the colour marks, such as the space's `Mark` with `color` set to the chosen value, so it follows each pick. A colour that may also be none, such as an option's, takes `none`: "Keine Farbe" is the first swatch, named and reached by the arrows as the others, chosen while `value` is empty; picking it sends `""`. Beside the picker of an own colour, the code stays empty and the swatch shows the same slash while there is no colour; a code typed in becomes the colour.
+
+A swatch that is a tone of the named data palette (`dataColorTones[name].light`) is named by its colour in the page's language, such as "Smaragd", shows that name as a tip, and is drawn in its light step on a dark page, as its chips are. An own colour can bring its name as `{ value, label }`; a swatch without a name says its code. The value stays a hex code either way.
+
+<Props of="ColorInput" />
+
+### CodeInput
+
+A one-time or pairing code, one box per character; a phone offers a code from a message.
+
+<Props of="CodeInput" />
+
 ### DateInput
 
 A day, typed as the person reads it ("24.11.2026", also "heute" or "+3"), or picked from the calendar its symbol opens. The form gets the date key; text that is no date marks the field and keeps the form from sending.
 
 <Props of="DateInput" />
+
+### TimeInput
+
+A time of day, in the size of an `Input`. People type it as they write it: "9", "930", "9:30", "14 Uhr" or "2:30 pm". It applies on Enter or when the field is left, and shows as the locale writes it. Up and Down move it by `step` minutes, a quarter by default. With `dayEnd`, the end of a span such as opening hours may be "24", the midnight that ends the day. The form gets "HH:MM". Text that is no time marks the field and keeps the form from sending.
+
+<Props of="TimeInput" />
+
+### DateTimeInput
+
+A moment, such as the start of a span: a `DateInput` and a `TimeInput` side by side under one label, also on the phone. The field's label names the pair, and "Tag" and "Uhrzeit" name each part. The form gets "YYYY-MM-DDTHH:MM" once both parts are there; while one is missing it gets nothing, and the other part stays as typed.
+
+<Props of="DateTimeInput" />
 
 ### DatePicker
 
@@ -76,22 +184,45 @@ One month of days to pick from, inside a popover or a sheet: the arrows by day a
 
 ### Check
 
-One thing on or off; `switch` when it acts at once.
+One thing on or off; `switch` when it acts at once. A `description` says under its words what turning it on does.
+
+A Field's `error` describes the Check, marks its input invalid, and turns the box's border red until the error clears.
 
 <Props of="Check" />
+
+`labelHidden` keeps the label as the accessible name while hiding its words and gap; the Check is as wide as its box, with the same input hit area.
 
 ### Choice
 
 One choice from a few options, all visible.
 
+A Field's `error` describes each option, marks its input invalid, and turns checkbox and radio borders red until the error clears.
+
 <Props of="Choice" />
+
+### SegmentedControl
+
+A few short values side by side on one grey track, as tall as a field, one of which is chosen: the format of an image, a unit, a size. It chooses a value and never switches between views, which is `Tabs`. It is one radio group with one Tab stop on the chosen value; the arrows move and choose. The chosen value is lifted on the surface with a control's edge, and every value keeps its weight and width, so choosing moves nothing. It is as wide as its values. Directly in a column it stands on the text edge; in a `Field` the field's label names it and its `name` is sent with the form.
+
+<Props of="SegmentedControl" />
+
+### Rating
+
+Stars from 1 to 5 to rate something, such as a visit: five large stars as one radio group. It is one Tab stop; the arrows move and choose, Space and Enter choose the star in focus, and Enter on the chosen star sends the form, as on any radio. Each star is named by its value ("3 von 5 Sternen"). A star is 56 px high and 44 to 96 px wide, so a thumb meets it on the phone, where the row still fits. A chosen star fills in the amber of a toggle that is on; amber is for the choice alone, so the stars under a pointer preview in neutral ink and the choice stays amber beneath them. A given rating in `readOnly` stays on the scale from 0 to 5. The `Field` around it gives the question, `required` (the form is not sent without stars), the hint (such as the reading "4 von 5 · Gut") and the error. With `readOnly` it shows a given rating as small stars in a line, one picture with its words; an average such as 4.2 fills part of a star.
+
+<Props of="Rating" />
+
+### DangerZone
+
+The deeds of a settings page that cannot be taken back, at its end: deleting, handing over, archiving for good. A frame with a thin edge in the colour of wrong, a row per deed with its title, a sentence of what it removes and that it cannot be undone, and its button at the end in the colour of wrong. Its frame ends the section it closes, so that section draws no line under it. Ask with `Dialog.confirm` before the deed acts.
+
+<Props of="DangerZone DangerItem" />
 
 ## Not in v2 yet
 
-- A time field: a time is an `Input` with a placeholder such as "09:00".
 - `DateInput` takes no `disabled`.
-- `Select` can dim single options (`SelectOption` `disabled`), but not the whole select.
-- A multiline `Input` with a `value` shows empty in the server's page until the page comes alive ([#4148](https://github.com/k2b-dev/cloud/issues/4148)).
+- An image cropper: `ImageInput` makes a square picture of the chosen file, or what its `transform` returns.
+- A template editor with a preview: until it ships, a field shows the v1 `TemplateEditor` in a `Dialog`.
 
 Until they ship, use the nearest part and write `// k2b-ui gap: …` at that place.
 
@@ -99,16 +230,16 @@ Until they ship, use the nearest part and write `// k2b-ui gap: …` at that pla
 
 ### Do
 
-- Put every control in a `Field` with a `label`; side by side in `Field.Row`, which stacks on the phone.
+- Put every control in a `Field`; give it a `label` unless the control names itself, and use `Field.Row` for fields side by side, which stack on the phone.
 - Put an error at its field, and a conflict in a `Notice` that names the deed.
-- End the form with a `Bar` right after the fields: "Abbrechen", then the save.
+- End a form with a page of its own in its pane's `foot`: "Abbrechen", then the save. Mark the foot with the page's main action `footFixed`, so it stays in reach on the phone. A short form whose save stays in reach on the phone may end in a plain `Bar` right after the fields instead.
 - Show `busy` while saving, and `disabled` while saving cannot work.
 
 ### Don't
 
 - Write a red line of your own under the form.
 - Mark required fields with a star; mark the optional ones.
-- Add a second primary button beside the head's primary.
+- Add a second filled button beside the page's one primary.
 - Confirm a form with `Workspace primary`.
 
 ## Next

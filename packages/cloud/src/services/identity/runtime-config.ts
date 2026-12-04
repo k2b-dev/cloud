@@ -1,9 +1,6 @@
-import type { SQL } from "bun";
 import { env } from "../../config/env";
 import { publicCloudOrigin } from "../../shared/app-url";
 import { get as getSetting } from "../settings";
-import { decryptValue } from "../settings/crypto";
-import { SETTINGS_MAP, validateSettingValue } from "../settings/defaults";
 import {
   CLOUD_INTERNAL_OAUTH_JWKS_PATH,
   CLOUD_INVOCATION_JWKS_PATH,
@@ -19,44 +16,10 @@ export type IdentityRuntimeConfig = {
   sessionJwksUrl: URL;
   invocationJwksUrl: URL;
   oauthJwksUrl: URL;
-  groupsAdmin: string[];
 };
 
 let cached: { value: IdentityRuntimeConfig; expiresAt: number } | null = null;
 let loading: Promise<IdentityRuntimeConfig> | null = null;
-
-const normalizeGroups = (value: unknown): string[] => {
-  if (!Array.isArray(value)) return ["admins"];
-  const groups = [
-    ...new Set(
-      value
-        .filter((item): item is string => typeof item === "string")
-        .map((item) => item.trim())
-        .filter(Boolean),
-    ),
-  ];
-  return groups.length > 0 ? groups : ["admins"];
-};
-
-/** Transaction-local admin groups for callers that already hold a connection.
- * Never fill the process/settings cache with an uncommitted setting.
- */
-export const readIdentityGroupsAdmin = async (db: SQL): Promise<readonly string[]> => {
-  const key = "freeipa.groups.admin";
-  const def = SETTINGS_MAP.get(key);
-  if (!def) throw new Error("Missing identity admin-group setting definition");
-  const [row] = await db<{ value: string }[]>`SELECT value FROM settings.entries WHERE key = ${key}`;
-  let groups: unknown = def.default;
-  if (row) {
-    try {
-      const validated = validateSettingValue(def, await decryptValue(row.value));
-      if (validated.ok) groups = validated.value;
-    } catch {
-      // Match the settings store's unreadable-row fallback without mutating the row.
-    }
-  }
-  return Object.freeze(normalizeGroups(groups));
-};
 
 const resolveCoreJwksUrl = (
   issuer: string,
@@ -97,7 +60,7 @@ export const resolveOAuthJwksUrl = (
 };
 
 const load = async (): Promise<IdentityRuntimeConfig> => {
-  const [appUrl, rawGroupsAdmin] = await Promise.all([getSetting<string>("app.url"), getSetting<unknown>("freeipa.groups.admin")]);
+  const appUrl = await getSetting<string>("app.url");
   const issuer = publicCloudOrigin(appUrl);
   if (env.NODE_ENV === "production" && new URL(issuer).protocol !== "https:") {
     throw new Error("Cloud identity issuer must use HTTPS in production");
@@ -107,7 +70,6 @@ const load = async (): Promise<IdentityRuntimeConfig> => {
     sessionJwksUrl: resolveSessionJwksUrl(issuer),
     invocationJwksUrl: resolveInvocationJwksUrl(issuer),
     oauthJwksUrl: resolveOAuthJwksUrl(issuer),
-    groupsAdmin: normalizeGroups(rawGroupsAdmin),
   };
 };
 

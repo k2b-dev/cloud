@@ -1,7 +1,7 @@
 import { Button, LocaleProvider, TextInput } from "@k2b/ui";
 import { createSignal, For, onCleanup } from "solid-js";
 import { render } from "solid-js/web";
-import type { DraftEditableContent, MailDraft } from "../../contracts";
+import { type DraftEditableContent, draftEditableContentInputSchema, type MailDraft } from "../../contracts";
 import MailTextEditor from "./MailTextEditor";
 import { createMailDraftSession } from "./mail-draft-session";
 
@@ -19,6 +19,8 @@ declare global {
     };
     /** Texts the tested copy actions wrote, recorded by the browser test in place of the system clipboard. */
     copiedTexts?: string[];
+    /** While on, every clock read stalls the thread for more than one 60 Hz frame, as a loaded machine would. */
+    stallClockReads?: (on: boolean) => void;
   }
 }
 
@@ -61,18 +63,20 @@ const main = async () => {
       rejectProposal: (body) => {
         const client = session.shared();
         if (!client) return false;
-        const clock = Date.now;
-        // Relative to the real clock: the stored proposal expires against it after a reload.
-        const start = clock();
-        let reads = 0;
-        Date.now = () => start + (reads++ ? 1000 : 0);
+        // Inject a synchronous compile failure to exercise proposal recovery, independent
+        // of the production work budget and device load. The real client owns all recovery.
+        const schema = draftEditableContentInputSchema.shape.body;
+        const parse = schema.parse;
+        schema.parse = () => {
+          throw new Error("Fixture: body compilation failed");
+        };
         try {
           client.edit({ ...client.content(), body });
           return false;
         } catch {
           return client.state().rejectedEdit !== null;
         } finally {
-          Date.now = clock;
+          schema.parse = parse;
         }
       },
     };

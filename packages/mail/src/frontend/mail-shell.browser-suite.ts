@@ -2,7 +2,7 @@ import { afterAll, beforeAll, test as bunTest, describe, expect, setDefaultTimeo
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { appAccentStyle } from "@k2b/cloud/ssr/app-appearance";
-import type { Browser, Locator, Page } from "playwright";
+import type { Browser, Locator, Logger, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { browserName, pageErrors as collectPageErrors, hoverInPlace, launchBrowser, settled, storedCookie } from "../../../ui/test/browser";
@@ -17,6 +17,15 @@ import { buildMessageDocument } from "./_components/mail-message-document";
 import { measureGeometry, measurements, measureStrip, tabsSelector } from "./mail-shell-metrics.browser-source";
 
 setDefaultTimeout(20_000);
+const recentOperations: string[] = [];
+let harnessStep = "idle";
+const operationLogger: Logger = {
+  isEnabled: (name) => name === "api",
+  log: (_name, _severity, message) => {
+    recentOperations.push(String(message));
+    if (recentOperations.length > 20) recentOperations.shift();
+  },
+};
 /**
  * Each case logs its start and its time. Bun lists passing cases only on a terminal, and a file timeout discards the
  * rest, so these lines name the case that ran and the slowest cases (#1966).
@@ -26,10 +35,31 @@ const test = (name: string, run: () => Promise<void> | void, timeout?: number) =
     name,
     async () => {
       const started = performance.now();
+      recentOperations.length = 0;
+      const diagnosis = setTimeout(
+        () => {
+          const pages = browser.contexts().flatMap((context) => context.pages());
+          console.error(
+            `[mail-shell] pending ${JSON.stringify({ name, harnessStep, recentOperations, urls: pages.map((page) => page.url()) })}`,
+          );
+          for (const page of pages)
+            void page
+              .evaluate(() => ({
+                step: document.documentElement.dataset.mailShellStep,
+                visibility: document.visibilityState,
+                fonts: document.fonts.status,
+                busy: Array.from(document.querySelectorAll('[aria-busy="true"]'), (element) => element.className),
+              }))
+              .then((state) => console.error(`[mail-shell] pending page ${JSON.stringify(state)}`))
+              .catch(() => undefined);
+        },
+        (timeout ?? 20_000) - 2000,
+      );
       console.info(`[mail-shell] start ${name}`);
       try {
         await run();
       } finally {
+        clearTimeout(diagnosis);
         console.info(`[mail-shell] end ${((performance.now() - started) / 1000).toFixed(1)} s ${name}`);
       }
     },
@@ -71,10 +101,10 @@ const ui = resolve(import.meta.dir, "../../../ui/dist");
 // the list rows, shaped with the fallback font after a late face arrives, until something restyles them.
 const fontPreloads = ["400", "500", "600"]
   .map((weight) => {
-    const file = new RegExp(`url\\(\\./fonts/(ibm-plex-sans-latin-${weight}-normal-[0-9a-f]+\\.woff2)\\)`).exec(
-      readFileSync(join(ui, "plex.css"), "utf8"),
+    const file = new RegExp(`url\\(\\./fonts/(onest-latin-${weight}-normal-[0-9a-f]+\\.woff2)\\)`).exec(
+      readFileSync(join(ui, "onest.css"), "utf8"),
     )?.[1];
-    if (!file) throw new Error(`The @k2b/ui Plex preset has no Latin IBM Plex Sans ${weight} face`);
+    if (!file) throw new Error(`The @k2b/ui Plex preset has no Latin Onest ${weight} face`);
     return `<link rel="preload" href="/ui/fonts/${file}" as="font" type="font/woff2" crossorigin>`;
   })
   .join("");
@@ -157,7 +187,7 @@ const pageHtml = (url: URL, cookieHeader: string | null = null) => {
     }),
   );
   // As in Cloud, the page owns the one workspace controller (its body marker), so workspaces do not install their own.
-  return `<!doctype html><html lang="${locale}" class="${theme}" style="--app-accent:#0f766e"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${fontPreloads}<link rel="stylesheet" href="/ui/plex.css"><link rel="stylesheet" href="/ui/tabler.css"><link rel="stylesheet" href="/mail-shell.css"><style>solid-client,solid-island{display:contents}</style><style>/* Like the Cloud shell on phones: the primary action is the round button beside the bottom bar, out of the head row. */@media not all and (min-width:48rem){.k2b-app-workspace__head-primary{position:fixed;z-index:11;right:12px;bottom:12px}}</style></head><body class="k2b-ui app-accent-scope" data-theme="${theme}" data-k2b-app-workspace-controller="global" style="margin:0;${appAccentStyle("#0f766e")}">${shell(url, html)}<script src="/mail-shell-controller.js"></script>${url.searchParams.has("navigation") ? '<button id="mailbox-navigation-test" style="position:fixed;bottom:12px;left:12px;z-index:12">Open mailbox navigation</button><script src="/mail-shell-navigation.js"></script>' : ""}<script type="module">
+  return `<!doctype html><html lang="${locale}" class="${theme}" style="--app-accent:#0f766e"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${fontPreloads}<link rel="stylesheet" href="/ui/onest.css"><link rel="stylesheet" href="/ui/tabler.css"><link rel="stylesheet" href="/mail-shell.css"><style>solid-client,solid-island{display:contents}</style><style>/* Like the Cloud shell on phones: the primary action is the round button beside the bottom bar, out of the head row. */@media not all and (min-width:48rem){.k2b-app-workspace__head-primary{position:fixed;z-index:11;right:12px;bottom:12px}}</style></head><body class="k2b-ui app-accent-scope" data-theme="${theme}" data-k2b-app-workspace-controller="global" style="margin:0;${appAccentStyle("#0f766e")}">${shell(url, html)}<script src="/mail-shell-controller.js"></script>${url.searchParams.has("navigation") ? '<button id="mailbox-navigation-test" style="position:fixed;bottom:12px;left:12px;z-index:12">Open mailbox navigation</button><script src="/mail-shell-navigation.js"></script>' : ""}<script type="module">
     import { measureGeometry, measurements, measureStrip, tabsSelector } from "/mail-shell-metrics.js";
     const geometry=()=>measureGeometry(measurements);
     const strip=()=>measureStrip(tabsSelector);
@@ -263,14 +293,12 @@ beforeAll(async () => {
             : withArrivedMails(mailboxData(target, stored, largeMailbox)),
         );
       }
-      // The person's list share and seen hints, kept per browser like Mail keeps them per person and mailbox.
-      if (url.pathname.endsWith("/workspace-preference") || url.pathname.endsWith("/workspace-preference/seen-hints")) {
+      // The person's list share, kept per browser like Mail keeps it per person and mailbox.
+      if (url.pathname.endsWith("/workspace-preference")) {
         const target = new URL(request.headers.get("referer") ?? boxPath, server.url);
         const current = mailboxData(target, storedWorkspace(request.headers.get("cookie"))).workspacePreference;
-        const body: { listShare?: number | null; hintId?: MailWorkspacePreference["seenHints"][number] } = await request.json();
-        const next = url.pathname.endsWith("/seen-hints")
-          ? { ...current, seenHints: [...new Set([...current.seenHints, body.hintId!])] }
-          : { ...current, listShare: body.listShare ?? null };
+        const body: { listShare?: number | null } = await request.json();
+        const next = { ...current, listShare: body.listShare ?? null };
         return Response.json(next, {
           headers: { "set-cookie": `${WORKSPACE_COOKIE}=${encodeURIComponent(JSON.stringify(next))}; Path=/` },
         });
@@ -358,6 +386,7 @@ const pinPageClock = (at: number) => {
   globalThis.Date = PinnedDate as DateConstructor;
 };
 const ready = async (page: Page) => {
+  harnessStep = "ready: bootstrap measurements";
   try {
     // The page sets this only after its required SSR/hydrated frames and measurements.
     // Cold WebKit takes about eight seconds to prepare its first styled/hydrated page.
@@ -381,10 +410,13 @@ const ready = async (page: Page) => {
       { cause: error },
     );
   }
+  harnessStep = "ready: workspace commit";
   await page.waitForFunction(
     () => !Array.from(document.querySelectorAll(".k2b-app-workspace__main")).some((main) => main.getAttribute("aria-busy") === "true"),
   );
+  harnessStep = "ready: layout settled";
   await settled(page);
+  harnessStep = "ready: complete";
 };
 /** An invented 48 × 36 gradient that stands in for every attachment photo. */
 const photoPng =
@@ -404,12 +436,14 @@ const open = async (
   /** Runs before the first navigation, for example to delay some responses. */
   prepare?: (page: Page) => Promise<void>,
 ) => {
+  harnessStep = "open: browser context";
   const context = await browser.newContext({
     viewport: { width, height },
     isMobile: width === 390,
     hasTouch: width === 390,
     timezoneId: "UTC",
     reducedMotion: motion,
+    logger: operationLogger,
   });
   await context.addInitScript(pinPageClock, Date.parse(MAIL_SHELL_NOW));
   const page = await context.newPage();
@@ -435,6 +469,7 @@ const open = async (
   }
 };
 const close = async (page: Page) => {
+  harnessStep = "close: browser context";
   try {
     expect(pageErrors.get(page), "No page errors, including live connections").toEqual([]);
   } finally {
@@ -720,30 +755,6 @@ export const defineMailShellTests = (part: MailShellPart, screenshots: string | 
               await close(page);
             }
           });
-
-      for (const width of [1440, 390])
-        test(`F9 at ${width}: the moved filters show once at the button, move nothing, and Show filters opens them`, async () => {
-          const page = await open(`${boxPath}?folder=Filed1&hints=filters-moved`, width, width === 390 ? 844 : 900);
-          try {
-            const hint = page.locator(".k2b-moved-hint");
-            await hint.waitFor({ state: "visible" });
-            expect(await hint.textContent()).toContain("The filters are here now. The views stay as tabs.");
-            // The hint floats: the server frame, with the hint's room nowhere, equals the page with the hint.
-            const recorded = JSON.parse((await page.locator("html").getAttribute("data-server-geometry"))!) as Frame;
-            expect(await geometry(page)).toEqual(recorded);
-            const seen = page.waitForRequest((request) => request.url().endsWith("/workspace-preference/seen-hints"));
-            await hint.getByRole("button", { name: "Show filters" }).click();
-            expect((await seen).postDataJSON()).toEqual({ hintId: "filters-moved" });
-            await page.getByRole("menuitem", { name: /More filters/ }).waitFor({ state: "visible" });
-            await page.keyboard.press("Escape");
-            await page.reload();
-            await ready(page);
-            await settled(page);
-            expect(await hint.count()).toBe(0);
-          } finally {
-            await close(page);
-          }
-        });
 
       test("F9: reload and traversal keep the same scoped search on the filter button", async () => {
         const expression: MailSearchExpression = {
@@ -1456,6 +1467,13 @@ export const defineMailShellTests = (part: MailShellPart, screenshots: string | 
             expect(await first.getAttribute("aria-current")).toBe("page");
             expect(await first.textContent()).toBe("All");
             const entries = Object.entries(viewCounts).filter(([id]) => id !== "send_problems");
+            // a tab's words as a person reads them: the width its count reserves is hidden from everyone
+            const shownText = (link: Locator) =>
+              link.evaluate((element) => {
+                const shown = element.cloneNode(true) as Element;
+                for (const hidden of shown.querySelectorAll('[aria-hidden="true"]')) hidden.remove();
+                return shown.textContent;
+              });
             for (const [id, count] of entries) {
               const href = `${path}?view=${id}`;
               let link = tabs(page).locator(`a[href="${href}"]`);
@@ -1463,9 +1481,9 @@ export const defineMailShellTests = (part: MailShellPart, screenshots: string | 
                 await tabs(page).getByRole("button", { name: /More/ }).click();
                 // Dropdown document links carry the menuitem role themselves.
                 link = page.locator(`[role="menuitem"][href="${href}"]`);
-                expect(await link.textContent()).toMatch(new RegExp(`${count}$`));
+                expect(await shownText(link)).toMatch(new RegExp(`${count}$`));
                 await page.keyboard.press("Escape");
-              } else expect(await link.textContent()).toMatch(new RegExp(`${count}$`));
+              } else expect(await shownText(link)).toMatch(new RegExp(`${count}$`));
             }
             expect(await page.locator(".k2b-app-workspace .k2b-paper").count()).toBe(0);
           } finally {
@@ -1913,36 +1931,6 @@ export const defineMailShellTests = (part: MailShellPart, screenshots: string | 
           }
         });
 
-      test("F2: V, which switched the view, shows once at the handle that the list's width decides", async () => {
-        const page = await open(`${boxPath}?conversation=Conv02&hints=density-by-width`, 1440, 900);
-        try {
-          const hint = page.locator(".k2b-moved-hint");
-          await page.locator("[data-mail-reader-heading]").focus();
-          await settled(page);
-          const before = await split(page);
-          const seen = page.waitForRequest((request) => request.url().endsWith("/workspace-preference/seen-hints"));
-          await page.keyboard.press("v");
-          await hint.waitFor({ state: "visible" });
-          expect(await hint.textContent()).toContain("The list's width decides how it shows. Drag here.");
-          // The hint stands beside the handle and moves nothing.
-          const handle = (await page.locator(".mail-list-handle").boundingBox())!;
-          const shown = (await hint.boundingBox())!;
-          expect(shown.x).toBeGreaterThanOrEqual(handle.x + handle.width - 1);
-          expect(await split(page)).toEqual(before);
-          await hint.getByRole("button", { name: "Got it" }).click();
-          expect((await seen).postDataJSON()).toEqual({ hintId: "density-by-width" });
-          await hint.waitFor({ state: "hidden" });
-          await page.reload();
-          await ready(page);
-          await page.locator("[data-mail-reader-heading]").focus();
-          await page.keyboard.press("v");
-          await settled(page);
-          expect(await hint.count()).toBe(0);
-        } finally {
-          await close(page);
-        }
-      });
-
       test("views: the day's done line above the list", async () => {
         const page = await open(`${boxPath}?done=19,14`, 1440, 900);
         try {
@@ -1960,7 +1948,7 @@ export const defineMailShellTests = (part: MailShellPart, screenshots: string | 
         try {
           const done = page.locator("[data-mail-all-done]");
           await done.waitFor({ state: "visible" });
-          expect(await done.getByRole("link").getAttribute("href")).toBe("/app/mail/Box001/automations/log");
+          expect(await done.getByRole("link").getAttribute("href")).toBe("/app/mail/Box001/code?history=1");
           expect(await page.locator("[data-mail-list-count]").count()).toBe(0);
           if (screenshots) await page.screenshot({ path: join(screenshots, "views-all-done-light-1440.png") });
         } finally {
@@ -2574,7 +2562,7 @@ export const defineMailShellTests = (part: MailShellPart, screenshots: string | 
             const page = await open(`${boxPath}`, width, height, "reduce", async (page) => {
               await page.route(/\.woff2(\?|$)/, async (route) => {
                 // The text font late, the icon font later: the Events tab's icon then widens after the head settled.
-                await new Promise((done) => setTimeout(done, route.request().url().includes("ibm-plex") ? 300 : 700));
+                await new Promise((done) => setTimeout(done, route.request().url().includes("onest-") ? 300 : 700));
                 await route.continue();
               });
             });
@@ -2921,26 +2909,6 @@ export const defineMailShellTests = (part: MailShellPart, screenshots: string | 
             await page.keyboard.press("Escape");
             await note.locator("textarea").waitFor({ state: "detached" });
             if (screenshots) await page.screenshot({ path: join(screenshots, `notes-light-1440.png`) });
-          } finally {
-            await close(page);
-          }
-        });
-
-        test("hint: once at the chip row, where notes and the details went; Got it stores it as seen", async () => {
-          const page = await open(`${boxPath}?conversation=Conv01&hints=reader-head-moved`, 1440, 900);
-          try {
-            const hint = page.locator(".k2b-moved-hint:popover-open");
-            await hint.waitFor();
-            expect(await hint.textContent()).toContain("Notes are now in the timeline, everything else is here in the head.");
-            const seen = page.waitForRequest(
-              (request) => request.method() === "PUT" && request.url().endsWith("/workspace-preference/seen-hints"),
-            );
-            await page.route("**/workspace-preference/seen-hints", (route) =>
-              route.fulfill({ json: { listShare: null, seenHints: ["reader-head-moved"] } }),
-            );
-            await hint.getByRole("button", { name: "Got it" }).click();
-            expect((await seen).postDataJSON()).toEqual({ hintId: "reader-head-moved" });
-            await hint.waitFor({ state: "detached" });
           } finally {
             await close(page);
           }
@@ -3627,7 +3595,8 @@ export const defineMailShellTests = (part: MailShellPart, screenshots: string | 
             const message = page.locator('[data-mail-message-id="Msg001"]');
             await message.locator("[data-mail-message-header]").click({ button: "right" });
             await page.locator(contextMenu).getByRole("menuitem", { name: "Copy message Cloud ID" }).click();
-            await page.getByText("Message Cloud ID copied").waitFor();
+            // The toast itself: its screen-reader line in the live region carries the same words a moment later.
+            await page.locator("[data-k2b-toast-container] .k2b-toast", { hasText: "Message Cloud ID copied" }).waitFor();
 
             await page.getByRole("button", { name: "More conversation actions" }).click();
             await page.locator(dropdown).getByRole("menuitem", { name: "Copy conversation Cloud ID" }).click();

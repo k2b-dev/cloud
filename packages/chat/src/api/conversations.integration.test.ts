@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, expect, setDefaultTimeout, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { UserSchema } from "@k2b/cloud/contracts";
 import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
@@ -7,6 +7,7 @@ import { serviceAccountCredentials, toPgTextArray, toPgUuidArray } from "@k2b/cl
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../scripts/fixtures/test-short-id";
 import { chatCapabilities } from "../capabilities";
@@ -103,11 +104,11 @@ suite("chat conversations, people, and directory groups", () => {
       SELECT id, ${row.id}::uuid FROM auth.users WHERE id = ANY(${toPgUuidArray(ids)}::uuid[])`;
     return row.id;
   };
-  const bulkUsers = async (count: number) => {
+  const bulkUsers = async (count: number, tracked = trackedUsers) => {
     const prefix = `chat-bulk-${crypto.randomUUID()}`;
     const rows = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name)
       SELECT ${prefix} || '-' || i, 'local', 'user', 'Person ' || lpad(i::text, 4, '0') FROM generate_series(1, ${count}) i RETURNING id`;
-    trackedUsers.push(...rows.map((row) => row.id));
+    tracked.push(...rows.map((row) => row.id));
     return rows.map((row) => row.id);
   };
   const bulkAgents = async (count: number) => {
@@ -222,13 +223,15 @@ suite("chat conversations, people, and directory groups", () => {
       await sql`DELETE FROM audit.events WHERE target_id = ${id} OR actor_uid = ${id} OR metadata->>'serviceAccountId' = ${id}`;
       await sql`DELETE FROM auth.service_accounts WHERE id = ${id}::uuid`;
     }
-    if (users.length) {
-      await sql`DELETE FROM chat.account_prefs WHERE principal_type = 'user' AND principal_id = ANY(${toPgUuidArray(users)}::uuid[])`;
-      await sql`DELETE FROM events.outbox WHERE app_id = 'chat' AND ordering_key = ANY(${toPgTextArray(users.map((id) => "p:" + id))}::text[])`;
-      await sql`DELETE FROM audit.events WHERE actor_user_id = ANY(${toPgUuidArray(users)}::uuid[]) OR target_id = ANY(${toPgTextArray(users)}::text[])`;
-      for (let start = 0; start < users.length; start += 500)
-        await sql`DELETE FROM auth.users WHERE id = ANY(${toPgUuidArray(users.slice(start, start + 500))}::uuid[])`;
-    }
+    await deleteUsers(users);
+  };
+  const deleteUsers = async (users: string[]) => {
+    if (!users.length) return;
+    await sql`DELETE FROM chat.account_prefs WHERE principal_type = 'user' AND principal_id = ANY(${toPgUuidArray(users)}::uuid[])`;
+    await sql`DELETE FROM events.outbox WHERE app_id = 'chat' AND ordering_key = ANY(${toPgTextArray(users.map((id) => "p:" + id))}::text[])`;
+    await sql`DELETE FROM audit.events WHERE actor_user_id = ANY(${toPgUuidArray(users)}::uuid[]) OR target_id = ANY(${toPgTextArray(users)}::text[])`;
+    for (let start = 0; start < users.length; start += 500)
+      await sql`DELETE FROM auth.users WHERE id = ANY(${toPgUuidArray(users.slice(start, start + 500))}::uuid[])`;
   };
   afterEach(cleanup);
 
@@ -903,50 +906,95 @@ suite("chat conversations, people, and directory groups", () => {
     expect(first.items[0]?.id).toBe(chats[51]!.shortId);
   });
 
-  test("pages direct members and rejects adding participant 5,001", async () => {
-    const owner = await user();
-    const headers = await cookie(owner);
-    const chat = await fixture(owner);
-    const directIds: string[] = [];
-    for (let i = 0; i < 101; i++) {
-      const id = await user();
-      directIds.push(id);
-      await grant(chat.id, id, "write", owner);
-    }
-    const path = `/${chat.shortId}/members`;
-    const first = MemberPageSchema.parse(await (await request(headers, path)).json());
-    expect(first.items).toHaveLength(100);
-    const second = MemberPageSchema.parse(await (await request(headers, `${path}?cursor=${first.nextCursor}`)).json());
-    expect(second.items).toHaveLength(2);
-    expect(second.nextCursor).toBeNull();
-    expect(new Set([...first.items, ...second.items].map((member) => member.accessId)).size).toBe(102);
-    const ids = await bulkUsers(4897);
-    const capGroups: string[] = [];
-    for (let start = 0; start < ids.length; start += 500) {
-      const groupId = await group(ids.slice(start, start + 500));
-      capGroups.push(groupId);
-      await groupGrant(chat, groupId, owner);
-    }
-    const last = await user();
-    const reached = await request(headers, path, "POST", { members: [{ type: "user", userId: last }] });
-    expect(reached.status).toBe(200);
-    expect(ConversationSchema.parse(await (await request(headers, `/${chat.shortId}`)).json()).memberCount).toBe(5000);
-    const newcomer = await user();
-    const before = await sql`SELECT a.id FROM auth.access a WHERE a.user_id = ${newcomer}::uuid`;
-    const added = await request(headers, path, "POST", { members: [{ type: "user", userId: newcomer }] });
-    expect(added.status).toBe(400);
-    expect((await added.json()).message).toBe("A chat can have at most 5,000 members.");
-    expect(await sql`SELECT a.id FROM auth.access a WHERE a.user_id = ${newcomer}::uuid`).toEqual(before);
-    expect(ConversationSchema.parse(await (await request(headers, `/${chat.shortId}`)).json()).memberCount).toBe(5000);
-    const additional = await group([...directIds, last, newcomer]);
-    const beforeCreation = await sql`SELECT id FROM chat.conversations WHERE created_by_id = ${owner}::uuid ORDER BY id`;
-    const createOverLimit = await request(headers, "", "POST", {
-      members: [...capGroups, additional].map((groupId) => ({ type: "group", groupId })),
+  // Directory writes and cascades publish identity events for thousands of people. Keep that fixture work in
+  // this block's setup/teardown hooks: Bun counts afterEach toward the request test's 30 s (#4589, #5417).
+  // Set-based writes retain the real constraints and triggers; statement budgets prevent per-person setup returning.
+  describe("the 5,000-member cap", () => {
+    const capPeople: string[] = [];
+    const capGroups = Array.from({ length: 10 }, () => crypto.randomUUID());
+    let directIds: string[] = [];
+    let directAccessIds: string[] = [];
+    let groupAccessIds: string[] = [];
+    let meter: Awaited<ReturnType<typeof meterSql>>;
+    beforeAll(async () => {
+      meter = await meterSql();
+      const statements = await meter.during(async () => {
+        directIds = await bulkUsers(101, capPeople);
+        const ids = await bulkUsers(4897, capPeople);
+        await sql.begin(async (db) => {
+          await db`INSERT INTO auth.groups (id, cn, provider, name)
+            SELECT id, 'chat-' || id::text, 'local', 'Team ' || id::text
+            FROM unnest(${toPgUuidArray(capGroups)}::uuid[]) AS g(id)`;
+          await db`INSERT INTO auth.user_groups_v2 (user_id, group_id)
+            SELECT id, (${toPgUuidArray(capGroups)}::uuid[])[((i - 1) / 500 + 1)::int]
+            FROM unnest(${toPgUuidArray(ids)}::uuid[]) WITH ORDINALITY AS u(id, i)`;
+          const grants = await db<{ id: string; user_id: string | null }[]>`INSERT INTO auth.access (user_id, group_id, permission)
+            SELECT id, NULL::uuid, 'write'::auth.permission_level FROM unnest(${toPgUuidArray(directIds)}::uuid[]) AS u(id)
+            UNION ALL SELECT NULL::uuid, id, 'write'::auth.permission_level FROM unnest(${toPgUuidArray(capGroups)}::uuid[]) AS g(id)
+            RETURNING id, user_id`;
+          directAccessIds = grants.filter((row) => row.user_id !== null).map((row) => row.id);
+          groupAccessIds = grants.filter((row) => row.user_id === null).map((row) => row.id);
+          trackedAccessIds.push(...grants.map((row) => row.id));
+        });
+      });
+      expect(statements).toHaveLength(7);
+      expect(directAccessIds).toHaveLength(101);
+      expect(groupAccessIds).toHaveLength(10);
     });
-    // The owner plus 4,897 grouped people and 103 additional people exceeds the cap.
-    expect(createOverLimit.status).toBe(400);
-    expect((await createOverLimit.json()).message).toBe("A chat can have at most 5,000 members.");
-    expect(await sql`SELECT id FROM chat.conversations WHERE created_by_id = ${owner}::uuid ORDER BY id`).toEqual(beforeCreation);
+    afterAll(async () => {
+      await sql`DELETE FROM auth.groups WHERE id = ANY(${toPgUuidArray(capGroups)}::uuid[])`;
+      await meter?.close();
+      await deleteUsers(capPeople.splice(0));
+    });
+    test("pages direct members and rejects adding participant 5,001", async () => {
+      const owner = await user();
+      const headers = await cookie(owner);
+      const chat = await fixture(owner);
+      const directStatements = await meter.during(async () => {
+        await sql.begin(async (db) => {
+          await db`INSERT INTO chat.conversation_access (conversation_id, access_id, role, added_by_type, added_by_id)
+            SELECT ${chat.id}::uuid, id, 'member', 'user', ${owner}::uuid
+            FROM unnest(${toPgUuidArray(directAccessIds)}::uuid[]) AS a(id)`;
+          await db`INSERT INTO chat.participants (principal_type, principal_id, conversation_id, origin, joined_seq)
+            SELECT 'user', id, ${chat.id}::uuid, 'direct', 0 FROM unnest(${toPgUuidArray(directIds)}::uuid[]) AS u(id)`;
+          await db`UPDATE chat.conversations SET member_count = member_count + ${directIds.length} WHERE id = ${chat.id}::uuid`;
+        });
+      });
+      expect(directStatements).toHaveLength(5);
+      const path = `/${chat.shortId}/members`;
+      const first = MemberPageSchema.parse(await (await request(headers, path)).json());
+      expect(first.items).toHaveLength(100);
+      const second = MemberPageSchema.parse(await (await request(headers, `${path}?cursor=${first.nextCursor}`)).json());
+      expect(second.items).toHaveLength(2);
+      expect(second.nextCursor).toBeNull();
+      expect(new Set([...first.items, ...second.items].map((member) => member.accessId)).size).toBe(102);
+      const groupStatements = await meter.during(async () => {
+        await sql`INSERT INTO chat.conversation_access (conversation_id, access_id, role, added_by_type, added_by_id)
+          SELECT ${chat.id}::uuid, id, 'member', 'user', ${owner}::uuid
+          FROM unnest(${toPgUuidArray(groupAccessIds)}::uuid[]) AS a(id)`;
+      });
+      expect(groupStatements).toHaveLength(1);
+      const last = await user();
+      const reached = await request(headers, path, "POST", { members: [{ type: "user", userId: last }] });
+      expect(reached.status).toBe(200);
+      expect(ConversationSchema.parse(await (await request(headers, `/${chat.shortId}`)).json()).memberCount).toBe(5000);
+      const newcomer = await user();
+      const before = await sql`SELECT a.id FROM auth.access a WHERE a.user_id = ${newcomer}::uuid`;
+      const added = await request(headers, path, "POST", { members: [{ type: "user", userId: newcomer }] });
+      expect(added.status).toBe(400);
+      expect((await added.json()).message).toBe("A chat can have at most 5,000 members.");
+      expect(await sql`SELECT a.id FROM auth.access a WHERE a.user_id = ${newcomer}::uuid`).toEqual(before);
+      expect(ConversationSchema.parse(await (await request(headers, `/${chat.shortId}`)).json()).memberCount).toBe(5000);
+      const additional = await group([...directIds, last, newcomer]);
+      const beforeCreation = await sql`SELECT id FROM chat.conversations WHERE created_by_id = ${owner}::uuid ORDER BY id`;
+      const createOverLimit = await request(headers, "", "POST", {
+        members: [...capGroups, additional].map((groupId) => ({ type: "group", groupId })),
+      });
+      // The owner plus 4,897 grouped people and 103 additional people exceeds the cap.
+      expect(createOverLimit.status).toBe(400);
+      expect((await createOverLimit.json()).message).toBe("A chat can have at most 5,000 members.");
+      expect(await sql`SELECT id FROM chat.conversations WHERE created_by_id = ${owner}::uuid ORDER BY id`).toEqual(beforeCreation);
+    });
   });
 
   test("attributes delegated creations to the acting account while granting the person access", async () => {

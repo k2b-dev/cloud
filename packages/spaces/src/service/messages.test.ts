@@ -5,11 +5,9 @@ import { checkSpacesMessages, localizeSpacesError, spacesApiErrorMessage, spaces
 describe("Spaces messages", () => {
   test("keeps catalogs complete and falls back from regional German locales", () => {
     expect(checkSpacesMessages()).toEqual([]);
-    expect(spacesMessages("de-CH").widgetTitle).toBe("Heute");
-    expect(spacesMessages("de-CH").widgetSpaceTitle({ space: "Team" })).toBe("Heute · Team");
-    expect(spacesMessages("en").widgetSpaceTitle({ space: "Team" })).toBe("Today · Team");
+    expect(spacesMessages("de-CH").widgetToday).toBe("heute");
     expect(spacesMessages("de-CH").starterInProgress).toBe("In Arbeit");
-    expect(spacesMessages("fr").widgetTitle).toBe("Today");
+    expect(spacesMessages("fr").widgetToday).toBe("today");
   });
 
   test("localizes errors from stable codes and statuses", () => {
@@ -32,5 +30,14 @@ describe("Spaces messages", () => {
     ]);
     expect(english).toBe("The requested Spaces resource was not found");
     expect(german).toBe("Die angeforderte Spaces-Ressource wurde nicht gefunden");
+  });
+
+  test("names an unsupported invitation time zone instead of hiding the parser failure", () => {
+    expect(spacesApiErrorMessage(400, "de-CH", "Unsupported calendar time zone: Custom Partner Time")).toBe(
+      "Die Kalender-Zeitzone wird nicht unterstützt: Custom Partner Time",
+    );
+    expect(spacesApiErrorMessage(400, "en", "Unsupported calendar time zone: Custom Partner Time")).toBe(
+      "Unsupported calendar time zone: Custom Partner Time",
+    );
   });
 });

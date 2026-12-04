@@ -1,5 +1,6 @@
 import { type DateContext, dates } from "@k2b/stdlib";
 import { For, Show } from "solid-js";
+import { hexColor } from "@/frontend/lib/color";
 import {
   CALENDAR_LIST_DAYS,
   type CalendarLookup,
@@ -7,22 +8,22 @@ import {
   itemColor,
   itemKey,
   itemTitle,
-  type SourcedCalendarItem,
+  type ShownCalendarItem,
   shiftDateKey,
 } from "./calendar-model";
 import { useCalendarViewMessages } from "./messages";
 
 type Props = {
   date: string;
-  items: readonly SourcedCalendarItem[];
+  items: readonly ShownCalendarItem[];
   lookup: CalendarLookup;
   today: string;
   selectedKey?: string;
   dateConfig?: DateContext;
-  onOpen: (item: SourcedCalendarItem, anchor: HTMLElement) => void;
+  onOpen: (item: ShownCalendarItem, anchor: HTMLElement) => void;
 };
 
-type Row = { item: SourcedCalendarItem; sort: number; time: string; end: string | null };
+type Row = { item: ShownCalendarItem; sort: number; time: string; end: string | null };
 
 /** The 14 days from the list's date, day by day: today always, other days only when they have something. */
 export default function AgendaList(props: Props) {
@@ -91,7 +92,7 @@ export default function AgendaList(props: Props) {
                         data-kind={row.item.type}
                         data-selected={props.selectedKey === itemKey(row.item) ? "true" : undefined}
                         data-cancelled={row.item.type !== "deadline" && row.item.status === "cancelled" ? "true" : undefined}
-                        style={{ "--spaces-calendar-color": itemColor(row.item, found()?.calendar) }}
+                        style={{ "--spaces-calendar-color": hexColor(itemColor(row.item, found()?.calendar)) }}
                         onClick={(event) => props.onOpen(row.item, event.currentTarget)}
                       >
                         <span class="spaces-calendar-agenda__time">

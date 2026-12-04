@@ -18,6 +18,18 @@
   font: var(--k2-t-row);
   color: var(--k2-text);
 }
+/* to whom: the parts of the head (a symbol, the word "An") keep their width; only the last one before the end (the
+   recipient) gives way and is cut with "…" */
+.k2-ui .k2-composer-head > :not(.k2-composer-head-end) {
+  flex: none;
+}
+.k2-ui .k2-composer-head > :nth-last-child(1 of :not(.k2-composer-head-end)) {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .k2-ui .k2-composer-head-end {
   display: flex;
   align-items: center;
@@ -74,4 +86,77 @@
   height: var(--k2-h-control-small);
   padding: 0;
   color: var(--k2-muted);
+}
+
+/* The band (cloud-dev/mail-composer-v4 v2): the whole width of its column, no frame and no round edge, on the column's
+   text edge. A line under the head, under the composer, and above the foot; no shadow. The text is larger and has
+   room; the composer grows with it and the foot stays at the bottom of the view while the text runs below it. */
+.k2-ui .k2-composer[data-variant="band"] {
+  margin: 0;
+  border: 0;
+  border-bottom: 1px solid var(--k2-line);
+  border-radius: 0;
+}
+.k2-ui .k2-composer[data-variant="band"] .k2-composer-head {
+  min-height: var(--k2-h-status);
+  padding: 6px calc(var(--k2-edge) - 8px) 6px var(--k2-edge);
+  border-bottom: 1px solid var(--k2-line-subtle);
+}
+.k2-ui .k2-composer[data-variant="band"] .k2-composer-write {
+  gap: 20px;
+  padding: 20px var(--k2-edge) 12px;
+  font-size: 15.5px;
+  line-height: 26px;
+}
+/* At rest the band keeps the room of six lines to write in that the open band gives its text (an app's editor in
+   `children` takes the same), so opening moves neither the signature nor anything below; the whole room starts it. */
+.k2-ui .k2-composer[data-variant="band"] .k2-composer-start {
+  display: flex;
+  align-items: flex-start;
+  min-height: calc(6 * 26px);
+}
+/* The band is the field: the caret shows where one writes, and a ring around the text would draw a box inside it
+   (mockup v4). Only the text loses its ring; every control in the band keeps its own. */
+.k2-ui .k2-composer[data-variant="band"] .k2-composer-write [contenteditable="true"]:focus-visible {
+  outline: none;
+}
+.k2-ui .k2-composer[data-variant="band"] .k2-composer-signature {
+  margin-top: 0;
+  font-size: 14px;
+  line-height: 22px;
+}
+/* the foot stays above a phone's keyboard too: Composer.tsx raises it by what the keyboard covers */
+.k2-ui .k2-composer[data-variant="band"] .k2-composer-foot {
+  position: sticky;
+  bottom: var(--composer-keyboard, 0px);
+  z-index: 1;
+  height: var(--k2-h-head);
+  padding: 0 var(--k2-edge) 0 calc(var(--k2-edge) - 6px);
+  border-top: 1px solid var(--k2-line);
+  background: var(--k2-surface);
+}
+/* the tools a step larger where there is room; a phone's foot keeps the small ones beside Send */
+@media (min-width: 768px) {
+  .k2-ui .k2-composer[data-variant="band"] .k2-composer-foot .k2-btn[data-icon-only] {
+    width: var(--k2-h-control);
+    height: var(--k2-h-control);
+  }
+}
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-composer[data-variant="band"] .k2-composer-head {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  /* the recipient takes the rest of the first row; the sender, Cc and Bcc the second */
+  .k2-ui .k2-composer[data-variant="band"] .k2-composer-head > :nth-last-child(1 of :not(.k2-composer-head-end)) {
+    flex: 1 1 0;
+  }
+  .k2-ui .k2-composer[data-variant="band"] .k2-composer-head-end {
+    flex-basis: 100%;
+    margin-left: -8px;
+  }
+  .k2-ui .k2-composer[data-variant="band"] .k2-composer-write {
+    padding-top: 16px;
+    font-size: 16px;
+  }
 }

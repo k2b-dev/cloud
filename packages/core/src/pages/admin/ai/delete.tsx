@@ -8,8 +8,9 @@ import {
   aiModelSupportsSlot,
   aiReplacementProblem,
 } from "@k2b/cloud/shared";
-import { Button, dialogCore, NoticeCard, PanelDialog, Placeholder, panelDialogOptions, RichSelect, Switch, useLocale } from "@k2b/ui";
-import { createResource, createSignal, For, Show } from "solid-js";
+import { mutation, query } from "@k2b/stdlib/solid";
+import { Button, Check, Dialog, Failed, Field, Loading, Notice, Row, Section, Select, useLocale } from "@k2b/ui/v2";
+import { createSignal, For, Show } from "solid-js";
 import { aiAreaHref } from "./area";
 import { aiAdminApi, readAiAdmin, reloadAiArea } from "./client";
 import { aiAreaMessages } from "./messages";
@@ -54,18 +55,22 @@ const mergeUsage = (all: AiModelUsage[]): AiModelUsage =>
     emptyUsage(),
   );
 
-const loadCatalog = async (target: AiDeleteTarget, t: AiAreaMessages): Promise<Catalog> => {
+const loadCatalog = async (target: AiDeleteTarget, t: AiAreaMessages, abortSignal: AbortSignal): Promise<Catalog> => {
   const [providers, models, overview] = await Promise.all([
-    aiAdminApi.providers.$get().then((response) => readAiAdmin<{ providers: AiProvider[] }>(response, t.loadFailed)),
-    aiAdminApi.models.$get().then((response) => readAiAdmin<{ models: AiModel[] }>(response, t.loadFailed)),
+    aiAdminApi.providers
+      .$get(undefined, { init: { signal: abortSignal } })
+      .then((response) => readAiAdmin<{ providers: AiProvider[] }>(response, t.loadFailed)),
+    aiAdminApi.models
+      .$get(undefined, { init: { signal: abortSignal } })
+      .then((response) => readAiAdmin<{ models: AiModel[] }>(response, t.loadFailed)),
     aiAdminApi.overview
-      .$get()
+      .$get(undefined, { init: { signal: abortSignal } })
       .then((response) => readAiAdmin<{ assignments: Record<AiModelSlot, { variantId: string | null }> }>(response, t.loadFailed)),
   ]);
   const details = await Promise.all(
     models.models.map((model) =>
       aiAdminApi.models[":id"]
-        .$get({ param: { id: model.id } })
+        .$get({ param: { id: model.id } }, { init: { signal: abortSignal } })
         .then((response) => readAiAdmin<AiModel & { variants: AiModelVariant[] }>(response, t.loadFailed)),
     ),
   );
@@ -75,8 +80,8 @@ const loadCatalog = async (target: AiDeleteTarget, t: AiAreaMessages): Promise<C
     (target.kind === "variant" ? [target.model.id] : target.kind === "model" ? [target.model.id] : affectedModels).map(async (id) => ({
       modelId: id,
       usage: await (target.kind === "variant"
-        ? aiAdminApi.variants[":id"].usage.$get({ param: { id: target.variant.id } })
-        : aiAdminApi.models[":id"].usage.$get({ param: { id } })
+        ? aiAdminApi.variants[":id"].usage.$get({ param: { id: target.variant.id } }, { init: { signal: abortSignal } })
+        : aiAdminApi.models[":id"].usage.$get({ param: { id } }, { init: { signal: abortSignal } })
       ).then((response) => readAiAdmin<AiModelUsage>(response, t.loadFailed)),
     })),
   );
@@ -91,53 +96,62 @@ const loadCatalog = async (target: AiDeleteTarget, t: AiAreaMessages): Promise<C
   };
 };
 
-/** B4: everything a delete changes, a replacement for every slot it fills, and the switch that moves references. */
-function DeleteDialog(props: { target: AiDeleteTarget; close: () => void; setDismissHandler: (handler: () => void) => void }) {
+/**
+ * B4: everything a delete changes, a replacement for every slot it fills, and the switch that moves references. The
+ * dialog is the screen's: it opens with a target and reads the catalog while open.
+ */
+export function DeleteDialog(props: { target: AiDeleteTarget | null; onClose: () => void }) {
   const locale = useLocale();
   const t = () => aiAreaMessages.resolve([locale()]).t;
-  const [catalog, { refetch }] = createResource(() => loadCatalog(props.target, t()));
+  const catalog = query.create({
+    source: () => props.target,
+    enabled: () => props.target !== null,
+    load: async (target, { abortSignal }) => (target ? loadCatalog(target, t(), abortSignal) : undefined),
+  });
+  const refetch = catalog.refresh;
   const [replacements, setReplacements] = createSignal<Partial<Record<AiModelSlot, string>>>({});
   const [retarget, setRetarget] = createSignal(true);
   const [retargetTo, setRetargetTo] = createSignal<string | null>(null);
-  const [busy, setBusy] = createSignal(false);
+  const busy = () => confirmMutation.loading();
   const [error, setError] = createSignal("");
-  const requestClose = () => {
-    if (!busy()) props.close();
+  const close = (open: boolean) => {
+    if (open || busy()) return;
+    setReplacements({});
+    setRetargetTo(null);
+    setError("");
+    props.onClose();
   };
-  props.setDismissHandler(requestClose);
 
-  const name = () =>
-    props.target.kind === "provider"
-      ? props.target.provider.label
-      : props.target.kind === "model"
-        ? props.target.model.label
-        : `${props.target.model.label} · ${props.target.variant.label}`;
-  const removedVariantIds = (data: Catalog) =>
-    props.target.kind === "variant"
-      ? [props.target.variant.id]
+  const name = (target: AiDeleteTarget) =>
+    target.kind === "provider"
+      ? target.provider.label
+      : target.kind === "model"
+        ? target.model.label
+        : `${target.model.label} · ${target.variant.label}`;
+  const removedVariantIds = (data: Catalog, target: AiDeleteTarget) =>
+    target.kind === "variant"
+      ? [target.variant.id]
       : data.variants
           .filter((variant) => {
             const model = data.models.find((candidate) => candidate.id === variant.modelId);
-            return props.target.kind === "provider"
-              ? model?.providerId === props.target.provider.id
-              : variant.modelId === props.target.model.id;
+            return target.kind === "provider" ? model?.providerId === target.provider.id : variant.modelId === target.model.id;
           })
           .map((variant) => variant.id);
-  const assignedSlots = (data: Catalog): AiModelSlot[] =>
+  const assignedSlots = (data: Catalog, target: AiDeleteTarget): AiModelSlot[] =>
     (Object.keys(data.assignments) as AiModelSlot[]).filter((slot) =>
-      removedVariantIds(data).includes(data.assignments[slot]?.variantId ?? ""),
+      removedVariantIds(data, target).includes(data.assignments[slot]?.variantId ?? ""),
     );
 
-  /** Same or stricter data boundary; the right kind and capability for the slot. */
-  const candidates = (data: Catalog, slot: AiModelSlot | null) =>
+  /** Same or stricter data boundary; the right kind and capability for the slot. Named with their provider. */
+  const candidates = (data: Catalog, target: AiDeleteTarget, slot: AiModelSlot | null) =>
     data.variants.flatMap((variant) => {
-      if (removedVariantIds(data).includes(variant.id)) return [];
+      if (removedVariantIds(data, target).includes(variant.id)) return [];
       const model = data.models.find((candidate) => candidate.id === variant.modelId);
       const provider = model ? data.providers.find((candidate) => candidate.id === model.providerId) : undefined;
       if (!model || !provider) return [];
       const sourceVariant = slot ? data.assignments[slot]?.variantId : null;
       const originals = slot
-        ? data.models.filter((entry) => entry.id === data.variants.find((variant) => variant.id === sourceVariant)?.modelId)
+        ? data.models.filter((entry) => entry.id === data.variants.find((candidate) => candidate.id === sourceVariant)?.modelId)
         : data.models.filter((entry) => data.referenceModels.includes(entry.id));
       if (
         !originals.length ||
@@ -148,212 +162,203 @@ function DeleteDialog(props: { target: AiDeleteTarget; close: () => void; setDis
       )
         return [];
       if (slot && !aiModelSupportsSlot(slot, model)) return [];
-      return [
-        {
-          value: variant.id,
-          label: aiVariantName(model, variant, data.variants),
-          description: provider.label,
-          section: provider.id,
-        },
-      ];
+      // k2b-ui gap: Select has no option groups; the provider stands before the model's name instead
+      return [{ value: variant.id, label: `${provider.label} · ${aiVariantName(model, variant, data.variants)}` }];
     });
-  const sections = (data: Catalog) => data.providers.map((provider) => ({ id: provider.id, label: provider.label }));
 
-  const emptyLabel = (data: Catalog, slot: AiModelSlot) => {
+  const emptyLabel = (data: Catalog, target: AiDeleteTarget, slot: AiModelSlot) => {
     if (!isAiModelClass(slot)) return t().leaveEmpty;
     const next = aiModelClassFallbackChain(slot).find(
       (modelClass) =>
-        data.assignments[modelClass]?.variantId && !removedVariantIds(data).includes(data.assignments[modelClass]?.variantId ?? ""),
+        data.assignments[modelClass]?.variantId && !removedVariantIds(data, target).includes(data.assignments[modelClass]?.variantId ?? ""),
     );
     return next ? t().leaveEmptyUses({ p: aiSlotLabel(t(), next) }) : t().leaveEmpty;
   };
 
   const hasReferences = (data: Catalog) => data.usage.projects.length + data.usage.workflows.length > 0;
-  const ready = (data: Catalog) =>
-    assignedSlots(data).every((slot) => replacements()[slot]) && (!retarget() || !hasReferences(data) || Boolean(retargetTo()));
+  const ready = (data: Catalog, target: AiDeleteTarget) =>
+    assignedSlots(data, target).every((slot) => replacements()[slot]) && (!retarget() || !hasReferences(data) || Boolean(retargetTo()));
 
-  const confirm = async () => {
-    const data = catalog();
-    if (!data || !ready(data)) return;
-    setBusy(true);
-    setError("");
-    const target = props.target;
-    const json = {
-      revision:
-        target.kind === "provider" ? target.provider.revision : target.kind === "model" ? target.model.revision : target.variant.revision,
-      replacements: Object.fromEntries(
-        assignedSlots(data).map((slot) => [slot, replacements()[slot] === NONE ? null : (replacements()[slot] ?? null)]),
-      ),
-      retarget: retarget() && hasReferences(data),
-      retargetTo: retarget() && hasReferences(data) ? retargetTo() : null,
-    };
-    try {
-      const response =
-        target.kind === "provider"
-          ? await aiAdminApi.providers[":id"].$delete({ param: { id: target.provider.id }, json })
-          : target.kind === "model"
-            ? await aiAdminApi.models[":id"].$delete({ param: { id: target.model.id }, json })
-            : await aiAdminApi.variants[":id"].$delete({ param: { id: target.variant.id }, json });
-      await readAiAdmin(response, t().saveFailed);
-      props.close();
-      reloadAiArea(
-        target.kind === "provider"
-          ? aiAreaHref({ sec: "providers" })
-          : target.kind === "model"
-            ? aiAreaHref({ sec: "providers", p: target.provider.id })
-            : undefined,
-      );
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : t().saveFailed);
-      setBusy(false);
-    }
-  };
+  const confirmMutation = mutation.create({
+    onBefore: () => ({
+      intent: { replacements: replacements(), retarget: retarget(), retargetTo: retargetTo(), data: loaded(), target: props.target },
+    }),
+    mutation: async (_: void, { abortSignal, intent }) => {
+      const data = intent.data;
+      const target = intent.target;
+      if (!data || !target || !ready(data, target)) return;
 
-  const fact = (icon: string, text: string) => (
-    <li class="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-2 text-sm">
-      <i class={`ti ${icon} pt-0.5 text-(--k2b-text-muted)`} aria-hidden="true" />
-      <span>{text}</span>
-    </li>
-  );
+      setError("");
+      const json = {
+        revision:
+          target.kind === "provider" ? target.provider.revision : target.kind === "model" ? target.model.revision : target.variant.revision,
+        replacements: Object.fromEntries(
+          assignedSlots(data, target).map((slot) => [
+            slot,
+            intent.replacements[slot] === NONE ? null : (intent.replacements[slot] ?? null),
+          ]),
+        ),
+        retarget: intent.retarget && hasReferences(data),
+        retargetTo: intent.retarget && hasReferences(data) ? intent.retargetTo : null,
+      };
+      try {
+        const response =
+          target.kind === "provider"
+            ? await aiAdminApi.providers[":id"].$delete({ param: { id: target.provider.id }, json }, { init: { signal: abortSignal } })
+            : target.kind === "model"
+              ? await aiAdminApi.models[":id"].$delete({ param: { id: target.model.id }, json }, { init: { signal: abortSignal } })
+              : await aiAdminApi.variants[":id"].$delete({ param: { id: target.variant.id }, json }, { init: { signal: abortSignal } });
+        await readAiAdmin(response, t().saveFailed);
+        return reloadAiArea(
+          target.kind === "provider"
+            ? aiAreaHref({ sec: "providers" })
+            : target.kind === "model"
+              ? aiAreaHref({ sec: "providers", p: target.provider.id })
+              : undefined,
+        );
+      } catch (failure) {
+        if (abortSignal.aborted) throw failure;
+        setError(failure instanceof Error ? failure.message : t().saveFailed);
+        throw failure;
+      }
+    },
+  });
+  const confirm = async () => confirmMutation.mutate();
+
+  const fact = (icon: string, text: string) => <Row icon={icon} lines={[text]} />;
+  const loaded = () => (catalog.loading() || catalog.refreshing() || catalog.stale() || catalog.error() ? undefined : catalog.data());
 
   return (
-    <PanelDialog>
-      <PanelDialog.Header
-        title={props.target.kind === "provider" ? t().delProvTitle({ p: name() }) : t().delTitle({ p: name() })}
-        icon="ti ti-trash"
-        close={requestClose}
-        closeDisabled={busy()}
-      />
-      <PanelDialog.Body scrollPreserveKey="ai-delete">
-        <Show when={catalog.state === "pending" || catalog.state === "refreshing"}>
-          <Placeholder state="loading" title={t().modelsLoading} />
-        </Show>
-        <Show when={catalog.state === "errored"}>
-          <Placeholder
-            state="error"
-            title={t().loadFailed}
-            action={
-              <Button type="button" variant="secondary" size="sm" onClick={() => void refetch()}>
-                <i class="ti ti-refresh" aria-hidden="true" />
-                {t().retry}
-              </Button>
+    <Dialog
+      title={
+        props.target
+          ? props.target.kind === "provider"
+            ? t().delProvTitle({ p: name(props.target) })
+            : t().delTitle({ p: name(props.target) })
+          : ""
+      }
+      open={props.target !== null}
+      onOpenChange={close}
+      dismissible={!busy()}
+      foot={
+        <>
+          <Button disabled={busy()} onClick={() => close(false)}>
+            {t().cancel}
+          </Button>
+          {/* k2b-ui gap: a destructive primary deed in a dialog is not red yet (#4275) */}
+          <Button
+            variant="primary"
+            icon="trash"
+            disabled={!loaded() || !props.target || !ready(loaded()!, props.target)}
+            mutation={confirmMutation}
+            failed={false}
+            action={() => void confirm()}
+          >
+            {loaded() && props.target && assignedSlots(loaded()!, props.target).length ? t().delConfirm : t().delSimple}
+          </Button>
+        </>
+      }
+    >
+      <Show when={catalog.loading() || catalog.refreshing()}>
+        <Section title={t().delEffects}>
+          <Loading
+            rows={
+              2 +
+              (catalog.data()?.usage.projects.length ? 1 : 0) +
+              (catalog.data()?.usage.workflows.length ? 1 : 0) +
+              (catalog.data()?.usage.budgetRules.length ? 1 : 0)
             }
+            lines={1}
           />
-        </Show>
-        <Show when={catalog.state === "ready" ? catalog() : undefined}>
-          {(data) => (
-            <>
-              <Show when={assignedSlots(data()).length > 0}>
-                <PanelDialog.Section title={t().delUsedAs} subtitle={t().delBoundary}>
-                  <div class="grid gap-3">
-                    <For each={assignedSlots(data())}>
-                      {(slot) => (
-                        <RichSelect
-                          label={aiSlotLabel(t(), slot)}
-                          title={`${t().delPick}: ${aiSlotLabel(t(), slot)}`}
-                          placeholder={t().delPick}
-                          items={[{ value: NONE, label: emptyLabel(data(), slot), section: "none" }, ...candidates(data(), slot)]}
-                          sections={[{ id: "none", label: t().clsUnassigned }, ...sections(data())]}
-                          value={() => replacements()[slot] ?? null}
-                          onValueChange={(value) => {
-                            if (value) setReplacements((current) => ({ ...current, [slot]: value }));
-                            if (slot === "balanced" && value && value !== NONE && !retargetTo()) setRetargetTo(value);
-                          }}
-                          disabled={busy()}
-                        />
-                      )}
-                    </For>
-                  </div>
-                </PanelDialog.Section>
-              </Show>
-              <PanelDialog.Section title={t().delEffects}>
-                <ul class="grid gap-2">
-                  {fact("ti-messages", t().delChats({ p: data().usage.chats }))}
-                  <Show when={data().usage.projects.length > 0}>
-                    {fact(
-                      "ti-folders",
-                      t().delProjects({
-                        p: data()
-                          .usage.projects.map((entry) => entry.name)
-                          .join(", "),
-                      }),
-                    )}
-                  </Show>
-
-                  <Show when={data().usage.workflows.length > 0}>
-                    {fact(
-                      "ti-route",
-                      t().delWorkflows({
-                        p: data()
-                          .usage.workflows.map((entry) => entry.name)
-                          .join(", "),
-                      }),
-                    )}
-                  </Show>
-                  <Show when={data().usage.budgetRules.length > 0}>
-                    {fact(
-                      "ti-gauge",
-                      t().delBudgets({
-                        p: data()
-                          .usage.budgetRules.map((entry) => entry.label)
-                          .join(", "),
-                      }),
-                    )}
-                  </Show>
-                  {fact("ti-api", t().delRunning)}
-                </ul>
-                <Show when={hasReferences(data())}>
-                  <div class="mt-4 grid gap-3">
-                    <Switch
-                      label={t().delMove}
-                      description={t().delMoveHelp}
-                      value={retarget}
-                      onValueChange={setRetarget}
-                      disabled={busy()}
-                    />
-                    <Show when={retarget()}>
-                      <RichSelect
-                        label={t().delRefTarget}
+        </Section>
+      </Show>
+      <Show when={catalog.error()}>
+        <Failed text={t().loadFailed} onRetry={() => void refetch()} />
+      </Show>
+      <Show when={loaded() && props.target ? { data: loaded()!, target: props.target } : undefined}>
+        {(current) => (
+          <>
+            <Show when={assignedSlots(current().data, current().target).length > 0}>
+              <Section title={t().delUsedAs} summary={t().delBoundary}>
+                <For each={assignedSlots(current().data, current().target)}>
+                  {(slot) => (
+                    <Field label={aiSlotLabel(t(), slot)}>
+                      <Select
                         placeholder={t().delPick}
-                        items={candidates(data(), null)}
-                        sections={sections(data())}
-                        value={retargetTo}
-                        onValueChange={setRetargetTo}
+                        value={replacements()[slot]}
                         disabled={busy()}
+                        options={[
+                          { value: NONE, label: emptyLabel(current().data, current().target, slot) },
+                          ...candidates(current().data, current().target, slot),
+                        ]}
+                        onChange={(value) => {
+                          setReplacements((before) => ({ ...before, [slot]: value }));
+                          if (slot === "balanced" && value !== NONE && !retargetTo()) setRetargetTo(value);
+                        }}
                       />
-                    </Show>
-                  </div>
-                </Show>
-              </PanelDialog.Section>
-            </>
-          )}
-        </Show>
-        <Show when={error()}>
-          <NoticeCard tone="danger" title={t().saveFailed} detail={error()} />
-        </Show>
-      </PanelDialog.Body>
-      <PanelDialog.Footer>
-        <Button type="button" variant="secondary" size="sm" onClick={requestClose} disabled={busy()}>
-          {t().cancel}
-        </Button>
-        <Button
-          type="button"
-          variant="danger"
-          size="sm"
-          loading={busy()}
-          disabled={catalog.state !== "ready" || !ready(catalog()!)}
-          onClick={() => void confirm()}
-        >
-          <i class="ti ti-trash" aria-hidden="true" />
-          {catalog.state === "ready" && assignedSlots(catalog()!).length ? t().delConfirm : t().delSimple}
-        </Button>
-      </PanelDialog.Footer>
-    </PanelDialog>
+                    </Field>
+                  )}
+                </For>
+              </Section>
+            </Show>
+            <Section title={t().delEffects}>
+              {fact("messages", t().delChats({ p: current().data.usage.chats }))}
+              <Show when={current().data.usage.projects.length > 0}>
+                {fact(
+                  "folders",
+                  t().delProjects({
+                    p: current()
+                      .data.usage.projects.map((entry) => entry.name)
+                      .join(", "),
+                  }),
+                )}
+              </Show>
+              <Show when={current().data.usage.workflows.length > 0}>
+                {fact(
+                  "route",
+                  t().delWorkflows({
+                    p: current()
+                      .data.usage.workflows.map((entry) => entry.name)
+                      .join(", "),
+                  }),
+                )}
+              </Show>
+              <Show when={current().data.usage.budgetRules.length > 0}>
+                {fact(
+                  "gauge",
+                  t().delBudgets({
+                    p: current()
+                      .data.usage.budgetRules.map((entry) => entry.label)
+                      .join(", "),
+                  }),
+                )}
+              </Show>
+              {fact("api", t().delRunning)}
+            </Section>
+            <Show when={hasReferences(current().data)}>
+              <Field label={t().delMove} hint={t().delMoveHelp}>
+                <Check switch label={retarget() ? t().on : t().off} checked={retarget()} disabled={busy()} onChange={setRetarget} />
+              </Field>
+              <Show when={retarget()}>
+                <Field label={t().delRefTarget}>
+                  <Select
+                    placeholder={t().delPick}
+                    value={retargetTo() ?? undefined}
+                    disabled={busy()}
+                    options={candidates(current().data, current().target, null)}
+                    onChange={setRetargetTo}
+                  />
+                </Field>
+              </Show>
+            </Show>
+          </>
+        )}
+      </Show>
+      <Show when={error()}>
+        <Notice tone="bad" title={t().saveFailed}>
+          {error()}
+        </Notice>
+      </Show>
+    </Dialog>
   );
 }
-
-export const openAiDelete = (target: AiDeleteTarget) =>
-  void dialogCore.open<void>(
-    (close, context) => <DeleteDialog target={target} close={() => close()} setDismissHandler={context.setDismissHandler} />,
-    panelDialogOptions,
-  );

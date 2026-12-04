@@ -5,6 +5,7 @@ import {
   extractDocumentMarkdown,
 } from "@k2b/cloud/services/document-extraction";
 import { z } from "zod";
+import { BlockViewSchema } from "../blocks/schema";
 import type { RequestActor } from "../server";
 import { aiMissingChatFileError } from "./file-error";
 import {
@@ -17,6 +18,7 @@ import {
 } from "./file-mount";
 import { readUtf8Slice } from "./file-read";
 import { aiFileStore, assertAiModelWritablePath, guessAiMediaType, isAiWorkingFilePath, normalizeAiFilePath } from "./files-store";
+import { checkGustavView } from "./gustav-views";
 import { defineAiTool } from "./tools";
 import { CLOUD_AI_VIEW_MAX_BYTES, CloudAiViewSummarySchema, cloudAiViewSummary, isAiViewFile, parseCloudAiView } from "./view-block";
 
@@ -189,7 +191,7 @@ export const createCloudAiReadFileTool = () => {
     const skillFile = skillPath !== null && skillPath.length > 0 && ctx.skillFiles ? await ctx.skillFiles.read(skillPath) : null;
     if (skillPath !== null && !skillFile)
       throw new Error(
-        `Skill file unavailable in this turn: ${path}. Call load_skill for the Skill again, then read a returned file path. If loading is denied or the file is still absent, use available Help instead.`,
+        `Skill file unavailable in this turn: ${path}. Call load_skill for the Skill again, then read a returned file path. If loading is denied or the file is still absent, explain the missing reference instead of guessing.`,
       );
     const mountedFile = projectFile ?? skillFile;
     const snapshotRequired = projectPath === null && skillPath === null && (ctx.attachedFilePaths?.has(path) ?? false);
@@ -336,7 +338,9 @@ export const CloudAiPresentOutputSchema = z.object({
   path: z.string(),
   size: z.number(),
   mediaType: z.string(),
-  view: CloudAiViewSummarySchema.optional(),
+  /** A block view the chat draws inline, or the summary of an explorer view file. */
+  view: z.union([BlockViewSchema, CloudAiViewSummarySchema]).optional(),
+  data: z.object({}).optional(),
 });
 
 /** A view file as it is now; invalid user edits leave an ordinary file. */
@@ -344,7 +348,15 @@ const readView = async (conversationId: string, path: string) => {
   const file = await aiFileStore.read({ conversationId, path });
   if (!file || !isAiViewFile(file) || file.bytes.byteLength > CLOUD_AI_VIEW_MAX_BYTES) return undefined;
   try {
-    return parseCloudAiView(JSON.parse(new TextDecoder().decode(file.bytes)));
+    const value: unknown = JSON.parse(new TextDecoder().decode(file.bytes));
+    if (Reflect.get(Object(value), "version") === undefined) {
+      const view = parseCloudAiView(value);
+      return view ? { view: cloudAiViewSummary(view) } : undefined;
+    }
+    const checked = checkGustavView(value);
+    // A block view stands in the result itself, so the chat draws it from the first frame and the model reads it as
+    // `viewSummary` (`modelCapabilityResult`).
+    return "view" in checked ? { view: checked.view, data: {} } : undefined;
   } catch {
     return undefined;
   }
@@ -354,7 +366,7 @@ export const createCloudAiPresentTool = () =>
   defineAiTool({
     name: "present",
     description:
-      "Present a conversation file to the user as an openable and downloadable chat attachment. The returned path is a conversation-local file identifier, not a website URL. Refer to the delivered attachment by title; do not turn its path into a Markdown link. A view file from cloud.view.* (/views/…view.json) shows inline as its chart, group, table, stats or details view, so present every view the person should see.",
+      "Present a conversation file to the user as an openable and downloadable chat attachment. The returned path is a conversation-local file identifier, not a website URL. Refer to the delivered attachment by title; do not turn its path into a Markdown link. A view file from cloud.view in a code run (/views/…view.json) shows inline as its blocks, so present every view the person should see.",
     inputSchema: CloudAiPresentInputSchema,
     outputSchema: CloudAiPresentOutputSchema,
     approval: "never",
@@ -366,7 +378,7 @@ export const createCloudAiPresentTool = () =>
     const stat = await aiFileStore.stat({ conversationId: id, path });
     if (!stat) throw aiMissingChatFileError(path, ctx.localToolsEnabled);
     const view = isAiViewFile(stat) && stat.size <= CLOUD_AI_VIEW_MAX_BYTES ? await readView(id, path) : undefined;
-    return { path: stat.path, size: stat.size, mediaType: stat.mediaType, ...(view ? { view: cloudAiViewSummary(view) } : {}) };
+    return { path: stat.path, size: stat.size, mediaType: stat.mediaType, ...view };
   });
 
 type MathToken = { kind: "number"; value: number } | { kind: "ident"; name: string } | { kind: "op"; op: string };

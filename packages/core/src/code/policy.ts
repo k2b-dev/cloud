@@ -51,8 +51,11 @@ export async function readCodePolicySnapshot(db: SQL = sql): Promise<CodePolicy>
 /** Current same-provider ancestry, using UNION to terminate cycles. IPA effective memberships are peers. */
 export const codePolicyGroupRowsQuery = (userId: string | null, db: SQL, authorVersionId?: string) => db<CodePolicyGroupRow[]>`
     WITH RECURSIVE members(id) AS (
-      SELECT group_id FROM auth.user_groups_v2 WHERE user_id=COALESCE(${userId}::uuid,(SELECT created_by FROM code.versions WHERE id=${authorVersionId ?? null}::uuid))
+      SELECT m.group_id FROM auth.user_groups_v2 m JOIN auth.users u ON u.id=m.user_id JOIN auth.groups g ON g.id=m.group_id
+        WHERE m.user_id=COALESCE(${userId}::uuid,(SELECT created_by FROM code.versions WHERE id=${authorVersionId ?? null}::uuid))
+          AND (g.provider='local' OR u.provider='ipa')
       UNION SELECT g.id FROM auth.ipa_user_effective_groups m JOIN auth.groups g ON g.provider='ipa' AND g.name=m.group_name
+        JOIN auth.users u ON u.id=m.user_id AND u.provider='ipa'
         WHERE m.user_id=COALESCE(${userId}::uuid,(SELECT created_by FROM code.versions WHERE id=${authorVersionId ?? null}::uuid))
       UNION SELECT edge.parent_group_id FROM members m JOIN auth.groups child ON child.id=m.id
         JOIN auth.group_groups_v2 edge ON edge.child_group_id=m.id
@@ -74,6 +77,30 @@ export function codePolicyGroupsFromRows(rows: CodePolicyGroupRow[]): CodePolicy
 export async function readCodePolicyGroups(userId: string | null, db: SQL = sql): Promise<CodePolicyGroups> {
   if (!userId) return { groups: [], ancestors: [] };
   return codePolicyGroupsFromRows(await codePolicyGroupRowsQuery(userId, db));
+}
+/** `readCodePolicyGroups` for several people in one statement, by person; the same ancestry per person. */
+export async function readCodePolicyGroupsOf(userIds: readonly string[], db: SQL = sql): Promise<Map<string, CodePolicyGroups>> {
+  const ids = [...new Set(userIds)];
+  if (!ids.length) return new Map();
+  const rows = await db<(CodePolicyGroupRow & { user_id: string })[]>`
+    WITH RECURSIVE members(user_id,id) AS (
+      SELECT m.user_id,m.group_id FROM auth.user_groups_v2 m JOIN auth.users u ON u.id=m.user_id JOIN auth.groups g ON g.id=m.group_id
+        WHERE m.user_id=ANY(${db.array(ids, "uuid")}) AND (g.provider='local' OR u.provider='ipa')
+      UNION SELECT m.user_id,g.id FROM auth.ipa_user_effective_groups m JOIN auth.groups g ON g.provider='ipa' AND g.name=m.group_name
+        JOIN auth.users u ON u.id=m.user_id AND u.provider='ipa'
+        WHERE m.user_id=ANY(${db.array(ids, "uuid")})
+      UNION SELECT m.user_id,edge.parent_group_id FROM members m JOIN auth.groups child ON child.id=m.id
+        JOIN auth.group_groups_v2 edge ON edge.child_group_id=m.id
+        JOIN auth.groups parent ON parent.id=edge.parent_group_id AND parent.provider=child.provider
+        WHERE child.provider<>'ipa'
+    ), ancestry(user_id,id,ancestor_id) AS (
+      SELECT user_id,id,id FROM members
+      UNION SELECT a.user_id,a.id,edge.parent_group_id FROM ancestry a JOIN auth.groups child ON child.id=a.ancestor_id
+        JOIN auth.group_groups_v2 edge ON edge.child_group_id=a.ancestor_id
+        JOIN auth.groups parent ON parent.id=edge.parent_group_id AND parent.provider=child.provider
+        WHERE child.provider<>'ipa'
+    ) SELECT a.user_id,a.id,g.provider,a.ancestor_id FROM ancestry a JOIN auth.groups g ON g.id=a.id`;
+  return new Map(ids.map((id) => [id, codePolicyGroupsFromRows(rows.filter((row) => row.user_id === id))]));
 }
 const snapshot = <T>(run: (db: SQL) => Promise<T>) =>
   sql.begin(async (tx) => {
@@ -167,14 +194,14 @@ export async function codePolicyCandidates(db: SQL, cursor: string | null, limit
   // must not leave a pre-activation join snapshot attached to a newly active version.
   const locked = lock
     ? await db<{ id: string }[]>`SELECT id FROM code.codes
-    WHERE state='active' AND (${cursor}::text IS NULL OR id>${cursor}) ORDER BY id LIMIT ${limit} FOR UPDATE`
+    WHERE (state='active' OR (state='paused' AND pause_reason='manual')) AND (${cursor}::text IS NULL OR id>${cursor}) ORDER BY id LIMIT ${limit} FOR UPDATE`
     : null;
   if (locked && !locked.length) return [];
   return db<Candidate[]>`SELECT c.id,c.title,c.owner_kind,c.owner_user_id,c.owner_type,c.owner_id,c.owner_app_id,c.active_version_id,
     v.created_by AS author_id,v.manifest,
     ARRAY(SELECT row FROM code.policy_coverage WHERE version_id=v.id) AS coverage
     FROM code.codes c LEFT JOIN code.versions v ON v.id=c.active_version_id
-    WHERE c.state='active' AND (${cursor}::text IS NULL OR c.id>${cursor})
+    WHERE (c.state='active' OR (c.state='paused' AND c.pause_reason='manual')) AND (${cursor}::text IS NULL OR c.id>${cursor})
     ${
       locked
         ? db`AND c.id=ANY(${db.array(

@@ -5,7 +5,7 @@ import { z } from "zod";
 import { openPanel } from "../../browser/panel";
 import { invokeCapabilityWithDataSchema } from "../../capabilities/client";
 import { CodeActivityReadModelSchema } from "../../contracts/code-read-model";
-import { openActivationDialog } from "./CodeActivation";
+import { openActivationDialog, switchOnReady } from "./CodeActivation";
 import { missingCodeChat } from "./CodeChatBinding";
 import { CodeLaunch } from "./CodeLaunch";
 import { CODE_STRIP_RUNS, type CodeLive, type CodeLiveFeed, createCodeLive } from "./CodeLiveStrip";
@@ -17,7 +17,7 @@ import { CodeSourceTab } from "./CodeSourceTab";
 import { CodeVersions } from "./CodeVersions";
 import { followCodeRuns } from "./code-live";
 import { type CodePageData, type CodePageInvoke, type CodePageReady, coreQuery, RunListSchema } from "./data";
-import { launchPages, runnable } from "./launch";
+import { launchPages, pagesReachable, runnable } from "./launch";
 import type { CodePageMessages } from "./messages";
 import { Island, type PageText, personal, Row, type Tone, usePageText, withQuery } from "./page-kit";
 import { nameRecentResults, recentResultKey } from "./recent-names";
@@ -178,14 +178,17 @@ const bigState = (
   t: CodePageMessages,
   last: { state: string } | null | undefined = lastFinishedRun(state),
 ): { tone: Tone; icon: string; label: string } => {
-  if (state.code.state === "paused") return { tone: "warn", icon: "ti ti-player-pause", label: t.statePaused };
+  if (state.code.pauseReason === "revoked" || state.active?.status === "revoked")
+    return { tone: "danger", icon: "ti ti-shield-x", label: t.approvalRevoked };
+  if (state.code.state === "paused")
+    return { tone: "warn", icon: "ti ti-player-pause", label: state.code.pauseReason === "manual" ? t.automationsPaused : t.statePaused };
   if (state.code.state === "deleting") return { tone: "muted", icon: "ti ti-trash", label: t.stateDeleting };
   if (state.code.state !== "active" || !state.active) return { tone: "muted", icon: "ti ti-circle-dashed", label: t.stateOff };
   // A failed run, or a chat that personal Code writes to but no longer has: it writes nothing until its owner acts.
   // Someone who cannot choose a chat is not needed for it.
   if (last?.state === "failed" || (missingCodeChat(state) && state.chatBinding?.canChange))
     return { tone: "danger", icon: "ti ti-alert-circle", label: t.stateNeedsYou };
-  return { tone: "ok", icon: "ti ti-circle-check", label: t.stateOn };
+  return { tone: "ok", icon: "ti ti-circle-check", label: t.automationsRunning({ version: state.active.number }) };
 };
 
 /**
@@ -286,7 +289,7 @@ const followLive = (data: CodePageData, state: CodePageReady, live: CodeLive, te
       if (event.state === "succeeded" || event.state === "failed") effects();
     },
     // A gap in the live stream: the page loads its state again instead of guessing.
-    () => refreshCurrentPath(),
+    () => void refreshCurrentPath(),
     state.liveCursor ?? null,
   );
   return () => {
@@ -306,7 +309,6 @@ function ReadyPage(props: {
 }) {
   const t = props.text.t;
   const [currentCode, setCurrentCode] = createSignal(props.state.code);
-  const [snapshotAt, setSnapshotAt] = createSignal(Date.parse(props.data.dates.now));
   const pageState = (): CodePageReady => ({ ...props.state, code: currentCode() });
   const editor = () => pageState().permission === "editor";
   const live = createCodeLive(pageState());
@@ -316,7 +318,6 @@ function ReadyPage(props: {
     live,
     text: props.text,
     reconcile: (code) => {
-      setSnapshotAt(Date.now());
       setCurrentCode(code);
     },
   });
@@ -353,6 +354,7 @@ function ReadyPage(props: {
     void openActivationDialog({ data: props.data, state: pageState(), version, text: props.text });
   };
   const paused = () => pageState().code.state === "paused";
+  const revoked = () => pageState().code.pauseReason === "revoked" || pageState().active?.status === "revoked";
   const tabs = () => [
     { id: "overview", label: t().tabOverview, href: props.data.href },
     { id: "runs", label: t().tabRuns, href: withQuery(props.data.href, { tab: "runs" }) },
@@ -379,7 +381,7 @@ function ReadyPage(props: {
     ...(editor() && pageState().code.state === "active"
       ? [{ label: t().pause, icon: "ti ti-player-pause", action: () => void setPaused(true), disabled: busy() !== null }]
       : []),
-    ...(editor() && paused()
+    ...(editor() && paused() && !revoked()
       ? [{ label: t().resume, icon: "ti ti-player-play", action: () => void setPaused(false), disabled: busy() !== null }]
       : []),
     ...(pageState().code.serviceAccountHandle
@@ -398,29 +400,38 @@ function ReadyPage(props: {
   const meta = () => {
     const active = pageState().active;
     const code = pageState().code;
+    if (revoked()) return replacementReady() ? t().revokedReplacementDescription : t().revokedDescription;
+    if (paused() && code.pauseReason === "manual" && code.pausedAt) {
+      const date = props.text.date(code.pausedAt);
+      return code.pausedBy?.isYou
+        ? t().manualPauseNotice({ date })
+        : code.pausedBy?.name
+          ? t().manualPauseByNotice({ date, name: code.pausedBy.name })
+          : t().manualPauseSinceNotice({ date });
+    }
     if (paused())
-      return code.pausedBy?.name &&
-        code.pausedAt &&
-        snapshotAt() - Date.parse(code.pausedAt) >= 0 &&
-        snapshotAt() - Date.parse(code.pausedAt) < 60_000
-        ? t().headPausedSince({ name: code.pausedBy.name })
-        : code.pausedAt
-          ? t().headPausedOn({ version: active?.number ?? null, date: props.text.short(code.pausedAt) })
-          : t().headPaused({ version: active?.number ?? null });
+      return code.pausedAt
+        ? t().headPausedOn({ version: active?.number ?? null, date: props.text.short(code.pausedAt) })
+        : t().headPaused({ version: active?.number ?? null });
     if (!active) return t().headNoVersion;
     // When and by whom the running version was switched on (Bild 19); older Core answers name its author instead.
     if (code.activatedAt)
       return t().headActivated({ version: active.number, date: props.text.short(code.activatedAt), name: code.activatedBy?.name ?? null });
     return t().headVersion({ version: active.number, name: active.createdBy?.name ?? null, date: props.text.short(active.createdAt) });
   };
+  // A version, its date and its author have any length, so the line stays one line. A sentence that explains a pause or
+  // a withdrawal wraps: cut, it would hide its reason on a phone.
+  const versionLine = () => !revoked() && !(paused() && pageState().code.pauseReason === "manual" && !!pageState().code.pausedAt);
   const waitingAction = () => !!pageState().waiting && ["submitted", "approved"].some((status) => status === pageState().waiting!.status);
+  const replacementReady = () => revoked() && waitingAction() && switchOnReady(pageState());
+  const needsNewVersion = () => revoked() && !replacementReady();
   const needsYou = () => state().tone === "danger";
   const hasLaunch = () =>
-    pageState().code.state === "active" &&
+    pagesReachable(pageState()) &&
     pageState().automations !== null &&
     !!pageState().active &&
     (launchPages(pageState()).length > 0 || runnable(pageState()).length > 0);
-  const changeFilled = () => !paused() && !waitingAction() && (needsYou() || !hasLaunch());
+  const changeFilled = () => needsNewVersion() || (!paused() && !waitingAction() && (needsYou() || !hasLaunch()));
   return (
     <>
       <header class="cloud-code__head">
@@ -442,13 +453,23 @@ function ReadyPage(props: {
               </span>
             </span>
           </h1>
-          <p class="cloud-code__meta">
+          <p
+            class="cloud-code__meta"
+            data-one-line={versionLine() ? "" : undefined}
+            title={versionLine() ? `${place(props.data, props.text)} · ${meta()}` : undefined}
+          >
             {place(props.data, props.text)} · {meta()}
           </p>
         </div>
         <div class="cloud-code__head-actions">
           <CodeLaunch state={pageState()} text={props.text} run={run} secondary={needsYou() || waitingAction()} />
-          <Show when={editor() && paused()}>
+          <Show when={replacementReady()}>
+            <Button type="button" variant="primary" class="cloud-code__launch" onClick={activate}>
+              <i class="ti ti-power" aria-hidden="true" />
+              {t().switchOnVersion({ version: pageState().waiting!.number })}
+            </Button>
+          </Show>
+          <Show when={editor() && paused() && !revoked()}>
             <Button
               type="button"
               variant="primary"
@@ -465,9 +486,11 @@ function ReadyPage(props: {
               const content = () => (
                 <>
                   <i class={panel().icon} aria-hidden="true" />
-                  <span class="cloud-code__change-full">{t().changeWith({ name: panel().label })}</span>
+                  <span class="cloud-code__change-full">
+                    {needsNewVersion() ? t().submitNewVersion : t().changeWith({ name: panel().label })}
+                  </span>
                   <span class="cloud-code__change-short" aria-hidden="true">
-                    {t().changeShort}
+                    {needsNewVersion() ? t().submitNewVersion : t().changeShort}
                   </span>
                 </>
               );
@@ -477,7 +500,7 @@ function ReadyPage(props: {
                   type="button"
                   variant={changeFilled() ? "primary" : "secondary"}
                   class={`cloud-code__change${!hasLaunch() && !paused() ? " cloud-code__change--alone" : ""}`}
-                  aria-label={t().changeWith({ name: panel().label })}
+                  aria-label={needsNewVersion() ? t().submitNewVersion : t().changeWith({ name: panel().label })}
                   onClick={() => openPanel(panel().provider)}
                 >
                   {content()}
@@ -485,13 +508,18 @@ function ReadyPage(props: {
               );
             }}
           </Show>
+          <Show when={editor() && needsNewVersion() && !props.data.editor}>
+            <Button type="button" variant="primary" onClick={() => openPull(props.data, t())}>
+              {t().submitNewVersion}
+            </Button>
+          </Show>
           <Dropdown.Root items={menu()} label={t().more} position="bottom-right" phone="sheet">
             <Dropdown.Trigger iconOnly type="button" variant="ghost" label={t().more} aria-busy={busy() ? "true" : undefined}>
               <i class={busy() ? "ti ti-loader-2 animate-spin" : "ti ti-dots"} aria-hidden="true" />
             </Dropdown.Trigger>
           </Dropdown.Root>
         </div>
-        <Show when={paused() && !editor() && launchPages(pageState()).length}>
+        <Show when={paused() && !pagesReachable(pageState()) && !editor() && launchPages(pageState()).length}>
           <p class="cloud-code__paused-reason">{t().pagesPaused}</p>
         </Show>
       </header>

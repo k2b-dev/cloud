@@ -1,11 +1,15 @@
 import { z } from "zod";
 import { datevGuid } from "./datev-guid";
 
-const text = (max: number) =>
+export const datevText = (max: number) =>
   z
     .string()
     .max(max)
     .regex(/^[^\p{Cc}\p{Cs}]*$/u, "Control characters are not allowed.");
+const text = datevText;
+export const datevTimestamp = z.iso
+  .datetime({ precision: 3 })
+  .refine((value) => value.startsWith("20"), "DATEV timestamps must be in 2000–2099.");
 const date = z.iso.date().refine((value) => value >= "2000-01-01" && value <= "2099-12-31", "DATEV dates must be in 2000–2099.");
 const account = z.string().regex(/^(?!0+$)\d{1,9}$/);
 const costCenter = text(36).regex(/^[\p{L}\p{N}_ ]*$/u);
@@ -40,6 +44,12 @@ export const DatevHeaderSchema = z
     format: z.literal("datev-700-13"),
     currency: z.literal("EUR"),
     applicationInformation: text(16).optional(),
+    // Header field 27: two or four digits, preserving leading zeros (e.g. "04").
+    // https://developer.datev.de/de/file-formats/details/datev-format/format-description/header
+    chartOfAccounts: z
+      .string()
+      .regex(/^(?:\d{2}|\d{4})$/)
+      .optional(),
     consultantNumber: z
       .string()
       .regex(/^[1-9]\d{3,6}$/)
@@ -67,8 +77,10 @@ export const DatevHeaderSchema = z
       issue(["periodEnd"], "The posting period must lie within one fiscal year.");
   });
 
-export const DatevBatchSchema = DatevHeaderSchema.safeExtend({
-  createdAt: z.iso.datetime({ precision: 3 }).refine((value) => value.startsWith("20"), "DATEV timestamps must be in 2000–2099."),
+export const DatevCsvHeaderSchema = DatevHeaderSchema.safeExtend({
+  createdAt: datevTimestamp,
+});
+export const DatevBatchSchema = DatevCsvHeaderSchema.safeExtend({
   rows: z.array(DatevPostingSchema).min(1),
 }).superRefine((input, ctx) => {
   const issue = (path: (string | number)[], message: string) => ctx.addIssue({ code: "custom", path, message });

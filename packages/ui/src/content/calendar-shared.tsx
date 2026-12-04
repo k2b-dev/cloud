@@ -1,18 +1,14 @@
 import { dates as calendar, type DateContext } from "@k2b/stdlib";
 import type { JSX } from "solid-js";
 import { createMemo, Show } from "solid-js";
+import { cssColor } from "../internal/color";
 import { AvatarFaces } from "../surfaces/AvatarStack";
 import type { CalendarEvent, CalendarProps } from "./Calendar";
+import type { NormalizedEvent } from "./calendar-events";
 import { useCalendarMessages } from "./calendar-messages";
 
-/** One piece of an event in one day, with the times of the whole event. */
-export type NormalizedEvent = CalendarEvent & {
-  startDate: Date;
-  endDate: Date;
-  dayKey: string;
-  sourceStartDate: Date;
-  sourceEndDate: Date;
-};
+export type { NormalizedEvent } from "./calendar-events";
+export { parseDate, validDate } from "./calendar-events";
 
 /** A keyboard stop of the week grid. */
 export type CalendarStop = { id: string; column: number; minute: number };
@@ -50,20 +46,6 @@ export const ownerDateConfig = (owner: CalendarOwner): DateContext => ({
   firstDayOfWeek: owner.firstDayOfWeek ?? owner.dateConfig?.firstDayOfWeek ?? owner.dateConfig?.weekStartsOn ?? 1,
 });
 
-const dateOnlyPattern = /^\d{4}-\d{2}-\d{2}$/;
-
-export const parseDate = (value: Date | string, context?: DateContext): Date => {
-  if (value instanceof Date) return new Date(value);
-  if (dateOnlyPattern.test(value)) return calendar.parseCalendarDate(value, context);
-  const normalized = value.includes("T") ? value : value.replace(" ", "T");
-  const parsed = new Date(normalized);
-  if (!Number.isNaN(parsed.getTime())) return parsed;
-  const [year, month = "1", day = "1"] = value.split("-");
-  return new Date(Number(year), Number(month) - 1, Number(day), 12);
-};
-
-export const validDate = (value: Date): boolean => !Number.isNaN(value.getTime());
-
 export const formatTime = (date: Date, context?: DateContext): string => calendar.formatTime(date, context);
 
 export const eventHref = (props: CalendarOwner, event: CalendarEvent): string | undefined => props.getEventHref?.(event) ?? event.href;
@@ -96,7 +78,7 @@ export const EventChip = (props: {
   compact?: boolean;
   fill?: boolean;
   moving?: boolean;
-  /** Replaces the title and time at the start of the accessible name, for example with the dates a long event spans. */
+  /** The complete title and date range for the accessible description, for example with the dates a long event spans. */
   label?: string;
   /** A bar of a long event that goes on before or after the week row it sits in. */
   continuesBefore?: boolean;
@@ -118,6 +100,11 @@ export const EventChip = (props: {
   trailing?: JSX.Element;
   /** Day and week views: the time as they write it, such as "10:30–11:15", shown whatever the length. */
   timeLabel?: string;
+  /**
+   * Day and week views: the end after `timeLabel`, such as "–11:15". The start, the end and what is left of a running
+   * entry are then pieces of their own: a narrow band drops a piece whole instead of cutting a time inside its digits.
+   */
+  timeEnd?: string;
   /** Day view: a band tall enough shows its place below the time. */
   showLocation?: boolean;
   /** Week view: the grid's one tab stop decides which chip takes Tab. */
@@ -136,7 +123,8 @@ export const EventChip = (props: {
   const dateConfig = createMemo(() => ownerDateConfig(props.owner));
   const color = () => props.event.color ?? "blue";
   const selected = () => Boolean(props.owner.selectedEventId) && props.owner.selectedEventId === props.event.id;
-  const style = () => (props.event.colorHex ? { "--k2b-calendar-accent": props.event.colorHex } : undefined);
+  const accent = () => cssColor(props.event.colorHex);
+  const style = () => (accent() ? { "--k2b-calendar-accent": accent() } : undefined);
   const activate = (anchor: HTMLElement) => {
     if (props.owner.onEventActivate) props.owner.onEventActivate(props.event);
     else props.owner.openEventDetail?.(props.event, anchor);
@@ -158,7 +146,7 @@ export const EventChip = (props: {
     );
   const timeLabel = () =>
     props.timeLabel ?? `${formatTime(props.event.startDate, dateConfig())} - ${formatTime(props.event.endDate, dateConfig())}`;
-  const ariaLabel = () => {
+  const accessibleDescription = () => {
     const label = props.label
       ? props.label
       : props.event.allDay
@@ -190,7 +178,7 @@ export const EventChip = (props: {
       end: props.event.endDate,
       allDay: props.event.allDay ?? false,
       durationHours: durationHours(),
-      timeLabel: timeLabel(),
+      timeLabel: `${timeLabel()}${props.timeEnd ?? ""}`,
       leadingTime: props.leadingTime,
       remaining: props.remaining,
       checkbox: props.checkbox ?? false,
@@ -200,9 +188,18 @@ export const EventChip = (props: {
   const icon = () => (props.event.icon ? <i class={`k2b-calendar-event__icon ${props.event.icon}`} aria-hidden="true" /> : undefined);
   const metaText = () => (
     <>
-      <Show when={showTime()}>{timeLabel()}</Show>
+      <Show when={showTime()}>
+        <Show when={props.timeEnd} fallback={timeLabel()}>
+          {/* a zero-width space: a place to wrap before the start, so a band too narrow for it shows no time */}
+          {"​"}
+          <span class="k2b-calendar-event__piece">{timeLabel()}</span>
+          <span class="k2b-calendar-event__piece">{props.timeEnd}</span>
+        </Show>
+      </Show>
       <Show when={props.remaining}>
-        <span class="k2b-calendar-event__remaining">{showTime() ? ` · ${props.remaining}` : props.remaining}</span>
+        <span class="k2b-calendar-event__remaining" classList={{ "k2b-calendar-event__piece": Boolean(props.timeEnd) }}>
+          {showTime() ? ` · ${props.remaining}` : props.remaining}
+        </span>
       </Show>
     </>
   );
@@ -236,13 +233,17 @@ export const EventChip = (props: {
         when={hasExtras()}
         fallback={
           <Show when={showTime() || props.remaining}>
-            <span class="k2b-calendar-event__meta">{metaText()}</span>
+            <span class="k2b-calendar-event__meta" data-pieces={props.timeEnd ? "" : undefined}>
+              {metaText()}
+            </span>
           </Show>
         }
       >
         <span class="k2b-calendar-event__row">
           <Show when={showTime() || props.remaining}>
-            <span class="k2b-calendar-event__meta">{metaText()}</span>
+            <span class="k2b-calendar-event__meta" data-pieces={props.timeEnd ? "" : undefined}>
+              {metaText()}
+            </span>
           </Show>
           {extras()}
         </span>
@@ -314,7 +315,7 @@ export const EventChip = (props: {
   const attributes = () => ({
     class: "k2b-calendar-event",
     "data-calendar-event": "",
-    "data-color": props.event.colorHex ? undefined : color(),
+    "data-color": accent() ? undefined : color(),
     "data-selected": selected() ? "true" : undefined,
     "data-compact": props.compact ? "true" : undefined,
     "data-fill": props.fill ? "true" : undefined,
@@ -331,7 +332,9 @@ export const EventChip = (props: {
     "data-col": props.stop?.column,
     "data-minute": props.stop?.minute,
     style: style(),
-    "aria-label": ariaLabel(),
+    // Visible content names the entry, including custom content and its actual time format. The full range and
+    // nonvisual state supplement it as a description instead of replacing that name (WCAG 2.5.3).
+    "aria-description": accessibleDescription(),
   });
 
   return props.href ? (

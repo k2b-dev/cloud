@@ -142,6 +142,33 @@ const withMailbox = (handler: (request: Request) => Response | Promise<Response>
     },
   });
 
+test("calendar respond forwards an explicit destination Space and retry key", async () => {
+  const requests: unknown[] = [];
+  const server = withMailbox(async (request) => {
+    expect(new URL(request.url).pathname).toBe(`/api/mail/mailboxes/${MAILBOX_ID}/messages/${MESSAGE_ID}/calendar-invitation/respond`);
+    requests.push(await request.json());
+    return api({ id: DRAFT_ID });
+  });
+  servers.push(server);
+  const result = await runCli(server.url.toString(), [
+    "--json",
+    "mail",
+    "calendar",
+    "respond",
+    MESSAGE_ID,
+    "--mailbox",
+    MAILBOX_ID,
+    "--space",
+    "Space1",
+    "--status",
+    "accepted",
+    "--idempotency-key",
+    COMMAND_ID,
+  ]);
+  expect(result.exitCode).toBe(0);
+  expect(requests).toEqual([{ participationStatus: "accepted", idempotencyKey: COMMAND_ID, spaceId: "Space1" }]);
+});
+
 test("focus lists a cross-mailbox queue without resolving one mailbox", async () => {
   const requests: string[] = [];
   const page = {
@@ -3086,6 +3113,56 @@ const sourceMessageFixture = {
   attachments: [{ id: ATTACHMENT_ID, filename: "a.pdf", contentType: "application/pdf", sizeBytes: 3, contentId: null, checksum: null }],
 };
 
+test.each(["failed", "complete"])("cat distinguishes a text failure with hydration=%s from known empty text", async (hydrationStatus) => {
+  let state = "failed";
+  let recover = false;
+  const retries: unknown[] = [];
+  const server = withMailbox(async (request) => {
+    const path = `/api/mail/mailboxes/${MAILBOX_ID}/messages/${MESSAGE_ID}`;
+    const url = new URL(request.url);
+    if (request.method === "POST" && url.pathname === `${path}/body-request`) {
+      retries.push(await request.json());
+      if (recover) state = "loaded";
+      return api({ state: "loaded", waitedMs: 0 });
+    }
+    if (request.method === "GET" && url.pathname === path)
+      return api({
+        ...sourceMessageFixture,
+        hydrationStatus: state === "failed" ? hydrationStatus : "complete",
+        hydrationErrorCode: state === "failed" && hydrationStatus === "complete" ? "MIME_TEXT_REPAIR_FAILED" : null,
+        plainText: state === "loaded" ? "Recovered body" : null,
+      });
+    return api({ error: "Unexpected request" }, { status: 500 });
+  });
+  servers.push(server);
+  const base = `http://127.0.0.1:${server.port}`;
+  const args = ["mail", "cat", MESSAGE_ID, "--mailbox", MAILBOX_ID];
+  const failed = await runCli(base, args);
+  expect(failed.exitCode).toBe(1);
+  expect(failed.stdout).toContain("[Body could not be loaded]");
+  expect(failed.stdout).toContain(`cld mail cat ${MESSAGE_ID} --mailbox ${MAILBOX_ID} --retry`);
+  expect(failed.stdout).not.toContain("not loaded yet");
+  expect(retries).toEqual([]);
+  const structured = await runCli(base, ["--json", ...args]);
+  expect(structured.exitCode).toBe(1);
+  expect(JSON.parse(structured.stdout)).toMatchObject({ hydrationStatus, plainText: null });
+  const retryFailed = await runCli(base, [...args, "--retry"]);
+  expect(retryFailed.exitCode).toBe(1);
+  expect(retryFailed.stdout).toContain("[Body could not be loaded]");
+  expect(retryFailed.stdout).toContain("--retry");
+  recover = true;
+  const recovered = await runCli(base, [...args, "--retry"]);
+  expect(recovered.exitCode, recovered.stderr).toBe(0);
+  expect(recovered.stdout).toContain("Recovered body");
+  expect(retries).toEqual([{ retry: true }, { retry: true }]);
+  state = "empty";
+  const empty = await runCli(base, args);
+  expect(empty.exitCode, empty.stderr).toBe(0);
+  expect(empty.stdout).toContain("[No text body]");
+  const german = await runCli(base, ["--locale", "de", ...args]);
+  expect(german.stdout).toContain("[Kein Textinhalt]");
+});
+
 /** A mailbox with one conversation, its latest message, a default identity, and a send pipeline. */
 const composeServer = (bodies: Array<{ path: string; body: unknown }>, draftOverrides: Record<string, unknown> = {}) =>
   withMailbox(async (request) => {
@@ -4720,6 +4797,41 @@ test("draft lease commands expose the complete advisory lease lifecycle", async 
   ]);
 });
 
+test.each(["json", "text"])(
+  "draft recovery restore --as-new uses its own success message without leasing the source (%s)",
+  async (format) => {
+    const requests: Array<{ path: string; body: unknown }> = [];
+    const server = withMailbox(async (request) => {
+      requests.push({ path: new URL(request.url).pathname, body: await request.json() });
+      return api({ id: "DrfNew", revision: 1 });
+    });
+    servers.push(server);
+    const result = await runCli(`http://127.0.0.1:${server.port}`, [
+      ...(format === "json" ? ["--json"] : []),
+      "mail",
+      "draft",
+      "recovery",
+      "restore",
+      DRAFT_ID,
+      ATTACHMENT_ID,
+      "--mailbox",
+      MAILBOX_ID,
+      "--revision",
+      "3",
+      "--as-new",
+    ]);
+    expect(result.exitCode, result.stderr).toBe(0);
+    if (format === "json") expect(JSON.parse(result.stdout)).toMatchObject({ id: "DrfNew", revision: 1 });
+    else expect(result.stdout.trim()).toBe("Opened recovery copy as new draft DrfNew; revision 1.");
+    expect(requests).toEqual([
+      {
+        path: `/api/mail/mailboxes/${MAILBOX_ID}/drafts/${DRAFT_ID}/recovery-copies/${ATTACHMENT_ID}/restore`,
+        body: { expectedRevision: 3, asNew: true },
+      },
+    ]);
+  },
+);
+
 test("draft recovery restore owns and releases a lease around the mutation", async () => {
   const requests: Array<{ method: string; path: string; body: unknown }> = [];
   const server = withMailbox(async (request) => {
@@ -5859,6 +5971,9 @@ test("reply without content opens the existing draft and supplied content fails 
             code: "DRAFT_REPLY_BOX_OCCUPIED",
             message: `Reply draft ${DRAFT_ID} already exists. Open it and apply your content explicitly; no supplied content was saved.`,
             draftId: DRAFT_ID,
+            revision: 2,
+            intent: "reply",
+            nextStep: body.intent === "reply" ? "update" : "intent",
           },
           { status: 409 },
         );
@@ -5877,13 +5992,106 @@ test("reply without content opens the existing draft and supplied content fails 
   expect(occupied.stderr).toContain(DRAFT_ID);
   expect(occupied.stderr).toContain("409");
   expect(occupied.stderr).toContain("no supplied content was saved");
-  expect(occupied.stderr).toContain(`cld mail draft intent ${DRAFT_ID} --intent reply --revision`);
-  expect(occupied.stderr).not.toContain("--intent forward");
+  expect(occupied.stderr).toContain(`cld mail draft update ${DRAFT_ID} --revision 2`);
+  expect(occupied.stderr).not.toContain("draft intent");
   const replyAll = await runCli(origin, ["mail", "reply", CONVERSATION_ID, "--mailbox", MAILBOX_ID, "--all", "--body", "Keep my text"]);
   expect(replyAll.exitCode).not.toBe(0);
-  expect(replyAll.stderr).toContain(`cld mail draft intent ${DRAFT_ID} --intent reply_all --revision`);
+  expect(replyAll.stderr).toContain(`cld mail draft intent ${DRAFT_ID} --intent reply_all --revision 2`);
   const forward = await runCli(origin, ["mail", "forward", CONVERSATION_ID, "--mailbox", MAILBOX_ID, "--to", "forward@example.test"]);
   expect(forward.exitCode).not.toBe(0);
   expect(forward.stderr).toContain(DRAFT_ID);
-  expect(forward.stderr).toContain(`cld mail draft intent ${DRAFT_ID} --intent forward --revision`);
+  expect(forward.stderr).toContain(`cld mail draft intent ${DRAFT_ID} --intent forward --revision 2`);
+});
+
+test("an occupied reply box names the update at its current revision, and a refused update names it too", async () => {
+  const server = withMailbox(async (request) => {
+    const path = new URL(request.url).pathname;
+    if (path.endsWith("/messages")) return api({ items: [sourceMessageFixture], nextCursor: null });
+    if (path.endsWith(`/messages/${MESSAGE_ID}`)) return api(sourceMessageFixture);
+    if (path.endsWith("/sender-identities")) return api([{ id: IDENTITY_ID, isDefault: true, status: "verified" }]);
+    if (path.endsWith("/drafts") && request.method === "POST") {
+      const body = await request.json();
+      // A scheduled occupant takes neither an update nor a mode switch, so Mail names no step.
+      const scheduled = body.body === "For the scheduled reply";
+      return api(
+        {
+          code: "DRAFT_REPLY_BOX_OCCUPIED",
+          message: `Reply draft ${DRAFT_ID} already exists.`,
+          draftId: DRAFT_ID,
+          revision: 3,
+          intent: "reply",
+          ...(scheduled ? {} : { nextStep: body.intent === "reply" ? "update" : "intent" }),
+        },
+        { status: 409 },
+      );
+    }
+    if (path.endsWith(`/drafts/${DRAFT_ID}`) && request.method === "PUT")
+      return api(
+        { code: "CONFLICT", message: "Draft changed; the submitted content was saved as a recovery copy", revision: 4 },
+        { status: 409 },
+      );
+    return api({ message: "unexpected" }, { status: 500 });
+  });
+  servers.push(server);
+  const origin = `http://127.0.0.1:${server.port}`;
+  const reply = await runCli(origin, ["mail", "reply", CONVERSATION_ID, "--mailbox", MAILBOX_ID, "--body", "Keep my text"]);
+  expect(reply.exitCode).not.toBe(0);
+  expect(reply.stderr).toContain(`cld mail draft update ${DRAFT_ID} --revision 3`);
+  expect(reply.stderr).not.toContain("draft intent");
+  const replyAll = await runCli(origin, ["mail", "reply", CONVERSATION_ID, "--mailbox", MAILBOX_ID, "--all", "--body", "Keep my text"]);
+  expect(replyAll.exitCode).not.toBe(0);
+  expect(replyAll.stderr).toContain(`cld mail draft intent ${DRAFT_ID} --intent reply_all --revision 3`);
+  const scheduled = await runCli(origin, ["mail", "reply", CONVERSATION_ID, "--mailbox", MAILBOX_ID, "--body", "For the scheduled reply"]);
+  expect(scheduled.exitCode).not.toBe(0);
+  expect(scheduled.stderr).toContain(DRAFT_ID);
+  expect(scheduled.stderr).not.toContain("draft update");
+  expect(scheduled.stderr).not.toContain("draft intent");
+  const update = await runCli(origin, [
+    "mail",
+    "draft",
+    "update",
+    DRAFT_ID,
+    "--mailbox",
+    MAILBOX_ID,
+    "--identity",
+    IDENTITY_ID,
+    "--body",
+    "Keep my text",
+    "--revision",
+    "3",
+  ]);
+  expect(update.exitCode).not.toBe(0);
+  expect(update.stderr).toContain("409");
+  expect(update.stderr).toContain("Current revision: 4");
+  expect(update.stderr).toContain(`cld mail draft recovery list ${DRAFT_ID}`);
+});
+
+test("draft create fails loudly when Mail answers without a draft ID", async () => {
+  const server = withMailbox(async (request) => {
+    const path = new URL(request.url).pathname;
+    if (path.endsWith("/drafts") && request.method === "POST") return api({ creationOutcome: "existing" });
+    return api({ message: "unexpected" }, { status: 500 });
+  });
+  servers.push(server);
+  const created = await runCli(`http://127.0.0.1:${server.port}`, [
+    "--json",
+    "mail",
+    "draft",
+    "create",
+    "--mailbox",
+    MAILBOX_ID,
+    "--identity",
+    IDENTITY_ID,
+    "--body",
+    "Reply text",
+    "--intent",
+    "reply",
+    "--conversation",
+    CONVERSATION_ID,
+    "--source-message",
+    MESSAGE_ID,
+  ]);
+  expect(created.exitCode).not.toBe(0);
+  expect(created.stdout).toBe("");
+  expect(created.stderr).toContain("without a draft ID");
 });

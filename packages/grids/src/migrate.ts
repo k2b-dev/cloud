@@ -2,6 +2,9 @@ import { sql as defaultSql } from "@k2b/cloud";
 import type { SQL } from "bun";
 import { installGridsAppEventSchema } from "./app-event-schema";
 import { defineDocumentDataSchema } from "./service/document-data-schema";
+import { defineRetentionSchema } from "./v2/retention-schema";
+import { defineV2Schema } from "./v2/schema-sql";
+import { defineTransferSchema } from "./v2/transfer-schema";
 
 // Current Grids schema plus explicit, one-way upgrades from the preceding schema.
 // IF NOT EXISTS does not reconcile existing columns or constraints. Schema
@@ -539,6 +542,21 @@ const defineSchema = async (sql: SQL): Promise<void> => {
   `.simple();
   await sql`
     CREATE UNIQUE INDEX IF NOT EXISTS idx_grids_bases_short_id ON grids.bases USING btree (short_id)
+  `.simple();
+  // A base's own sign: an icon and its colour, both optional (none: the Grids base icon in the app's colour). As for
+  // records below, only the one-way upgrade takes the table's exclusive lock, not every restart.
+  await sql`
+    DO $upgrade$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_attribute
+        WHERE attrelid = 'grids.bases'::regclass AND attname = 'icon' AND NOT attisdropped
+      ) THEN
+        ALTER TABLE grids.bases ADD COLUMN icon text,
+          ADD COLUMN color text CONSTRAINT bases_color_format_chk CHECK (color ~ '^#[0-9a-fA-F]{6}$');
+      END IF;
+    END;
+    $upgrade$
   `.simple();
   await sql`
     CREATE TABLE IF NOT EXISTS grids.files (
@@ -2217,6 +2235,9 @@ export const migrate = async (sql: SQL = defaultSql): Promise<void> => {
     await defineSchema(connection);
     await defineDocumentDataSchema(connection);
     await installGridsAppEventSchema(connection);
+    await defineV2Schema(connection);
+    await defineRetentionSchema(connection);
+    await defineTransferSchema(connection);
     // One-way population of the current representation; reads never fall back
     // to the old read-time calculation path for missing materializations.
     const { refreshLocalCalculations } = await import("./service/local-calculation-storage");

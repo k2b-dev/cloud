@@ -10,12 +10,19 @@ import browserNotificationServiceWorker from "../browser-notifications/service-w
 import { ssr } from "../config";
 import aiAdminPage from "./admin/ai/page";
 import announcementsAdminPage from "./admin/announcements/page";
+import { railRedirect } from "./admin/apps/area";
 import appsAccessPage from "./admin/apps/page";
 import { cliPage, generalPage, legalPage, pdfPage, placesPage } from "./admin/base/page";
 import codeAdminPage from "./admin/code/page";
+import { groupsPage } from "./admin/groups/page";
 import maintenanceAdminPage from "./admin/maintenance/page";
-import outgoingMailPage from "./admin/outgoing-mail/page";
-import adminPage from "./admin/page";
+import {
+  appsPage as outgoingMailAppsPage,
+  logPage as outgoingMailLogPage,
+  profilesPage as outgoingMailPage,
+  templatesPage as outgoingMailTemplatesPage,
+} from "./admin/outgoing-mail/page";
+import { peoplePage } from "./admin/people/page";
 import railAdminPage from "./admin/rail/page";
 import settingsPage from "./admin/settings/page";
 import {
@@ -26,6 +33,7 @@ import {
   registrationPage,
   signinPage,
 } from "./admin/signin/page";
+import { adminStart } from "./admin/start";
 import storageAdminPage from "./admin/storage/page";
 import pairDevicePage from "./app-approval/pair.page";
 import { createAppIconRoutes } from "./app-icons";
@@ -34,15 +42,11 @@ import { afterSignInHref, isReauthenticationRequest, resolveAuthenticatedLoginRe
 import newPasswordPage from "./auth/new-password/page";
 import loginPage from "./auth/page";
 import passwordResetPage from "./auth/password-reset/page";
-import helpPanelPage from "./help/panel.page";
-import registeredHelpPage from "./help/registered.page";
+import { redirectFormerHelp } from "./former-help";
 import { makeLegalPage } from "./legal/page-handler";
-import accessPage from "./me/access.page";
-import appPage from "./me/app.page";
-import approvalsPage from "./me/approvals.page";
-import developerPage from "./me/developer.page";
-import notificationHistoryPage from "./me/notification-history.page";
+import activityPage from "./me/activity.page";
 import notificationsPage from "./me/notifications.page";
+import { oldAccountAddresses } from "./me/old-addresses";
 import profilePage from "./me/page";
 import securityPage from "./me/security.page";
 import notFoundPage from "./NotFound";
@@ -58,12 +62,19 @@ export const createPagesRouter = (options?: { brandingPublicDir?: string }): Hon
     .use("/me/notifications/history/*", middleware.noTransform())
     .use("/admin/outgoing-mail", middleware.noTransform())
     .use("/admin/outgoing-mail/*", middleware.noTransform())
+    // The account activity serializes notification titles and approvals next to each other, as the pages before it.
+    .use("/me/activity", middleware.noTransform())
+    .use("/me/activity/*", middleware.noTransform())
     .use("/me/approvals", middleware.noTransform())
     .use("/me/approvals/*", middleware.noTransform())
     // Several settings tabs serialize text users write (feedback, conversation titles) next to other users' records.
     .use("/admin/settings/*", middleware.noTransform())
     // Sign-in & security came from those tabs: Linux identities and account operations list other people's records.
     .use("/admin/signin", middleware.noTransform())
+    .use("/admin/groups", middleware.noTransform())
+    .use("/admin/groups/*", middleware.noTransform())
+    .use("/admin/people", middleware.noTransform())
+    .use("/admin/people/*", middleware.noTransform())
     .use("/admin/signin/*", middleware.noTransform())
     .use("/admin/ai", middleware.noTransform())
     .use("/admin/ai/*", middleware.noTransform())
@@ -82,9 +93,8 @@ export const createPagesRouter = (options?: { brandingPublicDir?: string }): Hon
       const configured = await coreSettings.get<string>("app.home_path");
       return c.redirect(resolveHomePath(configured), 302);
     })
-    .get("/panel", auth.requireRole("authenticated", ssr.access), ...helpPanelPage)
-    .get("/help/apps/:appId", auth.requireRole("authenticated", ssr.access), ...registeredHelpPage)
-    .get("/help/apps/:appId/:topic", auth.requireRole("authenticated", ssr.access), ...registeredHelpPage)
+    .get("/help/apps/:appId", auth.requireRole("authenticated", ssr.access), redirectFormerHelp)
+    .get("/help/apps/:appId/:topic", auth.requireRole("authenticated", ssr.access), redirectFormerHelp)
     // Serve the installer from the currently deployed Core bundle, rather than
     // piping a mutable branch artifact into a user's shell.
     .get("/cli", (c) => c.body(cliInstaller, 200, { "Content-Type": "text/x-shellscript; charset=utf-8" }))
@@ -101,32 +111,34 @@ export const createPagesRouter = (options?: { brandingPublicDir?: string }): Hon
     .get("/me", auth.requireRole("authenticated", ssr.access), auth.requireUser(ssr.access), ...profilePage)
     .get("/me/profile", (c) => c.redirect("/me", 302))
     .get("/me/security", auth.requireRole("authenticated", ssr.access), auth.requireUser(ssr.access), ...securityPage)
+    .get("/me/activity", auth.requireRole("authenticated", ssr.access), auth.requireUser(ssr.access), ...activityPage)
     .get("/me/security/pair", auth.requireRole("authenticated", ssr.access), auth.requireUser(ssr.access), ...pairDevicePage)
-    .get("/me/access", auth.requireRole("authenticated", ssr.access), auth.requireUser(ssr.access), ...accessPage)
     .get("/me/notifications", auth.requireRole("authenticated", ssr.access), auth.requireUser(ssr.access), ...notificationsPage)
-    .get(
-      "/me/notifications/history",
-      auth.requireRole("authenticated", ssr.access),
-      auth.requireUser(ssr.access),
-      ...notificationHistoryPage,
-    )
-    .get("/me/approvals", auth.requireRole("authenticated", ssr.access), auth.requireUser(ssr.access), ...approvalsPage)
-    .get("/me/developer", auth.requireRole("authenticated", ssr.access), auth.requireUser(ssr.access), ...developerPage)
-    .get("/me/app", auth.requireRole("authenticated", ssr.access), auth.requireUser(ssr.access), ...appPage)
     // Admin pages (admin only)
-    .get("/admin", auth.requireRole("admin", ssr.access), ...adminPage)
-    .get("/admin/rail", auth.requireRole("admin", ssr.access), ...railAdminPage)
+    // The administration has no start page of its own: the operations overview, or Apps without it.
+    .get("/admin", auth.requireRole("admin", ssr.access), (c) => c.redirect(adminStart(getRuntimeContext(c).apps, c.req.url), 302))
+    // The app bar's shortcuts became the section Navigation of Apps; the old address keeps its parameters.
+    .get("/admin/rail", auth.requireRole("admin", ssr.access), (c) => c.redirect(railRedirect(c.req.url), 302))
+    .get("/admin/apps/navigation", auth.requireRole("admin", ssr.access), ...railAdminPage)
     .get("/admin/announcements", auth.requireRole("admin", ssr.access), ...announcementsAdminPage)
     .get("/admin/apps", auth.requireRole("admin", ssr.access), ...appsAccessPage)
     // App credentials now live with each app under Keys › Tokens for host operation; the old address says so.
     .get("/admin/app-credentials", auth.requireRole("admin", ssr.access), (c) => c.redirect("/admin/apps?moved=credentials", 302))
     .get("/admin/outgoing-mail", auth.requireRole("admin", ssr.access), ...outgoingMailPage)
+    .get("/admin/outgoing-mail/apps", auth.requireRole("admin", ssr.access), ...outgoingMailAppsPage)
+    .get("/admin/outgoing-mail/log", auth.requireRole("admin", ssr.access), ...outgoingMailLogPage)
+    .get("/admin/outgoing-mail/templates", auth.requireRole("admin", ssr.access), ...outgoingMailTemplatesPage)
     .get("/admin/storage", auth.requireRole("admin", ssr.access), ...storageAdminPage)
     .get("/admin/base", auth.requireRole("admin", ssr.access), ...generalPage)
     .get("/admin/base/legal", auth.requireRole("admin", ssr.access), ...legalPage)
     .get("/admin/base/pdf", auth.requireRole("admin", ssr.access), ...pdfPage)
     .get("/admin/base/places", auth.requireRole("admin", ssr.access), ...placesPage)
     .get("/admin/base/cli", auth.requireRole("admin", ssr.access), ...cliPage)
+    // Managers of groups open it without the admin bar; the page refuses everyone else.
+    .get("/admin/groups", auth.requireRole("user", ssr.access), ...groupsPage)
+    .get("/admin/groups/:id", auth.requireRole("user", ssr.access), ...groupsPage)
+    .get("/admin/people", auth.requireRole("admin", ssr.access), ...peoplePage)
+    .get("/admin/people/:id", auth.requireRole("admin", ssr.access), ...peoplePage)
     .get("/admin/signin", auth.requireRole("admin", ssr.access), ...signinPage)
     .get("/admin/signin/registration", auth.requireRole("admin", ssr.access), ...registrationPage)
     .get("/admin/signin/security", auth.requireRole("admin", ssr.access), ...adminSecurityPage)
@@ -186,7 +198,9 @@ export const createPagesRouter = (options?: { brandingPublicDir?: string }): Hon
     .route("/branding", createAppIconRoutes())
     .route("/open", createResourceOpenRoutes());
 
-  // 404 catch-all (must be after all mounted routes)
+  // The account pages before v2: each old address leads to its new place with every parameter.
+  for (const [path, redirect] of oldAccountAddresses) pages.get(path, redirect);
+  // 404 catch-all (must be after all routes, the old account addresses included)
   pages.get("/*", auth.requireRole("*"), ...notFoundPage);
   return pages;
 };

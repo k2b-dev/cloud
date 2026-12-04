@@ -3,7 +3,7 @@ import * as sharedText from "@k2b/cloud/browser/shared-text";
 import { encoding } from "@k2b/stdlib";
 import * as Y from "yjs";
 import { createDomTestHarness } from "../../../ui/test/dom";
-import type { DraftEditableContent, MailDraft } from "../contracts";
+import { type DraftEditableContent, draftEditableContentInputSchema, type MailDraft } from "../contracts";
 import { draftDocumentSessionSchema } from "../draft-document-contracts";
 import { createDraftDocument, readDraftDocument } from "./draft-document";
 import { type MailDraftDocumentClient, openMailDraftDocumentClient } from "./draft-document-client";
@@ -453,11 +453,13 @@ test("a BUSY retry on the same socket clears the transient error before a reject
     for (let i = 0; i < 40; i++) await Promise.resolve();
     expect(f.sockets).toHaveLength(1);
     expect(client.state()).toMatchObject({ connected: true, ready: true, dirty: false, error: false });
-    const clock = spyOn(Date, "now").mockReturnValueOnce(0).mockReturnValue(1000);
+    const compilation = spyOn(draftEditableContentInputSchema.shape.body, "parse").mockImplementation(() => {
+      throw new Error("Fixture: body compilation failed");
+    });
     try {
       expect(() => client.edit({ ...client.content(), body: "Entirely different proposal" })).toThrow("applied safely");
     } finally {
-      clock.mockRestore();
+      compilation.mockRestore();
     }
     // Promote the rejected proposal's visible error through the ordinary save path.
     await expect(client.save()).rejects.toThrow("applied safely");
@@ -581,6 +583,23 @@ test("JetStream echo is durable without a snapshot POST; explicit save still adv
   }
 });
 
+test("a reopen without unsent input of this device keeps nothing as a copy", async () => {
+  const f = fixture();
+  try {
+    const client = await f.open();
+    await until(() => client.state().ready);
+    // An access or history check closes the room with a reopen; this device has nothing the room refused.
+    f.sockets[0]!.receive("error", { docId: "Draft1", code: "RESYNC_REQUIRED", message: "Reopen required", reopen: true });
+    await until(() => client.state().terminal && client.state().message.includes("changed"));
+    await expect(client.retry()).rejects.toThrow("changed");
+    const rests = () => f.requests.filter((request) => new URL(request.url, "http://localhost").pathname.endsWith("/rest"));
+    expect(rests()).toHaveLength(0);
+    expect(client.state()).toMatchObject({ restCopied: null, recoveryDraft: null, restUnchanged: false });
+  } finally {
+    await f.cleanup();
+  }
+});
+
 test("old SSR generation without offline bytes opens the freshly authorized generation once, then unchanged creates no Rest draft", async () => {
   const f = fixture("2", true);
   try {
@@ -673,13 +692,15 @@ test("an external body compile failure changes no header or body and leaves visi
   try {
     const client = await f.open();
     const original = Y.encodeStateAsUpdate(client.doc);
-    const clock = spyOn(Date, "now").mockReturnValueOnce(0).mockReturnValue(1000);
+    const compilation = spyOn(draftEditableContentInputSchema.shape.body, "parse").mockImplementation(() => {
+      throw new Error("Fixture: body compilation failed");
+    });
     try {
       expect(() => client.edit({ ...client.content(), subject: "Changed header", body: "Entirely different body" })).toThrow(
         "applied safely",
       );
     } finally {
-      clock.mockRestore();
+      compilation.mockRestore();
     }
     expect(Y.encodeStateAsUpdate(client.doc)).toEqual(original);
     expect(client.state()).toMatchObject({ error: true });
@@ -718,13 +739,13 @@ test("a rejected proposal survives peer headers, durable snapshots and reload un
     const proposed = { ...client.content(), subject: "My subject", body: "Valuable rejected body proposal" };
     const now = Date.parse("2026-11-09T12:00:00Z");
     setSystemTime(now);
-    const clock = spyOn(Date, "now")
-      .mockReturnValueOnce(now)
-      .mockReturnValue(now + 1000);
+    const compilation = spyOn(draftEditableContentInputSchema.shape.body, "parse").mockImplementation(() => {
+      throw new Error("Fixture: body compilation failed");
+    });
     try {
       expect(() => client.edit(proposed)).toThrow("applied safely");
     } finally {
-      clock.mockRestore();
+      compilation.mockRestore();
     }
     const peer = new Y.Doc();
     try {
@@ -750,9 +771,9 @@ test("a rejected proposal survives peer headers, durable snapshots and reload un
     expect(reopened.content()).toEqual(proposed);
     expect(reopened.state().rejectedEdit).toBeNull();
     await reopened.save();
-    const rejectAgain = spyOn(Date, "now")
-      .mockReturnValueOnce(now)
-      .mockReturnValue(now + 1000);
+    const rejectAgain = spyOn(draftEditableContentInputSchema.shape.body, "parse").mockImplementation(() => {
+      throw new Error("Fixture: body compilation failed");
+    });
     try {
       expect(() => reopened.edit({ ...proposed, body: "Another refused proposal" })).toThrow("applied safely");
     } finally {
@@ -800,14 +821,13 @@ test.each(["STREAM_FAILED", "ACCESS_DENIED"])("discarding a rejected proposal pr
   try {
     const client = await f.open();
     const proposed = { ...client.content(), body: "Keep this refused proposal" };
-    const now = Date.parse("2026-11-09T12:00:00Z");
-    const clock = spyOn(Date, "now")
-      .mockReturnValueOnce(now)
-      .mockReturnValue(now + 1000);
+    const compilation = spyOn(draftEditableContentInputSchema.shape.body, "parse").mockImplementation(() => {
+      throw new Error("Fixture: body compilation failed");
+    });
     try {
       expect(() => client.edit(proposed)).toThrow("applied safely");
     } finally {
-      clock.mockRestore();
+      compilation.mockRestore();
     }
     f.sockets[0]!.receive("error", { code, message: "Connection stopped", docId: "Draft1" });
     client.discardRejectedEdit();

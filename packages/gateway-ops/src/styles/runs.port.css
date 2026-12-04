@@ -1,0 +1,786 @@
+/* MOCKUP PORT: cloud-dev/v2-gwops-rest v7, screens 02-runs and 03-run-open (source: the mockup's v3 HTML, which the
+   v7 images show unchanged). The mockup's CSS (taste.css and the runs' parts) ported nearly 1:1. Values map to @k2b/ui
+   v2 tokens where one exists; numbers without a token keep the mockup's value. It reads tokens only and never names a
+   v2 class. Scopes: `.gw-rn` (the runs list, in its Canvas) and `.gw-rr` (the open run, in the record's Canvas).
+
+   Token map: n950/n900 → --k2-text, n800 → --k2-n800, n700 → --k2-muted, n600 → --k2-n600, n500 → --k2-n500,
+   n400 → --k2-n400, n150/n200 → --k2-n100/--k2-n200, n50 → --k2-n50, hair → --k2-line-subtle, line → --k2-line,
+   bad → --k2-bad-dot, bad-ink → --k2-bad, warn → --k2-warn-dot, warn-ink → --k2-warn-ink, primary(-ink) →
+   --k2-blue(-ink), ink → --k2-app-text, tint → --k2-app-tint, #fff → --k2-surface, mono → --k2-font-mono. */
+
+:is(.gw-rn, .gw-rr) {
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+:is(.gw-rn, .gw-rr) :where(h1, h2, h3, p, ul, dl, dd) {
+  margin: 0;
+  padding: 0;
+}
+:is(.gw-rn, .gw-rr) :where(ul) {
+  list-style: none;
+}
+:is(.gw-rn, .gw-rr) :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+:is(.gw-rn, .gw-rr) :where(a):focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+  border-radius: var(--k2-r-mark);
+}
+:is(.gw-rn, .gw-rr) .gw-mono {
+  font-family: var(--k2-font-mono);
+  font-size: 12px;
+}
+.gw-rn {
+  container: gw-rn / inline-size;
+}
+
+/* ── a state: a dot and a word; neutral when good, colour only for a problem or a run in flight ── */
+.gw-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--k2-n400);
+  display: inline-block;
+  flex: none;
+}
+.gw-dot[data-tone="bad"] {
+  background: var(--k2-bad-dot);
+}
+.gw-dot[data-tone="warn"] {
+  background: var(--k2-warn-dot);
+}
+.gw-dot[data-tone="run"] {
+  background: var(--k2-blue);
+}
+.gw-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  color: var(--k2-n800);
+}
+.gw-state[data-tone="bad"] {
+  color: var(--k2-bad);
+  font-weight: 500;
+}
+.gw-state[data-tone="warn"] {
+  color: var(--k2-warn-ink);
+  font-weight: 500;
+}
+.gw-state[data-tone="run"] {
+  color: var(--k2-blue-ink);
+  font-weight: 500;
+}
+
+/* an object's sign in its colour */
+.gw-mark {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  display: inline-grid;
+  place-items: center;
+  font-size: 13px;
+  flex: none;
+  color: color-mix(in srgb, var(--gw-c, var(--k2-n500)) 88%, var(--k2-ink-mix));
+  background: color-mix(in srgb, var(--gw-c, var(--k2-n500)) 13%, var(--k2-surface));
+}
+.gw-mark[data-size="28"] {
+  width: 28px;
+  height: 28px;
+  font-size: 16px;
+  border-radius: 8px;
+}
+.gw-mark[data-size="40"] {
+  width: 40px;
+  height: 40px;
+  font-size: 21px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--gw-c, var(--k2-n500)) 16%, var(--k2-surface));
+}
+.gw-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.gw-chev {
+  display: inline-flex;
+  font-size: 13px;
+  color: var(--k2-n400);
+}
+
+/* ── hero band (look rule 1) ── */
+.gw-rn-band {
+  padding: 18px 24px 14px;
+  border-bottom: 1px solid var(--k2-line);
+}
+.gw-rn-hrow {
+  display: flex;
+  align-items: center;
+  gap: 32px;
+}
+.gw-rn-hfig {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.gw-rn-hero {
+  font-size: 30px;
+  line-height: 34px;
+  font-weight: 600;
+  color: var(--k2-app-text);
+  letter-spacing: -0.01em;
+}
+.gw-rn-what {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--k2-text);
+  margin-top: 2px;
+}
+.gw-rn-hmeta {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--k2-n500);
+}
+.gw-rn-kfig {
+  display: flex;
+  align-items: stretch;
+  margin-left: auto;
+}
+.gw-rn-kfig > div {
+  padding: 0 24px;
+  border-left: 1px solid var(--k2-line);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+}
+.gw-rn-kfig > div:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+.gw-rn-kfig dt {
+  font-size: 12px;
+  color: var(--k2-n500);
+  white-space: nowrap;
+}
+.gw-rn-kfig dd {
+  margin: 2px 0 0;
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 600;
+  color: var(--k2-text);
+  white-space: nowrap;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.gw-rn-kfig dd small {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--k2-n500);
+}
+.gw-rn-exc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--k2-line-subtle);
+  font-size: 13px;
+}
+.gw-rn-exc > li {
+  min-width: 0;
+  max-width: 100%;
+}
+.gw-rn-exc a {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--k2-n800);
+  max-width: 100%;
+  min-width: 0;
+}
+.gw-rn-exc b {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.gw-rn-exc [data-tone="bad"] b {
+  color: var(--k2-bad);
+}
+.gw-rn-exc [data-tone="warn"] b {
+  color: var(--k2-warn-ink);
+}
+.gw-rn-exc .gw-rn-who {
+  color: var(--k2-n500);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gw-rn-exc a:hover b {
+  text-decoration: underline;
+}
+
+/* ── sections ── */
+.gw-rn-cs {
+  padding: 16px 24px 12px;
+}
+.gw-rn-cshead {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  height: 28px;
+  margin-bottom: 4px;
+}
+.gw-rn-cshead h2 {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--k2-text);
+}
+.gw-rn-cshead em {
+  font-style: normal;
+  font-size: 12px;
+  color: var(--k2-n500);
+}
+
+/* the job lanes: per source its newest runs over the window, a tick each slice of it */
+.gw-rn-lanes {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr) 60px;
+  column-gap: 16px;
+  align-items: center;
+  font-size: 12.5px;
+}
+.gw-rn-ln {
+  color: var(--k2-n800);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.gw-rn-ln > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+a.gw-rn-ln:hover > span:last-child {
+  text-decoration: underline;
+}
+.gw-rn-tk {
+  display: flex;
+  gap: 1px;
+  align-items: flex-end;
+  height: 14px;
+}
+.gw-rn-tk > * {
+  flex: 1;
+  height: 10px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--gw-c, var(--k2-n500)) 32%, var(--k2-surface));
+}
+.gw-rn-tk > [data-state="error"] {
+  background: var(--k2-bad-dot);
+  height: 14px;
+}
+.gw-rn-tk > [data-state="running"] {
+  background: var(--gw-c, var(--k2-n500));
+  height: 14px;
+}
+.gw-rn-tk > [data-state="stuck"] {
+  background: var(--k2-warn-dot);
+  height: 14px;
+}
+.gw-rn-tk > [data-state="none"] {
+  background: var(--k2-n100);
+  height: 4px;
+}
+.gw-rn-n {
+  text-align: right;
+  color: var(--k2-n500);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+.gw-rn-axis {
+  grid-column: 2;
+  display: flex;
+  justify-content: space-between;
+  color: var(--k2-n500);
+  font-size: 11px;
+  padding-top: 4px;
+}
+
+/* ── the list: one line per run, grouped by kind ── */
+.gw-rn-listhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 40px;
+  padding: 0 24px;
+  font-size: 12px;
+  color: var(--k2-n500);
+}
+.gw-rn-listhead[aria-busy] > span:first-child {
+  opacity: 0.6;
+}
+.gw-rn-tbl {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+}
+.gw-rn-tbl th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--k2-n50);
+  text-align: left;
+  font-weight: 500;
+  font-size: 12px;
+  color: var(--k2-n500);
+  height: 34px;
+  padding: 0 12px;
+  border-top: 1px solid var(--k2-line);
+  border-bottom: 1px solid var(--k2-line);
+  white-space: nowrap;
+}
+.gw-rn-tbl td {
+  height: 44px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--k2-line-subtle);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--k2-n800);
+}
+.gw-rn-tbl td + td,
+.gw-rn-tbl th + th {
+  box-shadow: inset 1px 0 0 var(--k2-line-subtle);
+}
+.gw-rn-tbl tbody tr:last-child td {
+  border-bottom: 0;
+}
+.gw-rn-tbl td:first-child,
+.gw-rn-tbl th:first-child {
+  padding-left: 24px;
+}
+.gw-rn-tbl td:last-child,
+.gw-rn-tbl th:last-child {
+  padding-right: 24px;
+}
+.gw-rn-tbl .gw-rn-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.gw-rn-tbl .gw-rn-at {
+  color: var(--k2-n500);
+}
+.gw-rn-tbl tbody tr:not(.gw-rn-grp):hover td {
+  background: var(--k2-n50);
+}
+/* the open run is set off by its tint and its name in the app's ink, no stripe at its start (accent-stripes) */
+.gw-rn-tbl tr[aria-current] td {
+  background: var(--k2-app-tint);
+}
+.gw-rn-tbl tr[aria-current] .gw-rn-cellnm b {
+  color: var(--k2-app-text);
+}
+.gw-rn-tbl tr.gw-rn-grp td {
+  height: 34px;
+  background: var(--k2-surface);
+  font-size: 12px;
+  color: var(--k2-n600);
+  font-weight: 500;
+  border-bottom: 1px solid var(--k2-line);
+}
+.gw-rn-tbl tr.gw-rn-grp + tr td,
+.gw-rn-tbl tbody tr:not(:first-child).gw-rn-grp td {
+  border-top: 0;
+}
+.gw-rn-tbl tr.gw-rn-grp b {
+  color: var(--k2-text);
+  font-weight: 600;
+  font-size: 12.5px;
+  margin-right: 6px;
+}
+.gw-rn-tbl tr.gw-rn-grp a {
+  float: right;
+  color: var(--k2-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.gw-rn-tbl tr.gw-rn-grp a:hover {
+  color: var(--k2-text);
+}
+.gw-rn-cellnm {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.gw-rn-cellnm b {
+  font-weight: 500;
+  color: var(--k2-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: none;
+  max-width: 60%;
+}
+.gw-rn-cellnm .gw-rn-meta {
+  color: var(--k2-n500);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+a.gw-rn-cellnm:hover b {
+  text-decoration: underline;
+}
+.gw-rn-rows {
+  display: none;
+  flex-direction: column;
+  padding: 0 16px;
+}
+.gw-rn-r {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  border-top: 1px solid var(--k2-line-subtle);
+  padding: 8px 0;
+}
+.gw-rn-rows > li:first-child > .gw-rn-r,
+.gw-rn-rgrp + li > .gw-rn-r {
+  border-top: 0;
+}
+.gw-rn-rgrp {
+  padding: 12px 0 4px;
+  font-size: 12px;
+  color: var(--k2-n600);
+  font-weight: 500;
+  border-top: 1px solid var(--k2-line);
+}
+.gw-rn-rows > .gw-rn-rgrp:first-child {
+  border-top: 0;
+}
+.gw-rn-rgrp b {
+  color: var(--k2-text);
+  font-weight: 600;
+  font-size: 12.5px;
+  margin-right: 6px;
+}
+.gw-rn-r-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.gw-rn-r-main b {
+  font-weight: 500;
+  color: var(--k2-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gw-rn-r-meta {
+  color: var(--k2-n500);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gw-rn-r .gw-state {
+  font-size: 12px;
+  flex: none;
+}
+
+/* Blank cells use the port's own column, group and phone-row geometry. */
+.gw-rn-skel {
+  display: inline-block;
+  width: 65%;
+  height: 0.75em;
+  background: var(--k2-n100);
+  vertical-align: baseline;
+}
+.gw-rn-cellnm > .gw-rn-skel {
+  width: 55%;
+}
+.gw-rn-grp .gw-rn-skel,
+.gw-rn-rgrp .gw-rn-skel {
+  width: 112px;
+}
+.gw-rn-blank-mark {
+  background: var(--k2-n100);
+}
+.gw-rn-rows > li[data-loading] .gw-rn-r-main > b,
+.gw-rn-rows > li[data-loading] .gw-rn-r-main > .gw-rn-r-meta {
+  min-height: 1lh;
+}
+.gw-rn-r > .gw-state > .gw-rn-skel {
+  width: 60px;
+}
+
+/* the open run beside the list keeps three columns */
+.gw-rn[data-open] .gw-rn-wide {
+  display: none;
+}
+
+@container gw-rn (max-width: 1180px) {
+  .gw-rn-kfig > div {
+    padding: 0 16px;
+  }
+  .gw-rn-hide-m {
+    display: none !important;
+  }
+}
+@container gw-rn (max-width: 600px) {
+  .gw-rn-band {
+    padding: 14px 16px 12px;
+  }
+  .gw-rn-hrow {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+  .gw-rn-kfig {
+    margin-left: 0;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    border-top: 1px solid var(--k2-line-subtle);
+    padding-top: 10px;
+  }
+  .gw-rn-kfig > div {
+    padding: 0 10px;
+  }
+  .gw-rn-kfig > div:first-child {
+    padding-left: 0;
+  }
+  .gw-rn-kfig dd {
+    font-size: 15px;
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .gw-rn-kfig dd small {
+    white-space: normal;
+  }
+  .gw-rn-exc {
+    flex-direction: column;
+    gap: 8px;
+  }
+  .gw-rn-cs {
+    padding: 14px 16px 6px;
+  }
+  .gw-rn-lanes {
+    grid-template-columns: 112px minmax(0, 1fr) 40px;
+  }
+  .gw-rn-axis > span:not(:first-child):not(:last-child) {
+    display: none;
+  }
+}
+/* the list turns to rows only where a table no longer fits; beside an open run it keeps three columns */
+@container gw-rn (max-width: 480px) {
+  .gw-rn-hide-p {
+    display: none !important;
+  }
+  .gw-rn-rows {
+    display: flex;
+  }
+}
+
+/* ── the open run: a tinted head with its sign, its problem and three facts, then its parts ── */
+.gw-rr {
+  container: gw-rr / inline-size;
+}
+/* on the phone the open run is the page, and the pane's own back row closes it (the workspace's 768 px step) */
+@media not all and (min-width: 768px) {
+  .gw-rr-close {
+    display: none;
+  }
+}
+@container gw-rr (max-width: 600px) {
+  .gw-rr-head {
+    padding: 14px 16px;
+  }
+  .gw-rr-body {
+    padding: 0 16px 16px;
+  }
+  .gw-rr-kv {
+    margin: 0 -16px;
+  }
+}
+.gw-rr-head {
+  background: var(--k2-app-tint);
+  padding: 14px 12px 14px 20px;
+  border-bottom: 1px solid var(--k2-line);
+}
+.gw-rr-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+.gw-rr-name {
+  min-width: 0;
+  flex: 1;
+}
+.gw-rr-name h1 {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 24px;
+  color: var(--k2-text);
+  overflow-wrap: anywhere;
+}
+.gw-rr-meta {
+  margin-top: 1px;
+  font-size: 12px;
+  color: var(--k2-n600);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gw-rr-acts {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  flex: none;
+}
+.gw-rr-prob {
+  display: flex;
+  gap: 10px;
+  margin-top: 14px;
+  color: var(--k2-bad);
+  font-size: 13px;
+}
+.gw-rr-prob > span:first-child {
+  font-size: 17px;
+  margin-top: 1px;
+  display: inline-flex;
+}
+.gw-rr-prob b {
+  font-weight: 500;
+  display: block;
+}
+.gw-rr-prob span span {
+  font-size: 12px;
+  color: var(--k2-n600);
+  overflow-wrap: anywhere;
+}
+.gw-rr-facts {
+  display: flex;
+  gap: 28px;
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+/* on the tinted head n500 misses 4.5:1, so the labels take n600 */
+.gw-rr-facts dt {
+  font-size: 12px;
+  color: var(--k2-n600);
+}
+.gw-rr-facts dd {
+  margin: 2px 0 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--k2-text);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.gw-rr-body {
+  padding: 0 20px 20px;
+}
+.gw-rr-sec {
+  padding: 4px 0 14px;
+  border-top: 1px solid var(--k2-line);
+}
+.gw-rr-sec:first-child {
+  border-top: 0;
+}
+.gw-rr-sec > h2 {
+  font-size: 14px;
+  font-weight: 600;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--k2-text);
+}
+.gw-rr-sec > h2 em {
+  font-style: normal;
+  font-weight: 400;
+  font-size: 12px;
+  color: var(--k2-n500);
+}
+/* the technical facts are v2 Facts, which carry their own text edge: they reach to the column's edges */
+.gw-rr-kv {
+  margin: 0 -20px;
+}
+.gw-rr-steps {
+  display: flex;
+  flex-direction: column;
+}
+.gw-rr-step {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  min-height: 32px;
+  font-size: 13px;
+}
+.gw-rr-step > span:first-child {
+  font-size: 15px;
+  color: var(--k2-n500);
+  display: inline-flex;
+}
+.gw-rr-step[data-tone="bad"] > span:first-child {
+  color: var(--k2-bad-dot);
+}
+.gw-rr-step[data-tone="bad"] .gw-rr-sn {
+  color: var(--k2-bad);
+  font-weight: 500;
+}
+.gw-rr-sn {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gw-rr-sn small {
+  display: block;
+  font-size: 12px;
+  color: var(--k2-n500);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.gw-rr-sd {
+  font-size: 12px;
+  color: var(--k2-n500);
+  font-variant-numeric: tabular-nums;
+}
+.gw-rr-code {
+  font-family: var(--k2-font-mono);
+  font-size: 12px;
+  line-height: 18px;
+  background: var(--k2-n50);
+  border: 1px solid var(--k2-line-subtle);
+  border-radius: 8px;
+  padding: 10px 12px;
+  color: var(--k2-n800);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 320px;
+  overflow: auto;
+}
+.gw-rr-empty {
+  padding: 4px 0 8px;
+  color: var(--k2-n500);
+}

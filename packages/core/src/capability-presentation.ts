@@ -60,6 +60,7 @@ const codeVersionSubmissionInput = {
   "manifest.entrypoints[].route.public": "Ob die Route anonyme Besucher ohne Benutzer annimmt.",
   "manifest.entrypoints[].route.page":
     "Ob der Checker einen erreichbaren ctx.page-Aufruf für diese Route gefunden hat; bei älteren Versionen fehlt die Angabe.",
+  "manifest.entrypoints[].route.scripts": "Ob diese Route JavaScript in ihrer isolierten HTML-Seite ausführen darf.",
   "manifest.entrypoints[].route.layout": "Seiten dieser Route erscheinen ohne das Cloud-Layout; ohne Angabe erscheinen sie darin.",
   "manifest.entrypoints[].route.audience": "Überspringt die Leseprüfung für Besucher.",
   "manifest.entrypoints[].event": "Geprüfte Ereignisregistrierung für den Ort, dem dieser Code gehört.",
@@ -254,6 +255,16 @@ export const coreCapabilityPresentation: CapabilityPresentationCatalog = {
             "Liest Titel, Automation und Links des Codes, der eine Änderung gemacht hat, aus einem core.code.version-Verweis im Verlauf einer anderen App. Nichts für alle, die diesen Code nicht lesen dürfen.",
           input: { id: "Versions-UUID, optional gefolgt von ~ und einer Lauf-UUID." },
         },
+        "code.owner.pages": {
+          title: "Seiten des Codes eines Besitzers auflisten",
+          description:
+            "Liest begrenzt die Mitgliederseiten des aktiven Codes einer Ressource mit den aktuellen Code-Rechten des Aufrufers.",
+          input: {
+            owner: "Genaue Ressource, der der Code gehört.",
+            "owner.type": "Vollständiger Ressourcentyp der besitzenden Anwendung.",
+            "owner.id": "Stabile Ressourcen-ID innerhalb der besitzenden Anwendung.",
+          },
+        },
         "code.summary": {
           title: "Code eines Besitzers zusammenfassen",
           description:
@@ -375,6 +386,15 @@ export const coreCapabilityPresentation: CapabilityPresentationCatalog = {
           description:
             "Listet die Automationen der laufenden Version mit Zeitplan, nächstem und letztem Lauf und nennt, welchen entfernten Zugriff eine Automation braucht.",
           input: { codeId: "Code-ID." },
+        },
+        "code.run.days": {
+          title: "Code-Läufe je Tag zählen",
+          description: "Zählt erfolgreiche und fehlgeschlagene Läufe eines lesbaren Codes je Tag, höchstens 30 Tage bis heute.",
+          input: {
+            codeId: "Code-ID.",
+            days: "Anzahl der Tage bis einschließlich heute, höchstens 30.",
+            timeZone: "IANA-Zeitzone, in der die Tage gezählt werden, etwa Europe/Berlin.",
+          },
         },
         "code.run.count": {
           title: "Eigene Code-Läufe zählen",
@@ -618,6 +638,12 @@ export const coreCapabilityPresentation: CapabilityPresentationCatalog = {
           title: "Code-Version ablehnen",
           description: "Lehnt die genaue Version und ihren Vergleich über dieselbe Plattform-Anfrage ab.",
           input: codeVersionDecisionInput,
+        },
+        "code.version.revoke": {
+          title: "Freigabe einer Code-Version widerrufen",
+          description:
+            "Widerruft die Admin-Freigabe endgültig und bricht die Arbeit dieser Version ab. Ist sie aktiv, wird Code pausiert und ihre Seiten sind nicht mehr erreichbar.",
+          input: { versionId: "UUID der von einem Admin freigegebenen Version." },
         },
         "code.version.request_changes": {
           title: "Änderungen an Code-Version anfordern",

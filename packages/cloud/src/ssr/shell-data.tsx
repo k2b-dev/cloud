@@ -32,20 +32,16 @@ export type ShellData = {
     sharedWorkstation?: true;
   };
   theme: CloudThemePreference;
-  /** The current app's accent, for the Help dialog and the phone menu, which open outside the app canvas. */
+  /** The current app's accent, for the phone menu, which opens outside the app canvas. */
   accent?: string;
   /** The current app's appearance: the app bar colours each app's icon for the canvas it paints. */
   appearance?: AppAppearance;
   /** The search destinations of each app in `apps`, by app id in registry order; the search host expands them into rows. */
   searchLinks: Record<string, readonly AppSearchLink[]>;
-  /** The current app, for links inside its Help. */
+  /** The current app, for page context. */
   appId?: string;
   /** The reader's keyboard platform, resolved from the request User-Agent for server-rendered key caps. */
   platform?: KeyboardPlatform;
-  /** "For this view" article ids, already filtered for the reader. */
-  help?: string[];
-  /** The current app's Help metadata could not be read for this request; Help offers a reload. */
-  helpFailed?: true;
 };
 
 const ShellDataContext = createContext<() => ShellData>();

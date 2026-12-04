@@ -5,7 +5,7 @@ section: Identity and access
 order: 355
 description: Configure OAuth clients and choose authorization code, device authorization, or client credentials.
 tags: [identity, oauth, oidc]
-updated: 2026-11-11
+updated: 2026-12-02
 ---
 
 # OAuth clients and flows
@@ -34,6 +34,11 @@ registration through the device authorization grant. `cld login --user`
 starts that grant with `login_hint`, and `cld login --ttl` sends `ttl`. `cld`
 does not dynamically register or accept an alternate OAuth client ID. Dynamic registration is for clients without a prior
 relationship with the Cloud instance.
+
+After an administrator creates a client, the completion dialog stays open if
+the client list cannot be refreshed. Choose **Try again** in that dialog to
+reload the list. The client has already been created; retrying the list does
+not create another client.
 
 ## Confirm new access
 
@@ -450,6 +455,34 @@ Scope, audience, redirect, user, and group lists accept at most 50 entries.
 service account. Clients with a service-account binding must be confidential.
 `GET /api/oauth/admin/clients?serviceAccountId=<id>` lists the clients of one
 account.
+
+## Disconnect people from a client
+
+An administrator can end a client's connections without deleting the client:
+
+- `DELETE /api/oauth/admin/clients/<id>/connections/<userId>` disconnects one
+  person;
+- `DELETE /api/oauth/admin/clients/<id>/connections` disconnects everyone.
+
+Both revoke the live refresh-token families of the client and answer with the
+number revoked, such as `{ "revoked": 3 }`. Disconnecting a person with no
+live connection answers `{ "revoked": 0 }`. The next refresh returns
+`invalid_grant`; access tokens already issued remain valid until they expire,
+at most one hour. Sign-ins that have not issued tokens yet end too.
+
+A disconnect ends the current connections; it does not block anyone. A person
+whom the client's access rules still allow can connect again:
+
+- with a managed client, at the next sign-in, without a consent step;
+- with a dynamic or first-party client, after confirming its consent again.
+
+To keep a person out, change the client's access rules (`allowedProfiles`,
+`accessMode`, `allowedUserIds`, `allowedGroupIds`), then disconnect.
+
+Only administrators can disconnect, with a browser session or an OAuth token
+with the `write` or `admin` scope. Each call writes one
+`oauth.client.connections_revoke` audit entry with the administrator, the
+client, the person or `all`, and the number revoked.
 
 ## Register a dynamic public client
 

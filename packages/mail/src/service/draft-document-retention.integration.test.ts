@@ -250,7 +250,7 @@ suite("Mail snapshot-covered retention on real JetStream and Postgres", () => {
     await retire(target);
   });
 
-  test("watermark includes frozen/scheduled and null snapshots, while idle proofs keep SQL cursors unchanged", async () => {
+  test("watermark includes frozen/scheduled and null snapshots, while idle proofs keep SQL cursors and updatedAt unchanged", async () => {
     const release = await holdCoverage();
     const a = await draft();
     const idle = await draft();
@@ -259,6 +259,7 @@ suite("Mail snapshot-covered retention on real JetStream and Postgres", () => {
       const base = await read(a);
       const idleBase = await read(idle);
       if (!idleBase.durable.cursor) throw new Error("Missing idle snapshot cursor");
+      const [before] = await sql<{ updated_at: Date }[]>`SELECT updated_at FROM mail.drafts WHERE id=${idle.draftId}::uuid`;
       await marker(a.draftId);
       await sql`UPDATE mail.drafts SET state='scheduled' WHERE id=${a.draftId}::uuid`;
       await marker(zero.draftId);
@@ -270,12 +271,21 @@ suite("Mail snapshot-covered retention on real JetStream and Postgres", () => {
       const pruned = await pruneDraftDocumentLog();
       if (!pruned) throw new Error("Pruning unexpectedly skipped");
       expect(pruned.through).toBeGreaterThan(Number(base.docSeq ?? 0));
-      const [row] = await sql<{ doc_idle_through: string; doc_seq: string; doc_cursor: string; revision: string }[]>`
-        SELECT doc_idle_through,doc_seq,doc_cursor,revision FROM mail.drafts WHERE id=${idle.draftId}::uuid`;
+      const [row] = await sql<{ doc_idle_through: string; doc_seq: string; doc_cursor: string; revision: string; updated_at: Date }[]>`
+        SELECT doc_idle_through,doc_seq,doc_cursor,revision,updated_at FROM mail.drafts WHERE id=${idle.draftId}::uuid`;
       expect(Number(row?.doc_idle_through)).toBe(pruned.through);
       expect(Number(row?.doc_seq)).toBe(Number(idleBase.docSeq));
       expect(row?.doc_cursor).toBe(idleBase.durable.cursor);
       expect(Number(row?.revision)).toBe(idleBase.revision);
+      expect(row?.updated_at).toEqual(before?.updated_at);
+      // A real edit keeps its timestamp semantics even when the same UPDATE also advances coverage.
+      const [edited] = await sql<{ touched: boolean }[]>`UPDATE mail.drafts
+        SET subject = $$Edited$$, doc_idle_through = doc_idle_through + 1
+        WHERE id=${idle.draftId}::uuid RETURNING updated_at = now() AS touched`;
+      expect(edited?.touched).toBe(true);
+      const [state] = await sql<{ touched: boolean }[]>`UPDATE mail.drafts SET state=$$scheduled$$
+        WHERE id=${idle.draftId}::uuid RETURNING updated_at = now() AS touched`;
+      expect(state?.touched).toBe(true);
     } finally {
       await release();
       await retire(a, idle, zero);
@@ -921,6 +931,71 @@ suite("Mail snapshot-covered retention on real JetStream and Postgres", () => {
     expect(current.durable.content.body).toBe("Covered idle snapshot");
     await retire(target);
   });
+
+  // Both background paths move the durable cursor of the current revision without recording a new base:
+  // the snapshot reconcile advances an idle draft, and a snapshot save of an unchanged state covers later events.
+  const coverings = {
+    reconcile: async (target: Awaited<ReturnType<typeof draft>>, base: Awaited<ReturnType<typeof read>>) =>
+      expect(
+        await draftDocumentSnapshotStore.advance(target.draftId, {
+          from: base.durable.cursor!,
+          to: await mailDraftDocumentLog.topic().head(),
+          latest: null,
+        }),
+      ).toBe(true),
+    "unchanged save": async (target: Awaited<ReturnType<typeof draft>>, base: Awaited<ReturnType<typeof read>>) => {
+      const later = await marker(target.draftId);
+      await draftDocumentSnapshotStore.save(target.draftId, {
+        state: base.durable.state,
+        text: base.durable.content.body,
+        cursor: later.cursor,
+        restoreRevision: base.generation,
+        requestedAt: Date.now(),
+        actor: null,
+        contributors: [],
+      });
+      const [row] = await sql<{ doc_cursor: string; revision: number }[]>`
+        SELECT doc_cursor, revision::int AS revision FROM mail.drafts WHERE id=${target.draftId}::uuid`;
+      expect(row).toEqual({ doc_cursor: later.cursor, revision: base.revision });
+    },
+  };
+  for (const [covering, cover] of Object.entries(coverings))
+    test(`an idle draft takes a write at the revision it shows after background coverage (${covering}) and pruning`, async () => {
+      const target = await draft("Idle shared reply");
+      const other = await draft();
+      try {
+        const base = await read(target);
+        await read(other);
+        await marker(other.draftId);
+        const topic = mailDraftDocumentLog.topic();
+        await cover(target, base);
+        await retire(other);
+        await drainDraftDocumentPruning();
+        await pruneDraftDocumentLog();
+        expect(await mailDraftDocumentLog.firstSequence()).toBeGreaterThan(topic.cursorSequence(base.durable.cursor!) + 1);
+        const shown = value(await getDraft(context, mailboxId, target.draftId));
+        expect(shown.revision).toBe(base.revision);
+        const updated = value(
+          await updateDraft({
+            ...target,
+            expectedRevision: shown.revision,
+            input: { ...base.durable.content, senderIdentityId: senderId, body: "Written by the CLI" },
+          }),
+        );
+        expect(updated.revision).toBe(shown.revision + 1);
+        expect(updated.body).toBe("Written by the CLI");
+        expect(value(await getDraft(context, mailboxId, target.draftId))).toMatchObject({
+          revision: updated.revision,
+          body: "Written by the CLI",
+        });
+        const [copies] = await sql<
+          { count: number }[]
+        >`SELECT count(*)::int AS count FROM mail.draft_recovery_copies WHERE draft_id=${target.draftId}::uuid`;
+        expect(copies?.count).toBe(0);
+      } finally {
+        await retire(target, other);
+      }
+    });
 
   test("a synchronous uncovered replay gap releases its freeze and never quarantines or revises the draft", async () => {
     const target = await draft("Keep unchanged");

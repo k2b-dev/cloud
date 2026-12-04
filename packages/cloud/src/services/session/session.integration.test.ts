@@ -103,7 +103,7 @@ suite("JWT-only browser sessions", () => {
     }
   });
 
-  test("account-bound logout refuses replacement credentials and revokes without a cookie mutation", async () => {
+  test("account-bound logout refuses replacement credentials and revokes without a session cookie mutation", async () => {
     const rendered = await fixture();
     const current = await fixture();
     try {
@@ -121,7 +121,8 @@ suite("JWT-only browser sessions", () => {
       expect(anonymous.status).toBe(409);
       const matching = await routes.request("/logout", { method: "POST", headers: { ...headers, "expected-user": current.userId } });
       expect(matching.status).toBe(204);
-      expect(matching.headers.has("set-cookie")).toBe(false);
+      // The session cookie stays; only the non-secret session generation moves on, so no earlier page is shown again.
+      expect(matching.headers.getSetCookie()).toEqual([expect.stringMatching(/^cloud_sg=[a-f0-9]{32};/)]);
       expect(await session.authenticate(token)).toBeNull();
       expect((await routes.request("/logout", { method: "POST", headers: { "expected-user": current.userId } })).status).toBe(204);
     } finally {
@@ -154,7 +155,7 @@ suite("JWT-only browser sessions", () => {
       try {
         const nextToken = await next.create();
         release();
-        expect((await response).headers.has("set-cookie")).toBe(false);
+        expect((await response).headers.getSetCookie()).toEqual([expect.stringMatching(/^cloud_sg=[a-f0-9]{32};/)]);
         expect(await session.authenticate(firstToken)).toBeNull();
         expect((await session.authenticate(nextToken))?.user.id).toBe(next.userId);
       } finally {

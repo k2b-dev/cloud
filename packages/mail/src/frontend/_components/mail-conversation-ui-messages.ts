@@ -120,7 +120,7 @@ export const mailConversationUiMessages = i18n.define({
       earlierMessages: ({ count }: { count: number }) => `${count} earlier message${count === 1 ? "" : "s"}`,
       conversationSummary: "Conversation summary",
       editSummary: "Edit summary",
-      respond: "Respond",
+      respond: "Write",
       reply: "Reply",
       replyDescription: "Reply to the latest message.",
       replyAll: "Reply all",
@@ -192,8 +192,8 @@ export const mailConversationUiMessages = i18n.define({
       summary: "Summary",
       summaryDescription: "Keep the current conversation context concise. Leave empty to remove the summary.",
       saveSummary: "Save summary",
-      localDraftFailed: "The browser could not keep this message locally. Free some site storage and try again.",
       startMessageFailed: "Could not start message",
+      preparingMessage: "Preparing message...",
       existingDrafts: ({ count }: { count: number }) =>
         count === 1
           ? "This conversation already has a draft. Continue it or start a separate message."
@@ -342,6 +342,7 @@ export const mailConversationUiMessages = i18n.define({
       reviewResend: "Review and resend",
       undoSendFailed: "Could not undo this send",
       scheduledCancelledDraft: "Scheduled send cancelled. The message was restored as a draft.",
+      sendCancelled: "Send cancelled",
       sendUndone: "Send undone.",
       recoveryDraftFailed: "Could not prepare a recovery draft",
       duplicatePartialWarning: "Some recipients already received this message and may receive a duplicate if you send the new draft.",
@@ -402,6 +403,8 @@ export const mailConversationUiMessages = i18n.define({
       activityDraftRecovered: "Draft recovered for review",
       activityDraftDerived: "Draft created from this conversation",
       activityDraftDiscarded: "Draft discarded",
+      activityDraftMovedAway: "Draft moved to another mailbox",
+      activityDraftMovedIn: "Draft moved in from another mailbox",
       activityDraftConsolidated: "Reply draft removed during consolidation",
       activityDeliveryReceipt: "Delivery-status report received",
       activityReadReceipt: "Read-receipt report received",
@@ -536,7 +539,7 @@ export const mailConversationUiMessages = i18n.define({
       earlierMessages: ({ count }) => `${count} frühere ${count === 1 ? "Nachricht" : "Nachrichten"}`,
       conversationSummary: "Zusammenfassung der Unterhaltung",
       editSummary: "Zusammenfassung bearbeiten",
-      respond: "Antworten",
+      respond: "Schreiben",
       reply: "Antworten",
       replyDescription: "Auf die neueste Nachricht antworten.",
       replyAll: "Allen antworten",
@@ -606,9 +609,8 @@ export const mailConversationUiMessages = i18n.define({
       summary: "Zusammenfassung",
       summaryDescription: "Halte den aktuellen Kontext der Unterhaltung knapp. Leere das Feld, um die Zusammenfassung zu entfernen.",
       saveSummary: "Zusammenfassung speichern",
-      localDraftFailed:
-        "Der Browser konnte diese Nachricht nicht lokal speichern. Gib Speicherplatz für diese Website frei und versuche es erneut.",
       startMessageFailed: "Die Nachricht konnte nicht begonnen werden",
+      preparingMessage: "Nachricht wird vorbereitet…",
       existingDrafts: ({ count }) =>
         count === 1
           ? "Für diese Unterhaltung gibt es bereits einen Entwurf. Setze ihn fort oder beginne eine eigene Nachricht."
@@ -759,6 +761,7 @@ export const mailConversationUiMessages = i18n.define({
       reviewResend: "Prüfen und erneut senden",
       undoSendFailed: "Das Senden konnte nicht rückgängig gemacht werden",
       scheduledCancelledDraft: "Geplantes Senden abgebrochen. Die Nachricht wurde als Entwurf wiederhergestellt.",
+      sendCancelled: "Senden abgebrochen",
       sendUndone: "Senden rückgängig gemacht.",
       recoveryDraftFailed: "Der Wiederherstellungsentwurf konnte nicht vorbereitet werden",
       duplicatePartialWarning:
@@ -822,6 +825,8 @@ export const mailConversationUiMessages = i18n.define({
       activityDraftRecovered: "Entwurf zur Prüfung wiederhergestellt",
       activityDraftDerived: "Entwurf aus dieser Unterhaltung erstellt",
       activityDraftDiscarded: "Entwurf verworfen",
+      activityDraftMovedAway: "Entwurf in ein anderes Postfach verschoben",
+      activityDraftMovedIn: "Entwurf aus einem anderen Postfach übernommen",
       activityDraftConsolidated: "Antwortentwurf bei der Zusammenführung entfernt",
       activityDeliveryReceipt: "Zustellbericht empfangen",
       activityReadReceipt: "Lesebestätigung empfangen",

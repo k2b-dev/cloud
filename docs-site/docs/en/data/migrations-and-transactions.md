@@ -5,7 +5,7 @@ section: Data
 order: 420
 description: Evolve application schemas safely and keep related writes atomic.
 tags: [data, postgres, migrations, transactions]
-updated: 2026-11-15
+updated: 2026-12-04
 ---
 
 # Migrations and transactions
@@ -43,6 +43,7 @@ Keep DDL in `src/migrate.ts`:
 
 ```ts
 import { sql } from "@k2b/cloud";
+import { createIndexes } from "@k2b/cloud/services/migration-ddl";
 
 export const migrate = async (): Promise<void> => {
   await sql`
@@ -60,10 +61,9 @@ export const migrate = async (): Promise<void> => {
     )
   `.simple();
 
-  await sql`
-    CREATE INDEX IF NOT EXISTS inventory_items_created_at
-    ON inventory.items (created_at DESC, id)
-  `.simple();
+  await createIndexes(sql, "inventory.items", [
+    { name: "inventory_items_created_at", definition: "(created_at DESC, id)" },
+  ]);
 };
 ```
 
@@ -74,16 +74,68 @@ migrate platform-owned tables. See [Data ownership](/en/docs/data).
 
 ## Add a column
 
-Use an idempotent statement:
+Use `addColumns()`:
 
 ```ts
-await sql`
-  ALTER TABLE inventory.items
-  ADD COLUMN IF NOT EXISTS description TEXT
-`.simple();
+import { addColumns } from "@k2b/cloud/services/migration-ddl";
+
+await addColumns(sql, "inventory.items", {
+  description: "TEXT",
+  archived: "BOOLEAN NOT NULL DEFAULT false",
+});
 ```
 
 Choose a default that keeps existing rows valid.
+
+## Keep startup out of the table's lock queue
+
+Postgres locks the table before it checks `IF NOT EXISTS`. An
+`ALTER TABLE … ADD COLUMN IF NOT EXISTS` takes the strongest lock even when the
+column exists, and `CREATE INDEX IF NOT EXISTS` blocks writers. Such a
+statement waits behind a backup, an index build, or a long transaction. While
+it waits, every other query of the table waits behind it.
+
+The helpers in `@k2b/cloud/services/migration-ddl` read the catalog first:
+
+| Helper | Replaces | Locks the table when |
+| --- | --- | --- |
+| `addColumns(db, table, columns)` | `ADD COLUMN IF NOT EXISTS` | a column is missing |
+| `createIndexes(db, table, indexes)` | `CREATE INDEX IF NOT EXISTS` | an index is missing |
+| `replaceTrigger(db, table, name, definition)` | `DROP TRIGGER IF EXISTS` plus `CREATE TRIGGER` | the definition differs |
+| `withTableLock(db, table, run)` | other DDL, gated on the catalog | `run` changes something |
+
+When the helper must lock, it waits at most two seconds per attempt. Then it
+tries again with a pause, up to eight attempts in about 40 seconds. Each wait
+logs a warning that names the sessions holding the lock. After the last
+attempt, setup fails with those names, and the next start tries again.
+
+To keep several steps in one transaction, open it with
+`withTableLock(sql, [tables], async (tx) => …)` instead of `sql.begin()`, and
+pass `tx` to the helpers. The whole transaction then waits in the same bounded
+steps. Inside your own `sql.begin()`, a helper runs once and does not retry.
+Set `SET LOCAL lock_timeout` in that transaction and retry it as a whole.
+
+`createIndexes()` builds without `CONCURRENTLY`, and the build blocks writers.
+Use it for a new or small table. For a large table that is in use, build the
+index concurrently in the background after setup.
+
+`createIndexes()` finds an index by its name only. An index with that name
+counts as present, whatever its definition. To change a definition, give the
+index a new name. An index that exists but is invalid, such as the rest of an
+interrupted concurrent build, logs a warning; drop it so the next start builds
+it again.
+
+Write a trigger definition the way `pg_get_triggerdef()` prints it, starting
+with `CREATE TRIGGER`. Otherwise every start replaces the trigger and logs a
+warning.
+
+The helpers check their input before any SQL runs:
+
+- Tables are schema-qualified, such as `inventory.items`. Table, column,
+  index and trigger names are plain lowercase identifiers.
+- Definitions are constants in your code, never request input. They reach
+  SQL as written.
+- A definition that contains `;`, `--` or `/*` is refused.
 
 > **Do not add and later drop the same column on every startup.**
 >
@@ -91,6 +143,37 @@ Choose a default that keeps existing rows valid.
 > the table's column limit even when only a few columns remain visible.
 
 Small deterministic corrections may run in startup migration.
+
+## Build optimization indexes in the background
+
+Use `buildConcurrentIndexesInBackground(indexes, { log, purpose })` from
+`@k2b/cloud/services/concurrent-index` after migration, without awaiting it
+in setup. Queries must work while these non-unique indexes are absent.
+For correctness constraints, use synchronous migration DDL before workers start.
+
+`ensureConcurrentIndexes` performs one attempt; the background wrapper retries
+`busy` outcomes five times over about ten minutes. A `failed` outcome is logged
+and ends that call. To continue after one table fails, call the wrapper once
+per table and await those calls in sequence inside your background task.
+
+By default, the platform mutex `cloud:concurrent-index-build` serializes builds
+by table within the process Sync namespace. Both helpers accept an optional
+`serializationKey` to serialize builds across tables whose partial or expression
+indexes can wait on snapshots held by other builds. Choose a stable app-prefixed key,
+such as `mail:indexes`. Like Sync mutex resource names, it must contain 1–96
+UTF-8 bytes; invalid keys return `failed` and log the validation error before SQL.
+All cooperating callers must use the same key and Sync namespace. Without a
+bound Sync instance, one-off scripts have no distributed serialization guarantee.
+
+The lease covers one background attempt only. The wrapper holds no lease
+during its busy backoff or its wait for maintenance stage Ruhe to end before
+starting the next attempt. Never hold an outer lease across the wrapper. An app with a specialized
+build path must use the exported `CONCURRENT_INDEX_BUILD_MUTEX_OPTIONS` from
+`@k2b/cloud/services/concurrent-index` when declaring its `lazySync` mutex, and
+acquire the same serialization key. These options own the mutex name, lease
+lifetime and single-attempt acquisition; renew a held lease every
+`CONCURRENT_INDEX_BUILD_MUTEX_OPTIONS.ttlMs / 3` and release it after the attempt.
+Do not copy the options into application code.
 
 ## Move large changes out of startup
 

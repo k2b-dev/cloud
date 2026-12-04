@@ -1,0 +1,22 @@
+import { Bar, Kbd, List, Menu, Pane, Row, Text, Workspace } from "../src/v2";
+
+// Shortcuts as keycaps: one for each keyboard, one that follows the browser's keyboard, and a menu entry with `keys`.
+export const Demo = () => (
+  <Workspace>
+    <Pane
+      label="Kürzel"
+      head={
+        <Bar
+          start={<Text weight="strong">Kürzel</Text>}
+          end={<Menu label="Aktionen" icon="dots" items={[{ label: "Duplizieren", icon: "copy", keys: "mod+d" }]} />}
+        />
+      }
+    >
+      <List label="Kürzel">
+        <Row icon="search" lines={["Suchen"]} end={<Kbd keys="mod+k" platform="apple" />} />
+        <Row icon="send" lines={["Senden"]} end={<Kbd keys="mod+enter" platform="other" />} />
+        <Row icon="command" lines={["Befehle"]} end={<Kbd keys="mod+shift+p" />} />
+      </List>
+    </Pane>
+  </Workspace>
+);

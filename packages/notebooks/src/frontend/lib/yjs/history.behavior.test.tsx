@@ -105,7 +105,24 @@ describe("Yjs undo boundaries", () => {
         clientA.type("word");
         const typed = clientA.text();
         if (label === "Table") await asUndoStep(clientA.view, () => insertTable(clientA.view, { rows: 1, cols: 1 }, "en"));
-        else {
+        else if (label === "Heading 2") {
+          // the text style is a v2 menu: its button says its name ("Text style: Normal"), its styles are menu items
+          const trigger = Array.from(toolbarHost.querySelectorAll<HTMLButtonElement>("button")).find(
+            (button) => button.textContent?.replace(/\s+/g, " ").trim() === "Text style: Normal",
+          );
+          if (!trigger) throw new Error("Missing Text style: Normal");
+          trigger.click();
+          // the menu's popup comes in once its deferred work ran
+          await clientA.dom.settlePopupTimers();
+          // its popup goes to the page's current document, which the second client's harness took over
+          const menu = document.getElementById(trigger.getAttribute("aria-controls") ?? "");
+          const item = Array.from(menu?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? []).find((entry) =>
+            entry.textContent?.trim().startsWith(label),
+          );
+          if (!item) throw new Error(`Missing ${label}`);
+          item.click();
+          await Promise.resolve();
+        } else {
           const button = Array.from(toolbarHost.querySelectorAll<HTMLButtonElement>("button")).find(
             (button) => button.getAttribute("aria-label") === label || button.textContent?.trim().startsWith(label),
           );
@@ -123,6 +140,8 @@ describe("Yjs undo boundaries", () => {
         expect(clientA.text()).toBe(original.slice(0, 1) + "X" + original.slice(1));
       } finally {
         dispose();
+        // the text style menu that opened leaves its popup's timers; they run out before the page goes
+        await clientA.dom.settlePopupTimers();
         manager.destroy();
         a.destroy();
         b.destroy();

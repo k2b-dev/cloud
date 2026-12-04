@@ -5,7 +5,7 @@ section: AI
 order: 1070
 description: Present conversation state, tools, approvals, and failures with the shared chat controller and components.
 tags: [ai, ui, solidjs]
-updated: 2026-11-17
+updated: 2026-12-01
 ---
 
 # Chat interface
@@ -179,6 +179,56 @@ helper lets SSR decide whether to render a microphone.
 Lists, Sources, files, dictations, and Project context refresh through
 [AI live updates](/en/docs/ai/chat-runtime-and-streaming#ai-live-updates)
 on `/api/ai/live`, not through the conversation stream.
+
+## Set a model outside the composer
+
+A model setting outside the chat, such as a Project's default model, uses
+`AiModelField`. A page built with `@k2b/ui/v2` imports it from
+`@k2b/cloud/ai/v2`. A v1 page imports the same name from `@k2b/cloud/ai/ui`.
+Both take the same props.
+
+```tsx
+import type { AiModelRequest, AiPeopleModels } from "@k2b/cloud/ai";
+import { AiModelField } from "@k2b/cloud/ai/v2";
+
+export function DefaultModel(props: {
+  models: AiPeopleModels | null;
+  failed: boolean;
+  retry: () => void;
+  value: AiModelRequest | null;
+  onChange: (next: AiModelRequest | null) => void;
+}) {
+  return (
+    <AiModelField
+      label="Default model"
+      noneLabel="No default"
+      state={props.models ? { status: "ready", models: props.models } : props.failed ? { status: "error" } : { status: "loading" }}
+      onRetry={props.retry}
+      value={props.value}
+      onChange={props.onChange}
+    />
+  );
+}
+```
+
+The field follows these rules:
+
+- **The value is controlled.** `value` is the saved `AiModelRequest`, or `null`
+  for no default. The field calls `onChange` with the new request and keeps
+  no state of its own. A saved value stays in the list even when it is not
+  available right now.
+- **The choices.** The list holds the empty choice (`noneLabel`), then the
+  model classes assigned by the administration, then the models outside them.
+- **The hint.** The v2 field shows the subtitle of the chosen class, or the
+  reason the chosen model is unavailable. Without either, it shows
+  `description`.
+- **Loading and errors.** With `{ status: "loading" }`, the field is disabled
+  and says that models load. With `{ status: "error" }`, it shows the field's
+  error line. If you pass `onRetry`, "Try again" appears in the label line.
+- **The first picture.** Read the models on the server with `peopleAiModels`
+  from `@k2b/cloud/ai`, then pass them as the initial data. The server's first
+  picture then shows the saved choice in a ready field. Use the loading state
+  only while the browser fetches models the server did not read.
 
 ## Suggest the next message
 
@@ -586,6 +636,14 @@ Under the final answer sit quiet icons: Copy, Answer again, Helpful, Needs
 improvement, and More with More detailed, More concise, Continue in a new chat,
 and Response details. Answering again and its variants retry the person's message
 the answer belongs to; the person's own message offers Copy and Edit and try again.
+
+Needs improvement, Response details, Continue in a new chat and Edit and try
+again open Cloud's dialogs. A host built with `@k2b/ui/v2` passes
+`messageDialogs: aiMessageDialogs` from `@k2b/cloud/ai/v2` in `AiChatActions`,
+and they open as v2 dialogs; their code loads with the first press. A dialog that
+sends keeps its words when sending fails, says why, and tries again with its main
+action; it closes once it sent and gives the focus back to the action that opened
+it. Without `messageDialogs`, Cloud's v1 dialogs open.
 
 ### Sources
 

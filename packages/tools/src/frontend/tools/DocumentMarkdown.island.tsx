@@ -1,7 +1,12 @@
-import { Button, CopyButton, FileDropTarget, FileDropzone, NoticeCard, useLocale } from "@k2b/ui";
-import { createSignal, onCleanup, Show } from "solid-js";
+import { showFileDialog } from "@k2b/stdlib/browser";
+import { mutation } from "@k2b/stdlib/solid";
+import { useLocale } from "@k2b/ui";
+import { Band, Button, Canvas, Empty, Icon, Notice, Pane, Prose, Text, useToast } from "@k2b/ui/v2";
+import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { type DocumentMarkdownMessages, documentMarkdownMessages } from "@/api/document-markdown-messages";
+import ToolsScreen from "../ToolsScreen";
+import { useLiveStatus } from "../tools-status";
 
 export type DocumentMarkdownResult = {
   filename: string;
@@ -15,11 +20,13 @@ export type DocumentMarkdownResult = {
 type DocumentMarkdownViewProps = {
   initialResult?: DocumentMarkdownResult | null;
   initialError?: string | null;
-  initialBusy?: boolean;
-  initialFilename?: string;
 };
 
-const ACCEPTED_DOCUMENTS = ".pdf,.doc,.docx,.odt,.rtf,.ppt,.pptx,.odp,.xlsx,.ods,.csv,.epub";
+export const ACCEPTED_DOCUMENTS = ".pdf,.doc,.docx,.odt,.rtf,.ppt,.pptx,.odp,.xlsx,.ods,.csv,.epub";
+
+/** A dropped file is converted only with one of the accepted endings, as the file dialog's choice is. */
+export const acceptsDocument = (file: { name: string }) =>
+  ACCEPTED_DOCUMENTS.split(",").some((ending) => file.name.toLowerCase().endsWith(ending));
 const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024;
 const MAX_FILENAME_CHARACTERS = 255;
 
@@ -27,6 +34,26 @@ export const validateDocumentMarkdownFile = (file: Pick<File, "name" | "size">, 
   if (file.name.length > MAX_FILENAME_CHARACTERS) return t.filenameTooLong;
   if (file.size > MAX_DOCUMENT_BYTES) return t.documentTooLarge;
   return null;
+};
+
+/** The sign of a converted document in its kind's colour: Word blue, PDF red, slides orange, sheets green. */
+const markOf = (format: string) => {
+  const kind = format.toLowerCase();
+  if (["doc", "docx", "odt", "rtf"].includes(kind)) return { icon: "file-type-docx", color: "#2563eb" };
+  if (kind === "pdf") return { icon: "file-type-pdf", color: "#dc2626" };
+  if (["ppt", "pptx", "odp"].includes(kind)) return { icon: "file-type-ppt", color: "#c2410c" };
+  if (["xlsx", "ods", "csv"].includes(kind)) return { icon: "file-type-xls", color: "#15803d" };
+  return { icon: "file-text", color: "#52525b" };
+};
+
+/** The name a person knows a document's kind by, such as "Word" for .docx. */
+const formatName = (format: string) => {
+  const kind = format.toLowerCase();
+  if (["doc", "docx"].includes(kind)) return "Word";
+  if (["ppt", "pptx"].includes(kind)) return "PowerPoint";
+  if (kind === "xlsx") return "Excel";
+  if (["odt", "ods", "odp"].includes(kind)) return "OpenDocument";
+  return kind.toUpperCase();
 };
 
 export const markdownDownloadName = (filename: string): string => {
@@ -76,33 +103,49 @@ const downloadMarkdown = (result: DocumentMarkdownResult): void => {
   window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
 };
 
+/**
+ * Document to Markdown on v2: one column. The status row says what happens (waiting for a document, converting it,
+ * done, or why it failed); "Dokument wählen" is the one deed, and a document dropped anywhere on the page converts
+ * as well. The result is a section with the file's name and sizes, its two deeds, and the plain Markdown to read.
+ */
 export function DocumentMarkdownView(props: DocumentMarkdownViewProps = {}) {
   const locale = useLocale();
   const t = () => documentMarkdownMessages.resolve([locale()]).t;
-  const [selectedFilename, setSelectedFilename] = createSignal(props.initialResult?.filename ?? props.initialFilename ?? "");
+  const toast = useToast();
+  const [selectedFilename, setSelectedFilename] = createSignal(props.initialResult?.filename ?? "");
   const [result, setResult] = createSignal<DocumentMarkdownResult | null>(props.initialResult ?? null);
   const [error, setError] = createSignal(props.initialError ?? "");
-  const [busy, setBusy] = createSignal(props.initialBusy ?? false);
-  let activeRequest: AbortController | null = null;
-  let requestRevision = 0;
-
-  const cancel = () => {
-    requestRevision += 1;
-    activeRequest?.abort();
-    activeRequest = null;
-    setBusy(false);
-  };
-  onCleanup(() => {
-    requestRevision += 1;
-    activeRequest?.abort();
-    activeRequest = null;
+  const [phone, setPhone] = createSignal(false);
+  const busy = () => conversion.loading();
+  // a drop that is not converted says so: one while another runs, or the others of several at once
+  const [refusal, setRefusal] = createSignal<{ title: string; text: string } | null>(null);
+  const conversion = mutation.create({
+    mutation: async (file: File, { abortSignal }) => {
+      try {
+        const response = await apiClient.documents.markdown.$post({ form: { file } }, { init: { signal: abortSignal } });
+        if (!response.ok) throw new Error(await errorMessage(response, t()));
+        const value: unknown = await response.json();
+        if (!isResult(value)) throw new Error(t().unexpectedResult);
+        return value;
+      } catch (cause) {
+        throw cause instanceof Error ? cause : new Error(t().conversionFailed);
+      }
+    },
+    onSuccess: setResult,
+    onError: (cause) => setError(cause.message),
   });
+  const cancel = () => conversion.abort();
+  // Conversion uploads already stopped on unmount before the mutation migration.
+  onCleanup(cancel);
 
   const convert = async (files: File[]) => {
     const file = files[0];
     if (!file) return;
 
     cancel();
+    setRefusal(
+      files.length > 1 ? { title: t().onlyFirstTitle({ filename: file.name }), text: t().onlyFirst({ count: files.length - 1 }) } : null,
+    );
     setSelectedFilename(file.name);
     setResult(null);
     const validationError = validateDocumentMarkdownFile(file, t());
@@ -110,128 +153,213 @@ export function DocumentMarkdownView(props: DocumentMarkdownViewProps = {}) {
       setError(validationError);
       return;
     }
-    const revision = ++requestRevision;
-    const controller = new AbortController();
-    activeRequest = controller;
     setError("");
-    setBusy(true);
-
-    try {
-      const response = await apiClient.documents.markdown.$post({ form: { file } }, { init: { signal: controller.signal } });
-      if (!response.ok) throw new Error(await errorMessage(response, t()));
-      const value: unknown = await response.json();
-      if (!isResult(value)) throw new Error(t().unexpectedResult);
-      if (revision === requestRevision) setResult(value);
-    } catch (cause) {
-      if (controller.signal.aborted || revision !== requestRevision) return;
-      setError(cause instanceof Error ? cause.message : t().conversionFailed);
-    } finally {
-      if (revision === requestRevision) {
-        activeRequest = null;
-        setBusy(false);
-      }
-    }
+    await conversion.mutate(file);
   };
+  const choose = () =>
+    void showFileDialog({ accept: ACCEPTED_DOCUMENTS }).then(
+      (file) => convert([file]),
+      () => undefined,
+    );
+  // k2b-ui gap: v2 has no file drop target; the page takes a dropped document itself and the status row says so.
+  const [dragging, setDragging] = createSignal(false);
+  onMount(() => {
+    const desktop = matchMedia("(min-width: 768px)");
+    const updatePhone = () => setPhone(!desktop.matches);
+    updatePhone();
+    desktop.addEventListener("change", updatePhone);
+    onCleanup(() => desktop.removeEventListener("change", updatePhone));
+    let depth = 0;
+    const carriesFiles = (event: DragEvent) => Boolean(event.dataTransfer?.types.includes("Files"));
+    const enter = (event: DragEvent) => {
+      if (!carriesFiles(event)) return;
+      depth += 1;
+      setDragging(true);
+    };
+    const leave = (event: DragEvent) => {
+      if (!carriesFiles(event)) return;
+      depth = Math.max(0, depth - 1);
+      if (depth === 0) setDragging(false);
+    };
+    const over = (event: DragEvent) => {
+      if (carriesFiles(event)) event.preventDefault();
+    };
+    const dropped = (event: DragEvent) => {
+      const files = [...(event.dataTransfer?.files ?? [])];
+      if (files.length === 0) return;
+      event.preventDefault();
+      depth = 0;
+      setDragging(false);
+      const documents = files.filter(acceptsDocument);
+      if (busy()) setRefusal({ title: t().busyDropTitle({ filename: files[0]!.name }), text: t().busyDrop });
+      else if (documents.length === 0) setRefusal({ title: t().busyDropTitle({ filename: files[0]!.name }), text: t().unsupportedDrop });
+      else void convert(documents);
+    };
+    document.addEventListener("dragenter", enter);
+    document.addEventListener("dragleave", leave);
+    document.addEventListener("dragover", over);
+    document.addEventListener("drop", dropped);
+    onCleanup(() => {
+      document.removeEventListener("dragenter", enter);
+      document.removeEventListener("dragleave", leave);
+      document.removeEventListener("dragover", over);
+      document.removeEventListener("drop", dropped);
+    });
+  });
+  const copy = (markdown: string) =>
+    void navigator.clipboard.writeText(markdown).then(
+      () => toast(t().copied, { status: "ok" }),
+      () => toast(t().copyFailed, { status: "bad" }),
+    );
+  /** What the live region says: converting, converted, or that it failed (the notice says why). */
+  const announcement = () =>
+    busy()
+      ? t().convertingFile({ filename: selectedFilename() })
+      : error()
+        ? t().conversionFailedTitle
+        : result()
+          ? t().converted({ filename: result()!.filename })
+          : undefined;
+  // what happens, said through the page's one live region
+  useLiveStatus(announcement);
+
+  /** What the place of the result says while there is none: converting, a drop on its way, or how to start. */
+  const waiting = () =>
+    busy() ? t().convertingFile({ filename: selectedFilename() }) : dragging() ? t().dropToConvert : t().previewDescription;
 
   return (
-    <section class="flex min-h-0 flex-1 flex-col gap-4" aria-labelledby="document-markdown-heading">
-      <FileDropTarget label={t().dropToConvert} accept={ACCEPTED_DOCUMENTS} multiple={false} disabled={busy()} onDrop={convert} />
-      <div class="grid min-h-0 gap-4 lg:grid-cols-[minmax(17rem,0.72fr)_minmax(0,1.28fr)]">
-        <div class="flex flex-col gap-3">
-          <FileDropzone
-            accept={ACCEPTED_DOCUMENTS}
-            multiple={false}
-            disabled={busy()}
-            icon={busy() ? "ti ti-loader-2 k2b-spin" : "ti ti-markdown"}
-            title={busy() ? t().convertingDocument : t().dropTitle}
-            subtitle={t().dropSubtitle}
-            hint={t().dropHint}
-            dropLabel={t().dropToConvert}
-            aria-label={t().dropAriaLabel}
-            onDrop={convert}
-          />
-
-          <div class="flex items-start gap-2 rounded-[var(--ui-radius-control)] bg-[var(--ui-surface-subtle)] px-3 py-2 text-xs leading-relaxed text-dimmed">
-            <i class="ti ti-server mt-0.5 shrink-0" aria-hidden="true" />
-            <p>{t().serverNotice}</p>
-          </div>
-
-          <Show when={busy()}>
-            <div class="flex items-center justify-between gap-3" role="status" aria-live="polite">
-              <span class="min-w-0 truncate text-sm text-dimmed">{t().convertingFile({ filename: selectedFilename() })}</span>
-              <Button variant="secondary" size="sm" onClick={cancel}>
-                {t().cancel}
-              </Button>
-            </div>
-          </Show>
-
-          <Show when={error()}>
-            <div role="alert">
-              <NoticeCard tone="danger" title={t().conversionFailedTitle}>
-                {error()}
-              </NoticeCard>
-            </div>
-          </Show>
-        </div>
-
-        <div class="flex min-h-[20rem] min-w-0 flex-col rounded-[var(--ui-radius-surface)] border border-[var(--ui-border)] bg-[var(--ui-surface)]">
-          <Show
-            when={result()}
-            fallback={
-              <div class="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center text-dimmed">
-                <i class="ti ti-markdown text-3xl" aria-hidden="true" />
-                <h2 id="document-markdown-heading" class="font-medium text-primary">
-                  {t().previewTitle}
-                </h2>
-                <p class="max-w-sm text-sm">{t().previewDescription}</p>
-              </div>
-            }
-          >
-            {(resolved) => (
-              <>
-                <p class="k2b-sr-only" role="status">
-                  {t().conversionComplete({ filename: resolved().filename })}
-                </p>
-                <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--ui-border)] px-4 py-3">
-                  <div class="min-w-0">
-                    <h2 id="document-markdown-heading" class="truncate font-medium text-primary">
-                      {resolved().filename}
-                    </h2>
-                    <p class="text-xs text-dimmed">
-                      {t().resultMeta({
-                        format: resolved().format.toUpperCase(),
-                        input: formatBytes(resolved().inputBytes),
-                        output: formatBytes(resolved().outputBytes),
-                      })}
-                    </p>
-                  </div>
-                  <div class="flex shrink-0 items-center gap-2">
-                    <CopyButton text={resolved().markdown} label={t().copyMarkdown} variant="secondary" size="sm" />
-                    <Button variant="primary" size="sm" onClick={() => downloadMarkdown(resolved())}>
-                      <i class="ti ti-download" aria-hidden="true" /> {t().downloadMd}
-                    </Button>
+    <ToolsScreen
+      tool="document-markdown"
+      // head rule: no path row; the sidebar's current entry shows the place and its top holds "Dokument wählen"
+      headless
+      // k2b-ui gap: workspace primary is an Action and cannot bind a mutation; conversion failures stay in the Notice.
+      primary={{ label: t().chooseDocument, icon: "file-upload", onClick: choose, disabled: busy() }}
+    >
+      <Pane label={t().previewTitle} scrollKey="tools-document-markdown">
+        <Show when={refusal()}>
+          {(refused) => (
+            <Notice tone="warn" title={refused().title} actions={[{ label: t().hide, onClick: () => setRefusal(null) }]}>
+              {refused().text}
+            </Notice>
+          )}
+        </Show>
+        <Show when={error()}>
+          {(message) => (
+            <Notice
+              tone="bad"
+              title={t().conversionFailedTitle}
+              actions={phone() ? undefined : [{ label: t().chooseDocument, icon: "file-upload", onClick: choose }]}
+            >
+              {message()}
+            </Notice>
+          )}
+        </Show>
+        <Show
+          when={result()}
+          fallback={
+            <Show when={!error()}>
+              {/* while a document converts, its way out stands with the word that says so */}
+              <Empty icon="markdown" text={waiting()} action={busy() ? { label: t().cancel, icon: "x", onClick: cancel } : undefined} />
+            </Show>
+          }
+        >
+          {(resolved) => (
+            <>
+              <Show when={resolved().truncated}>
+                <Notice tone="warn" title={t().truncatedTitle}>
+                  {t().truncatedBody}
+                </Notice>
+              </Show>
+              {/* MOCKUP PORT (cloud-dev/u2-tools-mockup v1, screen document-markdown; styles/document-markdown.port.css):
+                  the file's tinted head over the Markdown as written and how it reads, nearly 1:1. @k2b/ui gives the
+                  frame, the buttons, the icons and the reading text (Prose); the drawing is the mockup's. */}
+              <Canvas label={t().previewTitle} height="fill">
+                <div class="dm">
+                  <header class="dm-head">
+                    <span class="dm-mark" style={{ "--c": markOf(resolved().format).color }}>
+                      <Icon name={markOf(resolved().format).icon} />
+                    </span>
+                    <div class="dm-title">
+                      <h1>{resolved().filename}</h1>
+                      <p class="dm-meta">
+                        {t().resultFacts({
+                          format: formatName(resolved().format),
+                          input: formatBytes(resolved().inputBytes),
+                          output: formatBytes(resolved().outputBytes),
+                        })}
+                      </p>
+                    </div>
+                    <div class="dm-deeds">
+                      <span class="dm-copy">
+                        <Button icon="copy" onClick={() => copy(resolved().markdown)}>
+                          {t().copyMarkdown}
+                        </Button>
+                      </span>
+                      <Button icon="download" onClick={() => downloadMarkdown(resolved())}>
+                        {t().downloadMd}
+                      </Button>
+                    </div>
+                  </header>
+                  <div class="dm-split">
+                    <section class="dm-col" aria-label={t().sourceTitle}>
+                      <div class="dm-colhead">
+                        <b>{t().sourceTitle}</b>
+                        <span>{t().lines({ count: resolved().markdown.split("\n").length })}</span>
+                      </div>
+                      {/* the Markdown as written scrolls by keyboard too: a named region; its headings stand out, a quote is quiet */}
+                      <div
+                        class="dm-scroll"
+                        role="region"
+                        tabIndex={0}
+                        aria-label={t().extractedFromAria({ filename: resolved().filename })}
+                      >
+                        <pre class="dm-src">
+                          <For each={resolved().markdown.split("\n")}>
+                            {(line) => (
+                              <>
+                                <Show
+                                  when={/^#{1,6}\s/.test(line)}
+                                  fallback={
+                                    <Show when={line.startsWith(">")} fallback={line}>
+                                      <span class="dm-q">{line}</span>
+                                    </Show>
+                                  }
+                                >
+                                  <span class="dm-h">{line}</span>
+                                </Show>
+                                {"\n"}
+                              </>
+                            )}
+                          </For>
+                        </pre>
+                      </div>
+                    </section>
+                    <section class="dm-col" aria-label={t().renderedTitle}>
+                      <div class="dm-colhead">
+                        <b>{t().renderedTitle}</b>
+                      </div>
+                      <div class="dm-scroll">
+                        <div class="dm-read">
+                          <Prose markdown={resolved().markdown} />
+                        </div>
+                      </div>
+                    </section>
                   </div>
                 </div>
-                <Show when={resolved().truncated}>
-                  <div class="px-4 pt-3">
-                    <NoticeCard tone="warning" title={t().truncatedTitle}>
-                      {t().truncatedBody}
-                    </NoticeCard>
-                  </div>
-                </Show>
-                <textarea
-                  class="focus-ui min-h-[18rem] flex-1 resize-none bg-transparent p-4 font-mono text-sm leading-relaxed text-primary outline-none"
-                  aria-label={t().extractedFromAria({ filename: resolved().filename })}
-                  readOnly
-                  spellcheck={false}
-                  value={resolved().markdown}
-                />
-              </>
-            )}
-          </Show>
-        </div>
-      </div>
-    </section>
+              </Canvas>
+            </>
+          )}
+        </Show>
+        {/* what the tool takes and keeps, said once before the first document */}
+        <Show when={!result()}>
+          <Band>
+            <Text type="meta" muted>
+              {t().aboutDocuments}
+            </Text>
+          </Band>
+        </Show>
+      </Pane>
+    </ToolsScreen>
   );
 }
 

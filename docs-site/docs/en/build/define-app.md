@@ -98,8 +98,8 @@ The next server page replaces the content column and its islands.
 
 `focusMode` pages and links to other apps load a document. So does a page
 whose kept shell would differ from a reload: another user, locale, theme,
-or build, other panel providers, navigation entries or profile, a new
-announcement, or other Help. Server route policies still authorize every
+or build, a v1 page next to a v2 page (`Layout ui="v2"`), other panel
+providers, navigation entries or profile, or a new announcement. Server route policies still authorize every
 request.
 
 To swap only in one area, list its paths instead of `true`. A segment
@@ -146,7 +146,7 @@ nav: {
 | `section` | Yes | — | `"primary"`, `"more"`, or `"hidden"` |
 | `match` | No | `href` without its query | Path used for active navigation |
 | `requiresAuth` | No | — | Hide the link from anonymous visitors |
-| `requiresRoles` | No | — | Show the link, the application's [Help](/en/docs/platform/help#who-can-read-help), and its [Assistant Skills](/en/docs/platform/assistant-skills#who-can-use-an-app-skill) only for matching platform roles; `guest` matches guests |
+| `requiresRoles` | No | — | Show the link and its [Assistant Skills](/en/docs/platform/assistant-skills#who-can-use-an-app-skill) only for matching platform roles; `guest` matches guests |
 | `badge` | No | — | Route whose count the app bar and the app grid, also the phone's app menu, show on the icon; see [Show a count on the app icon](/en/docs/frontend/layout-and-navigation#show-a-count-on-the-app-icon) |
 
 Navigation visibility is not authorization. Protect the destination with
@@ -354,10 +354,11 @@ appearance: { accent: "#0f766e", primary: "ai" },
 Omit `primary` to keep blue. `"ai"` is the only accepted value; any other value
 fails when `defineApp()` runs. Built-in and third-party applications use the
 same declaration. Cloud applies `data-k2b-primary="ai"` to the application's
-page body, its pages in the Cloud app, and its Help panel even when Core hosts
-that panel. Provider pages rendered with `PanelLayout` also take their own
+page body and its pages in the Cloud app. Provider pages rendered with `PanelLayout` also take their own
 application's primary colour. Shared `@k2b/ui` controls and Cloud's selection
-and focus styles follow that scope in light and dark mode. Status colours and
+and focus styles follow that scope in light and dark mode, and so does the
+primary action of a UI v2 page (`Button variant="primary"` and the phone's
+floating action), with white words on plum. Status colours and
 other applications' declared accents keep their meaning.
 
 ## Declare platform integrations

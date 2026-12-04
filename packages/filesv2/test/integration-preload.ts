@@ -1,6 +1,14 @@
 import { afterAll } from "bun:test";
-import { createDisposableDatabase, initializeTestPlatform, ownTestDatabase, testInfra } from "../../../scripts/fixtures/test-infra";
+import { describeDatabaseActivity } from "../../../scripts/fixtures/database-activity";
+import {
+  createDisposableDatabase,
+  initializeTestPlatform,
+  ownTestDatabase,
+  requireDatabaseUrl,
+  testInfra,
+} from "../../../scripts/fixtures/test-infra";
 import { closePlatformClients } from "../../cloud/src/runtime/clients";
+import { withTeardownDiagnostics } from "./teardown-diagnostics";
 
 /**
  * Filesv2 integration suites create stand-in `auth`/`settings`/`audit` tables
@@ -16,8 +24,11 @@ if (testInfra.database) {
   ownTestDatabase(database.name);
   await initializeTestPlatform("filesv2");
   afterAll(async () => {
-    await closePlatformClients();
-    await database.drop();
+    // #5048: a slow DROP was reported as an unnamed hook after every test had passed.
+    // Start diagnostics early; bound both its connection and query so it fits the existing 5 s hook.
+    const activity = () => describeDatabaseActivity(requireDatabaseUrl(), 1);
+    await withTeardownDiagnostics("Filesv2 teardown: close platform clients", closePlatformClients, activity);
+    await withTeardownDiagnostics(`Filesv2 teardown: DROP DATABASE ${database.name}`, database.drop, activity);
   });
   const { sql } = await import("@k2b/cloud");
   const { createAppEventTestHarness, installLiveOutbox } = await import("@k2b/cloud/events/testing");

@@ -402,7 +402,7 @@ last-manager check. Losing Use returns the caller to normal page authorization.
 ## Understand denial and discovery
 
 Without app access, an application does not appear in the launcher, rail,
-search, dashboard, Help, Skills, widget selection, Assistant tools, or CLI
+search, dashboard, Skills, widget selection, Assistant tools, or CLI
 plugin list. A direct link may name the application and whom to contact; it
 must not show application content or offer a request-access action.
 

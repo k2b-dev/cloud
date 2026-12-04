@@ -29,9 +29,10 @@ their type ("a space you cannot see").
   automation starts directly; several open a menu with their titles and timing.
   Menus become a sheet on phones. **Change with <panel>** is secondary unless
   the Code needs attention or has no launch action. A waiting version keeps the
-  launch action secondary. Paused editors get **Resume**; readers get a
-  focusable disabled Open action with the reason. The **…** menu offers pause
-  or resume, **Copy handle**, **Copy link** and, for editors, **Get the source
+  launch action secondary. Paused editors get **Resume automations**. A manual automation pause
+  keeps **Open** and page links available; a policy pause or revoked version
+  keeps them unavailable. The **…** menu offers **Pause automations**
+  or **Resume automations**, **Copy handle**, **Copy link** and, for editors, **Get the source
   locally**, which shows the `cld code pull` command.
 - **Tabs** in one row: Overview, Runs, Secrets (editors), Versions and Code
   (editors). The tab is in the address (`?tab=`), so reload and back return to
@@ -124,7 +125,8 @@ when reading manifest content (null otherwise). The Code page uses that result
 for its head and overview, without repeating eligibility or home selection in
 the browser. Handoffs may project a submitted version, but only offer Open after
 that version is active and the Code is enabled. Waiting versions do not expose
-Open yet. Paused pages explain why Open is unavailable.
+Open yet. On the Code page, a manual automation pause keeps page links available;
+policy pauses and revoked versions explain why Open is unavailable.
 
 **Run now** stays available in **When it runs** and shares its pending state
 with the head. A pending menu start disables only its own entry, which says
@@ -215,6 +217,37 @@ Import the page from its own entry, `@k2b/cloud/ssr/code-page`, so other
 islands do not load its schemas. `loadCodePage` reads the tab and selection from the URL (`?tab=runs&run=<id>`,
 `?tab=secrets&secret=<name>`, `?tab=versions&version=<id>`), so reload, back and shared links keep the view.
 
+## Show Code as a project on UI v2
+
+A page on UI v2 renders the same data with `CodeProject` from
+`@k2b/cloud/ssr/code-project`. It shows the Code like a small repository: a
+tinted head with the name, four facts (automations, version, whose rights it
+runs with, last run) and the tabs **Overview**, **Runs** and **Files**. Files
+appear only for people who may change the Code. Put it in a `Canvas` that fills
+its pane; on **Runs** and **Files** the head stays and the list, the chosen
+run, the tree and the file scroll in themselves.
+
+```tsx
+import type { CodePageData } from "@k2b/cloud/ssr/code-page";
+import CodeProject from "@k2b/cloud/ssr/code-project";
+import { Canvas, Pane } from "@k2b/ui/v2";
+
+export default function StoreCodeV2(props: { code: CodePageData }) {
+  return (
+    <Pane label={props.code.owner.title}>
+      <Canvas label={props.code.owner.title} height="fill">
+        <CodeProject data={props.code} />
+      </Canvas>
+    </Pane>
+  );
+}
+```
+
+The view keeps the deeds of `CodePage`: switching on a waiting version,
+running an automation now, pausing and resuming, and the versions and secrets,
+which open from **…**. It uses the same addresses (`?tab=runs&run=<id>`,
+`?filter=failed`, `?tab=code&file=<path>&compare=<id>`).
+
 ## Say where the page lives
 
 Declare the mount so links to Code lead to it, for example from the history of
@@ -278,6 +311,55 @@ The account handle has one source in the shared page data:
 `Code.serviceAccountHandle` for both the account line and refusal notices.
 Administration reads the same handle for app Code. An unavailable handle hides
 the copy action; personal Code has no service-account handle.
+
+## List a resource's Code pages
+
+Use `loadCodeOwnerPages(c, ref)` from `@k2b/cloud/ssr` for a resource's
+**Pages** navigation group. It calls `core.code.owner.pages` once with
+`{ owner: { type, id } }`. The qualified type names the owning application;
+the host needs no Code ID or knowledge of another application's data.
+
+```ts
+import { loadCodeOwnerPages } from "@k2b/cloud/ssr";
+
+const pages = await loadCodeOwnerPages(c, {
+  type: "inventory.store",
+  id: store.id,
+});
+// Reuse pages.pages wherever this request renders navigation.
+```
+
+The result is `{ pages, hasMore }`. Each page has `title` (nullable), `path`,
+`href`, `entrypoint` and `isRoot`, using the [shared selection](#open-pages-and-start-runs):
+home first, followed by eligible member pages in manifest order. Localize a
+missing root title as **Home page**, and otherwise display the path. At most
+50 pages are returned, sharing Code's existing list-page limit
+(`CODE_LIST_MAX_ITEMS`). When `hasMore` is true, offer the owner's Code page
+for the remaining entries; do not loop through reads during SSR.
+
+Core checks the current owner through its canonical reader and the caller's
+Code permission. Owner administrators, explicit Code readers or editors, and
+Cloud administrators who may read the owner can receive links. Guests and
+callers without Code rights receive no links.
+Missing Code, a deleted or unreadable owner, an inactive or policy-paused Code,
+a revoked version or an invalid manifest returns an empty list. A manual
+automation pause keeps pages available. Discovery never runs page handlers:
+their own access rules and checks on data read still apply when opening a
+page. A navigation link grants no access.
+
+Call this helper at most once per host request and reuse its answer. The
+number of pages adds no permission queries. API and CLI consumers call the
+same capability and service, for example:
+
+```sh
+cld --profile example capabilities query core code.owner.pages \
+  --input '{"owner":{"type":"inventory.store","id":"store-1"}}'
+```
+
+The helper shares `loadCodeAttention`'s 800 ms budget and respects request
+cancellation. It throws if that budget expires or Core or the owner provider
+cannot answer; show a load failure with a way to reload instead of presenting
+it as an empty group.
 
 ## Show the feat/code brand
 

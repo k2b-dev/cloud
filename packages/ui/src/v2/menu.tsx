@@ -1,21 +1,53 @@
-import { createEffect, createMemo, createSignal, For, type JSX, onCleanup, children as resolveChildren, Show, untrack } from "solid-js";
+import {
+  type Accessor,
+  createContext,
+  createEffect,
+  createMemo,
+  createSignal,
+  DEV,
+  For,
+  type JSX,
+  mergeProps,
+  onCleanup,
+  onMount,
+  children as resolveChildren,
+  Show,
+  untrack,
+  useContext,
+} from "solid-js";
+import { submenus } from "./bar-fold";
 import { type MenuLevelParts, useMenuLevels } from "./behavior/menu";
+import { safeColor } from "./colors";
 import { Kbd } from "./kbd";
-import { Icon } from "./marks";
+import { custom, Icon } from "./marks";
+import { noMemo } from "./no-memo";
 import { useOverlayMessages } from "./overlay-messages";
 import { PageLayer } from "./page-layer";
+import { usePhone } from "./phone";
+import { safeProps } from "./safe-props";
 import type { OnNavigate } from "./types";
 
 /**
  * One entry of a menu, as data. `onClick` runs it; a Promise keeps the menu open and the entry busy until it settles.
  * `href` makes it a link. `checked` makes it an entry that toggles (the tick stands at its end, like in a selection).
- * `items` opens a submenu to the side. `danger` is red and stands after a line.
+ * `items` opens a submenu to the side, `panel` a panel such as a calendar. `danger` is red and stands after a line.
  */
 export type MenuItem = {
   /** The words of the entry. */
   label: string;
   /** A Tabler icon name without the `ti-` prefix. */
   icon?: string;
+  /** A quiet decorative Tabler icon after the words and metadata. */
+  endIcon?: string;
+  /** Extra words for assistive technology when `endIcon` carries meaning; appended to the entry's name. */
+  iconLabel?: string;
+  /**
+   * The data colour of the thing the entry stands for, such as an area or a calendar: a dot before its words where
+   * the entry has no icon, else its icon in that colour (a hex colour kept at 3:1 on the menu, light and dark). It goes
+   * through the colour guard (a value that is no colour leaves a neutral dot and a neutral icon) and is decoration: the
+   * entry's name stays its words.
+   */
+  color?: string;
   /** The deed; a returned Promise keeps the menu open and the entry busy until it settles. */
   onClick?: () => unknown;
   /** The page the entry opens, as a link. */
@@ -30,29 +62,87 @@ export type MenuItem = {
   meta?: string;
   /** The shortcut that does the same, as keycaps at the end: `mod+d` shows ⌘ D on a Mac and Strg + D elsewhere. */
   keys?: string;
+  /**
+   * One quiet sentence under the words that says what the entry means, such as what a level of access allows
+   * ("Sieht den Inhalt."), or why a disabled entry cannot be chosen now. The entry grows to two lines.
+   */
+  description?: string;
+  /**
+   * The value set now through this entry's submenu or panel, such as the time a reminder is due: it stands at the end
+   * in the app's colour, as a filter shows a bound that is set, and is part of the entry's name. It takes the place
+   * of `meta`, which does not show beside it.
+   */
+  current?: string;
   /** An entry that toggles: `onClick` flips it. */
   checked?: boolean;
+  /** The entry leads to the page that is open (`aria-current`): it keeps its link and carries the app's tint. */
+  page?: boolean;
   /** A submenu, opened to the side. */
   items?: readonly MenuEntry[];
+  /**
+   * In place of `items`: a panel, such as a `DatePicker`, opened as the next step: it takes the place of the menu the
+   * entry stands in (on the phone a sheet of its own) under a head that leads back, and Escape leads back too. Made with
+   * `menuPanel((close) => …)`, which brings the panel's code along, so a menu without a panel loads none of it. Its keys
+   * stay its own (the arrows walk a calendar, not the menu); `close` closes the menu once the panel has picked.
+   */
+  panel?: MenuPanel;
   /** In a section with `choice`: what choosing this entry gives; its `label` by default. */
   value?: string;
 };
 
 /**
- * Entries under a heading, such as "Antwortart". With `choice` the section is one choice: its entries are options,
- * the one whose `value` (or `label`) is `choice` carries the tick, and choosing one closes the menu and calls
- * `onChoose` with its value. The menu draws a line between a section and what stands around it.
+ * An option of a choice (`MenuChoiceSection`): its words, its look and its `value`. Choosing it calls the section's
+ * `onChoose`, so it has no deed, address, tick, submenu or panel of its own: the menu would drop them without a word,
+ * and the types refuse them, also on entries made elsewhere and handed over.
  */
-export type MenuSection = {
-  /** The quiet heading over the entries, such as "Sortieren nach". */
+export type MenuChoiceItem = Omit<MenuItem, "onClick" | "href" | "onNavigate" | "checked" | "page" | "items" | "panel"> & {
+  onClick?: never;
+  href?: never;
+  onNavigate?: never;
+  checked?: never;
+  page?: never;
+  items?: never;
+  panel?: never;
+};
+
+/** What a section of entries and a choice share. */
+type SectionHead = {
+  /**
+   * The quiet heading over the entries, such as "Sortieren nach". "" leaves it out, for a choice whose entries say
+   * enough by themselves (offered times, with the one set now ticked).
+   */
   title: string;
+  /**
+   * A Tabler icon name without the `ti-` prefix: a small tile in the app's colour before the heading, which names the
+   * section at a glance in a menu of columns (`Menu columns`).
+   */
+  icon?: string;
+};
+
+/** Entries under a heading, such as "Ablage": each entry does its own deed. */
+export type MenuGroupSection = SectionHead & {
   /** The entries under the heading. */
   items: readonly MenuItem[];
-  /** Makes the section one choice: the value of the chosen entry, which carries the tick. */
-  choice?: string;
-  /** Called with the value of the entry chosen in a section with `choice`; choosing closes the menu. */
-  onChoose?: (value: string) => void;
+  choice?: undefined;
+  onChoose?: never;
 };
+
+/**
+ * A section that is one choice, such as "Antwortart": its entries are options, the one whose `value` (or `label`) is
+ * `choice` carries the tick, and choosing one closes the menu and calls `onChoose` with its value; choosing the ticked
+ * one only closes it.
+ */
+export type MenuChoiceSection = SectionHead & {
+  /** The options. */
+  items: readonly MenuChoiceItem[];
+  /** The value of the chosen option, which carries the tick; "" when none is chosen yet. */
+  choice: string;
+  /** Called with the value of the option chosen; choosing closes the menu. */
+  onChoose: (value: string) => void;
+};
+
+/** Entries under a heading, or one choice. The menu draws a line between a section and what stands around it. */
+export type MenuSection = MenuGroupSection | MenuChoiceSection;
 
 /** An entry, a section of entries under a heading, or a line between groups of entries. */
 export type MenuEntry = MenuItem | MenuSection | "separator";
@@ -69,11 +159,18 @@ export type TriggerProps = {
   icon?: string;
   /** The button cannot open now: dimmed, and pressed no time. */
   disabled?: boolean;
+  /**
+   * The head's twin of `Workspace`'s `primary` (a main action that opens a menu, such as "Neu"): on the phone the
+   * floating button stands for it, so the head lets it go there. As `Button floats`.
+   */
+  floats?: boolean;
+  /** A deed for a wide screen only: on the phone it is not there (the app keeps it elsewhere, such as in its foot). As `Button wideOnly`. */
+  wideOnly?: boolean;
 } & (
   | {
-      /** The words on the button; a chevron follows them. */
+      /** The words on the button; a chevron follows them. They are its name (a `Menu` can put a `name` before them). */
       children: JSX.Element;
-      /** Another name for assistive technology, only where the words alone do not say enough. */
+      /** Not used while the button has words: its words are its name. */
       label?: string;
     }
   | {
@@ -86,6 +183,61 @@ export type TriggerProps = {
 export type MenuProps = TriggerProps & {
   /** The entries: items, sections under a heading, and `"separator"` between groups. */
   items: readonly MenuEntry[];
+  /**
+   * The page's own menu "…" in its head, which a host repeats in a bar of its own on the phone (Cloud's phone bar, as
+   * `V2WorkspaceNavigation` `menu`): where the host says so (`data-k2-host-menu` on the v2 scope), the
+   * head lets it go there, so the head's start keeps the room. Elsewhere it stays.
+   */
+  hosted?: boolean;
+  /**
+   * Lays the menu's sections side by side in up to this many columns, as a wide menu of a record's deeds (order,
+   * shipping and money, views): a line runs between rows of sections. On the phone the sections stand one under the
+   * other. Use it for three or more sections of a few entries each.
+   */
+  columns?: number;
+  /**
+   * The menu leaves the focus where it is, such as a text style in an editor's toolbar: a press on its button or an
+   * entry takes no focus, so the caret stays in the text and a phone's keyboard stays open. It opens beside its
+   * button also on the phone, never as a sheet, and a press beside it reaches what it hits. Only the pointer's way
+   * holds the focus: keys open and walk it as any menu's, also after the pointer opened it. It holds flat menus and
+   * choices; a submenu or a panel takes the focus.
+   */
+  keepFocus?: boolean;
+  /**
+   * With words: what they name, said before them to assistive technology, so a button that shows a value has the
+   * name "Textstil: Normal" while it shows "Normal" (its words stay in its name).
+   */
+  name?: string;
+  /**
+   * With words: every value the button can show, such as "Normal", "H1" … "H6" of a text style, so it keeps the width
+   * of the longest and a new value moves nothing beside it. A menu whose words are the chosen option of one of its
+   * `choice` sections does so by itself.
+   */
+  values?: readonly string[];
+};
+
+/**
+ * Internal to @k2b/ui: the button is a shortcut for the pointer only, from the first markup on: no Tab stop, hidden
+ * from assistive technology, such as the "…" on a place of a tree or a tile of a grid that is one Tab stop. Only
+ * together with `Menu.Context` on the thing (a right-click and a long press, also with VoiceOver on a phone), an own
+ * Shift+F10 binding named in the thing's `aria-keyshortcuts`, and the hint of the thing (`aria-description`). That is
+ * why no app gets it: `PointerMenu` is used where those three stand.
+ */
+type MenuRootProps = MenuProps & {
+  pointerOnly?: boolean;
+  /** Made from an `Action` with `items`: it folds into a bar's "…" as a submenu with these entries (see `ActionMenu`). */
+  folds?: boolean;
+  /** Opens to this side of its button, at its top, as the entries of a fold beside the rail do. */
+  side?: "left" | "right";
+  /** The grouping of a list's order (`ListOrder`): on the phone it waits in the filter line's "Ansicht" (v2.css). */
+  grouping?: boolean;
+  /** The floating main action of the phone (`Workspace primary` with `items`): its button, its entries its menu. */
+  fab?: boolean;
+  /**
+   * A hint under the pointer for a button with words, as `Button title`: an action in a head whose words give way to its
+   * symbol on the phone (`ActionButton titled`). A button without words shows its name as the hint by itself.
+   */
+  title?: string;
 };
 
 /**
@@ -107,11 +259,29 @@ export const menuEntries = (entries: readonly MenuEntry[]): MenuEntry[] => {
 };
 
 /** The inside of a menu's or popover's button, as `Button` draws it. */
-export const TriggerFace = (props: { icon?: string; label: JSX.Element; iconOnly: boolean; chevron: boolean }) => (
+export const TriggerFace = (props: {
+  icon?: string;
+  label: JSX.Element;
+  iconOnly: boolean;
+  chevron: boolean;
+  /** Said before the words to assistive technology only, such as "Textstil" before "Normal". */
+  prefix?: string;
+  /**
+   * The other words the button can show, laid unseen into the words' one place, so the button is as wide as the
+   * longest from the first paint and a new value moves nothing beside it.
+   */
+  reserve?: readonly string[];
+}) => (
   <>
     <Show when={props.icon}>{(name) => <Icon name={name()} />}</Show>
     <Show when={!props.iconOnly}>
-      <span class="k2-btn-label">{props.label}</span>
+      <span class="k2-btn-label" data-reserve={props.reserve ? "" : undefined}>
+        {props.prefix && <span class="k2-hidden-text">{`${props.prefix}: `}</span>}
+        {props.reserve ? <span>{props.label}</span> : props.label}
+        {/* drawn by the stylesheet (`content: attr(…)`), so no text of the page holds them: a fold, a name or a test reading
+            the button's words reads the shown value alone */}
+        <For each={props.reserve}>{(words) => <span aria-hidden="true" data-value={words} />}</For>
+      </span>
     </Show>
     <Show when={props.chevron}>
       <Icon name="chevron-down" />
@@ -126,15 +296,19 @@ export const alignTo = (element: HTMLElement | undefined): "start" | "end" => {
   return box.left + box.width / 2 > document.documentElement.clientWidth / 2 ? "end" : "start";
 };
 
+/** The room a menu, a submenu or a panel keeps from the edges of the window, in px. */
+export const edgeRoom = 8;
+
 /** Whether any entry, also one in a section, has a symbol: then every entry keeps its place, so the words line up. */
 const hasLead = (entries: readonly MenuEntry[]): boolean =>
-  entries.some((entry) => entry !== "separator" && (isSection(entry) ? hasLead(entry.items) : !!entry.icon));
+  entries.some((entry) => entry !== "separator" && (isSection(entry) ? hasLead(entry.items) : !!entry.icon || !!entry.color));
 
-const Entries = (props: { level: MenuLevelParts; entries: readonly MenuEntry[]; lead?: boolean }) => {
+const Entries = (props: { level: MenuLevelParts; entries: readonly MenuEntry[]; lead?: boolean; columns?: number }) => {
   const lead = () => props.lead ?? hasLead(props.entries);
-  // Keyed by kind and words, not by object or place: new data for an open menu (a tick that flipped, an entry that
-  // came in before it) keeps every entry's element, so the highlight and the focus stay. An entry that turns into
-  // another kind gets a new key and is made anew, with the right role and handler.
+  // Keyed by kind and by its `value` or its place among the entries of its kind, not by object or words: new data for
+  // an open menu (a tick that flipped, an entry that turned disabled or got new words, "Favorit" to "Favorit
+  // entfernen") keeps every entry's element, so the highlight and the focus stay. An entry that turns into another
+  // kind gets a new key and is made anew, with the right role and handler.
   const keyed = createMemo(() => {
     const seen = new Map<string, number>();
     return menuEntries(props.entries).map((entry, index) => {
@@ -143,7 +317,9 @@ const Entries = (props: { level: MenuLevelParts; entries: readonly MenuEntry[]; 
           ? `separator:${index}`
           : isSection(entry)
             ? `${entry.choice === undefined ? "section" : "choice"}:${entry.title}`
-            : `${kindOf(entry)}:${entry.label}`;
+            : entry.value !== undefined
+              ? `${kindOf(entry)}:${entry.value}`
+              : kindOf(entry);
       const count = seen.get(base) ?? 0;
       seen.set(base, count + 1);
       return { key: count ? `${base}#${count}` : base, entry };
@@ -160,7 +336,14 @@ const Entries = (props: { level: MenuLevelParts; entries: readonly MenuEntry[]; 
             const now = entry();
             return now !== "separator" && isSection(now) ? now : first;
           };
-          return <Section level={props.level} section={section()} name={key} lead={lead()} />;
+          // in a menu of columns, the row of sections it stands in (`Menu columns`)
+          const row = () => {
+            const at = keyed()
+              .filter((each) => each.entry !== "separator" && isSection(each.entry))
+              .findIndex((each) => each.key === key);
+            return props.columns ? { row: Math.floor(Math.max(0, at) / props.columns), start: at % props.columns === 0 } : undefined;
+          };
+          return <Section level={props.level} section={section()} name={key} lead={lead()} place={row()} />;
         }
         return <Entry level={props.level} kind={kindOf(first)} item={itemOf(entry())} value={key} lead={lead()} />;
       }}
@@ -168,35 +351,123 @@ const Entries = (props: { level: MenuLevelParts; entries: readonly MenuEntry[]; 
   );
 };
 
+/** How many columns of sections a window of `width` px has room for: 196 px each, 8 apart, inside 8 px and its edge. */
+const columnsIn = (width: number) => Math.floor((width - 16 - 18 + 8) / 204);
+
+/**
+ * A menu in columns holds only sections: entries that stand on their own (a bar's folded buttons, deeds between
+ * lines) become a section without a heading, and the lines between sections give way to the rows' line.
+ */
+const inSections = (entries: readonly MenuEntry[]): MenuEntry[] => {
+  const out: MenuEntry[] = [];
+  let loose: MenuItem[] = [];
+  const close = () => {
+    if (loose.length) out.push({ title: "", items: loose });
+    loose = [];
+  };
+  for (const entry of entries) {
+    if (entry === "separator") close();
+    else if (isSection(entry)) {
+      close();
+      out.push(entry);
+    } else loose.push(entry);
+  }
+  close();
+  return out;
+};
+
+/**
+ * In a menu of columns, Left and Right move to the entry at the same place in the section beside (the nearest one
+ * where that section is shorter); an entry that opens a submenu keeps the arrow for its submenu. Right to left turns
+ * them round. Up and Down stay with core: they walk the entries in their order.
+ */
+const acrossColumns = (event: KeyboardEvent) => {
+  if ((event.key !== "ArrowLeft" && event.key !== "ArrowRight") || event.altKey || event.ctrlKey || event.metaKey) return;
+  const entry = event.target instanceof Element ? event.target.closest<HTMLElement>(".k2-mi") : null;
+  const group = entry?.closest<HTMLElement>(".k2-mgroup");
+  const menu = group?.parentElement;
+  if (!entry || !group || !menu || entry.getAttribute("aria-haspopup") === "menu") return;
+  const groups = [...menu.querySelectorAll<HTMLElement>(":scope > .k2-mgroup")];
+  const forward = (event.key === "ArrowRight") !== (getComputedStyle(menu).direction === "rtl");
+  const beside = groups[groups.indexOf(group) + (forward ? 1 : -1)];
+  if (!beside) return;
+  const entries = (of: HTMLElement) => [...of.querySelectorAll<HTMLElement>(".k2-mi")].filter((each) => each.closest(".k2-mgroup") === of);
+  // the place in the section beside, by every entry; a disabled one gives way to the next one that can be chosen, else
+  // the one before
+  const at = entries(group).indexOf(entry);
+  const there = entries(beside);
+  const open = (each: HTMLElement) => each.getAttribute("aria-disabled") !== "true";
+  const place = Math.min(at, there.length - 1);
+  const target = there.slice(place).find(open) ?? there.slice(0, place).reverse().find(open);
+  if (!target) return;
+  event.preventDefault();
+  target.focus();
+};
+
 /**
  * A section: its heading names the group for assistive technology too. A choice is a radio group of core: arrows walk
  * it, the chosen one is `aria-checked`, choosing closes the menu.
  */
-const Section = (props: { level: MenuLevelParts; section: MenuSection; name: string; lead: boolean }) => {
+const Section = (props: {
+  level: MenuLevelParts;
+  section: MenuSection;
+  name: string;
+  lead: boolean;
+  /** In a menu of columns: the row of sections it stands in, and whether it starts that row. */
+  place?: { row: number; start: boolean };
+}) => {
   // Core names a group by its heading once the heading is on the page. Its radio group listens to its value only and
   // misses that moment, so the heading's id is handed to it here, once the heading is there.
   const [headingId, setHeadingId] = createSignal<string>();
   const heading = (
-    <props.level.GroupLabel group={props.name} class="k2-mh" ref={(element: HTMLElement) => queueMicrotask(() => setHeadingId(element.id))}>
-      {props.section.title}
-    </props.level.GroupLabel>
+    <Show when={props.section.title}>
+      {(title) => (
+        <props.level.GroupLabel
+          group={props.name}
+          class="k2-mh"
+          ref={(element: HTMLElement) => queueMicrotask(() => setHeadingId(element.id))}
+        >
+          <Show when={props.section.icon}>
+            {(icon) => (
+              <span class="k2-mh-tile" aria-hidden="true">
+                <Icon name={icon()} />
+              </span>
+            )}
+          </Show>
+          {title()}
+        </props.level.GroupLabel>
+      )}
+    </Show>
   );
   if (untrack(() => props.section.choice) === undefined) {
     return (
-      <props.level.Group id={props.name} class="k2-mgroup">
+      <props.level.Group
+        id={props.name}
+        // core names only the last group by its heading when several come at once; each names its own here, as a
+        // choice does below
+        aria-labelledby={headingId()}
+        class="k2-mgroup"
+        data-row={props.place?.row}
+        data-row-start={props.place?.start && props.place.row > 0 ? "" : undefined}
+      >
         {heading}
         <Entries level={props.level} entries={props.section.items} lead={props.lead} />
       </props.level.Group>
     );
   }
   const valueOf = (item: MenuItem) => item.value ?? item.label;
+  // The choice arrives through the menu, never through the group alone: core does not call the group's handler when
+  // it does not hold the group at that moment, and the choice would end in its own memory (#4361).
+  onCleanup(props.level.onChoice(props.name, (value) => props.section.onChoose?.(value)));
+  const holds = useContext(HoldsFocus);
   return (
     <props.level.RadioGroup
       name={props.name}
       value={props.section.choice}
-      onValueChange={(value: string) => props.section.onChoose?.(value)}
       aria-labelledby={headingId()}
       class="k2-mgroup"
+      data-row={props.place?.row}
+      data-row-start={props.place?.start && props.place.row > 0 ? "" : undefined}
     >
       {heading}
       <For each={props.section.items.map(valueOf)}>
@@ -204,6 +475,7 @@ const Section = (props: { level: MenuLevelParts; section: MenuSection; name: str
           const item = () => props.section.items.find((each) => valueOf(each) === value) ?? { label: value };
           return (
             <props.level.RadioItem
+              {...quietEntry(holds)}
               group={props.name}
               value={value}
               label={item().label}
@@ -230,30 +502,105 @@ const Section = (props: { level: MenuLevelParts; section: MenuSection; name: str
   );
 };
 
-type EntryKind = "submenu" | "tick" | "link" | "deed";
+/** What `menuPanel` makes: the panel's content and the entry that opens it. */
+export type MenuPanel = {
+  readonly content: (close: () => void) => JSX.Element;
+  readonly Entry: (props: MenuPanelEntryProps) => JSX.Element;
+};
 
+/** What a panel's entry gets from its menu (internal: `menu-panel.tsx`). */
+export type MenuPanelEntryProps = { level: MenuLevelParts; item: MenuItem; keyed: Record<string, unknown>; lead: boolean };
+
+type EntryKind = "submenu" | "panel" | "tick" | "link" | "deed";
+
+// A link stays a link while it is disabled (it then leads nowhere, see `Entry`): its kind keys its element, and an
+// element made anew would lose the focus of the keys.
 const kindOf = (entry: MenuItem): EntryKind =>
-  entry.items ? "submenu" : entry.checked !== undefined ? "tick" : entry.href !== undefined && !entry.disabled ? "link" : "deed";
+  entry.panel ? "panel" : entry.items ? "submenu" : entry.checked !== undefined ? "tick" : entry.href !== undefined ? "link" : "deed";
 
 const itemOf = (entry: MenuEntry): MenuItem => (entry === "separator" || isSection(entry) ? { label: "" } : entry);
 
-const EntryFace = (props: { item: MenuItem; lead: boolean; end?: JSX.Element }) => (
-  <>
-    <Show when={props.lead}>
-      <span class="k2-mi-lead">
-        <Show when={props.item.icon}>{(name) => <Icon name={name()} />}</Show>
-      </span>
-    </Show>
-    <span class="k2-mi-label">{props.item.label}</span>
-    <Show when={props.item.meta}>{(meta) => <span class="k2-mi-meta">{meta()}</span>}</Show>
-    <Show when={props.item.keys}>{(keys) => <Kbd keys={keys()} />}</Show>
-    {props.end}
-  </>
-);
+/** The words of an entry, its symbol and what it set (internal: also `menu-panel.tsx`). */
+export const EntryFace = (props: { item: MenuItem; lead: boolean; end?: JSX.Element }) => {
+  // an icon takes the entry's colour where it is one (a value that is no colour leaves it neutral); without an icon a
+  // dot stands in its place
+  const tinted = () => (props.item.icon !== undefined && safeColor(props.item.color) !== undefined ? props.item.color : undefined);
+  return (
+    <>
+      <Show when={props.lead}>
+        <span class="k2-mi-lead" data-color={tinted() ? "" : undefined} style={custom({ "--k2-c": tinted() })}>
+          <Show
+            when={props.item.icon}
+            fallback={
+              <Show when={props.item.color !== undefined}>
+                <span class="k2-mi-dot" aria-hidden="true" style={custom({ "--k2-c": props.item.color })} />
+              </Show>
+            }
+          >
+            {(name) => <Icon name={name()} />}
+          </Show>
+        </span>
+      </Show>
+      <Show when={props.item.description} fallback={<span class="k2-mi-label">{props.item.label}</span>}>
+        {(description) => (
+          <span class="k2-mi-text">
+            <span class="k2-mi-label">{props.item.label}</span>
+            <span class="k2-mi-desc">{description()}</span>
+          </span>
+        )}
+      </Show>
+      <Show when={props.item.current ?? props.item.meta}>
+        {(meta) => (
+          <span class="k2-mi-meta" data-set={props.item.current ? "" : undefined}>
+            {meta()}
+          </span>
+        )}
+      </Show>
+      <Show when={props.item.keys}>{(keys) => <Kbd keys={keys()} />}</Show>
+      <Show when={props.item.endIcon}>
+        {(name) => (
+          <>
+            <Show when={props.item.iconLabel}>{(label) => <span class="k2-hidden-text">{`, ${label()}`}</span>}</Show>
+            <span data-end="">
+              <Icon name={name()} />
+            </span>
+          </>
+        )}
+      </Show>
+      {props.end}
+    </>
+  );
+};
+
+/**
+ * A menu that leaves the focus where it is (`Menu keepFocus`): the pointer moves over its entries and presses them
+ * without core's roving focus. An author's handler runs before core's and its `preventDefault` skips core's (adapter).
+ */
+const HoldsFocus = createContext<Accessor<boolean>>(() => false);
+/** The pointer's handlers of a menu's popup: while it holds the focus, leaving it or pressing its padding takes none. */
+const quietPopup = (holds: Accessor<boolean>) => ({
+  onPointerLeave: (event: Event) => {
+    if (holds()) event.preventDefault();
+  },
+  onPointerDown: (event: Event) => {
+    if (holds()) event.preventDefault();
+  },
+});
+/** The pointer's handlers of an entry: while the menu holds the focus, its hover and press take none. */
+const quietEntry = (holds: Accessor<boolean>) => ({
+  onPointerMove: (event: Event) => {
+    if (holds()) event.preventDefault();
+  },
+  onPointerDown: (event: Event) => {
+    if (holds()) event.preventDefault();
+  },
+});
 
 /** One entry of one kind (submenu, tick, link, deed); its words and states follow the data. */
 const Entry = (props: { level: MenuLevelParts; kind: EntryKind; item: MenuItem; value: string; lead: boolean }) => {
   const shared = {
+    // keepFocus, opened by the pointer: no focus from hovering or pressing an entry; its click still chooses it
+    ...quietEntry(useContext(HoldsFocus)),
     class: "k2-mi",
     get "data-danger"() {
       return props.item.danger ? "" : undefined;
@@ -261,27 +608,42 @@ const Entry = (props: { level: MenuLevelParts; kind: EntryKind; item: MenuItem; 
     get disabled() {
       return props.item.disabled;
     },
+    get "aria-current"() {
+      return props.item.page ? ("page" as const) : undefined;
+    },
   };
-  const keyed = {
-    ...shared,
+  // merged, not spread: a spread would read the getters of `shared` (disabled, danger) once
+  const keyed = mergeProps(shared, {
     value: props.value,
     get label() {
       return props.item.label;
     },
-  };
+  });
   const kind = props.kind;
   if (kind === "submenu") {
     const sub = props.level.useSubmenu();
+    let trigger: HTMLElement | undefined;
+    // a submenu of a submenu that opened to the left goes on to the left, so it never covers the way it came
+    const side = () => (trigger?.closest(".k2-menu")?.getAttribute("data-side") === "left" ? "left" : undefined);
     return (
       <>
-        <sub.Trigger {...shared}>
+        <sub.Trigger
+          {...shared}
+          ref={(element: HTMLElement) => {
+            trigger = element;
+          }}
+        >
           <EntryFace item={props.item} lead={props.lead} end={<Icon name="chevron-right" />} />
         </sub.Trigger>
-        <sub.Popup class="k2-menu" data-k2-part="Menu" sideOffset={4} collisionPadding={8}>
+        <sub.Popup class="k2-menu" data-k2-part="Menu" side={side()} sideOffset={4} collisionPadding={edgeRoom}>
           <Entries level={sub} entries={props.item.items ?? []} />
         </sub.Popup>
       </>
     );
+  }
+  if (kind === "panel") {
+    const PanelEntry = props.item.panel!.Entry;
+    return <PanelEntry level={props.level} item={props.item} keyed={keyed} lead={props.lead} />;
   }
   if (kind === "tick") {
     return (
@@ -305,13 +667,17 @@ const Entry = (props: { level: MenuLevelParts; kind: EntryKind; item: MenuItem; 
       <Show
         when={props.item.onNavigate}
         fallback={
-          <props.level.LinkItem {...keyed} href={props.item.href}>
+          <props.level.LinkItem {...keyed} href={noMemo(() => (props.item.disabled ? undefined : props.item.href))}>
             <EntryFace item={props.item} lead={props.lead} />
           </props.level.LinkItem>
         }
       >
         {(onNavigate) => (
-          <props.level.NavLinkItem {...keyed} href={props.item.href} onNavigate={onNavigate()}>
+          <props.level.NavLinkItem
+            {...keyed}
+            href={noMemo(() => (props.item.disabled ? undefined : props.item.href))}
+            onNavigate={noMemo(() => (props.item.disabled ? undefined : onNavigate()))}
+          >
             <EntryFace item={props.item} lead={props.lead} />
           </props.level.NavLinkItem>
         )}
@@ -331,52 +697,206 @@ const Entry = (props: { level: MenuLevelParts; kind: EntryKind; item: MenuItem; 
  * head or a section; with words it is a framed button with a chevron. Keys, typeahead, focus and placement come from
  * the behaviour layer; the menu lines up with the end of a button on the right and the start of one on the left.
  */
-const MenuRoot = (props: MenuProps) => {
+const MenuRoot = (incoming: MenuRootProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const t = useOverlayMessages();
   const words = resolveChildren(() => props.children);
   const iconOnly = () => words() === undefined;
   const name = () => props.label ?? t().moreActions;
+  // A menu named by a value ("Monat ▾", "Normal ▾"): its button keeps the width of the longest value it can show, those
+  // its author names or the options of the choice whose chosen one its words are.
+  const reserve = () => {
+    const shown = words();
+    if (props.values || typeof shown !== "string") return props.values;
+    // the choice whose chosen option the words are: its value (or its label) is the section's `choice`
+    for (const entry of props.items)
+      if (
+        entry !== "separator" &&
+        isSection(entry) &&
+        entry.choice !== undefined &&
+        entry.items.some((item) => (item.value ?? item.label) === entry.choice && item.label === shown)
+      )
+        return entry.items.map((item) => item.label);
+  };
   let trigger: HTMLElement | undefined;
+  // The "…" at the end of a bar takes the buttons the bar has no room for, as its first section (see `Bar`), so no
+  // second "…" stands beside it. Every "…" offers itself: no words and no symbol of its own, whatever its name says
+  // ("Weitere Aktionen", "Mehr zum Angebot"). A `Menu icon="filter" label="Filter"` is another thing and takes none.
+  const fold = useContext(BarFold);
+  // a hosted "…" leaves the head on the phone, so it holds none of the bar's buttons: they would leave with it
+  onMount(() => {
+    if (fold && trigger && iconOnly() && props.icon === undefined && !props.hosted) onCleanup(fold.offer(trigger));
+  });
+  const items = (): readonly MenuEntry[] => {
+    const folded = fold && trigger && fold.host() === trigger ? fold.entries() : [];
+    const all: readonly MenuEntry[] = folded.length ? [...folded, "separator", ...props.items] : props.items;
+    // the menu's own `columns`, not the count the window has room for: a resize changes only the layout and the rows,
+    // so every entry keeps its element and the focus stays
+    return asked() === 0 ? all : inSections(all);
+  };
   const [align, setAlign] = createSignal<"start" | "end">("end");
+  // Where the popup opens, as plain reads: the behaviour reads these props from its key handlers, outside any owner,
+  // and a condition written in the JSX would make a memo there on every read.
+  // sections side by side: 2 to 4 columns, as many as the window has room for when the menu opens, else one
+  const [room, setRoom] = createSignal(Number.POSITIVE_INFINITY);
+  const asked = () => (props.columns && props.columns >= 2 ? Math.min(4, Math.round(props.columns)) : 0);
+  const columns = () => {
+    const fit = Math.min(asked(), columnsIn(room()));
+    return fit >= 2 ? fit : undefined;
+  };
+  const popup = () =>
+    props.side
+      ? { class: "k2-menu k2-nav-rail-menu", side: props.side, align: "start" as const, offset: 8 }
+      : { class: "k2-menu", side: "bottom" as const, align: align(), offset: 4 };
+  const phone = usePhone();
+  // the behaviour reads it from its key and pointer handlers, outside any owner: read here, in the menu's own scope
+  const disabled = createMemo(() => props.disabled);
+  // keepFocus: the menu holds the focus where it is only when the pointer opened it; keys open it as any menu's, and
+  // keys used in a menu the pointer opened hand it back to core's way (its focus in the menu)
+  const [quiet, setQuiet] = createSignal(false);
+  const byKeys = (event: KeyboardEvent) => {
+    if (quiet() && ["ArrowDown", "ArrowUp", "Home", "End", "Enter", " "].includes(event.key)) setQuiet(false);
+  };
+  // keepFocus holds flat menus and choices; a submenu or a panel takes the focus as any (tell the author while building)
+  if (DEV && untrack(() => props.keepFocus))
+    createEffect(() => {
+      if (props.items.some((entry) => entry !== "separator" && !isSection(entry) && !!(entry.items || entry.panel)))
+        console.warn("Menu keepFocus holds flat menus and choices only: a submenu or a panel takes the focus.");
+    });
+  // A menu for a wide screen only (`wideOnly`) keeps its open state here: when the window turns there it closes the usual
+  // way, instead of staying beside a button that has gone; in a head, the pane's watcher hands the focus on
+  // (pane-head-scroll.ts).
+  const [opened, setOpened] = createSignal(false);
+  createEffect(() => props.wideOnly && phone() && setOpened(false));
   const level = useMenuLevels(() => ({
+    // keepFocus: beside its button also on the phone (a sheet traps the focus), and a press beside it reaches the page
+    presentation: phone() && !props.keepFocus ? "sheet" : "popover",
+    ...(props.keepFocus ? { modal: false } : {}),
+    ...(props.wideOnly ? { open: opened() } : {}),
     onOpenChange: (open: boolean) => {
-      if (open) setAlign(alignTo(trigger));
+      setOpened(open);
+      if (!open) {
+        setQuiet(false);
+        return;
+      }
+      setAlign(alignTo(trigger));
+      if (props.columns && typeof window !== "undefined") setRoom(window.innerWidth);
     },
   }));
+  // a window that narrows while the menu is open takes columns away; only a menu in columns listens, and only in the
+  // browser: a server's render never listens, also where a test gave it a `window` for a while
+  onMount(() => {
+    if (!props.columns) return;
+    const resized = () => setRoom(window.innerWidth);
+    window.addEventListener("resize", resized);
+    onCleanup(() => window.removeEventListener("resize", resized));
+  });
   return (
     <>
       <level.Trigger
         ref={(element: HTMLElement) => {
           trigger = element;
+          // An action's entries are registered here, as the button is made, not in `onMount`: a bar around it (a
+          // `StatusRow`) starts its fold in its own `onMount`, which Solid runs before its children's, so its first
+          // measure would find no entries and fold this menu as a plain deed. The map lets go of them with the button.
+          if (props.folds) submenus.set(element, () => props.items);
         }}
-        disabled={props.disabled}
-        class="k2-btn"
+        disabled={disabled()}
+        onKeyDown={byKeys}
+        onClick={(event: MouseEvent) => {
+          // keepFocus: a click of the pointer opens it without moving the focus into it; keys open it as any menu's
+          if (!props.keepFocus || event.detail === 0) return;
+          event.preventDefault();
+          setQuiet(true);
+          level.toggleQuietly(event);
+        }}
+        onPointerDown={(event: PointerEvent) => {
+          // keepFocus: the press takes no focus, and core's press (which opens with the focus in the menu) is skipped
+          if (props.keepFocus && event.button === 0) return event.preventDefault();
+          // A sheet can cover its trigger before release; open on click so that release cannot dismiss it.
+          if (phone() && event.button === 0 && event.pointerType !== "touch") event.preventDefault();
+        }}
+        class={props.fab ? "k2-btn k2-fab" : "k2-btn"}
         data-k2-part="Button"
-        data-variant={(props.variant ?? (iconOnly() ? "ghost" : "secondary")) === "secondary" ? undefined : (props.variant ?? "ghost")}
+        data-variant={
+          props.fab
+            ? "primary"
+            : (props.variant ?? (iconOnly() ? "ghost" : "secondary")) === "secondary"
+              ? undefined
+              : (props.variant ?? "ghost")
+        }
         data-icon-only={iconOnly() ? "" : undefined}
-        data-menu={iconOnly() ? undefined : ""}
-        // the "…" of a head stays on the phone, where the other buttons give way, so their deeds stay reachable
-        data-keep={iconOnly() ? "" : undefined}
+        data-menu={iconOnly() || props.fab ? undefined : ""}
+        data-floats={props.floats ? "" : undefined}
+        data-wide-only={props.wideOnly ? "" : undefined}
+        data-hosted={props.hosted ? "" : undefined}
+        data-grouping={props.grouping ? "" : undefined}
         aria-label={iconOnly() ? name() : undefined}
-        title={iconOnly() ? name() : undefined}
+        title={iconOnly() ? name() : props.title}
+        tabindex={props.pointerOnly ? -1 : undefined}
+        aria-hidden={props.pointerOnly ? "true" : undefined}
       >
-        <TriggerFace icon={props.icon ?? (iconOnly() ? "dots" : undefined)} label={words()} iconOnly={iconOnly()} chevron={!iconOnly()} />
+        <TriggerFace
+          icon={props.icon ?? (iconOnly() ? "dots" : undefined)}
+          label={words()}
+          iconOnly={iconOnly()}
+          chevron={!iconOnly() && !props.fab}
+          prefix={props.name}
+          reserve={reserve()}
+        />
       </level.Trigger>
-      <level.Popup class="k2-menu" data-k2-part="Menu" side="bottom" align={align()} sideOffset={4} collisionPadding={8}>
-        <Entries level={level} entries={props.items} />
+      <level.Popup
+        class={popup().class}
+        data-k2-part="Menu"
+        data-columns={columns() === undefined ? undefined : String(columns())}
+        style={noMemo(() => (columns() === undefined ? undefined : { "--k2-menu-columns": String(columns()) }))}
+        data-keep-focus={quiet() ? "" : undefined}
+        {...quietPopup(quiet)}
+        onKeyDown={(event: KeyboardEvent) => {
+          byKeys(event);
+          if (columns() !== undefined) acrossColumns(event);
+        }}
+        side={popup().side}
+        align={popup().align}
+        sideOffset={popup().offset}
+        collisionPadding={edgeRoom}
+      >
+        <HoldsFocus.Provider value={quiet}>
+          <Entries level={level} entries={items()} columns={columns()} />
+        </HoldsFocus.Provider>
       </level.Popup>
     </>
   );
 };
 
 /**
+ * What a `Bar` hands the menus of its end: the menu that takes its folded buttons (`host`), those buttons as entries,
+ * and the offer of an icon-only menu to take them. Internal to `Bar` and `Menu`.
+ */
+export type BarFoldHost = {
+  offer: (trigger: HTMLElement) => () => void;
+  host: Accessor<HTMLElement | undefined>;
+  entries: Accessor<readonly MenuItem[]>;
+};
+export const BarFold = createContext<BarFoldHost | undefined>();
+
+/**
  * A tab that opens a menu of further views (internal to `Tabs`): it looks like a tab, with the chevron after its
  * words, and is the menu's button, so Enter, Space and the arrow down open it and Escape brings the focus back.
  */
-export const MenuTab = (props: { items: readonly MenuEntry[]; current?: boolean; children: JSX.Element }) => {
+export const MenuTab = (props: {
+  items: readonly MenuEntry[];
+  current?: boolean;
+  /** The "Mehr" that `Tabs` adds for the tabs without room (`data-k2-more`). */
+  more?: boolean;
+  children: JSX.Element;
+}) => {
   let trigger: HTMLElement | undefined;
   const [align, setAlign] = createSignal<"start" | "end">("start");
+  const phone = usePhone();
   const level = useMenuLevels(() => ({
+    presentation: phone() ? "sheet" : "popover",
     onOpenChange: (open: boolean) => {
       if (open) setAlign(alignTo(trigger));
     },
@@ -387,14 +907,18 @@ export const MenuTab = (props: { items: readonly MenuEntry[]; current?: boolean;
         ref={(element: HTMLElement) => {
           trigger = element;
         }}
+        onPointerDown={(event: PointerEvent) => {
+          if (phone() && event.button === 0 && event.pointerType !== "touch") event.preventDefault();
+        }}
         class="k2-tab"
         data-menu=""
+        data-k2-more={props.more ? "" : undefined}
         aria-current={props.current ? "page" : undefined}
       >
         {props.children}
         <Icon name="chevron-down" />
       </level.Trigger>
-      <level.Popup class="k2-menu" data-k2-part="Menu" side="bottom" align={align()} sideOffset={4} collisionPadding={8}>
+      <level.Popup class="k2-menu" data-k2-part="Menu" side="bottom" align={align()} sideOffset={4} collisionPadding={edgeRoom}>
         <Entries level={level} entries={props.items} />
       </level.Popup>
     </>
@@ -429,7 +953,7 @@ const MenuContext = (props: MenuContextProps) => {
     <>
       {resolved()}
       <PageLayer from={element}>
-        <level.Popup class="k2-menu" data-k2-part="Menu" collisionPadding={8}>
+        <level.Popup class="k2-menu" data-k2-part="Menu" collisionPadding={edgeRoom}>
           <Entries level={level} entries={props.items} />
         </level.Popup>
       </PageLayer>
@@ -438,4 +962,20 @@ const MenuContext = (props: MenuContextProps) => {
 };
 
 /** A menu behind a button, or with `Menu.Context` on a thing itself. */
-export const Menu = Object.assign(MenuRoot, { Context: MenuContext });
+const PublicMenu: (props: MenuProps) => JSX.Element = (props) => <MenuRoot {...props} />;
+export const Menu = Object.assign(PublicMenu, { Context: MenuContext });
+
+/** The menu of an `Action` with `items` (internal to `ActionButton`): a bar's "…" takes it in as a submenu. */
+export const ActionMenu = (props: MenuProps & { title?: string }) => <MenuRoot {...props} folds />;
+
+/** The floating main action of the phone that opens a menu (internal to `Workspace`, its `primary` with `items`). */
+export const FabMenu = (props: MenuProps) => <MenuRoot {...props} fab />;
+
+/** The menu of a fold beside the rail (internal to `Nav`). */
+export const RailMenu = (props: MenuProps & { side: "left" | "right" }) => <MenuRoot {...props} />;
+
+/** The "…" of a tree place or a media tile (internal, see `MenuRootProps`). */
+export const PointerMenu = (props: MenuProps) => <MenuRoot {...props} pointerOnly />;
+
+/** Internal to @k2b/ui: the grouping menu of `ListOrder`, which the phone's filter line moves into "Ansicht". */
+export const GroupingMenu = (props: MenuProps) => <MenuRoot {...props} grouping />;

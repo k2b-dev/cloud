@@ -20,7 +20,7 @@ import { type Accessor, batch, createEffect, createMemo, createSignal, on, onCle
 import { createStore, reconcile, unwrap } from "solid-js/store";
 import { apiClient } from "../api/client";
 import type { MailContactDirectory } from "../contact-directory";
-import type { MailDraft, MailDraftSeed, MailWorkspaceHintId } from "../contracts";
+import type { MailDraft, MailDraftSeed } from "../contracts";
 import { isAggregatedListing, mailListingExcludesTrashAndJunk, mailRowLeavesListing } from "../folder-display-rules";
 import { mailFolderNames } from "../folder-names";
 import { mailFolderPaths } from "../folder-tree";
@@ -42,7 +42,6 @@ import { createMailEventsFeed, MailEventsFeed } from "./_components/MailEventsFe
 import { MAIL_LIST_MIN, MAIL_READER_MIN, MailListHandle, MailListShareStyle, mailListPercent } from "./_components/MailListHandle";
 import MailScheduledView from "./_components/MailScheduledView";
 import { observeMailUserPreferences, readMailUserPreferences, writeMailUserPreferences } from "./_components/MailSettingsStore";
-import type { MailSidebarMailbox, MailSidebarOpenMailbox } from "./_components/MailSidebar";
 import { MailboxViewTabs, MailSearchFilter } from "./_components/MailWorkspaceHead";
 import { MailSearchInput } from "./_components/MailWorkspaceSearch";
 import { createMailActionOutcomes, type MailActionCommand, type MailActionFailureReport } from "./_components/mail-action-outcomes";
@@ -60,6 +59,8 @@ import { chooseMailAssignee, type MailAssigneeChoice } from "./_components/mail-
 import { MAIL_BULK_NO_PROVIDER_PLACEMENT, MAIL_BULK_QUEUE_FAILED, type MailBulkTarget } from "./_components/mail-bulk-actions";
 import { type MailBulkAssignmentHost, runMailBulkAssignment } from "./_components/mail-bulk-assignment";
 import { mailCodeEntry } from "./_components/mail-code-entry";
+import type { MailComposeIntentProps } from "./_components/mail-compose-intent-state";
+import { MAIL_COMPOSE_PARAMETERS } from "./_components/mail-compose-route";
 import { mailComposeDraftSeedInput } from "./_components/mail-compose-seed";
 import { openDraftWindow } from "./_components/mail-compose-windows";
 import { preloadMailComposer } from "./_components/mail-composer-preload";
@@ -141,7 +142,9 @@ import {
   requireMailWorkspaceRefresh,
 } from "./_components/mail-workspace-refresh";
 import { createMailboxSearch } from "./_components/mailbox-search";
+import type { MailDraftReaderData } from "./_components/v2/MailDraftReaderV2";
 import { automationLogHref } from "./automation-log-href";
+import type { MailSidebarMailbox, MailSidebarOpenMailbox } from "./mail-sidebar-types";
 import { mailWorkspaceMessages } from "./mail-workspace-messages";
 import { assertCursorProgress } from "./pagination";
 
@@ -167,6 +170,10 @@ const pageNextCursor = (snapshot: MailboxListView): string | null | undefined =>
       ? snapshot.draftsPage?.nextCursor
       : snapshot.nextListCursor;
 
+/** How often the browser asks for counts a snapshot left pending, and the first pause between two tries (it doubles). */
+const PENDING_COUNT_ATTEMPTS = 3;
+const PENDING_COUNT_PAUSE_MS = 1_000;
+
 export type MailWorkspaceProps = {
   data: MailboxPageData;
   /** Route as `pathname + search`; resolved against the browser origin, never an upstream URL. */
@@ -186,6 +193,8 @@ export type MailWorkspaceProps = {
   calendarIntegrationAvailable: boolean;
   /** Live dictation is set up and allowed for this person; a draft's editor then offers Dictate. */
   liveDictation?: boolean;
+  /** The page shows the mails received per day (the v2 reader): a mailbox switch loads them for the new mailbox. */
+  loadsReceivedPerDay?: boolean;
   /** The mailboxes the sidebar lists, with this person's pins and hidden mailboxes. */
   sidebar: {
     mailboxes: MailSidebarMailbox[];
@@ -194,6 +203,10 @@ export type MailWorkspaceProps = {
     /** The one-time notice that Focus is gone; the page leaves it out once the person closed it. */
     focusNoticeOpen?: boolean;
   };
+  /** UI v2: New message's dialog over the mailbox, which `?compose=1` asks for, with what it starts from. */
+  compose?: MailComposeIntentProps;
+  /** UI v2: the draft the address's `draftView` reads in the reader place, read on the server. */
+  openDraft?: MailDraftReaderData;
 };
 
 export type MailboxSession = Pick<MailWorkspaceProps, "data" | "requestPath" | "initialPreferences" | "initialUserPreferences">;
@@ -218,7 +231,7 @@ export type MailboxControllerProps = MailWorkspaceProps & {
 };
 
 /**
- * The parts of the presentation the controller reaches for focus and keys. v1 and the v2 pilot draw different
+ * The parts of the presentation the controller reaches for focus and keys. v1 and the v2 draw different
  * markup around the same controller, so each brings its own.
  */
 export type MailWorkspaceDom = {
@@ -296,6 +309,67 @@ export function createMailboxController(props: MailboxControllerProps) {
   const [selectionMode, setSelectionMode] = createSignal(false);
   const [conversationOpenIntent, setConversationOpenIntent] = createSignal(0);
   const mailboxId = props.data.mailbox.id;
+  // Counts that were still cold when the snapshot's wait ran out: the server goes on counting into its cache. The browser
+  // asks for them a few times, each with a short wait on the server and a growing pause in between; if they still do
+  // not come, the tabs show "–" and a toast offers to try again. Until then the tabs keep the place of their numbers.
+  const [countsUnavailable, setCountsUnavailable] = createSignal(false);
+  const [countsRound, setCountsRound] = createSignal(0);
+  createEffect(() => {
+    if (!data.viewCountsPending) return;
+    countsRound();
+    // the round belongs to this route: a navigation while the counts are pending starts a round for the new one
+    const href = requestPath();
+    const request = new AbortController();
+    onCleanup(() => request.abort());
+    setCountsUnavailable(false);
+    const pause = (ms: number) =>
+      new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, ms);
+        request.signal.addEventListener(
+          "abort",
+          () => {
+            clearTimeout(timer);
+            resolve();
+          },
+          { once: true },
+        );
+      });
+    void (async () => {
+      for (let attempt = 0; attempt < PENDING_COUNT_ATTEMPTS; attempt++) {
+        if (attempt > 0) await pause(PENDING_COUNT_PAUSE_MS * 2 ** (attempt - 1));
+        if (request.signal.aborted) return;
+        try {
+          const response = await apiClient.mailboxes[":mailboxId"]["workspace-counts"].$get(
+            { param: { mailboxId }, query: { href } },
+            { init: { signal: request.signal } },
+          );
+          if (request.signal.aborted) return;
+          if (response.status !== 200) continue;
+          const counts = await response.json();
+          if (request.signal.aborted || !("viewCounts" in counts)) continue;
+          if (untrack(requestPath) !== href) return;
+          batch(() => {
+            setData("viewCounts", counts.viewCounts);
+            // the server answers the groups and the done footer only for a route that shows them, by the snapshot's rule
+            if (counts.assignedGroups && data.listMode === "conversations" && !data.assignedGroups)
+              setData("assignedGroups", counts.assignedGroups);
+            if (counts.doneLeftOut !== null && data.hiddenDone?.count === null)
+              setData("hiddenDone", { count: counts.doneLeftOut, more: false });
+            setData("viewCountsPending", undefined);
+          });
+          return;
+        } catch {
+          if (request.signal.aborted) return;
+        }
+      }
+      if (request.signal.aborted) return;
+      setCountsUnavailable(true);
+      toast.error(t().countsUnavailable, {
+        title: t().countsUnavailableTitle,
+        action: { label: t().tryAgain, onClick: () => setCountsRound((round) => round + 1) },
+      });
+    })();
+  });
   const userPreferences = createMemo(() => observeMailUserPreferences(mailboxId, props.initialUserPreferences));
   // The views that mix folders name the first folder set to "Only in the folder" until this person dismisses it.
   // The dismissals live in the preferences cookie, so the server renders the same hint and nothing moves on load.
@@ -478,7 +552,9 @@ export function createMailboxController(props: MailboxControllerProps) {
     );
     if (!response.ok) return null;
     const snapshot = await response.json();
-    return kept ? { ...snapshot, dropAssignees: kept } : snapshot;
+    // A route inside this mailbox never counts the mails per day again: the ones the page loaded stay.
+    const received = unwrap(data).receivedPerDay;
+    return { ...snapshot, ...(kept ? { dropAssignees: kept } : {}), ...(received ? { receivedPerDay: received } : {}) };
   };
 
   /** Every request path resolves against this mailbox and the browser origin; the list never carries a selection. */
@@ -530,6 +606,9 @@ export function createMailboxController(props: MailboxControllerProps) {
     url.searchParams.delete("conversation");
     url.searchParams.delete("mailingList");
     url.searchParams.delete("draft");
+    // New message's dialog and a Command link (its parameters as `clearCommand` of @k2b/cloud/contracts names them;
+    // that module carries Zod, which stays out of this island) only start something over the list
+    for (const name of [...MAIL_COMPOSE_PARAMETERS, "command", "commandInput", "commandReturn"]) url.searchParams.delete(name);
     return JSON.stringify({ list: `${url.pathname}${url.search}`, listMode });
   };
   const sameRouteList = (left: string, right: string) => left === right || routeListKey(left) === routeListKey(right);
@@ -1212,18 +1291,24 @@ export function createMailboxController(props: MailboxControllerProps) {
       const current = new URL(window.location.href);
       const currentListKey = current.searchParams.get("mailingList")?.trim().toLowerCase().slice(0, 4096) || null;
       if (currentListKey !== initialListKey) return;
-      current.searchParams.delete("mailingList");
-      window.history.replaceState(window.history.state, "", `${current.pathname}${current.search}${current.hash}`);
-      const path = `${current.pathname}${current.search}`;
-      // Later reloads of this list must not bring the closed dialog's parameter back.
-      const source = encodeRouteSource(path, data.listMode);
-      if (!workspaceTransition && sameRouteList(source, committedRouteSource)) {
-        committedRouteSource = source;
-        setRouteSource(source);
-      }
-      setRequestPath(path);
+      dropRouteParameters(["mailingList"]);
     }
   };
+  /** A dialog the URL opened is closed: its parameters leave the URL, and later reloads of this list do not bring them back. */
+  const dropRouteParameters = (names: readonly string[]) => {
+    const current = new URL(window.location.href);
+    for (const name of names) current.searchParams.delete(name);
+    window.history.replaceState(window.history.state, "", `${current.pathname}${current.search}${current.hash}`);
+    const path = `${current.pathname}${current.search}`;
+    const source = encodeRouteSource(path, data.listMode);
+    if (!workspaceTransition && sameRouteList(source, committedRouteSource)) {
+      committedRouteSource = source;
+      setRouteSource(source);
+    }
+    setRequestPath(path);
+  };
+  /** New message's dialog (UI v2) is closed: the mailbox stays as it is, without the dialog's parameters. */
+  const closeCompose = () => dropRouteParameters(MAIL_COMPOSE_PARAMETERS);
 
   let openedMailingListKey: string | null = null;
   createEffect(() => {
@@ -1324,17 +1409,15 @@ export function createMailboxController(props: MailboxControllerProps) {
   });
 
   const hasSelection = createMemo(() => Boolean(data.selectedConversationId || data.selectedMessageId));
-  // F8: the list's share and the hints this person saw in this mailbox, from the server so the first frame has them.
+  // F8: the list's share in this mailbox, from the server so the first frame has it.
   const [listShare, setListShare] = createSignal<number | null>(data.workspacePreference.listShare);
   /** The share while the handle moves, in percent; the saved share takes over when the move ends. */
   const [dragPercent, setDragPercent] = createSignal<number | null>(null);
-  const [seenHints, setSeenHints] = createSignal<ReadonlySet<MailWorkspaceHintId>>(new Set(data.workspacePreference.seenHints));
   createEffect(
     on(
       () => data.workspacePreference,
       (preference) => {
         if (dragPercent() === null) setListShare(preference.listShare);
-        setSeenHints((seen) => new Set([...seen, ...preference.seenHints]));
       },
       { defer: true },
     ),
@@ -1369,17 +1452,6 @@ export function createMailboxController(props: MailboxControllerProps) {
     shareTimer = setTimeout(() => void sendListShare(), 250);
   };
   onCleanup(() => void sendListShare());
-  const hintSeen = (id: MailWorkspaceHintId) => seenHints().has(id);
-  /** A hint shows once: it counts as seen as soon as the person closes it or uses its action. */
-  const markHintSeen = (id: MailWorkspaceHintId) => {
-    setSeenHints((seen) => new Set([...seen, id]));
-    void apiClient.mailboxes[":mailboxId"]["workspace-preference"]["seen-hints"]
-      .$put({ param: { mailboxId }, json: { hintId: id } })
-      .catch(() => {
-        // The hint stays closed in this tab; it may show once more after a reload.
-      });
-  };
-  const [densityHintOpen, setDensityHintOpen] = createSignal(false);
   /** Full screen moves the list and the details aside while a draft is open in the reader. */
   const draftFullscreenActive = () => draftOpen() && draftFullscreen() && hasSelection();
   /**
@@ -1771,22 +1843,6 @@ export function createMailboxController(props: MailboxControllerProps) {
   };
 
   onMount(() => {
-    // V switched the view before the list's width decided it (F2). Once per person and mailbox it now shows at the
-    // handle where the width changes; typing, menus and dialogs keep the key.
-    const explainView = (event: KeyboardEvent) => {
-      if (event.key.toLowerCase() !== "v" || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-      if (event.defaultPrevented || event.repeat || event.isComposing || hintSeen("density-by-width") || densityHintOpen()) return;
-      if (
-        event.target instanceof Element &&
-        event.target.closest(
-          '[role="dialog"],[role="menu"],[role="listbox"],input,textarea,select,[contenteditable]:not([contenteditable="false"])',
-        )
-      )
-        return;
-      if (!dom.sideBySide()) return;
-      event.preventDefault();
-      setDensityHintOpen(true);
-    };
     // Escape closes the open conversation, as × does; the list then takes the full width. An open menu, dialog, hint,
     // or field takes it first.
     const leaveReader = (event: KeyboardEvent) => {
@@ -1800,8 +1856,8 @@ export function createMailboxController(props: MailboxControllerProps) {
       )
         return;
       try {
-        // A shown hint takes Escape first, like every open popup; the "moved" hint does not hold it.
-        if (document.querySelector(":popover-open:not(.k2b-moved-hint)")) return;
+        // A shown popup takes Escape first.
+        if (document.querySelector(":popover-open")) return;
       } catch {
         // Older engines have no popover selector; the other guards still apply.
       }
@@ -1811,10 +1867,8 @@ export function createMailboxController(props: MailboxControllerProps) {
       const href = buildMailListHref(mailRouteUrl(requestPath()));
       void closeConversationAt(href, (options) => navigate(href, options));
     };
-    document.addEventListener("keydown", explainView);
     document.addEventListener("keydown", leaveReader);
     onCleanup(() => {
-      document.removeEventListener("keydown", explainView);
       document.removeEventListener("keydown", leaveReader);
     });
   });
@@ -3070,7 +3124,7 @@ export function createMailboxController(props: MailboxControllerProps) {
   const viewTabs = createMemo(() =>
     mailboxViewTabs({
       mailboxId: data.mailbox.id,
-      viewCounts: listCounts().viewCounts,
+      viewCounts: data.viewCountsPending ? (countsUnavailable() ? "unavailable" : "pending") : listCounts().viewCounts,
       savedViews: data.savedViews,
       assignedOnly: assignedOnly(),
       labels: {
@@ -3182,10 +3236,6 @@ export function createMailboxController(props: MailboxControllerProps) {
     listPercent,
     setDragPercent,
     saveListShare,
-    hintSeen,
-    markHintSeen,
-    densityHintOpen,
-    setDensityHintOpen,
     toggleAllConversations,
     completeSelection,
     snoozeSelection,
@@ -3281,6 +3331,7 @@ export function createMailboxController(props: MailboxControllerProps) {
     sidebarText,
     splitMessage,
     startCompose,
+    closeCompose,
     structureMutationLoading,
     structurePending,
     t,
@@ -3331,6 +3382,7 @@ export function MailboxComposeWindows(props: MailboxWorkspaceProps & { controlle
             identities={mailbox.data.identities}
             dateConfig={props.dateConfig}
             canAdmin={mailbox.canAdmin()}
+            canCreateMessage={!mailbox.assignedOnly()}
             mailboxRecipientSuggestions={!mailbox.assignedOnly()}
             calendarIntegrationAvailable={props.calendarIntegrationAvailable}
             liveDictation={props.liveDictation ?? false}
@@ -3338,7 +3390,6 @@ export function MailboxComposeWindows(props: MailboxWorkspaceProps & { controlle
             onDraftsChanged={() => void mailbox.requireWorkspaceReconcile().catch(() => undefined)}
             onDockedChange={mailbox.setWindowsDocked}
             replyPosition={mailbox.replyPosition}
-            arrangeHint={{ open: () => !mailbox.hintSeen("panes-arrange"), dismiss: () => mailbox.markHintSeen("panes-arrange") }}
           />
         </Show>
       )}
@@ -3467,11 +3518,12 @@ export function MailboxWorkspace(props: MailboxWorkspaceProps) {
         };
       })()}
       doneToday={
+        // done today is known at once; its share of open work waits while the counts are pending
         controller().data.listMode === "conversations"
           ? {
               done: controller().data.doneTodayCounts.doneToday,
               automated: controller().data.doneTodayCounts.doneByAutomation,
-              open: controller().data.viewCounts.needs_action,
+              open: controller().data.viewCountsPending ? null : controller().data.viewCounts.needs_action,
               logHref: automationLogHref(controller().data.mailbox.id),
             }
           : null
@@ -3614,10 +3666,6 @@ export function MailboxWorkspace(props: MailboxWorkspaceProps) {
                   controller().searchControls?.cancelPending();
                   void controller().openWorkspaceHref(href);
                 }}
-                hint={{
-                  open: !controller().hintSeen("filters-moved"),
-                  onDismiss: () => controller().markHintSeen("filters-moved"),
-                }}
               />
             </MailSearchInput>
           ) : undefined
@@ -3714,13 +3762,6 @@ export function MailboxWorkspace(props: MailboxWorkspaceProps) {
                           onResize={(percent) => controller().setDragPercent(percent)}
                           onResizeEnd={(percent) => controller().saveListShare(Math.round(percent * 10) / 1000)}
                           onReset={() => controller().saveListShare(null)}
-                          hint={{
-                            open: controller().densityHintOpen() && !controller().hintSeen("density-by-width"),
-                            onDismiss: () => {
-                              controller().setDensityHintOpen(false);
-                              controller().markHintSeen("density-by-width");
-                            },
-                          }}
                         />
                       </Show>
                       <MailConversationReader
@@ -3773,9 +3814,6 @@ export function MailboxWorkspace(props: MailboxWorkspaceProps) {
                         commentsCursor={controller().data.commentsCursor}
                         detailErrors={controller().data.detailErrors}
                         presence={controller().presence().participants}
-                        hintSeen={controller().hintSeen}
-                        toolbarCustomized={props.session.initialPreferences.toolbarCustomized}
-                        onHintSeen={controller().markHintSeen}
                         actionPending={controller().structureMutationLoading()}
                         structurePending={controller().structurePending()}
                         onAction={controller().runAction}
@@ -3865,7 +3903,7 @@ export function MailboxWorkspace(props: MailboxWorkspaceProps) {
 
 /**
  * The mailboxes of one page: the committed session, the controls of its controller, and the switch to another
- * mailbox in place. Mail's v1 island and the v2 pilot's island share it; only their drawing differs.
+ * mailbox in place. Mail's v1 island and the v2's island share it; only their drawing differs.
  */
 export function createMailboxSessions(props: MailWorkspaceProps) {
   const locale = useLocale();
@@ -3911,7 +3949,16 @@ export function createMailboxSessions(props: MailWorkspaceProps) {
     setSwitching(true);
     try {
       const response = await apiClient.mailboxes[":mailboxId"]["workspace-route"].$get(
-        { param: { mailboxId: target.id }, query: { href: `${url.pathname}${url.search}`, listMode: shown.handle.listMode() } },
+        {
+          param: { mailboxId: target.id },
+          query: {
+            href: `${url.pathname}${url.search}`,
+            listMode: shown.handle.listMode(),
+            // the v2 reader shows the new mailbox's year of mail when the switch opens no mail
+            receivedPerDay:
+              props.loadsReceivedPerDay && !url.searchParams.has("conversation") && !url.searchParams.has("message") ? "load" : "keep",
+          },
+        },
         { init: { signal: request.signal } },
       );
       if (!response.ok) throw new Error(`Mailbox workspace: ${response.status}`);

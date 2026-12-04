@@ -115,12 +115,28 @@ describe("public assets", () => {
   // Mail's message frame is a sandboxed document (origin "null") that sets its text in the shared typeface.
   test("the shared typeface's faces load across origins; other public files do not say so", async () => {
     mkdirSync(join(root, "public/fonts"), { recursive: true });
-    writeFileSync(join(root, "public/fonts", "ibm-plex-sans-latin-400-normal-0123.woff2"), "face");
+    writeFileSync(join(root, "public/fonts", "onest-latin-400-normal-0123.woff2"), "face");
     writeFileSync(join(root, "public", "logo.svg"), "<svg/>");
-    const face = await serve(false).request("/public/fonts/ibm-plex-sans-latin-400-normal-0123.woff2");
+    const face = await serve(false).request("/public/fonts/onest-latin-400-normal-0123.woff2");
     expect(face.headers.get("Access-Control-Allow-Origin")).toBe("*");
     const logo = await serve(false).request("/public/logo.svg");
     expect(logo.headers.get("Access-Control-Allow-Origin")).toBeNull();
+  });
+
+  test("Core's v2.css is cached exactly like global.css: immutable under the shared version, revalidated otherwise", async () => {
+    writeFileSync(join(root, "public", "v2.css"), ".k2-ui{color:red}");
+    const app = serve(false, "sha-0123456789ab");
+    for (const sheet of ["global", "v2"])
+      for (const [query, cache] of [
+        ["?v=sha-0123456789ab", immutable],
+        ["?v=sha-other", "no-cache"],
+        ["", "no-cache"],
+      ] as const) {
+        const response = await app.request(`/public/${sheet}.css${query}`);
+        expect(response.status).toBe(200);
+        expect(response.headers.get("Cache-Control")).toBe(cache);
+        expect(response.headers.get("Vary")).toBe("Accept-Encoding");
+      }
   });
 
   test("other public files stay immutable without a version query", async () => {

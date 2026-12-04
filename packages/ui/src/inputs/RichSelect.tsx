@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import {
   createEffect,
   createMemo,
@@ -14,6 +15,7 @@ import {
 } from "solid-js";
 import { Button } from "../actions/Button";
 import { dialogCore } from "../feedback/dialog-core";
+import { cssColor } from "../internal/color";
 import { createFieldMeta, Field, fieldControlAria } from "../internal/field";
 import { optionDescription } from "../internal/option-description";
 import { LocaleProvider, useLocale } from "../intl/locale";
@@ -111,7 +113,7 @@ function RichSelectVisual(props: { item: RichSelectItem }): JSX.Element {
   return (
     <Switch>
       <Match when={props.item.visual}>{(visual) => <span class="k2b-rich-select__visual">{visual()()}</span>}</Match>
-      <Match when={props.item.color}>
+      <Match when={cssColor(props.item.color)}>
         {(color) => (
           <span class="k2b-rich-select__visual" aria-hidden="true">
             <span class="k2b-rich-select__dot" style={{ "background-color": color() }} />
@@ -290,7 +292,7 @@ function RichSelectFooterControl(props: {
                   event.preventDefault();
                   setCreating(false);
                   queueMicrotask(() => start?.focus());
-                } else if (event.key === "Enter" && !event.isComposing) {
+                } else if (event.key === "Enter" && !isComposingKey(event)) {
                   event.preventDefault();
                   create();
                 }
@@ -435,7 +437,7 @@ export function RichSelect(props: RichSelectProps): JSX.Element {
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.isComposing) return;
+    if (isComposingKey(event)) return;
     const target = event.target;
     if (
       event.key !== "Escape" &&

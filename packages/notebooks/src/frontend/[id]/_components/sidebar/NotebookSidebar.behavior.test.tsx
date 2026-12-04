@@ -135,9 +135,13 @@ describe("notebook sidebar", () => {
       phoneItems()
         .flatMap((item) => (item.section ? (item.children ?? []) : [item]))
         .filter((item) => item.id.startsWith("note:"));
+    // A sidebar row is named by its label; its count stands beside it.
     const button = (name: string) =>
       Array.from(dom.root.querySelectorAll<HTMLButtonElement>("button")).find(
-        (candidate) => candidate.getAttribute("aria-label") === name || candidate.textContent?.trim() === name,
+        (candidate) =>
+          candidate.getAttribute("aria-label") === name ||
+          candidate.textContent?.trim() === name ||
+          candidate.querySelector(".k2b-app-workspace__sidebar-item-label-text")?.textContent?.trim() === name,
       );
     return {
       dom,
@@ -159,7 +163,7 @@ describe("notebook sidebar", () => {
     async (current) => {
       const view = await mount(ctx(null), "/app/notebooks/Book01/attachments", current);
       try {
-        const active = view.dom.root.querySelectorAll('.notebook-sidebar-foot [aria-current="page"]');
+        const active = view.dom.root.querySelectorAll('.notebook-sidebar-views [aria-current="page"]');
         expect(Array.from(active, (row) => row.textContent?.trim())).toEqual(current ? ["Attachments"] : []);
         expect(view.phoneItems().find((item) => item.id === "attachments")?.active).toBe(current === "attachments");
         expect(view.phoneItems().find((item) => item.id === "settings")?.active).toBeUndefined();
@@ -193,7 +197,7 @@ describe("notebook sidebar", () => {
 
   test("the Links footer follows the note selected by a graph recentre", async () => {
     const view = await mount(ctx(null, { selectedNoteId: "Alpha1" }), "/app/notebooks/Book01?mode=graph&note=Alpha1", "graph");
-    const linksHref = () => view.dom.root.querySelector<HTMLAnchorElement>('.notebook-sidebar-foot a[aria-current="page"]')?.href;
+    const linksHref = () => view.dom.root.querySelector<HTMLAnchorElement>('.notebook-sidebar-views a[aria-current="page"]')?.href;
     try {
       expect(new URL(linksHref()!).searchParams.get("note")).toBe("Alpha1");
       window.dispatchEvent(
@@ -226,10 +230,12 @@ describe("notebook sidebar", () => {
     const view = await mount(ctx("Home01", { favoriteNoteIds: ["Alpha1", "Zeta01"] }), "/app/notebooks/Book01/notes/Alpha1?mode=write");
     try {
       const favorites = view.button("Favorites")!;
+      expect(favorites.classList.contains("is-active")).toBe(false);
       expect(favorites.getAttribute("aria-pressed")).toBe("false");
       favorites.click();
       await settle();
 
+      expect(favorites.classList.contains("is-active")).toBe(true);
       expect(favorites.getAttribute("aria-pressed")).toBe("true");
       expect(window.location.search).toBe("?mode=write&view=favorites");
       expect(view.rows(null).map((row) => row.id)).toEqual(["Zeta01", "Alpha1"]);
@@ -261,13 +267,13 @@ describe("notebook sidebar", () => {
     );
     try {
       expect(view.rows(null).map((row) => row.id)).toEqual(["Nest01", "Zeta01"]);
-      expect(view.button("Tags: garden")?.getAttribute("aria-current")).toBe("true");
+      expect(view.button("Tags: garden")?.classList.contains("is-active")).toBe(true);
       expect(view.dom.root.querySelector(".notebook-sidebar-filter__label")?.textContent).toBe("#garden 2 notes");
 
       view.button("Clear filter")!.click();
       expect(window.location.search).toBe("");
       expect(view.rows(null).map((row) => row.id)).toEqual(["Home01", "Alpha1", "Proj01", "Zeta01"]);
-      expect(view.button("Tags")?.hasAttribute("aria-current")).toBe(false);
+      expect(view.button("Tags")?.classList.contains("is-active")).toBe(false);
     } finally {
       view.cleanup();
     }
@@ -323,6 +329,7 @@ describe("notebook sidebar", () => {
         "filter:recents",
         "filter:tags",
         "notes",
+        "all-notes",
         "graph",
         "attachments",
         "settings",

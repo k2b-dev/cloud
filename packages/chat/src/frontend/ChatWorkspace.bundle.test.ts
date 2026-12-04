@@ -11,71 +11,84 @@ import { transform } from "../../../ssr/src/transform";
 // (entry 486,732). Keep a small margin, plus a separate static-import guard.
 const ENTRY_BUDGET = 500 * 1024;
 const STATIC_BUDGET = 1280 * 1024;
+// The v2 islands of the full page and of the side panel, each with its own frame: v1's closure without v1's frame,
+// plus @k2b/ui v2 and its behaviour layer (measured 1,621,741 bytes on 27.11.2026 with Info, Shared and the discussions
+// on demand). Since 03.12.2026 each draws the chats as a `VirtualList` and loads only its own frame: on the same base,
+// where the one v2 island measured 1,644,789 bytes, the page measured 1,657,439 (+12,650) and the panel 1,654,101
+// (+9,312); the virtual list, its paging and its states make that. A small margin as above; each island stays within
+// it on its own. On 04.12.2026 (#5538, Bun 1.4.4) a list hands the focus of a removed row to its neighbour, in
+// `List` and `VirtualList`, which Chat draws: on the same main (30116f1730) the page measured 1,670,090 bytes and
+// 1,674,402 with it (+4,312), the panel 1,666,366 and 1,670,678 (+4,312). Per module, measured on main a71877fc34:
+// row-focus.js 3,453, virtual-list.js 635, content.js 225, and 71 for its words, which now live in row-focus.ts.
+const V2_STATIC_BUDGET = 1640 * 1024;
 
-test("Chat keeps dialogs, subpages, YAML and dictation outside its initial JS budget", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "chat-bundle-budget-"));
-  const entry = resolve(import.meta.dir, "ChatWorkspace.island.tsx");
-  try {
-    const result = await Bun.build({
-      entrypoints: [entry],
-      outdir: directory,
-      target: "browser",
-      conditions: ["browser", "production"],
-      define: { "process.env.NODE_ENV": '"production"' },
-      minify: true,
-      splitting: true,
-      metafile: true,
-      plugins: [
-        {
-          name: "chat-budget-solid",
-          setup(build) {
-            build.onResolve({ filter: /^solid-js(?:\/(?:web|store))?$/ }, (args) => {
-              const module = args.path === "solid-js" ? "solid" : args.path.slice("solid-js/".length);
-              return { path: Bun.resolveSync(`${args.path}/dist/${module}.js`, import.meta.dir) };
-            });
-            build.onLoad({ filter: /\.(tsx|jsx)$/ }, async ({ path }) => ({
-              contents: await transform(await Bun.file(path).text(), path, "dom"),
-              loader: "js",
-            }));
+for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx", "ChatPanelV2.island.tsx"])
+  test(`Chat keeps dialogs, subpages, YAML and dictation outside the initial JS of ${island}`, async () => {
+    const directory = await mkdtemp(join(tmpdir(), "chat-bundle-budget-"));
+    const entry = resolve(import.meta.dir, island);
+    try {
+      const result = await Bun.build({
+        entrypoints: [entry],
+        outdir: directory,
+        target: "browser",
+        conditions: ["browser", "production"],
+        define: { "process.env.NODE_ENV": '"production"' },
+        minify: true,
+        splitting: true,
+        metafile: true,
+        plugins: [
+          {
+            name: "chat-budget-solid",
+            setup(build) {
+              build.onResolve({ filter: /^solid-js(?:\/(?:web|store))?$/ }, (args) => {
+                const module = args.path === "solid-js" ? "solid" : args.path.slice("solid-js/".length);
+                return { path: Bun.resolveSync(`${args.path}/dist/${module}.js`, import.meta.dir) };
+              });
+              build.onLoad({ filter: /\.(tsx|jsx)$/ }, async ({ path }) => ({
+                contents: await transform(await Bun.file(path).text(), path, "dom"),
+                loader: "js",
+              }));
+            },
           },
-        },
-      ],
-    });
-    if (!result.success || !result.metafile) throw new AggregateError(result.logs, "Chat budget build failed");
-    const outputs = new Map(Object.entries(result.metafile.outputs).map(([path, value]) => [basename(path), value]));
-    const first = [...outputs].find(([, output]) => output.entryPoint && resolve(output.entryPoint) === entry);
-    if (!first) throw new Error("Chat entry missing");
-    const closure = new Set([first[0]]);
-    for (const path of closure) {
-      for (const edge of outputs.get(path)?.imports ?? []) {
-        if (edge.kind === "import-statement" && outputs.has(basename(edge.path))) closure.add(basename(edge.path));
+        ],
+      });
+      if (!result.success || !result.metafile) throw new AggregateError(result.logs, "Chat budget build failed");
+      const outputs = new Map(Object.entries(result.metafile.outputs).map(([path, value]) => [basename(path), value]));
+      const first = [...outputs].find(([, output]) => output.entryPoint && resolve(output.entryPoint) === entry);
+      if (!first) throw new Error("Chat entry missing");
+      const closure = new Set([first[0]]);
+      for (const path of closure) {
+        for (const edge of outputs.get(path)?.imports ?? []) {
+          if (edge.kind === "import-statement" && outputs.has(basename(edge.path))) closure.add(basename(edge.path));
+        }
       }
+      const inputs = [...closure].flatMap((path) => Object.keys(outputs.get(path)!.inputs)).join("\n");
+      for (const module of [
+        "NewChatDialog",
+        "AddPeopleDialog",
+        "ChannelDialogs",
+        "ChatDetailsDialog",
+        "LeaveChatDialog",
+        "ThreadDialog",
+        "MessageMutationDialog",
+        "ChatInfoPanel",
+        "ChatNotificationSettings",
+        "ChatThreadsPage",
+        "ChatThreadColumn",
+        "DiscoverChannels",
+        "ForYou.tsx",
+        "ChatSearch.tsx",
+        "live-dictation-browser",
+        "browser/resource-picker",
+        "yaml/",
+      ])
+        expect(inputs).not.toContain(module);
+      // The panel and the Cloud app keep v1's frame and load none of @k2b/ui v2; only the full page's island draws v2.
+      if (island === "ChatWorkspace.island.tsx") expect(inputs).not.toMatch(/\/frontend\/v2\/|\/ui\/[^\n]*\/v2\//);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
     }
-    const inputs = [...closure].flatMap((path) => Object.keys(outputs.get(path)!.inputs)).join("\n");
-    for (const module of [
-      "NewChatDialog",
-      "AddPeopleDialog",
-      "ChannelDialogs",
-      "ChatDetailsDialog",
-      "LeaveChatDialog",
-      "ThreadDialog",
-      "MessageMutationDialog",
-      "ChatInfoPanel",
-      "ChatNotificationSettings",
-      "ChatThreadsPage",
-      "ChatThreadColumn",
-      "DiscoverChannels",
-      "ForYou.tsx",
-      "ChatSearch.tsx",
-      "live-dictation-browser",
-      "browser/resource-picker",
-      "yaml/",
-    ])
-      expect(inputs).not.toContain(module);
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
-}, 30_000);
+  }, 30_000);
 
 test("the production Chat island entry and its preload closure stay within their measured budget", async () => {
   const directory = await mkdtemp(join(tmpdir(), "chat-production-budget-"));
@@ -90,16 +103,24 @@ test("the production Chat island entry and its preload closure stay within their
       verbose: false,
     });
     const manifest = (await Bun.file(join(directory, "manifest.json")).json()) as { entries: Record<string, string[]> };
-    const id = islandIdFromFile(join(root, "packages/chat/src/frontend/ChatWorkspace.island.tsx"), root);
-    const files = manifest.entries[id];
-    if (!files?.length) throw new Error("Production Chat island missing");
-    const entryBytes = Bun.file(join(directory, files[0]!)).size;
-    const staticBytes = files.reduce((bytes, file) => bytes + Bun.file(join(directory, file)).size, 0);
+    const sizes = (island: string) => {
+      const files = manifest.entries[islandIdFromFile(join(root, `packages/chat/src/frontend/${island}`), root)];
+      if (!files?.length) throw new Error(`Production Chat island missing: ${island}`);
+      return {
+        entry: Bun.file(join(directory, files[0]!)).size,
+        static: files.reduce((bytes, file) => bytes + Bun.file(join(directory, file)).size, 0),
+      };
+    };
+    const v1 = sizes("ChatWorkspace.island.tsx");
+    const v2 = sizes("ChatWorkspaceV2.island.tsx");
+    const panel = sizes("ChatPanelV2.island.tsx");
     console.info(
-      `Chat production budget (Bun ${Bun.version}): entry ${entryBytes}/${ENTRY_BUDGET}, static ${staticBytes}/${STATIC_BUDGET} bytes`,
+      `Chat production budget (Bun ${Bun.version}): v1 entry ${v1.entry}/${ENTRY_BUDGET}, static ${v1.static}/${STATIC_BUDGET} bytes; v2 static ${v2.static}/${V2_STATIC_BUDGET}, panel static ${panel.static}/${V2_STATIC_BUDGET} bytes`,
     );
-    expect(entryBytes).toBeLessThanOrEqual(ENTRY_BUDGET);
-    expect(staticBytes).toBeLessThanOrEqual(STATIC_BUDGET);
+    expect(v1.entry).toBeLessThanOrEqual(ENTRY_BUDGET);
+    expect(v1.static).toBeLessThanOrEqual(STATIC_BUDGET);
+    expect(v2.static).toBeLessThanOrEqual(V2_STATIC_BUDGET);
+    expect(panel.static).toBeLessThanOrEqual(V2_STATIC_BUDGET);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

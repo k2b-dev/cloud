@@ -42,6 +42,8 @@ export {
   cloudAiChartXValueFormat,
   cloudAiNumberFormatters,
 } from "./chart-block";
+// What a finished turn did, in the words of its work line ("1 Datei abgelegt, Dateien gelesen"), from its blocks.
+export { workSummary as aiWorkSummary } from "./chat/work-summary";
 export { parseAiSse } from "./client/transport";
 export {
   CLOUD_AI_CHART_MAX_SERIES,
@@ -55,6 +57,7 @@ export {
   type CloudAiDateFormat,
   type CloudAiFormat,
   CloudAiLocalBashInputSchema,
+  CloudAiLocalBashOutputSchema,
   type CloudAiNumberFormat,
   CloudAiSurveyInputSchema,
   CloudAiSurveyOutputSchema,

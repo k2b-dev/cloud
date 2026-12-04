@@ -10,7 +10,7 @@ import type { User } from "../contracts/shared";
 import type { RuntimeContext } from "./runtime";
 
 // On a signed-in phone an open v2 detail's way back (the part `Back`) takes the title's place in the phone bar:
-// "‹ Posteingang", then search, help and the app menu, which stay usable. Only the shell's stylesheet does it. The
+// "‹ Posteingang", then search and the app menu, which stay usable. Only the shell's stylesheet does it. The
 // page is the real `Layout`'s server HTML (as in `Layout.unchanged`), so the test sees every element Layout puts
 // between the bar and the content; a hand-built page missed the page trail's script once.
 registerSsrTestPlugin({ dev: true, rootDir: resolve(import.meta.dir, "../.."), componentRoots: [] });
@@ -20,19 +20,34 @@ const { person } = await import("../_internal/define-app.test-fixture");
 const { default: Layout } = await import("./Layout");
 const rail = await import("../services/rail-snapshot");
 const settings = await import("../server/middleware/settings");
-const help = await import("./help");
 const consent = await import("./panel-consent");
 const { defaultRailPreferences } = await import("../contracts/rail-preferences");
-const { Bar, Pane, Text, Workspace } = await import("@k2b/ui/v2");
+const { Bar, Button, Menu, Pane, RecordHead, Text, Workspace } = await import("@k2b/ui/v2");
 const spies = [
   spyOn(rail, "readRailSnapshot").mockResolvedValue(defaultRailPreferences()),
   spyOn(settings, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
-  spyOn(help, "preloadLayoutHelp").mockResolvedValue(null),
   spyOn(consent, "preloadPanelConsent").mockResolvedValue(undefined),
 ];
 
+/**
+ * A record whose head scrolls away (`Pane headScrolls`), as a detail beside its list: on the phone its way back carries
+ * the head's deeds at its end; one deed is for a wide screen only (`wideOnly`).
+ */
+const record = () =>
+  createComponent(RecordHead, {
+    name: "Angebot Eichenplatten",
+    facts: [{ label: "Stand", value: "offen" }],
+    get actions() {
+      return [
+        createComponent(Button, { icon: "archive", wideOnly: true, children: "Archivieren" }),
+        createComponent(Button, { icon: "printer", children: "Laufzettel" }),
+        createComponent(Menu, { label: "Weitere Aktionen", items: [{ label: "Löschen", icon: "trash" }] }),
+      ];
+    },
+  });
+
 /** Mail's mailbox on v2: the list and, when `open`, a conversation with its way back to the list named `list`. */
-const workspace = (open: boolean, list: string) =>
+const workspace = (open: boolean, list: string, scrolls = false) =>
   createComponent(Workspace, {
     get head() {
       return createComponent(Bar, { start: "Alle · Handlungsbedarf" });
@@ -50,10 +65,11 @@ const workspace = (open: boolean, list: string) =>
             open &&
               createComponent(Pane, {
                 detail: true,
+                headScrolls: scrolls,
                 label: "Nachricht",
                 back: { label: list, href: "/app/phone" },
                 get head() {
-                  return createComponent(Bar, { start: "Angebot Eichenplatten" });
+                  return scrolls ? record() : createComponent(Bar, { start: "Angebot Eichenplatten" });
                 },
                 get children() {
                   return createComponent(Text, { children: "Guten Tag Frau Solberg" });
@@ -94,7 +110,7 @@ const server = new Hono<Env>()
               ? [{ title: "Projekte", href: "/app/phone/projects" }, { title: "Posteingang" }]
               : [{ title: "Start", href: "/" }, { title: "Mail", href: "/app/phone" }, { title: "Kontakt" }],
           get children() {
-            return workspace(c.req.query("open") === "1", c.req.query("list") ?? "Posteingang");
+            return workspace(c.req.query("open") === "1", c.req.query("list") ?? "Posteingang", c.req.query("record") === "1");
           },
         }),
     ),
@@ -113,15 +129,21 @@ afterAll(async () => {
   for (const spy of spies) spy.mockRestore();
 });
 
-type Shell = { open?: boolean; list?: string; trail?: "up"; banner?: boolean; width?: number };
+type Shell = { open?: boolean; list?: string; trail?: "up"; banner?: boolean; width?: number; record?: boolean };
 
 /** The real page from Layout's server HTML with the global stylesheet; `banner` adds one below the bar, as Layout's warnings stand. */
-const open = async ({ open = true, list, trail, banner = false, width = 390 }: Shell): Promise<Page> => {
-  const query = new URLSearchParams({ open: open ? "1" : "0", ...(list ? { list } : {}), ...(trail ? { trail } : {}) });
+const open = async ({ open = true, list, trail, banner = false, width = 390, record = false }: Shell): Promise<Page> => {
+  const query = new URLSearchParams({
+    open: open ? "1" : "0",
+    ...(list ? { list } : {}),
+    ...(trail ? { trail } : {}),
+    ...(record ? { record: "1" } : {}),
+  });
   const response = await server.request(`/app/phone?${query}`);
   expect(response.status).toBe(200);
   let html = await response.text();
-  expect(html.split("</header>").length).toBe(2);
+  // one bar of the shell (a record's head draws a header of its own)
+  expect(html.match(/<header[^>]*class="[^"]*\blayout-header\b/g)?.length).toBe(1);
   if (banner) html = html.replace("</header>", '</header><div role="status">Neue Version verfügbar</div>');
   const page = await browser.newPage({ viewport: { width, height: 844 } });
   await page.setContent(html);
@@ -184,34 +206,11 @@ const backRoom = (page: Page) =>
     return { nameEndsBeforeControls: end <= controls };
   });
 
-test("an open detail's way back takes the title's place in the phone bar; search, help and apps stay usable", async () => {
-  const page = await open({});
-  try {
-    // One row: the way back where the title was, then the bar's controls, each reached by a tap on it.
-    expect(await barRow(page)).toEqual(["Posteingang at 8", "Open global search at 278", "Open help at 314", "Open apps at 350"]);
-    expect(await backRoom(page)).toEqual({ nameEndsBeforeControls: true });
-    expect(await cardTop(page)).toBe(0);
-    expect(await page.locator(".layout-header-title").isVisible()).toBe(false);
-    // The only way back, named by the list it leads to; the workspace head (the views) gives way (#4085).
-    expect(await page.getByRole("link", { name: "Posteingang" }).count()).toBe(1);
-    expect(await page.getByText("Alle · Handlungsbedarf").isVisible()).toBe(false);
-    // The keyboard meets the bar's controls first and then the way back, the first stop of the content.
-    expect(await tabOrder(page, 4)).toEqual(["Open global search", "Open help", "Open apps", "Posteingang"]);
-  } finally {
-    await page.close();
-  }
-}, 30_000);
-
 // `Back` ends a long name in "…" within its bar (#4088), so the name stops before the bar's controls.
 test("a long list name ends before the bar's controls", async () => {
   const page = await open({ list: "Suchergebnisse für Eichenplatten aus dem Lager Nord" });
   try {
-    expect(await barRow(page)).toEqual([
-      "Suchergebnisse für Eichenplatten aus dem Lager Nord at 8",
-      "Open global search at 278",
-      "Open help at 314",
-      "Open apps at 350",
-    ]);
+    expect(await barRow(page)).toEqual(["Suchergebnisse für Eichenplatten aus dem Lager Nord at 8", "Search at 314", "Open apps at 350"]);
   } finally {
     await page.close();
   }
@@ -223,20 +222,6 @@ test("without an open detail the phone bar keeps its title and the card starts b
     expect(await page.locator(".layout-header-title").isVisible()).toBe(true);
     expect(await cardTop(page)).toBe(46);
     expect(await page.getByText("Alle · Handlungsbedarf").isVisible()).toBe(true);
-  } finally {
-    await page.close();
-  }
-}, 30_000);
-
-// The list of a v2 page (nothing open) is the phone's first page: the bar names the app at the title's place and keeps
-// search, help and the app menu, as the mockup draws it ("Mail", search, menu); the workspace head follows below.
-test("a v2 list page shows the app's name, search, help and the app menu in the phone bar", async () => {
-  const page = await open({ open: false });
-  try {
-    const title = await page.locator(".layout-header-title").boundingBox();
-    expect(await page.locator(".layout-header-title").textContent()).toBe("Mail");
-    expect(title && title.y + title.height <= 46).toBe(true);
-    expect(await barRow(page)).toEqual(["Open global search at 278", "Open help at 314", "Open apps at 350"]);
   } finally {
     await page.close();
   }
@@ -273,6 +258,70 @@ test("from 768 px the way back stays hidden and nothing of the phone bar applies
   try {
     expect(await page.getByRole("link", { name: "Posteingang" }).isVisible()).toBe(false);
     expect(await page.locator(".layout-header").isVisible()).toBe(false);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("an open detail's way back takes the title's place in the phone bar; search and apps stay usable", async () => {
+  const page = await open({});
+  try {
+    // One row: the way back where the title was, then the bar's controls, each reached by a tap on it.
+    expect(await barRow(page)).toEqual(["Posteingang at 8", "Search at 314", "Open apps at 350"]);
+    expect(await backRoom(page)).toEqual({ nameEndsBeforeControls: true });
+    expect(await cardTop(page)).toBe(0);
+    expect(await page.locator(".layout-header-title").isVisible()).toBe(false);
+    // The only way back, named by the list it leads to; the workspace head (the views) gives way (#4085).
+    expect(await page.getByRole("link", { name: "Posteingang" }).count()).toBe(1);
+    expect(await page.getByText("Alle · Handlungsbedarf").isVisible()).toBe(false);
+    // The keyboard meets the bar's controls first and then the way back, the first stop of the content.
+    expect(await tabOrder(page, 3)).toEqual(["Search", "Open apps", "Posteingang"]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+test("a v2 list page shows the app's name, search and the app menu in the phone bar", async () => {
+  const page = await open({ open: false });
+  try {
+    const title = await page.locator(".layout-header-title").boundingBox();
+    expect(await page.locator(".layout-header-title").textContent()).toBe("Mail");
+    expect(title && title.y + title.height <= 46).toBe(true);
+    expect(await barRow(page)).toEqual(["Search at 314", "Open apps at 350"]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("a record whose head scrolls away keeps its way back, with the head's deeds at its end before the bar's controls", async () => {
+  const page = await open({ record: true });
+  try {
+    // alive, the page's watcher keeps those deeds within reach (pane-head-scroll.ts); this page runs no script
+    await page.evaluate(() => {
+      for (const line of document.querySelectorAll<HTMLElement>(".k2-ohead-line")) line.inert = false;
+    });
+    // one row: the way back, the deeds as symbols (not the one that drops away), then the bar's controls, each
+    // reached by a tap on it and none running into the next
+    expect(await barRow(page)).toEqual([
+      "Posteingang at 8",
+      "Laufzettel at 192",
+      "Weitere Aktionen at 234",
+      "Search at 314",
+      "Open apps at 350",
+    ]);
+    const room = await page.evaluate(() => {
+      const back = document.querySelector('[data-k2-part="Back"]')!;
+      const deeds = Array.from(document.querySelectorAll(".k2-ohead-line-end .k2-btn"), (deed) => deed.getBoundingClientRect()).filter(
+        (box) => box.width > 0,
+      );
+      const end = back.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(back).paddingRight);
+      const row = back.getBoundingClientRect();
+      return {
+        nameEndsBeforeDeeds: end <= Math.min(...deeds.map((box) => box.left)),
+        deedsInRow: deeds.every((box) => box.top >= row.top && box.bottom <= row.bottom),
+      };
+    });
+    expect(room).toEqual({ nameEndsBeforeDeeds: true, deedsInRow: true });
+    if (process.env.CLOUD_SHELL_SHOTS) await page.screenshot({ path: resolve(process.env.CLOUD_SHELL_SHOTS, "record-390.png") });
   } finally {
     await page.close();
   }

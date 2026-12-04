@@ -6,14 +6,20 @@
  * - `describeV2Page(page)`: the text outline of `describeV2` from a laid-out page, with hidden parts and dropped
  *   columns at the page's width.
  * - `settled(page)`: waits for fonts, layout and finite animations before anything is read.
+ * - `visibleCount(locator)`, `visibleTexts(locator)`: count or read only what a person sees, not the parts a component
+ *   keeps for another width or height.
+ * - `readFloatingBars(page, parts?)`: every floating bar as painted (its look, its corner, the contrast of what stands
+ *   on it), for the style contract of @k2b/ui's bars and of an app's own `k2-floatbar`.
  *
  * Needs Playwright in the consumer (an optional peer dependency); nothing here is part of the main export.
  */
 import type { Page } from "playwright";
 import { describeV2 } from "../describe";
 
+export { type FloatingBarParts, type FloatingBarReading, readFloatingBars } from "./floating-bars";
 export { measureV2Layout, type V2GripMeasure, type V2Layout, type V2LayoutOptions } from "./measure-v2-layout";
 export { settled } from "./settled";
+export { visibleCount, visibleTexts } from "./visible";
 
 /** The `describeV2` outline of a laid-out page, from `root` (the whole body by default). */
 export const describeV2Page = async (page: Page, root = "body"): Promise<string> => {

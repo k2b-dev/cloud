@@ -22,7 +22,6 @@ const { defineApp } = await import("../../src/_internal/define-app");
 const { person } = await import("../../src/_internal/define-app.test-fixture");
 const rail = await import("../../src/services/rail-snapshot");
 const settings = await import("../../src/server/middleware/settings");
-const help = await import("../../src/ssr/help");
 const { defaultRailPreferences } = await import("../../src/contracts/rail-preferences");
 const { default: CspPage } = await import("./src/CspPage");
 const app = defineApp({
@@ -55,8 +54,6 @@ beforeAll(async () => {
   spies.push(
     spyOn(rail, "readRailSnapshot").mockResolvedValue(defaultRailPreferences()),
     spyOn(settings, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
-    spyOn(help, "preloadLayoutHelp").mockResolvedValue(null),
-    spyOn(help, "getLayoutHelp").mockReturnValue(null),
   );
   const islands = await Bun.build({ entrypoints: [join(appRoot, "src/props.ts")], plugins: [app.plugin()], outdir });
   if (!islands.success) throw new AggregateError(islands.logs, "Could not build the islands.");

@@ -5,7 +5,7 @@ section: Contributing
 order: 1312
 description: Verify chart drawing, interaction and consumer compatibility during the SVG core migration.
 tags: [contributing, testing, ui, charts]
-updated: 2026-11-06
+updated: 2026-11-26
 ---
 
 # Chart renderer parity
@@ -16,6 +16,10 @@ pre-port drawings in `packages/ui/test/charts/legacy-svg.json`, captured from
 stdlib 0.30.0 and the UI adapters at B1 commit `2016c0dd5e`. Only incremental
 sparkline gradient IDs are normalized. Runtime renderer code never generates the
 expected output during a test.
+
+A frozen drawing changes only with a fix for a defect that the drawing itself
+recorded. The lesson of that fix names the defect and every drawing it
+changes.
 
 Covered means the named proof exists and the compatibility drawing matches its
 frozen SVG. It does not mean every browser or consumer proof ran locally.
@@ -135,10 +139,10 @@ published UI build.
 | gateway-ops snapshots | packages/gateway-ops/src/frontend/operational-charts.test.ts: snapshots preserve units, missing samples, zero and exact counts | Covered |
 | gateway-ops timelines | packages/gateway-ops/src/observability/jobs/timeline.test.ts: gives a millisecond run a visible width without moving its start | Covered |
 | Grids custom apps | packages/grids/src/service/custom-app-insights.test.ts: date-typed chart categories use the request locale without reinterpreting text or timestamps | Covered |
-| Venue | packages/venue/src/frontend/_components/venue-workspace/feedback-chart-tooltips.test.ts: ratings per day name the day and count the ratings as a whole number | Covered |
+| Venue | packages/venue/src/frontend/_components/venue-workspace/feedback-chart-tooltips.test.ts: with the counts of the days the rating tooltip also says how many ratings came, as a whole number | Covered |
 | Tools | packages/tools/src/frontend/tools/speed-test-format.test.ts: a sparkline sample names its metric and shows the reading with its unit | Covered |
-| Core AI usage | packages/core/src/pages/admin/settings/_components/AiUsageCharts.tsx: AiUsageCharts | Covered |
-| Core AI quota | packages/core/src/pages/admin/settings/_components/AiQuotaCharts.tsx: AiQuotaCharts | Covered |
+| Core AI usage | packages/core/src/pages/admin/ai/insight-chart.tsx: TimeChart | Covered |
+| Core AI quota | packages/core/src/pages/admin/ai/insight-chart.tsx: BarChart | Covered |
 | Fibel chart demos | docs-site/src/ui/demo-sections/charts.tsx: ChartDemo | Covered |
 | Explorer: reference series legend style | packages/ui/src/content/ChartExplorer.render.test.ts: a legend wraps below the chart inside the fixed viewport and leaves with the table | Covered |
 | Fibel explorer demos | docs-site/src/ui/ChartExplorerShowcases.tsx: ChartExplorerShowcases | Covered |

@@ -22,6 +22,19 @@ v2 primitives own spacing and type; a class is a second way to lay out.
 Padding around a notice, a list or a toolbar is never needed: every band
 already carries the text edge and reaches both column edges.
 
+A screen ported from its mockup (MOCKUP-PORT) is the exception, by name:
+its own markup lives in a `Canvas`, and a component of it that draws the
+mockup's markup beside v2 controls is a file `*.port.tsx` (an island of one
+`*.port.island.tsx`), next to its `*.port.css`. There its own elements
+carry `class` and `classList`; it writes no `style` and puts no class on a
+v2 part, and the root of each component it exports carries `data-port`.
+Its screen places every use of it inside a `<Canvas>`; a port may place
+another port without one, as its child, in a slot or in its own file, so
+the chain starts at a Canvas (`<ItemRow> comes from the port
+ItemRow.port.tsx and stands outside a Canvas` names the break). A
+component that returns a port is placed where it is used, such as a
+visitor page in Cloud's reception frame.
+
 ### `innerHTML on <div> … use Prose`
 
 Markup brings its own classes. Reading text goes into
@@ -37,6 +50,15 @@ from your component and place it: `<Band><Canvas label="Karte"><Map
 
 App CSS may not target `k2-` classes, `data-k2-` attributes or set `--k2-`
 tokens. If a primitive looks wrong, report it as a gap of `@k2b/ui`.
+
+### `--k2-text is a @k2b/ui v2 token; only … a ported screen's *.port.css read it` (rule `css`)
+
+An app's `app.css` reads no v2 token. A screen ported from its mockup
+keeps its own CSS in `<screen>.port.css` (beside the screen, or under
+`styles/` and imported by `app.css`) and maps the mockup's values to the
+v2 tokens there: `color: var(--k2-text)`, `padding: 0 var(--k2-edge)`.
+The rule checks that every v2 token it names exists. Setting a `--k2-`
+token or targeting a `k2-` class stays forbidden there too.
 
 ## Structure
 
@@ -65,7 +87,7 @@ Text needs a type role: `<Text>`, `<Text type="body" weight="strong">`, or a
 
 A button has a place: `Bar end` (a head or a footer bar of a form), `Row
 action`, `Section actions`, `Group actions`, `Notice actions`, `Tiles
-more`. A form's buttons go in a `Bar` at the end of the pane.
+more`. A form's buttons go in its pane's `foot`.
 
 ### `Group "…" stands in another Group` (outline)
 
@@ -80,14 +102,23 @@ One filled action per surface: the page, and each open dialog or sheet
 
 ### `the primary action is hidden at this width` (outline at 390 px)
 
-Head actions hide on the phone. Give `Workspace` the same action as
-`primary`; it floats there. A head button that must stay gets `keep`.
+Give `Workspace` the head's main action as `primary`; it floats on the
+phone, and mark the head's button `floats` so it leaves the head there.
+Every other head control stays on the phone (`keep` is deprecated). An open detail on the phone is a page of its own: the
+list's main action does not float over it, and the check says nothing there.
+
+### `2 primary buttons ("Neu", "Neu")` (outline at 390 px)
+
+The head's main action and the floating `Workspace primary` both show. Mark
+the head's button `floats`: on the phone it leaves the head, and a head that
+then holds nothing but its path and search gives way.
 
 ### `the floating main action … covers "Speichern" at this width` (outline at 390 px)
 
 On the phone `Workspace primary` floats at the bottom right. A form at the
-end of a pane slides under it. A form or dialog is its own route on the
-phone; beside a list it is a `Pane detail`, which leaves at that width.
+end of a pane slides under it. Put the form's buttons in its pane's `foot`
+and mark it `footFixed`: the floating main action gives way to it. A form or dialog is its own route
+on the phone; beside a list it is a `Pane detail`, which leaves at that width.
 
 ### `Table "…" is 312 px wider than its column at this width` (outline at 390 px)
 
@@ -98,7 +129,7 @@ when a `Pane detail` beside the table has no `width`.
 
 ### `Failed "…" stands in a bar` (outline)
 
-"Erneut versuchen" belongs only where data that failed to load once would
+`Failed` belongs only where data that never loaded would
 stand. In a status row or bar, a connection that retries on its own says so
 in words (`StatusRow lead` or a fact) without a button; something a person
 must fix is a `Notice` that names the deed.
@@ -161,3 +192,28 @@ Rule 9. You drew it with your own element or a `Bar` between entries.
   carries the word.
 - `marks` on a two-line `Row`: they add a third line. Use `end` or three
   lines.
+- A segmented control (or a row of pressed buttons or chips) that switches
+  views or panels: that is `Tabs`. A segmented control only chooses a
+  value, such as a state or a width.
+- Own `URLSearchParams`, filter state beside the address, a row of filter
+  `Chip`s or a filter `Popover`: declare the list with `defineListQuery`
+  and show it with `FilterBar` and `ListOrder` (`filtered-table.tsx`).
+- `side` on an outer `Pane detail` (a list beside an open record): the
+  detail becomes the list's context column and moves under the list. Put
+  `side` on the inner column only, the info column inside the detail.
+
+## Ports that drift from their mockup
+
+- A port "tidied up" on the way (another gap, a quieter colour, a line
+  left out, a part swapped for a primitive with other numbers): the
+  approved mockup is the specification. Put the mockup's value back, or
+  change the mockup first and get it approved.
+- Behaviour drawn by hand inside the `Canvas` (a menu of `<div>`s, own
+  focus handling, a hand-made dialog): use the primitive in that place;
+  only its look comes from the mockup.
+- A port's CSS that names a `k2-` class or sets a `--k2-` token: it
+  restyles the library for every screen. Read the tokens; for a part that
+  looks wrong, name the gap.
+- A side-by-side at one width only, or a fixture with less than the
+  mockup shows (a list where it has a table, four rows where it has
+  twelve): the comparison proves nothing. Every width, the mockup's data.

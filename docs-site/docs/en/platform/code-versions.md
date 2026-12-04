@@ -5,7 +5,7 @@ section: Platform services
 order: 962
 description: Submit checked Code, compare complete source versions and decide hash-bound Cloud-admin approvals.
 tags: [code, approvals, versions]
-updated: 2026-11-15
+updated: 2026-11-30
 ---
 
 # Code versions and approval
@@ -23,7 +23,7 @@ metadata input. Write streams without that input remain unavailable.
 ## Submit a version
 
 Resource Actions (`code.version.submit`, `code.version.approve`,
-`code.version.reject`, `code.version.request_changes`, `code.pause`, `code.resume`) require
+`code.version.reject`, `code.version.request_changes`, `code.version.revoke`, `code.pause`, `code.resume`) require
 `target: { type: "core.code", id: codeId }` beside domain `input`. Flat chat and
 MCP tools use `code`. Remove `codeId` from their inputs; Queries and exported
 service schemas keep it.
@@ -261,6 +261,43 @@ metadata. German version receipts label a self-approval
 source, bundle and manifest. A revoked deciding device or a changed sign-out
 epoch prevents subsequent use of that approval.
 
+## Revoke an approved version
+
+A Cloud administrator can call `core.code.version.revoke` with the Code as
+`target: { type: "core.code", id: codeId }` and `input: { versionId }`.
+The version must have explicit administrator approval. A version
+approved automatically by policy, without an administrator decision, cannot be
+revoked; the Action returns a conflict. Pause the Code to stop its automations.
+
+The Action permanently withdraws the specified version's approval, revokes its
+execution mandate and clears its policy coverage. If it is the active version,
+Core pauses the Code with `pause_reason: "revoked"` and cancels its event
+subscriptions. Revoking an inactive version leaves the current Code state,
+pause reason and subscriptions unchanged. Queued and running executions of
+that version are cancelled, including schedules, events,
+manual runs and HTTP requests. Version-bound event preview jobs are cancelled
+too. Pending and running activations are cancelled with a recorded reason.
+Runners stop through their existing lease fencing and heartbeat mechanism.
+Draft tests use unsaved source and fake data; they do not hold a version's approval.
+
+Pages of a revoked version are unavailable even if the Code's state changes
+back to active. Approval checks return `code_approval_revoked`, including after
+a policy change that would otherwise make approval unnecessary. Resume and
+activation cannot restore this immutable version. Submit a new version and
+obtain any approval required by the current policy before activating it. If a
+newer approved version already exists, the Code page offers to switch it on.
+
+The result is `{ state, versionId }`, with the Code's current state: `draft`,
+`active` or `paused`. Repeating the revocation returns the current state without
+pausing a replacement activated in the meantime.
+Version lists and review reads show `status: "revoked"`. The CLI reports
+“Approval revoked” and exits with code 11, as for a rejection. It asks for a
+new version. The original decision remains stored as
+historical evidence. Revocation records `core.code.version.revoked` in the
+audit trail and publishes the resource event of the same name, version 1,
+with data `{codeId,versionId,number}`. Its subject and place are the Code;
+delivery checks the recipient's current access, as for `code.version.decided`.
+
 ## Read review feedback
 
 `POST /api/code/authoring/review` takes `{codeId,versionId,before?}` and returns
@@ -269,7 +306,7 @@ one `review` object: `codeId`, `versionId`, `number`, `status`, `origin`,
 `nextBefore`, `commentCount`, `activeVersion`, `revision`, `changesRequestedEffect`
 and `contentTrust:"untrusted_data"`.
 The statuses are `not_required`, `pending`, `approved`, `changes_requested`,
-`rejected`, `withdrawn`, `superseded` and `expired`. `not_required` means no human
+`rejected`, `revoked`, `withdrawn`, `superseded` and `expired`. `not_required` means no human
 approval was needed. `activeVersion` is `{id,number}` or null.
 
 Current editors can read the review, including with a read credential. Comments
@@ -375,11 +412,20 @@ transport byte budget; follow `nextBefore` until null. Decision receipts survive
 of transient platform approval requests. An undecided expired request has
 `status: "expired"`; submit again to request a new review.
 
-`core.code.pause` at the Code target pauses future execution of the active version.
+`core.code.pause` at the Code target manually pauses its automations: schedules,
+events and manual automation runs cannot start or make further calls. Its pages
+and routes remain reachable, and route runs may read and write through
+capabilities and the Code database under the existing approval, mandate and
+access checks. During a manual pause, route runs can also write to the owner's
+chat under the same chat policy and budget checks; automation runs cannot.
+Only a pause with `pauseReason: "manual"` permits this; policy
+pauses and revoked active versions keep pages unavailable.
 `core.code.resume` at the same target checks current policy and live approval evidence
-before resuming that same version. Events arriving during the pause are not
-replayed. A pending newer version remains pending. Cloud administrators and
-Code editors may pause or resume with write authority; phone sessions cannot.
+before resuming that version's automations. Events arriving during the pause are not
+replayed. Event runs already queued when automations are paused fail and can be
+retried from the delivery list after resume. A pending newer version remains pending.
+Cloud administrators and Code editors may pause or resume with write authority;
+phone sessions cannot.
 Their reviews name the Code and exact active version, show the state change and
 explain how future events are handled. Resume also checks current approval and
 policy before presenting that change.

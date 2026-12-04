@@ -1,114 +1,129 @@
-import { For, Index, Show } from "solid-js";
+import { For, Index, type JSX, children as resolveChildren, Show } from "solid-js";
+import { Dynamic } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
-import { ActionButton, Button } from "./button";
-import { Icon } from "./marks";
+import { ActionButton } from "./button";
+import { custom, Icon } from "./marks";
 import type { Action } from "./types";
 
 // The three states every place that shows data has, in the place where the data will stand (design guide "Zustände"):
 // empty, loading and failed. None draws a box; each stands where the list, the table or the content would stand, so
 // the head and the status row above it never move.
 
-export type EmptyProps = {
-  /** A Tabler icon for the round sign, such as `inbox`. */
-  icon: string;
+type EmptyCommon = {
   /** One sentence that says what is the matter: "Noch keine Einlieferung." is not "Keine Treffer mit diesem Filter." */
   text: string;
-  /** The one way out, such as "Einlieferung erfassen" or "Filter zurücksetzen". */
-  action?: Action;
+  /**
+   * The way out, such as "Einlieferung erfassen" or "Filter zurücksetzen". With `floats` it is the page's main action
+   * that `Workspace`'s `primary` repeats: on the phone the floating button stands for it and it leaves here (one main
+   * action per screen), as `Button floats` leaves a head.
+   */
+  action?: Action & { floats?: boolean };
+  /** A second, quieter way out after the first, such as "Ganzes Notizbuch zeigen"; a text button. */
+  secondary?: Action;
 };
 
-/** Nothing here: a round sign, one sentence, one way out, without a box (mockup: Notice · Empty). */
+export type EmptyProps = EmptyCommon &
+  (
+    | {
+        /** A Tabler icon for the round sign, such as `inbox`. */
+        icon: string;
+        /**
+         * The sign in the colour of a state, for a place that holds nothing because something went wrong or waits and
+         * the person cannot retry it here, such as a server's error page: `bad` for wrong, `warn` for waiting. Without
+         * it the sign is neutral. Data that failed to load once and can be loaded again is `Failed`, with its retry.
+         */
+        tone?: "bad" | "warn";
+        illustration?: never;
+        title?: never;
+        titleLevel?: never;
+      }
+    | {
+        /**
+         * An `Illustration` in place of the sign, for a main page that is empty or opened for the first time: the
+         * state then stands in the middle of the place with a title above its sentence. Never in a dense list, a
+         * toolbar or a dialog.
+         */
+        illustration: JSX.Element;
+        /** A few words above the sentence, such as "Dieser Ordner ist leer"; a heading for assistive technology. */
+        title?: string;
+        /**
+         * The title's heading level: 2 (the default) where the state fills a page under its head, 3 where it fills a
+         * column under a heading of level 2.
+         */
+        titleLevel?: 2 | 3 | 4;
+        icon?: never;
+        tone?: never;
+      }
+  );
+
+/**
+ * Nothing here: a round sign, one sentence, a way out, without a box (mockup: Notice · Empty). A second way out stands
+ * after the first, quieter; the first stays first, so it is the one a focus that comes to the state reaches. With an
+ * `illustration`, the picture, a title, the sentence and the way out stand in the middle of the place.
+ */
 export const Empty = (props: EmptyProps) => (
   <div class="k2-state" data-k2-part="Empty">
-    <span class="k2-sign">
-      <Icon name={props.icon} />
-    </span>
+    {/* the illustration is read once, in one place (it is JSX); the stylesheet sees it through `:has(> .k2-ill)` */}
+    {props.illustration ?? (
+      <span class="k2-sign" data-tone={props.tone}>
+        <Icon name={props.icon ?? ""} />
+      </span>
+    )}
+    {props.title && (
+      <Dynamic component={`h${props.titleLevel ?? 2}`} class="k2-state-title">
+        {props.title}
+      </Dynamic>
+    )}
     <span class="k2-state-text">{props.text}</span>
-    <Show when={props.action}>{(action) => <ActionButton action={action()} />}</Show>
+    <Show when={props.action || props.secondary}>
+      <span class="k2-state-ways">
+        <Show when={props.action}>{(action) => <ActionButton action={action()} floats={action().floats} />}</Show>
+        <Show when={props.secondary}>{(secondary) => <ActionButton action={secondary()} variant="text" />}</Show>
+      </span>
+    </Show>
   </div>
 );
 
-export type FailedProps = {
-  /**
-   * What could not be loaded and what stays as it is, in one or two sentences. Example: "Unterhaltungen konnten nicht
-   * geladen werden. Deine Ansicht und Auswahl bleiben erhalten."
-   */
-  text: string;
-  /** Loads again; the button says "Erneut versuchen" in the language of the page. */
-  onRetry: () => void;
-};
-
-/**
- * Loading failed: the shape of `Empty` with a sign in the tone of wrong, the sentence, and "Erneut versuchen". It
- * replaces only the data; the selection and the view around it stay. (A connection that retries on its own shows in
- * the status row instead, without a button; something a person must fix is a `Notice` that names the deed.)
- */
-export const Failed = (props: FailedProps) => {
-  const t = useUiMessages();
-  let root: HTMLDivElement | undefined;
-  return (
-    <div ref={root} class="k2-state" data-k2-part="Failed" role="alert">
-      <span class="k2-sign" data-tone="bad">
-        <Icon name="alert-circle" />
-      </span>
-      <span class="k2-state-text">{props.text}</span>
-      <Button
-        icon="refresh"
-        onClick={() => {
-          // the focus is on the button, which leaves with this state: it goes on to what comes in its place
-          if (root?.contains(document.activeElement)) focusWhatComes(root);
-          props.onRetry();
-        }}
-      >
-        {t().retry}
-      </Button>
-    </div>
-  );
-};
-
-const focusable = "a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]";
-
-/**
- * Gives the focus to the first visible thing that can take it among what replaces `state` in its place, such as the
- * first row of the list that loaded. It waits while placeholders stand there, and stops once it has placed the
- * focus, once the person focuses something themselves, or once the content has come without anything to focus.
- */
-const focusWhatComes = (state: HTMLElement) => {
-  const place = state.parentElement;
-  if (!place || typeof MutationObserver === "undefined") return;
-  const before = state.previousSibling;
-  const after = state.nextSibling;
-  const follows = (node: Node, anchor: Node | null) =>
-    !anchor?.isConnected || !!(anchor.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING);
-  const precedes = (node: Node, anchor: Node | null) =>
-    !anchor?.isConnected || !!(anchor.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING);
-  const inPlace = (node: Node) => follows(node, before) && precedes(node, after) && !state.contains(node);
-  const stop = () => {
-    observer.disconnect();
-    document.removeEventListener("focusin", stop);
-  };
-  const settle = () => {
-    const target = [...place.querySelectorAll<HTMLElement>(focusable)].find(
-      (element) => inPlace(element) && element.tabIndex >= 0 && element.getClientRects().length > 0,
-    );
-    if (target) {
-      stop();
-      target.focus();
-      return;
-    }
-    const waiting = [...place.querySelectorAll('[data-k2-part="Loading"], [aria-busy="true"]')].some(inPlace);
-    if (!state.isConnected && !waiting) stop();
-  };
-  const observer = new MutationObserver(settle);
-  observer.observe(place, { childList: true, subtree: true });
-  document.addEventListener("focusin", stop);
-};
+// `Failed` has a module of its own (see failed.tsx); it stays one of the three states here.
+export { Failed, type FailedProps } from "./failed";
 
 export type LoadingProps = {
   /** How many rows hold the place; 3 when not set. Give as many as usually come, so nothing moves when they arrive. */
   rows?: number;
-  /** The lines of the rows that will come, so each placeholder is exactly as high as its row (40, 52 or 72). */
-  lines?: 1 | 2 | 3;
+  /**
+   * The same one, two or three text slots as `Row.lines`. For wrapping, give each slot's visual line count at wide
+   * and narrow (below 768 px) widths: `{ wide: [1, 1], narrow: [1, 2] }` reserves a wrapped second line on the phone.
+   * These counts describe the expected result; unknown text cannot be measured before it arrives.
+   */
+  lines?:
+    | 1
+    | 2
+    | 3
+    | { wide: readonly [number]; narrow: readonly [number] }
+    | { wide: readonly [number, number]; narrow: readonly [number, number] }
+    | { wide: readonly [number, number, number]; narrow: readonly [number, number, number] };
+  /** Reserve the same lead icon, mark or avatar as the rows that will arrive. Its place sets its size. */
+  lead?: "icon" | "mark" | "avatar";
+  /**
+   * Reserve `Row.action`, including its own line on the phone: `"icon"` for a button with a symbol, `true` for words
+   * alone. The symbol takes part in the line its button shares with the title.
+   */
+  action?: boolean | "icon";
+  /**
+   * Reserve what `Row.end` holds after the action: `"text"` for words, such as "Joined", or `"button"` for one icon
+   * button, such as a "…" menu. Words share the title's baseline, so a row with them has its title lower than one
+   * without; leave it out and that line moves when the rows arrive.
+   */
+  end?: "text" | "button";
+  /** Reserve the quiet time at the end of the title. */
+  time?: boolean;
+  /** Reserve marks beside the last text line; `"chip"` shares a status chip's baseline. */
+  marks?: boolean | "chip";
+  /**
+   * Rows in each group, instead of `rows`: `[2, 3]` reserves two `ListGroup` heads and five rows.
+   * Use `{ rows: 2, head: "section" }` for a `Section` date head, its rows and its bottom spacing and line.
+   */
+  groups?: readonly (number | { rows: number; head: "section" })[];
 };
 
 /**
@@ -118,12 +133,47 @@ export type LoadingProps = {
  * `Failed` there. Assistive technology hears
  * "Wird geladen…" (in the language of the page) from a status line; the placeholders themselves are hidden from it.
  */
-export const Loading = (props: LoadingProps) => (
-  <div class="k2-list k2-loading" data-k2-part="Loading">
-    <LoadingStatus />
-    <PlaceholderRows rows={props.rows ?? 3} lines={props.lines ?? 1} />
-  </div>
-);
+export const Loading = (props: LoadingProps) => {
+  const rows = (count: number) => (
+    <PlaceholderRows
+      rows={count}
+      lines={props.lines ?? 1}
+      lead={props.lead}
+      action={props.action}
+      end={props.end}
+      time={props.time}
+      marks={props.marks}
+    />
+  );
+  return (
+    <div class="k2-list k2-loading" data-k2-part="Loading">
+      <LoadingStatus />
+      <For each={props.groups ?? [props.rows ?? 3]}>
+        {(group) =>
+          typeof group === "number" ? (
+            <>
+              <Show when={props.groups}>
+                <div class="k2-list-group" aria-hidden="true">
+                  <span class="k2-skel">{"\u00a0"}</span>
+                </div>
+              </Show>
+              {rows(group)}
+            </>
+          ) : (
+            <div class="k2-sec" aria-hidden="true">
+              <div class="k2-sh">
+                <h3>
+                  <span class="k2-skel">{"\u00a0"}</span>
+                </h3>
+              </div>
+              <div class="k2-list">{rows(group.rows)}</div>
+            </div>
+          )
+        }
+      </For>
+    </div>
+  );
+};
 
 /** The words "loading" for assistive technology only (internal: `Loading` and a loading `Table`). */
 export const LoadingStatus = () => {
@@ -135,20 +185,148 @@ export const LoadingStatus = () => {
   );
 };
 
-/** Rows of placeholders in the shape of `Row` (internal: `Loading` and the phone list of a loading `Table`). */
-export const PlaceholderRows = (props: { rows: number; lines: 1 | 2 | 3 }) => (
-  <Index each={Array.from({ length: Math.max(0, props.rows) })}>
-    {() => (
-      <div class="k2-row" data-lines={String(props.lines)} aria-hidden="true">
-        <span class="k2-row-lead" />
-        <For each={(["k2-row-l1", "k2-row-l2", "k2-row-l3"] as const).slice(0, props.lines)}>
-          {(line) => (
-            <span class={line}>
-              <span class="k2-skel" />
+/**
+ * A value still on its way (internal: a loading `Facts` and `Cells.Cell`): a quiet bar exactly one line of the value
+ * high, so nothing moves when the value comes; assistive technology hears "loading" at its place.
+ */
+export const PlaceholderValue = (props: {
+  /** The value the place holds while a newer one comes (a refresh): it keeps its room, unseen, under the bar. */
+  children?: JSX.Element;
+  /** `false`: no words for assistive technology, for a second line of the same value (a cell's meta). */
+  said?: boolean;
+}) => {
+  const t = useUiMessages();
+  const held = resolveChildren(() => props.children);
+  const holds = () => {
+    const value = held();
+    return value !== undefined && value !== null && value !== false && value !== "" && !(Array.isArray(value) && value.length === 0);
+  };
+  return (
+    <>
+      {/* a value that is there keeps its exact room (lines, chips, wrapping); only a value not yet there is one line */}
+      <Show when={holds()} fallback={<span class="k2-skel" aria-hidden="true" />}>
+        <span class="k2-held" aria-hidden="true">
+          {held()}
+        </span>
+        <span class="k2-skel" data-over="" aria-hidden="true" />
+      </Show>
+      <Show when={props.said !== false}>
+        <span class="k2-hidden-text">{t().loading}</span>
+      </Show>
+    </>
+  );
+};
+
+/** Rows in the shape of `Row` (internal to `Loading`, also used by a loading table's phone list). */
+export const PlaceholderRows = (
+  props: Pick<LoadingProps, "lead" | "action" | "end" | "time"> & {
+    rows: number;
+    lines: NonNullable<LoadingProps["lines"]>;
+    /** A table's single-row call already knows its marks: keep their layout unseen beneath the bar. */
+    marks?: LoadingProps["marks"] | (() => JSX.Element);
+  },
+) => {
+  const wide = () => (typeof props.lines === "number" ? Array.from({ length: props.lines }, () => 1) : props.lines.wide);
+  const narrow = () => (typeof props.lines === "number" ? wide() : props.lines.narrow);
+  const bar = (line: number) => (
+    <span
+      class="k2-skel"
+      style={custom({ "--k2-loading-wide": String(wide()[line] ?? 1), "--k2-loading-narrow": String(narrow()[line] ?? 1) })}
+    >
+      {"\u00a0"}
+    </span>
+  );
+  return (
+    <Index each={Array.from({ length: Math.max(0, props.rows) })}>
+      {() => (
+        <div
+          class="k2-row"
+          data-lines={String(wide().length)}
+          data-action={props.action ? "" : undefined}
+          data-end={props.action || props.end ? "" : undefined}
+          data-time={props.time ? "" : undefined}
+          data-mark={props.lead === "mark" ? "" : undefined}
+          data-avatar={props.lead === "avatar" ? "" : undefined}
+          aria-hidden="true"
+        >
+          <span class="k2-row-lead">
+            <Show when={props.lead === "icon"}>
+              <span class="k2-icon">
+                <span class="k2-skel">{"\u00a0"}</span>
+              </span>
+            </Show>
+            <Show when={props.lead === "mark" || props.lead === "avatar"}>
+              <span class={props.lead === "mark" ? "k2-mk" : "k2-av"}>
+                <span class="k2-skel" />
+              </span>
+            </Show>
+          </span>
+          <For each={(["k2-row-l1", "k2-row-l2", "k2-row-l3"] as const).slice(0, wide().length)}>
+            {(line, index) => (
+              <span class={line}>
+                <Show when={index() === 0} fallback={bar(index())}>
+                  <span class="k2-row-title">{bar(index())}</span>
+                </Show>
+              </span>
+            )}
+          </For>
+          <Show when={props.time}>
+            <span class="k2-row-time">
+              <span class="k2-skel">{"\u00a0"}</span>
             </span>
-          )}
-        </For>
-      </div>
-    )}
-  </Index>
-);
+          </Show>
+          <Show when={props.action || props.end}>
+            <span class="k2-row-end">
+              <Show when={props.action}>
+                <span class="k2-btn" data-variant="secondary">
+                  {/* the real symbol's box and font baseline, unseen */}
+                  <Show when={props.action === "icon"}>
+                    <Icon name="point" />
+                  </Show>
+                  <span class="k2-skel">{"\u00a0"}</span>
+                </span>
+              </Show>
+              <Show when={props.end === "text"}>
+                <span class="k2-text k2-t-meta">
+                  <span class="k2-skel">{"\u00a0"}</span>
+                </span>
+              </Show>
+              <Show when={props.end === "button"}>
+                <span class="k2-btn" data-variant="ghost" data-icon-only="">
+                  <span class="k2-skel">{"\u00a0"}</span>
+                </span>
+              </Show>
+            </span>
+          </Show>
+          <Show when={props.marks}>
+            <span class="k2-row-marks">
+              <Show
+                when={typeof props.marks === "function" ? props.marks : undefined}
+                fallback={
+                  <Show when={props.marks === "chip"} fallback={<span class="k2-skel">{"\u00a0"}</span>}>
+                    {/* The status dot supplies the chip's first flex baseline, including WebKit's half pixels. */}
+                    <span class="k2-chip">
+                      <span class="k2-dot" />
+                      <span class="k2-chip-text">
+                        <span class="k2-skel">{"\u00a0"}</span>
+                      </span>
+                    </span>
+                  </Show>
+                }
+              >
+                {(marks) => (
+                  <>
+                    <span class="k2-held" aria-hidden="true" inert>
+                      {marks()()}
+                    </span>
+                    <span class="k2-skel" data-over="" />
+                  </>
+                )}
+              </Show>
+            </span>
+          </Show>
+        </div>
+      )}
+    </Index>
+  );
+};

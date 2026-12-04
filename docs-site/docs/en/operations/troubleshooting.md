@@ -5,7 +5,7 @@ section: Operations
 order: 1180
 description: Diagnose common application registration, request, data, and runtime failures.
 tags: [troubleshooting, health, diagnostics]
-updated: 2026-11-10
+updated: 2026-11-29
 ---
 
 # Troubleshooting
@@ -124,9 +124,52 @@ service health.
 Valkey defaults to localhost when `REDIS_URL` is absent. That is normally wrong
 inside a container.
 
+## Setup waits for a table lock
+
+An application start logs `Migration waits for a lock and tries again` with
+the table and the sessions that hold a lock on it, such as `pg_dump`. Setup
+needs to add a column, an index, or a trigger, and another session holds a
+conflicting lock: a backup, an index build, or a long transaction. Queries of
+that table keep running, because setup waits at most two seconds per attempt.
+
+After about 40 seconds, setup fails with
+`Migration could not lock TABLE in 8 attempts` and the same sessions. When it
+names no session, another migration's advisory lock was in the way, or the
+session ended meanwhile. The next start tries again. Let the backup or the
+build finish, or end the long transaction, and start the application again.
+
+Starts that change nothing take no lock that waits behind a backup or an index
+build, and do not wait. This holds for
+Core's log, audit, workflow and event tables, for AI conversations, and for
+Spaces. A Spaces start used to lock every Spaces table on each start, so it
+waited behind a backup; it no longer does. The first Spaces start after the
+update changes nothing in its schema.
+
+## A background index build logs a deadlock
+
+Queries keep working while background indexes build, but can take longer
+until the index is valid. A PostgreSQL deadlock (`40P01`) or unavailable lock
+(`55P03`) gets at most two retries per index, after 2 and 4 seconds. The
+warning names the index and includes `retryInMs`; a successful build logs
+`Built the … index`.
+
+If the log says `transient retry budget exhausted`, or reports another SQL
+error, inspect the reported cause and resolve the conflicting migration or
+database error. The next attempt can build the index: a later retention sweep,
+a chained request, or the next service start for a startup-only build. Other
+SQL errors do not receive these transient retries. The two delays are a
+heuristic for short collisions; they do not cover the competing migration’s
+entire retry window of about 40 seconds.
+
+During maintenance, a retry waits for background work to resume and then
+rechecks its table lease before touching the index. If a tracked retention
+sweep is waiting there, its maintenance drain can reach the 30-second deadline;
+the pending work still counts as in flight until resume. Check the maintenance
+drain diagnostics before treating the service as quiet.
+
 ## Postgres requires pg_textsearch
 
-Core or Notebooks setup, an application that publishes new Help content, Mail,
+Core or Notebooks setup, an application that publishes Skills, Mail,
 or a `psql` query fails with
 `pg_textsearch must be loaded via shared_preload_libraries` or
 `could not access file "$libdir/pg_textsearch"`. The database has optional BM25

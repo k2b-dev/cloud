@@ -37,16 +37,17 @@ describe("recipes", () => {
   });
 
   test("the recipes of topic 2 offer their states", () => {
-    expect(Object.keys(recipeStates("table"))).toEqual(["empty", "loading", "failed"]);
+    expect(Object.keys(recipeStates("table"))).toEqual(["empty", "loading", "failed", "paying"]);
     expect(Object.keys(recipeStates("list-detail"))).toEqual(["closed", "loading"]);
   });
 });
 
 describe("topic pages", () => {
-  test("there are the nine topics of the concept, in order", () => {
+  test("there are the ten topics of the concept, in order", () => {
     expect(topics.map((topic) => topic.slug)).toEqual([
       "frame",
       "lists-and-tables",
+      "identity",
       "filter-sort-group",
       "record-and-detail",
       "forms-and-input",
@@ -67,7 +68,17 @@ describe("topic pages", () => {
   test("Lists and tables is finished and is the reference page", () => {
     const topic = topics.find((candidate) => candidate.slug === "lists-and-tables");
     expect(topic?.parsed.front.status).toBeUndefined();
-    expect(topic?.parts).toEqual(["List", "Row", "Table", "StatusRow", "Pane.Split", "Empty · Loading · Failed"]);
+    expect(topic?.parts).toEqual([
+      "List",
+      "VirtualList",
+      "Row",
+      "NowLine",
+      "Table",
+      "Trees",
+      "StatusRow",
+      "Pane.Split",
+      "Empty · Loading · Failed",
+    ]);
   });
 
   test("a wrong shape is named", () => {
@@ -106,7 +117,7 @@ describe("the Markdown twin for search and read_doc", () => {
   });
 
   test("carries each recipe's path, states and whole file", () => {
-    expect(twin).toContain("`packages/ui/skills/k2b-ui/recipes/table.tsx` (states: empty, loading, failed)");
+    expect(twin).toContain("`packages/ui/skills/k2b-ui/recipes/table.tsx` (states: empty, loading, failed, paying)");
     expect(twin).toContain(`\`\`\`tsx\n${recipeSource.table?.trimEnd()}\n\`\`\``);
     expect(twin).toContain("`packages/ui/skills/k2b-ui/recipes/list-detail.tsx` (states: closed, loading)");
   });
@@ -139,12 +150,27 @@ describe("generated props", () => {
     expect(table?.groups.map((group) => group.title)).toEqual(["With `rowKey`"]);
   });
 
+  test("virtual lists and query paging have generated API coverage", () => {
+    const list = v2Props.VirtualList;
+    expect(list?.rows.map((row) => row.name)).toEqual(expect.arrayContaining(["items", "rowKey", "paging", "restoreKey"]));
+    // a row comes from `children` or from `row`, one of the two
+    expect(list?.groups.map((group) => group.title)).toEqual(["With `children`", "Or with `row`"]);
+    expect(list?.groups.map((group) => group.rows.map((row) => row.name))).toEqual([["children"], ["row"]]);
+    expect(v2Props.Table?.rows.map((row) => row.name)).toEqual(expect.arrayContaining(["virtual", "paging"]));
+    for (const name of ["VirtualList", "VirtualOptions", "VirtualPaging"])
+      expect(topics.find((topic) => topic.slug === "lists-and-tables")?.markdown).toContain(`#### \`${v2Props[name]?.title}\``);
+  });
+
   test("a union of props shows its variants as alternatives, each required only within its variant", () => {
     const prose = v2Props.Prose;
     if (!prose) throw new Error("Prose has no generated props");
-    expect(prose.rows).toEqual([]);
+    // what both variants take stands once, before them, and is never required
+    expect(prose.rows.map((row) => `${row.name}${row.required ? "!" : ""}`)).toEqual(["compact"]);
     expect(prose.groups.map((group) => group.title)).toEqual(["With `markdown`", "Or with `children`"]);
+    expect(prose.groups.flatMap((group) => group.rows.map((row) => row.name))).not.toContain("compact");
     const twin = propsMarkdown(prose);
+    expect(twin).toContain("| `compact` |");
+    expect(twin.indexOf("| `compact` |")).toBeLessThan(twin.indexOf("With `markdown`:"));
     expect(twin).toContain("With `markdown`:");
     expect(twin).toContain("Or with `children`:");
     expect(twin).toContain("| `markdown` (required in this variant) |");

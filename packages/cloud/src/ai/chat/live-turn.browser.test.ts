@@ -995,7 +995,11 @@ for (const view of [
         });
         expect(await page.locator(current).innerText()).toBe(sent);
         expect(await page.locator(`${card} .k2b-notice-card__description`).innerText()).toContain("12:23");
-        expect(await viewportBox(page, receipt)).toEqual(receiptBox);
+        // The person's own answer is final: on a phone the receipt is as high as its text, in the same place.
+        const finalBox = (await viewportBox(page, receipt))!;
+        expect(finalBox.slice(0, 3)).toEqual(receiptBox.slice(0, 3));
+        if (view.touch) expect(finalBox[3]!).toBeLessThan(receiptBox[3]!);
+        else expect(finalBox[3]!).toBe(receiptBox[3]!);
         await emit(page, {
           ...base,
           seq: 8,
@@ -2304,13 +2308,13 @@ test("a link in the visible lines keeps a clamped text closed, and one in the hi
     const hidden = place.getByRole("link", { name: "the order list" });
     await hidden.focus();
     await page.waitForFunction(() => {
-      const link = Array.from(document.querySelectorAll("a")).find((node) => node.textContent === "the order list")!;
+      const link = document.querySelector('a[href="https://example.com/orders"]')!;
       const viewport = document.querySelector(".k2b-chat-timeline__viewport")!.getBoundingClientRect();
       const box = link.getBoundingClientRect();
       return box.top >= viewport.top && box.bottom <= viewport.bottom;
     });
     expect(await toggle.getAttribute("aria-expanded")).toBe("true");
-    expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("the order list");
+    expect(await page.evaluate(() => document.activeElement?.getAttribute("href"))).toBe("https://example.com/orders");
   } finally {
     await context.close();
   }

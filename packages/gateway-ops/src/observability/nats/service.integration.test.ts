@@ -39,13 +39,15 @@ integration(
     const config = { admin: { servers: [] }, application: natsAccountDiagnosticsConfig().application };
     let created = false;
     try {
+      // Exercise up to three replicas on the advertised cluster, regardless of how this test was selected.
+      const replicas = Math.min(3, new Set(connection.info?.connect_urls).size || 1);
       const create = await connection.request(
         `$JS.API.STREAM.CREATE.${name}`,
         JSON.stringify({
           name,
           subjects: [subject],
           storage: "file",
-          num_replicas: 3,
+          num_replicas: replicas,
           metadata: { "sync.namespace": namespace, "sync.owner": "diagnostics-test", "sync.kind": "queue", "sync.id": "work" },
         }),
       );
@@ -65,7 +67,7 @@ integration(
       expect(summary.streams.find((stream) => stream.name === name)).toMatchObject({
         messages: 1,
         consumers: 1,
-        replicas: 3,
+        replicas,
         deadLetter: true,
         sync: { namespace, owner: "diagnostics-test" },
       });

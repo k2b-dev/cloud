@@ -1,11 +1,10 @@
 import { APP_REGISTRY_TTL_MS, listApps, watchAppRegistry } from "@k2b/cloud";
 import { registerAiTurnAbortHandler } from "@k2b/cloud/ai/runtime";
 import { getGeoIp } from "@k2b/cloud/server/request-context";
-import { deviceOffersApproval, logger, superviseRuntimeTask } from "@k2b/cloud/services";
+import { deviceOffersApproval, logger, startRuntimeInterval, superviseRuntimeTask } from "@k2b/cloud/services";
 import { refreshBuiltAvatarHashes } from "@k2b/cloud/services/accounts/avatar";
 import { startAppCatalogMaintenance } from "@k2b/cloud/services/app-catalogs";
 import { startAppEventBroker } from "@k2b/cloud/services/app-events";
-import { migrateHelp } from "@k2b/cloud/services/help";
 import { outgoingMailAllowlist } from "@k2b/cloud/services/outgoing-mail/resolve-host";
 import { checkWakeupChatBudget, settleCodeChatTurn, sweepCodeChatTurnBudgets } from "./ai-chat-budget";
 import { validateQueuedChatStart } from "./ai-chat-queue";
@@ -59,6 +58,7 @@ import { startWorkflowEventRetention } from "@k2b/cloud/workflows/store";
 import type { createAiNotificationService } from "./ai-notifications";
 import { appApprovalRuntime } from "./app-approval-runtime";
 import { rememberApps } from "./known-apps";
+import { migrateAccountAdmins } from "./migrate/core/account-admins";
 import { migrate as migrateAnnouncements } from "./migrate/core/announcements";
 import { migrate as migrateAppApproval } from "./migrate/core/app-approval";
 import { migrate as migrateAppDomains } from "./migrate/core/app-domains";
@@ -74,12 +74,16 @@ import { migrate as migrateLogging } from "./migrate/core/logging";
 import { migrate as migrateNotifications } from "./migrate/core/notifications";
 import { migrate as migrateOutgoingMail } from "./migrate/core/outgoing-mail";
 import { migrate as migratePanelContextConsent } from "./migrate/core/panel-context-consent";
+import { migratePasskeyRpIds } from "./migrate/core/passkey-rp";
 import { migratePersonalGroupHistory, startPersonalGroupHistory } from "./migrate/core/personal-group-history";
 import { migrate as migratePwa } from "./migrate/core/pwa";
 import { migrate as migrateRailPreferences } from "./migrate/core/rail-preferences";
 import { migrate as migrateRailShortcuts } from "./migrate/core/rail-shortcuts";
+import { migrate as removeCapabilitiesApp } from "./migrate/core/remove-capabilities-app";
+import { migrate as removeFaqApp } from "./migrate/core/remove-faq-app";
 import { migrate as migrateRoomAccessEvents } from "./migrate/core/room-access-events";
 import { migrate as migrateScreenPreferences } from "./migrate/core/screen-preferences";
+import { migrate as migrateSearchRecent } from "./migrate/core/search-recent";
 import { migrate as migrateSettings } from "./migrate/core/settings";
 import { migrate as migrateStorageBuckets } from "./migrate/core/storage-buckets";
 import { migrate as migrateWorkflows } from "./migrate/core/workflows";
@@ -98,6 +102,7 @@ let stopMandateMaintenance: (() => void) | null = null;
 let stopCapabilityExecutionMaintenance: (() => void) | null = null;
 let stopCodeVersionApprovals: (() => void) | undefined;
 let stopCodeScheduling: (() => Promise<void>) | undefined;
+let retiredChatCleanup: ReturnType<typeof startRuntimeInterval> | undefined;
 let stopCodeRunRetention: (() => Promise<void>) | undefined;
 let stopWorkflowEventRetention: (() => void) | null = null;
 
@@ -127,7 +132,7 @@ const startAppSkillsWatcher = async (): Promise<void> => {
   if (appSkillsTask) return;
   await refreshAppSkills();
   appSkillsAbort = new AbortController();
-  // runtime-timer: registry watcher for help skills that requests read.
+  // runtime-timer: registry watcher for app skills that requests read.
   appSkillsTask = superviseRuntimeTask({
     name: "App skills watcher",
     signal: appSkillsAbort.signal,
@@ -164,10 +169,10 @@ export const runCoreSetup = async (): Promise<void> => {
     { name: "code-secrets", run: migrateCodeSecrets },
     { name: "known-apps", run: migrateKnownApps },
     { name: "avatar-hashes", run: () => refreshBuiltAvatarHashes() },
-    { name: "help", run: migrateHelp },
     { name: "rail-preferences", run: migrateRailPreferences },
     { name: "panel-context-consent", run: migratePanelContextConsent },
     { name: "file-chooser-places", run: migrateFileChooserPlaces },
+    { name: "search-recent", run: migrateSearchRecent },
     { name: "rail-shortcuts", run: migrateRailShortcuts },
     { name: "screen-preferences", run: migrateScreenPreferences },
     { name: "app-approval", run: migrateAppApproval },
@@ -179,6 +184,8 @@ export const runCoreSetup = async (): Promise<void> => {
     { name: "announcements", run: migrateAnnouncements },
     { name: "notifications", run: migrateNotifications },
     { name: "settings", run: migrateSettings },
+    { name: "passkey-rp", run: migratePasskeyRpIds },
+    { name: "account-admins", run: migrateAccountAdmins },
     { name: "storage-buckets", run: migrateStorageBuckets },
     { name: "app-domains", run: migrateAppDomains },
     { name: "outgoing-mail", run: migrateOutgoingMail },
@@ -193,6 +200,8 @@ export const runCoreSetup = async (): Promise<void> => {
     { name: "geo", run: migrateGeo },
     { name: "capabilities", run: migrateCloudCapabilities },
     { name: "ai", run: migrateCloudAi },
+    { name: "remove-capabilities-app", run: removeCapabilitiesApp },
+    { name: "remove-faq-app", run: removeFaqApp },
   ];
   for (const step of steps) {
     console.log(`[setup] core:${step.name}`);
@@ -239,7 +248,14 @@ export const startCoreServices = async (
     codeDeletionOutbox.start();
     await browserNotifications.start();
     await aiNotifications.start();
-    await retireChatTaskSchedules();
+    retiredChatCleanup = startRuntimeInterval({
+      intervalMs: 60_000,
+      run: (signal) => retireChatTaskSchedules(undefined, signal),
+      onError: (error) =>
+        logger("core:retired-chat-routines").error("Retired chat schedule cleanup failed; retrying", {
+          error: error instanceof Error ? error.message : String(error),
+        }),
+    });
     stopCloudAiRuntime = startAiRuntime({
       tools: createCodeAuthoringChatTools(),
       validateQueuedChatStart,
@@ -304,6 +320,8 @@ export const startCoreServices = async (
     stopCodeVersionApprovals = undefined;
     await stopCodeScheduling?.();
     stopCodeScheduling = undefined;
+    await retiredChatCleanup?.stop();
+    retiredChatCleanup = undefined;
     await codePolicyPauseOutbox.stop();
     await codeActivationOutbox.stop();
     await codeActivationCleanupOutbox.stop();
@@ -359,6 +377,8 @@ export const stopCoreServices = async (aiNotifications?: ReturnType<typeof creat
     stopCodeVersionApprovals = undefined;
     await stopCodeScheduling?.();
     stopCodeScheduling = undefined;
+    await retiredChatCleanup?.stop();
+    retiredChatCleanup = undefined;
     await codePolicyPauseOutbox.stop();
     await codeActivationOutbox.stop();
     await codeActivationCleanupOutbox.stop();

@@ -1155,7 +1155,7 @@ input, and resolves that claim once the outcome is known:
 | Situation | Result |
 | --- | --- |
 | First call | Forwarded once; a definitive success is stored |
-| Retry of a stored success | The stored status and body are replayed without forwarding |
+| Retry of a stored success | The stored status and body are replayed without forwarding, its view for the [level](/en/docs/platform/capability-views#view-levels) of the caller who retries |
 | Same key, different input | `409 IDEMPOTENCY_CONFLICT` |
 | A concurrent attempt is still running | `409 IDEMPOTENCY_IN_PROGRESS` |
 | An earlier attempt lost its answer | `409 IDEMPOTENCY_UNCERTAIN` |
@@ -1941,8 +1941,11 @@ type CapabilityResult<T> = {
     href: string;
     title?: string;
   }>;
+  widget?: { title?: string; icon?: string; note?: string };
 };
 ```
+
+`widget` is for a [dashboard tile](/en/docs/platform/dashboard-widgets) alone.
 
 Every result reference contains the stable identity fields `type` and `id`.
 When the provider already knows a useful current label, it may add `title`, a
@@ -2453,9 +2456,9 @@ cld capabilities action inventory item.rename \
   --input '{"name":"Dock"}'
 ```
 
-The Capabilities playground at `/app/capabilities` lists the live catalog,
-renders schema-driven inputs, invokes operations, and builds matching cURL
-requests. It is a discovery and debugging surface, not the app's normal UI.
+Use `cld capabilities catalog` to inspect the live catalog and the CLI commands
+above to invoke operations. Administrators can also inspect registered
+capabilities in **Administration → Observability → Capabilities**.
 
 ### Cloud MCP
 
@@ -2487,9 +2490,9 @@ contract.
 ### Execution history
 
 Every capability invocation is recorded once, by the dispatcher, in the
-platform-owned `capabilities.executions` table. The assistant, MCP, the
-Capabilities workspace app, and app-to-app mandate calls all produce the same
-row, so operators read one history instead of one per surface. An Action review
+platform-owned `capabilities.executions` table. Assistant, MCP, CLI and
+app-to-app mandate calls all produce the same row, so operators read one history
+instead of one per surface. An Action review
 is a read-only preview and is not an execution, so it is not recorded.
 
 A row holds correlation and shape, never payloads: `request_id`, `origin`,

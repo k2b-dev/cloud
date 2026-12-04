@@ -11,6 +11,10 @@ export const weatherCapabilityPresentation: CapabilityPresentationCatalog = {
         },
       },
       queries: {
+        current: {
+          title: "Wetter",
+          description: "Das aktuelle Wetter an deinen gespeicherten Orten.",
+        },
         "forecast.current": {
           title: "Das aktuelle Wetter abrufen",
           description:
@@ -54,6 +58,9 @@ export const weatherCapabilityPresentation: CapabilityPresentationCatalog = {
             "scope.id": "Stabile Ressourcen-ID des Suchkontexts.",
             query: "Vom Benutzer eingegebener Suchtext. Leerer Text ist zulässig, wenn eine Facette die Abfrage einschränkt.",
             tags: "Von dieser Abfrage unterstützte kanonische Suchfacetten.",
+            refs: "Nur bei einer Abfrage mit lookup: bis zu 20 Ressourcen dieser App, die statt einer Suche beschrieben werden; gelöschte oder nicht lesbare fallen weg.",
+            "refs[].type": "Qualifizierter Ressourcentyp.",
+            "refs[].id": "Stabile Ressourcen-ID.",
             limit: "Maximale Anzahl der zurückzugebenden Ergebnisse.",
           },
           searchTags: {

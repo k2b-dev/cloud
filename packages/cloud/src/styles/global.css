@@ -4,20 +4,8 @@
 @import "@k2b/ui/v2.css";
 @plugin "@tailwindcss/typography";
 
-/* A v2 page inside Cloud (`Layout ui="v2"`) speaks in its app's colour. Cloud sets the colour and the readable ink of
-   each theme (4.5:1 on the v2 surface and tint, from `appV2Ink`, on the body beside `--app-accent`, so overlays a v2
-   page places on the body read the same); v2 derives the tint. Without an ink, v2 mixes one. The dark ink follows the
-   three ways into v2's dark theme, as v2.css names them: a dark page, `.dark` or `data-theme="dark"` on the scope;
-   a scope with `data-theme="light"` keeps the light ink inside a dark page. */
-.app-accent-scope .k2-ui {
-  --k2-app: var(--app-accent, var(--k2-blue));
-  --k2-app-ink: var(--app-v2-ink-light);
-}
-.dark .app-accent-scope .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui),
-.app-accent-scope .k2-ui.dark,
-.app-accent-scope .k2-ui[data-theme="dark"] {
-  --k2-app-ink: var(--app-v2-ink-dark);
-}
+@import "./v2-app-ink.css";
+@import "./minimal-layout.css";
 
 /* global.css carries the Cloud shell, integration surfaces, and shared app
    utilities. Portable UI primitives live in @k2b/ui. This stylesheet is
@@ -28,7 +16,7 @@
 @custom-variant dark (&:where(.dark, .dark *));
 @custom-variant light (html:not(.dark) &);
 
-/* IBM Plex font-face rules are emitted as `/public/fonts.css` during the core
+/* Onest and Geist Mono font-face rules are emitted as `/public/fonts.css` during the core
    build. Keeping them out of global.css avoids Bun inlining the font binaries
    as base64 into the render-blocking stylesheet. */
 /* Tabler icon font rules are emitted as `/public/tabler-icons.css` during the
@@ -47,10 +35,14 @@
 @import "./effects.css";
 @import "./approvals.css";
 @import "./blocks.css";
+@import "./blocks.port.css";
+@import "./blocks-panels.port.css";
 @import "./code-page.css";
+@import "./code-project.port.css";
 @import "./feat-code.css";
 @import "./input.css";
 @import "./resource-search.css";
+@import "./search-dialog.port.css";
 @import "./file-chooser.css";
 @import "./profile-picture.css";
 @import "./panel.css";
@@ -61,7 +53,7 @@
   --color-selection-bg: rgb(147 197 253 / 0.45);
   --color-selection-fg: rgb(15 23 42);
 
-  /* Type system — IBM Plex family.
+  /* Type system — Onest and Geist Mono.
      - Sans: default body / UI text (readable, neutral, slight personality)
      - Mono: code, IDs, technical values (matches sans proportions)
      - Condensed: badges, tags, dense labels where Sans is too wide
@@ -69,9 +61,9 @@
      Tailwind 4 derives `font-sans` / `font-mono` / `font-condensed`
      utilities from these tokens. CSS consumers can also reference them
      via `var(--font-sans)` etc. (e.g. CodeMirror theme overrides). */
-  --font-sans: "IBM Plex Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --font-condensed: "IBM Plex Sans Condensed", "IBM Plex Sans", system-ui, sans-serif;
+  --font-sans: "Onest", "Onest Fallback", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-condensed: "IBM Plex Sans Condensed", "Onest", "Onest Fallback", system-ui, sans-serif;
 }
 
 .cloud-app-canvas {
@@ -249,7 +241,7 @@ pre:not(.font-sans) {
    beat the core's one-class embedded <style> the same way the dark-mode
    overrides above do. font-family is otherwise unset by the core, so the
    chart would inherit the app sans — we pin the numeric labels to the
-   platform mono stack (IBM Plex Mono via `/public/fonts.css`). */
+   platform mono stack (Geist Mono via `/public/fonts.css`). */
 .stdlib-chart .stdlib-chart-tick-label,
 .stdlib-chart .stdlib-chart-bar-value,
 .stdlib-chart .stdlib-chart-axis-label {
@@ -348,6 +340,16 @@ solid-island {
   display: contents;
 }
 
+/* The profile button's avatar stands in its row but not in its name: its initials are drawn from
+   `--profile-initials`, so they are no words on the button (ProfilePreferences.tsx). */
+.layout-profile-preferences__avatar {
+  --profile-initials: "";
+  display: contents;
+}
+.layout-profile-preferences__avatar > .k2b-avatar::after {
+  content: var(--profile-initials);
+}
+
 /* Cloud has three shell modes. Phones, below md, get the header and no rail.
    From md, signed-in people get the 56 px rail instead of the header: up to
    1023 px the rail sits in a rounded container beside the app as a rounded
@@ -430,7 +432,15 @@ solid-island {
   .dark .cloud-app-canvas[data-layout-authenticated] .layout-content-main {
     border-top-color: var(--k2b-border);
   }
-  /* The room of the phone bar's search, help and app menu at its end: three 2 rem buttons, their gaps and the bar's
+  /* A page without its card (`Layout surface={false}`, the start page): its content stands on the gradient, its
+     tiles are the cards. */
+  .cloud-app-canvas[data-layout-authenticated][data-layout-plain] .layout-content-main {
+    border-top-color: transparent;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  /* The room of the phone bar's search, panel and app menu at its end: three 2 rem buttons, their gaps and the bar's
      edge. Set on the canvas, so the bar and the content below it read the same width. */
   .cloud-app-canvas[data-layout-authenticated] {
     --cloud-phone-bar-controls: 7.5rem;
@@ -460,6 +470,22 @@ solid-island {
     [data-k2-part="Back"] {
     height: 2.875rem;
     padding-right: var(--cloud-phone-bar-controls);
+  }
+  /* A record whose head scrolls away (`Pane headScrolls`) puts its deeds at the way back's end: they stand in the
+     way back's row, as high, and end before the bar's controls; the way back's name ends before the deeds. */
+  .cloud-app-canvas[data-layout-authenticated]
+    .layout-header
+    + [data-k2b-page-trail]
+    + .layout-page-head
+    + .layout-content-main
+    .k2-pane[data-head-scrolls]:has(> [data-k2-part="Back"]) {
+    --k2-head-line: 2.875rem;
+    & .k2-ohead-line {
+      padding-right: var(--cloud-phone-bar-controls);
+    }
+    &:has(> .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end) > [data-k2-part="Back"] {
+      padding-right: calc(var(--cloud-phone-bar-controls) + var(--k2-back-deeds));
+    }
   }
 }
 
@@ -555,7 +581,16 @@ solid-island {
   opacity: 0.7;
 }
 
+/* The page's menu "…" in the phone bar: there only where the page has one (Layout marks it on its shell). As strong
+   as the dropdown's own display (`.k2b-ui .k2b-dropdown`), and after it. */
+.k2b-ui .layout-header-page-menu {
+  display: none;
+}
+
 @media not all and (min-width: 48rem) {
+  .layout-shell-content[data-page-menu] .layout-header .layout-header-page-menu {
+    display: flex;
+  }
   /* Layout marks a page with workspace navigation on its shell. */
   .layout-shell-content[data-workspace-navigation] .layout-header-title {
     display: none;
@@ -784,6 +819,10 @@ solid-island {
       display: inline-flex;
       flex: none;
     }
+    /* the search's caps are drawn from `data-key`, so they are no words on its button (GlobalSearchTrigger.tsx) */
+    & .rail-item-keys .k2b-kbd__key::before {
+      content: attr(data-key);
+    }
     & [data-cloud-rail-apps] > [role="separator"] {
       background: transparent !important;
     }
@@ -799,7 +838,7 @@ solid-island {
       flex: 1;
       min-width: 0;
     }
-    & :is(.layout-profile-preferences__link, .layout-profile-preferences__dropdown-trigger) > .k2b-avatar[data-size] {
+    & :is(.layout-profile-preferences__link, .layout-profile-preferences__dropdown-trigger) > .layout-profile-preferences__avatar > .k2b-avatar[data-size] {
       flex: none;
       width: 1.25rem;
       height: 1.25rem;
@@ -965,6 +1004,8 @@ solid-island {
 .cloud-mobile-menu .k2b-dialog__close { width: 2.75rem; height: 2.75rem; flex-shrink: 0; }
 
 .cloud-mobile-menu .k2b-panel-dialog__body { padding: .75rem 1rem 1rem; }
+/* "Search everywhere" leads the sheet while the page's own search holds the phone bar's search button. */
+.cloud-mobile-menu__search { width: 100%; margin-bottom: .75rem; }
 .cloud-mobile-apps { display: flex; flex-direction: column; gap: 1rem; }
 .cloud-mobile-apps .launchpad-tools { display: flex; align-items: center; gap: .5rem; }
 .cloud-mobile-apps .launchpad-tools > :first-child { flex: 1; min-width: 0; }

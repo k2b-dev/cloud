@@ -538,7 +538,9 @@ beforeAll(async () => {
     ],
   };
   serverChartHtml = renderToString(() => createComponent(ChartHistory, { args, completed: true }));
-  historyProps = Bun.escapeHTML(JSON.stringify(toJSON({ args, completed: true })));
+  historyProps = `<!--ssr-props:${JSON.stringify(toJSON({ args, completed: true }))
+    .replaceAll("<", "\\u003c")
+    .replaceAll(">", "\\u003e")}-->`;
   const tableModule = [...harness].find(([name, source]) => name !== "harness.js" && source.includes("/ai/chat/table-block.tsx"));
   if (!tableModule) throw new Error("Table controls must have their own lazy browser module");
   tableModulePath = `/${tableModule[0]}`;
@@ -568,7 +570,7 @@ beforeAll(async () => {
         `<!doctype html><html lang="${lang}" class="${theme}"><head><meta name="viewport" content="width=device-width, initial-scale=1">` +
           `<style>${css}</style></head><body class="k2b-ui" style="margin: 0">` +
           (url.searchParams.has("history")
-            ? `<solid-island data-id="chart-history" data-props="${historyProps}" style="display:block;margin:1rem">${serverChartHtml}</solid-island><script>window.historyServerMarkup=document.querySelector("solid-island").outerHTML;window.historyServerSvg=document.querySelector("solid-island .k2b-chart__svg > svg");window.historyServerHtml=window.historyServerSvg.outerHTML;window.historyServerFrame=document.querySelector("solid-island .k2b-chart-explorer").getBoundingClientRect().toJSON();</script>`
+            ? `<solid-island data-id="chart-history" style="display:block;margin:1rem">${historyProps}${serverChartHtml}</solid-island><script>window.historyServerMarkup=document.querySelector("solid-island").outerHTML;window.historyServerSvg=document.querySelector("solid-island .k2b-chart__svg > svg");window.historyServerHtml=window.historyServerSvg.outerHTML;window.historyServerFrame=document.querySelector("solid-island .k2b-chart-explorer").getBoundingClientRect().toJSON();</script>`
             : "") +
           `<script type="module" src="/harness.js"></script></body></html>`,
         { headers: { "content-type": "text/html; charset=utf-8" } },
@@ -683,7 +685,7 @@ for (const view of [
         filesReady.forEach((ready) => ready());
         await page.waitForSelector('[data-view-path] [data-chart-kind="bar"]');
         await page.waitForSelector('[data-view-path] [data-chart-kind="stat"]');
-        expect(await page.locator('[data-view-path] [data-interactive="true"]').count()).toBe(7);
+        await page.waitForFunction(() => document.querySelectorAll('[data-view-path] [data-interactive="true"]').length === 7);
         await page.waitForFunction(() => document.querySelectorAll("[data-view-path] table").length === 2);
         await page.waitForFunction((state) => document.querySelectorAll(state).length === 1, VIEW_STATE);
         // Every series name stays inside its chart's column, also on a phone.
@@ -734,7 +736,8 @@ for (const view of [
         // The hidden copy that sizes the record keeps its eight rows beside the eight loaded ones.
         await page.waitForFunction(() => document.querySelectorAll("[data-view-path] dt").length === 16);
         await page.waitForFunction(() => document.querySelectorAll("[data-view-path] table").length === 1);
-        expect(await page.locator(VIEW_STATE).count()).toBe(0);
+        // The content can arrive a frame before the last loading state leaves; measure only once it is gone.
+        await page.locator(VIEW_STATE).first().waitFor({ state: "detached" });
         expect(await boxes(page)).toEqual(loading);
         // Five tiles leave no empty slot in any column count: the last one reaches the grid's end.
         const gap = await page.evaluate(() => {
@@ -828,7 +831,7 @@ for (const view of [
       expect(await boxes(page)).toEqual(loading);
       if (phone) await sign.click();
       await search.fill("deliv");
-      expect(await page.locator("[data-view-path] tbody tr.k2b-data-table__row").count()).toBe(2);
+      await page.waitForFunction(() => document.querySelectorAll("[data-view-path] tbody tr.k2b-data-table__row").length === 2);
       await search.fill("");
       await page.getByRole("combobox", { name: "Group rows" }).click();
       await page.getByRole("option", { name: "By Status" }).click();
@@ -1847,6 +1850,8 @@ for (const width of [1280, 390]) {
       const first = await boxes(page);
       code();
       await page.getByText("The chart could not be loaded.", { exact: true }).first().waitFor();
+      // Each of the four charts fails on its own; wait for the fourth before counting.
+      await page.getByRole("button", { name: "Reload", exact: true }).nth(3).waitFor();
       expect(await page.getByRole("button", { name: "Reload", exact: true }).count()).toBe(4);
       await settled(page);
       expect(await boxes(page)).toEqual(first);

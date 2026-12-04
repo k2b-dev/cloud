@@ -1,0 +1,249 @@
+/* MOCKUP PORT (29.11., MOCKUP-PORT STANDARD): the Space settings of cloud-dev/spaces-v2-mockup v6, frame "settings"
+   (taste.css: sections, rows; spaces.css: .shead1, .setrow), ported nearly 1:1. Values map to @k2b/ui v2 tokens where
+   one exists; the others keep the mockup's number (listed in the PR). It only reads tokens and never names a v2 class.
+   Scope: `.sp-set`, inside the screen's Canvas (head row and body). The phone frame is a container query on the scope,
+   as the mockup's frame query (600 px). */
+
+.sp-set {
+  container: sp-set / inline-size;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+  --sp-c: var(--k2-blue);
+}
+.sp-set :where(h1, h2, p) {
+  margin: 0;
+}
+.sp-set :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+.sp-set :focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: var(--k2-r-mark);
+}
+
+/* ── the head row: the Space's mark, the page's name, the four tabs ── */
+.sp-shead1 {
+  display: flex;
+  align-items: flex-end;
+  gap: 32px;
+  padding: 0 32px;
+  height: 52px;
+  border-bottom: 1px solid var(--k2-line);
+}
+.sp-ttl {
+  align-self: center;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.sp-ttl h1 {
+  font: 600 15px/22px var(--k2-font);
+  color: var(--k2-text);
+}
+.sp-mark {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  font-size: 13px;
+  color: color-mix(in srgb, var(--sp-c) 88%, var(--k2-ink-mix));
+  background: color-mix(in srgb, var(--sp-c) 13%, var(--k2-surface));
+}
+.sp-mark.sp-m24 {
+  width: 24px;
+  height: 24px;
+  font-size: 15px;
+  border-radius: 7px;
+}
+.sp-tabs {
+  display: flex;
+  gap: 24px;
+  align-items: flex-end;
+  min-width: 0;
+}
+.sp-tabs a {
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--k2-n600);
+  padding: 0 0 15px;
+  border-bottom: 2px solid transparent;
+  white-space: nowrap;
+}
+.sp-tabs a:hover {
+  color: var(--k2-text);
+}
+.sp-tabs a.sp-on {
+  color: var(--k2-text);
+  border-color: var(--sp-c);
+}
+.sp-tabs a:focus-visible {
+  outline-offset: -2px;
+}
+
+/* ── the body: sections with their name beside their content (section B, wide settings) ── */
+.sp-body {
+  padding: 0 32px 24px;
+}
+.sp-sec {
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  gap: 48px;
+  padding: 28px 0 26px;
+  border-top: 1px solid var(--k2-line);
+  max-width: 1040px;
+}
+.sp-sec:first-child {
+  border-top: 0;
+}
+.sp-sec h2 {
+  font: 600 15px/22px var(--k2-font);
+  color: var(--k2-text);
+}
+.sp-sec h2 em {
+  font-style: normal;
+  font-weight: 400;
+  color: var(--k2-n500);
+  margin-left: 6px;
+}
+.sp-sec .sp-desc {
+  font-size: 13px;
+  line-height: 19px;
+  color: var(--k2-n600);
+  margin: 3px 0 14px;
+}
+.sp-act {
+  display: inline-flex;
+}
+.sp-sec.sp-danger h2 {
+  color: var(--k2-bad);
+}
+/* The library's danger zone keeps the text edge on both sides; in the section's content it stands on the rows' edges
+   instead, as in the mockup. */
+.sp-sec.sp-danger .sp-content {
+  margin-inline: calc(-1 * var(--k2-edge));
+}
+.sp-content {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+/* library parts in a section's content keep their own spacing; one after another they stand 12 px apart */
+.sp-content > * + * {
+  margin-top: 12px;
+}
+
+/* ── one setting: name and hint on the left, the value in a column of 340 px ── */
+.sp-content > .sp-setrow + .sp-setrow {
+  margin-top: 0;
+}
+.sp-setrow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 32px;
+  padding: 14px 0;
+  border-top: 1px solid var(--k2-line-subtle);
+  align-items: start;
+}
+.sp-content > .sp-setrow:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.sp-content > .sp-setrow:last-child {
+  padding-bottom: 0;
+}
+.sp-setrow .sp-l b {
+  display: block;
+  font-weight: 500;
+  color: var(--k2-text);
+}
+.sp-setrow .sp-l span {
+  display: block;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--k2-n500);
+  margin-top: 2px;
+}
+.sp-setrow .sp-ctl {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+/* what stands under a value keeps its own width (a chip stays a chip) and wraps in the value's column */
+.sp-under {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.sp-under:empty {
+  display: none;
+}
+.sp-under.sp-deeds {
+  margin-top: 6px;
+}
+.sp-note {
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+}
+.sp-note.sp-err {
+  color: var(--k2-bad);
+}
+
+/* ── phone (the mockup's 390 frame) ── */
+@container sp-set (max-width: 600px) {
+  .sp-shead1 {
+    padding: 0 16px;
+    height: 46px;
+    gap: 20px;
+  }
+  .sp-ttl {
+    display: none;
+  }
+  .sp-tabs {
+    gap: 18px;
+  }
+  .sp-tabs a {
+    padding-bottom: 12px;
+  }
+  .sp-body {
+    padding: 0 16px 16px;
+  }
+  .sp-sec {
+    display: block;
+    padding: 20px 0 18px;
+  }
+  .sp-shead {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+  .sp-shead .sp-tt {
+    flex: 1;
+    min-width: 0;
+  }
+  .sp-shead .sp-act {
+    margin-left: auto;
+  }
+  .sp-sec .sp-desc {
+    margin: 2px 0 0;
+  }
+  .sp-setrow {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+}
+/* the mockup's deed sits under the sentence on a wide pane */
+@container sp-set (min-width: 601px) {
+  .sp-shead .sp-act {
+    margin-top: -2px;
+  }
+}

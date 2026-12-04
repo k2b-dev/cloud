@@ -8,7 +8,6 @@ import { type ZodType, z } from "zod";
 import { CurrentWeatherSchema, WeatherDataSchema, WeatherLocationIdSchema } from "../contracts";
 import { weatherMessages } from "../messages";
 import { weatherSettingsRouter } from "./settings";
-import widgetRoutes from "./widgets";
 
 const geoCaller = (c: Context<AuthContext>) => ({
   cookie: c.req.header("cookie"),
@@ -135,6 +134,7 @@ const locationsApi = new Hono<AuthContext>()
       responses: {
         201: jsonResponse(LocationSchema, "Location created"),
         401: jsonResponse(ErrorResponseSchema, "Unauthorized"),
+        409: jsonResponse(ErrorResponseSchema, "The person already saved the most places"),
       },
     }),
     localizedV(
@@ -149,7 +149,11 @@ const locationsApi = new Hono<AuthContext>()
       const { name, state, lat, lon, provenance } = c.req.valid("json");
 
       const result = await weatherService.location.saved.create({ userId: user.data.id, data: { name, state, lat, lon, provenance } });
-      return respond(c, result.ok ? result : fail({ ...result.error, message: t.addLocationFailed }), 201);
+      if (result.ok) return respond(c, result, 201);
+      // a full list says so and how to make room; any other failure keeps the general sentence
+      const message =
+        result.error.code === "CONFLICT" ? t.tooManyLocations({ max: weatherService.location.saved.max }) : t.addLocationFailed;
+      return respond(c, fail({ ...result.error, message }));
     },
   )
   .delete(
@@ -196,12 +200,10 @@ const locationsApi = new Hono<AuthContext>()
 /** Weather API routes — public endpoints + auth for locations. */
 //
 // Mounted at `/api/weather`, so sub-routes become:
-//   /api/weather/widget/*  — dashboard widget endpoints (own auth)
 //   /api/weather/admin/*   — settings router (admin-gated)
 //   /api/weather/...       — CRUD (public weather data + auth-gated locations)
 
 const app = new Hono<AuthContext>()
-  .route("/widget", widgetRoutes)
   .route("/admin/settings", weatherSettingsRouter)
   .use(rateLimit())
   // Public: Get weather data

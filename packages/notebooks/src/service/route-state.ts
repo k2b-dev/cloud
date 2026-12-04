@@ -1,6 +1,8 @@
+import { logger } from "@k2b/cloud/services";
 import { extractNamedBlockSummaries, type NamedBlockSummary } from "@k2b/editor/markdown/lib/named-blocks";
-import type { NoteAuthors } from "../lib/activity-actions";
-import { extractTaskProgress, extractTocFromMarkdown, type TaskProgress, type TocItem } from "../lib/note-insights";
+import type { NoteAuthors, NotebookActivityActor } from "../lib/activity-actions";
+import type { NoteCover, NoteLook } from "../lib/note-appearance";
+import { extractOutline, extractTaskProgress, type OutlineItem, type TaskProgress } from "../lib/note-insights";
 import { type PresentationMode, resolvePresentationMode } from "../lib/presentation-mode";
 import { requestedPresentationMode, withPresentationMode } from "../lib/presentation-url";
 import { hasOnlySidebarFilterQuery, parseSidebarFilter, withSidebarFilter } from "../lib/sidebar-filter";
@@ -9,6 +11,21 @@ import { notebooksService } from "./index";
 import type { Backlink } from "./links";
 import type { Note } from "./notes";
 import { extractTags } from "./tags";
+
+const log = logger("notebooks:route-state");
+
+export type NoteActivitySnapshot = {
+  data: {
+    id: string;
+    actor: NotebookActivityActor;
+    action: string;
+    metadata: Record<string, unknown>;
+    occurrenceCount: number;
+    lastOccurredAt: string;
+  }[];
+  nextCursor: string | null;
+};
+export const NOTE_ACTIVITY_PAGE = 10;
 
 type PublicAttachment = Omit<Attachment, "shortId">;
 
@@ -23,13 +40,19 @@ export type SelectedNoteRouteState = {
     createdAt: string;
     updatedAt: string;
     createdBy: string | null;
+    /** The note's symbol and cover (lib/note-appearance.ts). */
+    icon?: string | null;
+    cover?: NoteCover | null;
   };
   noteAuthors: NoteAuthors;
+  initialActivity?: NoteActivitySnapshot | null;
   readonlyMode: boolean;
-  tocItems: TocItem[];
+  tocItems: OutlineItem[];
   taskProgress: TaskProgress;
   namedBlocks: NamedBlockSummary[];
+  /** The first page of the notes that link here (`NOTE_LINKS_PAGE`); `backlinksTotal` counts them all. */
   backlinks: Backlink[];
+  backlinksTotal: number;
   relations: NoteDetailRelations;
   panelAttachments: PublicAttachment[];
 };
@@ -40,8 +63,11 @@ export type NoteDetailRelations = {
   tags: string[];
 };
 
-/** Links the panel lists for a note, the most one page of note links returns. */
-const OUTGOING_LINKS_LIMIT = 100;
+/**
+ * Links the panel lists for a note in each direction: the most one page of the API returns (`PaginationQuerySchema`'s
+ * `per_page` maximum). The panel loads further backlinks page by page.
+ */
+export const NOTE_LINKS_PAGE = 100;
 
 export type EditableNoteRouteData = {
   href: string;
@@ -57,6 +83,7 @@ export type EditableNoteRouteData = {
   };
   detail: {
     noteAuthors: NoteAuthors;
+    initialActivity?: NoteActivitySnapshot | null;
     noteId: string;
     noteTitle: string;
     contentMd: string | null;
@@ -65,12 +92,15 @@ export type EditableNoteRouteData = {
     lockedAt: string | null;
     historyIncomplete: boolean;
     isLocked: boolean;
-    tocItems: TocItem[];
+    tocItems: OutlineItem[];
     taskProgress: TaskProgress;
     attachments: PublicAttachment[];
     backlinks: Backlink[];
+    backlinksTotal: number;
     relations: NoteDetailRelations;
     namedBlocks: NamedBlockSummary[];
+    /** The note's symbol and cover, for the look above its title and the details head. */
+    look: NoteLook;
   };
 };
 
@@ -79,12 +109,15 @@ export type NotebookRouteStateResponse =
   | { kind: "fallback"; reason: "invalid-target" | "not-found" | "readonly" };
 
 type LoadSelectedNoteParams = {
+  requestId: string;
   notebookId: string;
   notebookShortId: string;
   noteId: string;
   canWrite: boolean;
   userId: string;
   bypassAccess: boolean;
+  /** The note when the caller has read it already (the page loader), so it is read once per request. */
+  note?: Note | null;
 };
 
 const toSelectedNote = async (note: Note): Promise<SelectedNoteRouteState["note"]> => ({
@@ -99,20 +132,22 @@ const toSelectedNote = async (note: Note): Promise<SelectedNoteRouteState["note"
   createdAt: note.createdAt,
   updatedAt: note.updatedAt,
   createdBy: note.createdBy,
+  icon: note.icon ?? null,
+  cover: note.cover ?? null,
 });
 
 export const loadSelectedNoteRouteState = async (params: LoadSelectedNoteParams): Promise<SelectedNoteRouteState | null> => {
   // The saved Markdown is all a note needs to open; its Yjs state loads only when someone edits it.
-  const note = await notebooksService.note.getByShortId({ shortId: params.noteId });
+  const note = params.note !== undefined ? params.note : await notebooksService.note.getByShortId({ shortId: params.noteId });
   if (!note || note.notebookId !== params.notebookId) return null;
 
   const readonlyMode = !params.canWrite || !!note.lockedAt;
-  const tocItems = extractTocFromMarkdown(note.contentMd);
+  const tocItems = extractOutline(note.contentMd);
   const taskProgress = extractTaskProgress(note.contentMd);
   const namedBlocks = extractNamedBlockSummaries(note.contentMd);
 
   const attachmentShortIds = notebooksService.attachment.extractIds(note.contentMd);
-  const [referencedAttachments, backlinks, outgoing, noteAuthors] = await Promise.all([
+  const [referencedAttachments, backlinks, outgoing, noteAuthors, activity] = await Promise.all([
     attachmentShortIds.length > 0
       ? notebooksService.attachment.listByShortIds({ shortIds: attachmentShortIds, notebookId: params.notebookId })
       : Promise.resolve([]),
@@ -120,24 +155,54 @@ export const loadSelectedNoteRouteState = async (params: LoadSelectedNoteParams)
       noteId: note.id,
       userId: params.userId,
       bypassAccess: params.bypassAccess,
+      limit: NOTE_LINKS_PAGE,
     }),
     notebooksService.note.outgoingLinks.list({
       noteId: note.id,
       userId: params.userId,
       bypassAccess: params.bypassAccess,
-      limit: OUTGOING_LINKS_LIMIT,
+      limit: NOTE_LINKS_PAGE,
     }),
     notebooksService.activity.noteAuthors({ noteId: note.id }),
+    notebooksService.activity
+      .list({
+        notebookId: params.notebookId,
+        noteId: note.id,
+        userId: params.userId,
+        bypassAccess: params.bypassAccess,
+        limit: NOTE_ACTIVITY_PAGE,
+      })
+      .catch((error: unknown) => {
+        log.error("Activity snapshot failed", {
+          requestId: params.requestId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return null;
+      }),
   ]);
 
   return {
     note: await toSelectedNote(note),
     readonlyMode,
     noteAuthors,
+    initialActivity: activity
+      ? {
+          data: activity.items.map(({ id, actor, action, metadata, occurrenceCount, lastOccurredAt }) => ({
+            id,
+            actor,
+            action,
+            metadata,
+            occurrenceCount,
+            lastOccurredAt,
+          })),
+          nextCursor: activity.nextCursor,
+        }
+      : null,
     tocItems,
     taskProgress,
     namedBlocks,
-    backlinks,
+    backlinks: backlinks.items,
+    backlinksTotal: backlinks.total,
     relations: {
       outgoing,
       tags: extractTags(note.contentMd),
@@ -226,6 +291,7 @@ export const loadEditableNoteRouteData = async (params: ResolveEditableRoutePara
       },
       detail: {
         noteAuthors: state.noteAuthors,
+        initialActivity: state.initialActivity,
         noteId: state.note.id,
         noteTitle: state.note.title,
         contentMd: state.note.contentMd,
@@ -238,8 +304,10 @@ export const loadEditableNoteRouteData = async (params: ResolveEditableRoutePara
         taskProgress: state.taskProgress,
         attachments: state.panelAttachments,
         backlinks: state.backlinks,
+        backlinksTotal: state.backlinksTotal,
         relations: state.relations,
         namedBlocks: state.namedBlocks,
+        look: { icon: state.note.icon ?? null, cover: state.note.cover ?? null },
       },
     },
   };

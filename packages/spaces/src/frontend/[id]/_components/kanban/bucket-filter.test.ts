@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import type { SpaceItem } from "@/contracts";
 import { boardFilter, defaultFilter } from "../filter/types";
-import { boardVirtualKinds, kanbanBucketFilter } from "./bucket-filter";
+import { boardVirtualKinds, kanbanBucketFilter, urgencyOrder } from "./bucket-filter";
 
 const filter = boardFilter({ ...defaultFilter, assignedTo: "me", deadlineFilter: "week" });
 const request = (bucket: Parameters<typeof kanbanBucketFilter>[0]["bucket"], kinds: ("blocked" | "overdue")[]) =>
@@ -43,7 +44,67 @@ describe("Kanban bucket requests", () => {
     expect(request({ kind: "overdue", columnId: null, isDone: false }, ["overdue"]).blocked).toBeUndefined();
   });
 
+  // Design QA (W3, 01.12.): urgency is the question Overdue answers, so it lists Urgent first, then by due date.
+  test("Overdue orders its tasks by urgency, then by due date; a status column keeps the board's order", () => {
+    expect(request({ kind: "overdue", columnId: null, isDone: false }, ["overdue"])).toMatchObject({ sort: "urgency", sortDesc: false });
+    expect(request(open, ["overdue"])).toMatchObject({ sort: "column" });
+    expect(request({ kind: "blocked", columnId: null, isDone: false }, ["blocked"])).toMatchObject({ sort: "column" });
+  });
+
   test("the board's automatic columns come from its buckets", () => {
     expect([...boardVirtualKinds([{ kind: "column" }, { kind: "overdue" }])]).toEqual(["overdue"]);
+  });
+});
+
+describe("Overdue's order on the board", () => {
+  const task = (id: string, priority: SpaceItem["priority"], deadline: string | null, rank = "1024"): SpaceItem => ({
+    id,
+    spaceId: "Space1",
+    columnId: "Col001",
+    title: id,
+    description: null,
+    location: null,
+    url: null,
+    startsAt: null,
+    endsAt: null,
+    allDay: false,
+    deadline,
+    deadlineAllDay: false,
+    estimatedDurationMinutes: null,
+    activeBlockerCount: 0,
+    priority,
+    recurrence: null,
+    recurringEventId: null,
+    recurrenceId: null,
+    rank,
+    completedAt: null,
+    createdBy: null,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    assignees: [],
+    tags: [],
+  });
+  test("the most urgent first, then the earliest due (a due day from its start in the viewer's zone), then the manual order", () => {
+    const tasks = [
+      task("none", null, "2026-01-01T00:00:00Z"),
+      task("low-late", "low", "2026-03-01T00:00:00Z"),
+      task("high-day", "high", "2026-02-02"),
+      task("high-time", "high", "2026-02-02T08:00:00Z"),
+      task("low-undated", "low", null),
+      task("urgent", "urgent", "2026-04-01T00:00:00Z"),
+      task("low-early-b", "low", "2026-01-05T00:00:00Z", "2048"),
+      task("low-early-a", "low", "2026-01-05T00:00:00Z", "1024"),
+    ];
+    expect(tasks.sort(urgencyOrder({ timeZone: "Europe/Berlin", locale: "en" })).map((entry) => entry.id)).toEqual([
+      "urgent",
+      // 2026-02-02 starts at 00:00 in Berlin (23:00 UTC the day before), before 08:00 UTC that day
+      "high-day",
+      "high-time",
+      "low-early-a",
+      "low-early-b",
+      "low-late",
+      "low-undated",
+      "none",
+    ]);
   });
 });

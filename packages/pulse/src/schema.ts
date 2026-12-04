@@ -1,3 +1,4 @@
+import type { ConcurrentIndex } from "@k2b/cloud/services/concurrent-index";
 import type { TransactionSQL } from "bun";
 
 /** The disposable Pulse control-data baseline. Measurements live only in ClickHouse. */
@@ -363,3 +364,17 @@ export const installDashboards = async (sql: TransactionSQL): Promise<void> => {
 export const installAgentSourceOwnership = async (sql: TransactionSQL): Promise<void> => {
   await sql`ALTER TABLE pulse.sources ADD COLUMN created_by_subject TEXT`.simple();
 };
+
+/**
+ * The indexes of the bounded lists: a base's sources page in their stable order (newest first), and a source's history
+ * reads its own entries of the activity log, newest first, without walking the whole base's log. Both tables take live
+ * writes, so the indexes are built concurrently in the background after the migration; the lists work without them.
+ */
+export const LIST_INDEXES: readonly ConcurrentIndex[] = [
+  { name: "idx_pulse_sources_base_created", table: "pulse.sources", definition: "(base_id, created_at DESC, id) WHERE NOT deleted" },
+  {
+    name: "idx_pulse_base_activity_source",
+    table: "pulse.base_activity",
+    definition: "(base_id, (data->>'sourceId'), at DESC, id DESC) WHERE kind IN ('source.created', 'source.updated', 'source_freshness')",
+  },
+];

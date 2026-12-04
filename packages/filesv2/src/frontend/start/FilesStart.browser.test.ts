@@ -1,0 +1,421 @@
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import { mkdirSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { measureV2Layout } from "@k2b/ui/v2/testing";
+import { Hono } from "hono";
+import type { Browser, Page } from "playwright";
+import { createComponent } from "solid-js";
+import { stubRailSnapshot } from "../../../../../tests/fixtures/rail-snapshot";
+import { launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
+import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
+
+// "Zuletzt", the start of Files, as the server sends it: the real `Layout ui="v2"` with the Cloud shell around the
+// page (cloud-dev/files-v2-mockup v4, image 14). Every state keeps the v2 layout rules at 1440 and 390 px; the tree of
+// the sidebar opens with the page's island running. With CLOUD_FILES_START_SHOTS set to a folder, the pictures stay there.
+const shots = process.env.CLOUD_FILES_START_SHOTS;
+registerSsrTestPlugin({ dev: true, rootDir: resolve(import.meta.dir, "../../.."), componentRoots: [] });
+
+const { defineApp } = await import("@k2b/cloud");
+const { Layout } = await import("@k2b/cloud/ssr");
+const { default: FilesStart } = await import("./FilesStart.island");
+const { default: FilesTrash } = await import("../trash/FilesTrash.island");
+const { default: FilesShares } = await import("../shares/FilesShares.island");
+const fixtures = await import("./files-start.fixture");
+const pages = await import("../v2/files-pages.fixture");
+const settings = await import("@k2b/cloud/server/middleware/settings");
+const consent = await import("@k2b/cloud/ssr/panel-consent");
+const spies = [
+  stubRailSnapshot(),
+  spyOn(settings, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
+  spyOn(consent, "preloadPanelConsent").mockResolvedValue(undefined),
+];
+
+const app = defineApp({
+  id: "filesv2",
+  name: "Dateien",
+  icon: "ti ti-folders",
+  description: "Files start fixture",
+  baseUrl: "http://filesv2:3000",
+  routes: ["/app/filesv2"],
+});
+const person = {
+  id: "11111111-1111-4111-8111-111111111111",
+  uid: "mira.sommer",
+  roles: ["user", "local", "local/user"],
+  provider: "local",
+  profile: "user",
+  givenname: "Mira",
+  sn: "Sommer",
+  displayName: "Mira Sommer",
+  mail: "mira@example.org",
+  avatarHash: null,
+  accountExpires: null,
+  lastLoginLocal: null,
+  memberofGroup: [],
+  memberofGroupIds: [],
+  manages: [],
+  managesGroupIds: [],
+  ipa: null,
+};
+type Env = { Variables: { runtime: { apps: unknown[] }; user: typeof person } };
+const server = new Hono<Env>()
+  .use(async (c, next) => {
+    c.set("runtime", { apps: [{ ...app.meta, nav: { href: "/app/filesv2", section: "primary" } }] });
+    c.set("user", person);
+    await next();
+  })
+  .get(
+    "/app/filesv2",
+    ...app.ssr<Env>(
+      (c) => () =>
+        createComponent(Layout, {
+          c,
+          ui: "v2",
+          fullWidth: true,
+          fullPage: true,
+          headTitle: "page",
+          title: [
+            { title: "Dateien" },
+            {
+              title: c.req.query("state")?.startsWith("papierkorb")
+                ? "Papierkorb"
+                : c.req.query("state")?.startsWith("freigabe")
+                  ? "Freigaben"
+                  : "Zuletzt",
+            },
+          ],
+          get children() {
+            const name = c.req.query("state") ?? "zuletzt";
+            const trash = pages.trashStates[name];
+            if (trash) return createComponent(FilesTrash, trash());
+            const shares = pages.sharesStates[name];
+            if (shares) return createComponent(FilesShares, shares());
+            const state = fixtures.startStates[name] ?? fixtures.startStates.zuletzt!;
+            return createComponent(FilesStart, state());
+          },
+        }),
+    ),
+  );
+
+const uiDist = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css")));
+let browser: Browser;
+let css: string;
+let fonts: string;
+let harness: Map<string, ArrayBuffer>;
+beforeAll(async () => {
+  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", new URL("../../../../cloud/", import.meta.url).pathname))).default;
+  const build = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../../styles.css")], plugins: [tailwind] });
+  if (!build.success) throw new AggregateError(build.logs, "Could not compile the global stylesheet.");
+  css =
+    (await build.outputs[0]!.text()) +
+    (await Bun.file(resolve(import.meta.dir, "../../../../ui/src/v2/v2.css")).text()) +
+    (await Bun.file(resolve(import.meta.dir, "../../styles/start.port.css")).text());
+  fonts =
+    (await Bun.file(resolve(uiDist, "onest.css")).text()).replaceAll("./fonts/", "https://files.test/fonts/") +
+    (await Bun.file(resolve(uiDist, "tabler.css")).text()).replace(/\.\/(tabler-icons-[\w-]+\.woff2)(\?[^)]*)?/, "https://files.test/$1");
+  // the island in the browser, for the tree that loads its folders when a storage opens
+  const ui = resolve(import.meta.dir, "../../../../ui");
+  const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
+  const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
+  const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
+  const built = await Bun.build({
+    entrypoints: [resolve(import.meta.dir, "FilesStart.browser-harness.tsx")],
+    target: "browser",
+    format: "esm",
+    splitting: true,
+    naming: { entry: "entry.js", chunk: "chunk-[hash].js" },
+    plugins: [
+      {
+        name: "files-start-harness",
+        setup(builder) {
+          builder.onLoad({ filter: /\.tsx$/ }, async ({ path }) => {
+            const result = await transformAsync(await Bun.file(path).text(), {
+              filename: path,
+              babelrc: false,
+              configFile: false,
+              presets: [typescript, [solid, { generate: "dom", hydratable: false }]],
+            });
+            return { contents: result.code, loader: "js" };
+          });
+        },
+      },
+    ],
+  });
+  if (!built.success) throw new AggregateError(built.logs, "Files start harness build failed");
+  harness = new Map(await Promise.all(built.outputs.map(async (asset) => [basename(asset.path), await asset.arrayBuffer()] as const)));
+  browser = await launchBrowser();
+}, 120_000);
+afterAll(async () => {
+  await browser?.close();
+  for (const spy of spies) spy.mockRestore();
+});
+
+const open = async (state: string, width: number, height: number) => {
+  const response = await server.request(`/app/filesv2?state=${state}`, { headers: { "accept-language": "de" } });
+  expect(response.status).toBe(200);
+  const html = await new HTMLRewriter()
+    .on("script", { element: (element) => void element.remove() })
+    .transform(response)
+    .text();
+  const phone = width < 600;
+  const context = await browser.newContext({ viewport: { width, height }, isMobile: phone, hasTouch: phone });
+  const page = await context.newPage();
+  const errors = pageErrors(page);
+  await page.route("https://files.test/**", async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname;
+    if (path === "/app/filesv2") return route.fulfill({ contentType: "text/html", body: html });
+    if (path.startsWith("/harness/")) {
+      const asset = harness.get(path.slice("/harness/".length));
+      return asset ? route.fulfill({ contentType: "application/javascript", body: Buffer.from(asset) }) : route.fulfill({ status: 404 });
+    }
+    const entries = path.match(/^\/api\/filesv2\/bases\/([^/]+)\/entries$/);
+    if (entries) {
+      const items = fixtures.folders[`${decodeURIComponent(entries[1]!)}\u0000${url.searchParams.get("path") ?? ""}`] ?? [];
+      return route.fulfill({ contentType: "application/json", body: JSON.stringify({ items, next: null }) });
+    }
+    // the preview service draws stand-ins: a photo as a soft gradient, a page as lines on white
+    const preview = path.match(/^\/api\/filesv2\/bases\/[^/]+\/preview$/);
+    if (preview) return route.fulfill({ contentType: "image/svg+xml", body: standIn(url.searchParams.get("path") ?? "") });
+    if (path === "/branding/logo")
+      return route.fulfill({
+        contentType: "image/svg+xml",
+        body: Buffer.from(await Bun.file(resolve(import.meta.dir, "../../../../cloud/public/logo.svg")).arrayBuffer()),
+      });
+    if (path.startsWith("/fonts/") || path.startsWith("/tabler-icons"))
+      return route.fulfill({ body: Buffer.from(await Bun.file(resolve(uiDist, `.${path}`)).arrayBuffer()) });
+    return route.fulfill({ status: 404, body: "" });
+  });
+  await page.goto("https://files.test/app/filesv2");
+  await page.addStyleTag({ content: css });
+  await page.addStyleTag({ content: fonts });
+  await settled(page);
+  return { page, context, errors };
+};
+/** A stand-in for a preview, drawn from the path: the same file looks the same in every picture. */
+const standIn = (path: string) => {
+  const hue = [...path].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) % 360, 7);
+  if (/\.(jpe?g|png|webp|heic)$/i.test(path))
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240" viewBox="0 0 320 240"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue} 45% 72%)"/><stop offset="1" stop-color="hsl(${(hue + 40) % 360} 35% 38%)"/></linearGradient></defs><rect width="320" height="240" fill="url(#g)"/><circle cx="240" cy="70" r="28" fill="hsl(${hue} 60% 90%)" opacity=".8"/><path d="M0 240 L90 130 L160 200 L220 150 L320 240 Z" fill="hsl(${(hue + 80) % 360} 25% 28%)" opacity=".7"/></svg>`;
+  const lines = Array.from(
+    { length: 9 },
+    (_, index) => `<rect x="36" y="${60 + index * 18}" width="${index % 3 === 2 ? 150 : 248}" height="6" rx="3" fill="#d4d4d8"/>`,
+  ).join("");
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240" viewBox="0 0 320 240"><rect width="320" height="240" fill="#ffffff"/><rect x="36" y="28" width="140" height="12" rx="3" fill="hsl(${hue} 50% 45%)"/>${lines}</svg>`;
+};
+const shoot = async (page: Page, name: string, width: number) => {
+  if (!shots) return;
+  mkdirSync(shots, { recursive: true });
+  await page.screenshot({ path: join(shots, `${name}-light-${width}.png`) });
+};
+
+/** What each state must show, beyond the layout rules. */
+const expectations: Record<string, (page: Page) => Promise<void>> = {
+  zuletzt: async (page) => {
+    await page.getByText("Ansicht Front Eiche.jpg").filter({ visible: true }).first().waitFor({ state: "visible" });
+    // more favorites than the first row: head and link without a number (the exact one is under "Alle")
+    await page.getByText("Alle anzeigen", { exact: true }).filter({ visible: true }).first().waitFor({ state: "visible" });
+    await page.getByText("Gestern").filter({ visible: true }).first().waitFor({ state: "visible" });
+    // the photo, the PDF and the spreadsheet of the favorites show their pictures
+    await page.waitForFunction(
+      () =>
+        [...document.querySelectorAll<HTMLImageElement>(".fz-face > img")].filter((image) => image.complete && image.naturalWidth > 0)
+          .length >= 3,
+    );
+    // what was done: in its column on a wide page, in the one line under the name on the phone
+    const phone = (page.viewportSize()?.width ?? 0) < 600;
+    if (phone) await page.getByText("geöffnet · 10:02 · Küche Lindqvist").first().waitFor({ state: "visible" });
+    else await page.locator(".fz-what", { hasText: "bearbeitet" }).first().waitFor({ state: "visible" });
+    if (!phone) await page.locator(".fz-strip").getByText("+3").waitFor({ state: "visible" });
+  },
+  leer: async (page) => {
+    await page.getByText("Noch keine Favoriten").filter({ visible: true }).first().waitFor({ state: "visible" });
+  },
+  alle: async (page) => {
+    await page.getByText("Weniger anzeigen").filter({ visible: true }).first().waitFor({ state: "visible" });
+    expect(await page.locator(".fz-gh em").first().textContent()).toBe("9");
+  },
+  teilfehler: async (page) => {
+    await page.getByText("Ansicht Front Eiche.jpg").filter({ visible: true }).first().waitFor({ state: "visible" });
+  },
+};
+
+for (const state of Object.keys(expectations))
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+  ] as const)
+    test(`"Zuletzt" keeps the v2 rules at ${width} px (${state})`, async () => {
+      const { page, context, errors } = await open(state, width, height);
+      try {
+        await expectations[state]!(page);
+        await shoot(page, `start-${state}`, width);
+        const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
+        expect({ width, problems: layout.problems }).toEqual({ width, problems: [] });
+        // the column of what others changed gives way on a narrow page, and the list keeps its width
+        await page.locator(".fz-side").waitFor({ state: width >= 1280 ? "visible" : "hidden" });
+        // the first row beside "Alle 9 anzeigen" shows two rows of two on the phone; all favorites show every one,
+        // also the one that stands alone in its row
+        const tiles = page.locator(".fz-tile");
+        const shown = await tiles.evaluateAll((all) => all.filter((tile) => (tile as HTMLElement).offsetParent !== null).length);
+        const held = await tiles.count();
+        const firstRow = (await page.locator(".fz-tiles[data-first-row]").count()) > 0;
+        expect(shown).toBe(firstRow && width < 600 ? 4 : held);
+        if (state === "alle") expect({ firstRow, held, shown }).toEqual({ firstRow: false, held: 9, shown: 9 });
+        if (state === "zuletzt") expect(firstRow).toBe(true);
+        const list = await page.locator(".fz-page > .fz").first().boundingBox();
+        expect(list!.width).toBeGreaterThan(width < 600 ? 340 : 700);
+        // nothing reaches past the screen's edge
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+/** What the trash and the shares must show (images 19 and 18), beyond the layout rules. */
+const pageExpectations: Record<string, (page: Page, width: number) => Promise<void>> = {
+  papierkorb: async (page, width) => {
+    await page.getByText("Papierkorb von Werkstatt").first().waitFor({ state: "visible" });
+    await page.getByText("Alter Entwurf.pdf").filter({ visible: true }).first().waitFor({ state: "visible" });
+    await page.getByText("Noch unbestätigt").filter({ visible: true }).first().waitFor({ state: "visible" });
+    if (width >= 600) {
+      await page.getByText("6 Einträge · bleiben, bis die Administration leert").first().waitFor({ state: "visible" });
+      expect(await page.getByRole("button", { name: "Alter Entwurf.pdf wiederherstellen" }).count()).toBe(1);
+    }
+  },
+  "papierkorb-leer": async (page) => {
+    await page.getByText("Der Papierkorb dieser Ablage ist leer.", { exact: false }).first().waitFor({ state: "visible" });
+  },
+  freigaben: async (page, width) => {
+    await page.getByText("Front für Kundin").filter({ visible: true }).first().waitFor({ state: "visible" });
+    if (width >= 600) await page.getByText("2 laufen in 3 Tagen ab").first().waitFor({ state: "visible" });
+    // the ended links stand under their own tab
+    expect(await page.getByText("Aufmaß für Monteur").filter({ visible: true }).count()).toBe(0);
+    // every row keeps its "…" and a link with a password its lock, on the phone too
+    await page.getByRole("button", { name: "Weitere Aktionen für Front für Kundin" }).first().waitFor({ state: "visible" });
+    await page.locator('[aria-label="Mit Passwort geschützt"]').filter({ visible: true }).first().waitFor({ state: "visible" });
+  },
+  "freigabe-offen": async (page) => {
+    await page.getByText("Notiz für Besucher").filter({ visible: true }).first().waitFor({ state: "visible" });
+    await page.getByText("3 aus 2 Netzen").filter({ visible: true }).first().waitFor({ state: "visible" });
+    await page.getByRole("button", { name: "Widerrufen" }).first().waitFor({ state: "visible" });
+  },
+  "freigaben-beendet": async (page) => {
+    await page.getByText("Aufmaß für Monteur").filter({ visible: true }).first().waitFor({ state: "visible" });
+    expect(await page.getByText("Front für Kundin").filter({ visible: true }).count()).toBe(0);
+  },
+};
+
+for (const state of Object.keys(pageExpectations))
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+  ] as const)
+    test(`the trash and the shares keep the v2 rules at ${width} px (${state})`, async () => {
+      const { page, context, errors } = await open(state, width, height);
+      try {
+        await pageExpectations[state]!(page, width);
+        await shoot(page, `page-${state}`, width);
+        const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
+        expect({ width, problems: layout.problems }).toEqual({ width, problems: [] });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+// a window lower than the open link, so its page scrolls: its head goes with it, and wide its line stays
+for (const [width, height] of [
+  [1440, 560],
+  [390, 640],
+] as const)
+  test(`an open link's head scrolls away with its page at ${width} px, and wide its line stays`, async () => {
+    const { page, context, errors } = await open("freigabe-lang", width, height);
+    try {
+      await page.addScriptTag({ url: "https://files.test/harness/entry.js", type: "module" });
+      await page.waitForFunction(() => typeof window.mountFilesShares === "function");
+      await page.evaluate(() => {
+        const workspace = document.querySelector<HTMLElement>("[data-k2-workspace]")!;
+        window.mountFilesShares(workspace.parentElement!, "freigabe-lang");
+      });
+      const pane = page.locator(".k2-pane[data-detail][data-head-scrolls]");
+      await page.locator(".k2-pane[data-detail][data-head-watched]").waitFor({ state: "attached" });
+      await settled(page);
+      await shoot(page, "freigabe-kopf", width);
+      await pane.locator(":scope > .k2-scroll").evaluate((column) => column.scrollTo(0, column.scrollHeight));
+      // wide the line comes; on the phone the head goes whole and no line comes (@k2b/ui Pane headScrolls)
+      if (width === 390) {
+        await page.waitForFunction(() => {
+          const pane = document.querySelector(".k2-pane[data-detail]")!;
+          const column = pane.querySelector(":scope > .k2-scroll")!.getBoundingClientRect();
+          return pane.querySelector(".k2-ohead")!.getBoundingClientRect().bottom <= column.top + 1;
+        });
+        expect(await pane.getAttribute("data-head-rolled")).toBeNull();
+      } else await page.locator(".k2-pane[data-detail][data-head-rolled]").waitFor({ state: "attached" });
+      await settled(page);
+      const where = await pane.evaluate((element) => {
+        const column = element.querySelector(":scope > .k2-scroll")!;
+        const name = element.querySelector(".k2-ohead-line-name")!.getBoundingClientRect();
+        return {
+          // the page itself scrolled, and its head went with it, out of the column's sight
+          scrolled: column.scrollTop > 0,
+          gone: element.querySelector(".k2-ohead")!.getBoundingClientRect().bottom <= column.getBoundingClientRect().top + 1,
+          // the line with the name is what stands on top at its name
+          line: Boolean(document.elementFromPoint(name.left + name.width / 2, name.top + name.height / 2)?.closest(".k2-ohead-line")),
+        };
+      });
+      // the phone's bar stays the way back, and no line comes there (no name to find on top)
+      expect(width === 390 ? { ...where, line: true } : where).toEqual({ scrolled: true, gone: true, line: true });
+      // the revoke stays in reach: scrolled back up, it is there again
+      await pane.locator(":scope > .k2-scroll").evaluate((column) => column.scrollTo(0, 0));
+      await page.getByRole("button", { name: "Widerrufen" }).first().waitFor({ state: "visible" });
+      await pane.locator(":scope > .k2-scroll").evaluate((column) => column.scrollTo(0, column.scrollHeight));
+      await settled(page);
+      await shoot(page, "freigabe-gerollt", width);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+test("a storage of the sidebar opens its folders, and a folder its own, with the island running", async () => {
+  const { page, context, errors } = await open("zuletzt", 1440, 900);
+  try {
+    await page.addScriptTag({ url: "https://files.test/harness/entry.js", type: "module" });
+    await page.waitForFunction(() => typeof window.mountFilesStart === "function");
+    await page.evaluate(() => {
+      const workspace = document.querySelector<HTMLElement>("[data-k2-workspace]")!;
+      window.mountFilesStart(workspace.parentElement!, "zuletzt");
+    });
+    const tree = page.getByRole("tree");
+    await tree.getByRole("treeitem", { name: "Werkstatt" }).focus();
+    await page.keyboard.press("ArrowRight");
+    await tree.getByRole("treeitem", { name: "Projekte" }).waitFor({ state: "visible" });
+    await tree.getByRole("treeitem", { name: "Projekte" }).focus();
+    await page.keyboard.press("ArrowRight");
+    await tree.getByRole("treeitem", { name: "Küche Lindqvist" }).waitFor({ state: "visible" });
+    await settled(page);
+    await shoot(page, "start-baum", 1440);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+test("the search of Files stands beside Neu at the top of the sidebar", async () => {
+  const { page, context, errors } = await open(Object.keys(expectations)[0]!, 1440, 900);
+  try {
+    await settled(page);
+    // #5191: the search is a symbol beside the main action at the top of the sidebar, not an entry of its list
+    const nav = page.locator('[data-k2-part="Nav"]');
+    expect(await nav.locator(".k2-nav-title").getByRole("button", { name: "Dateien suchen", exact: true }).count()).toBe(1);
+    expect(await nav.getByText("Dateien suchen", { exact: true }).count()).toBe(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);

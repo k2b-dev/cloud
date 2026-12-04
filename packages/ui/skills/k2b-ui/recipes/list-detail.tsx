@@ -25,6 +25,7 @@ export default function SourcesScreen(props: Props) {
       detailEmpty={{ icon: "activity", text: "Keine Quelle ausgewählt" }}
       sidebar={
         <Nav
+          primary={{ label: "Neue Quelle", icon: "plus" }}
           title="Pulse"
           icon="activity"
           groups={[
@@ -47,11 +48,6 @@ export default function SourcesScreen(props: Props) {
                 { label: "Gestört", count: 1 },
               ]}
             />
-          }
-          end={
-            <Button variant="primary" icon="plus">
-              Neue Quelle
-            </Button>
           }
         />
       }
@@ -116,12 +112,25 @@ function SourceDetail(props: { source: Source }) {
         <Facts
           items={[
             { label: "Art", value: open.kind },
-            { label: "Zustand", value: <Chip status={open.state}>{stateLabel[open.state]}</Chip> },
+            {
+              label: "Zustand",
+              // a state on its own is a dot and its word; OK asks for nothing and stays grey (a chip with a ground keeps its green)
+              value: (
+                <Chip status={open.state === "ok" ? "neutral" : open.state} quiet>
+                  {stateLabel[open.state]}
+                </Chip>
+              ),
+            },
             { label: "Schlüssel", value: "pk_7f3a…c21", copy: "pk_7f3a9be0c21" },
           ]}
         />
       </Section>
-      <Section icon="list" title="Letzte Ereignisse" count={2} more={{ label: "Alle Ereignisse", forward: true }}>
+      <Section
+        icon="list"
+        title="Letzte Ereignisse"
+        count={2}
+        more={{ label: "Alle Ereignisse", href: `/sources/${open.id}/events`, forward: true }}
+      >
         <Row icon="alert-circle" lines={["Zeitüberschreitung", "nach 30 s"]} time="gestern" />
         <Row icon="check" lines={["38 Ereignisse angenommen"]} time="Mo." />
       </Section>

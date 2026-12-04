@@ -6,7 +6,7 @@ import { createDomTestHarness } from "../../../../../../ui/test/dom";
 import { answerTreeLevels, bookNavigationState } from "../sidebar/sidebar-tree.test-fixture";
 import { dispatchWorkspaceEvent } from "../sidebar/workspace-events";
 import type { BookNavigatorProps, BookTreeNode } from "./BookNavigator.island";
-import { BOOK_SNAPSHOT_EVENT, type BookMetadata, type BookSnapshot } from "./book-state";
+import { BOOK_PAGER_EVENT, BOOK_SNAPSHOT_EVENT, type BookMetadata, type BookPagerDetail, type BookSnapshot } from "./book-state";
 
 const tree: BookTreeNode[] = [
   { id: "note01", title: "Guide", children: [{ id: "note02", title: "Setup", children: [] }] },
@@ -34,7 +34,10 @@ describe("Book navigation tree", () => {
   }
 
   // The reading shell as the page renders it: the tree and the controller share one document click path.
-  const mount = async (selectedNoteId: string, options: Partial<Pick<BookNavigatorProps, "canWrite" | "locked" | "currentHref">> = {}) => {
+  const mount = async (
+    selectedNoteId: string,
+    options: Partial<Pick<BookNavigatorProps, "canWrite" | "locked" | "currentHref" | "navigation">> = {},
+  ) => {
     const dom = createDomTestHarness();
     // Solid binds delegated events to the document that existed at first import.
     delegateEvents(["click", "keydown"], dom.document);
@@ -48,7 +51,7 @@ describe("Book navigation tree", () => {
     const globals = ["HTMLInputElement", "HTMLFormElement", "FormData", "CSS", "PointerEvent"] as const;
     const previous = globals.map((key) => Object.getOwnPropertyDescriptor(globalThis, key));
     globals.forEach((key) => Object.defineProperty(globalThis, key, { configurable: true, writable: true, value: dom.window[key] }));
-    dom.root.innerHTML = `<div class="notebook-book-shell"><div id="navigator"></div><div class="notebook-book-main">
+    dom.root.innerHTML = `<div data-k2-workspace=""><div id="navigator"></div><div class="notebook-book-main">
       <article id="notebook-book-content" tabindex="-1"><h1>${selectedNoteId}</h1></article><div id="controller"></div></div></div>`;
     const requests: Array<{ href: string; resolve: (value: Response) => void }> = [];
     let currentTree = tree;
@@ -63,7 +66,7 @@ describe("Book navigation tree", () => {
       { preconnect: originalFetch.preconnect },
     );
     const { default: BookNavigator } = await import("./BookNavigator.island");
-    const { default: BookController } = await import("./BookController.island");
+    const { default: BookController } = await import("./BookController");
     const disposeNavigator = render(
       () =>
         createComponent(BookNavigator, {
@@ -74,7 +77,7 @@ describe("Book navigation tree", () => {
           currentHref: initial.href,
           canWrite: initial.canWrite,
           locked: initial.locked,
-          navigation: bookNavigationState(tree, selectedNoteId),
+          navigation: options.navigation ?? bookNavigationState(tree, selectedNoteId),
           tags: [],
           navigationHidden: false,
         }),
@@ -227,9 +230,9 @@ describe("Book navigation tree", () => {
     }
   });
 
-  test("Links returns to the page a snapshot opened without a note, such as tag results", async () => {
+  test("Links returns to the page a snapshot opened without a note, such as the notebook root", async () => {
     const app = await mount("note01", { currentHref });
-    const tagHref = "/app/notebooks/book01/tags/guide?mode=book&search=x&page=2";
+    const tagHref = "/app/notebooks/book01?mode=book";
     try {
       window.dispatchEvent(
         new CustomEvent<BookMetadata>(BOOK_SNAPSHOT_EVENT, { detail: { ...snapshot("note01"), href: tagHref, selectedNoteId: null } }),
@@ -320,6 +323,32 @@ describe("Book navigation tree", () => {
       expect(app.item("note01").getAttribute("aria-selected")).toBe("true");
       expect(app.expanded("note01")).toBe("false");
     } finally {
+      app.cleanup();
+    }
+  });
+
+  test("a page opened in place gets its way on from the navigation, which loads its sub-pages without unfolding them", async () => {
+    const places: BookPagerDetail[] = [];
+    const listen = (event: Event) => places.push((event as CustomEvent<BookPagerDetail>).detail);
+    // the page arrives without Guide's sub-pages, as a page that is not on the way to it does
+    const arrived = bookNavigationState(tree, "note03");
+    const app = await mount("note03", {
+      navigation: { ...arrived, levels: arrived.levels.filter((level) => level.parentId !== "note01") },
+    });
+    window.addEventListener(BOOK_PAGER_EVENT, listen);
+    try {
+      click(app.label("note01"));
+      await flush();
+      app.requests[0]!.resolve(Response.json(snapshot("note01")));
+      await flush();
+      // Guide is the first chapter of two; its way on is its first sub-page, though its branch stays folded
+      expect(places.at(-1)).toEqual({
+        selectedNoteId: "note01",
+        pager: { chapter: 1, chapters: 2, previous: null, next: { id: "note02", title: "Setup" } },
+      });
+      expect(app.expanded("note01")).toBe("false");
+    } finally {
+      window.removeEventListener(BOOK_PAGER_EVENT, listen);
       app.cleanup();
     }
   });

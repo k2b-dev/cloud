@@ -1,4 +1,5 @@
 import { createMemo, For, type JSX, Show } from "solid-js";
+import { cssColor } from "../internal/color";
 import { useUiMessages } from "../intl/messages";
 import type { ButtonVariant } from "./Button";
 import Dropdown, { type DropdownItem } from "./Dropdown";
@@ -64,7 +65,10 @@ export type FilterChipProps = {
 export function FilterChip(props: FilterChipProps): JSX.Element {
   const messages = useUiMessages();
   const filterMessages = useFilterMessages();
-  const selectedValues = createMemo(() => new Set(props.value));
+  // read by the menu's actions too: once here, as an owner's memo, since a value written as a condition makes a memo on
+  // every read outside one
+  const chosen = createMemo(() => props.value);
+  const selectedValues = createMemo(() => new Set(chosen()));
   const selectedOptions = createMemo(() =>
     props.options.flatMap((section) => section.options).filter((option) => selectedValues().has(option.value)),
   );
@@ -78,23 +82,23 @@ export function FilterChip(props: FilterChipProps): JSX.Element {
   });
   const hasDefault = () => (props.defaultValue?.length ?? 0) > 0;
   const selected = (value: string) => selectedValues().has(value);
-  const active = () => props.isActive ?? props.value.length > 0;
+  const active = () => props.isActive ?? chosen().length > 0;
   const namedValue = () => (props.showValue && !props.iconOnly && active() ? selectedOptions()[0] : undefined);
   const triggerLabel = () => {
     const first = namedValue();
     if (!first) return props.label;
-    return `${props.label}: ${first.label}${props.value.length > 1 ? ` +${props.value.length - 1}` : ""}`;
+    return `${props.label}: ${first.label}${chosen().length > 1 ? ` +${chosen().length - 1}` : ""}`;
   };
   const atDefault = () => {
     if (!props.defaultValue) return false;
-    const current = props.value;
+    const current = chosen();
     return current.length === props.defaultValue.length && current.every((value) => defaultValues().has(value));
   };
   const emit = (value: string[]) => props.onValueChange(value);
   const toggle = (value: string) => {
     const section = sectionByValue().get(value);
     if (!section) return;
-    const current = props.value;
+    const current = chosen();
     if (section.multiple) {
       emit(selected(value) ? current.filter((entry) => entry !== value) : [...current, value]);
       return;
@@ -106,7 +110,7 @@ export function FilterChip(props: FilterChipProps): JSX.Element {
     emit(selected(value) ? otherValues : [...otherValues, value]);
   };
   const reset = () => emit(props.defaultValue ? [...props.defaultValue] : []);
-  const showReset = () => (hasDefault() && !atDefault()) || (!hasDefault() && props.value.length > 0);
+  const showReset = () => (hasDefault() && !atDefault()) || (!hasDefault() && chosen().length > 0);
   const swatches = createMemo(() =>
     props.swatches && !props.iconOnly
       ? selectedOptions()
@@ -115,13 +119,13 @@ export function FilterChip(props: FilterChipProps): JSX.Element {
       : [],
   );
   const onlyValue = (value: string) => {
-    const kept = props.value.filter((entry) => !sectionByValue().get(entry)?.multiple);
+    const kept = chosen().filter((entry) => !sectionByValue().get(entry)?.multiple);
     emit([...kept, value]);
   };
   const toggleSection = (section: FilterChipSection) => {
     const values = section.options.map((option) => option.value);
     const all = values.every((value) => selected(value));
-    const others = props.value.filter((entry) => !values.includes(entry));
+    const others = chosen().filter((entry) => !values.includes(entry));
     emit(all ? others : [...others, ...values]);
   };
   const optionItems = createMemo<DropdownItem[]>(() => {
@@ -129,7 +133,7 @@ export function FilterChip(props: FilterChipProps): JSX.Element {
     for (const section of props.options) {
       const items = section.options.map((option) => ({
         action: () => toggle(option.value),
-        checked: () => props.value.includes(option.value),
+        checked: () => chosen().includes(option.value),
         choice: section.multiple ? ("checkbox" as const) : ("radio" as const),
         class: "k2b-filter-chip__option",
         closeOnSelect: false,
@@ -205,21 +209,25 @@ export function FilterChip(props: FilterChipProps): JSX.Element {
       >
         <Show when={swatches().length > 0} fallback={<i class={props.icon} aria-hidden="true" />}>
           <span class="k2b-filter-chip__swatches" aria-hidden="true">
-            <For each={swatches()}>{(color) => <span class="k2b-filter-chip__dot" style={{ "--k2b-filter-color": color }} />}</For>
+            <For each={swatches()}>
+              {(color) => <span class="k2b-filter-chip__dot" style={{ "--k2b-filter-color": cssColor(color) }} />}
+            </For>
           </span>
         </Show>
         <Show when={!props.iconOnly}>
           <span class="k2b-filter-chip__label">
             {props.label}
-            <Show when={namedValue()} fallback={<Show when={!hasDefault() && props.value.length > 0}>{` (${props.value.length})`}</Show>}>
+            <Show when={namedValue()} fallback={<Show when={!hasDefault() && chosen().length > 0}>{` (${chosen().length})`}</Show>}>
               {(first) => (
                 <span class="k2b-filter-chip__value">
                   :{" "}
                   <Show when={first().color}>
-                    {(color) => <span class="k2b-filter-chip__dot" style={{ "--k2b-filter-color": color() }} aria-hidden="true" />}
+                    {(color) => (
+                      <span class="k2b-filter-chip__dot" style={{ "--k2b-filter-color": cssColor(color()) }} aria-hidden="true" />
+                    )}
                   </Show>
                   {first().label}
-                  <Show when={props.value.length > 1}>{` +${props.value.length - 1}`}</Show>
+                  <Show when={chosen().length > 1}>{` +${chosen().length - 1}`}</Show>
                 </span>
               )}
             </Show>

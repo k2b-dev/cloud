@@ -1,6 +1,13 @@
-import { type AuthContext, getLocale, getTimeZone, REQUEST_IDLE_TIMEOUT_SECONDS, setRequestTimeout } from "@k2b/cloud/server";
+import {
+  type AuthContext,
+  getLocale,
+  getTimeZone,
+  getUserBackedActor,
+  REQUEST_IDLE_TIMEOUT_SECONDS,
+  setRequestTimeout,
+} from "@k2b/cloud/server";
 import { AccountIdentityError } from "@k2b/cloud/services";
-import { hintOpen, Layout, markHintSeen } from "@k2b/cloud/ssr";
+import { Layout } from "@k2b/cloud/ssr";
 import { FilegateError } from "@k2b/filegate";
 import type { Context } from "hono";
 import { filegateErrorCode } from "../api/filegate-error";
@@ -13,14 +20,20 @@ import { SEARCH_REQUEST_SECONDS } from "../service/search";
 import { browserMessages } from "./browser-messages";
 import { browseOptions, parsePreferences, viewFor } from "./browser-preferences";
 import { directoryPageCount, directoryPages } from "./directory-pages";
-import { RECENT_MOVED_HINT, SELECTION_PILL_HINT } from "./hints";
 import { activityRequest, itemHistoryRequest, itemHistorySource, movedEntry } from "./history-requests";
 import { filesMessages } from "./messages";
 import { filesPageScope } from "./page-scope";
 import { FAVORITES_PREVIEW } from "./StorageOverview";
 import { searchRequest, searchState } from "./search-state";
+import FilesShares from "./shares/FilesShares.island";
+import { loadShares } from "./shares/shares-page";
+import FilesStart from "./start/FilesStart.island";
+import { startMessages } from "./start/start-messages";
+import { loadStart } from "./start/start-page";
 import { snapshotTitle } from "./trail";
-import { activityUrl, filesUrl, parseActivityFilters, showsOverview } from "./urls";
+import FilesTrash from "./trash/FilesTrash.island";
+import { loadTrash } from "./trash/trash-page";
+import { activityUrl, filesUrl, parseActivityFilters, showsOverview, showsStart, startRedirect, v2View } from "./urls";
 import Workspace from "./Workspace.island";
 import type { DirectoryView, WorkspaceSnapshot } from "./workspace-state";
 
@@ -64,6 +77,78 @@ export default ssr<AuthContext>(async (c) => {
   const view = c.req.query("view");
   // Recent became Activity's "Me" (08.11.2026); old links and bookmarks keep working.
   if (view === "recent") return c.redirect(activityUrl({ actor: "me" }));
+  // The favorites page became the first row of "Zuletzt" (02.12.2026), and an unknown view leads to the address
+  // without it; the old overview is never drawn again.
+  const leap = startRedirect(new URL(c.req.url).searchParams);
+  if (leap) return c.redirect(leap);
+  // "Zuletzt" is the start of Files on @k2b/ui v2; a page that cannot read the storages falls back to the old one,
+  // which says why.
+  if (showsStart(new URL(c.req.url).searchParams)) {
+    const start = await loadStart(requestCall(c), {
+      now: new Date().toISOString(),
+      timeZone: getTimeZone(c),
+      self: getUserBackedActor(c)?.id ?? null,
+      allFavorites: c.req.query("favorites") === "all",
+    }).catch(() => null);
+    if (start)
+      return () => (
+        // the phone head names the page ("Zuletzt"), as the mockup does; the sidebar names the app
+        <Layout
+          c={c}
+          fullWidth
+          fullPage
+          ui="v2"
+          headTitle="page"
+          title={[{ title: t.files }, { title: startMessages.resolve([getLocale(c)]).t.recent }]}
+        >
+          <FilesStart {...start} />
+        </Layout>
+      );
+  }
+  // the trash and the shares are v2 pages of their own, with the same fallback
+  const v2Page = v2View(new URL(c.req.url).searchParams);
+  if (v2Page === "trash") {
+    const trashed = await loadTrash(requestCall(c), {
+      baseId: requestedBase ?? null,
+      now: new Date().toISOString(),
+      timeZone: getTimeZone(c),
+    }).catch(() => null);
+    if (trashed)
+      return () => (
+        <Layout
+          c={c}
+          fullWidth
+          fullPage
+          ui="v2"
+          headTitle="page"
+          title={[{ title: t.files }, { title: startMessages.resolve([getLocale(c)]).t.trash }]}
+        >
+          <FilesTrash {...trashed} />
+        </Layout>
+      );
+  }
+  if (v2Page === "shares") {
+    const shared = await loadShares(requestCall(c), {
+      tab: c.req.query("tab") === "ended" ? "ended" : "active",
+      open: c.req.query("share") ?? null,
+      q: c.req.query("q") ?? "",
+      now: new Date().toISOString(),
+      timeZone: getTimeZone(c),
+    }).catch(() => null);
+    if (shared)
+      return () => (
+        <Layout
+          c={c}
+          fullWidth
+          fullPage
+          ui="v2"
+          headTitle="page"
+          title={[{ title: t.files }, { title: startMessages.resolve([getLocale(c)]).t.shares }]}
+        >
+          <FilesShares {...shared} />
+        </Layout>
+      );
+  }
   const activityFilters = view === "activity" ? parseActivityFilters(new URL(c.req.url).searchParams) : undefined;
   if (activityFilters === null) return ssr.error(c, 400);
   const trashView = view === "trash";
@@ -180,12 +265,6 @@ export default ssr<AuthContext>(async (c) => {
       initial.errorCode = error.status === 404 ? "not_found" : "unavailable";
     } else throw error;
   }
-  // Opening "Me" is using the new place, which counts as having seen the hint.
-  const selectionPill = hintOpen(c, SELECTION_PILL_HINT, { allowed: true });
-  if (activityFilters?.actor === "me") {
-    markHintSeen(c, RECENT_MOVED_HINT);
-    initial.hints = { selectionPill };
-  } else initial.hints = { recentMoved: hintOpen(c, RECENT_MOVED_HINT, { allowed: true }), selectionPill };
   const locale = getLocale(c);
   const title = snapshotTitle(initial, t.files, browserMessages.resolve([locale]).t, locale);
   const scope = filesPageScope(initial) ?? undefined;

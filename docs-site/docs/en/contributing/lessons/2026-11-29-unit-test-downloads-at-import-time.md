@@ -1,0 +1,6 @@
+### A unit shard failed when DATEV's server was slow, in pull requests that did not touch stdlib
+
+- **What happened:** Unit shards failed with `# Unhandled error between tests` and `TimeoutError: The operation timed out.` in the `src/finance/datev-xml.test.ts` group. No test of that file ran. The pull requests did not change `packages/stdlib` (#4562).
+- **Root cause:** `datev-xml.test.ts` awaited `ensureDatevXmlFixtures()` at its top level. That call downloads DATEV's archives from `developer.datev.de` with a 60-second timeout. The unit job has no cache of them, so every unit run depended on that host.
+- **Error class:** A test file that downloads while it loads. Every run then depends on an external host, and when the host is slow the file fails as a whole, without a failing test.
+- **Guard:** The `import-time-downloads` rule reports a test file whose top-level `await` calls `fetch` or a function from a module that calls `fetch`. The shared integration gate, which probes only configured `CLOUD_TEST_*` targets, is exempt. The test now reads the cache through `scripts/datev-xml-cache.ts`, which never downloads. While that cache is empty, the 24 tests that need DATEV's files are skipped, and the run prints the reason. The `stdlib` job downloads first and runs the file with `STDLIB_DATEV_XML_FIXTURES=required`.

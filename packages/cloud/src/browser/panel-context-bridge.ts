@@ -5,8 +5,6 @@ export const PAGE_CONTEXT_COLLECT = "cloud.page-context.collect";
 export const PAGE_CONTEXT_CHANGED = "cloud.page-context.changed";
 export const PANEL_CONTEXT_CHANGED = "cloud.panel.context.changed";
 export const PANEL_CONTEXT_ELEMENT = "cloud-panel-context";
-export const PANEL_SHORTCUTS_ELEMENT = "cloud-panel-shortcuts";
-export const PANEL_SHORTCUTS_CHANGED = "cloud.panel.shortcuts.changed";
 /** Null explicitly clears the server scope while this publication is active. */
 export type PageContextSource = { scope?: CloudResourceRef | null };
 export type PageContextCollection = { sources: PageContextSource[] };

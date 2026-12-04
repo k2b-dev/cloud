@@ -84,6 +84,7 @@ describe("Core Code data contracts", () => {
       "code.chat_binding.read",
       "code.event.catchup.read",
       "code.list",
+      "code.owner.pages",
       "code.policy.effective",
       "code.policy.preview",
       "code.policy.read",
@@ -91,6 +92,7 @@ describe("Core Code data contracts", () => {
       "code.readable",
       "code.resource.read",
       "code.run.count",
+      "code.run.days",
       "code.run.entries",
       "code.run.list",
       "code.run.read",
@@ -125,6 +127,7 @@ describe("Core Code data contracts", () => {
         "code.version.approve",
         "code.version.reject",
         "code.version.request_changes",
+        "code.version.revoke",
         "code.version.submit",
       ].map((id) => ({ id, code: false })),
     );

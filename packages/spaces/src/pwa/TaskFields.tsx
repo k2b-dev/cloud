@@ -1,5 +1,6 @@
 import { CloudAvatar } from "@k2b/cloud/account/ui";
 import type { DateContext } from "@k2b/stdlib";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import {
   Button,
   DateTimePicker,
@@ -15,6 +16,7 @@ import {
 } from "@k2b/ui";
 import { createEffect, createSignal, For, type JSX, on, onCleanup, Show } from "solid-js";
 import type { SpaceItemAssignee } from "@/contracts";
+import { hexColor } from "@/frontend/lib/color";
 import { DEADLINE_DEFAULT_TIME, deadlinePresets } from "../frontend/[id]/_components/shared/item-form/date";
 import { spaceMessages } from "../frontend/[id]/messages";
 import { createRetryToasts } from "../frontend/lib/feedback";
@@ -250,7 +252,7 @@ export function TaskProps(props: Props) {
     <Show when={status()} fallback={<Skeleton class="spaces-pwa-task__sk spaces-pwa-task__sk--value" />}>
       {(current) => (
         <span class="spaces-pwa-task__inline">
-          <span class="spaces-pwa__dot" style={{ "background-color": current().color }} aria-hidden="true" />
+          <span class="spaces-pwa__dot" style={{ "background-color": hexColor(current().color) }} aria-hidden="true" />
           {current().name}
         </span>
       )}
@@ -465,7 +467,7 @@ export function TitleEditor(props: { task: PwaTask; onDone: () => void; onRefres
         lines={2}
         maxLength={200}
         onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+          if (event.key === "Enter" && !event.shiftKey && !isComposingKey(event)) {
             event.preventDefault();
             submit();
           }

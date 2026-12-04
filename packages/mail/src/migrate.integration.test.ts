@@ -1,13 +1,23 @@
 import { expect, test } from "bun:test";
-import { sql } from "@k2b/cloud";
+import { lazySync, sql } from "@k2b/cloud";
+import { CONCURRENT_INDEX_BUILD_MUTEX_OPTIONS } from "@k2b/cloud/services/concurrent-index";
 import { suiteFor } from "../../../scripts/fixtures/test-infra";
 import { newShortId } from "./lib/short-id";
-import { buildBackfillActivityIndex, buildCommandTargetIndex, buildOptionalSearchIndex, migrate } from "./migrate";
+import { MESSAGE_REPAIR_INDEXES } from "./message-repair-indexes";
+import {
+  buildBackfillActivityIndex,
+  buildCommandTargetIndex,
+  buildMessageRepairIndexes,
+  buildOptionalSearchIndex,
+  migrate,
+} from "./migrate";
 import { migrateSharedDrafts } from "./migrate-shared-drafts";
 import { stopDraftDocumentPruning } from "./service/draft-document-log";
 import { migrateDraftDocumentLogPolicy } from "./service/draft-document-log-policy";
+import { migrateRoomAccessIndexes } from "./service/room-access-events";
 
 const suite = suiteFor("database", "nats");
+const indexBuildMutex = lazySync((sync) => sync.mutex(CONCURRENT_INDEX_BUILD_MUTEX_OPTIONS));
 
 const liveFunctionDefinition = async (): Promise<string> => {
   const [row] = await sql<{ definition: string }[]>`
@@ -66,6 +76,7 @@ suite("mail baseline schema", () => {
       WHERE index_class.oid IN (to_regclass('mail.drafts_source_message_idx'),
         to_regclass('mail.drafts_shared_derived_message_idx')) ORDER BY index_class.relname`;
     await migrate();
+    await migrateRoomAccessIndexes();
     const baseline = await indexes();
     expect(baseline.map(({ oid: _oid, ...shape }) => shape)).toEqual([
       {
@@ -85,8 +96,10 @@ suite("mail baseline schema", () => {
       await sql<{ redundant_index: string | null }[]>`SELECT to_regclass('mail.drafts_shared_source_message_idx') AS redundant_index`,
     ).toEqual([{ redundant_index: null }]);
     await sql`DROP INDEX mail.drafts_shared_derived_message_idx`.simple();
-    // CREATE INDEX CONCURRENTLY would fail here if migrate ran it inside its transaction.
     await migrate();
+    // Migration has completed; optional indexes belong to the background phase.
+    expect(await indexes()).toHaveLength(1);
+    expect(await migrateRoomAccessIndexes()).toBe("built");
     const upgraded = await indexes();
     expect(upgraded.find(({ name }) => name === "drafts_source_message_idx")?.oid).toBe(
       baseline.find(({ name }) => name === "drafts_source_message_idx")?.oid,
@@ -539,6 +552,67 @@ suite("mail baseline schema", () => {
       build.release();
     }
   });
+
+  test("message repair indexes build outside startup and permit writers while an old snapshot holds the build", async () => {
+    await migrate();
+    // Another replica holds the shared Mail build lease.
+    const mutex = indexBuildMutex();
+    const otherBuild = await mutex.acquire({ resource: "mail:indexes" });
+    if (!otherBuild) throw new Error("Missing fixture index-build lease");
+    try {
+      expect(await buildMessageRepairIndexes()).toBe("busy");
+    } finally {
+      await mutex.release(otherBuild);
+    }
+    const snapshot = await sql.reserve();
+    let building: ReturnType<typeof buildMessageRepairIndexes> | undefined;
+    try {
+      await snapshot`BEGIN ISOLATION LEVEL REPEATABLE READ`.simple();
+      await snapshot`SELECT 1`.simple();
+      building = buildMessageRepairIndexes();
+      const deadline = Date.now() + 10_000;
+      let waiting = false;
+      while (Date.now() < deadline) {
+        const [progress] = await sql<{ waiting: boolean }[]>`SELECT EXISTS (
+          SELECT 1 FROM pg_stat_progress_create_index
+          WHERE relid = 'mail.message_contents'::regclass AND phase = 'waiting for old snapshots'
+        ) AS waiting`;
+        if (progress?.waiting) {
+          waiting = true;
+          break;
+        }
+        await Bun.sleep(25);
+      }
+      expect(waiting).toBe(true);
+      await sql.begin(async (tx) => {
+        await tx`SET LOCAL lock_timeout = '2s'`.simple();
+        // The lock every INSERT/UPDATE needs must stay available during construction.
+        await tx`LOCK TABLE mail.message_contents IN ROW EXCLUSIVE MODE`.simple();
+      });
+      const started = performance.now();
+      await migrate();
+      expect(performance.now() - started).toBeLessThan(5_000);
+    } finally {
+      await snapshot`ROLLBACK`.simple();
+      snapshot.release();
+      await building;
+    }
+    expect(await building).toBe("built");
+    expect(await buildMessageRepairIndexes()).toBe("ready");
+    const otherTableBuild = await mutex.acquire({ resource: "mail:indexes" });
+    if (!otherTableBuild) throw new Error("Missing fixture index-build lease");
+    try {
+      // Valid indexes need no lease and must not defer later startup work as busy.
+      expect(await buildMessageRepairIndexes()).toBe("ready");
+    } finally {
+      await mutex.release(otherTableBuild);
+    }
+    for (const index of MESSAGE_REPAIR_INDEXES) {
+      const [state] = await sql<{ valid: boolean }[]>`SELECT indisvalid AS valid FROM pg_index
+        WHERE indexrelid = to_regclass(${`mail.${index.name}`})`;
+      expect(state?.valid).toBe(true);
+    }
+  }, 30_000);
 
   test("leaves the optional BM25 index to installations with pg_textsearch", async () => {
     const [extension] = await sql<{ installed: boolean }[]>`
@@ -1017,7 +1091,8 @@ suite("mail baseline schema", () => {
     `;
     // Retained domain/retention functions and permanent retirement fences replace the old Undo invalidation hooks;
     // four access-hint functions and twelve narrowly scoped triggers revoke room writers without per-edit queries.
-    expect(shape).toEqual({ extensions: 3, functions: 18, triggers: 49, workflow_ai_table: true });
+    // One more trigger moves the attachment file index with a message's date (attachment-file-index.ts).
+    expect(shape).toEqual({ extensions: 3, functions: 18, triggers: 50, workflow_ai_table: true });
     const accessTriggers = await sql<{ table_name: string; trigger_name: string; enabled: string }[]>`
       SELECT pg_class.relname AS table_name, tgname AS trigger_name, tgenabled AS enabled
       FROM pg_trigger JOIN pg_class ON pg_class.oid = tgrelid

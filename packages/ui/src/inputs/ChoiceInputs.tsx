@@ -1,5 +1,7 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { For, type JSX, Show, splitProps } from "solid-js";
 import { IconButton } from "../actions/Button";
+import { cssColor } from "../internal/color";
 import { createFieldMeta, Field, fieldControlAria } from "../internal/field";
 import type { FieldProps, MaybeAccessor, ValueFieldProps } from "./field-contract";
 import { commitFieldValue, resolveMaybeAccessor } from "./field-contract";
@@ -39,7 +41,7 @@ export function PinInput(props: PinInputProps): JSX.Element {
 
   const handleKeyDown = (index: number, event: KeyboardEvent) => {
     if (props.disabled || props.readOnly) return;
-    if (event.key === "Enter" && props.onSubmit && !event.shiftKey && !event.metaKey) {
+    if (event.key === "Enter" && props.onSubmit && !event.shiftKey && !event.metaKey && !isComposingKey(event)) {
       event.preventDefault();
       props.onSubmit();
     } else if (event.key === "ArrowLeft" && index > 0) {
@@ -275,7 +277,7 @@ export function ColorInput(props: ColorInputProps): JSX.Element {
         <button
           type="button"
           class="k2b-color-input__swatch"
-          style={{ "background-color": currentColor() }}
+          style={{ "background-color": cssColor(currentColor()) }}
           disabled={props.disabled}
           {...fieldControlAria(meta, props)}
           onClick={() => picker?.click()}
@@ -308,7 +310,7 @@ export function ColorInput(props: ColorInputProps): JSX.Element {
           <span
             class="k2b-color-input__swatch"
             data-transparent={isTransparent() ? "true" : undefined}
-            style={isTransparent() ? undefined : { "background-color": currentColor() }}
+            style={isTransparent() ? undefined : { "background-color": cssColor(currentColor()) }}
           />
           <code>{isTransparent() ? "transparent" : currentColor().toUpperCase()}</code>
         </button>

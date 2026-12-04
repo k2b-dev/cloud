@@ -4,6 +4,7 @@ import { CloudResourceRefSchema, ErrorResponseSchema } from "@k2b/cloud/contract
 import {
   auth,
   getLocale,
+  getTimeZone,
   jsonResponse,
   REQUEST_IDLE_TIMEOUT_SECONDS,
   rateLimit,
@@ -52,6 +53,7 @@ import {
   conversationTriageUndoInputSchema,
   conversationTriageUndoResultSchema,
   conversationViewSchema,
+  copyDraftAsNewInputSchema,
   createAttachmentLinkInputSchema,
   createComposeTemplateInputSchema,
   createConversationCommentSchema,
@@ -115,6 +117,7 @@ import {
   senderConversationsPageSchema,
   senderConversationsQuerySchema,
   senderDispositionInputSchema,
+  senderIdentitySchema,
   setComposeSignatureDefaultInputSchema,
   setConversationReminderSchema,
   splitConversationInputSchema,
@@ -212,8 +215,15 @@ import { mailLive } from "../service/live";
 import { mailLiveChannels } from "../service/live-channels";
 import type { AttachmentDownload } from "../service/messages";
 import { discoverMailConfigurations } from "../service/onboarding-discovery";
-import { CountRefreshBusy } from "../service/view-count-cache";
-import { loadMailboxConversationDetail, loadMailboxListView, loadMailboxPageData, resolveWorkspaceRequest } from "../service/workspace";
+import { loadReceivedPerDay } from "../service/received-per-day";
+import { CountRefreshBusy, FIRST_RENDER_COUNT_WAIT_MS } from "../service/view-count-cache";
+import {
+  loadMailboxConversationDetail,
+  loadMailboxListView,
+  loadMailboxPageData,
+  resolveWorkspaceRequest,
+  workspaceRouteCounts,
+} from "../service/workspace";
 import legacyLiveRoutes from "../ws";
 import { projectActivityResult } from "./activity-public";
 import automationExportRoutes from "./automation-export";
@@ -344,7 +354,12 @@ const workspaceRouteQuerySchema = z.object({
   listMode: z.enum(["conversations", "messages"]).default("conversations"),
   /** "keep": the browser already holds the drag's people for this mailbox; the answer then leaves them out (null). */
   dropAssignees: z.enum(["load", "keep"]).default("load"),
+  /**
+   * "load": the mails per day, for the v2 reader when the switch opens no mail; otherwise the answer leaves them out.
+   */
+  receivedPerDay: z.enum(["load", "keep"]).default("keep"),
 });
+const workspaceCountsQuerySchema = z.object({ href: z.string().trim().min(1).max(MAX_MAIL_WORKSPACE_HREF_LENGTH) });
 const attachmentQuerySchema = z.object({
   inline: z
     .enum(["true", "false"])
@@ -426,6 +441,7 @@ const draftRevisionSchema = z.object({
 });
 const draftRecoveryRestoreSchema = draftRevisionSchema.extend({
   leaseToken: z.string().uuid().optional(),
+  asNew: z.boolean().optional(),
 });
 const attachmentUploadQuerySchema = draftRevisionSchema.extend({
   filename: z.string().trim().min(1).max(255),
@@ -525,6 +541,7 @@ const safeAttachmentContentType = (value: string): string =>
     : "application/octet-stream";
 
 const requestContext = (c: Context<MailApiContext>): MailRequestContext => ({
+  signal: c.req.raw.signal,
   actor: c.get("actor"),
   accessSubject: c.get("accessSubject"),
   requestId: c.req.header("x-request-id") ?? null,
@@ -610,13 +627,25 @@ const respondSenderIdentities = <T>(c: Context<MailApiContext>, result: Result<T
   respondPublic(c, result, "senderIdentities");
 const respondDrafts = async <T>(c: Context<MailApiContext>, result: Result<T> | Promise<Result<T>>) => {
   const resolved = await result;
-  if (!resolved.ok && resolved.error.code === "DRAFT_REPLY_BOX_OCCUPIED" && "draftId" in resolved.error)
-    return respond(
-      c,
-      { ok: false, error: localizeMailError(resolved.error, getLocale(c)).message, status: 409, code: resolved.error.code },
-      { errorDetails: { draftId: String(resolved.error.draftId) } },
-    );
-  return respondPublic(c, resolved, "drafts");
+  if (resolved.ok || resolved.error.status !== 409) return respondPublic(c, resolved, "drafts");
+  // A refused write names the draft's current revision (and an occupied reply box its draft and intent)
+  // so a client can reread, update or switch the mode without guessing.
+  const error = resolved.error;
+  const details = {
+    ...(error.code === "DRAFT_REPLY_BOX_OCCUPIED" && "draftId" in error ? { draftId: String(error.draftId) } : {}),
+    ...("revision" in error && typeof error.revision === "number" ? { revision: error.revision } : {}),
+    ...(error.code === "DRAFT_MOVE_NOT_ALLOWED" && "reason" in error && typeof error.reason === "string" ? { reason: error.reason } : {}),
+    ...(error.code === "DRAFT_REPLY_BOX_OCCUPIED" && "intent" in error && typeof error.intent === "string" ? { intent: error.intent } : {}),
+    ...(error.code === "DRAFT_REPLY_BOX_OCCUPIED" && "nextStep" in error && typeof error.nextStep === "string"
+      ? { nextStep: error.nextStep }
+      : {}),
+  };
+  if (Object.keys(details).length === 0) return respondPublic(c, resolved, "drafts");
+  return respond(
+    c,
+    { ok: false, error: localizeMailError(error, getLocale(c)).message, status: 409, code: error.code },
+    { errorDetails: details },
+  );
 };
 const respondDeliveries = <T>(c: Context<MailApiContext>, result: Result<T> | Promise<Result<T>>) => respondPublic(c, result, "deliveries");
 const projectAttachmentLinks = async <T extends AttachmentLink | { link: AttachmentLink } | AttachmentLinkPage>(
@@ -837,7 +866,7 @@ const attachmentDownloadResponse = async (
   c: Context<MailApiContext>,
   result: Result<AttachmentDownload>,
   query: z.infer<typeof attachmentQuerySchema>,
-  assertCurrentAccess?: (blobId: string) => Promise<void>,
+  assertCurrentAccess?: (blobId: string, last: boolean) => Promise<void>,
 ) => {
   if (!result.ok) return respondPublic(c, result);
   const rangeHeader = c.req.header("range");
@@ -891,7 +920,7 @@ const attachmentDownloadResponse = async (
       chunkCount,
       start: selectedRange.start,
       endExclusive: selectedRange.endExclusive,
-      assertCurrentAccess: assertCurrentAccess ? () => assertCurrentAccess(blobId) : undefined,
+      assertCurrentAccess: assertCurrentAccess ? (last) => assertCurrentAccess(blobId, last) : undefined,
     }),
     { status: partial ? 206 : 200, headers },
   );
@@ -943,7 +972,7 @@ const releaseThumbnailSlot = () => {
 export const attachmentThumbnailResponse = async (
   c: Context<MailApiContext>,
   result: Result<AttachmentDownload>,
-  assertCurrentAccess: (blobId: string) => Promise<void>,
+  assertCurrentAccess: (blobId: string, last: boolean) => Promise<void>,
 ) => {
   if (!result.ok) return respondPublic(c, result);
   const attachment = result.data;
@@ -981,9 +1010,9 @@ export const attachmentThumbnailResponse = async (
       ...attachment,
       start: 0,
       endExclusive: attachment.total,
-      assertCurrentAccess: async () => {
+      assertCurrentAccess: async (last) => {
         reading.throwIfAborted();
-        await assertCurrentAccess(attachment.blobId);
+        await assertCurrentAccess(attachment.blobId, last);
       },
     });
     const bytes = await untilAborted(readBoundedBody(source, attachment.total), reading);
@@ -1003,7 +1032,7 @@ export const attachmentThumbnailResponse = async (
     }
     const variant = prepared.variants[0];
     if (!variant) return respondPublic(c, fail(err.badInput("Attachment thumbnail exceeds the size limit")));
-    await assertCurrentAccess(attachment.blobId);
+    await assertCurrentAccess(attachment.blobId, true);
     return new Response(variant.data, {
       headers: { ...cacheHeaders, "Content-Type": variant.type, "Content-Disposition": "inline" },
     });
@@ -1021,6 +1050,9 @@ const resolveConversationParam = resolveMailboxResourceParam("conversations", "c
 const resolveMessageParam = resolveMailboxResourceParam("messages", "messageId", "Message");
 const resolveReceivedAttachmentParam = resolveMailboxResourceParam("attachments", "attachmentId", "Attachment");
 const resolveDraftParam = resolveMailboxResourceParam("drafts", "draftId", "Draft");
+// A move's repeat finds the draft in its target already, so the move route resolves the draft itself.
+const resolveNestedDraftParam = async (c: Context<MailApiContext>, next: Next) =>
+  c.req.path.endsWith("/move") ? next() : resolveDraftParam(c, next);
 const resolveDraftAttachmentParam = resolveMailboxResourceParam("draftAttachments", "attachmentId", "Attachment");
 const resolveSenderIdentityParam = resolveMailboxResourceParam("senderIdentities", "senderIdentityId", "Sender identity");
 // `default/setup` is a fixed route below the same prefix; `default` is never a sender identity ID.
@@ -1056,7 +1088,7 @@ const mailOperationsApi = new Hono<MailApiContext>()
   .use("/mailboxes/:mailboxId/messages/:messageId/attachments/:attachmentId", resolveReceivedAttachmentParam)
   .use("/mailboxes/:mailboxId/messages/:messageId/attachments/:attachmentId/*", resolveReceivedAttachmentParam)
   .use("/mailboxes/:mailboxId/drafts/:draftId", resolveDraftParam)
-  .use("/mailboxes/:mailboxId/drafts/:draftId/*", resolveDraftParam)
+  .use("/mailboxes/:mailboxId/drafts/:draftId/*", resolveNestedDraftParam)
   .use("/mailboxes/:mailboxId/drafts/:draftId/attachments/:attachmentId", resolveDraftAttachmentParam)
   .use("/mailboxes/:mailboxId/drafts/:draftId/attachments/:attachmentId/*", resolveDraftAttachmentParam)
   .use("/mailboxes/:mailboxId/sender-identities/:senderIdentityId", resolveSenderIdentityParam)
@@ -1126,6 +1158,21 @@ const mailOperationsApi = new Hono<MailApiContext>()
       return respondMailboxes(c, mailboxes.listMailboxes(requestContext(c), query.limit, query.name, query.q));
     },
   )
+  .get(
+    "/sender-identities",
+    describeRoute({
+      tags: ["Mail:Compose"],
+      summary: "List the senders of every mailbox with mailbox-wide write",
+      description:
+        "For the compose From picker: picking a sender of another mailbox moves a new-message draft there. Unverified senders " +
+        "are included with their status. Ordered by mailbox name, then the default sender, then label; at most 200 mailboxes.",
+      ...requiresAuth,
+      responses: {
+        200: jsonResponse(z.object({ items: z.array(senderIdentitySchema.extend({ mailboxName: z.string() })) }), "Writable senders"),
+      },
+    }),
+    async (c) => respondSenderIdentities(c, senderIdentities.listWritableSenderIdentities(requestContext(c))),
+  )
   .post("/mailboxes", v("json", createMailboxInputSchema), async (c) =>
     respondMailboxes(c, mailboxes.createMailbox(requestContext(c), c.req.valid("json"))),
   )
@@ -1161,6 +1208,8 @@ const mailOperationsApi = new Hono<MailApiContext>()
         listMode: query.listMode,
         locale: getLocale(c),
         dropAssignees: query.dropAssignees,
+        receivedPerDay: query.receivedPerDay,
+        timeZone: getTimeZone(c),
       });
       return respondAggregate(
         c,
@@ -1173,6 +1222,14 @@ const mailOperationsApi = new Hono<MailApiContext>()
     } finally {
       setRequestTimeout(c, REQUEST_IDLE_TIMEOUT_SECONDS);
     }
+  })
+  // The year of mail the v2 reader shows while none is open, when the page or the mailbox switch did not bring it (a
+  // deep link opened a mail): one bounded aggregate, reused per reader and day.
+  .get("/mailboxes/:mailboxId/received-per-day", v("param", mailboxParamSchema), async (c) => {
+    const mailboxId = internalMailboxId(c);
+    const access = await mailboxAccess.requireMailboxAccess(requestContext(c), mailboxId, "read");
+    if (!access.ok) return respondPublic(c, access);
+    return respondPublic(c, ok(await loadReceivedPerDay({ mailboxId, access: access.data, timeZone: getTimeZone(c) })));
   })
   .get("/mailboxes/:mailboxId/workspace-list", v("param", mailboxParamSchema), v("query", workspaceRouteQuerySchema), async (c) => {
     // A list's last page names the done conversations it leaves out from the cached counts; allow their bounded cold fill.
@@ -1996,6 +2053,35 @@ const mailOperationsApi = new Hono<MailApiContext>()
       }),
     ),
   )
+  // The counts a workspace snapshot left pending (its wait for cold counts ran out), for that snapshot's route: the views,
+  // the Assigned to me groups and the done conversations its list leaves out. It waits as briefly as the snapshot did
+  // and answers 202 while the count is still running, so the browser asks again a few times and never hangs.
+  .get("/mailboxes/:mailboxId/workspace-counts", v("param", mailboxParamSchema), v("query", workspaceCountsQuerySchema), async (c) => {
+    const mailboxId = internalMailboxId(c);
+    const publicUrl = parseWorkspaceRouteUrl(c.req.valid("param").mailboxId, c.req.valid("query").href);
+    const request = publicUrl ? await resolveWorkspaceRequest(publicUrl, mailboxId) : null;
+    if (!request) return respondPublic(c, fail(err.badInput("Workspace route must target this mailbox")));
+    const counts = await messages.getMailboxConversationCountsBy({
+      context: requestContext(c),
+      mailboxId,
+      until: Date.now() + FIRST_RENDER_COUNT_WAIT_MS,
+    });
+    if (!counts.ok) return respondPublic(c, counts);
+    if (!counts.data) return respond(c, ok({ pending: true as const }), 202);
+    // only the counts this route shows, by the same rule as its snapshot; the others are null
+    const shows = workspaceRouteCounts(request.requestUrl, request.search);
+    const folderId = request.requestUrl.searchParams.get("folder");
+    const mine = counts.data.views.mine;
+    const waiting = Math.min(counts.data.mineWaiting, mine);
+    return respondPublic(
+      c,
+      ok({
+        viewCounts: counts.data.views,
+        assignedGroups: shows.groups ? { needsAction: mine - waiting, waiting } : null,
+        doneLeftOut: shows.doneLeftOut ? (folderId ? (counts.data.doneByFolder[folderId] ?? 0) : counts.data.views.done) : null,
+      }),
+    );
+  })
   .get("/mailboxes/:mailboxId/activity", v("param", mailboxParamSchema), v("query", activityQuerySchema), async (c) => {
     const { kind, actor, ...query } = c.req.valid("query");
     const result = await collaboration.listActivity({
@@ -2746,8 +2832,8 @@ const mailOperationsApi = new Hono<MailApiContext>()
         c,
         await messageInspector.openMessageSource({ context: requestContext(c), ...params }),
         { ...query, inline: false },
-        async (expectedBlobId) => {
-          const current = await messageInspector.openMessageSource({ context: requestContext(c), ...params });
+        async (expectedBlobId, last) => {
+          const current = await messageInspector.openMessageSource({ context: requestContext(c), ...params, assess: last });
           if (!current.ok || current.data.blobId !== expectedBlobId) {
             throw Object.assign(new Error("Message source access was revoked during transfer"), { code: "ACCESS_REVOKED" });
           }
@@ -2773,8 +2859,8 @@ const mailOperationsApi = new Hono<MailApiContext>()
         c,
         await messages.openAttachment({ context, ...params }),
         await internalInput(c, c.req.valid("query")),
-        async (expectedBlobId) => {
-          const current = await messages.openAttachment({ context, ...params });
+        async (expectedBlobId, last) => {
+          const current = await messages.openAttachment({ context, ...params, assess: last });
           if (!current.ok || current.data.blobId !== expectedBlobId) {
             throw Object.assign(new Error("Attachment access was revoked during transfer"), { code: "ACCESS_REVOKED" });
           }
@@ -2809,8 +2895,8 @@ const mailOperationsApi = new Hono<MailApiContext>()
     async (c) => {
       const context = requestContext(c);
       const params = internalParams(c, c.req.valid("param"));
-      return attachmentThumbnailResponse(c, await messages.openAttachment({ context, ...params }), async (expectedBlobId) => {
-        const current = await messages.openAttachment({ context, ...params });
+      return attachmentThumbnailResponse(c, await messages.openAttachment({ context, ...params }), async (expectedBlobId, last) => {
+        const current = await messages.openAttachment({ context, ...params, assess: last });
         if (!current.ok || current.data.blobId !== expectedBlobId) throw new Error("Attachment access was revoked");
       });
     },
@@ -3279,18 +3365,18 @@ const mailOperationsApi = new Hono<MailApiContext>()
     "/mailboxes/:mailboxId/drafts/:draftId/document/rest",
     describeRoute({
       tags: ["Mail"],
-      summary: "Recover a device document after sending or discard",
+      summary: "Recover a device document after sending, discard or a refused edit",
       description:
-        "Preserves the full device text including deletions. Repeat with the same generation, clientId and state after a lost answer.",
+        "Preserves the full device text including deletions. `unchanged`: nothing beyond the stored draft; `kept`: a recovery copy of the returned existing draft (an open draft keeps refused input this way); `recovered`: a separate new draft. Repeat with the same generation, clientId and state after a lost answer.",
       parameters: draftDocumentAccountParameters,
       ...requiresAuth,
       responses: {
         200: jsonResponse(
           z.union([
             z.object({ status: z.literal("unchanged"), durableSourceState: z.string() }),
-            z.object({ status: z.literal("recovered"), draft: draftSchema, durableSourceState: z.string() }),
+            z.object({ status: z.enum(["kept", "recovered"]), draft: draftSchema, durableSourceState: z.string() }),
           ]),
-          "Unchanged or recovered whole draft",
+          "Where the whole device draft went",
         ),
       },
     }),
@@ -3374,6 +3460,38 @@ const mailOperationsApi = new Hono<MailApiContext>()
       }),
     ),
   )
+  .post(
+    "/mailboxes/:mailboxId/drafts/:draftId/copy",
+    describeRoute({
+      tags: ["Mail:Drafts"],
+      summary: "Copy a readable draft as a new message",
+      ...requiresAuth,
+      responses: {
+        201: jsonResponse(draftSchema, "New own draft in the target mailbox"),
+        400: jsonResponse(ErrorResponseSchema, "No verified target sender or attachment limits exceeded"),
+        403: jsonResponse(ErrorResponseSchema, "Target mailbox does not allow new drafts"),
+        404: jsonResponse(ErrorResponseSchema, "Source draft or target mailbox not found"),
+        409: jsonResponse(ErrorResponseSchema, "Source changes are awaiting durable storage or the idempotency key conflicts"),
+      },
+    }),
+    v("param", mailboxAndIdParamSchema("draftId")),
+    v("json", copyDraftAsNewInputSchema),
+    async (c) => {
+      const body = c.req.valid("json");
+      const target = await internalInput(c, { mailboxId: body.targetMailboxId });
+      return respondPublic(
+        c,
+        drafts.copyDraftAsNew({
+          context: requestContext(c),
+          ...internalParams(c, c.req.valid("param") as { mailboxId: string; draftId: string }),
+          targetMailboxId: target.mailboxId,
+          idempotencyKey: body.idempotencyKey,
+        }),
+        "drafts",
+        201,
+      );
+    },
+  )
   .put("/mailboxes/:mailboxId/drafts/:draftId", v("param", mailboxAndIdParamSchema("draftId")), v("json", updateDraftSchema), async (c) => {
     const params = internalParams(c, c.req.valid("param")) as {
       mailboxId: string;
@@ -3412,6 +3530,69 @@ const mailOperationsApi = new Hono<MailApiContext>()
           ...c.req.valid("json"),
         }),
       ),
+  )
+  .post(
+    "/mailboxes/:mailboxId/drafts/:draftId/move",
+    describeRoute({
+      tags: ["Mail:Drafts"],
+      summary: "Move a new-message draft to another mailbox",
+      description:
+        "Picking a sender of another mailbox moves the draft there. Needs mailbox-wide write in both mailboxes. A 409 " +
+        "DRAFT_MOVE_NOT_ALLOWED names its reason: not_new_message, not_draft_state, send_pending or same_mailbox.",
+      ...requiresAuth,
+      responses: {
+        200: jsonResponse(draftSchema, "Draft in the target mailbox"),
+        403: jsonResponse(ErrorResponseSchema, "No mailbox-wide write in both mailboxes, or a copied attachment is blocked"),
+        404: jsonResponse(ErrorResponseSchema, "Draft, target mailbox or target sender not found"),
+        409: jsonResponse(ErrorResponseSchema, "Stale revision, lease held, unverified sender, or the draft cannot move"),
+      },
+    }),
+    v("param", mailboxAndIdParamSchema("draftId")),
+    v(
+      "json",
+      z
+        .object({
+          targetMailboxId: ResourceShortIdSchema.describe("Mailbox to move the draft to."),
+          // Not `senderIdentityId`: the boundary resolves that key in the route's mailbox, and this one belongs to the target.
+          targetSenderIdentityId: ResourceShortIdSchema.describe("Verified sender of the target mailbox."),
+          expectedRevision: z.number().int().positive(),
+        })
+        .strict(),
+    ),
+    async (c) => {
+      const body = c.req.valid("json");
+      const context = requestContext(c);
+      const mailboxId = internalMailboxId(c);
+      const notFound = () => respondDrafts(c, fail(err.notFound("Mail resource")));
+      // Mailbox-wide write in both mailboxes comes before any draft ID is resolved: it sees every draft, so no
+      // answer below can tell a hidden draft from an unknown one. A target without it answers like one that does not exist.
+      const source = await mailboxAccess.requireMailboxPermission(context, mailboxId, "write");
+      if (!source.ok) return respondDrafts(c, source);
+      const targetMailboxId = await publicResources.resolvePublicId("mailboxes", body.targetMailboxId);
+      if (!targetMailboxId || !(await mailboxAccess.requireMailboxPermission(context, targetMailboxId, "write")).ok) return notFound();
+      const senderIdentityId = await publicResources.resolveMailboxPublicId(
+        "senderIdentities",
+        targetMailboxId,
+        body.targetSenderIdentityId,
+      );
+      // The draft is in the source mailbox, or in the target already when this repeats a move whose answer was lost.
+      const { draftId: draftShortId } = c.req.valid("param") as { mailboxId: string; draftId: string };
+      const draftId =
+        (await publicResources.resolveMailboxPublicId("drafts", mailboxId, draftShortId)) ??
+        (await publicResources.resolveMailboxPublicId("drafts", targetMailboxId, draftShortId));
+      if (!senderIdentityId || !draftId) return notFound();
+      return respondDrafts(
+        c,
+        drafts.moveDraft({
+          context,
+          mailboxId,
+          draftId,
+          targetMailboxId,
+          senderIdentityId,
+          expectedRevision: body.expectedRevision,
+        }),
+      );
+    },
   )
   .post(
     "/mailboxes/:mailboxId/drafts/:draftId/consolidation/acknowledge",
@@ -3520,6 +3701,7 @@ const mailOperationsApi = new Hono<MailApiContext>()
           ...internalParams(c, c.req.valid("param")),
           expectedRevision: (await internalInput(c, c.req.valid("json"))).expectedRevision,
           leaseToken: (await internalInput(c, c.req.valid("json"))).leaseToken,
+          asNew: c.req.valid("json").asNew,
         }),
       ),
   )

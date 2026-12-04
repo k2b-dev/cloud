@@ -1,0 +1,391 @@
+/* PORT (MOCKUP-PORT STANDARD): the speed test on UI v2, ported from the approved mockup cloud-dev/u2-tools-mockup v1,
+   screen speedtest: tools.css `.stline .split .col.w340 .meas .gauge .figs .colhead .term .part2 .kv`. Values map to
+   @k2b/ui v2 tokens where one exists; the rest keep the mockup's number. Scope: `.spd`, inside the pane's Canvas. The
+   mockup has 1440 and 390; below 600 px of pane the two columns stand one under the other. */
+
+.spd {
+  container: spd / inline-size;
+  height: 100%;
+  min-height: 0;
+  font: var(--k2-t-row);
+  color: var(--k2-text-2);
+}
+.spd-in {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.spd-in > * {
+  flex: none;
+}
+.spd :where(h3, p, dl, dd) {
+  margin: 0;
+}
+.spd i.ti {
+  font-style: normal;
+  line-height: 1;
+}
+.spd :focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+}
+
+/* ── the statement under the head (mockup .stline) ── */
+.spd-line {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 44px;
+  padding: 0 var(--k2-edge);
+  border-bottom: 1px solid var(--k2-line);
+  font-size: 12.5px;
+  color: var(--k2-muted);
+  white-space: nowrap;
+  overflow: hidden;
+}
+/* Where the line is short the server gives way first, then the phase is cut; the time left and the start stay whole. */
+.spd-lead {
+  display: flex;
+  min-width: 0;
+  flex: 0 1 auto;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--k2-text);
+}
+.spd-phase {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.spd-left {
+  flex: none;
+  white-space: pre;
+  font-variant-numeric: tabular-nums;
+}
+/* the server takes only the room the statement and the start leave, so it is the first to give way */
+.spd-server {
+  min-width: 0;
+  flex: 1 1 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.spd-server b {
+  font-weight: 600;
+  color: var(--k2-text);
+}
+.spd-note {
+  color: var(--k2-subtle);
+  font-variant-numeric: tabular-nums;
+}
+.spd-start {
+  display: flex;
+  flex: none;
+}
+
+/* ── the two columns (mockup .split, .col.w340) ── */
+.spd-split {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.spd-side {
+  flex: none;
+  width: 340px;
+  border-right: 1px solid var(--k2-line);
+  overflow: auto;
+}
+.spd-main {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+}
+
+/* The columns scroll as a v2 pane does, without a scrollbar of their own (one that appeared when a failure notice took
+   room above them made them 8 px narrower in WebKit, where scrollbar-gutter keeps no room). As in a v2 pane, the end of
+   a column fades out over 40 px while more lies below: the fade of @k2b/ui v2 (`k2-fade-end`, which sets `--k2-fade`
+   from the column's own scroll timeline), so a column that does not scroll, or is scrolled to its end, shows none. */
+.spd-side,
+.spd-main {
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(#000 calc(100% - var(--k2-fade)), transparent);
+  mask-image: linear-gradient(#000 calc(100% - var(--k2-fade)), transparent);
+  animation: k2-fade-end linear both;
+  animation-timeline: scroll(self block);
+}
+.spd-side::-webkit-scrollbar,
+.spd-main::-webkit-scrollbar {
+  display: none;
+}
+
+/* ── the gauge and the duration (mockup .meas .gauge) ── */
+.spd-meas {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0 var(--k2-edge) 20px;
+}
+.spd-gauge {
+  height: 180px;
+  display: grid;
+  place-items: center;
+}
+.spd-gauge svg {
+  width: 240px;
+  height: 150px;
+  overflow: visible;
+}
+.spd-track,
+.spd-arc {
+  fill: none;
+  stroke-width: 14;
+  stroke-linecap: round;
+}
+.spd-track {
+  stroke: var(--k2-n200);
+}
+.spd-arc {
+  stroke: var(--k2-app, var(--k2-blue));
+}
+.spd-value {
+  font: 600 40px var(--k2-font);
+  fill: var(--k2-text);
+  font-variant-numeric: tabular-nums;
+}
+.spd-unit {
+  font: 400 13px var(--k2-font);
+  fill: var(--k2-subtle);
+}
+.spd-tiny {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+
+/* ── the parts of the side (mockup .part2 .kv) ── */
+.spd-part {
+  padding: 18px var(--k2-edge) 16px;
+  border-top: 1px solid var(--k2-line);
+}
+.spd-part h3 {
+  margin-bottom: 10px;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--k2-text);
+}
+.spd-kv {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  column-gap: 16px;
+  row-gap: 7px;
+}
+.spd-kv dt {
+  color: var(--k2-subtle);
+}
+.spd-kv dd {
+  color: var(--k2-text);
+  overflow-wrap: anywhere;
+}
+.spd-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font: var(--k2-t-meta);
+  line-height: 18px;
+  color: var(--k2-subtle);
+}
+
+/* ── the four figures (mockup .figs) ── */
+.spd-figs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-bottom: 1px solid var(--k2-line);
+}
+.spd-figs > div {
+  padding: 14px var(--k2-edge) 16px;
+  min-width: 0;
+}
+.spd-figs > div + div {
+  border-left: 1px solid var(--k2-line-subtle);
+}
+.spd-figs dt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.spd-figs dd {
+  margin-top: 4px;
+  font-size: 20px;
+  line-height: 26px;
+  font-weight: 600;
+  color: var(--k2-text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.spd-figs dd small {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--k2-subtle);
+}
+/* what a figure means stands whole: it wraps under a narrow column instead of losing its end */
+.spd-figs p {
+  margin-top: 2px;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+
+/* ── the course and the terminal (mockup .colhead, .term) ── */
+.spd-block {
+  padding: 20px var(--k2-edge) 0;
+}
+.spd-block:last-child {
+  padding-bottom: 24px;
+}
+.spd-block h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 28px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--k2-text);
+}
+.spd-block h3 em {
+  font-style: normal;
+  font-weight: 500;
+  color: var(--k2-muted);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* the title stands whole on its line; the hint beside it gives way */
+.spd-title {
+  flex: none;
+  white-space: nowrap;
+}
+.spd-end {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.spd-course {
+  position: relative;
+}
+.spd-course svg {
+  display: block;
+  width: 100%;
+  height: 160px;
+}
+.spd-grid line {
+  stroke: var(--k2-line-subtle);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.spd-course polyline {
+  fill: none;
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+.spd-down {
+  stroke: var(--k2-app, var(--k2-blue));
+}
+.spd-up {
+  stroke: var(--k2-blue);
+  stroke-dasharray: 6 4;
+}
+.spd-ramp {
+  stroke: var(--k2-n400);
+  stroke-width: 1.5 !important;
+  stroke-dasharray: 3 3;
+}
+.spd-empty {
+  position: absolute;
+  inset: 0 0 20px;
+  display: grid;
+  place-items: center;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.spd-axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--k2-subtle);
+  font-variant-numeric: tabular-nums;
+}
+/* under the terminal, quiet: the runtime of the command, as text in one row (the mockup draws the terminal as the end
+   of the column; the terminal is @k2b/ui's `Code terminal`, whose button copies the command) */
+.spd-run {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-top: 8px;
+  margin-left: -8px;
+}
+
+/* ── the phone (mockup container 600 px): one column, the measurement with its start first ── */
+@container spd (max-width: 600px) {
+  /* the page scrolls as one, with the same fade at its end */
+  .spd-in {
+    overflow-y: auto;
+    scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(#000 calc(100% - var(--k2-fade)), transparent);
+    mask-image: linear-gradient(#000 calc(100% - var(--k2-fade)), transparent);
+    animation: k2-fade-end linear both;
+    animation-timeline: scroll(self block);
+  }
+  .spd-in::-webkit-scrollbar {
+    display: none;
+  }
+  .spd-line {
+    padding: 0 16px;
+  }
+  .spd-note {
+    display: none;
+  }
+  .spd-split {
+    flex-direction: column;
+    flex: none;
+  }
+  .spd-side {
+    width: auto;
+    border-right: 0;
+    overflow: visible;
+  }
+  .spd-main {
+    overflow: visible;
+  }
+  .spd-meas,
+  .spd-part,
+  .spd-block {
+    padding-inline: 16px;
+  }
+  .spd-figs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-top: 1px solid var(--k2-line);
+  }
+  .spd-figs > div {
+    padding: 14px 16px 16px;
+  }
+  .spd-figs > div:nth-child(odd) {
+    border-left: 0;
+  }
+  .spd-figs > div:nth-child(n + 3) {
+    border-top: 1px solid var(--k2-line-subtle);
+  }
+  .spd-block h3 {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .spd-block h3 em {
+    white-space: normal;
+  }
+}

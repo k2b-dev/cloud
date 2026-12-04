@@ -1,0 +1,559 @@
+/* MOCKUP PORT (29.11., MOCKUP-PORT STANDARD): the Kanban board of cloud-dev/spaces-v2-mockup v6 (v7 unchanged), frame "kanban"
+   (spaces.css: .board, .col, .colh, .kc, .fold, .colmore), ported nearly 1:1. Values map to @k2b/ui v2 tokens where one
+   exists; the others keep the mockup's number (listed in the PR). It only reads tokens and never names a v2 class.
+   Scope: `.sp-board`, inside the board's Canvas. A card's rules stand on `.sp-kc` alone, because its drag preview is
+   a clone on the body, outside the v2 page: there the v2 tokens are missing and each one falls back to the island's. */
+
+.sp-board {
+  container: sp-board / inline-size;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+.sp-scroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+/* Columns of 224 px cards, 12 px apart, no lines and no trays between them. Each column keeps 6 px on both sides of
+   its cards for their touch reach, so the columns themselves stand edge to edge and the board's padding is the
+   mockup's 24 px less those 6. */
+.sp-cols {
+  --spaces-kanban-gap: 0px;
+  display: flex;
+  align-items: stretch;
+  min-width: max-content;
+  height: 100%;
+  padding: 14px 18px 0;
+}
+.sp-col {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  width: 236px;
+  height: 100%;
+}
+
+/* ── the column head: dot, name, count; "+" and "⋯" at its end ── */
+.sp-colh {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 8px 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--k2-text);
+  white-space: nowrap;
+}
+.sp-colhandle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+.sp-colhandle.sp-grab {
+  cursor: grab;
+  user-select: none;
+}
+.sp-colhandle.sp-grab:active {
+  cursor: grabbing;
+}
+.sp-cn {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: inherit;
+}
+.sp-colh em,
+.sp-fold em {
+  font-style: normal;
+  font-weight: 400;
+  font-size: 12px;
+  color: var(--k2-n500);
+  font-variant-numeric: tabular-nums;
+}
+.sp-colh.sp-bad {
+  color: var(--k2-bad);
+}
+.sp-colh.sp-bad .sp-cicon {
+  color: var(--k2-bad);
+}
+.sp-cicon {
+  font-size: 14px;
+  color: var(--k2-n500);
+  flex: none;
+}
+.sp-sdot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--k2-r-round);
+  background: var(--sp-c, var(--k2-n400));
+  flex: none;
+}
+.sp-colh .sp-end {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+}
+/* the places of the head's deeds inside v2's `Tools`: the data attributes the board finds them by, nothing of size */
+.sp-colh .sp-ib {
+  display: inline-flex;
+}
+/* a data colour (board-colour.port.tsx) takes no room */
+.sp-tint {
+  display: contents;
+}
+
+/* ── the cards of a column ── */
+.sp-colbody {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.sp-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: 12px;
+  transition: background-color 120ms ease-out;
+}
+.sp-cards.sp-target {
+  background: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 7%, transparent);
+}
+/* A card is an object you drag and open: one flat surface with a 1 px edge; colour stands only in its dots, its
+   urgency word and an overdue date. */
+.sp-kc {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 8px;
+  /* Include the mockup's 1 px border insets; this card draws its border with an inset shadow. */
+  padding: 11px 13px 10px;
+  border-radius: 10px;
+  background: var(--k2-surface, var(--k2b-island-surface));
+  box-shadow:
+    inset 0 0 0 1px var(--k2-line, var(--k2b-border)),
+    var(--sp-ring, 0 0 #0000);
+  transition:
+    background-color 120ms ease-out,
+    box-shadow 120ms ease-out;
+}
+.sp-kc:hover {
+  background: color-mix(in srgb, var(--k2-text, var(--k2b-text)) 3%, var(--k2-surface, var(--k2b-island-surface)));
+}
+.sp-kc[data-spaces-kanban-card-state="selected"],
+.sp-kc[data-spaces-kanban-card-state="held"] {
+  --sp-ring: inset 0 0 0 1.5px var(--k2-app, var(--ui-app-accent-border));
+}
+.sp-kc.sp-lifted {
+  opacity: 0.4;
+}
+.sp-kc.sp-write {
+  /* WebKit keeps the prefixed property apart: without it a held card still selects its text on an iPad */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+/* the drag preview floats with the float shadow, through the variable @k2b/stdlib reads for the ghost */
+body.k2b-ui > .sp-kc[aria-hidden="true"] {
+  --stdlib-dnd-ghost-shadow: var(--k2b-shadow-float);
+}
+@media (any-pointer: coarse) {
+  /* the grip's and the claim button's touch areas do not overlap: a card with both is 82 px tall at least */
+  .sp-kc:has([data-spaces-claim-action]) {
+    min-height: 5.125rem;
+  }
+}
+/* The grip shows only under the pointer or while the card holds the focus (design QA 01.12.), also on a touch screen,
+   where holding the card itself lifts it. It lies over the card, so showing it moves nothing; hidden, it takes no
+   pointer or tap (the keyboard still reaches it, and then it shows). A card that is held keeps it. */
+.sp-kc .sp-gripat {
+  opacity: 0;
+  pointer-events: none;
+}
+.sp-kc:is(:hover, :focus-within, [data-spaces-kanban-card-state="held"]) .sp-gripat {
+  opacity: 1;
+  pointer-events: auto;
+}
+/* The grip: the port's drag handle in the card's top-right corner; a finger on it never scrolls. */
+.sp-kc .sp-grip {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font-size: 13px;
+  color: var(--k2-n400, var(--k2b-text-muted));
+  cursor: grab;
+  touch-action: none;
+}
+.sp-kc .sp-grip:hover {
+  color: var(--k2-text, var(--k2b-text));
+}
+.sp-kc .sp-grip:active {
+  cursor: grabbing;
+}
+.sp-kc .sp-grip:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--k2-blue, var(--k2b-focus-ring));
+}
+@media (any-pointer: coarse) {
+  /* a finger gets 44 px around the 20 px grip */
+  .sp-kc .sp-grip::after {
+    content: "";
+    position: absolute;
+    inset: -12px;
+  }
+}
+/* "I'm on it" / "Release" swaps with the people in the first meta line. Its centre is 66 px below the
+   card top (11 px inset + 36 px title + 8 px gap + half the 22 px meta line). It reserves no text width. */
+.sp-kc .sp-claim {
+  position: absolute;
+  right: 4px;
+  top: 52px;
+  z-index: 2;
+  display: flex;
+}
+/* One swap, without a cross-fade painting an action over a face. People keep their layout and accessible name. */
+.sp-kc .sp-claim.k2b-progressive-action {
+  transition: none;
+}
+.sp-kc:has(.sp-claim) .spaces-kanban-card-people {
+  opacity: 0;
+}
+/* Follow the public progressive-action rest state, including touch and trackpad input overrides. */
+@media (any-hover: hover) {
+  :where(html:not([data-k2b-input="touch"]))
+    .sp-kc:has(.sp-claim.k2b-progressive-action):not(:hover, :focus-within)
+    .spaces-kanban-card-people {
+    opacity: 1;
+  }
+}
+:where(html[data-k2b-input="trackpad"])
+  .sp-kc:has(.sp-claim.k2b-progressive-action):not(:hover, :focus-within)
+  .spaces-kanban-card-people {
+  opacity: 1;
+}
+/* Touch-only cards show their people; a hovering secondary pointer or v2's trackpad mode keeps mouse controls.
+   Claim and release live in the opened task's phone footer. */
+@media (hover: none) and (any-hover: none), (pointer: coarse) and (any-hover: none) {
+  :where(html:not([data-k2b-input="trackpad"])) .sp-kc .sp-claim {
+    display: none;
+  }
+  :where(html:not([data-k2b-input="trackpad"]))
+    .sp-kc:has(.sp-claim)
+    .spaces-kanban-card-people {
+    opacity: 1;
+  }
+}
+/* The card's link spans the whole card through its ::after, which also carries the focus ring. */
+.sp-klink {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+  outline: none;
+}
+.sp-klink::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: 10px;
+}
+.sp-klink:focus-visible::after {
+  box-shadow: 0 0 0 2px var(--k2-blue, var(--k2b-focus-ring));
+}
+.sp-kc.sp-write .sp-klink {
+  padding-right: 20px;
+}
+/* The title reserves two lines; metadata can grow below it. */
+.sp-kt {
+  margin: 0;
+  min-width: 0;
+  height: 36px;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--k2-text, var(--k2b-text));
+  /* a title without a break opportunity, such as a long URL, breaks inside its card */
+  overflow-wrap: anywhere;
+}
+.sp-kt.sp-done {
+  color: var(--k2-n500, var(--k2b-text-muted));
+  text-decoration: line-through;
+}
+/* Facts wrap beside the faces, which stay at the right end of the first meta line. */
+.sp-km {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 22px;
+  pointer-events: none;
+  flex-wrap: nowrap;
+}
+@media (any-pointer: coarse) {
+  .sp-kc.sp-write .sp-klink {
+    padding-right: 32px;
+  }
+}
+.sp-km > .spaces-kanban-card-facts {
+  flex: 1 1 auto;
+}
+.spaces-kanban-card-facts {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--k2-n500, var(--k2b-text-muted));
+}
+.spaces-kanban-card-text {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 22px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  white-space: normal;
+}
+/* A date follows earlier facts with "·". The sibling selector skips an automatic column's hidden status name. */
+.spaces-kanban-card-text > .spaces-kanban-card-fact + .spaces-kanban-card-fact::before,
+.spaces-kanban-card-fact ~ .spaces-kanban-card-fit > [data-spaces-kanban-card-when]::before {
+  content: "·";
+  margin-inline-end: 0.25rem;
+}
+/* The date and tag take the available width. A long label wraps instead of being clipped or hidden. */
+.spaces-kanban-card-fit {
+  display: contents;
+}
+.spaces-kanban-card-fit > [data-spaces-kanban-card-tag] {
+  flex: 0 1 auto;
+  max-width: 100%;
+  align-items: baseline;
+}
+[data-spaces-kanban-card-tag] > .spaces-kanban-card-meta {
+  overflow-wrap: normal;
+}
+/* urgency is v2's quiet state chip (dot and word, Urgent red, High amber); its place keeps it whole */
+[data-spaces-kanban-card-urgency] {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+/* a tag's dot in its data colour; the name beside it stays neutral */
+.sp-tagdot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: var(--sp-c, var(--k2-n400));
+}
+/* red only for a deadline that has passed */
+.spaces-kanban-card-fact[data-overdue] {
+  color: var(--k2-bad, var(--k2b-danger-text));
+  font-weight: 500;
+}
+.spaces-kanban-card-people {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-height: 22px;
+}
+/* nobody assigned: an empty dashed face of the avatars' size */
+.spaces-kanban-card-nobody {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  border: 1px dashed var(--k2-n300, var(--k2b-border-strong));
+}
+/* In an automatic column (Overdue, Blocked) the card names its status for assistive technology only. */
+.spaces-kanban-card-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* an empty column says one quiet sentence at the cards' text edge */
+.spaces-kanban-column-empty {
+  margin: 0;
+  padding: 0 4px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--k2-n500);
+}
+
+/* "Show n more" under the cards */
+.sp-colmore {
+  align-self: flex-start;
+  margin: 0;
+  padding: 4px 4px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--k2-blue-ink);
+  cursor: pointer;
+}
+.sp-colmore:hover {
+  text-decoration: underline;
+}
+.sp-colmore:disabled {
+  color: var(--k2-n500);
+  cursor: default;
+}
+.sp-colmore:focus-visible,
+.sp-fold:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: var(--k2-r-mark);
+}
+
+/* ── a folded column: a vertical strip of its dot, name and count ── */
+.sp-foldcol {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  width: 40px;
+  height: 100%;
+}
+.sp-fold {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+  margin: 0 2px;
+  padding: 10px 0 6px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  transition: background-color 120ms ease-out;
+}
+.sp-fold:hover {
+  background: var(--k2-n100);
+}
+.sp-fold.sp-target {
+  background: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 7%, transparent);
+}
+.sp-fold[data-spaces-kanban-no-drop] {
+  cursor: not-allowed;
+  outline: 1px dashed var(--k2-n300);
+}
+.sp-fold .sp-v {
+  writing-mode: vertical-rl;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--k2-n800);
+  white-space: nowrap;
+}
+.sp-fold .sp-vn {
+  min-height: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sp-fold.sp-bad .sp-v,
+.sp-fold.sp-bad .sp-cicon {
+  color: var(--k2-bad);
+}
+
+/* ── a wormhole: a dashed strip in its Space's colour ── */
+.sp-wormcol {
+  --sp-c: var(--k2-blue);
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  height: 100%;
+  padding: 0 6px 6px;
+}
+.sp-worm {
+  flex: 0 1 340px;
+  width: 36px;
+  margin: 0;
+  padding-top: 10px;
+  border: 1px dashed color-mix(in srgb, var(--sp-c) 55%, var(--k2-surface));
+  background: color-mix(in srgb, var(--sp-c) 5%, var(--k2-surface));
+  cursor: default;
+}
+.sp-worm:hover {
+  background: color-mix(in srgb, var(--sp-c) 5%, var(--k2-surface));
+}
+.sp-worm.sp-target {
+  /* the hovered target rings with the focus ring as its own shadow (no inner shade) */
+  box-shadow: var(--ui-focus);
+  border-style: solid;
+  border-color: var(--sp-c);
+  background: color-mix(in srgb, var(--sp-c) 12%, var(--k2-surface));
+}
+.sp-worm > .ti {
+  font-size: 16px;
+  color: color-mix(in srgb, var(--sp-c) 85%, var(--k2-ink-mix));
+}
+.sp-worm .sp-v {
+  font-weight: 500;
+  color: color-mix(in srgb, var(--sp-c) 85%, var(--k2-ink-mix));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sp-kc,
+  .sp-cards,
+  .sp-fold {
+    transition: none;
+  }
+}
+
+/* ── phone: one column at a time with a look at the next, so it is clear the board goes on ── */
+@container sp-board (max-width: 600px) {
+  .sp-cols {
+    padding: 12px 10px 0;
+  }
+  .sp-col {
+    width: calc(100vw - 4.5rem);
+    max-width: 20rem;
+  }
+  /* the floating New task is the one create action */
+  .sp-col .spaces-kanban-column-create {
+    display: none;
+  }
+}

@@ -3,6 +3,7 @@ import { chooseFiles } from "@k2b/cloud/browser/files";
 import { importOnDemand } from "@k2b/cloud/browser/reload";
 import { navigateTo, onBeforeLeave } from "@k2b/ssr/nav";
 import { type DateContext, dates } from "@k2b/stdlib";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation as mutations, query, timed } from "@k2b/stdlib/solid";
 import {
   activatePanesItem,
@@ -76,6 +77,7 @@ import MailComposerLarge from "./MailComposerLarge";
 import MailComposerLifecycleNotice from "./MailComposerLifecycleNotice";
 import MailComposerSignature from "./MailComposerSignature";
 import { mailDraftCollaborationCopy, openMailDraftCollaborationDialog } from "./MailDraftCollaborationDialog";
+import MailDraftRecoveryNotice from "./MailDraftRecoveryNotice";
 import MailInlineSignature from "./MailInlineSignature";
 import { hasQuotableText, MailQuoteCard, type MailQuoteOriginal, type MailQuoteOriginalState } from "./MailQuoteCard";
 import MailRecipientInput, { type MailRecipientField } from "./MailRecipientInput";
@@ -179,7 +181,7 @@ export type MailReplyBoxHost = {
   detach: (draftId: string, options?: { large?: boolean; selection?: DraftTextSelection }) => void;
   /** The text typed while `holdCreate` is true, for the box to keep per conversation. */
   buffer: (text: string) => void;
-  /** Another presentation of the open draft (the Mail v2 pilot), with the box's mode menu; without it the box draws v1. */
+  /** Another presentation of the open draft (the Mail v2), with the box's mode menu; without it the box draws v1. */
   frame?: MailReplyFrame & { mode: MailReplyFrameParts["mode"] };
 };
 
@@ -200,8 +202,6 @@ export type MailComposerHost = {
   initialSelection?: DraftTextSelection;
   /** The order of the large composer's conversation, as the reader shows it (F4). */
   replyPosition?: () => MailReplyPosition;
-  /** The one-time hint in the large composer that its panes can be arranged; the host stores that it was seen. */
-  arrangeHint?: { open: () => boolean; dismiss: () => void };
   /** The composer hands the host its safe close, so Esc and the host's own controls take the same path. */
   register: (controls: MailInlineDraftControls) => void;
   /**
@@ -247,6 +247,8 @@ export default function MailComposer(props: {
   liveDictation?: boolean;
   /** Lets the composer open the mailbox's sender settings when no verified sender can send. */
   canManageMailbox?: boolean;
+  /** Mailbox-wide write access, required to open saved input as a new message. */
+  canCreateMessage?: boolean;
   currentUserEmail?: string | null;
 }) {
   const locale = useLocale();
@@ -466,7 +468,38 @@ export default function MailComposer(props: {
     props.host
       ? props.host.openDraft(draftId)
       : leaveTo(mailDraftHref(props.mailboxId, draftId, props.returnHref, { popout: props.popout }));
+  const savedInputDraftId = () => {
+    const current = draft();
+    return props.canCreateMessage && current && current.state !== "draft" ? current.id : undefined;
+  };
+  const SavedInputNotice = () => (
+    <Show when={savedInputDraftId()} keyed>
+      {(id) => (
+        <MailDraftRecoveryNotice
+          mailboxId={props.mailboxId}
+          draftId={id}
+          revision={draft()?.revision ?? 0}
+          currentActor={props.currentActor}
+          available={Boolean(draft()?.refusedRecoveryCopyCount)}
+          onOpen={(opened) => openOtherDraft(opened.id)}
+        />
+      )}
+    </Show>
+  );
   const sharedT = () => mailSharedDraftMessages.resolve([locale()]).t;
+  /** Where the device's unsent text went, as the server answered. */
+  const restNoticeText = () => {
+    const current = sharedState();
+    if (current?.restCopied === "open") return sharedT().restCopied;
+    if (current?.restCopied) return current.recoveryDraft ? sharedT().restCopiedClosedOther : sharedT().restCopiedClosed;
+    return current?.recoveryDraft ? sharedT().restSaved : sharedT().restUnchanged;
+  };
+  /** A kept copy opens the ordinary draft that holds it; only a recovered draft is a Rest draft. */
+  const restNoticeAction = () => {
+    const current = sharedState();
+    if (!current?.recoveryDraft) return sharedT().reopen;
+    return current.restCopied ? sharedT().openDraft : sharedT().openRest;
+  };
   onBeforeLeave((event) => {
     const current = sharedState();
     if (!current || (!current.rejectedEdit && !current.structuring && (!current.dirty || (current.remembering && current.locallySaved))))
@@ -750,7 +783,7 @@ export default function MailComposer(props: {
     if (!element) return;
     const sendOnShortcut = (event: KeyboardEvent) => {
       // A composing IME owns Enter; Safari reports the key that ends a composition as keyCode 229.
-      if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
+      if (event.key !== "Enter" || isComposingKey(event)) return;
       if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
       // The reply box's internal note owns its own Mod+Enter; a suspended draft never sends from a shortcut.
       if (props.host?.box?.suspended()) return;
@@ -2315,22 +2348,25 @@ export default function MailComposer(props: {
             />
           )}
         </Show>
-        <Show when={sharedState()?.recoveryDraft || (sharedState()?.restUnchanged && !ownSendCloses())}>
+        <Show when={sharedState()?.recoveryDraft || sharedState()?.restCopied || (sharedState()?.restUnchanged && !ownSendCloses())}>
           <div class="mail-inline-draft-notice" data-tone="neutral" role="status">
-            <span class="min-w-0 flex-1">{sharedState()?.recoveryDraft ? sharedT().restSaved : sharedT().restUnchanged}</span>
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => {
-                const recovery = sharedState()?.recoveryDraft;
-                if (recovery) openOtherDraft(recovery.id);
-                else window.location.reload();
-              }}
-            >
-              {sharedState()?.recoveryDraft ? sharedT().openRest : sharedT().reopen}
-            </Button>
+            <span class="min-w-0 flex-1">{restNoticeText()}</span>
+            <Show when={sharedState()?.restCopied !== "closed"}>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  const recovery = sharedState()?.recoveryDraft;
+                  if (recovery) openOtherDraft(recovery.id);
+                  else window.location.reload();
+                }}
+              >
+                {restNoticeAction()}
+              </Button>
+            </Show>
           </div>
         </Show>
+        <SavedInputNotice />
       </>
     );
     if (host.box) {
@@ -2753,7 +2789,7 @@ export default function MailComposer(props: {
                   <Show when={subjectOpen() || composerIntent() === "new"}>
                     <div class="mail-inline-draft-meta">
                       <span class="mail-inline-draft-meta-subject">
-                        <span class="shrink-0 text-dimmed">{t().subject}</span>
+                        <span class="mail-inline-draft-field-label shrink-0">{t().subject}</span>
                         <TextInput
                           class="mail-inline-draft-subject"
                           aria-label={t().subject}
@@ -2893,12 +2929,6 @@ export default function MailComposer(props: {
                             action: () => setEmojiAnchor(composeBody() ?? null),
                           },
                           { label: r().image, icon: "ti ti-photo", disabled: !editable(), action: () => void chooseAttachments() },
-                          {
-                            label: r().writeLarge,
-                            icon: "ti ti-arrows-maximize",
-                            disabled: !editable() || uploadsInProgress(),
-                            action: () => void detachDraft(true),
-                          },
                         ],
                       },
                       ...moreItems().map((section) =>
@@ -2931,6 +2961,13 @@ export default function MailComposer(props: {
                 label: () => r().discardReply,
                 disabled: () => !editable() || discard.loading() || (!draft() && !changedHere()),
                 run: () => void discardDraft(),
+              },
+              // While an attachment uploads the handover would wait for it, so the control waits and says why.
+              focusEnd: focusEditorAtEnd,
+              writeLarge: {
+                label: () => (uploadsInProgress() ? r().writeLargeWaits : r().writeLarge),
+                disabled: () => !editable() || uploadsInProgress(),
+                run: () => void detachDraft(true),
               },
               send: {
                 label: () => t().send,
@@ -3094,7 +3131,7 @@ export default function MailComposer(props: {
             <Show when={subjectOpen() || composerIntent() === "new"}>
               <div class="mail-inline-draft-meta">
                 <span class="mail-inline-draft-meta-subject">
-                  <span class="shrink-0 text-dimmed">{t().subject}</span>
+                  <span class="mail-inline-draft-field-label shrink-0">{t().subject}</span>
                   <TextInput
                     class="mail-inline-draft-subject"
                     aria-label={t().subject}
@@ -3506,7 +3543,7 @@ export default function MailComposer(props: {
             {/* The row starts with the subject; the sender stands in the head (in a window, the window's own head). */}
             <div class="mail-inline-draft-meta">
               <span class="mail-inline-draft-meta-subject">
-                <span class="shrink-0 text-dimmed">{t().subject}</span>
+                <span class="mail-inline-draft-field-label shrink-0">{t().subject}</span>
                 <TextInput
                   class="mail-inline-draft-subject"
                   aria-label={t().subject}
@@ -3895,7 +3932,6 @@ export default function MailComposer(props: {
             previewError={previewError}
             previewPending={() => previewQuery.loading() || previewQuery.refreshing()}
             onRetryPreview={retryPreview}
-            arrangeHint={host.arrangeHint ? { open: host.arrangeHint.open(), onDismiss: host.arrangeHint.dismiss } : undefined}
           />
         </Show>
       </section>
@@ -4111,6 +4147,7 @@ export default function MailComposer(props: {
           </Button>
         </div>
       </Show>
+      <SavedInputNotice />
 
       <Show when={props.popout}>
         <div class="flex shrink-0 items-center bg-[var(--ui-surface-subtle)] px-3 py-1.5">
@@ -4261,23 +4298,25 @@ export default function MailComposer(props: {
         />
       </div>
 
-      <Show when={sharedState()?.recoveryDraft || (sharedState()?.restUnchanged && !ownSendCloses())}>
+      <Show when={sharedState()?.recoveryDraft || sharedState()?.restCopied || (sharedState()?.restUnchanged && !ownSendCloses())}>
         <div
           class="absolute inset-x-3 bottom-14 z-30 flex max-h-[45%] flex-wrap items-center gap-2 overflow-y-auto rounded-[var(--ui-radius-control)] border border-[var(--ui-border)] bg-[var(--ui-surface)] p-3 text-sm shadow-[var(--k2b-shadow-toolbar)]"
           role="status"
         >
-          <span class="min-w-0 flex-1">{sharedState()?.recoveryDraft ? sharedT().restSaved : sharedT().restUnchanged}</span>
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => {
-              const recovery = sharedState()?.recoveryDraft;
-              if (recovery) openOtherDraft(recovery.id);
-              else window.location.reload();
-            }}
-          >
-            {sharedState()?.recoveryDraft ? sharedT().openRest : sharedT().reopen}
-          </Button>
+          <span class="min-w-0 flex-1">{restNoticeText()}</span>
+          <Show when={sharedState()?.restCopied !== "closed"}>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                const recovery = sharedState()?.recoveryDraft;
+                if (recovery) openOtherDraft(recovery.id);
+                else window.location.reload();
+              }}
+            >
+              {restNoticeAction()}
+            </Button>
+          </Show>
         </div>
       </Show>
       {/* Phones set the tools closer, so the labelled send action and every tool keep one row in each language. */}

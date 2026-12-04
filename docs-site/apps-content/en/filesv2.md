@@ -31,19 +31,29 @@ README if that scan is incomplete. The file remains in the normal listing;
 when the description overflows, a fade and **Show all** action appear at the bottom.
 The action opens its full preview with normal-sized headings.
 
-Open `/app/filesv2` to start at **All storage**: one tile per storage location
-you can reach, with its name, kind, and source, followed by your recently opened
-files. A storage location that is not usable stays a tile and shows its status.
-Recent loads on its own below the tiles; if it fails, only that section shows
-the error and **Try again**, and the tiles stay usable. Open a tile to work in
-that location; you create and upload there. The overview offers no create
-action, and a file dropped on it is refused rather than uploaded or opened by
-the browser. If you can reach exactly one storage location,
-Files opens directly inside it and shows no overview. The overview is navigation
-only: it lists the same storage locations as `cld filesv2 ls` without a folder,
-and the service checks access on every request as before. Only the plain address
-changed: links with `?base=…`, `/ref/…`, trash and share links, and CLI addresses
-such as `me:/…` behave as before.
+Open `/app/filesv2` to start at **Recent** (Zuletzt). It shows your favorites as
+tiles with their previews, then what you opened, downloaded, or changed lately, grouped by
+day in your time zone, each row saying what you did last. Beside it, on a wide page,
+**New from others** lists what other people changed in your storage since the start of
+yesterday; several uploads into one folder form one line with their pictures. The favorites
+row checks only its first tiles and one more, so its head shows their number only when all
+of them fit; **Show all** (`?favorites=all`) shows every favorite with the exact number.
+Each part fails on its own and says so. The old addresses of **All storage** and
+**Favorites** lead here. Links with `?base=…`, `/ref/…`, and CLI addresses such as
+`me:/…` behave as before.
+
+**Trash** (`?view=trash`) shows the trash of one storage location at a time: your own,
+or the one the address names (`&base=…`); **Storage** in its head switches to the trash of
+any other location you can reach. Each entry says where it was, who deleted it, and when,
+and **Restore** puts it back where it was in one step. An entry whose deletion is not
+confirmed yet cannot be restored. Entries stay until an administrator empties the trash.
+
+**Shares** (`?view=shares`) lists your links and upload inboxes under **Active** and
+**Ended**, with what each one shares, when it expires, and how often it was opened; links
+that expire within three days stand above the list. One link opens beside the list
+(`&share=…`) with its facts, its accesses of the last 30 days, its content, its note for
+visitors, and **Revoke**. The sidebar counts your active links beside **Shares**.
+
 Your home directory is listed as **Personal** with its
 technical name as secondary text; group directories carry the group's name.
 Breadcrumbs, the details panel, Recent, Favorites, and your share list use
@@ -51,7 +61,7 @@ the same labels, while the API and CLI keep the technical `name`. Only
 storage areas that apply to your account provider are listed or reported:
 a local account never sees FreeIPA storage and a FreeIPA account never sees
 local Cloud storage. With more than one storage location, the sidebar and the phone
-navigation menu start with **All storage**, followed by the same storage choices.
+navigation menu start with **Recent**, followed by the same storage choices.
 At the end of a folder or search result, **Load more** adds the next entries below
 those already shown. Keyboard focus moves to the first new entry. While loading,
 the action keeps its place; a failure keeps the entries and offers **Try again**.
@@ -67,7 +77,7 @@ empty directory.
 
 ## Browse, select, and preview
 
-The sidebar has **Recent**, **Favorites**, **Shares**, and **Activity** above
+In a folder, the sidebar has **Recent** (the start page), **Activity**, and **Shares** above
 the folder trees. Its footer offers **Search**, the global Cloud search
 restricted to files. After every navigation exactly the current path is
 expanded; the tree holds only storage locations and folders. The list is a flat striped list;
@@ -76,7 +86,7 @@ folders open on click (the opened folder's icon becomes a spinner, a leading
 the current folder's name alone, with no back link at any depth, and Backspace
 in the list or Alt+↑ go up too), files open the details panel, and every row ends with an
 info button. With more than one storage location, the root folder of each one
-starts with an **All storage** row that leads back to the overview; Backspace
+starts with an **All storage** row that leads back to the start page; Backspace
 and Alt+↑ follow it too, also in Tree view and search results, which hide the
 row. Items cannot be moved onto that row; files dropped on it from your computer
 upload into the storage root, as anywhere else in the list. The root folder of each storage location ends with a **Trash** row
@@ -102,10 +112,8 @@ pages; each group uses the selected order. These options stay in the URL.
 An expired or invalidated cursor restarts at the first page with a notice.
 Entries can be dragged onto folders or the
 **Parent folder** row to move them (resting on a folder opens or expands it), and marked as
-favorites. **Recent** and **Favorites** open compact sidebar menus on desktop
-and dialogs from mobile navigation. Recent shows the latest entries with relative
-times; favorites are alphabetical. Entries are checked against current access
-and file existence when the menu opens. The outline star beside Preview and
+favorites. Favorites and recent entries stand on the start page; each is checked
+against current access and file existence when the page loads. The outline star beside Preview and
 Download in the details panel turns gold for a favorite; hover or keyboard focus
 shows an X for removal. Tapping the selected star removes the favorite too. The current page is polled while the tab is visible so changes by
 others appear without a reload. PDF and office files use file-type icons in lists and grids. Images retain
@@ -135,7 +143,7 @@ switches between best match, name, date, and size, and to exact names only
 (`match=exact&in=name`). Query, scope, filters, match mode, and order stay in
 the URL, so reload, back, and shared links show the same search; folder sort
 preferences do not apply to searches. While a search runs, the toolbar keeps its
-size and the results area shows placeholder rows of the list's geometry.
+size and the results area shows loading rows of the list's geometry.
 Filegate gives every search a 10-second budget: an exceeded budget shows **This search takes too long** with
 exact-name search (indexed storage) and the way back to the folder, never a
 partial result. Other failures keep the search field and filters and offer a
@@ -407,6 +415,11 @@ Each new document, file created from bytes or a template, and Office save gets i
 own entry. Direct-write responses confirm completion; a lost response remains
 uncertain. Template-created files retain the template reference.
 
+The administration activity view keeps a failed initial read visible until you
+choose **Retry**. If storage names could not be loaded, their retry appears
+in a compact warning beside the activity; the entries and filters remain available.
+The warning stays in place while you retry.
+
 ### Find changes in Activity
 
 **Activity** in the sidebar lists visible history across storage, newest
@@ -478,6 +491,11 @@ view with its URL filters. Opening the record starts no writes or rechecks.
 
 ## Public shares
 
+A link to one file shows its name, size, expiry and the sender's note above
+the image or first-page preview. **Download** sits beside the title on larger
+screens and spans the column on a phone. The preview keeps the file's proportions
+and appears directly on the page.
+
 Both download links and upload inboxes support an optional password of 8–256
 characters. Share the password separately from the link. Visitors must unlock
 before seeing shared names or obtaining any transfer. Unlocking grants access
@@ -503,6 +521,13 @@ For operators: guests behind one shared address share the upload budget. This
 includes NAT, VPN and one IPv6 /64 network, such as campus Wi-Fi. Under heavy
 shared use, 429 responses with `Retry-After` on upload routes are expected and
 are not an outage.
+
+Public links open with the entries or received names loaded by the server.
+Opening another folder shows placeholders for the current rows; **Load more**
+keeps the existing entries while the next page loads. Failed reads offer
+**Retry**. A failed received-name refresh keeps the names visible with a compact
+warning and **Try again**; both stay in place during the retry. A failed download
+offers **Try again** for that file or ZIP.
 
 A share is either a download bundle of entries or an upload inbox for one
 folder, always inside one base. Download shares show the current contents,
@@ -559,6 +584,10 @@ filter and search. Directory details show the full name, current state, root,
 path, and relevant ownership information. Missing directories can also be
 created from that dialog. The Overview refresh action updates root statistics
 and reloads the view; index rebuilding remains a separate, confirmed action.
+
+If reloading saved versions in the administration fails, the last loaded list
+stays visible with a compact warning and **Try again**. The warning and list
+remain in place during the retry.
 
 Each area has its own enabled state, named Filegate root,
 optional relative prefix, and home, group, and archive subdirectories. The
@@ -736,8 +765,10 @@ outside the base or in its trash. If the base is one of the actor's but cannot
 be used, for example because of a binding conflict, every ID in it answers like
 any path there: 403 with the reason. Storage outages and network failures stay
 `unavailable` (503), so a short Filegate outage never looks like a deleted
-file. After resolution, the path checks answer as for any path, for example
-403 when FreeIPA Unix permissions deny the file. `/app/filesv2/ref/<id>` opens
+file. After resolution, the path checks answer as for any path: a file or
+folder that FreeIPA Unix permissions do not let the caller read answers
+`not_found` (404), like a missing one, and a folder on the way that may not be
+passed answers 403. `/app/filesv2/ref/<id>` opens
 the entry wherever it is now. **Copy Cloud reference** puts that link on the
 clipboard as plain text for stable refs; for path refs the text is a link to
 the folder with the entry selected.
@@ -986,6 +1017,13 @@ Files requires Filegate 7.1.0 for Unix execution, native historical copies,
 managed-root preconditions, retained upload results, and sorting/filtering before
 pagination. Follow the [Filegate upgrade procedure](/en/docs/operations/deployment-requirements#upgrade-filegate-to-710)
 before updating Files.
+
+Listing, search, trash, discussion-folder, shared-folder and inbox-name cursors
+are sealed and bound to the listing they continue and to its reader. After the update that seals them, a
+cursor from before the update answers `cursor_invalid` (409; `invalid_cursor`
+for the trash) once, and clients start again from the first page. Reading a file
+or folder that FreeIPA Unix permissions do not let the caller read answers
+`not_found` (404), as a missing one does.
 This does not establish production readiness for a particular filesystem or NFS
 export. Unmanaged external-writer conflict safety
 requires separate acceptance and has no atomic guarantee.
@@ -1180,8 +1218,9 @@ state, shared lists, logs, and public shares. No storage URL construction is
 needed. Grids documents retain their own authenticated download links.
 
 A new lease request checks current storage membership and FreeIPA Unix
-permissions. A 403 is denied access; a 404 is a missing reference/file or a
-base no longer visible to the caller; `not_file` (400) rejects directories.
+permissions. A 403 is denied access to the base or to a folder on the way; a 404
+is a missing reference/file, a file the caller may not read, or a base no longer
+visible to the caller; `not_file` (400) rejects directories.
 `identity_changed` (409) requires refreshing access/identity state.
 Storage failure must remain an error rather than an empty list. After expiry
 or a failed transfer, discard the URL and request a fresh lease through the

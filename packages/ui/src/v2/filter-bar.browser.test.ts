@@ -32,7 +32,12 @@ const articles = "status=consigned,photographed&category=furniture,clocks&price=
 const withPage = async (
   search: string,
   run: (page: Page) => Promise<void>,
-  { width = 1440, touch = false, timezoneId }: { width?: number; touch?: boolean; timezoneId?: string } = {},
+  {
+    width = 1440,
+    touch = false,
+    timezoneId,
+    before,
+  }: { width?: number; touch?: boolean; timezoneId?: string; before?: (page: Page) => Promise<unknown> } = {},
 ) => {
   const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: touch, isMobile: touch, timezoneId });
   page.setDefaultTimeout(2000);
@@ -45,6 +50,7 @@ const withPage = async (
   );
   try {
     await page.goto(`${origin}/artikel${search ? `?${search}` : ""}`);
+    await before?.(page);
     await page.addScriptTag({ content: bundle });
     await page.waitForFunction(() => window.__mounted === true);
     await settled(page);
@@ -143,8 +149,10 @@ test("a focus ring is never cut: no container of a statement clips it, on the de
     await withPage(
       articles,
       async (page) => {
+        // the way into the filters that shows: a statement, or on a tight phone line their count
         const clipped = await page
-          .locator(".k2-stmt")
+          .locator(".k2-stmt, .k2-fbar > .k2-btn")
+          .filter({ visible: true })
           .first()
           .evaluate((statement) => {
             const ring = 3;
@@ -325,6 +333,27 @@ test("“+ Filter” adds a dashed statement that applies once it has a value; a
   });
 });
 
+// W3 (Spaces' board, WebKit): an app whose state follows a change only once it has loaded. The new statement stays
+// while the value is on its way, so its popover stays the same layer and Escape right after the choice closes it
+test("a value an app takes in late keeps its statement, and Escape right after the choice closes the editor", async () => {
+  await withPage(`${articles}&_late`, async (page) => {
+    await page.getByRole("button", { name: "Filter", exact: true }).click();
+    await page.getByRole("menuitem", { name: /Lagerort/ }).click();
+    await page.getByRole("option", { name: "Halle B" }).click();
+    expect(new URL(page.url()).searchParams.get("location")).toBe("hall-b");
+    // the state has not come yet: the statement is still there, its editor open
+    expect(await page.locator(".k2-stmt").count()).toBe(4);
+    await page.keyboard.press("Escape");
+    await page.locator(".k2-fpop").waitFor({ state: "detached" });
+    expect(await page.locator(".k2-stmt").count()).toBe(4);
+    // once the state comes, the editor stays shut and the statement says its value
+    await page.getByRole("button", { name: "Filter Lagerort ist Halle B bearbeiten" }).waitFor();
+    await page.waitForTimeout(400);
+    expect(await page.locator(".k2-fpop").count()).toBe(0);
+    expect(await page.locator(".k2-stmt[data-draft]").count()).toBe(0);
+  });
+});
+
 test("at the length limit of the address a change is refused and every filter stays", async () => {
   // 1,995 characters of owned parameters: one more value or a sort goes over the 2,000 a link carries
   const base = "status=consigned&q=";
@@ -367,19 +396,17 @@ test("a value the address cannot hold is refused at its field; nothing is writte
   });
 });
 
-test("phone: one line that scrolls sideways; a tap opens the sheet at that filter", async () => {
+test("phone: one line that never scrolls, its statements or, without room, their count; a tap opens the sheet at a filter", async () => {
   await withPage(
     articles,
     async (page) => {
       const bar = page.locator(".k2-fbar");
-      expect(await bar.evaluate((node) => getComputedStyle(node).overflowX)).toBe("auto");
-      const rows = await page
-        .locator(".k2-fbar-flow > :visible")
-        .evaluateAll((nodes) => new Set(nodes.map((n) => Math.round(n.getBoundingClientRect().top))).size);
-      expect(rows).toBe(1);
-      expect(await page.locator(".k2-stmt-x:visible").count()).toBe(0);
+      expect(await bar.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+      // three statements do not fit beside the order at 390 px: their count is the one way in, never beside them
+      expect(await page.locator(".k2-fbar-item").filter({ visible: true }).count()).toBe(0);
       expect(await page.getByRole("button", { name: /^Filter\s*3$/ }).count()).toBe(1);
-      await page.locator(".k2-fbar-item:first-child .k2-stmt-b").tap();
+      await openSheet(page);
+      await page.locator(".k2-fsheet-row", { hasText: "Status" }).tap();
       const sheet = page.getByRole("dialog", { name: "Status" });
       await sheet.waitFor();
       // the sheet slides up; it stands once its animation ends
@@ -420,6 +447,33 @@ test("views: “Als neue Ansicht speichern” waits for a change and saves the w
   });
 });
 
+test("views: Enter saves the named view, but not the Enter that confirms an input method's characters", async () => {
+  await withPage(`${articles}&group=location`, async (page) => {
+    await page.getByRole("button", { name: "Ansicht" }).click();
+    await page.getByRole("menuitem", { name: /Als neue Ansicht speichern/ }).click();
+    const dialog = page.getByRole("dialog", { name: "Ansicht speichern" });
+    await dialog.waitFor();
+    const name = dialog.getByRole("textbox");
+    await name.fill("家具");
+    // an Enter while the input method composes, and Safari's Enter that ends it (`isComposing` false, keyCode 229)
+    for (const safari of [false, true])
+      await name.evaluate((input, safari) => {
+        const event = new KeyboardEvent("keydown", { key: "Enter", code: "Enter", isComposing: !safari, bubbles: true, cancelable: true });
+        if (safari) Object.defineProperty(event, "keyCode", { get: () => 229 });
+        input.dispatchEvent(event);
+      }, safari);
+    await page.waitForTimeout(100);
+    await dialog.waitFor({ state: "visible" });
+    expect(await page.evaluate(() => (window.__changes ?? []).filter((change) => change.startsWith("saved")))).toEqual([]);
+    // the Enter after the composition saves
+    await name.press("Enter");
+    await dialog.waitFor({ state: "detached" });
+    expect(await page.evaluate(() => window.__changes?.filter((change) => change.startsWith("saved")))).toEqual([
+      `saved person 家具 ${articles}&group=location`,
+    ]);
+  });
+});
+
 // ── Review findings of #4136: each test failed before its fix ──────────────────────────────────────────────────
 
 test("a lookup code nobody can name is asked for once, and stays a code with a warning", async () => {
@@ -444,6 +498,26 @@ test("a number the field cannot read keeps the active filter and says so at the 
     await page.getByText("Dieser Wert geht als Filter nicht. Die Liste bleibt, wie sie ist.").waitFor();
     expect(new URL(page.url()).searchParams.get("price")).toBe("500..");
     expect(await statements(page)).toContain("Preis ab 500 €");
+  });
+});
+
+test("a long field name stays inside the filter editor head", async () => {
+  await withPage(articles, async (page) => {
+    await page.getByRole("button", { name: "Filter Preis ab 500 € bearbeiten" }).click();
+    const title = page.locator(".k2-fpop .k2-fed-t");
+    expect(await title.getAttribute("title")).toBe("Preis");
+    await title.evaluate((element) => {
+      element.textContent = "W".repeat(60);
+    });
+    await settled(page);
+    expect(
+      await title.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        const end = element.parentElement!.querySelector(".k2-fed-end")!.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        return box.right <= end.left + 0.5 && (element.scrollWidth <= element.clientWidth || style.textOverflow === "ellipsis");
+      }),
+    ).toBe(true);
   });
 });
 
@@ -501,6 +575,23 @@ test("renaming a saved view keeps the query it holds, also while the list shows 
   });
 });
 
+test("lookup: a value shows its face, and one that cannot be chosen stays dimmed with its reason", async () => {
+  await withPage("buyer=c-1001", async (page) => {
+    await page.locator(".k2-stmt-b").first().click();
+    await page.getByRole("searchbox", { name: "Käufer suchen" }).waitFor();
+    const option = (name: string) => page.locator(".k2-lookup [role=option]").filter({ hasText: name });
+    await option("Atelier Ost").waitFor();
+    expect(await option("Lena Hof").locator('[data-k2-part="Avatar"]').count()).toBe(1);
+    expect(await option("Galerie Nord").locator('[data-k2-part="Mark"]').count()).toBe(1);
+    // the one that cannot be chosen says why, and a press does not choose it
+    expect(await option("Atelier Ost").textContent()).toContain("gesperrt");
+    expect(await option("Atelier Ost").getAttribute("aria-disabled")).toBe("true");
+    await option("Atelier Ost").click({ force: true });
+    await settled(page);
+    expect(page.url()).not.toContain("c-3003");
+  });
+});
+
 test("two lookup fields with the same code keep their own names", async () => {
   await withPage("consignor=c-1001&buyer=c-1001", async (page) => {
     await page.waitForFunction(() => document.querySelectorAll(".k2-stmt-b b .k2-icon").length === 0);
@@ -509,10 +600,21 @@ test("two lookup fields with the same code keep their own names", async () => {
 });
 
 /** On the phone: opens the filter sheet with its button and waits until it stands. */
+/** The phone's sheet of all filters, from their count (it stands where the statements have no room). */
 const openSheet = async (page: Page) => {
-  await page.getByRole("button", { name: /^Filter\s*\d*$/ }).tap();
+  await page.getByRole("button", { name: /^Filter\s*\d+$/ }).tap();
   await page.getByRole("dialog", { name: "Filter" }).waitFor();
   await steady(page, '[role="dialog"]');
+};
+/** The phone's sheet at one field: from its statement, or, where the statements have no room, from their count. */
+const sheetAt = async (page: Page, field: string, statement: string) => {
+  const own = page.getByRole("button", { name: statement }).filter({ visible: true });
+  if ((await own.count()) > 0) await own.first().tap();
+  else {
+    await openSheet(page);
+    await page.locator(".k2-fsheet-row", { hasText: field }).tap();
+  }
+  await page.getByRole("dialog", { name: field }).waitFor();
 };
 
 test("phone: each sheet session is one history entry, so Back returns to the state of the session before", async () => {
@@ -543,14 +645,35 @@ test("phone: a range editor follows a reset, so a new end never brings back the 
   await withPage(
     "price=500..2000",
     async (page) => {
-      await page.getByRole("button", { name: "Filter Preis 500 € bis 2.000 € bearbeiten" }).tap();
-      await page.getByRole("dialog", { name: "Preis" }).waitFor();
+      await sheetAt(page, "Preis", "Filter Preis 500 € bis 2.000 € bearbeiten");
       await steady(page, '[role="dialog"]');
       await page.getByRole("button", { name: "Zurücksetzen" }).tap();
       await page.waitForFunction(() => !new URL(location.href).searchParams.has("price"));
       const fields = page.locator(".k2-fsheet .k2-fed-field input");
+      const sizes = () =>
+        fields.evaluateAll((inputs) =>
+          inputs.map((input) => ({
+            height: input.parentElement!.getBoundingClientRect().height,
+            font: getComputedStyle(input).fontSize,
+          })),
+        );
+      expect(await sizes()).toEqual([
+        { height: 44, font: "16px" },
+        { height: 44, font: "16px" },
+      ]);
       expect(await fields.first().inputValue()).toBe("");
+      await fields.nth(1).focus();
+      await settled(page);
+      expect(await sizes()).toEqual([
+        { height: 44, font: "16px" },
+        { height: 44, font: "16px" },
+      ]);
       await fields.nth(1).fill("3000");
+      await settled(page);
+      expect(await sizes()).toEqual([
+        { height: 44, font: "16px" },
+        { height: 44, font: "16px" },
+      ]);
       await fields.nth(1).press("Enter");
       expect(new URL(page.url()).searchParams.get("price")).toBe("..3000");
     },
@@ -570,8 +693,8 @@ test("at the length limit, presets and sorts that would not fit are locked where
   await withPage(
     search,
     async (page) => {
-      await openSheet(page);
-      await page.locator(".k2-fsheet-row", { hasText: "Sortierung" }).tap();
+      // the order opens the sheet at its place
+      await page.locator(".k2-fbar-order .k2-btn").first().tap();
       await steady(page, '[role="dialog"]');
       expect(await page.getByRole("option", { name: "Preis ↓" }).getAttribute("aria-disabled")).toBe("true");
     },
@@ -579,14 +702,45 @@ test("at the length limit, presets and sorts that would not fit are locked where
   );
 });
 
-test("phone: “Keine Gruppen” in the sheet takes the grouping away", async () => {
+test("phone: names that come later and no longer fit shorten the one statement in its place, never past the line", async () => {
+  await withPage(
+    "consignor=c-1001,c-1002,c-1003",
+    async (page) => {
+      const crowded = () => page.locator(".k2-fbar").evaluate((bar) => bar.hasAttribute("data-crowded"));
+      // a phone width where the codes just fit (the browser's own font decides it): the line's own width with them,
+      // measured where it cannot hold them, and the room around the line
+      await page.setViewportSize({ width: 320, height: 900 });
+      await settled(page);
+      const width = await page.locator(".k2-fbar").evaluate((bar) => {
+        bar.removeAttribute("data-tight");
+        bar.removeAttribute("data-crowded");
+        return bar.scrollWidth + (window.innerWidth - bar.clientWidth) + 8;
+      });
+      expect(width).toBeLessThan(768);
+      await page.setViewportSize({ width, height: 900 });
+      await settled(page);
+      expect(await crowded()).toBe(false);
+      await page.evaluate(() => window.__releaseNames?.());
+      // the names are longer than the line: the bar measures again, the one statement shortens with its × (the count
+      // would say less), and nothing stands outside the line
+      await page.waitForFunction(() => document.querySelector(".k2-fbar")?.hasAttribute("data-tight") === true);
+      expect(await crowded()).toBe(false);
+      expect(await page.locator(".k2-fbar").evaluate((bar) => bar.scrollWidth <= bar.clientWidth + 1)).toBe(true);
+      const statement = page.locator(".k2-fbar-item .k2-stmt-b").first();
+      expect(await statement.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+      await page.locator(".k2-fbar-item .k2-stmt-x").first().waitFor({ state: "visible" });
+    },
+    { width: 700, touch: true, before: (page) => page.evaluate(() => (window.__holdNames = true)) },
+  );
+});
+
+test("phone: “Keine Gruppen” in “Ansicht” takes the grouping away", async () => {
   await withPage(
     "status=consigned&group=status",
     async (page) => {
-      await openSheet(page);
-      await page.locator(".k2-fsheet-row", { hasText: "Gruppierung" }).tap();
-      await steady(page, '[role="dialog"]');
-      await page.getByRole("option", { name: "Keine Gruppen" }).tap();
+      // the grouping waits in "Ansicht" beside the order, not in the line
+      await page.locator(".k2-fbar-view .k2-btn").tap();
+      await page.getByRole("menuitemradio", { name: "Keine Gruppen" }).tap();
       await page.waitForFunction(() => !new URL(location.href).searchParams.has("group"));
     },
     { width: 390, touch: true },
@@ -657,6 +811,13 @@ const openBound = async (page: Page, index: number) => {
   await page.locator(".k2-dpop").waitFor();
 };
 
+/** The time a bound's calendar shows, as `HH:MM` from its hour and minute segments. */
+const shownTime = async (page: Page) => {
+  const time = page.locator(".k2-dpop").getByRole("group", { name: "Uhrzeit" });
+  return `${await time.getByRole("spinbutton", { name: "Stunde" }).inputValue()}:${await time.getByRole("spinbutton", { name: "Minute" }).inputValue()}`;
+};
+const minuteSegment = (page: Page) => page.locator(".k2-dpop").getByRole("spinbutton", { name: "Minute" });
+
 test("daylight saving: both bounds applied unchanged keep their instants, also a wall time that comes twice", async () => {
   // 00:30Z is 02:30 summer time in Berlin; 02:30 comes twice that night. 03:00Z is 04:00 winter time.
   const seen = "seen=2026-10-25T00:30Z..2026-10-25T03:00Z";
@@ -664,11 +825,10 @@ test("daylight saving: both bounds applied unchanged keep their instants, also a
     await page.getByRole("button", { name: /^Filter Gesehen .* bearbeiten$/ }).click();
     expect(await page.locator(".k2-fpop .k2-fed-bounds .k2-mi").allTextContents()).toEqual(["Von25.10., 02:30", "Bis25.10., 04:00"]);
     const cascade = page.locator(".k2-dpop");
-    const time = cascade.getByRole("textbox", { name: "Uhrzeit" });
     for (const index of [1, 0]) {
       await openBound(page, index);
-      expect(await time.inputValue()).toBe(index === 0 ? "02:30" : "04:00");
-      await time.press("Enter");
+      expect(await shownTime(page)).toBe(index === 0 ? "02:30" : "04:00");
+      await minuteSegment(page).press("Enter");
       await cascade.waitFor({ state: "detached" });
       expect(new URL(page.url()).searchParams.get("seen")).toBe("2026-10-25T00:30Z..2026-10-25T03:00Z");
     }
@@ -681,10 +841,10 @@ test("daylight saving: a wall time the clocks jump over is refused at its calend
   await withPage(`${seen}&_tz=Europe/Berlin`, async (page) => {
     await page.getByRole("button", { name: /^Filter Gesehen .* bearbeiten$/ }).click();
     await openBound(page, 0);
-    const time = page.locator(".k2-dpop").getByRole("textbox", { name: "Uhrzeit" });
-    expect(await time.inputValue()).toBe("01:30");
-    await time.fill("02:30");
-    await time.press("Enter");
+    expect(await shownTime(page)).toBe("01:30");
+    await page.locator(".k2-dpop").getByRole("spinbutton", { name: "Stunde" }).focus();
+    await page.keyboard.type("0230");
+    await minuteSegment(page).press("Enter");
     await page.locator(".k2-dpop").getByText("Diese Uhrzeit gibt es an diesem Tag nicht (Zeitumstellung).").waitFor();
     expect(new URL(page.url()).searchParams.get("seen")).toBe(seen.slice(5));
   });
@@ -724,5 +884,42 @@ test("options locked by the full address say why and what to do, visibly and to 
     const option = page.getByRole("option", { name: /Fotografiert/ });
     expect(await option.getAttribute("aria-disabled")).toBe("true");
     expect((await option.getAttribute("aria-describedby"))?.split(" ")).toContain(id);
+  });
+});
+
+test("“+ Filter” is a quiet word without frame or chevron; it tints under the pointer and keeps its focus ring", async () => {
+  await withPage(articles, async (page) => {
+    const add = page.locator(".k2-fbar-add .k2-btn");
+    const look = () =>
+      add.evaluate((element) => {
+        const style = getComputedStyle(element);
+        const chevron = element.querySelector(":scope > .k2-icon:last-child:not(:first-child)");
+        return {
+          border: style.borderTopColor,
+          background: style.backgroundColor,
+          chevron: chevron ? getComputedStyle(chevron).display : "none",
+          ring: style.boxShadow,
+        };
+      });
+    const quiet = await look();
+    expect(quiet.border).toBe("rgba(0, 0, 0, 0)");
+    expect(quiet.background).toBe("rgba(0, 0, 0, 0)");
+    expect(quiet.chevron).toBe("none");
+    // the statements stay chips
+    expect(
+      await page
+        .locator(".k2-fbar-flow .k2-stmt")
+        .first()
+        .evaluate((element) => getComputedStyle(element).backgroundColor),
+    ).not.toBe("rgba(0, 0, 0, 0)");
+    await hoverInPlace(add);
+    await settled(page);
+    expect((await look()).background).not.toBe("rgba(0, 0, 0, 0)");
+    await page.mouse.move(0, 0);
+    await add.focus();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    await settled(page);
+    expect((await look()).ring).not.toBe("none");
   });
 });

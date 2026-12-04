@@ -128,3 +128,28 @@ export const recursiveServiceAccountGroupIdsSubquery = (serviceAccountId: SqlVal
   )
   SELECT group_id FROM account_groups
 `;
+
+/**
+ * Members per group of `roots` (rows of `id`, `source`), as `(root, members)`: everyone directly in it and in the groups
+ * of the same source it contains, each person or agent once. The walk starts at the given groups only.
+ */
+export const groupMemberCountsSubquery = (roots: SqlFragment) => sql`
+  WITH RECURSIVE tree AS (
+    SELECT r.id AS root, r.id AS group_id, r.source FROM (${roots}) r
+    UNION
+    SELECT t.root, gg.child_group_id, t.source
+    FROM tree t
+    JOIN auth.group_groups_v2 gg ON gg.parent_group_id = t.group_id
+    JOIN auth.groups child ON child.id = gg.child_group_id AND child.source = t.source
+  )
+  SELECT m.root, COUNT(*)::int AS members FROM (
+    SELECT DISTINCT t.root, ug.user_id AS id FROM tree t
+    JOIN auth.user_groups_v2 ug ON ug.group_id = t.group_id
+    JOIN auth.users u ON u.id = ug.user_id AND (t.source <> 'freeipa' OR u.source = 'freeipa')
+    UNION ALL
+    SELECT DISTINCT t.root, sg.service_account_id FROM tree t
+    JOIN auth.service_account_groups sg ON sg.group_id = t.group_id
+    JOIN auth.service_accounts s ON s.id = sg.service_account_id AND s.kind IN ('agent', 'standalone')
+    WHERE t.source = 'core'
+  ) m GROUP BY m.root
+`;

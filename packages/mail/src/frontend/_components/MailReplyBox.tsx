@@ -1,5 +1,6 @@
 import { importOnDemand } from "@k2b/cloud/browser/reload";
 import { type DateContext, dates } from "@k2b/stdlib";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { announce, Button, Dropdown, type DropdownItem, Placeholder, prompts, TextInput, toast, useLocale } from "@k2b/ui";
 import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { apiClient } from "../../api/client";
@@ -37,6 +38,7 @@ import {
 } from "./mail-reply-box";
 import { mailReplyBoxMessages } from "./mail-reply-box-messages";
 import type { MailReplyFrame } from "./mail-reply-frame";
+import { forwardLeavesAttachmentsOut } from "./mail-security-finding";
 
 type ComposerModule = typeof import("./MailComposer");
 type ComposerParts = { Composer: ComposerModule["default"]; signatures: MailComposerSignatures };
@@ -123,6 +125,7 @@ export default function MailReplyBox(props: {
   currentUserEmail: string | null;
   dateConfig: DateContext;
   canAdmin: boolean;
+  canCreateMessage?: boolean;
   mailboxRecipientSuggestions: boolean;
   calendarIntegrationAvailable: boolean;
   liveDictation: boolean;
@@ -133,7 +136,7 @@ export default function MailReplyBox(props: {
   onReconcile: () => Promise<void>;
   onExplainSenderUnavailable: () => void;
   register: (api: MailReplyBoxApi) => void;
-  /** Another presentation of the open draft and its loading place (the Mail v2 pilot); every rule of the box stays. */
+  /** Another presentation of the open draft and its loading place (the Mail v2); every rule of the box stays. */
   frame?: MailReplyFrame;
 }) {
   const locale = useLocale();
@@ -242,6 +245,7 @@ export default function MailReplyBox(props: {
   ): Promise<MailDraftSeed> => {
     const senderIdentityId = verifiedIdentity(message);
     if (!senderIdentityId) throw new NoVerifiedSender();
+    const leavesAttachmentsOut = forwardLeavesAttachmentsOut(intent, message);
     const response = await apiClient.mailboxes[":mailboxId"]["draft-seeds"].$post({
       param: { mailboxId: props.mailboxId },
       json: {
@@ -261,7 +265,7 @@ export default function MailReplyBox(props: {
             // with a quoted selection carries that instead.
             quoteSource: intent === "forward" || quoted ? null : { locale: locale(), timeZone: props.dateConfig.timeZone ?? "UTC" },
             sourceMessageId: message.id,
-            includeSourceAttachments: intent === "forward" && message.attachments.length > 0,
+            includeSourceAttachments: intent === "forward" && message.attachments.length > 0 && !leavesAttachmentsOut,
           },
         },
       },
@@ -789,8 +793,16 @@ export default function MailReplyBox(props: {
     </Dropdown.Root>
   );
 
+  // A forward of a message whose links a policy turns off goes without its attachments: one line in the box says so.
+  const attachmentsLeftOut = () => forwardLeavesAttachmentsOut(mailMode(), sourceMessage());
   const Banner = () => (
     <>
+      <Show when={attachmentsLeftOut()}>
+        <div class="mail-reply-box-line" role="status" data-mail-reply-attachments-left-out>
+          <i class="ti ti-paperclip" aria-hidden="true" />
+          <span class="min-w-0 flex-1">{t().attachmentsLeftOut}</span>
+        </div>
+      </Show>
       <Show when={consolidated() > 0}>
         <div class="mail-reply-box-line" role="status" data-mail-reply-consolidated>
           <i class="ti ti-info-circle" aria-hidden="true" />
@@ -941,7 +953,7 @@ export default function MailReplyBox(props: {
   // Mod+Enter in the note saves the note. It never reaches a send: the draft is inert, and its Send refuses while
   // suspended.
   const noteKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
+    if (event.key !== "Enter" || isComposingKey(event)) return;
     if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
     event.preventDefault();
     event.stopPropagation();
@@ -996,32 +1008,39 @@ export default function MailReplyBox(props: {
                   </div>
                 }
               >
-                <section
-                  class="mail-reply-box mail-reply-box-pending"
-                  data-mail-reply-box="pending"
-                  aria-label={t().boxLabel}
-                  aria-busy={!loadError() && !noSender()}
+                <Show
+                  when={noSender() && props.frame?.blocked}
+                  fallback={
+                    <section
+                      class="mail-reply-box mail-reply-box-pending"
+                      data-mail-reply-box="pending"
+                      aria-label={t().boxLabel}
+                      aria-busy={!loadError() && !noSender()}
+                    >
+                      <Show
+                        when={loadError() || noSender()}
+                        fallback={
+                          <div class="mail-reply-box-skeleton" aria-hidden="true">
+                            <span />
+                            <span />
+                            <span />
+                          </div>
+                        }
+                      >
+                        <Placeholder
+                          state="error"
+                          variant="compact"
+                          align="left"
+                          title={noSender() ? t().noSender : t().loadFailed}
+                          description={loadError() ?? undefined}
+                          onRetry={noSender() ? props.onExplainSenderUnavailable : () => settle()}
+                        />
+                      </Show>
+                    </section>
+                  }
                 >
-                  <Show
-                    when={loadError() || noSender()}
-                    fallback={
-                      <div class="mail-reply-box-skeleton" aria-hidden="true">
-                        <span />
-                        <span />
-                        <span />
-                      </div>
-                    }
-                  >
-                    <Placeholder
-                      state="error"
-                      variant="compact"
-                      align="left"
-                      title={noSender() ? t().noSender : t().loadFailed}
-                      description={loadError() ?? undefined}
-                      onRetry={noSender() ? props.onExplainSenderUnavailable : () => settle()}
-                    />
-                  </Show>
-                </section>
+                  {(blocked) => <div data-mail-reply-box="blocked">{blocked()()}</div>}
+                </Show>
               </Show>
             </Show>
           }
@@ -1042,6 +1061,7 @@ export default function MailReplyBox(props: {
               dateConfig={props.dateConfig}
               canShareAttachments={props.canAdmin}
               canManageMailbox={props.canAdmin}
+              canCreateMessage={props.canCreateMessage}
               currentUserEmail={props.currentUserEmail}
               calendarIntegrationAvailable={props.calendarIntegrationAvailable}
               liveDictation={props.liveDictation}

@@ -151,7 +151,9 @@ const render = async (path: string, headers: Record<string, string> = {}) => {
 };
 
 const islandProps = (document: Document, file: string): unknown =>
-  fromJSON(JSON.parse(document.querySelector(`solid-island[data-file="${file}"]`)?.getAttribute("data-props") ?? ""));
+  fromJSON(
+    JSON.parse(document.querySelector(`solid-island[data-file="${file}"]`)?.firstChild?.nodeValue?.replace(/^ssr-props:/, "") ?? ""),
+  );
 
 const tabs = (document: Document) =>
   [...document.querySelectorAll<HTMLAnchorElement>(".k2b-tab-bar a")].map((link) => ({
@@ -189,7 +191,7 @@ describe("ssr.pwaAccess", () => {
     const { response, document } = await render("/pwa/admin-only");
     expect(response.status).toBe(403);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
-    expect(document.querySelector(".k2b-mobile-shell .k2b-placeholder")?.textContent).toContain("Access denied");
+    expect(document.querySelector(".k2b-mobile-shell .k2b-placeholder")?.textContent).toContain("You don't have access to this");
     expect(document.querySelector('.k2b-placeholder a[href="/pwa/"]')?.textContent).toBe("Back to Start");
     expect(document.querySelector('link[rel="manifest"]')).not.toBeNull();
     expect(document.body.textContent).not.toContain("admin handler");
@@ -222,7 +224,7 @@ describe("ssr.pwaAccess", () => {
   test("renders the app's 404 in the phone frame", async () => {
     const { response, document } = await render("/pwa/missing", { "Accept-Language": "de" });
     expect(response.status).toBe(404);
-    expect(document.querySelector(".k2b-mobile-shell__title")?.textContent).toBe("Seite nicht gefunden");
+    expect(document.querySelector(".k2b-mobile-shell__title")?.textContent).toBe("Diese Seite gibt es nicht");
     expect(document.querySelector(".k2b-placeholder a")?.textContent).toBe("Zum Start");
   });
 });
@@ -302,7 +304,7 @@ describe("PwaLayout", () => {
     ];
     const { document } = await render("/pwa/inventory");
     const island = (scope: Element | null) => scope?.querySelector('solid-island[data-file="PwaPartCount.island.tsx"]');
-    const props = (scope: Element | null) => island(scope)?.getAttribute("data-props") ?? "";
+    const props = (scope: Element | null) => island(scope)?.firstChild?.nodeValue?.replace(/^ssr-props:/, "") ?? "";
     const sidebar = (id: string) => document.querySelector(`.k2b-mobile-shell__sidebar a[data-tab="${id}"]`);
     const tab = (id: string) => document.querySelector(`.k2b-tab-bar a[data-tab="${id}"]`);
     expect(props(sidebar("alpha"))).toContain("/pwa/alpha/unread");

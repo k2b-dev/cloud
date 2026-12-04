@@ -32,7 +32,19 @@ export const compactDay = (value: string, context?: DateContext) => {
   }).format(new Date(value));
 };
 
+/** A moment as the lists show it: the time today, the day and the time before. */
+export const compactMoment = (value: string, context?: PulseDateContext) => {
+  const resolved = dateContext(context);
+  const now = context?.now ?? new Date();
+  const zone = resolved.timeZone ?? "UTC";
+  const today =
+    dates.instantToZonedInput(value, zone).slice(0, 10) === dates.instantToZonedInput(new Date(now).toISOString(), zone).slice(0, 10);
+  return today ? compactDate(value, resolved) : `${compactDay(value, resolved)} ${compactDate(value, resolved)}`;
+};
+
+/** A moment as its time when it is today in the zone, else as day and time, with how long ago: "10:41 (vor 1 Minute)". */
 export const compactDateWithDelta = (value: string, context?: PulseDateContext) => {
   const resolved = dateContext(context);
-  return `${compactDate(value, resolved)} (${dates.formatTimeSpan(value, { ...resolved, base: context?.now ?? new Date() })})`;
+  const now = context?.now ?? new Date();
+  return `${compactMoment(value, context)} (${dates.formatTimeSpan(value, { ...resolved, base: now })})`;
 };

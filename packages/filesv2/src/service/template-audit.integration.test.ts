@@ -141,7 +141,7 @@ suite("Template administration security audit", () => {
     await assertPrivateDatabase();
     await sql`CREATE SCHEMA auth`.simple();
     await sql`CREATE TYPE auth.permission_level AS ENUM ('none','read','write','admin')`.simple();
-    await sql`CREATE TABLE auth.users(id uuid PRIMARY KEY,uid text,provider text,profile text,admin boolean,
+    await sql`CREATE TABLE auth.users(id uuid PRIMARY KEY,uid text,provider text,profile text,status text NOT NULL DEFAULT 'active',is_admin boolean,
       account_expires timestamptz,display_name text,avatar_hash text)`.simple();
     await sql`CREATE TABLE auth.groups(id uuid PRIMARY KEY,name text,provider text,gid_number integer)`.simple();
     // The grant path looks up a named service account; a missing one is refused before any write.
@@ -171,7 +171,7 @@ suite("Template administration security audit", () => {
   beforeEach(async () => {
     await sql`TRUNCATE filesv2.templates,auth.access,auth.users,auth.groups,audit.events,filesv2.activity CASCADE`.simple();
     for (const current of [actor, reader]) {
-      await sql`INSERT INTO auth.users(id,uid,provider,profile,admin,display_name)
+      await sql`INSERT INTO auth.users(id,uid,provider,profile,is_admin,display_name)
         VALUES(${current.user.id}::uuid,${current.user.uid},'local','user',${current === actor},${current.user.displayName})`;
     }
     await sql`INSERT INTO auth.groups(id,name,provider) VALUES(${groupId}::uuid,'Template readers','local')`;
@@ -453,7 +453,7 @@ suite("Template administration security audit", () => {
       expect(grant).toMatchObject({ permission: "read" });
       await service.revoke(delegatedCall, result.id, grant.id);
       expect(await service.grants(delegatedCall, result.id)).toHaveLength(0);
-      await sql`UPDATE auth.users SET admin=false WHERE id=${actor.user.id}::uuid`;
+      await sql`UPDATE auth.users SET is_admin=false WHERE id=${actor.user.id}::uuid`;
       await expect(service.grant(delegatedCall, result.id, { type: "user", userId: readerId })).rejects.toMatchObject({
         code: "admin_required",
         status: 403,
@@ -461,5 +461,19 @@ suite("Template administration security audit", () => {
     } finally {
       await sql`DELETE FROM auth.service_accounts WHERE id=${missingId}::uuid`;
     }
+  });
+
+  test("the administration's list says who may use each template: groups first, at most three names and the count", async () => {
+    await seedTemplate();
+    await seedTemplate(otherTemplateId);
+    await sql`INSERT INTO auth.access(id,user_id,permission,created_at) VALUES(${accessId}::uuid,${readerId}::uuid,'read',${stamp}::timestamptz)`;
+    await sql`INSERT INTO auth.access(id,group_id,permission,created_at) VALUES(${missingId}::uuid,${groupId}::uuid,'read',${stamp}::timestamptz)`;
+    await sql`INSERT INTO filesv2.template_access(template_id,access_id) VALUES(${templateId}::uuid,${accessId}::uuid),(${templateId}::uuid,${missingId}::uuid)`;
+    const items = (await service.list(call, { q: "Seed" }, true)).items;
+    expect(items.find((item) => item.id === templateId)?.access).toEqual({ names: ["Template readers", "Reader"], count: 2 });
+    // a template without any rule is for the administration only: no names, count 0
+    expect(items.find((item) => item.id === otherTemplateId)?.access).toEqual({ names: [], count: 0 });
+    // people who use templates never see who else may
+    expect((await service.list(readerCall, { q: "Seed" })).items.every((item) => item.access === undefined)).toBe(true);
   });
 });

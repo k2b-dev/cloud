@@ -6,6 +6,7 @@ import { createDomTestHarness } from "../../../ui/test/dom";
 const load = async () => {
   const dom = createDomTestHarness();
   try {
+    // The page on v2: the sidebar's "Waiting for you", its chat rows and its "New chat".
     return (await import("./AssistantWorkspace.island")).default;
   } finally {
     dom.cleanup();
@@ -89,16 +90,17 @@ test("New chat and the chat row leave the approvals view opened over an empty ch
     dom.root,
   );
   delegateEvents(["click"]);
-  const approvalsView = () => dom.root.querySelector("section.assistant-waiting-page");
+  const approvalsView = () => dom.root.querySelector('[data-k2-part="Pane"][aria-label="Waiting for you"]');
   const composer = () => dom.root.querySelector('button[aria-label="Send message"]');
   try {
     expect(composer()).not.toBeNull();
-    dom.root.querySelector<HTMLAnchorElement>('a[href="/app/assistant?approvals=1"]')!.click();
+    dom.root.querySelector<HTMLAnchorElement>('[data-k2-part="Nav"] a[href="/app/assistant?approvals=1"]')!.click();
     await Bun.sleep(0);
     expect(dom.window.location.search).toBe("?approvals=1");
     expect(approvalsView()).not.toBeNull();
     expect(composer()).toBeNull();
-    const newChat = dom.root.querySelector<HTMLButtonElement>('button[aria-label="New chat"]')!;
+    // No head row above the page: New chat is a symbol at the top of the sidebar.
+    const newChat = dom.root.querySelector<HTMLButtonElement>('[data-k2-part="Nav"] button[aria-label="New chat"]')!;
     newChat.click();
     await Bun.sleep(0);
     expect(approvalsView()).toBeNull();
@@ -106,7 +108,7 @@ test("New chat and the chat row leave the approvals view opened over an empty ch
     expect(dom.window.location.search).toBe("?conversation=blank1");
     // The empty chat is reused; another empty one would only crowd the list.
     expect(requests.filter((request) => request.method === "POST" && request.url.endsWith("/conversations"))).toEqual([]);
-    dom.root.querySelector<HTMLAnchorElement>('a[href="/app/assistant?approvals=1"]')!.click();
+    dom.root.querySelector<HTMLAnchorElement>('[data-k2-part="Nav"] a[href="/app/assistant?approvals=1"]')!.click();
     await Bun.sleep(0);
     expect(approvalsView()).not.toBeNull();
     dom.root.querySelector<HTMLAnchorElement>('a[href="/app/assistant?conversation=blank1"]')!.click();

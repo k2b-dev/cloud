@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../../ui/test/dom";
-import type { SettingFieldDef } from "./CoreSettingsForm.island";
+import type { SettingFieldDef } from "./setting-field";
 
 const entry: SettingFieldDef = {
   key: "mail.invite_template",

@@ -1,5 +1,5 @@
 import { LocaleProvider } from "@k2b/ui";
-import { createMemo, createSignal, Show } from "solid-js";
+import { createSignal, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { approvalModel, approvalStates } from "../packages/assistant/src/frontend/code-version-card.test-fixture";
 import { CodeVersionCardView } from "../packages/assistant/src/frontend/code-version-card-view";
@@ -9,17 +9,7 @@ import { legacyOutcomeWords } from "../packages/cloud/src/ai/chat/tool-action-wo
 import { ApprovalCard } from "../packages/cloud/src/approvals/ApprovalCard";
 import CodePage from "../packages/cloud/src/ssr/code-page/CodePage";
 import { type CodePageFixtureState, codePageFixture } from "../packages/cloud/src/ssr/code-page/code-page.fixture";
-import CodeApprovalReview from "../packages/core/src/pages/admin/code/CodeApprovalReview.island";
-import type { FixtureReviewVariant } from "../packages/core/src/pages/admin/code/CodeArea.fixture-data";
 
-declare global {
-  interface Window {
-    approvalAdminFixtures: Record<
-      FixtureReviewVariant,
-      ReturnType<typeof import("../packages/core/src/pages/admin/code/CodeArea.fixture-data").fixtureApprovalDetail>
-    >;
-  }
-}
 const params = new URLSearchParams(location.search);
 const [state, show] = createSignal(params.get("state") ?? "waiting");
 const family = params.get("family") ?? "code";
@@ -74,7 +64,7 @@ const capability = () => (
   <ApprovalCard
     card={card}
     state={state() === "open" ? "open" : state() === "sending" ? "sending" : state() === "expired" ? "expired" : "decided"}
-    outcome={{ current: state(), lines: { [state()]: capLine() } }}
+    outcome={{ current: state(), lines: { [state()]: capLine() }, own: state() === "done" }}
     timeZone="Europe/Berlin"
     remember={{
       onSelect: () => {
@@ -96,71 +86,17 @@ const code = () => (
     onAction={() => {}}
   />
 );
-const adminStates: FixtureReviewVariant[] = ["normal", "own", "sole", "approved", "rejected", "changes", "withdrawn", "followup"];
-function Admin() {
-  const detail = createMemo(() => window.approvalAdminFixtures[adminStates.find((s) => s === state()) ?? "normal"]);
-  return (
-    <CodeApprovalReview
-      codeId={detail().code.id}
-      versionId={detail().version.id}
-      number={detail().version.number}
-      title={detail().code.title}
-      viewerId="11111111-1111-4111-8111-111111111111"
-      dateConfig={{ locale, timeZone: "Europe/Berlin" }}
-      tab="overview"
-      authorUserId={detail().version.author.id}
-      recipient={detail().version.author.name ?? "Lea Muster"}
-      next="chat"
-      binding={detail().binding}
-      status={detail().status}
-      canApprove={detail().canApprove}
-      own={detail().own}
-      soleAdminNotice={detail().soleAdminNotice}
-      staleComparison={detail().staleComparison}
-      newer={null}
-      reason="Sie darf Aufgaben anlegen, die andere sehen."
-      readModel={detail().readModel ?? null}
-      explanation={detail().explanation}
-      activeVersion={detail().activeVersion?.number ?? null}
-      comparison={detail().comparison?.number ?? null}
-      files={detail().files}
-      decision={
-        detail().decision
-          ? {
-              outcome: detail().decision!.outcome,
-              comment: detail().decision!.comment ?? null,
-              by: detail().decision!.decidedByName ?? "Jana Probe",
-              byId: detail().decision!.decidedBy ?? null,
-              at: detail().decision!.decidedAt,
-            }
-          : null
-      }
-      previous={null}
-      comments={detail().comments?.items ?? []}
-      commentsNext={null}
-      commentsTotal={detail().comments?.total ?? 0}
-      listHref="/admin/code?sec=approvals"
-      nextHref={null}
-    />
-  );
-}
 const pageStates: CodePageFixtureState[] = ["new-version", "approval", "changes-requested", "versions-rejected"];
-Object.assign(window, { approvalParity: { show, capStates, adminStates, codeStates: approvalStates, pageStates } });
+Object.assign(window, { approvalParity: { show, capStates, codeStates: approvalStates, pageStates } });
 render(
   () => (
     <LocaleProvider locale={locale}>
-      <main
-        id="parity"
-        style={{ "max-width": family === "admin" || family === "page" ? "72rem" : "48rem", margin: "0 auto", padding: "24px 16px" }}
-      >
+      <main id="parity" style={{ "max-width": family === "page" ? "72rem" : "48rem", margin: "0 auto", padding: "24px 16px" }}>
         <Show when={family === "capability"}>{capability()}</Show>
         <Show when={family === "code"}>{code()}</Show>
         <Show when={family === "mixed"}>
           {capability()}
           {code()}
-        </Show>
-        <Show when={family === "admin"}>
-          <Admin />
         </Show>
         <Show when={family === "page"}>
           <CodePage data={codePageFixture(pageStates.find((s) => s === state()) ?? "new-version", locale)} onLive={() => undefined} />

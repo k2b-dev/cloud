@@ -1,6 +1,6 @@
 import { createMemo, createSignal } from "solid-js";
 import { isServer } from "solid-js/web";
-import { Bar, Button, Chip, FilterBar, Input, ListOrder, Pane, StatusRow, Table, Tabs, Workspace } from "../src/v2";
+import { Bar, Button, Chip, FilterBar, HeadSearch, ListOrder, Pane, StatusRow, Table, Tabs, Workspace } from "../src/v2";
 import { defineListQuery, field, type ListQueryStateOf, type LookupItem, type SavedListView, type ViewStore } from "../src/v2/list-query";
 
 // The Artikel list of the approved filter concept on invented data: fixed values, a range, a lookup that loads, a
@@ -157,6 +157,9 @@ declare global {
     __changes?: string[];
     /** How often the consignor names were resolved, and the codes asked for. */
     __resolves?: string[][];
+    /** Set before mounting: the consignor names wait for `__releaseNames()`, as a slow server would. */
+    __holdNames?: boolean;
+    __releaseNames?: () => void;
     /** While true, every write of a view store fails, as a server that refuses would. */
     __failStore?: boolean;
     /** What took the focus, in order (a test records it). */
@@ -197,9 +200,11 @@ const loadConsignors = (query: string, context: { signal: AbortSignal; limit: nu
     pending.push(entry);
   });
 
+// buyers with their faces: a person's avatar, a gallery's mark, and one that cannot be chosen, with the reason
 const BUYERS: readonly LookupItem[] = [
-  { value: "c-1001", label: "Lena Hof", meta: "Basel" },
-  { value: "c-2002", label: "Galerie Nord", meta: "Kiel" },
+  { value: "c-1001", label: "Lena Hof", meta: "Basel", face: { avatar: { name: "Lena Hof" } } },
+  { value: "c-2002", label: "Galerie Nord", meta: "Kiel", face: { mark: { icon: "building-store", color: "#7c3aed" } } },
+  { value: "c-3003", label: "Atelier Ost", meta: "Ulm", face: { mark: { icon: "palette", color: "#0e7490" } }, unavailable: "gesperrt" },
 ];
 
 export const articleQuery = defineListQuery({
@@ -216,6 +221,7 @@ export const articleQuery = defineListQuery({
       load: loadConsignors,
       resolve: async (values) => {
         if (!isServer) window.__resolves = [...(window.__resolves ?? []), [...values]];
+        if (!isServer && window.__holdNames) await new Promise<void>((release) => (window.__releaseNames = release));
         return CONSIGNORS.filter((item) => values.includes(item.value));
       },
     }),
@@ -298,9 +304,12 @@ export function Demo(props: { search?: string; stores?: boolean }) {
     return list;
   });
   const results = () => `${rows().length} Artikel`;
+  // `_late` in the address: the state follows a change only once the app has loaded it, as Spaces' board does
+  const late = !isServer && new URLSearchParams(location.search).has("_late");
   const change = (next: State) => {
     if (!isServer) window.__changes = [...(window.__changes ?? []), articleQuery.serialize(next).toString()];
-    setState(next);
+    if (late) setTimeout(() => setState(next), 300);
+    else setState(next);
   };
   const value = () => rows().reduce((sum, article) => sum + article.price, 0);
   return (
@@ -319,7 +328,7 @@ export function Demo(props: { search?: string; stores?: boolean }) {
           }
           end={
             <>
-              <Input type="search" icon="search" label="Nummer oder Titel" placeholder="Nummer oder Titel" />
+              <HeadSearch label="Nummer oder Titel" placeholder="Nummer oder Titel" />
               <Button variant="primary" icon="plus">
                 Artikel
               </Button>

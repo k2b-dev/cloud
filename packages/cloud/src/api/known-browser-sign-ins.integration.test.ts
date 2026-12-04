@@ -3,8 +3,10 @@ import { Hono } from "hono";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
 import "../../../../scripts/fixtures/authorization-preload";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { env } from "../config/env";
 import * as requestContext from "../server/request-context";
+import { lockAdmins } from "../services/accounts/admin-guard";
 import { AppApprovalError, appApproval } from "../services/app-approval";
 import { authFlows } from "../services/auth-flows";
 import {
@@ -150,6 +152,45 @@ suite("every successful web sign-in route remembers its browser", () => {
     for (const [key, value] of previous) await settings.set(key, value);
   });
 
+  test("ordinary browser sign-in never waits on the administrator lock and has a fixed SQL budget", async () => {
+    // Warm process caches and the signer before measuring an established sign-in.
+    const app = new Hono().post("/issue", async (c) => c.text(await session.create(c, userId, { method: "password", notify: null })));
+    const issue = () => app.request("/issue", { method: "POST" });
+    expect((await issue()).status).toBe(200);
+    const meter = await meterSql();
+    const ready = Promise.withResolvers<void>(),
+      release = Promise.withResolvers<void>();
+    const blocker = sql.begin(async (tx) => {
+      await lockAdmins(tx);
+      ready.resolve();
+      await release.promise;
+    });
+    await ready.promise;
+    let response: Response | undefined;
+    const operation = meter.during(async () => {
+      response = await issue();
+    });
+    let completed = false;
+    try {
+      completed = await Promise.race([
+        operation.then(
+          () => true,
+          () => true,
+        ),
+        Bun.sleep(200).then(() => false),
+      ]);
+    } finally {
+      release.resolve();
+      await blocker;
+    }
+    const statements = await operation.finally(() => meter.close());
+    expect(completed).toBe(true);
+    expect(response?.status).toBe(200);
+    expect(statements.filter((statement) => statement.includes("pg_advisory"))).toEqual([]);
+    console.info("P4 ordinary browser sign-in SQL statements", statements.length);
+    expect(statements).toHaveLength(15);
+  });
+
   for (const path of [
     "login",
     "passkeys/authentication/verify",
@@ -159,7 +200,7 @@ suite("every successful web sign-in route remembers its browser", () => {
     "app-approval/v1/login/complete",
   ] as const) {
     test(`${path}: writes after success and leaves no rows after failed verification`, async () => {
-      const user = await loadCurrentUser({ userId, groupsAdmin: [] });
+      const user = await loadCurrentUser({ userId });
       if (!user) throw new Error("Missing route fixture user");
       const [epoch] = await sql<{ auth_epoch: string | number }[]>`SELECT auth_epoch FROM auth.users WHERE id = ${userId}::uuid`;
       const success = { ok: true, userId, user } as const;
@@ -258,7 +299,7 @@ suite("every successful web sign-in route remembers its browser", () => {
   }
 
   test("verify-token: a newly created guest remembers the browser without a sign-in notice", async () => {
-    const user = await loadCurrentUser({ userId, groupsAdmin: [] });
+    const user = await loadCurrentUser({ userId });
     if (!user) throw new Error("Missing route fixture user");
     const email = spyOn(authFlows.magicLink, "verify").mockResolvedValue({ ok: true, userId, user, email: null, createdGuest: true });
     const sender = { notify: async () => {} };
@@ -279,7 +320,7 @@ suite("every successful web sign-in route remembers its browser", () => {
     }
   });
 
-  test.each(["new", "unmarked", "marked"] as const)(
+  test.each(["new", "unmarked", "marked", "directory"] as const)(
     "admin-login: %s emergency row keeps the browser and marker semantics",
     async (kind) => {
       const originalToken = process.env.ADMIN_LOGIN_TOKEN;
@@ -290,11 +331,12 @@ suite("every successful web sign-in route remembers its browser", () => {
       process.env.ADMIN_LOGIN_TOKEN = token;
       const cookie = newBrowserCookie();
       const create = spyOn(session, "create");
+      const warning = spyOn(console, "warn");
       try {
         let existingId: string | undefined;
         if (kind !== "new") {
           const [existing] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile,admin,emergency_admin)
-          VALUES('admin','local','user',true,${kind === "marked"}) RETURNING id`;
+          VALUES('admin',${kind === "directory" ? "ipa" : "local"},'user',${kind !== "directory"},${kind === "marked"}) RETURNING id`;
           if (!existing) throw new Error("Missing emergency fixture");
           existingId = existing.id;
         }
@@ -310,13 +352,16 @@ suite("every successful web sign-in route remembers its browser", () => {
         const [admin] = await sql<
           { id: string; emergency_admin: boolean }[]
         >`SELECT id, emergency_admin FROM auth.users WHERE uid = 'admin'`;
-        expect(admin?.emergency_admin).toBe(kind !== "unmarked");
+        expect(admin?.emergency_admin).toBe(kind === "new" || kind === "marked");
+        if (kind === "directory")
+          expect(warning.mock.calls.some((call) => String(call[1]).includes("Emergency recovery converted a FreeIPA account"))).toBe(true);
         if (!admin) throw new Error("Missing emergency account after sign-in");
         if (existingId) expect(admin.id).toBe(existingId);
         expect(create).toHaveBeenCalledTimes(1);
         expect(await browserRows(admin.id, cookie)).toHaveLength(1);
         expect(response.headers.get("set-cookie")).toContain(cookieHeader(cookie));
       } finally {
+        warning.mockRestore();
         create.mockRestore();
         if (originalToken === undefined) delete process.env.ADMIN_LOGIN_TOKEN;
         else process.env.ADMIN_LOGIN_TOKEN = originalToken;
@@ -325,6 +370,31 @@ suite("every successful web sign-in route remembers its browser", () => {
       }
     },
   );
+
+  test("admin-login keeps a locked FreeIPA admin locked without taking over its source", async () => {
+    const originalToken = process.env.ADMIN_LOGIN_TOKEN;
+    const [before] = await sql<{ id: string }[]>`SELECT id FROM auth.users WHERE uid='admin'`;
+    if (before) await sql`UPDATE auth.users SET uid=${`known-browser-saved-${before.id}`} WHERE id=${before.id}::uuid`;
+    process.env.ADMIN_LOGIN_TOKEN = "known-browser-locked-admin";
+    try {
+      await sql`UPDATE auth.users SET uid='admin' WHERE id=${userId}::uuid`;
+      await sql`INSERT INTO auth.user_ipa_data(user_id,locked_at) VALUES(${userId}::uuid,${NOW})`;
+      const response = await post("admin-login", { token: process.env.ADMIN_LOGIN_TOKEN }, newBrowserCookie());
+      expect(response.status).toBe(403);
+      expect((await sql`SELECT source,status,admin FROM auth.users WHERE id=${userId}::uuid`)[0]).toEqual({
+        source: "freeipa",
+        status: "locked",
+        admin: false,
+      });
+      expect((await sql`SELECT locked_at FROM auth.user_ipa_data WHERE user_id=${userId}::uuid`)[0]?.locked_at).not.toBeNull();
+      expect(await sql`SELECT sid FROM auth.session_families WHERE user_id=${userId}::uuid AND revoked_at IS NULL`).toHaveLength(0);
+    } finally {
+      await sql`UPDATE auth.users SET uid=${`browser-route-${userId}`} WHERE id=${userId}::uuid`;
+      if (before) await sql`UPDATE auth.users SET uid='admin' WHERE id=${before.id}::uuid`;
+      if (originalToken === undefined) delete process.env.ADMIN_LOGIN_TOKEN;
+      else process.env.ADMIN_LOGIN_TOKEN = originalToken;
+    }
+  });
 
   test("Cloud Login start for an unknown identifier stores no browser or country for any account", async () => {
     const [before] = await sql<{ browsers: number; countries: number }[]>`SELECT

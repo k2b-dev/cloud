@@ -7,73 +7,59 @@ import {
   AdminAreaSaveStatusHead,
   getDisplayRuntimeContext,
 } from "@k2b/cloud/ssr";
-import { ViewTabs } from "@k2b/ui";
 import type { JSX } from "solid-js";
 import { buildGatewayHealth, type GatewayHealth } from "../../health";
-import { natsMessages } from "../nats/messages";
 import { type AreaMessages, areaMessages } from "./area-messages";
 
 /** Every section of the Observability area, in the order of its first column. */
 export const OBSERVABILITY_SECTIONS = [
   "home",
   "logs",
-  "jobs",
+  "runs",
   "workflows",
   "capabilities",
   "telemetry",
   "metrics",
   "deliveries",
   "gateway",
-  "postgres",
-  "valkey",
-  "nats",
-  "alerts",
-  "healthCheck",
-  "retention",
+  "infrastructure",
+  "settings",
 ] as const;
 export type ObservabilitySection = (typeof OBSERVABILITY_SECTIONS)[number];
 
 export const OBSERVABILITY_SECTION_HREF: Record<ObservabilitySection, string> = {
   home: "/admin/observability",
   logs: "/admin/observability/logs",
-  jobs: "/admin/observability/jobs",
+  runs: "/admin/observability/runs",
   workflows: "/admin/observability/workflows",
   capabilities: "/admin/observability/capabilities",
   telemetry: "/admin/observability/telemetry",
   metrics: "/admin/observability/metrics",
   deliveries: "/admin/observability/deliveries",
   gateway: "/admin/observability/gateway/routes",
-  postgres: "/admin/observability/postgres",
-  valkey: "/admin/observability/valkey",
-  nats: "/admin/observability/nats",
-  alerts: "/admin/observability/alerts",
-  healthCheck: "/admin/observability/health-check",
-  retention: "/admin/observability/retention",
+  infrastructure: "/admin/observability/infrastructure/postgres",
+  settings: "/admin/observability/settings",
 };
 
 const SECTION_ICON: Record<ObservabilitySection, string> = {
   home: "ti ti-dashboard",
   logs: "ti ti-file-text",
-  jobs: "ti ti-hourglass",
+  runs: "ti ti-player-play",
   workflows: "ti ti-binary-tree",
   capabilities: "ti ti-bolt",
   telemetry: "ti ti-activity",
   metrics: "ti ti-chart-bar",
   deliveries: "ti ti-bell-ringing",
   gateway: "ti ti-route",
-  postgres: "ti ti-database",
-  valkey: "ti ti-database",
-  nats: "ti ti-topology-star-3",
-  alerts: "ti ti-webhook",
-  healthCheck: "ti ti-heart-rate-monitor",
-  retention: "ti ti-archive",
+  infrastructure: "ti ti-server-2",
+  settings: "ti ti-settings",
 };
 
 const GROUPS: { title?: keyof AreaMessages; sections: ObservabilitySection[] }[] = [
   { sections: ["home"] },
-  { title: "groupView", sections: ["logs", "jobs", "workflows", "capabilities", "telemetry", "metrics", "deliveries"] },
-  { title: "groupServices", sections: ["gateway", "postgres", "valkey", "nats"] },
-  { title: "groupSetup", sections: ["alerts", "healthCheck", "retention"] },
+  { title: "groupView", sections: ["logs", "runs", "workflows", "capabilities", "telemetry", "metrics", "deliveries"] },
+  { title: "groupServices", sections: ["gateway", "infrastructure"] },
+  { title: "groupSetup", sections: ["settings"] },
 ];
 
 export type Attention = Partial<Record<ObservabilitySection, "warning" | "error">>;
@@ -104,7 +90,7 @@ const loadAttention = async (): Promise<Attention> => {
   const overall = tone(health.status);
   if (overall) attention.home = overall;
   const sync = health.sync ? tone(health.sync.status) : undefined;
-  if (sync) attention.nats = sync;
+  if (sync) attention.infrastructure = sync;
   return attention;
 };
 
@@ -187,21 +173,5 @@ export function ObservabilityArea(props: AreaProps) {
     >
       {props.children}
     </AdminArea>
-  );
-}
-
-/** NATS diagnostics, Sync work, and diagnostics access share one section. */
-export function NatsSyncTabs(props: { current: "nats" | "sync" | "access"; locale: string }) {
-  const t = areaText(props.locale);
-  return (
-    <ViewTabs
-      label={t.nats}
-      current={props.current}
-      items={[
-        { id: "nats", label: "NATS", href: OBSERVABILITY_SECTION_HREF.nats },
-        { id: "sync", label: "Sync", href: "/admin/observability/nats/sync" },
-        { id: "access", label: natsMessages.resolve([props.locale]).t.access, href: "/admin/observability/nats/access" },
-      ]}
-    />
   );
 }
