@@ -149,3 +149,14 @@ describe("records as tiles and calendar entries", () => {
     expect(valueText(field("notiz"), "", ctx)).toBe("");
   });
 });
+
+describe("a board's column sum", () => {
+  test("is none by default, sums a number, money or sum field, and no other", () => {
+    expect(defaultDisplay(parts).tiles.sum).toBeNull();
+    expect(displayOf(parts, { tiles: { sum: "preis" } }).tiles.sum).toBe("preis");
+    expect(displayOf(parts, { tiles: { sum: "name" } }).tiles.sum).toBeNull();
+    const display = defaultDisplay(parts);
+    expect(displayIssue(parts, { ...display, tiles: { ...display.tiles, sum: "bestand" } })).toBeNull();
+    expect(displayIssue(parts, { ...display, tiles: { ...display.tiles, sum: "lagerort" } })).toContain("tiles.sum");
+  });
+});

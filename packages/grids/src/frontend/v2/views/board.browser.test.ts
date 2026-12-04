@@ -73,6 +73,8 @@ describe("a board of tiles", () => {
         );
         if (view === wide) {
           expect(words(await tab.getByRole("button", { name: /Spalten: Status/ }).innerText())).toContain("Spalten: Status");
+          // the columns are the board's grouping: the order stands alone, without a grouping menu of its own
+          expect(await tab.getByRole("button", { name: /Nach |Keine Gruppen/ }).count()).toBe(0);
           // a card is 248 px wide, its title two lines high, so every card is as high as the others
           const sizes = await tab
             .locator(".gb-card")
