@@ -14,6 +14,9 @@ describe("transparentIslands", () => {
     expect(transparentIslands("@scope (.k2-ui .a > .b) to ([popover]) { :scope .c{x:1} }")).toBe(
       `@scope (.k2-ui .a>.b, .k2-ui .a>${W}>.b) to ([popover]) { :scope:where(:not(solid-island):not(solid-client)) .c{x:1} }`,
     );
+    // a prelude with only a limit, or none, is valid CSS too
+    expect(transparentIslands("@scope to (.a > .b) { .c{x:1} }")).toBe(`@scope to (.a>.b, .a>${W}>.b) { .c{x:1} }`);
+    expect(transparentIslands("@scope { .c{x:1} }")).toBe("@scope { .c{x:1} }");
   });
 
   test("a child relation also holds through one wrapper", () => {

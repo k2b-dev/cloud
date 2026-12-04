@@ -361,33 +361,39 @@ const throughIslands = (list: string, parts: ReadonlySet<string>): string =>
  * The prelude of `@scope (roots) to (limits)` with its roots and limits through island wrappers, as a rule's selector:
  * a bar whose root crosses a wrapper (`.k2-scroll > solid-island > .k2-unsaved`) still starts its scope.
  */
-const scopePrelude = (params: string, parts: ReadonlySet<string>): string =>
-  scopeLists(params)
-    .map((list) => `(${throughIslands(list, parts)})`)
-    .join(" to ");
+const scopePrelude = (params: string, parts: ReadonlySet<string>): string => {
+  const { roots, limits } = scopeLists(params);
+  return [
+    roots === undefined ? "" : `(${throughIslands(roots, parts)})`,
+    limits === undefined ? "" : `to (${throughIslands(limits, parts)})`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+};
 
-/** The selector lists of an `@scope` prelude in order: the roots, then the limits after `to`. */
-export const scopeLists = (params: string): string[] => {
-  const lists: string[] = [];
+/** The selector lists of an `@scope` prelude: `(roots)`, `(roots) to (limits)`, `to (limits)` or none. */
+export const scopeLists = (params: string): { roots?: string; limits?: string } => {
   let rest = params.trim();
-  while (rest.startsWith("(")) {
+  const list = (): string => {
     let depth = 0;
-    let end = -1;
     for (let index = 0; index < rest.length; index++) {
       if (rest[index] === "(") depth += 1;
       if (rest[index] === ")" && --depth === 0) {
-        end = index;
-        break;
+        const inner = rest.slice(1, index);
+        rest = rest.slice(index + 1).trim();
+        return inner;
       }
     }
-    if (end < 0) throw new Error(`v2-island-css: an unclosed @scope prelude: ${params}`);
-    lists.push(rest.slice(1, end));
-    rest = rest.slice(end + 1).trim();
-    if (rest.startsWith("to")) rest = rest.slice(2).trim();
-    else break;
+    throw new Error(`v2-island-css: an unclosed @scope prelude: ${params}`);
+  };
+  const roots = rest.startsWith("(") ? list() : undefined;
+  let limits: string | undefined;
+  if (/^to\s*\(/.test(rest)) {
+    rest = rest.slice(2).trim();
+    limits = list();
   }
   if (rest) throw new Error(`v2-island-css: an @scope prelude this cannot read: ${params}`);
-  return lists;
+  return { roots, limits };
 };
 
 /** `css` with every relation also through one island wrapper; `parts`: the inner parts of primitives, which need none. */

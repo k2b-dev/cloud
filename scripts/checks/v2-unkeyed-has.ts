@@ -19,24 +19,29 @@ import type { Finding, Rule } from "./rule";
 const BASELINE = "scripts/checks/v2-unkeyed-has.baseline";
 
 export type Entry = { key: string; reason: string };
+// an argument as a JSON string, so a `#` or a quote inside it stays part of it, then an optional ` # reason`
+const LINE = /^("(?:[^"\\]|\\.)*")(?:\s+#\s+(.*))?$/;
+/** The entries of the baseline; throws on a line that is no JSON string with an optional reason. */
 export const readBaseline = (path: string): Entry[] =>
   existsSync(path)
     ? readFileSync(path, "utf8")
         .split("\n")
-        .filter((line) => line.trim() && !line.startsWith("#"))
-        .map((line) => {
-          const at = line.indexOf(" # ");
-          return at < 0 ? { key: line.trim(), reason: "" } : { key: line.slice(0, at).trim(), reason: line.slice(at + 3).trim() };
+        .flatMap((line, index) => {
+          if (!line.trim() || line.startsWith("#")) return [];
+          const match = line.trim().match(LINE);
+          if (!match) throw new Error(`${BASELINE}:${index + 1} is no JSON string with an optional " # reason": ${line}`);
+          return [{ key: JSON.parse(match[1]!) as string, reason: match[2]?.trim() ?? "" }];
         })
     : [];
 
 const HEADER = [
-  "# Known :has() arguments of the shipped v2.css that WebKit cannot key: one line per argument as built, an optional",
-  "# reason after ` # `. Counts only go down; `bun scripts/check.ts v2-unkeyed-has --fix` removes lines whose argument",
-  "# is gone. A new one names a class, id, attribute or tag in its subject, or gets a line here with its reason.",
+  "# Known :has() arguments of the shipped v2.css that WebKit cannot key: one line per argument as built, as a JSON",
+  "# string, an optional reason after ` # `. Counts only go down; `bun scripts/check.ts v2-unkeyed-has --fix` removes",
+  "# lines whose argument is gone. A new one names a class, id, attribute or tag in its subject, or gets a line here",
+  "# with its reason.",
 ];
 export const formatBaseline = (entries: readonly Entry[]): string =>
-  `${[...HEADER, ...entries.map((entry) => (entry.reason ? `${entry.key} # ${entry.reason}` : entry.key)).sort()].join("\n")}\n`;
+  `${[...HEADER, ...entries.map(({ key, reason }) => `${JSON.stringify(key)}${reason ? ` # ${reason}` : ""}`).sort()].join("\n")}\n`;
 
 export const rule: Rule = {
   name: "v2-unkeyed-has",
@@ -46,15 +51,37 @@ export const rule: Rule = {
     const ui = join(workspaceRoot, "packages/ui");
     const parts = v2Parts(join(ui, "src/v2"));
     const baselinePath = join(workspaceRoot, BASELINE);
-    const remaining = readBaseline(baselinePath);
+    let remaining: Entry[];
+    try {
+      remaining = readBaseline(baselinePath);
+    } catch (error) {
+      return [{ file: baselinePath, message: error instanceof Error ? error.message : String(error) }];
+    }
     const kept: Entry[] = [];
     const failures: Finding[] = [];
     for (const { path, islands } of V2_SHEET_SOURCES) {
       const source = join(ui, path);
       if (!existsSync(source)) continue;
       const css = readFileSync(source, "utf8");
-      const lines = selectorNodes(css).map((node) => node.source?.start?.line ?? 0);
-      for (const found of unkeyedHas(islands ? transparentIslands(css, parts) : css, lines)) {
+      let results: ReturnType<typeof unkeyedHas>;
+      try {
+        results = unkeyedHas(
+          islands ? transparentIslands(css, parts) : css,
+          selectorNodes(css).map((node) => node.source?.start?.line ?? 0),
+        );
+      } catch (error) {
+        failures.push({ file: source, message: `cannot read the sheet: ${error instanceof Error ? error.message : String(error)}` });
+        continue;
+      }
+      for (const found of results) {
+        if (found.escaped) {
+          failures.push({
+            file: source,
+            line: found.line,
+            message: `The pseudo-class ${found.escaped} in "${found.selector.slice(0, 160)}" has an escape this rule does not decode: write its name without one.`,
+          });
+          continue;
+        }
         const at = remaining.findIndex((entry) => entry.key === found.key);
         if (at >= 0) kept.push(...remaining.splice(at, 1));
         else

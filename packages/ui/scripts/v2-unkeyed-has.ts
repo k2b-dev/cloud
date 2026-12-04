@@ -42,31 +42,33 @@ const keyOf = (argument: Selector): string => {
   return String(copy).trim();
 };
 
-export type UnkeyedHas = { line: number; key: string; selector: string };
+/** An unkeyed argument (`key`), or a pseudo-class written with an escape (`escaped`), which this does not decode. */
+export type UnkeyedHas = { line: number; key: string; selector: string; escaped?: string };
 
 /**
  * Every unkeyed `:has()` argument of a sheet, in style rules and `@scope` preludes, keyed by the argument's text with
  * whitespace collapsed. `lines`: the source line of each node of `selectorNodes` in order, for a sheet built from a
- * source that keeps every rule in its place.
+ * source that keeps every rule in its place. A pseudo-class with an escape in its name (`:\68 as()` is `:has()`) comes
+ * back as `escaped`: rather than decode every escape, the rule refuses it, as the island transform does.
  */
 export const unkeyedHas = (css: string, lines?: readonly number[]): UnkeyedHas[] => {
   const found: UnkeyedHas[] = [];
   selectorNodes(css).forEach((node, index) => {
-    const lists = node.type === "rule" ? [node.selector] : scopeLists(node.params);
-    for (const list of lists)
-      selectorParser((root) => {
-        for (const selector of root.nodes)
-          selector.walk((pseudo: Node) => {
-            if (pseudo.type !== "pseudo" || pseudo.value.toLowerCase() !== ":has") return;
-            for (const argument of pseudo.nodes as Selector[])
-              if (unkeyed(argument))
-                found.push({
-                  line: lines?.[index] ?? node.source?.start?.line ?? 0,
-                  key: keyOf(argument),
-                  selector: String(selector).trim(),
-                });
-          });
-      }).processSync(list);
+    const line = lines?.[index] ?? node.source?.start?.line ?? 0;
+    const { roots, limits } = node.type === "rule" ? { roots: node.selector, limits: undefined } : scopeLists(node.params);
+    for (const list of [roots, limits])
+      if (list !== undefined)
+        selectorParser((root) => {
+          for (const selector of root.nodes)
+            selector.walk((pseudo: Node) => {
+              if (pseudo.type !== "pseudo") return;
+              const text = String(selector).trim();
+              if (pseudo.value.includes("\\")) found.push({ line, key: "", selector: text, escaped: pseudo.value });
+              if (pseudo.value.toLowerCase() !== ":has") return;
+              for (const argument of pseudo.nodes as Selector[])
+                if (unkeyed(argument)) found.push({ line, key: keyOf(argument), selector: text });
+            });
+        }).processSync(list);
   });
   return found;
 };

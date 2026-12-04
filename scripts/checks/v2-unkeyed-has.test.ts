@@ -51,18 +51,41 @@ test("a :has() argument whose subject names none of them fails at its source lin
 
 test("the baseline holds known arguments with their reasons, and --fix removes the ones that are gone", async () => {
   const css = ".a:has(:focus-visible) { color: red; }";
-  const known = ":focus-visible:where(:not(solid-island):not(solid-client)) # a reason\n";
+  const known = '":focus-visible:where(:not(solid-island):not(solid-client))" # a reason\n';
   expect((await run(css, known)).found).toEqual([]);
   // a second one needs its own line
   expect((await run(`${css}\n.b:has(:focus-visible) { color: red; }`, known)).found).toEqual(["packages/ui/src/v2/v2.css:2"]);
   // a line whose argument is gone fails, and --fix writes the baseline without it, keeping the others' reasons
-  const stale = `${known}> *:where(:not(solid-island):not(solid-client))\n`;
+  const stale = `${known}"> *:where(:not(solid-island):not(solid-client))"\n`;
   expect((await run(css, stale)).found).toEqual(["scripts/checks/v2-unkeyed-has.baseline:"]);
   const fixed = await run(css, stale, true);
   expect(fixed.found).toEqual([]);
   expect(fixed.written.split("\n").filter((line) => line && !line.startsWith("#"))).toEqual([
-    ":focus-visible:where(:not(solid-island):not(solid-client)) # a reason",
+    '":focus-visible:where(:not(solid-island):not(solid-client))" # a reason',
   ]);
+  // a line that is no JSON string is a finding, not a crash
+  expect((await run(css, ":focus-visible # a reason\n")).found).toEqual(["scripts/checks/v2-unkeyed-has.baseline:"]);
+});
+
+test("a # or a quote inside an argument stays part of its baseline line", async () => {
+  const chart = '.k2b-chart:has(> :not([title="a # b"])) { color: red; }';
+  const known = `${JSON.stringify('> :not([title="a # b"])')} # a reason\n`;
+  expect(known).toBe('"> :not([title=\\"a # b\\"])" # a reason\n');
+  const fixed = await run(".a { color: red; }", known, true, chart);
+  expect(fixed.found).toEqual([]);
+  expect(fixed.written.endsWith(known)).toBe(true);
+});
+
+test("an @scope prelude with only a limit counts too", async () => {
+  const css = "@scope to (.stop:has(> *)) {\n  .x { color: red; }\n}";
+  expect((await run(css)).found).toEqual(["packages/ui/src/v2/v2.css:1", "packages/ui/src/v2/v2.css:1"]);
+});
+
+test("a pseudo-class with an escape in its name fails, in the chart's sheet and in v2.css", async () => {
+  const chart = ".k2b-chart { color: red; }\n.k2b-chart:\\68 as(> *) { color: red; }";
+  expect((await run(".a { color: red; }", undefined, false, chart)).found).toEqual(["packages/ui/src/styles/chart.css:2"]);
+  // the island transform refuses it in v2.css; the rule reports that instead of stopping
+  expect((await run(".a > .b:\\68 as(> *) { color: red; }")).found).toEqual(["packages/ui/src/v2/v2.css:"]);
 });
 
 test("the roots and limits of an @scope prelude count like a rule's selector", async () => {
