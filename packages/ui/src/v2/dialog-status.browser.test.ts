@@ -189,13 +189,27 @@ test("1440 px, a short window: the dialog keeps its top, the content gives room 
 // far as it must (within 32 px of the window), and only what is still missing the content scrolls, as little as shows
 // the whole field.
 test("1440 px, a field further down: the dialog moves up as far as it must, the field stays whole and takes the keys", async () => {
-  await withPage(1440, 500, async (page) => {
+  await withPage(1440, 800, async (page) => {
+    // how much the long status grows the foot
+    const at = await read(page);
+    await page.evaluate((text) => window.__k2SetStatus!(text), long);
+    await settled(page);
+    const grown = (await read(page)).foot - at.foot;
+    await page.evaluate(() => window.__k2SetStatus!("Restbetrag 0,00 €"));
+    await settled(page);
+    // a window with half that growth (and 1 px) of air under the dialog beyond its 32: the purpose is the content's
+    // last part, so the content cannot give room down to it; the dialog moves up by the rest, and the whole growth fits
+    const height = at.height + 2 * 32 + grown + 2;
+    await page.setViewportSize({ width: 1440, height });
+    await settled(page);
     const short = await read(page, purpose);
     const wrapped = await typeWhileLong(page, purpose);
     expect(wrapped).toMatchObject({ whole: true, footShown: true, above: true });
     expect(wrapped.dialog.top).toBeLessThan(short.dialog.top);
     expect(wrapped.dialog.top).toBeGreaterThanOrEqual(32);
-    expect(wrapped.bottom).toBeLessThanOrEqual(500 - 32);
+    expect(wrapped.bottom).toBeLessThanOrEqual(height - 32);
+    // it moved up by what the content could not give, so the content did not scroll
+    expect(wrapped.scrolled).toBe(short.scrolled);
   });
 }, 20_000);
 
@@ -210,6 +224,7 @@ test("1440 px, a field further down in a short window: the content scrolls as li
     expect(wrapped.bottom).toBeLessThanOrEqual(360 - 32);
     // the field's end stands on the content's end: scrolled as far as it needs, not further
     expect(wrapped.scrolled).toBeGreaterThan(short.scrolled);
+    await settled(page);
     const gap = await page.evaluate(() => {
       const body = document.querySelector<HTMLElement>(".k2-dialog-body")!;
       const input = body.querySelectorAll("input")[1]!;
