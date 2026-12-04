@@ -216,4 +216,15 @@ export class PlatformHost implements Host {
     const result = await transport(() => db.remove());
     if (!result.ok && result.status !== 404) unwrap(result, "unavailable");
   }
+
+  /** One page of a committed base purge; the directory keeps its intent until every object has gone. */
+  async purgePage(id: string, signal: AbortSignal): Promise<boolean> {
+    const handle = connectRsql(GRIDS_RSQL_BUDGETS);
+    // Same page/batch budgets as ordinary backup cleanup, with no accumulation of all historical copies.
+    const copies = await transport(() => handle.objects(`${id}:`, { limit: 200, signal }));
+    for (const name of copies.slice(0, 20)) await this.remove(name, { backup: false, signal });
+    if (copies.length > 20) return false;
+    await this.remove(id, { backup: false, signal });
+    return true;
+  }
 }

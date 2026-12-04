@@ -17,7 +17,9 @@ export const V2BaseReaderDataSchema = z.object({ id: z.string().uuid(), name: z.
 const runV2BaseRead = async (input: z.infer<typeof V2BaseReadInputSchema>, context: CapabilityExecutionContext) => {
   const missing = () => fail(err.notFound("Base"));
   if (!(await app.settings.get("grids.v2_preview"))) return missing();
-  const [base] = await sql<{ id: string; name: string }[]>`SELECT id, name FROM grids.v2_bases WHERE id = ${input.id}::uuid`;
+  const [base] = await sql<
+    { id: string; name: string }[]
+  >`SELECT id, name FROM grids.v2_bases WHERE id = ${input.id}::uuid AND deleted_at IS NULL`;
   if (!base) return missing();
   const permission = await basePermission(base.id, { actor: context.actor, accessSubject: context.accessSubject });
   if (permission === "none") return missing();

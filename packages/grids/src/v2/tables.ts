@@ -65,6 +65,7 @@ const refused = (error: unknown): Result<never> => {
     case "blocked":
     case "conversion":
     case "schema_rows":
+    case "trash_schema":
     case "unique":
     case "schema_empty":
       return fail({ code: `SCHEMA_${error.code.toUpperCase()}`, message: error.message, status: 409 });
@@ -236,7 +237,7 @@ async function change(
     return refused(error);
   } finally {
     // Whatever came of it, every change (also one that removed nothing) leaves the base with one backup.
-    if (attempted) await cleanBaseBackups(baseId);
+    if (attempted) await cleanBaseBackups(baseId, undefined, caller);
   }
 }
 

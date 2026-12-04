@@ -1,0 +1,6 @@
+### Integration suites without a measured weight overloaded a shard
+
+- **What happened:** The `integration (2)` shard of a pull request gate ran out of its 20-minute budget with every test passing (#5464, seen on #5455). Two new slow suites, `emergency-methods` (about 92 s) and `admin-scope-review` (about 46 s), had no entry in `scripts/test-weights.json`. On main, 148 integration suites had none.
+- **Root cause:** The shard plan counted a suite without a weight at the median of its table, as one of the quick ones. Nothing refreshed the table after the suites were added and split, so slow new suites stayed planned as quick.
+- **Error class:** A planner that falls back to an average for unmeasured work hides slow new work until a budget fails without a failing test.
+- **Guard:** Convention in the planner (`scripts/run-tests.ts` `suiteWeight`): an unmeasured integration suite now counts at the 90th percentile (nearest rank) of its table (`unmeasuredRank`), and each shard names its unmeasured suites in a notice in its log (`unmeasuredNotice`). A new test still needs no configuration. Tests: `scripts/run-tests.test.ts`. The weights were refreshed from three full merge-queue runs and the slow run of #5455, and the full integration matrix follows the planner's recommendation of 7 shards.

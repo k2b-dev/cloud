@@ -38,6 +38,8 @@ export type SchemaPreview = {
   destructive: boolean;
   /** Finalised records whose values the change would touch: the change cannot be made. */
   blocked: { table: string; field?: string; finalised: number }[];
+  /** Tables must keep their trash until it has been restored or explicitly purged. */
+  trashed: { table: string; records: number }[];
   /** A text field that becomes a number: how many values convert, and the first that do not. */
   conversions: {
     table: string;
@@ -361,6 +363,12 @@ const violationSql = (t: Table, draft = false) => {
 export async function previewSchema(base: GridsBase, requested: BaseSchema): Promise<SchemaPreview> {
   const plan = planSchemaChange(base.schema, requested);
   const blocked: SchemaPreview["blocked"] = [];
+  const trashed: SchemaPreview["trashed"] = [];
+  for (const step of plan.steps)
+    if (step.kind === "remove_table") {
+      const [row] = await read(base, "SELECT count(*) AS n FROM grids_trash WHERE table_name = ?", [step.table]);
+      if (Number(row!.n)) trashed.push({ table: step.table, records: Number(row!.n) });
+    }
   for (const { touch, sql } of finalisedTouches(base.schema, plan)) {
     const [row] = await read(base, `SELECT ${sql} AS n`);
     if ((row!.n as number) > 0) blocked.push({ ...touch, finalised: row!.n as number });
@@ -417,7 +425,16 @@ export async function previewSchema(base: GridsBase, requested: BaseSchema): Pro
       }
     }
   }
-  return { version: plan.next.version, steps: plan.steps, destructive: plan.destructive, blocked, conversions, violations, duplicates };
+  return {
+    version: plan.next.version,
+    steps: plan.steps,
+    destructive: plan.destructive,
+    blocked,
+    trashed,
+    conversions,
+    violations,
+    duplicates,
+  };
 }
 
 /**
@@ -439,6 +456,8 @@ export async function applySchema(
   base.schema = current;
   const plan = planSchemaChange(base.schema, requested);
   const preview = await previewSchema(base, requested);
+  if (preview.trashed.length)
+    throw new GridsDbError("Restore or permanently delete this table's trashed records before removing it.", "trash_schema");
   if (preview.blocked.length) throw new GridsDbError("finalised records hold values this change would touch", "blocked");
   if (!opts.clearFailing && preview.conversions.some((c) => c.failingCount > 0))
     throw new GridsDbError("values cannot be converted", "conversion");
