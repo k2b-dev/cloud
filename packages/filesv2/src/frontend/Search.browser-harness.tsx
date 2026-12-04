@@ -75,7 +75,14 @@ const result = ({ state, search }: ReturnType<typeof address>): DirectoryView =>
   };
 };
 const [current, setCurrent] = createSignal(address(location.hash));
-window.addEventListener("hashchange", () => setCurrent(address(location.hash)));
+/** Ends the navigation the Browser asked for, as the workspace does: with the next list it shows, or a newer request. */
+let settle: (() => void) | null = null;
+window.addEventListener("hashchange", () => {
+  setCurrent(address(location.hash));
+  if (current().state === "loading") return;
+  settle?.();
+  settle = null;
+});
 render(() => {
   const uploads = createFilesUploads();
   // A loading search keeps the previous results and their address underneath, as the workspace does while it
@@ -96,7 +103,13 @@ render(() => {
             pending={current().state === "loading"}
             pendingSearch={current().state === "loading"}
             uploads={uploads}
-            onSearch={(next) => host.setAttribute("data-search", JSON.stringify(next))}
+            onSearch={(next) => {
+              host.setAttribute("data-search", JSON.stringify(next));
+              settle?.();
+              return new Promise<void>((resolve) => {
+                settle = resolve;
+              });
+            }}
             onRetry={() => host.setAttribute("data-retried", "true")}
             onNavigate={async (event) => host.setAttribute("data-navigated", `${event.url.pathname}${event.url.search}`)}
           />
