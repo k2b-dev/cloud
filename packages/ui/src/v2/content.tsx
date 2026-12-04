@@ -791,6 +791,8 @@ export const Row = (incoming: RowProps) => {
       data-value={value()}
       tabindex={value() !== undefined ? (walk?.tabStop(value()!) ? 0 : -1) : undefined}
       aria-selected={listChoice() === undefined ? undefined : listChoice() ? "true" : "false"}
+      // a row the selection refuses stays in the walk and says that it cannot be chosen
+      aria-disabled={value() !== undefined && walk?.selection()?.isDisabled(value()!) ? "true" : undefined}
       aria-expanded={
         value() !== undefined && walk?.role() === "treeitem" && props.expanded !== undefined
           ? props.expanded
@@ -823,6 +825,14 @@ export const Row = (incoming: RowProps) => {
       onFocus={(event: FocusEvent & { currentTarget: HTMLDivElement }) => {
         const key = value();
         if (key !== undefined && event.target === event.currentTarget) walk?.focused(key);
+      }}
+      // A press on the row's own link (it lies over the row) gives the focus to the row, so the keys and the Tab key go
+      // on from it; a control of its own inside the row keeps its focus.
+      onFocusIn={(event: FocusEvent & { currentTarget: HTMLDivElement }) => {
+        const target = event.target;
+        if (value() === undefined || !(target instanceof HTMLElement)) return;
+        if (target.parentElement === event.currentTarget && target.classList.contains("k2-row-open"))
+          event.currentTarget.focus({ preventScroll: true });
       }}
       onClick={(event: MouseEvent) => {
         const key = value();

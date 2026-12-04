@@ -94,6 +94,7 @@ test("hydration: the lists the keyboard walks are what the server sent, with the
       ["Farben", "listbox", "true"],
       ["Material", "listbox", "true"],
       ["Orte", "listbox", null],
+      ["Fächer", "listbox", null],
       ["Seiten", "list", null],
     ]);
     expect(await rowsOf(page, "Kategorien")).toEqual([
@@ -125,14 +126,13 @@ test("Tab enters each list once on its stop, and Shift+Tab comes back to the row
     expect(await focused(page)).toEqual({ list: "Material", value: "brett" });
     await page.keyboard.press("Tab");
     expect(await focused(page)).toEqual({ list: "Orte", value: "lager" });
+    await page.keyboard.press("Tab");
+    expect(await focused(page)).toEqual({ list: "Fächer", value: "a" });
     // the plain list keeps its links in the order of the Tab key
     await page.keyboard.press("Tab");
     // (the row's link lies over the row and is named by its lines, so it holds no text itself)
     expect(await page.evaluate(() => document.activeElement?.getAttribute("href"))).toBe("#start");
-    await page.keyboard.press("Shift+Tab");
-    await page.keyboard.press("Shift+Tab");
-    await page.keyboard.press("Shift+Tab");
-    await page.keyboard.press("Shift+Tab");
+    for (let back = 0; back < 5; back++) await page.keyboard.press("Shift+Tab");
     expect(await focused(page)).toEqual({ list: "Kategorien", value: "laubholz" });
     // the row the Tab key enters on is the one last focused, and it is the only one
     expect((await rowsOf(page, "Kategorien")).filter((each) => each.tabindex === "0").map((each) => each.value)).toEqual(["laubholz"]);
@@ -224,6 +224,64 @@ test("the arrow opens and closes a level for the pointer, and the words of every
     expect(await left("stein")).toBe(await left("metall"));
     expect(await left("nadelholz")).toBe(await left("laubholz"));
     expect((await left("laubholz")) - (await left("holz"))).toBe(20);
+  });
+});
+
+test("a press on a row's link gives the focus to the row: the arrows go on from it, and Shift+Tab comes back to it", async () => {
+  await withPage(async (page) => {
+    await row(page, "Orte", "lager").click();
+    await page.waitForFunction(() => location.hash === "#lager");
+    expect(await focused(page)).toEqual({ list: "Orte", value: "lager" });
+    await page.keyboard.press("ArrowDown");
+    expect(await focused(page)).toEqual({ list: "Orte", value: "werkstatt" });
+    await page.keyboard.press("Home");
+    expect(await focused(page)).toEqual({ list: "Orte", value: "lager" });
+    await row(page, "Orte", "werkstatt").click();
+    expect(await focused(page)).toEqual({ list: "Orte", value: "werkstatt" });
+    await page.keyboard.press("Tab");
+    expect(await page.evaluate(() => document.activeElement?.closest(".k2-list")?.getAttribute("aria-label"))).toBe("Fächer");
+    await page.keyboard.press("Shift+Tab");
+    expect(await focused(page)).toEqual({ list: "Orte", value: "werkstatt" });
+    expect((await rowsOf(page, "Orte")).filter((each) => each.tabindex === "0").map((each) => each.value)).toEqual(["werkstatt"]);
+  });
+});
+
+test("a row the selection refuses stays in the walk, says it cannot be chosen, and is not chosen", async () => {
+  await withPage(async (page) => {
+    const disabled = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll('.k2-list[aria-label="Fächer"] > .k2-row')].map((each) => each.getAttribute("aria-disabled")),
+      );
+    expect(await disabled()).toEqual([null, "true", null]);
+    await row(page, "Fächer", "a").click();
+    expect(await page.evaluate(() => window.__listKeys.shelves())).toEqual(["a"]);
+    await page.keyboard.press("ArrowDown");
+    expect(await focused(page)).toEqual({ list: "Fächer", value: "b" });
+    await page.keyboard.press(" ");
+    // (the pointer presses it anyway: Playwright itself waits for an element that is not aria-disabled)
+    await row(page, "Fächer", "b").click({ force: true });
+    expect(await page.evaluate(() => window.__listKeys.shelves())).toEqual(["a"]);
+    expect(await row(page, "Fächer", "b").getAttribute("aria-selected")).toBe("false");
+    await page.keyboard.press("ArrowDown");
+    expect(await focused(page)).toEqual({ list: "Fächer", value: "c" });
+    expect(await page.evaluate(() => window.__listKeys.shelves())).toEqual(["c"]);
+  });
+});
+
+test("with a selection, Ctrl or Cmd with an arrow, Home or End moves the focus and keeps the choice; Alt belongs to the page", async () => {
+  await withPage(async (page) => {
+    await row(page, "Farben", "blau").focus();
+    await page.keyboard.press("ControlOrMeta+ArrowDown");
+    expect(await focused(page)).toEqual({ list: "Farben", value: "gelb" });
+    expect(await chosen(page)).toMatchObject({ colours: ["blau"] });
+    await page.keyboard.press("ControlOrMeta+End");
+    expect(await focused(page)).toEqual({ list: "Farben", value: "schwarz" });
+    await page.keyboard.press("ControlOrMeta+Home");
+    expect(await focused(page)).toEqual({ list: "Farben", value: "rot" });
+    expect(await chosen(page)).toMatchObject({ colours: ["blau"] });
+    await page.keyboard.press("Alt+ArrowDown");
+    expect(await focused(page)).toEqual({ list: "Farben", value: "rot" });
+    expect(await chosen(page)).toMatchObject({ colours: ["blau"] });
   });
 });
 

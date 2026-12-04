@@ -15,6 +15,8 @@ declare global {
       /** The chosen colours and ticks, as the selections report them. */
       colours: () => readonly string[];
       ticks: () => readonly string[];
+      /** The chosen shelf; shelf b cannot be chosen. */
+      shelves: () => readonly string[];
       /** A colour leaves the list. */
       removeColour: (value: string) => void;
     };
@@ -46,12 +48,15 @@ export function Fixture() {
   const colourSelection = createCollectionSelection({ ids: colours, initial: ["blau"], multiple: true });
   const ticks = ["brett", "leim", "schrauben"] as const;
   const tickSelection = createCollectionSelection({ ids: () => ticks, checklist: true });
+  const shelves = ["a", "b", "c"] as const;
+  const shelfSelection = createCollectionSelection({ ids: () => shelves, multiple: false, isDisabled: (id) => id === "b" });
   if (typeof window !== "undefined")
     window.__listKeys = {
       actions,
       expanded,
       colours: () => [...colourSelection.selected()],
       ticks: () => [...tickSelection.selected()],
+      shelves: () => [...shelfSelection.selected()],
       removeColour: (value) => setColours((all) => all.filter((each) => each !== value)),
     };
   return (
@@ -92,6 +97,9 @@ export function Fixture() {
         <List label="Orte" keys={{}}>
           <Row value="lager" href="#lager" lines={["Lager"]} />
           <Row value="werkstatt" href="#werkstatt" lines={["Werkstatt"]} />
+        </List>
+        <List label="Fächer" selection={shelfSelection}>
+          <For each={shelves}>{(shelf) => <Row value={shelf} lines={[`Fach ${shelf.toUpperCase()}`]} />}</For>
         </List>
         <List label="Seiten">
           <Row href="#start" lines={["Start"]} />
