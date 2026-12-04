@@ -369,6 +369,11 @@ Schema edits may keep or reduce its field count, but cannot increase it. A type
 conversion that needs more storage columns than available is refused before
 anything changes; remove fields first.
 
+Generated SQL must also fit the store's 64 KiB statement and 1 MiB request
+limits, including encoded parameters. A schema that exceeds these limits is
+refused with a typed schema error; simplify its fields, formulas or rules, or
+save smaller schema changes. Published schema changes remain atomic.
+
 While `grids.v2_preview` is enabled, the table API exposes its rules at
 `/api/grids/v2/bases/:id/tables/:table/rules`. Read returns
 `{ "id": "entries", "schemaVersion": 3, "rules": {} }` and requires Read

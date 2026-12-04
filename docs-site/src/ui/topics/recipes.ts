@@ -3,6 +3,7 @@ import * as actions from "../../../../packages/ui/skills/k2b-ui/recipes/actions"
 import * as content from "../../../../packages/ui/skills/k2b-ui/recipes/content";
 import * as conversations from "../../../../packages/ui/skills/k2b-ui/recipes/conversations";
 import * as detailSheet from "../../../../packages/ui/skills/k2b-ui/recipes/detail-sheet";
+import * as dialogForm from "../../../../packages/ui/skills/k2b-ui/recipes/dialog-form";
 import * as dialogs from "../../../../packages/ui/skills/k2b-ui/recipes/dialogs";
 import * as files from "../../../../packages/ui/skills/k2b-ui/recipes/files";
 import * as filteredTable from "../../../../packages/ui/skills/k2b-ui/recipes/filtered-table";
@@ -25,6 +26,7 @@ import * as settingsPage from "../../../../packages/ui/skills/k2b-ui/recipes/set
 import * as start from "../../../../packages/ui/skills/k2b-ui/recipes/start";
 import * as states from "../../../../packages/ui/skills/k2b-ui/recipes/states";
 import * as table from "../../../../packages/ui/skills/k2b-ui/recipes/table";
+import * as tableExpand from "../../../../packages/ui/skills/k2b-ui/recipes/table-expand";
 import * as tree from "../../../../packages/ui/skills/k2b-ui/recipes/tree";
 
 /**
@@ -59,6 +61,7 @@ export const recipes = {
   content,
   conversations,
   "detail-sheet": detailSheet,
+  "dialog-form": dialogForm,
   dialogs,
   files,
   "filtered-table": filteredTable,
@@ -81,6 +84,7 @@ export const recipes = {
   start,
   states,
   table,
+  "table-expand": tableExpand,
   tree,
 } satisfies Record<string, RecipeModule>;
 

@@ -36,7 +36,7 @@ bare look as the result.
 | `table`, `filtered-table`, `states` | hero with its trend (1), marks and a data column (3), the screen filled with real data, a context column on a large screen (12) |
 | `record`, `record-groups`, `record-scroll` | tinted object head with sign and key facts (5), people beside what they did (3) |
 | `form`, `form-detail`, `form-head-action`, `settings` | the object's tinted head (5); settings as `Setting` rows (10) |
-| `dialogs`, `content` | marks and people in rows (3), a large screen that uses its room (12) |
+| `dialogs`, `dialog-form`, `content` | marks and people in rows (3), a large screen that uses its room (12) |
 
 Each rebuilt recipe carries its screen brief (look.md, "Write the screen
 brief") at the top of its section here.
@@ -446,6 +446,24 @@ too); `empty` says "Keine offenen Rechnungen." in place of the table, and
 - The lead says the one thing; the rest are facts, which leave on the phone.
 - A deed per row is a `Button variant="text"` in its own last column.
 
+## table-expand.tsx: a table whose row unfolds
+
+![table with an open row at 1440 px](../images/table-expand-1440.png)
+![table with an open row at 390 px](../images/table-expand-390.png)
+
+Articles with their stock: `Table` with `rowKey`, `virtual` and `expand`.
+`expand.content(row)` shows the stock per warehouse under the open row as
+`Facts` with a `total`, and one deed (`Umbuchen`). The chevron at the start
+of the first cell opens and closes the row; on the phone it stands at the
+row's end. The rows open no page of their own, so a press anywhere on a row
+unfolds it too. One row is open at a time, Escape folds it, and the row and
+the rows above it stay where they are. `open` and `onOpenChange` keep the
+open row in the app's hands, so it can stand in the address.
+
+- Put into the details what belongs to the row but does not fit a column:
+  places, positions, a short history. A whole record opens as its own page.
+- Rows without details leave out their chevron with `when(row)`.
+
 ## filtered-table.tsx: a table people filter, sort and group
 
 ![filtered table at 1440 px](../images/filtered-table-1440.png)
@@ -500,6 +518,25 @@ answers with a toast with `status` `ok` or `bad`.
 - One primary path. Form-changing alternatives go into a `Choice` at the
   top; alternatives using the same fields go into a quiet footer `Menu`.
   Never tabs inside a dialog ([Dialog details](primitives.md#overlays-dialog-menu-popover-toast)).
+
+## dialog-form.tsx: a form in a dialog
+
+![a form in a dialog at 1440 px](../images/dialog-form-1440.png)
+![a form in a dialog at 390 px](../images/dialog-form-390.png)
+
+A folder's files in a `Section`; a row's "Öffentlich teilen" opens a
+`Dialog` (`mark`, `meta` with the file's name) with one `Field.Beside`:
+the labels in a column of 132 px beside their controls, a hint or an
+error under its control. On the phone's sheet (below 428 px of the group)
+the labels stand over their controls. `status` says in the foot what the
+link will allow, beside "Abbrechen" and the one primary.
+
+- One `Field.Beside` holds the dialog's fields; it switches by its own
+  width, never by the window's. The dialog is 560 px wide by that alone,
+  so five short values of a `SegmentedControl` fit beside the labels.
+- "optional" marks the fields that may stay empty, as in every form.
+- States: `dialog` (open), `error` (open after the password was
+  refused).
 
 ## start.tsx: the first start of an app without data
 

@@ -1,4 +1,4 @@
-import { useToast } from "@k2b/ui/v2";
+import { useToast, VisuallyHidden } from "@k2b/ui/v2";
 import { For, type JSX, Show } from "solid-js";
 import { codeOwnPath } from "../../../contracts/code-routes";
 import { missingCodeChat } from "../CodeChatBinding";
@@ -92,7 +92,7 @@ export function CodeProjectOverview(props: {
                   <th scope="col">{v().pageColumn}</th>
                   <th scope="col">{v().forColumn}</th>
                   <th scope="col" class="cp-end">
-                    <span class="sr-only">{t().more}</span>
+                    <VisuallyHidden>{t().more}</VisuallyHidden>
                   </th>
                 </tr>
               </thead>

@@ -42,6 +42,7 @@ import { compute, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, readTime, stored, type Table } from "./model";
 import { type OwnOperation, ownStatement } from "./own";
 import { checkSchemaGrowth, checkTypeChangeCapacity, parseSchema } from "./schema";
+import { checkSchemaStatements, schemaBatches, sumSql } from "./schema-sql";
 import { type BaseStore, GRIDS_QUERY_BYTES, GridsDbError, type Host, type Statement } from "./store";
 import { backfillTableLifetimes, beginTableLifetime, tableLifetimeDdl, tableLifetimeSchemaGuard } from "./table-lifetimes";
 import { decodeTrash, type TrashedRow, trashFileRefs, trashInstallGuard, trashTables } from "./trash";
@@ -92,11 +93,11 @@ export class GridsBase {
   static async create(host: Host, name: string, schema: BaseSchema, clock: () => string) {
     const checked = parseSchema(schema);
     checkSchemaGrowth(checked);
+    const batches = schemaBatches(bootstrap(checked));
     const store = await host.create(name);
-    // A fresh object is not published yet. rsql accepts at most 100 statements per turn;
+    // A fresh object is not published yet. Bound each turn by rsql's statement and request byte limits;
     // format/schema are the final marker, so an interrupted bootstrap never opens as a usable base.
-    const statements = bootstrap(checked);
-    for (let at = 0; at < statements.length; at += 100) await store.transaction(statements.slice(at, at + 100));
+    for (const batch of batches) await store.transaction(batch);
     return new GridsBase(store, checked, clock);
   }
 
@@ -127,8 +128,11 @@ export class GridsBase {
       ]);
       const [current] = await store.query("SELECT value FROM grids_meta WHERE key = 'schema'");
       schema = parseSchema(JSON.parse(String(current?.value)));
-      for (const sql of fileTables.filter((sql) => sql.startsWith("CREATE TABLE")))
-        await store.transaction([{ sql: sql.replace("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ") }]);
+      await store.transaction(
+        fileTables
+          .filter((sql) => sql.startsWith("CREATE TABLE"))
+          .map((sql) => ({ sql: sql.replace("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ") })),
+      );
       const installed = await store.query(
         "SELECT name, sql FROM sqlite_master WHERE name IN ('grids_files', 'grids_file_uploads', 'grids_file_uploads_age')",
       );
@@ -152,18 +156,27 @@ export class GridsBase {
         ...fileTables.filter((sql) => !sql.startsWith("CREATE TABLE")),
         ...schema.tables.flatMap((t) => fileTableTriggers(t).map((tr) => tr.sql)),
       ];
+      // Each replacement is idempotent and the install fence keeps writers out, so they share transactions: one round
+      // trip per batch instead of one per trigger, which a cold open on rsql otherwise pays some twenty times (#5583).
+      // rsql accepts at most 100 statements in one transaction; a DROP and its CREATE stay in the same one.
+      const batches: Statement[][] = [[]];
+      const add = (...group: Statement[]) => {
+        if (batches.at(-1)!.length + group.length > 100) batches.push([]);
+        batches.at(-1)!.push(...group);
+      };
       for (const sql of definitions) {
         const name = /^CREATE TRIGGER (\S+)/.exec(sql)?.[1];
-        if (name) await store.transaction([{ sql: `DROP TRIGGER IF EXISTS ${name}` }, { sql }]);
-        else if (!installed.some((entry) => entry.name === /^CREATE INDEX (\S+)/.exec(sql)?.[1])) await store.transaction([{ sql }]);
+        if (name) add({ sql: `DROP TRIGGER IF EXISTS ${name}` }, { sql });
+        else if (!installed.some((entry) => entry.name === /^CREATE INDEX (\S+)/.exec(sql)?.[1])) add({ sql });
       }
       // Rebuild expression indexes from the previous preview; their filename and coverage rules changed.
       for (const t of schema.tables)
         for (const f of t.fields.filter((f) => f.type === "file"))
-          await store.transaction([
+          add(
             { sql: `DROP INDEX IF EXISTS ${q(`grids_${t.name}_${f.name}_file`)}` },
             { sql: fileIndexes(t).find((sql) => sql.includes(q(`grids_${t.name}_${f.name}_file`)))! },
-          ]);
+          );
+      for (const batch of batches) if (batch.length) await store.transaction(batch);
       let after = 0;
       for (;;) {
         const page = await store.query("SELECT id FROM grids_audit WHERE id > ? ORDER BY id LIMIT 1000", [after]);
@@ -1074,6 +1087,7 @@ export async function rebuildImport(
       if (meta.format !== "1") throw new GridsDbError("unknown base format", "import");
       schema = parseSchema(JSON.parse(meta.schema ?? "null"));
       checkSchemaGrowth(schema);
+      checkSchemaStatements(bootstrap(schema));
     } catch (e) {
       if (e instanceof GridsDbError) throw e;
       throw new GridsDbError(`invalid base metadata: ${(e as Error).message}`, "import");
@@ -1328,7 +1342,7 @@ function checkImportCells(src: Database, table: string, columns: string[], chars
   const sums = columns.map((col) => `coalesce(length(CAST(${q(col)} AS BLOB)), 0)`);
   const maxima = columns.map((col, i) => `max(length(${q(col)})) AS c${i}`);
   const row = src
-    .query<Record<string, bigint | null>, []>(`SELECT max(${sums.join(" + ")}) AS bytes, ${maxima.join(", ")} FROM ${q(table)}`)
+    .query<Record<string, bigint | null>, []>(`SELECT max(${sumSql(sums)}) AS bytes, ${maxima.join(", ")} FROM ${q(table)}`)
     .get()!;
   if (row.bytes !== null && row.bytes! > BigInt(GRIDS_QUERY_BYTES))
     throw new GridsDbError(`imported row in ${table} exceeds the SQL response budget`, "import");
