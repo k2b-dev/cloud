@@ -6778,6 +6778,16 @@
 .k2-ui .k2-color-preview > .k2-mk > .k2-icon {
   font-size: 18px;
 }
+/* "no colour" (ColorInput `none`): an empty swatch of the same size and shape, a slash from corner to corner */
+.k2-ui .k2-color-preset[data-none] {
+  background: linear-gradient(
+    to top right,
+    transparent calc(50% - 0.75px),
+    var(--k2-muted) calc(50% - 0.75px),
+    var(--k2-muted) calc(50% + 0.75px),
+    transparent calc(50% + 0.75px)
+  );
+}
 .k2-ui .k2-color-preset:focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px var(--k2-surface), 0 0 0 4px var(--k2-blue-ring);
@@ -9763,6 +9773,11 @@
   border-radius: var(--k2-r-overlay) var(--k2-r-overlay) 0 0;
   padding-bottom: calc(12px + env(safe-area-inset-bottom));
   box-shadow: var(--k2-float-large);
+}
+/* a panel of swatches only (ColorInput custom={false}) is as wide as ten of them on its text edge and inside its line,
+   as many as a field's row holds: "no colour" and the nine colours of a palette stand in one row */
+.k2-ui .k2-pop:where([data-presentation="popover"]):has(> .k2-pop-body > .k2-color[data-swatches-only]) {
+  width: calc(10 * 22px + 9 * 6px + 2 * var(--k2-edge) + 2px);
 }
 .k2-ui .k2-pop-title {
   margin: 0;

@@ -1370,6 +1370,12 @@ export type ColorInputProps = {
    */
   custom?: boolean;
   /**
+   * `true`: "no colour" is a choice of its own, the first of the swatches (an empty swatch with a slash), named and
+   * reached by the arrows as the others. While `value` is empty or left out it is the chosen one; picking it calls
+   * `onChange("")` and `onCommit("")`, and a form gets "" for the colour. With `swatches`.
+   */
+  none?: boolean;
+  /**
    * What the colour marks, shown in the chosen colour before the swatches, such as the space's `Mark` with
    * `color={value}`: the caller tints it, so it follows each pick. With `custom={false}`.
    */
@@ -1381,6 +1387,9 @@ export type ColorInputProps = {
   /** The colour cannot be changed now: dimmed, the colour still shown. */
   disabled?: boolean;
 };
+
+/** What core holds for "no colour" (`ColorInput` `none`): transparent, a colour no opaque swatch is. */
+const NO_COLOUR = "#00000000";
 
 /**
  * A colour: its swatch and its code (any CSS colour typed in becomes `#rrggbb` on Enter), a surface of saturation and
@@ -1399,12 +1408,23 @@ export const ColorInput = (incoming: ColorInputProps) => {
   const picker = usePopover(() => ({}));
   // the code beside the swatch describes it: the swatch is named for its deed and says which colour it holds
   const code = field?.control ?? createUniqueId();
+  // "no colour" is a colour no swatch holds for core, so core chooses it, rings it and moves to it as to the others;
+  // the caller and the form get "" for it
+  const held = (value: string | undefined) => value || (props.none ? NO_COLOUR : "#000000");
+  const told = (next: string) => (props.none && next === NO_COLOUR ? "" : next);
+  const [own, setOwn] = createSignal(props.value ?? "");
+  const none = () => props.none === true && !(props.onChange ? props.value : own());
+  const formName = () => props.name ?? field?.name;
   const color = useColor(() => ({
-    ...(props.onChange ? { value: props.value ?? "#000000" } : { defaultValue: props.value ?? "#000000" }),
-    onValueChange: (next: string) => props.onChange?.(next),
-    onValueCommit: (next: string) => props.onCommit?.(next),
+    ...(props.onChange ? { value: held(props.value) } : { defaultValue: held(props.value) }),
+    onValueChange: (next: string) => {
+      setOwn(told(next));
+      props.onChange?.(told(next));
+    },
+    onValueCommit: (next: string) => props.onCommit?.(told(next)),
     disabled: props.disabled,
-    name: props.name ?? field?.name,
+    // without a colour the form gets "" from the input below, not the colour that stands for none
+    name: none() ? undefined : formName(),
   }));
   return (
     <color.Root
@@ -1448,12 +1468,16 @@ export const ColorInput = (incoming: ColorInputProps) => {
           aria-labelledby={props.custom === false && field?.label && !props.label ? field.label : undefined}
           aria-label={props.custom === false && field?.label && !props.label ? undefined : (props.label ?? t().colorCode)}
         >
+          <Show when={props.none}>
+            <color.SwatchItem class="k2-color-preset" data-none="" value={NO_COLOUR} aria-label={t().noColor} title={t().noColor} />
+          </Show>
           <For each={props.swatches}>
             {(swatch) => <color.SwatchItem class="k2-color-preset" value={swatch} aria-label={t().color({ value: swatch })} />}
           </For>
         </color.Swatches>
       </Show>
       <color.HiddenInput />
+      <Show when={none() && formName()}>{(name) => <input type="hidden" name={name()} value="" />}</Show>
     </color.Root>
   );
 };

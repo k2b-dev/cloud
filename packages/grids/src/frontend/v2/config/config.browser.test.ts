@@ -233,26 +233,38 @@ describe("Konfiguration › Felder", () => {
       const button = (choice: string) => editor.getByRole("button", { name: `Farbe von ${choice}` });
       const swatches = (choice: string) => tab.getByRole("listbox", { name: `Farbe von ${choice}` });
       const chip = (choice: string) => editor.locator("[data-k2-part=Chip]", { hasText: choice });
-      const tint = (choice: string) => chip(choice).evaluate((element) => (element as HTMLElement).style.getPropertyValue("--k2-c"));
-      const focused = () => tab.evaluate(() => document.activeElement?.getAttribute("role") ?? document.activeElement?.tagName);
+      const line = (choice: string) => editor.locator(".gv-ef-color", { hasText: choice });
+      // an option without a colour shows as plain words, as in the table and the record: no chip, no tint
+      const tint = async (choice: string) =>
+        (await chip(choice).count()) ? chip(choice).evaluate((element) => (element as HTMLElement).style.getPropertyValue("--k2-c")) : "";
+      const none = (choice: string) => swatches(choice).getByRole("option", { name: "Keine Farbe" });
+      const active = () => tab.evaluate(() => document.activeElement?.getAttribute("aria-label"));
       expect(await tint("Karte")).toBe("");
-      const before = await chip("Bar").boundingBox();
+      expect(await line("Karte").innerText()).toBe("Karte");
+      const before = await line("Bar").boundingBox();
       // the label stands on the line of the first option, as a label of a form does
       const [label, first] = await Promise.all([
         editor.locator(".gv-ef-l", { hasText: "Farben" }).boundingBox(),
         editor.locator(".gv-ef-color").first().boundingBox(),
       ]);
       expect(label && first && Math.abs(label.y + label.height / 2 - (first.y + first.height / 2))).toBeLessThanOrEqual(1);
-      // by keyboard: Enter opens the panel with "Keine Farbe" first, Tab goes on to the swatches, the arrows move,
-      // Enter picks; the panel closes and gives the focus back to its button, and the chip shows the colour
+      // by keyboard: Enter opens the panel on the chosen swatch ("Keine Farbe" first, chosen while there is no colour),
+      // the arrows move, Enter picks; the panel closes and gives the focus back to its button, and the chip shows it
       await button("Karte").focus();
       await tab.keyboard.press("Enter");
       await swatches("Karte").waitFor();
-      // the palette of the platform, nine colours in one row on the panel's text edge, and no own colour to type
-      expect(await swatches("Karte").getByRole("option").filter({ visible: true }).count()).toBe(9);
+      // "Keine Farbe" and the platform's nine colours in one row on the panel's text edge, and no own colour to type
+      expect(await swatches("Karte").getByRole("option").filter({ visible: true }).count()).toBe(10);
+      const rows = await swatches("Karte")
+        .getByRole("option")
+        .evaluateAll((options) => new Set(options.map((option) => Math.round(option.getBoundingClientRect().top))).size);
+      expect(rows).toBe(1);
+      expect(await swatches("Karte").getByRole("option").first().getAttribute("aria-label")).toBe("Keine Farbe");
+      expect(await none("Karte").getAttribute("aria-selected")).toBe("true");
+      expect(await none("Karte").getAttribute("title")).toBe("Keine Farbe");
       expect(await tab.getByRole("textbox", { name: "Farbcode" }).count()).toBe(0);
       const panel = tab.locator("[data-k2-part=Popover]").filter({ visible: true });
-      // the swatches start where the title's words start and keep at least that inset at the right
+      // the row starts where the title's words start and keeps at least that inset at the right
       const edges = await panel.evaluate((element) => {
         const box = element.getBoundingClientRect();
         const words = document.createRange();
@@ -263,17 +275,19 @@ describe("Konfiguration › Felder", () => {
           : undefined;
       });
       expect(edges && [edges.start, edges.right >= edges.left]).toEqual([0, true]);
-      expect(await tab.evaluate(() => document.activeElement?.textContent)).toBe("Keine Farbe");
-      await tab.keyboard.press("Tab");
-      expect(await focused()).toBe("option");
+      // the swatches are one row: nothing stands above them but the title
+      expect(await panel.locator(".k2-pop-body > *").filter({ visible: true }).count()).toBe(1);
+      expect(await active()).toBe("Keine Farbe");
+      await tab.keyboard.press("ArrowRight");
+      expect(await active()).toBe("Farbe #2563eb");
       await tab.keyboard.press("Enter");
       await swatches("Karte").waitFor({ state: "hidden" });
-      expect(await tab.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Farbe von Karte");
+      expect(await active()).toBe("Farbe von Karte");
       expect(await tint("Karte")).toBe(BLUE);
       await button("Bar").focus();
       await tab.keyboard.press("Enter");
       await swatches("Bar").waitFor();
-      await tab.keyboard.press("Tab");
+      await tab.keyboard.press("ArrowRight");
       await tab.keyboard.press("ArrowRight");
       await settled(tab);
       await shoot(tab, "config-option-colors-light-1440");
@@ -282,8 +296,9 @@ describe("Konfiguration › Felder", () => {
       await swatches("Bar").waitFor({ state: "hidden" });
       await settled(tab);
       expect([await tint("Karte"), await tint("Bar"), await tint("Überweisung")]).toEqual([BLUE, EMERALD, ""]);
-      // a colour changes the chip's tint, never its size or the lines under it
-      expect(await chip("Bar").boundingBox()).toEqual(before);
+      // a colour turns the words into a chip, never changing the line's height or the lines under it
+      expect((await line("Bar").boundingBox())?.height).toBe(before?.height);
+      expect((await line("Bar").boundingBox())?.y).toBe(before?.y);
       expect(await bar(tab).innerText()).toContain("1 Änderung");
       await shoot(tab, "config-option-colors-picked-light-1440");
       await expectClean(tab);
@@ -297,13 +312,21 @@ describe("Konfiguration › Felder", () => {
       await tab.getByText("Version 5 gespeichert").waitFor();
       await bar(tab).waitFor({ state: "detached" });
       expect([await tint("Karte"), await tint("Bar")]).toEqual([BLUE, EMERALD]);
-      // "Keine Farbe" takes the colour away again: the option shows as plain words, and the saved version keeps that
-      await button("Karte").click();
+      // "Keine Farbe" takes the colour away again, by keyboard too: the panel opens on the chosen colour, Home goes to
+      // "Keine Farbe", Enter picks; the option shows as plain words, and the saved version keeps that
+      await button("Karte").focus();
+      await tab.keyboard.press("Enter");
       await swatches("Karte").waitFor();
+      expect(await active()).toBe("Farbe #2563eb");
+      expect(await none("Karte").getAttribute("aria-selected")).toBe("false");
+      await tab.keyboard.press("Home");
+      expect(await active()).toBe("Keine Farbe");
+      await settled(tab);
       await shoot(tab, "config-option-colors-none-light-1440");
-      await tab.getByRole("button", { name: "Keine Farbe" }).click();
+      await tab.keyboard.press("Enter");
       await swatches("Karte").waitFor({ state: "hidden" });
       expect([await tint("Karte"), await tint("Bar")]).toEqual(["", EMERALD]);
+      expect(await line("Karte").innerText()).toBe("Karte");
       expect(await bar(tab).innerText()).toContain("1 Änderung");
       await bar(tab).getByRole("button", { name: "Vorschau" }).click();
       await dialog.waitFor();
