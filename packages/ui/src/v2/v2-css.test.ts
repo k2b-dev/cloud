@@ -160,10 +160,14 @@ test("the namespace guard catches a tag beside a primitive and a tag after a pse
 // the share of a star a rating covers (`--rating-fill`, 0 to 1) on each star
 // the head's fold writes the least of a quiet toolbar in its row on the bar (`--k2-quiet-least`, bar-fold.ts)
 // a ProgressTray writes its height on its workspace (`--k2-stack-tray`), so a toast stands above it on the phone; a
-// toast region writes its height on the page's root (`--k2-stack-toasts`), so the tray leaves it room above itself
+// toast region writes its height on the page's root (`--k2-stack-toasts`), so the tray leaves it room above itself; the
+// tray writes what of its pane stands above the part of the window on screen (`--k2-tray-panned`), and core writes that
+// part's height on the toast region with the keyboard's inset (`--visual-viewport-height`)
 const foreignVariables = new Set([
   "--k2-stack-tray",
   "--k2-stack-toasts",
+  "--k2-tray-panned",
+  "--visual-viewport-height",
   "--anchor-width",
   "--available-height",
   "--keyboard-inset",

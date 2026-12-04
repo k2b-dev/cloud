@@ -75,6 +75,12 @@ export const placeTray = (tray: HTMLElement): (() => void) => {
       const covered = Math.max(0, Math.round(view.innerHeight - (visible.offsetTop + visible.height)));
       if (covered > 0) tray.style.setProperty("--keyboard-inset", `${covered}px`);
       else tray.style.removeProperty("--keyboard-inset");
+      // iOS may pan the page down to show a field: what of the tray's pane then stands above the part on screen is
+      // room the tray may not take (`--k2-tray-panned`)
+      const pane = tray.offsetParent;
+      const panned = pane ? Math.max(0, Math.round(visible.offsetTop - pane.getBoundingClientRect().top)) : 0;
+      if (panned > 0) tray.style.setProperty("--k2-tray-panned", `${panned}px`);
+      else tray.style.removeProperty("--k2-tray-panned");
     };
     place();
     visible.addEventListener("resize", place);

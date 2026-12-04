@@ -159,17 +159,82 @@ test("390: the floating layers stand on one stack: the UnsavedBar, the action, t
   });
 });
 
-/** The visible part of the window as a phone's keyboard of `covered` px leaves it, before the tray comes. */
+/**
+ * The visible part of the window as a phone's keyboard of `covered` px leaves it, before the tray comes; `panned` px of
+ * the page stand above it, as when iOS pans the page down to a field.
+ */
 const keyboard =
-  (height: number, covered: number, width = 390) =>
+  (height: number, covered: number, width = 390, panned = 0) =>
   (page: Page) =>
     page.evaluate(
-      ([height, covered, width]) => {
-        const visible = Object.assign(new EventTarget(), { height: height - covered, offsetTop: 0, width, offsetLeft: 0, scale: 1 });
+      ([height, covered, width, panned]) => {
+        const visible = Object.assign(new EventTarget(), {
+          height: height - covered - panned,
+          offsetTop: panned,
+          width,
+          offsetLeft: 0,
+          scale: 1,
+        });
         Object.defineProperty(window, "visualViewport", { value: visible, configurable: true });
       },
-      [height, covered, width] as const,
+      [height, covered, width, panned] as const,
     );
+
+/** An open keyboard of `covered` px as core writes it on the toasts' region, with the height of the part on screen. */
+const keyboardOnToasts = (page: Page, covered: number, visible: number) =>
+  page.locator(".k2-toasts").evaluate(
+    (region: HTMLElement, [covered, visible]) => {
+      region.style.setProperty("--keyboard-inset", `${covered}px`);
+      region.style.setProperty("--visual-viewport-height", `${visible}px`);
+    },
+    [covered, visible] as const,
+  );
+
+test("390 × 667: while iOS pans the page down to a field, the tray's head and a toast stay in the part on screen", async () => {
+  await withPage(
+    390,
+    async (page) => {
+      await page.evaluate(() => window.__tray.toast());
+      await page.locator(".k2-toast").waitFor();
+      // on screen: 200 to 367 px of the page, the keyboard covers the 300 px below
+      await keyboardOnToasts(page, 300, 167);
+      await settled(page);
+      await shoot(page, "tray-panned");
+      const head = await box(page, ".k2-tray-head");
+      const tray = await box(page, ".k2-tray");
+      const toast = await box(page, ".k2-toast");
+      expect(tray.bottom).toBeLessThanOrEqual(667 - 300 - 16);
+      expect(head.top).toBeGreaterThanOrEqual(200);
+      expect(toast.top).toBeGreaterThanOrEqual(200 + 8);
+      expect(toast.bottom).toBeLessThanOrEqual(tray.top - 8);
+    },
+    "?unsaved&many",
+    keyboard(667, 300, 390, 200),
+    667,
+  );
+});
+
+test("320 × 480: while iOS pans the page down, a toast over a tray stays in the part on screen", async () => {
+  await withPage(
+    320,
+    async (page) => {
+      await page.evaluate(() => window.__tray.toast("Die Freigabe „Fotos Baustelle Küche“ wurde an Petra Lindqvist gesendet"));
+      await page.locator(".k2-toast").waitFor();
+      // on screen: 50 to 180 px of the page
+      await keyboardOnToasts(page, 300, 130);
+      await settled(page);
+      const head = await box(page, ".k2-tray-head");
+      const toast = await box(page, ".k2-toast");
+      expect(head.top).toBeGreaterThanOrEqual(50);
+      expect(head.bottom).toBeLessThanOrEqual(180);
+      expect(toast.top).toBeGreaterThanOrEqual(50 + 8);
+      expect(toast.bottom).toBeLessThanOrEqual(180);
+    },
+    "?unsaved&many",
+    keyboard(480, 300, 320, 50),
+    480,
+  );
+});
 
 test("390 × 667: with the keyboard open, the UnsavedBar, the action and many files, the tray's head and a toast stay in sight", async () => {
   await withPage(
