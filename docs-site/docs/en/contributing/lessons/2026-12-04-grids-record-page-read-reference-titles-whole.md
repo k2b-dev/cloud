@@ -1,0 +1,6 @@
+### A record that pointed to records with long titles could not open
+
+- **What happened:** A Grids v2 record whose references pointed to records with a large text title (about 215 KiB each) failed to open with "The base cannot be read right now". Five such references were enough.
+- **Root cause:** The record page (`readRecord` in `packages/grids/src/v2/record-views.ts`) named each referenced record by its title field through `(SELECT "<title>" FROM … WHERE id = ?)`, whole. The fix for long titles on the home and the table pages (2026-12-03) cut titles in `engine/page.ts`, but this read used `titleField` directly and kept the old form. Together the titles were more than the 1 MiB one answer from a base may hold, and rsql refused the answer.
+- **Error class:** A list read that takes an unbounded value per entry into one bounded answer, here missed because a second read path used the raw helper instead of the bounded one.
+- **Guard:** The record page reads each title through `titleSql`, cut to `TITLE_CHARS`. `titleField` is no longer exported from `engine/page.ts`, so other code can read a title only through `titleSql` or the budgeted page reads. The integration test "a large record's whole Verlauf …" in `packages/grids/src/v2/record-views.integration.test.ts` opens a record with five references to a 215 KiB title and fails without the fix.
