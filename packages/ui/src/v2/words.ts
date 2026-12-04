@@ -7,7 +7,7 @@
  */
 export const wordsOf = (control: Element): string => {
   const hidden = (element: HTMLElement) =>
-    element.hidden || element.style?.display === "none" || element.getAttribute("aria-hidden") === "true";
+    !!element.hidden || element.style?.display === "none" || element.getAttribute("aria-hidden") === "true";
   // `referenced`: inside a node of `aria-labelledby`, whose own `aria-labelledby` no longer counts; `reveal`: inside a
   // hidden one of them, whose hidden words count too
   const name = (element: HTMLElement, referenced: boolean, reveal: boolean): string => {
