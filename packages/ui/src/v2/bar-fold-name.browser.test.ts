@@ -63,7 +63,7 @@ test("a folded button's entry has the name the button has where it stands", asyn
     const oracle = browserName === "chromium" ? await heard(page) : undefined;
     if (oracle) expect(oracle).toEqual(cases.map(([, name]) => name));
     // narrow: every case folds into "…"
-    await page.evaluate(() => document.getElementById("root")?.style.setProperty("width", "320px"));
+    await page.evaluate(() => document.getElementById("root")?.style.setProperty("width", "220px"));
     await settled(page);
     await page.getByRole("button", { name: "Weitere Aktionen" }).click();
     await page.getByRole("menuitem").first().waitFor({ state: "visible" });

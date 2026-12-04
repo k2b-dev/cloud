@@ -14,9 +14,10 @@ export const wordsOf = (control: Element): string => {
     const labels = referenced
       ? []
       : (element.getAttribute("aria-labelledby") ?? "").split(/\s+/).flatMap((id) => element.ownerDocument.getElementById(id || "-") ?? []);
-    if (labels.length > 0) return labels.map((label) => name(label, true, reveal || hidden(label))).join(" ");
+    if (labels.length > 0) return ` ${labels.map((label) => name(label, true, reveal || hidden(label))).join(" ")} `;
+    // a label stands for the whole node, as a word of its own between the words around it
     const said = element.getAttribute("aria-label")?.trim();
-    if (said) return said;
+    if (said) return ` ${said} `;
     const words = [...element.childNodes]
       .map((child) =>
         child.nodeType === 3

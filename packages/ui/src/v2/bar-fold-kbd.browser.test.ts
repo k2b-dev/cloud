@@ -64,7 +64,7 @@ for (const scene of [
         "P",
       );
       const now = page.getByRole("menuitem", { name: /^Suchen/ });
-      expect(await now.locator(".k2-kbd-key:visible").allTextContents()).toEqual([scene.caps[0], "P"]);
+      expect(await now.locator(".k2-kbd-key:visible").allTextContents()).toEqual([...scene.caps.slice(0, -1), "P"]);
       expect(
         await now.evaluate((item) =>
           [...item.querySelectorAll(".k2-kbd-name")].filter((name) => name.getClientRects().length > 0).map((name) => name.textContent),

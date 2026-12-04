@@ -41,7 +41,7 @@ const withPage = async (width: number, name: string | undefined, run: (page: Pag
     );
     if (name) await page.evaluate((value) => Object.assign(window, { __k2Name: value }), name);
     if (thread) await page.evaluate((value) => Object.assign(window, { __k2Thread: value }), thread);
-    if (keys) await page.evaluate((value) => Object.assign(window, { __k2Keys: value }), keys);
+    if (keys) await page.evaluate((value) => Object.assign(window, { __k2SwitchKeys: value }), keys);
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
     await page.evaluate(() => document.fonts.ready);
