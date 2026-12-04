@@ -1,7 +1,10 @@
 import { Button, Canvas, Empty, Failed, FilterBar, type FilterBarViews, Loading, Pane, useLocale } from "@k2b/ui/v2";
 import type { ListQuery, ListQueryField, ListQueryState } from "@k2b/ui/v2/list-query";
 import { type JSX, Show } from "solid-js";
+import KindSwitch from "../views/KindSwitch";
 import { viewMessages } from "../views/messages";
+import { countWords, type ViewTools } from "../views/ViewBar";
+import ViewCount from "../views/ViewCount";
 import TileGrid from "./TileGrid";
 import type { TileRecord } from "./tiles-model";
 
@@ -33,8 +36,13 @@ export type TilesScreenProps<F extends Record<string, ListQueryField>, S extends
   current?: string;
   /** The view's head (`ViewBar`): with the filters under it one block with one line, as the mockup's head. */
   head?: JSX.Element;
-  /** How the tiles show (`ViewTools`: count, order, kind) at the end of the filters' line, as the table view has them. */
-  end?: JSX.Element;
+  /**
+   * How the tiles show (count, order, kind) at the end of the filters' line, as the table view has them: a quiet head
+   * holds them beside "+ Filter", and set filters take their row with them.
+   */
+  tools?: ViewTools;
+  /** The view's order (`ListOrder`) among the tools. */
+  order?: JSX.Element;
 };
 
 /**
@@ -62,9 +70,30 @@ export default function TilesScreen<F extends Record<string, ListQueryField>, S 
           base={props.viewState}
           onChange={props.onQueryChange}
           views={props.views}
-          end={props.end}
-          // the count stands in `end` when the screen gives one (`ViewTools`), as in the table view: not twice
-          results={props.end ? undefined : t().shownOf({ shown: number(props.shown), total: number(props.table.total) })}
+          end={
+            <Show when={props.tools}>
+              {(tools) => (
+                <>
+                  <Canvas label={t().count}>
+                    <ViewCount
+                      count={countWords(tools().count, locale())}
+                      ofTotal={(total) => t().ofTotal({ total })}
+                      order={props.order}
+                    />
+                  </Canvas>
+                  <Canvas label={t().kindGroup}>
+                    <KindSwitch
+                      kind={tools().kind}
+                      href={tools().href}
+                      labels={{ group: t().kindGroup, table: t().kindTable, tiles: t().kindTiles, calendar: t().kindCalendar }}
+                    />
+                  </Canvas>
+                </>
+              )}
+            </Show>
+          }
+          // the count stands among the tools when the screen gives them, as in the table view: not twice
+          results={props.tools ? undefined : t().shownOf({ shown: number(props.shown), total: number(props.table.total) })}
         />
       }
     >
