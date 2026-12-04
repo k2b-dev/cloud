@@ -3,7 +3,28 @@ import { ENVELOPE_BATCH_SIZE } from "./connectors/contract";
 
 /** Keep Postgres microseconds; converting the date to a JavaScript Date would lose progress. */
 export type HydrationPosition = { date: string; id: string };
-export type HydrationProbe = { retry: boolean; after?: HydrationPosition };
+export type HydrationCursor = { retry: boolean; after?: HydrationPosition };
+export type HydrationProbe = HydrationCursor & {
+  /** A genuine request starts a separate fresh pass without rewinding the deep scan. */
+  arrivals?: { after?: HydrationPosition };
+  /** After an arrival delivery the deep scan gets a turn, even if another request arrives. */
+  deepNext?: true;
+};
+
+export const hydrationProbeTurn = (probe: HydrationProbe): { cursor: HydrationCursor; arrivals: boolean } =>
+  probe.arrivals && !probe.deepNext
+    ? { cursor: { retry: false, ...probe.arrivals }, arrivals: true }
+    : { cursor: { retry: probe.retry, ...(probe.after ? { after: probe.after } : {}) }, arrivals: false };
+
+export const advanceHydrationProbe = (probe: HydrationProbe, cursor: HydrationCursor, arrivals: boolean): HydrationProbe =>
+  arrivals
+    ? {
+        retry: probe.retry,
+        ...(probe.after ? { after: probe.after } : {}),
+        arrivals: cursor.after ? { after: cursor.after } : {},
+        deepNext: true,
+      }
+    : { ...cursor, ...(probe.arrivals ? { arrivals: probe.arrivals } : {}) };
 export type HydrationCandidate = {
   id: string;
   hydration_attempt: number;
@@ -23,7 +44,7 @@ export const HYDRATION_PROBE_SIZE = ENVELOPE_BATCH_SIZE;
  * unreadable rows as progress: they never mean that the mailbox has no readable bodies left.
  * Separate equal-date and older-date seeks match the index's mixed date DESC / id ASC order.
  */
-export const hydrationCandidatesQuery = (db: typeof sql, mailboxId: string, probe: HydrationProbe) => {
+export const hydrationCandidatesQuery = (db: typeof sql, mailboxId: string, probe: HydrationCursor) => {
   const statuses = [db`'envelope'`, db`'headers'`, db`'body'`, db`'failed'`];
   const pending = (status: (typeof statuses)[number], position: "first" | "same" | "older") => db`
     SELECT mc.id, mc.mailbox_id, mc.hydration_attempt, mc.internal_date
