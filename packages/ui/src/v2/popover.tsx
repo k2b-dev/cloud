@@ -1,4 +1,4 @@
-import { createEffect, createSignal, type JSX, onCleanup, children as resolveChildren, Show } from "solid-js";
+import { createEffect, createSignal, type JSX, onCleanup, children as resolveChildren, Show, untrack } from "solid-js";
 import { usePopover } from "./behavior/overlays";
 import { useTip } from "./behavior/tip";
 import { OverPage } from "./columns-context";
@@ -43,10 +43,20 @@ const Panel = (incoming: PopoverPanelProps) => {
   const phone = usePhone();
   let trigger: HTMLElement | undefined;
   const [align, setAlign] = createSignal<"start" | "end">("start");
+  // a panel for a wide screen only (`wideOnly`) keeps its open state here (or its caller's): when the window turns there it
+  // closes the usual way, as a `Menu wideOnly` does
+  const [opened, setOpened] = createSignal(false);
+  createEffect(() => {
+    if (!props.wideOnly || !phone()) return;
+    setOpened(false);
+    // only the turn to the phone closes it: a caller that opens it there itself (from its "…") keeps it open
+    if (untrack(() => props.open)) props.onOpenChange?.(false);
+  });
   const popover = usePopover(() => ({
     presentation: phone() ? "sheet" : "popover",
-    ...(props.open !== undefined ? { open: props.open } : {}),
+    ...(props.open !== undefined ? { open: props.open } : props.wideOnly ? { open: opened() } : {}),
     onOpenChange: (open: boolean) => {
+      setOpened(open);
       if (open) setAlign(alignTo(trigger));
       props.onOpenChange?.(open);
     },
@@ -64,6 +74,7 @@ const Panel = (incoming: PopoverPanelProps) => {
         data-icon-only={iconOnly() ? "" : undefined}
         data-menu={iconOnly() ? undefined : ""}
         data-floats={props.floats ? "" : undefined}
+        data-wide-only={props.wideOnly ? "" : undefined}
         aria-label={iconOnly() ? name() : undefined}
         title={iconOnly() ? name() : undefined}
       >
