@@ -51,6 +51,42 @@ export function schemaChangeSuite(host: Host) {
       return { base, mia, tom };
     };
 
+    test("reference retargeting replaces the foreign key and keeps valid existing values atomically", async () => {
+      const { base, mia } = await seeded();
+      const suppliers: Table = { ...customers, name: "supplier", label: "Suppliers" };
+      await apply(base, withTables(1, customers, suppliers, orders));
+      const shared = await base.insert(anna, "supplier", { name: "Shared ID" });
+      expect(shared).toBe(mia);
+      await base.insert(anna, "supplier", { name: "Second supplier" });
+      const onlyNew = await base.insert(anna, "supplier", { name: "Only new target" });
+      const nextOrders = withFields(orders, [{ name: "customer_id", type: "reference", table: "supplier", required: true }, orders.fields[1]!]);
+      await apply(base, withTables(1, customers, suppliers, nextOrders));
+      const [ddl] = await base.store.query("SELECT sql FROM sqlite_schema WHERE name = 'orders'");
+      expect(ddl?.sql).toContain('REFERENCES "supplier"');
+      expect(ddl?.sql).not.toContain('REFERENCES "customer"');
+      expect((await base.get("orders", 1))?.customer_id).toBe(shared);
+      expect(await base.insert(anna, "orders", { customer_id: onlyNew })).toBeGreaterThan(1);
+      await base.delete(anna, "customer", mia);
+      expect(await code(base.delete(anna, "supplier", shared))).toBe("reference");
+    });
+
+    test("reference retargeting refuses an existing value absent from the new table without a partial schema change", async () => {
+      const { base } = await seeded();
+      const suppliers: Table = { ...customers, name: "supplier", label: "Suppliers" };
+      await apply(base, withTables(1, customers, suppliers, orders));
+      const before = await base.get("orders", 1);
+      const schema = base.schema;
+      const nextOrders = withFields(orders, [{ name: "customer_id", type: "reference", table: "supplier", required: true }, orders.fields[1]!]);
+      expect(await code(apply(base, withTables(1, customers, suppliers, nextOrders)))).toBe("reference");
+      expect(base.schema).toEqual(schema);
+      expect(await GridsBase.open(base.store, frozenClock()).then((opened) => opened.schema)).toEqual(schema);
+      expect(await base.get("orders", 1)).toEqual(before);
+      const [ddl] = await base.store.query("SELECT sql FROM sqlite_schema WHERE name = 'orders'");
+      expect(ddl?.sql).toContain('REFERENCES "customer"');
+      expect(ddl?.sql).not.toContain('REFERENCES "supplier"');
+      expect(await schemaVersions(base)).toHaveLength(2);
+    });
+
     for (const existingSum of [false, true]) {
       test(`refsum fills wait for a new child table with an ${existingSum ? "existing" : "absent"} side table`, async () => {
         const prior: Table = {
