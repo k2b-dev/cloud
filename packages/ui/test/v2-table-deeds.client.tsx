@@ -8,7 +8,7 @@ import { Button, Dialog, Input, Pane, Table, Workspace } from "../src/v2";
 // lays them out in levels, where the row itself takes the focus, and `?plain` opens nothing, so the rows take the
 // focus. `?inner` puts a field in "Angebot"'s row (a rename in place) and a button in each row that opens a dialog;
 // `?nested` puts a table with deeds of its own in "Fotos"' row; `?virtual` shows 300 files in a virtual table.
-// `__files` changes the rows while a test runs. The page has a key of its own, U, as Files' "Dateien hochladen", and
+// `?scope` puts it all in a dark scope with an app colour. `__files` changes the rows while a test runs. The page has a key of its own, U, as Files' "Dateien hochladen", and
 // a field. What ran lands in `window.__deeds`.
 
 type File = { id: string; name: string; size: string; locked?: boolean; children?: File[] };
@@ -37,6 +37,7 @@ const plain = search.has("plain");
 const inner = search.has("inner");
 const nested = search.has("nested");
 const virtual = search.has("virtual");
+const scope = search.has("scope");
 
 const start: File[] = virtual
   ? Array.from({ length: 300 }, (_, index) => {
@@ -82,7 +83,7 @@ const root = document.getElementById("root");
 if (!root) throw new Error("table-deeds: #root is missing");
 render(() => {
   const [details, setDetails] = createSignal<File>();
-  return (
+  const screen = () => (
     <Workspace>
       <Pane label="Küche Lindqvist">
         <Input label="Notiz" />
@@ -158,6 +159,13 @@ render(() => {
         </Dialog>
       </Pane>
     </Workspace>
+  );
+  return scope ? (
+    <div class="k2-ui" data-theme="dark" style={{ "--k2-app": "#0f766e", display: "contents" }}>
+      {screen()}
+    </div>
+  ) : (
+    screen()
   );
 }, root);
 window.__k2Mounted = true;

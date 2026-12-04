@@ -527,3 +527,41 @@ test("a finger held on a table inside a row opens its menu alone", async () => {
     { search: "?nested", touch: true },
   );
 });
+
+test("a row's menu takes the theme and the app colour of the table's scope, from a right-click and from its '…', in one layer", async () => {
+  const look = (page: Page) =>
+    menu(page).evaluate((element) => {
+      const scope = element.closest(".k2-ui");
+      return {
+        theme: scope?.getAttribute("data-theme"),
+        app: scope && getComputedStyle(scope).getPropertyValue("--k2-app").trim(),
+      };
+    });
+  const dark = { theme: "dark", app: "#0f766e" };
+  for (const width of [1440, 390]) {
+    await withPage(
+      async (page) => {
+        if (width === 1440) {
+          await row(page, "Angebot").click({ button: "right", position: { x: 300, y: 10 } });
+          await menu(page).getByRole("menuitem", { name: "Umbenennen" }).waitFor();
+          expect(await look(page)).toEqual(dark);
+          // the layer stays one element: another row's menu does not rebuild it
+          await menu(page).evaluate((element) => element.closest<HTMLElement>(".k2-ui")?.setAttribute("data-first", ""));
+          await page.keyboard.press("Escape");
+          await menu(page).waitFor({ state: "hidden" });
+          await row(page, "Aufmaß").hover();
+          await dots(page, "Aufmaß").click();
+        } else {
+          await phoneRow(page, "Angebot").hover();
+          await phoneRow(page, "Angebot").locator("[data-row-deeds]").click();
+        }
+        await menu(page).getByRole("menuitem", { name: "Umbenennen" }).waitFor();
+        expect(await look(page)).toEqual(dark);
+        if (width === 1440)
+          expect(await menu(page).evaluate((element) => element.closest(".k2-ui")?.hasAttribute("data-first"))).toBe(true);
+        await shoot(page, "table-deeds-dark-scope-" + width);
+      },
+      { width, search: "?scope" },
+    );
+  }
+});
