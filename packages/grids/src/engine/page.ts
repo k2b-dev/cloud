@@ -1,5 +1,6 @@
 import type { GridsBase, Row } from "./base";
 import { type Field, readTime, stored, type Table } from "./model";
+import { allSql, either } from "./schema-sql";
 import { GRIDS_QUERY_BYTES, GridsDbError } from "./store";
 
 /**
@@ -209,7 +210,7 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
       const nulls = filter.in.includes(null);
       const values = filter.in.filter((v) => v !== null);
       const parts = [values.length ? `${ref} IN (${values.map(bind).join(", ")})` : "", nulls ? `${ref} IS NULL` : ""].filter(Boolean);
-      return `(${parts.join(" OR ")})`;
+      return either(parts);
     }
     if ("contains" in filter) {
       if (c.kind !== "text") refuse(`${c.name} is no text`);
@@ -222,7 +223,7 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
       filter.max !== undefined ? `${ref} <= ${bind(filter.max)}` : "",
     ].filter(Boolean);
     if (!ends.length) refuse("a range names a minimum or a maximum");
-    return `(${ends.join(" AND ")})`;
+    return allSql(ends);
   });
   if (query.window !== undefined) {
     const c = col(query.window.field);
@@ -336,7 +337,7 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
       ? `(SELECT * FROM (SELECT *, row_number() OVER (PARTITION BY ${q(group.name)} ORDER BY (${q(sortColumn.name)} IS NULL), ${q(sortColumn.name)} ${direction}, id ${direction}) AS grids_nth FROM f${continues ? ` WHERE ${continues}` : ""}) WHERE grids_nth <= ${bind(perGroup)})`
       : `f${continues ? ` WHERE ${continues}` : ""}`;
   // `pn`: the page and the record after it, if one follows, so whether the list goes on is read with the page (`more`)
-  const sql = `WITH b AS (${base.selectSql(table)}), f AS (SELECT * FROM b${where.length ? ` WHERE ${where.join(" AND ")}` : ""}),
+  const sql = `WITH b AS (${base.selectSql(table)}), f AS (SELECT * FROM b${where.length ? ` WHERE ${allSql(where)}` : ""}),
     pn AS (SELECT * FROM ${source} ORDER BY ${order} LIMIT ${bind(limit + 1)} OFFSET ${bind(offset)}),
     pg AS (SELECT * FROM pn ORDER BY ${order} LIMIT ${bind(limit)}),
     head AS (SELECT json_object(

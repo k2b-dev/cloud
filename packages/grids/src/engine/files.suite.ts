@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import { GridsBase, importBase } from "./base";
 import { anna, ben, frozenClock } from "./engine.test-fixture";
 import { FILE_CHUNK, FILE_STAGING_IDLE_MS, fileHashSql, invalidFileNameSql, parseFileRef } from "./files";
+import { MemoryHost } from "./memory-store";
 import type { BaseSchema } from "./model";
 import { applySchema, retire } from "./schema-change";
 import { type BaseStore, GridsDbError, type Host } from "./store";
@@ -104,6 +105,37 @@ export function filesSuite(host: Host) {
         ).toBe("file_immutable");
       }
     });
+
+    test("file collection stays shallow across 120 file fields and collects without any file fields", async () => {
+      for (const width of [0, 120]) {
+        const fixture = await GridsBase.create(
+          new MemoryHost(),
+          "wide_files",
+          {
+            version: 1,
+            tables: [
+              {
+                name: "document",
+                label: "Documents",
+                rules: {},
+                fields: width
+                  ? Array.from({ length: width }, (_, i) => ({ name: `scan_${i}`, type: "file" as const }))
+                  : [{ name: "title", type: "text" }],
+              },
+            ],
+          },
+          frozenClock(),
+        );
+        const unused = await upload(fixture, new Uint8Array([1]));
+        const live = width ? await upload(fixture, new Uint8Array([2])) : undefined;
+        if (live) await fixture.insert(anna, "document", { scan_119: live.ref });
+        // Build the fixture locally; the measured path is the unchanged collection query on each host.
+        const base = await GridsBase.open(await host.importFile(`files${n++}`, await fixture.store.exportFile()), frozenClock());
+        expect((await base.collectUnusedFiles(anna, cleanup)).removed).toBe(1);
+        expect(await base.readFile(unused.sha256)).toBeNull();
+        if (live) expect(await base.readFile(live.sha256)).not.toBeNull();
+      }
+    }, 60_000);
 
     test("stored block conflicts are refused while identical retries renew activity and preserve the upload marker", async () => {
       const base = await fresh();

@@ -42,7 +42,7 @@ import { compute, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, readTime, stored, type Table } from "./model";
 import { type OwnOperation, ownStatement } from "./own";
 import { checkSchemaGrowth, checkTypeChangeCapacity, parseSchema } from "./schema";
-import { checkSchemaStatements, SQL_TRANSACTION_STATEMENTS, schemaBatches, sumSql } from "./schema-sql";
+import { allSql, checkSchemaStatements, either, SQL_TRANSACTION_STATEMENTS, schemaBatches, sumSql } from "./schema-sql";
 import { type BaseStore, GRIDS_QUERY_BYTES, GridsDbError, type Host, type Statement } from "./store";
 import { backfillTableLifetimes, beginTableLifetime, tableLifetimeDdl, tableLifetimeSchemaGuard } from "./table-lifetimes";
 import { decodeTrash, type TrashedRow, trashFileRefs, trashInstallGuard, trashTables } from "./trash";
@@ -439,11 +439,11 @@ export class GridsBase {
     const live = this.schema.tables.flatMap((t) =>
       t.fields
         .filter((f) => f.type === "file")
-        .map((f) => `NOT EXISTS (SELECT 1 FROM ${q(t.name)} WHERE (${fileHashSql(q(f.name))}) = grids_files.sha256)`),
+        .map((f) => `EXISTS (SELECT 1 FROM ${q(t.name)} WHERE (${fileHashSql(q(f.name))}) = grids_files.sha256)`),
     );
     const plan = fileMaintenancePlan(
       "SELECT sha256, sha256 AS sort_key, coalesce((SELECT sum(length(data)) FROM grids_file_chunks c WHERE c.sha256 = f.sha256), 0) AS bytes FROM grids_files f WHERE sha256 > ? ORDER BY sha256 LIMIT ?",
-      `SELECT p.* FROM page p JOIN grids_files ON grids_files.sha256 = p.sha256 WHERE grids_files.locked_at IS NULL AND grids_files.created_at < ? AND coalesce(grids_files.claimed_at, grids_files.created_at) < ? AND NOT EXISTS (SELECT 1 FROM grids_file_audit_refs a WHERE a.sha256 = grids_files.sha256) AND NOT EXISTS (SELECT 1 FROM grids_file_trash_refs d WHERE d.sha256 = grids_files.sha256) ${live.map((s) => `AND ${s}`).join(" ")}`,
+      `SELECT p.* FROM page p JOIN grids_files ON grids_files.sha256 = p.sha256 WHERE grids_files.locked_at IS NULL AND grids_files.created_at < ? AND coalesce(grids_files.claimed_at, grids_files.created_at) < ? AND NOT EXISTS (SELECT 1 FROM grids_file_audit_refs a WHERE a.sha256 = grids_files.sha256) AND NOT EXISTS (SELECT 1 FROM grids_file_trash_refs d WHERE d.sha256 = grids_files.sha256) AND NOT ${either(live)}`,
       [input.after ?? "", limit, cutoff, cutoff],
       input.maxBytes,
       limit,
@@ -939,7 +939,7 @@ function conversion(step: ChangeType): { ok: string; value: string } {
   if (to.required) rules.push(`(${value}) IS NOT NULL`);
   if (to.min !== undefined)
     rules.push(`((${value}) IS NULL OR (${value}) >= ${to.type === "decimal" ? scaled(to.min, to.scale) : to.min})`);
-  return { ok: `(${rules.join(" AND ")})`, value };
+  return { ok: allSql(rules), value };
 }
 
 export async function dryRun(base: GridsBase, step: ChangeType): Promise<DryRun> {
