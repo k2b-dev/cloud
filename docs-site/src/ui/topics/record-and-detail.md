@@ -99,7 +99,7 @@ One statement that stands out in a column, in a tone; free height and one line b
 
 Labels with their values; `copy` for what people paste elsewhere, `mono` for keys and IDs, `inline` for one line. The sections of one record give their `Facts` `fixedLabels`, so all values stand on one edge; `quote` shows a person's own words, such as a customer's wish.
 
-`total` closes a calculation, such as net, VAT and gross: the sum stands strong under a line, and the amounts end on one edge.
+`total` closes a calculation, such as net, VAT and gross: the sum stands strong under a line, and the amounts end on one edge. A row whose amount goes into the sum with a sign takes `sign: "+"` or `sign: "−"` (the minus sign, U+2212) and an amount without one: the sign stands quiet at the start of the amounts, under the signs of the other rows, and assistive technology reads "plus" or "minus". Rows without a sign keep their place.
 
 <Props of="Facts Fact" />
 

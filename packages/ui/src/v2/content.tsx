@@ -23,6 +23,7 @@ import {
 import { Dynamic, isServer } from "solid-js/web";
 import { renderSafeMarkdown } from "../content/MarkdownView";
 import { useLocale } from "../intl/locale";
+import { useUiMessages } from "../intl/messages";
 import { announce } from "./announce";
 import { useBehaviorMessages } from "./behavior/messages";
 import { useGrip } from "./behavior/resize";
@@ -205,6 +206,12 @@ export type Fact = {
   mono?: boolean;
   /** A person's own words, such as a customer's wish: a quote with a quiet line at its start. */
   quote?: boolean;
+  /**
+   * In a calculation (`Facts total`): how the amount goes into the sum, `"+"` or `"−"` (the minus sign, U+2212). It
+   * stands quiet at the start of the amounts' column, the signs of all rows under each other, before an amount
+   * written without one ("100,00 €"). Assistive technology reads "plus" or "minus". A row without it keeps its place.
+   */
+  sign?: "+" | "−";
 };
 
 export type FactsProps = {
@@ -241,6 +248,7 @@ export type FactsProps = {
  * the longest label, at least 80 px and at most 160 px.
  */
 export const Facts = (props: FactsProps) => {
+  const t = useUiMessages();
   // read once: the sum is told from the items by identity
   const total = createMemo(() => (props.inline ? undefined : props.total));
   const pairs = createMemo((): readonly Fact[] => {
@@ -262,6 +270,15 @@ export const Facts = (props: FactsProps) => {
           <div class="k2-fact-pair" data-total={item === total() ? "" : undefined}>
             <dt>{item.label}</dt>
             <dd>
+              {/* the sign of a calculation's row: seen as "+" or "−", heard as its word */}
+              <Show when={item.sign}>
+                {(sign) => (
+                  <span class="k2-fact-sign">
+                    <span aria-hidden="true">{sign()}</span>
+                    <span class="k2-hidden-text">{sign() === "+" ? t().plus : t().minus}</span>
+                  </span>
+                )}
+              </Show>
               <span class="k2-fact-value" data-mono={item.mono ? "" : undefined} data-quote={item.quote ? "" : undefined}>
                 <Show when={!props.loading} fallback={<PlaceholderValue>{item.value}</PlaceholderValue>}>
                   {item.value}
