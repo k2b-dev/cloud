@@ -37,6 +37,8 @@ export function createMailV2ReaderMenus(props: {
    * opens with them, each as the deed it is there.
    */
   phoneFacts?: () => MenuEntry[];
+  /** Whether the reader's foot stands with Archive and Later (the phone, a resting reply); without it they are in "…". */
+  footDeeds?: () => boolean;
 }) {
   const locale = useLocale();
   const t = createMemo(() => mailConversationUiMessages.resolve([locale()]).t);
@@ -203,6 +205,9 @@ export function createMailV2ReaderMenus(props: {
     ];
   };
 
+  /** Marks "Später anzeigen" in v1's builder of "…", so `more` puts the entry with its times in its place. */
+  const showLaterMark = () => undefined;
+
   const linkItems = (): DropdownAction[] =>
     links.canLink()
       ? [
@@ -260,11 +265,16 @@ export function createMailV2ReaderMenus(props: {
   /**
    * "…" holds the rare deeds (design guide): what the head shows as a button (Done, Later, Assign, Archive, Delete)
    * stays out of it. On the phone the head keeps only Erledigt and "…" at its way back (`Button wideOnly`): Archive and
-   * Later stand in the reader's foot there, and Delete comes back into "…". Asked when the menu opens.
+   * Later stand in the reader's foot there, and Delete comes back into "…". While the foot gives way (a reply being
+   * written), Archive and Later come into "…" too, so each stays reachable once. Asked when the menu opens.
    */
   const phone = () => typeof window !== "undefined" && window.matchMedia(phoneQuery).matches;
+  /** On the phone, Archive and Later have no place but "…" while the foot is away. */
+  const footAway = () => phone() && !(props.footDeeds?.() ?? false);
   const headActionLabels = () =>
-    new Set(phone() ? [mailActionLabel(t(), "archive")] : [mailActionLabel(t(), "archive"), mailActionLabel(t(), "trash")]);
+    new Set(
+      !phone() ? [mailActionLabel(t(), "archive"), mailActionLabel(t(), "trash")] : footAway() ? [] : [mailActionLabel(t(), "archive")],
+    );
 
   const moreItems = (): DropdownItem[] => {
     const reply = props.reply?.();
@@ -273,7 +283,11 @@ export function createMailV2ReaderMenus(props: {
       ...(reply ? { respond: { replyAll: reply.canReplyAll(), run: (intent) => reply.respond(intent) } } : {}),
       ...(c().canWrite()
         ? {
-            followUp: [],
+            // its times come in `more` below, as the foot's "Später" offers them
+            followUp:
+              collaboration() && footAway()
+                ? [{ label: readerText().showLater, icon: "ti ti-clock", disabled: workStatus() === "done", action: showLaterMark }]
+                : [],
             organize: {
               unread: c().selectedUnread(),
               flagged: c().selectedFlagged(),
@@ -368,7 +382,18 @@ export function createMailV2ReaderMenus(props: {
         [words.other]: "dots",
         [words.replyBoxPlace]: "layout-navbar",
       };
-      const entries = mailV2RareAsSubmenus(mailV2SectionEntries(moreItems(), icons), [words.conversationSection, words.link, words.other]);
+      const later = (item: MenuItem): MenuItem => (item.onClick === showLaterMark ? showLaterItem(Boolean(item.disabled)) : item);
+      const sections = mailV2SectionEntries(moreItems(), icons).map(
+        (entry): MenuEntry =>
+          entry === "separator"
+            ? entry
+            : "title" in entry
+              ? entry.choice === undefined
+                ? { ...entry, items: entry.items.map(later) }
+                : entry
+              : later(entry),
+      );
+      const entries = mailV2RareAsSubmenus(sections, [words.conversationSection, words.link, words.other]);
       // on the phone the facts its head drops (Zuständig, Verknüpft) open "…", as the deeds they are
       const facts = phone() ? (props.phoneFacts?.() ?? []) : [];
       return facts.length > 0 ? [...facts, "separator", ...entries] : entries;

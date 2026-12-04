@@ -397,6 +397,7 @@ export default function MailReaderV2(props: {
       const open = reply();
       return open?.shown() ? { respond: (intent) => open.respond(intent), canReplyAll: open.canReplyAll } : null;
     },
+    footDeeds: footShown,
     // the facts the phone's head drops (Zuständig, Verknüpft) open "…" there, as the deeds they are
     phoneFacts: () => {
       const first = assignees()[0];

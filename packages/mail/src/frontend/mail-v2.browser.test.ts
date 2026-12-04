@@ -560,8 +560,30 @@ describe("Mail on the v2", () => {
       // the resting composer gives way to the foot, and the floating New belongs to the list
       await phone.locator('[data-k2-part="Composer"]').first().waitFor({ state: "hidden" });
       expect(await phone.getByRole("link", { name: "Neu" }).count()).toBe(0);
+      // Archive and Later stand once: in the foot while it stands, in "…" while the reply takes its place
+      const inMore = async (shot?: string) => {
+        await phone
+          .locator('[data-k2-part="Pane"][data-detail] .k2-ohead-line-end')
+          .getByRole("button", { name: "Weitere Aktionen" })
+          .click();
+        await phone.getByRole("menuitem", { name: "In Papierkorb verschieben", exact: true }).waitFor();
+        const count = {
+          archive: await phone.getByRole("menuitem", { name: "Archivieren", exact: true }).count(),
+          later: await phone.getByRole("menuitem", { name: "Später anzeigen", exact: true }).count(),
+        };
+        if (shot && process.env.MAIL_V2_SCREENSHOTS) {
+          await settled(phone);
+          await phone.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/${shot}.png` });
+        }
+        await phone.keyboard.press("Escape");
+        await phone.getByRole("menuitem", { name: "In Papierkorb verschieben", exact: true }).waitFor({ state: "hidden" });
+        return count;
+      };
+      expect(await inMore()).toEqual({ archive: 0, later: 0 });
       await foot.getByRole("button", { name: "Antworten" }).click();
       await phone.locator('[data-k2-part="Canvas"] [contenteditable="true"]').first().waitFor({ state: "visible" });
+      await foot.waitFor({ state: "hidden" });
+      expect(await inMore("more-writing-light-390")).toEqual({ archive: 1, later: 1 });
       expect(errorsOf.get(phone)).toEqual([]);
     } finally {
       await phone.close();
