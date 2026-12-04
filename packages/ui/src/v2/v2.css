@@ -9402,16 +9402,16 @@
 /* SearchDialog: the frame of a search over everything (approved mockup cloud-dev/v2-global-search v9): 1160 x 740 px,
    40 px below the top of the window and 24 px from its sides at most, the card's radius, edge and the large shadow;
    no head or foot of its own, the content lays itself out in it. On the phone it fills the screen, without radius,
-   edge or shadow. */
+   edge or shadow. It is centred in layout, on whole pixels (a `translate: -50%` of an odd width smears its edge). */
 .k2-ui .k2-search-dialog {
   position: fixed;
   z-index: 70;
   top: 40px;
-  left: 50%;
-  transform: translateX(-50%);
+  left: 0;
+  right: 0;
   width: min(1160px, calc(100vw - 48px));
   height: min(740px, calc(100dvh - 72px));
-  margin: 0;
+  margin: 0 auto;
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -9429,7 +9429,7 @@
 @media not all and (min-width: 768px) {
   .k2-ui .k2-search-dialog {
     inset: 0;
-    transform: none;
+    margin: 0;
     width: 100vw;
     height: 100dvh;
     border: 0;

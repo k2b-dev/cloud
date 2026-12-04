@@ -45,9 +45,9 @@
  *   is left out.
  * - **pixel:** no box is moved by a transform by a fraction of a device pixel, such as a bar or a toast centred with
  *   `translate: -50%` at a width with a fraction: its frame and its words would smear over two pixels. Layout places
- *   boxes on fractions too (equal columns, `margin: auto`), but the engines paint those on whole pixels, so only the
- *   move counts: measured as the box's place with and without its transform. A turn, a scale and a box that is
- *   moving are left out.
+ *   boxes on fractions too (equal columns, `margin: auto`), but the engines paint those on whole pixels and then add
+ *   the move as it is, so only the move counts, read from the computed `transform` and `translate`. A box that paints
+ *   nothing (itself and all it holds), a turn, a scale and a box that is moving are left out. Nothing is written.
  *
  * ```ts
  * import { measureV2Layout } from "@k2b/ui/v2/testing";
@@ -113,7 +113,7 @@ export type V2Layout = {
   out: string[];
   /** Panes side by side whose first lines (under the head, or the status row) do not meet across the seam. */
   heads: string[];
-  /** Frames and rounded boxes whose edge lies off the device pixel grid, so their line smears or their sides differ. */
+  /** Boxes a transform moves by a fraction of a device pixel, so their lines and words smear over two pixels. */
   pixel: string[];
   type: string[];
   grip: string[];
@@ -311,42 +311,63 @@ function measureInPage(options: InPage): DomResult {
       },
     );
     // Whole device pixels: the engines put a box that layout places on a fraction of a pixel on the grid when they paint
-    // it, but not a move by a transform of a fraction (a centring `translate: -50%` of a width that is odd, or itself a
-    // fraction): its edges and its words are smeared over two pixels. The move is measured as the box's place with and
-    // without its transform, so a thumb that layout puts at its value and a transform moves by a whole half of its
-    // width counts as whole. Only a plain move counts (a turn or a scale is a drawing of its own), and only a box that
-    // holds still; what stands in a box already found is moved with it.
+    // it, and then move it by its transform as it is: a move of a fraction (a centring `translate: -50%` of a width that
+    // is odd, or itself a fraction) smears its lines and words over two pixels, also where layout's fraction and the
+    // move's add up to a whole pixel, and a whole move does not, also from a fraction of layout (WebKit at DPR 1 and 2,
+    // checked against the screen's pixels; Chromium smears such a move only on a layer of its own, as a toast's). So the
+    // move counts, read from the box's computed transform and translate (nothing is written), times the DPR. Only a plain
+    // move counts (a turn or a scale is a drawing of its own), only a box that holds still, and only one that paints,
+    // itself or what it holds; what stands in a box already found is moved with it.
     const pixel: string[] = [];
     const moved: Element[] = [];
     const scale = window.devicePixelRatio;
     const offGrid = (value: number) => Math.abs(value * scale - Math.round(value * scale)) > 0.02;
+    const paints = (element: Element) =>
+      [element, ...Array.from(element.querySelectorAll("*"))].some((part) => {
+        if (draws(getComputedStyle(part)) || /^(img|svg|canvas|video|input|textarea|select)$/.test(part.localName)) return true;
+        return Array.from(part.childNodes).some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim());
+      });
+    // `translate` keeps its percentages when computed: a length and percentages of the box's own size, also in `calc()`
+    const length = (value: string, size: number) =>
+      [...value.matchAll(/([+-])?\s*(\d*\.?\d+(?:e[+-]?\d+)?)(px|%)/g)].reduce(
+        (sum, [, sign, amount, unit]) => sum + (sign === "-" ? -1 : 1) * Number(amount) * (unit === "%" ? size / 100 : 1),
+        0,
+      );
+    const parts = (value: string) => {
+      const found: string[] = [];
+      let depth = 0;
+      let part = "";
+      for (const char of value) {
+        depth += char === "(" ? 1 : char === ")" ? -1 : 0;
+        if (char === " " && depth === 0) {
+          if (part) found.push(part);
+          part = "";
+        } else part += char;
+      }
+      return part ? [...found, part] : found;
+    };
     for (const element of elements) {
       if (!(element instanceof HTMLElement) || moved.some((box) => box.contains(element))) continue;
       const style = getComputedStyle(element);
       if (style.transform === "none" && style.translate === "none") continue;
       if (style.rotate !== "none" || style.scale !== "none" || element.getAnimations().length) continue;
+      let dx = 0;
+      let dy = 0;
       if (style.transform !== "none") {
         const matrix = new DOMMatrixReadOnly(style.transform);
         if (!matrix.is2D || matrix.a !== 1 || matrix.b !== 0 || matrix.c !== 0 || matrix.d !== 1) continue;
+        dx += matrix.e;
+        dy += matrix.f;
       }
-      const r = element.getBoundingClientRect();
-      const styled = element.hasAttribute("style");
-      const inline = [element.style.getPropertyValue("transform"), element.style.getPropertyPriority("transform")] as const;
-      const inlineTranslate = [element.style.getPropertyValue("translate"), element.style.getPropertyPriority("translate")] as const;
-      const inlineTransition = [element.style.getPropertyValue("transition"), element.style.getPropertyPriority("transition")] as const;
-      // no transition may start from the moment without the transform: it is off while the style is read and restored
-      element.style.setProperty("transition", "none", "important");
-      element.style.setProperty("transform", "none", "important");
-      element.style.setProperty("translate", "none", "important");
-      const still = element.getBoundingClientRect();
-      element.style.setProperty("transform", ...inline);
-      element.style.setProperty("translate", ...inlineTranslate);
-      element.getBoundingClientRect();
-      element.style.setProperty("transition", ...inlineTransition);
-      if (!styled) element.removeAttribute("style");
-      const dx = r.left - still.left;
-      const dy = r.top - still.top;
+      if (style.translate !== "none") {
+        // without a turn or a scale the box's size is its layout size
+        const r = element.getBoundingClientRect();
+        const [x = "0px", y = "0px"] = parts(style.translate);
+        dx += length(x, r.width);
+        dy += length(y, r.height);
+      }
       if (!offGrid(dx) && !offGrid(dy)) continue;
+      if (!paints(element)) continue;
       moved.push(element);
       pixel.push(
         `${name(element)} is moved by a transform of ${round(dx)}, ${round(dy)} px, a fraction of a device pixel at DPR ${scale}: centre it in layout`,

@@ -310,6 +310,20 @@ describe("global search v2 (mockup port)", () => {
     }
   }, 60_000);
 
+  test("in a window of an odd width the dialog stands on whole pixels", async () => {
+    // centred in a window of 1001 or 1441 px, its width (953 px or 1160 px) leaves a half pixel on each side
+    for (const width of [1001, 1441]) {
+      const { page, close } = await open({ width, height: 900, touch: false }, "q=rechnung%202026-118");
+      try {
+        await waitForRows(page, 6);
+        const { pixel } = await measureV2Layout(page, { root: '[data-k2-part="SearchDialog"]', untyped: "kbd", skip: ".gs-pvb", grips: "[data-none]" });
+        expect({ width, pixel }).toEqual({ width, pixel: [] });
+      } finally {
+        await close();
+      }
+    }
+  }, 60_000);
+
   test("↓ selects and previews, ↵ opens, ⌘↵ runs the main action, ⇧⌘↵ opens a new tab, Esc closes", async () => {
     const { page, close } = await open(desktop, "q=rechnung%202026-118");
     try {

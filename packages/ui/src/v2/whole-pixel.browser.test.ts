@@ -59,3 +59,86 @@ for (const [width, column] of [
           await context.close();
         }
       }, 30_000);
+
+// The rule against the real pixels: framed boxes placed by layout, by a move and by both, each on whole pixels or on a
+// fraction (a grey pixel across a frame line in the screenshot is a smear). In WebKit the rule names exactly the
+// smeared boxes; Chromium smears a subset of them. A moved box that paints nothing is never named, and the measurement
+// leaves every inline style as it was (a transition written as one longhand included).
+const controls = [
+  { probe: "layout-half", style: "left: 100.5px; top: 20.5px" },
+  { probe: "move-half", style: "left: 100px; top: 60px; translate: 0.5px 0.5px" },
+  { probe: "move-whole", style: "left: 100px; top: 100px; translate: 1px 1px" },
+  { probe: "layout-half-move-whole", style: "left: 100.5px; top: 140.5px; translate: 1px 1px" },
+  { probe: "layout-half-move-half", style: "left: 100.5px; top: 180.5px; translate: 0.5px 0.5px" },
+  { probe: "move-quarter", style: "left: 100px; top: 220px; transform: translate(0.25px, 0.25px)" },
+  { probe: "centred-odd", style: "left: 50%; top: 260px; width: 41px; translate: -50%" },
+  { probe: "centred-even", style: "left: 50%; top: 300px; width: 40px; translate: -50%" },
+  { probe: "wrapper-half", style: "left: 100px; top: 340px; translate: 0.5px 0.5px", wrapper: true },
+] as const;
+
+for (const deviceScaleFactor of [1, 2])
+  test(`DPR ${deviceScaleFactor}: the pixel rule names exactly the moved boxes the screen smears`, async () => {
+    const context = await browser.newContext({ viewport: { width: 401, height: 420 }, deviceScaleFactor });
+    const page = await context.newPage();
+    try {
+      const frame = "position: absolute; box-sizing: border-box; width: 40px; height: 20px; border: 1px solid #000; background: #fff";
+      const boxes = controls
+        .map((control) =>
+          "wrapper" in control
+            ? `<div data-probe="${control.probe}" style="position: absolute; width: 40px; height: 20px; ${control.style}"><div data-paint style="${frame}; left: 0; top: 0"></div></div>`
+            : `<div data-probe="${control.probe}" data-paint style="${frame}; ${control.style}"></div>`,
+        )
+        .join("");
+      // a moved box that paints nothing, with a transition of its own written as one longhand
+      const blank = `<div data-probe="blank" style="position: absolute; left: 200px; top: 20px; width: 20px; height: 20px; translate: 0.5px; transition-duration: 200ms"></div>`;
+      await page.setContent(
+        `<!doctype html><html><head><style>${css}</style><style>html, body { margin: 0; background: #fff; }</style></head><body class="k2-ui">${boxes}${blank}</body></html>`,
+      );
+      const styles = () => page.evaluate(() => [...document.querySelectorAll("[data-probe]")].map((element) => element.getAttribute("style")));
+      const before = await styles();
+      const { pixel } = await measureV2Layout(page);
+      expect(await styles()).toEqual(before);
+      const named = controls.map((control) => control.probe).filter((probe) => pixel.some((line) => line.includes(`[data-probe="${probe}"]`)));
+      expect(pixel.some((line) => line.includes('"blank"'))).toBe(false);
+      const png = (await page.screenshot({ scale: "device" })).toString("base64");
+      const smeared = await page.evaluate(
+        async ({ png, scale }) => {
+          const image = new Image();
+          image.src = `data:image/png;base64,${png}`;
+          await image.decode();
+          const canvas = document.createElement("canvas");
+          canvas.width = image.naturalWidth;
+          canvas.height = image.naturalHeight;
+          const context = canvas.getContext("2d");
+          if (!context) return [];
+          context.drawImage(image, 0, 0);
+          // a grey pixel across the left or the top frame line: the line covers parts of two device pixels
+          const grey = (x: number, y: number) => {
+            const red = context.getImageData(x, y, 1, 1).data[0]!;
+            return red > 40 && red < 215;
+          };
+          return [...document.querySelectorAll("[data-probe]:not([data-probe='blank'])")]
+            .filter((probe) => {
+              const box = (probe.matches("[data-paint]") ? probe : probe.querySelector("[data-paint]"))!.getBoundingClientRect();
+              const across = (from: number) => Array.from({ length: 6 * scale }, (_, step) => Math.floor((from - 3) * scale) + step);
+              const left = across(box.left).some((x) => grey(x, Math.floor((box.top + 10) * scale)));
+              const top = across(box.top).some((y) => grey(Math.floor((box.left + 20) * scale), y));
+              return left || top;
+            })
+            .map((probe) => probe.getAttribute("data-probe"));
+        },
+        { png, scale: deviceScaleFactor },
+      );
+      // WebKit smears exactly the boxes moved by a fraction, wherever layout put them. Chromium puts such a move of a box
+      // that has no layer of its own on whole pixels too, so it smears fewer of them, never another one.
+      if (browser.browserType().name() === "webkit") expect(named).toEqual(smeared);
+      else expect(smeared.filter((probe) => !named.includes(probe as (typeof named)[number]))).toEqual([]);
+      expect(named).toEqual(
+        deviceScaleFactor === 1
+          ? ["move-half", "layout-half-move-half", "move-quarter", "centred-odd", "wrapper-half"]
+          : ["move-quarter"],
+      );
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
