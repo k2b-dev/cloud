@@ -443,6 +443,11 @@ break the reversal rule. Finalize the draft separately to assign its own
 number. A draft cannot be reversed, and an original can have only one reversal.
 Moving a reversal draft to the trash frees the original for a new reversal.
 Restoring that draft fails if another active reversal has already taken its place.
+A page of records (`POST …/records/query`) names both sides of each finalized
+reversal in `reversals`, keyed by record ID: a reversal maps to its original's
+number, and a reversed original maps to its reversal's number. The table view
+shows a finalized reversal as "Reversal of 00209" and its original as
+struck-through "Reversed by 00211", without the number's prefix.
 
 `GET …/records/:record/history` requires Read and remains available after
 deletion. It returns `{ "entries": [...], "next": 42 }`, oldest first, with
