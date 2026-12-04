@@ -338,6 +338,14 @@ not retain it indefinitely.
 
 ### Configure Grids v2 table rules
 
+New Grids v2 tables and uploaded imports have at most **246 fields**, including
+computed fields. The remaining storage columns hold record identity, revision
+and finalization stamps, with one column reserved for type conversions. An
+existing wider table remains readable and can be restored from its own backup.
+Schema edits may keep or reduce its field count, but cannot increase it. A type
+conversion that needs more storage columns than available is refused before
+anything changes; remove fields first.
+
 While `grids.v2_preview` is enabled, the table API exposes its rules at
 `/api/grids/v2/bases/:id/tables/:table/rules`. Read returns
 `{ "id": "entries", "schemaVersion": 3, "rules": {} }` and requires Read

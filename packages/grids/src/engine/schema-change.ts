@@ -8,13 +8,14 @@ import {
   SEQUENCES_KEEP,
   searchDdl,
   searchExpr,
+  storedColumns,
   tableDdl,
   tableIndexes,
   tableTriggers,
 } from "./ddl";
 import { formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, scaleOf, stored, type Table } from "./model";
-import { parseSchema } from "./schema";
+import { checkSchemaGrowth, checkTypeChangeCapacity, parseSchema } from "./schema";
 import { type BaseStore, GridsDbError, type Statement } from "./store";
 import { beginTableLifetime } from "./table-lifetimes";
 
@@ -109,6 +110,7 @@ const conversion = (field: string, to: Extract<Field, { type: "integer" | "decim
  */
 export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Plan {
   const next = parseSchema({ ...requested, version: current.version + 1 });
+  checkSchemaGrowth(next, current);
   const before = new Map(current.tables.map((t) => [t.name, t]));
   const after = new Map(next.tables.map((t) => [t.name, t]));
   const steps: SchemaStep[] = [];
@@ -161,6 +163,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
     const was = fieldsOf(old);
     const is = fieldsOf(t);
     const T = q(name);
+    let columns = storedColumns(old).length;
     for (const [fname, f] of was) {
       if (is.has(fname)) continue;
       if (f.type === "reference") throw new GridsDbError(`removing the reference field ${fname} is not available yet`, "schema");
@@ -169,7 +172,10 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
       touches.push({ table: name, field: fname });
       destructive = true;
       if (f.type === "refsum") ddl.push(...dropSideColumn(old, t, fname));
-      else if (stored(old, f)) ddl.push({ sql: `ALTER TABLE ${T} DROP COLUMN ${q(fname)}` });
+      else if (stored(old, f)) {
+        ddl.push({ sql: `ALTER TABLE ${T} DROP COLUMN ${q(fname)}` });
+        columns--;
+      }
     }
     for (const [fname, f] of is) {
       const prev = was.get(fname);
@@ -178,6 +184,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
         structural.add(name);
         if (f.type === "refsum") ddl.push(...addSideColumn(old, t, f));
         else if (stored(t, f)) {
+          columns++;
           ddl.push({ sql: `ALTER TABLE ${T} ADD COLUMN ${columnDef(f, t)}` });
           if (computed(t, f)) {
             touches.push({ table: name, field: fname });
@@ -187,6 +194,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
         continue;
       }
       if (prev.type !== f.type) {
+        checkTypeChangeCapacity(old, columns);
         if (prev.type !== "text" || (f.type !== "integer" && f.type !== "decimal"))
           throw new GridsDbError(`changing ${fname} from ${prev.type} to ${f.type} is not available yet`, "schema");
         if (prev.unique) throw new GridsDbError(`${fname} is unique; it cannot change its type`, "schema");
@@ -239,7 +247,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
     if (!sameShape(old.rules, t.rules)) steps.push({ kind: "edit_rules", table: name });
     if (!sameShape({ ...old, fields: [], rules: {} }, { ...t, fields: [], rules: {} }) || !sameShape([...was.keys()], [...is.keys()]))
       steps.push({ kind: "edit_table", table: name });
-    recheck.push(t);
+    if (!sameShape(old.fields, t.fields) || !sameShape(old.rules, t.rules)) recheck.push(t);
   }
 
   // Generated objects: drop what differs or goes, create what differs or comes.

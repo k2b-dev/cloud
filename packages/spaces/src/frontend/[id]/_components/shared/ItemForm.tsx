@@ -17,6 +17,7 @@ import {
   Lookup,
   Menu,
   Notice,
+  phoneQuery,
   Select,
   Text,
 } from "@k2b/ui/v2";
@@ -149,7 +150,7 @@ export default function ItemForm(props: ItemFormProps) {
   // placed its own. On the phone the dialog keeps the keyboard closed, as v2 does everywhere.
   let titleInput: HTMLInputElement | HTMLTextAreaElement | undefined;
   onMount(() => {
-    if (isEditMode() || matchMedia("not all and (min-width: 768px)").matches) return;
+    if (isEditMode() || matchMedia(phoneQuery).matches) return;
     requestAnimationFrame(() => requestAnimationFrame(() => titleInput?.focus()));
   });
   const acceptEstimate = () => {

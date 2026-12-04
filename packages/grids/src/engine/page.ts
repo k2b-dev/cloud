@@ -52,8 +52,11 @@ const refuse = (message: string): never => {
 
 const NUMBER_TYPES = new Set(["integer", "decimal", "money", "sum", "refsum"]);
 const isJson = (f: Field) => f.type === "list" || (f.type === "person" && !!f.multiple);
-/** A record's title: its table's first text or running-number field. */
-export const titleField = (t: Table) => t.fields.find((f) => f.type === "text" || f.type === "sequence")?.name;
+/**
+ * A record's title: its table's first text or running-number field. Not exported: other code reads a title through
+ * `titleSql`, cut to what a title holds, so no read takes a long text whole into one answer.
+ */
+const titleField = (t: Table) => t.fields.find((f) => f.type === "text" || f.type === "sequence")?.name;
 
 /**
  * The most characters of a record's title a list reads: what a resource's title may hold anywhere on the platform
