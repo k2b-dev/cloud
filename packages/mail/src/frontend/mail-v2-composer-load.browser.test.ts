@@ -69,16 +69,17 @@ const open = async (query: string, options: { holdIdle?: boolean } = {}) => {
   return { page, errors };
 };
 
-/** When the composer's chunk was asked for, relative to ready; null while it was not. */
+/** When the composer's chunk was asked for, relative to ready (or to the navigation before it); null while it was not. */
 const composerAsked = async (page: Page) => {
   const { readyAt, chunks } = await page.evaluate(() => ({
-    readyAt: (window as unknown as { __readyAt: number }).__readyAt,
+    readyAt: (window as unknown as { __readyAt?: number }).__readyAt,
     chunks: (performance.getEntriesByType("resource") as PerformanceResourceTiming[])
       .filter((entry) => entry.name.includes("/_ssr/"))
       .map((entry) => ({ url: entry.name, start: entry.startTime })),
   }));
   const asked = chunks.filter((chunk) => composerChunk(chunk.url));
-  return asked.length ? Math.min(...asked.map((chunk) => chunk.start)) - readyAt : null;
+  // before ready: when it was asked for after the navigation began
+  return asked.length ? Math.min(...asked.map((chunk) => chunk.start)) - (readyAt ?? 0) : null;
 };
 
 const waitForComposer = async (page: Page) => {
@@ -91,14 +92,44 @@ const waitForComposer = async (page: Page) => {
 };
 
 describe("Mail v2: the composer loads after the mailbox stands", () => {
-  test("the composer's code is not asked for before the page is ready, and comes once the browser is idle", async () => {
-    const { page, errors } = await open("?conversation=Demo01");
+  // The guard of #5632: a mounted mailbox whose fonts still load is not done drawing, and a fixed timer after mounting
+  // (WebKit's former 200 ms) or an idle callback without the page's load would parse the composer right then.
+  test("while the page's fonts still load, the mounted mailbox does not ask for the composer; it comes after them and idle time", async () => {
+    let release = () => {};
+    const released = new Promise<void>((done) => {
+      release = done;
+    });
+    let heldFonts = 0;
+    const page = await mailV2Page(browser, server, { viewport: { width: 1440, height: 900 } });
+    const errors = pageErrors(page);
     try {
-      const asked = await waitForComposer(page);
-      expect(asked).not.toBeNull();
-      expect(asked!).toBeGreaterThanOrEqual(0);
+      await page.route("**/*.woff2", async (route) => {
+        heldFonts += 1;
+        await released;
+        await route.fallback();
+      });
+      await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
+      // the island renders again over its server markup: a server element that leaves the document says it mounted
+      await page.addInitScript(() => {
+        document.addEventListener("DOMContentLoaded", () =>
+          Object.assign(window, { __serverNode: document.querySelector("main solid-island *") }),
+        );
+      });
+      await page.goto(`${server.url}${MAIL_V2_PATH}?conversation=Demo01`, { waitUntil: "domcontentloaded" });
+      await page.waitForFunction(() => (window as unknown as { __serverNode?: Element }).__serverNode?.isConnected === false, undefined, {
+        timeout: 30_000,
+      });
+      // a second after mounting: the former timer and an idle callback had both run by now
+      await page.waitForTimeout(1000);
+      expect(heldFonts).toBeGreaterThan(0);
+      expect(await page.evaluate(() => document.fonts.status)).toBe("loading");
+      expect(await composerAsked(page)).toBeNull();
+      release();
+      await waitForMailV2(page);
+      expect(await waitForComposer(page)).not.toBeNull();
       expect(errors).toEqual([]);
     } finally {
+      release();
       await page.close();
     }
   }, 60_000);
