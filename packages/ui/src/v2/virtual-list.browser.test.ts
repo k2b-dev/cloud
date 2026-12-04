@@ -988,6 +988,54 @@ test("review 3: paging reads the current rowKey function", async () => {
   });
 });
 
+// A list in its pane's flow that shows again (a tab) draws its rows; drawn inside the resize observer's delivery, they
+// would grow its part, which that delivery already reported (WebKit: "ResizeObserver loop completed with undelivered
+// notifications", which pageErrors() fails on). The list places itself in the next frame and then stands still.
+test("a list in its pane's flow that shows again draws its rows without a ResizeObserver loop", async () => {
+  await withPage({ mode: "list", initial: 200, total: 200, hideable: true }, async (page) => {
+    await scroll(page, 600);
+    for (let round = 0; round < 3; round++) {
+      // as a record's tabs do: while the list is out, its place has another name, and it comes back to its own
+      await page.evaluate(() => {
+        window.__virtual.name("entries:hidden");
+        window.__virtual.hide(true);
+      });
+      await settled(page);
+      expect(await page.locator(".k2-virtual-item").count()).toBe(0);
+      const frames = await page.evaluate(async () => {
+        const view = document.querySelector(".k2-pane > .k2-scroll")!;
+        const look = () => {
+          const first = document.querySelector<HTMLElement>(".k2-virtual-item");
+          return {
+            rows: document.querySelectorAll(".k2-virtual-item").length,
+            first: first ? [first.dataset.virtualKey, first.getBoundingClientRect().top - view.getBoundingClientRect().top] : null,
+            offset: view.scrollTop,
+            height: view.scrollHeight,
+          };
+        };
+        window.__virtual.name("entries");
+        window.__virtual.hide(false);
+        const seen = [];
+        for (let frame = 0; frame < 6; frame++) {
+          await new Promise((done) => requestAnimationFrame(done));
+          seen.push(look());
+        }
+        return seen;
+      });
+      await settled(page);
+      // The list shows in frame 0, its observer places it in frame 1, so frame 1 paints its rows; this probe reads each
+      // frame before that frame's placing, so it sees them from frame 2 on. From then on the window stands: the same rows
+      // at the same place in a list of the same height.
+      const shown = frames.findIndex((frame) => frame.rows > 0);
+      expect(shown).toBe(2);
+      expect(frames.slice(shown)).toEqual(frames.slice(shown).map(() => frames[shown]!));
+      expect(frames[shown]!.height).toBeGreaterThanOrEqual(200 * 40);
+      // and it is back at its own place
+      expect(frames[shown]!.offset).toBe(600);
+    }
+  });
+});
+
 test("review 2: stacked contextual splits reselect their scrollport after resize", async () => {
   await withPage(
     { mode: "table", initial: 50, total: 10000, paging: true, layout: "split" },

@@ -411,14 +411,15 @@ export const useVirtualRows = (options: {
       window.addEventListener("pagehide", save);
       window.addEventListener("resize", measure);
       document.addEventListener("click", save, true);
-      // Connecting observes the new scroller. Begun inside a delivery, a scroller above the delivered boxes stays
-      // undelivered ("ResizeObserver loop completed with undelivered notifications"), so it waits for the next frame.
-      // Until then the window, the saved offset and a pending restore stay as they are: nothing reads the old scroller.
-      let reconnect = 0;
+      // A resize places the list in the next frame, never inside the observer's delivery: placing draws rows (a list
+      // that shows again draws all of its window) and connecting observes a new scroller, and either begun inside a
+      // delivery grows or adds boxes above the delivered ones, which then stay undelivered ("ResizeObserver loop
+      // completed with undelivered notifications"). Until then the window, the saved offset and a pending restore stay
+      // as they are.
+      let placing = 0;
       const observer = new ResizeObserver(() => {
-        if (chooseScroller() === scroller) return place();
-        cancelAnimationFrame(reconnect);
-        reconnect = requestAnimationFrame(measure);
+        cancelAnimationFrame(placing);
+        placing = requestAnimationFrame(measure);
       });
       // Observe ancestors too: opening a contextual panel can change the owning scrollport without changing row height.
       for (let element: HTMLElement | null = root; element; element = element.parentElement) observer.observe(element);
@@ -456,7 +457,7 @@ export const useVirtualRows = (options: {
         setVisible(false);
         save();
         if (frame) cancelAnimationFrame(frame);
-        cancelAnimationFrame(reconnect);
+        cancelAnimationFrame(placing);
         observer.disconnect();
         disconnect?.();
         stop?.();
