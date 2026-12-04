@@ -17,19 +17,11 @@ import type { SQL } from "bun";
 import { app } from "../config";
 import { GridsBase } from "../engine/base";
 import { titleSql } from "../engine/page";
-import {
-  continueAuditAfter,
-  currentBackup,
-  RESTORE_HEAD_SQL,
-  recordRestore,
-  retire,
-  schemaVersions,
-  unretire,
-} from "../engine/schema-change";
+import { continueAuditAfter, RESTORE_HEAD_SQL, recordRestore, retire, schemaVersions, unretire } from "../engine/schema-change";
 import { type BaseStore, GridsDbError } from "../engine/store";
-import { tableLifetimes } from "../engine/table-lifetimes";
 import type { DeletionStamp } from "../engine/trash";
 import { gridsLive, gridsLiveKey } from "../service/live";
+import { serviceMessagesFor } from "../service/messages";
 import {
   type BaseCaller,
   basePermission,
@@ -168,6 +160,7 @@ export const baseStore = async (id: string, tx?: SQL) => {
   return host.open(row.object ?? id);
 };
 const log = logger("grids:v2-restore");
+const creationLog = logger("grids:v2-create");
 const clock = () => new Date().toISOString();
 
 /**
@@ -260,8 +253,8 @@ export const listBases = async (caller: BaseCaller, opts: { limit?: number; afte
   return ok(rows.map((row) => ({ id: row.id, name: row.name, icon: row.icon, color: row.color, updatedAt: row.updated_at.toISOString() })));
 };
 
-/** One base with the caller's permission and its tables; Read is required. */
-export const getBase = async (id: string, caller: BaseCaller, opts: { since?: string } = {}): Promise<Result<V2Base>> => {
+/** One base with the caller's permission and its tables; Read is required. `activity:false` omits the audit read. */
+export const getBase = async (id: string, caller: BaseCaller, opts: { since?: string; activity?: false } = {}): Promise<Result<V2Base>> => {
   if (!UUID.test(id)) return fail(err.notFound("Base"));
   const [row] = await sql<
     {
@@ -282,7 +275,7 @@ export const getBase = async (id: string, caller: BaseCaller, opts: { since?: st
   try {
     const placement = { generation: row.generation, object: row.object ?? id };
     remember(id, placement);
-    home = await baseHome(await engineOf(id, placement), opts.since);
+    home = await baseHome(await engineOf(id, placement), opts);
   } catch (error) {
     if (error instanceof GridsDbError) return fail(err.unavailable("The base cannot be read right now."));
     throw error;
@@ -306,7 +299,10 @@ const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
  * per table its records, those since `since` and the latest change (an index lookup); the last writes from the audit
  * (by its key); then the names of everyone named.
  */
-async function baseHome(base: GridsBase, since?: string): Promise<Pick<V2Base, "schemaVersion" | "tables" | "groups" | "activity">> {
+async function baseHome(
+  base: GridsBase,
+  { since, activity }: { since?: string; activity?: false },
+): Promise<Pick<V2Base, "schemaVersion" | "tables" | "groups" | "activity">> {
   const tables = base.schema.tables;
   const created = (t: string) => (since === undefined ? "NULL" : `(SELECT count(*) FROM ${q(t)} WHERE created_at >= ?)`);
   const latest = (t: string, column: string) => `(SELECT ${column} FROM ${q(t)} ORDER BY updated_at DESC, id DESC LIMIT 1)`;
@@ -329,10 +325,12 @@ async function baseHome(base: GridsBase, since?: string): Promise<Pick<V2Base, "
     return title ? [`WHEN ${lit(t.name)} THEN ${title}`] : [];
   });
   const title = titled.length ? `CASE table_name ${titled.join(" ")} END` : "NULL";
-  const writes = await base.store.query(
-    `SELECT at, actor, table_name, row_id, op, ${title} AS title FROM grids_audit ORDER BY id DESC LIMIT ?`,
-    [ACTIVITY],
-  );
+  const writes =
+    activity === false
+      ? []
+      : await base.store.query(`SELECT at, actor, table_name, row_id, op, ${title} AS title FROM grids_audit ORDER BY id DESC LIMIT ?`, [
+          ACTIVITY,
+        ]);
   const byIndex = new Map(rows.map((row) => [Number(row.i), row]));
   const named = await people([
     ...rows.flatMap((row) => (typeof row.changed_by === "string" ? [row.changed_by] : [])),
@@ -401,6 +399,10 @@ export const createBase = async (input: { name: string }, caller: BaseCaller): P
   } catch (error) {
     await removeDirectoryEntry(created.data.id);
     await host.remove(created.data.id).catch(() => undefined);
+    if (error instanceof GridsDbError && error.code === "fts_protection_unavailable") {
+      creationLog.warn("Base creation requires RSQL FTS storage protection", { baseId: created.data.id, code: error.code });
+      return fail(err.unavailable(serviceMessagesFor(caller.locale).ftsProtectionUnavailable));
+    }
     if (error instanceof GridsDbError) return fail(err.unavailable("The base could not be created. Try again."));
     throw error;
   }
@@ -776,23 +778,12 @@ export const restoreBackup = async (
       if (base.schema.version !== input.version) return fail(err.conflict("The base changed in the meantime. Reload and try again."));
       const newest = (await schemaVersions(base, 200)).find((v) => v.backup);
       if (newest?.version !== input.before) return fail(err.conflict("There is no backup from before this version."));
-      // Retention owns these rows. Its Hold writers acquire this same base lock, so a legacy
-      // restore cannot silently give held tables new UUIDs between the check and publication.
+      // Hold writers acquire this same base lock. Conservatively keep the current
+      // generation while any contents are held, even with a complete target catalog.
       const [held] = await tx<{ present: boolean }[]>`SELECT EXISTS (
-        SELECT 1 FROM grids.v2_preservation_holds WHERE base_id=${id}::uuid AND table_id IS NOT NULL AND released_at IS NULL
+        SELECT 1 FROM grids.v2_preservation_holds WHERE base_id=${id}::uuid AND released_at IS NULL
       ) AS present`;
-      if (held?.present) {
-        const backup = await currentBackup(current);
-        const target = backup ? await host.open(backup) : undefined;
-        const [catalog] = target ? await target.query("SELECT value FROM grids_meta WHERE key = 'table_lifetimes'") : [];
-        // Check before opening/upgrading the target: backfill must never stand in for provenance.
-        if (catalog?.value !== "1" || !target || !(await tableLifetimes(target, { limit: 1 })).complete)
-          return fail({
-            code: "BACKUP_IDENTITY_UNKNOWN",
-            status: 409,
-            message: "This backup has no complete table-incarnation catalog. An active table hold prevents restoring it.",
-          });
-      }
+      if (held?.present) return fail({ code: "PURGE_HELD", status: 409, message: "A preservation hold prevents restoring this backup." });
       const version = input.version + 1;
       attempt = { from: { generation, object: row.object ?? id }, next: attemptObject(id, generation + 1, token) };
       await probes.started?.();

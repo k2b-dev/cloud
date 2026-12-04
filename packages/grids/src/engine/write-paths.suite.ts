@@ -364,12 +364,12 @@ export function writePathsSuite(host: Host) {
       expect(await code(base.insert(anna, "measure", { a: 4_000_000_000, b: 4_000_000_000 }))).toBe("check");
     });
 
-    test("a page of records is bounded and a broken search is a search error", async () => {
+    test("a page of records is bounded and an unclosed quote is searched as text", async () => {
       const { base, customer } = await fresh();
       for (let i = 0; i < 3; i++)
         await base.insert(anna, "invoice", { customer_id: customer, issue_date: "2026-11-30", kind: "invoice", lines: sampleLines });
       expect((await tablePage(base, "invoice", { limit: 2 })).rows.length).toBe(2);
-      expect(await code(tablePage(base, "invoice", { search: '"unclosed' }))).toBe("search");
+      expect((await tablePage(base, "invoice", { search: '"unclosed' })).rows).toEqual([]);
     });
 
     test("callers run DML on their tables only: no PRAGMA, no DDL, no Grids tables", async () => {

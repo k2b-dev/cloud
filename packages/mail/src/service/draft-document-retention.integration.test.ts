@@ -250,7 +250,7 @@ suite("Mail snapshot-covered retention on real JetStream and Postgres", () => {
     await retire(target);
   });
 
-  test("watermark includes frozen/scheduled and null snapshots, while idle proofs keep SQL cursors unchanged", async () => {
+  test("watermark includes frozen/scheduled and null snapshots, while idle proofs keep SQL cursors and updatedAt unchanged", async () => {
     const release = await holdCoverage();
     const a = await draft();
     const idle = await draft();
@@ -259,6 +259,7 @@ suite("Mail snapshot-covered retention on real JetStream and Postgres", () => {
       const base = await read(a);
       const idleBase = await read(idle);
       if (!idleBase.durable.cursor) throw new Error("Missing idle snapshot cursor");
+      const [before] = await sql<{ updated_at: Date }[]>`SELECT updated_at FROM mail.drafts WHERE id=${idle.draftId}::uuid`;
       await marker(a.draftId);
       await sql`UPDATE mail.drafts SET state='scheduled' WHERE id=${a.draftId}::uuid`;
       await marker(zero.draftId);
@@ -270,12 +271,21 @@ suite("Mail snapshot-covered retention on real JetStream and Postgres", () => {
       const pruned = await pruneDraftDocumentLog();
       if (!pruned) throw new Error("Pruning unexpectedly skipped");
       expect(pruned.through).toBeGreaterThan(Number(base.docSeq ?? 0));
-      const [row] = await sql<{ doc_idle_through: string; doc_seq: string; doc_cursor: string; revision: string }[]>`
-        SELECT doc_idle_through,doc_seq,doc_cursor,revision FROM mail.drafts WHERE id=${idle.draftId}::uuid`;
+      const [row] = await sql<{ doc_idle_through: string; doc_seq: string; doc_cursor: string; revision: string; updated_at: Date }[]>`
+        SELECT doc_idle_through,doc_seq,doc_cursor,revision,updated_at FROM mail.drafts WHERE id=${idle.draftId}::uuid`;
       expect(Number(row?.doc_idle_through)).toBe(pruned.through);
       expect(Number(row?.doc_seq)).toBe(Number(idleBase.docSeq));
       expect(row?.doc_cursor).toBe(idleBase.durable.cursor);
       expect(Number(row?.revision)).toBe(idleBase.revision);
+      expect(row?.updated_at).toEqual(before?.updated_at);
+      // A real edit keeps its timestamp semantics even when the same UPDATE also advances coverage.
+      const [edited] = await sql<{ touched: boolean }[]>`UPDATE mail.drafts
+        SET subject = $$Edited$$, doc_idle_through = doc_idle_through + 1
+        WHERE id=${idle.draftId}::uuid RETURNING updated_at = now() AS touched`;
+      expect(edited?.touched).toBe(true);
+      const [state] = await sql<{ touched: boolean }[]>`UPDATE mail.drafts SET state=$$scheduled$$
+        WHERE id=${idle.draftId}::uuid RETURNING updated_at = now() AS touched`;
+      expect(state?.touched).toBe(true);
     } finally {
       await release();
       await retire(a, idle, zero);

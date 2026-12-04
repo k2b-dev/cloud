@@ -1,5 +1,6 @@
 import { apiClient } from "@k2b/cloud/clients/core";
 import { PWA_LIMITS, PwaPairingStartResultSchema, PwaPairingStatusSchema, pairingLink } from "@k2b/cloud/contracts";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { qr } from "@k2b/stdlib/qr";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
@@ -334,7 +335,7 @@ export function createCloudAppPairing(props: {
                   if (value) setWrongCode(undefined);
                 }}
                 onKeyDown={(event) => {
-                  if (event.key === "Enter" && !event.isComposing) void confirm();
+                  if (event.key === "Enter" && !isComposingKey(event)) void confirm();
                 }}
               />
             </Field>

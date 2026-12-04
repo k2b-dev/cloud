@@ -17,7 +17,6 @@ const buildHarness = async (): Promise<string> => {
     target: "browser",
     format: "iife",
     conditions: ["browser"],
-    define: { "process.env.NODE_ENV": '"production"' },
     plugins: [
       {
         name: "solid-search-test",
