@@ -1,6 +1,6 @@
 import postcss from "postcss";
 import selectorParser, { type Node, type Selector } from "postcss-selector-parser";
-import { scopeLists } from "./v2-island-css";
+import { scopeLists, stringEnd } from "./v2-island-css";
 
 // WebKit files a `:has()` argument under a class, id, attribute or tag of its subject, the last compound of the
 // argument. An argument whose subject names none of them (`> *`, `> :not(.a)`, `> :is(.a, .b)`, `:focus-visible`) it
@@ -19,11 +19,17 @@ export const unkeyed = (argument: Selector): boolean => {
     .some((node) => node.type === "class" || node.type === "id" || node.type === "attribute" || node.type === "tag");
 };
 
-/** The nodes of a sheet that hold selectors, in order: style rules (not the steps of keyframes) and `@scope` preludes. */
+/** An at-rule as written: postcss ends the keyword at a backslash, `@sco\pe` is `sco` with the prelude `\pe …`. */
+const atRuleText = (node: postcss.AtRule): string => `@${node.name}${node.raws.afterName ?? " "}${node.params}`;
+
+/**
+ * The nodes of a sheet that hold selectors, in order: style rules (not the steps of keyframes), `@scope` preludes, and
+ * at-rules with an escape in their keyword or prelude, which could be either.
+ */
 export const selectorNodes = (css: string): (postcss.Rule | postcss.AtRule)[] => {
   const nodes: (postcss.Rule | postcss.AtRule)[] = [];
   postcss.parse(css).walk((node) => {
-    if (node.type === "atrule" && node.name.toLowerCase() === "scope") nodes.push(node);
+    if (node.type === "atrule" && (node.name.toLowerCase() === "scope" || escapes(atRuleText(node)))) nodes.push(node);
     if (node.type === "rule" && !(node.parent?.type === "atrule" && /keyframes$/i.test((node.parent as postcss.AtRule).name)))
       nodes.push(node);
   });
@@ -42,31 +48,43 @@ const keyOf = (argument: Selector): string => {
   return String(copy).trim();
 };
 
-/** An unkeyed argument (`key`), or a pseudo-class written with an escape (`escaped`), which this does not decode. */
-export type UnkeyedHas = { line: number; key: string; selector: string; escaped?: string };
+/** Whether `text` holds a backslash outside its quoted strings. */
+const escapes = (text: string): boolean => {
+  for (let index = 0; index < text.length; index++) {
+    if (text[index] === '"' || text[index] === "'") index = stringEnd(text, index);
+    else if (text[index] === "\\") return true;
+  }
+  return false;
+};
+
+/** An unkeyed argument (`key`), or a selector, prelude or at-rule keyword with an escape (`escaped`). */
+export type UnkeyedHas = { line: number; key: string; selector: string; escaped?: boolean };
 
 /**
  * Every unkeyed `:has()` argument of a sheet, in style rules and `@scope` preludes, keyed by the argument's text with
  * whitespace collapsed. `lines`: the source line of each node of `selectorNodes` in order, for a sheet built from a
- * source that keeps every rule in its place. A pseudo-class with an escape in its name (`:\68 as()` is `:has()`) comes
- * back as `escaped`: rather than decode every escape, the rule refuses it, as the island transform does.
+ * source that keeps every rule in its place. A backslash outside a quoted string in a selector, an `@scope` prelude or
+ * an at-rule's keyword comes back as `escaped`: `:\68 as()` is `:has()` and `@sco\70 e` is `@scope`, and rather than
+ * decode every escape, the rule refuses them, as the island transform does.
  */
 export const unkeyedHas = (css: string, lines?: readonly number[]): UnkeyedHas[] => {
   const found: UnkeyedHas[] = [];
   selectorNodes(css).forEach((node, index) => {
     const line = lines?.[index] ?? node.source?.start?.line ?? 0;
+    const text = node.type === "rule" ? node.selector : atRuleText(node);
+    if (escapes(text)) {
+      found.push({ line, key: "", selector: text.trim(), escaped: true });
+      return;
+    }
     const { roots, limits } = node.type === "rule" ? { roots: node.selector, limits: undefined } : scopeLists(node.params);
     for (const list of [roots, limits])
       if (list !== undefined)
         selectorParser((root) => {
           for (const selector of root.nodes)
             selector.walk((pseudo: Node) => {
-              if (pseudo.type !== "pseudo") return;
-              const text = String(selector).trim();
-              if (pseudo.value.includes("\\")) found.push({ line, key: "", selector: text, escaped: pseudo.value });
-              if (pseudo.value.toLowerCase() !== ":has") return;
+              if (pseudo.type !== "pseudo" || pseudo.value.toLowerCase() !== ":has") return;
               for (const argument of pseudo.nodes as Selector[])
-                if (unkeyed(argument)) found.push({ line, key: keyOf(argument), selector: text });
+                if (unkeyed(argument)) found.push({ line, key: keyOf(argument), selector: String(selector).trim() });
             });
         }).processSync(list);
   });

@@ -371,13 +371,23 @@ const scopePrelude = (params: string, parts: ReadonlySet<string>): string => {
     .join(" ");
 };
 
+/** The index of the quote that closes the string opening at `start`, past escaped quotes; the end if none closes it. */
+export const stringEnd = (text: string, start: number): number => {
+  for (let index = start + 1; index < text.length; index++) {
+    if (text[index] === "\\") index += 1;
+    else if (text[index] === text[start]) return index;
+  }
+  return text.length;
+};
+
 /** The selector lists of an `@scope` prelude: `(roots)`, `(roots) to (limits)`, `to (limits)` or none. */
 export const scopeLists = (params: string): { roots?: string; limits?: string } => {
   let rest = params.trim();
   const list = (): string => {
     let depth = 0;
     for (let index = 0; index < rest.length; index++) {
-      if (rest[index] === "(") depth += 1;
+      if (rest[index] === '"' || rest[index] === "'") index = stringEnd(rest, index);
+      else if (rest[index] === "(") depth += 1;
       if (rest[index] === ")" && --depth === 0) {
         const inner = rest.slice(1, index);
         rest = rest.slice(index + 1).trim();
@@ -388,7 +398,7 @@ export const scopeLists = (params: string): { roots?: string; limits?: string } 
   };
   const roots = rest.startsWith("(") ? list() : undefined;
   let limits: string | undefined;
-  if (/^to\s*\(/.test(rest)) {
+  if (/^to\s*\(/i.test(rest)) {
     rest = rest.slice(2).trim();
     limits = list();
   }

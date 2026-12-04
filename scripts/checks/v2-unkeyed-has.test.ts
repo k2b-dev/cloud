@@ -88,6 +88,34 @@ test("a pseudo-class with an escape in its name fails, in the chart's sheet and 
   expect((await run(".a > .b:\\68 as(> *) { color: red; }")).found).toEqual(["packages/ui/src/v2/v2.css:"]);
 });
 
+test("an escape outside a string in an at-rule's keyword or an @scope prelude fails; one inside a string does not", async () => {
+  const css = [
+    "@sco\\pe (.a:has(> *)) { .x { color: red; } }",
+    "@sco\\70 e to (.a:\\68 as(> *)) { .x { color: red; } }",
+    '@scope ([title="a\\")"]) { .x { color: red; } }',
+  ].join("\n");
+  expect((await run(css)).found).toEqual(["packages/ui/src/v2/v2.css:1", "packages/ui/src/v2/v2.css:2"]);
+  expect((await run(".a { color: red; }", undefined, false, css)).found).toEqual([
+    "packages/ui/src/styles/chart.css:1",
+    "packages/ui/src/styles/chart.css:2",
+  ]);
+});
+
+test("a parenthesis inside a string and an upper-case TO leave an @scope prelude readable", async () => {
+  expect((await run('@scope ([title=")"]) TO (.b:has(> .c)) {\n  .x { color: red; }\n}')).found).toEqual([]);
+});
+
+test("--fix writes nothing when a sheet cannot be read in full", async () => {
+  const known = '":focus-visible:where(:not(solid-island):not(solid-client))" # a reason\n';
+  const css = ".a:has(:focus-visible) { color: red; }\n.b:\\68 as(> *) { color: red; }";
+  const fixed = await run(css, known, true);
+  expect(fixed.found).toEqual(["packages/ui/src/v2/v2.css:", "scripts/checks/v2-unkeyed-has.baseline:"]);
+  expect(fixed.written).toBe(known);
+  const chart = await run(".a:has(:focus-visible) { color: red; }", known, true, ".k2b-chart:\\68 as(> *) { color: red; }");
+  expect(chart.found).toEqual(["packages/ui/src/styles/chart.css:1", "scripts/checks/v2-unkeyed-has.baseline:"]);
+  expect(chart.written).toBe(known);
+});
+
 test("the roots and limits of an @scope prelude count like a rule's selector", async () => {
   const css = [".a { color: red; }", "@scope (.b:has(> *)) to (.c:has(:focus-visible)) {", "  .d { color: red; }", "}"].join("\n");
   expect((await run(css)).found).toEqual(["packages/ui/src/v2/v2.css:2", "packages/ui/src/v2/v2.css:2", "packages/ui/src/v2/v2.css:2"]);

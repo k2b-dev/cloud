@@ -59,6 +59,8 @@ export const rule: Rule = {
     }
     const kept: Entry[] = [];
     const failures: Finding[] = [];
+    // a sheet this could not read in full may still use every line of the baseline
+    let unread = false;
     for (const { path, islands } of V2_SHEET_SOURCES) {
       const source = join(ui, path);
       if (!existsSync(source)) continue;
@@ -70,15 +72,17 @@ export const rule: Rule = {
           selectorNodes(css).map((node) => node.source?.start?.line ?? 0),
         );
       } catch (error) {
+        unread = true;
         failures.push({ file: source, message: `cannot read the sheet: ${error instanceof Error ? error.message : String(error)}` });
         continue;
       }
       for (const found of results) {
         if (found.escaped) {
+          unread = true;
           failures.push({
             file: source,
             line: found.line,
-            message: `The pseudo-class ${found.escaped} in "${found.selector.slice(0, 160)}" has an escape this rule does not decode: write its name without one.`,
+            message: `"${found.selector.slice(0, 160)}" has an escape this rule does not decode: write it without one.`,
           });
           continue;
         }
@@ -92,7 +96,9 @@ export const rule: Rule = {
           });
       }
     }
-    if (remaining.length > 0 && fix) writeFileSync(baselinePath, formatBaseline(kept));
+    if (unread) {
+      if (fix) failures.push({ file: baselinePath, message: "--fix wrote nothing: a sheet above could not be read in full." });
+    } else if (remaining.length > 0 && fix) writeFileSync(baselinePath, formatBaseline(kept));
     else
       for (const entry of remaining)
         failures.push({
