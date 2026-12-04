@@ -11550,8 +11550,8 @@
   }
   /* A host that repeats the page's menu "…" in a bar of its own (the Cloud shell's phone bar) marks the v2 scope with
      `data-k2-host-menu`: the head's "…" (`Menu hosted`) then leaves the head, so its start keeps the room for its
-     views. Without that mark it stays. */
-  .k2-ui[data-k2-host-menu] [data-slot="head"] > .k2-bar > .k2-bar-end > [data-hosted] {
+     views. Without that mark it stays. A record's own head (`RecordHead actions`) and its line let it go the same way. */
+  .k2-ui[data-k2-host-menu] :is([data-slot="head"] > .k2-bar > .k2-bar-end, .k2-ohead-end, .k2-ohead-line-end) > [data-hosted] {
     display: none;
   }
   .k2-ui[data-k2-host-search] [data-slot="head"] > .k2-bar > .k2-bar-end > .k2-input[data-search]:not(:focus-within, [data-filled], [data-held]) {

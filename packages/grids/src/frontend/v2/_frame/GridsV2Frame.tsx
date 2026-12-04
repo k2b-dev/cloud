@@ -26,6 +26,11 @@ export type GridsV2FrameProps = {
   primary?: Action;
   /** The head across the main column, for a page whose head is a `Bar` of its own. */
   head?: JSX.Element;
+  /**
+   * The page's "…" of its head (`Menu hosted`, the same label and entries): on the phone the shell's bar shows it
+   * beside its search, and the head lets it go.
+   */
+  menu?: { label: string; items: readonly MenuEntry[] };
   live?: BaseLive;
   children: JSX.Element;
 };
@@ -106,7 +111,7 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
   return (
     <>
       {/* on the phone the base's heading names the group of its home */}
-      <V2WorkspaceNavigation label={props.base.name} groups={groups()} />
+      <V2WorkspaceNavigation label={props.base.name} groups={groups()} menu={props.menu} />
       <Workspace
         sidebar={
           <>

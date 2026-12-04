@@ -312,7 +312,8 @@ button opens the global search, and the app menu has no such entry. The app chan
 
 A v2 page can also give its own menu to the phone bar. Pass the same
 `{ label, items }` as `menu` to `V2WorkspaceNavigation` and mark the head's
-`Menu` as `hosted`. On a phone the menu appears beside the shell's search,
+`Menu` as `hosted`, at the end of a head `Bar` or among a `RecordHead`'s
+`actions`. On a phone the menu appears beside the shell's search,
 leaving the head's width for its view tabs. On wider screens it stays in
 the head. Layout reserves its place in the server render.
 

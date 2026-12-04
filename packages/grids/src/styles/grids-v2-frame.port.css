@@ -80,4 +80,9 @@
   .gv-head-new {
     display: none;
   }
+  /* its "…" (`Menu hosted`): where the Cloud shell's phone bar shows it (`data-k2-host-menu`), it leaves this head, as
+     it leaves a head `Bar`; without that mark it stays */
+  [data-k2-host-menu] .gp-acts2 > [data-hosted] {
+    display: none;
+  }
 }

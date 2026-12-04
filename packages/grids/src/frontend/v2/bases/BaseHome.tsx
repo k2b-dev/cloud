@@ -60,6 +60,15 @@ export default function BaseHome(props: BaseHomeProps) {
   const shortName = (doer: Doer) => (doer.kind === "user" ? (doer.name.split(/\s+/)[0] ?? doer.name) : doer.name);
   const signLabel = (doer: Doer) => (doer.kind === "code" ? t().codeAccount : t().machine);
   const signIcon = (doer: Doer) => (doer.kind === "code" ? "code" : "robot");
+  // the base's "…": in its head on a wide screen, beside the search of the shell's bar on the phone
+  const baseMenu = () => ({
+    label: t().moreActions,
+    items: [
+      { label: t().settings, icon: "settings", href: v2Paths.settings(base().id) },
+      { label: t().access, icon: "lock-access", href: v2Paths.settings(base().id, "zugriff") },
+      { label: trashMessages.resolve([locale()]).t.trash, icon: "trash", href: v2Paths.trash(base().id) },
+    ],
+  });
 
   return (
     <GridsV2Frame
@@ -78,6 +87,7 @@ export default function BaseHome(props: BaseHomeProps) {
             }
       }
       current={OVERVIEW}
+      menu={baseMenu()}
       // on the phone the way to a new table floats, as the mockup's "Neu"; on a wide screen it is the sidebar's "Neu".
       // An empty base has its own "Tabelle" in the middle, the page's one main action.
       primary={manages() && base().tables.length > 0 ? { label: t().newAction, icon: "plus", onClick: () => setCreating(true) } : undefined}
@@ -105,14 +115,7 @@ export default function BaseHome(props: BaseHomeProps) {
                       </Menu>
                     </span>
                   </Show>
-                  <Menu
-                    label={t().moreActions}
-                    items={[
-                      { label: t().settings, icon: "settings", href: v2Paths.settings(base().id) },
-                      { label: t().access, icon: "lock-access", href: v2Paths.settings(base().id, "zugriff") },
-                      { label: trashMessages.resolve([locale()]).t.trash, icon: "trash", href: v2Paths.trash(base().id) },
-                    ]}
-                  />
+                  <Menu hosted label={baseMenu().label} items={baseMenu().items} />
                 </div>
               </div>
             </div>
