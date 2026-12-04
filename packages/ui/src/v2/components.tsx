@@ -37,6 +37,7 @@ import type { NavTreeGroup } from "./nav-tree";
 import { noMemo } from "./no-memo";
 import { useOverlayMessages } from "./overlay-messages";
 import { PaneFloatContext, type StatusSelection } from "./pane-float";
+import { type RecordPager, RecordPagerControls } from "./record-pager";
 import { safeProps } from "./safe-props";
 import { useStatusToolbar } from "./status-toolbar";
 import { useStepsMessages } from "./steps-messages";
@@ -1661,6 +1662,14 @@ export type RecordHeadProps = {
   /** As a pane's `head`: the record's one problem, or a fact to know first, with what follows from it and its deed. */
   note?: RecordNote;
   /**
+   * As a pane's `head`: paging through the records of the list it was opened from, such as the next delivery of a
+   * filtered list. "‹ 3 von 17 ›" stands before the deeds at the end of the name's line; "3 von 17" leads back to the
+   * list (on the phone only "‹" and "›" stand). ← and → page too, but not in a field, a dialog or a menu, and not on a
+   * key that is held. A missing `prev` or `next` (the first or the last record) leaves its button there, disabled,
+   * so nothing moves from record to record.
+   */
+  pager?: RecordPager;
+  /**
    * As a pane's `head`: the record's views as the last line of its head, standing on its bottom edge: a `Tabs`, or a
    * `Bar` with `Tabs` in its start and the views' own controls at its end.
    */
@@ -1868,8 +1877,16 @@ const RecordHeadLine = (props: RecordHeadProps & { back?: Action }) => {
           )}
         </For>
       </span>
-      <Show when={actions()}>
+      <Show when={actions() || props.pager}>
         <span class="k2-ohead-line-end k2-ohead-end">
+          <Show when={props.pager}>
+            {(pager) => (
+              // a copy, as the deeds are: the keys stay with the head's own pager
+              <BarFold.Provider value={undefined}>
+                <RecordPagerControls pager={pager()} keys={false} />
+              </BarFold.Provider>
+            )}
+          </Show>
           {actions()}
           {head.more()}
         </span>
@@ -1909,8 +1926,16 @@ const RecordHeadBlock = (
           </Show>
         </div>
         <For each={props.kinds}>{(kind) => <Chip>{kind}</Chip>}</For>
-        <Show when={actions()}>
+        <Show when={actions() || props.pager}>
           <div class="k2-ohead-end">
+            <Show when={props.pager}>
+              {(pager) => (
+                // its steps are no deeds of the record: they never fold into its "…"
+                <BarFold.Provider value={undefined}>
+                  <RecordPagerControls pager={pager()} />
+                </BarFold.Provider>
+              )}
+            </Show>
             {actions()}
             {head.more()}
           </div>
