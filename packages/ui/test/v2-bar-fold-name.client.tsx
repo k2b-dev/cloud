@@ -6,13 +6,16 @@ import { Bar, Pane, Text, Workspace } from "../src/v2";
 // A head whose buttons fold into "…" in a narrow column, each named in another way of the accessible name computation:
 // by the nodes of `aria-labelledby` (a hidden one too, in their order), by `aria-label` over its words, by its words
 // without what is hidden, and by `title` alone. "Zuerst" only stands before them, the one button a narrow head may keep.
-// `window.__k2Rename` gives the last one another title, `window.__k2Reveal` shows the hidden words of "Archivieren".
+// Images say their `alt`, a drawing its own `title` (not its `desc`); one shown only for the look says nothing.
+// `window.__k2Uncover` lifts `aria-hidden` from the drawn word of "Archivieren", `window.__k2Reveal` shows its hidden
+// word, `window.__k2Rename` gives the last button another title.
 
 declare global {
   interface Window {
     __k2Mounted?: boolean;
     __k2Rename?: (title: string) => void;
     __k2Reveal?: () => void;
+    __k2Uncover?: () => void;
   }
 }
 
@@ -21,7 +24,10 @@ if (!root) throw new Error("bar fold name: #root is missing");
 const [title, setTitle] = createSignal("Speichern");
 const [hidden, setHidden] = createSignal(true);
 window.__k2Rename = setTitle;
+const [drawn, setDrawn] = createSignal(true);
 window.__k2Reveal = () => setHidden(false);
+window.__k2Uncover = () => setDrawn(false);
+const picture = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'/%3E";
 render(
   () => (
     <LocaleProvider locale="de">
@@ -55,9 +61,24 @@ render(
                     Archivieren
                     <span hidden={hidden()}> verborgen</span>
                     <span style={{ display: "none" }}> weg</span>
-                    <span aria-hidden="true"> gezeichnet</span>
+                    <span aria-hidden={drawn() ? "true" : undefined}> gezeichnet</span>
                     <span class="unseen"> alle</span>
                   </span>
+                </button>
+                <button type="button" class="k2-btn">
+                  <img src={picture} alt="PDF" width="16" height="16" />
+                  <img src={picture} alt="Zierde" role="presentation" width="16" height="16" />
+                  <span class="k2-btn-label">öffnen</span>
+                </button>
+                <button type="button" class="k2-btn">
+                  <svg width="16" height="16" viewBox="0 0 16 16">
+                    <title>PDF</title>
+                    <desc>Dokument</desc>
+                  </svg>
+                  <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                    <title>Zierde</title>
+                  </svg>
+                  <span class="k2-btn-label">laden</span>
                 </button>
                 <button type="button" class="k2-btn" title={title()}>
                   <span class="k2-icon" aria-hidden="true">

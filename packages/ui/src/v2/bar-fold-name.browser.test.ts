@@ -9,8 +9,9 @@ import { bundleV2Entry } from "../../test/v2-bundle";
 // A folded button's entry in the "…" is named as assistive technology names the button where it stood: by the nodes of
 // `aria-labelledby` in their order (a hidden one too, its own words not before them), else by `aria-label`, else by its
 // words without what is hidden (`hidden`, an inline `display: none`, `aria-hidden`, a drawn symbol) but with words
-// hidden only from the eye, else by `title`. The oracle is the name Chromium's accessibility tree gives the unfolded
-// button; WebKit, which has no such tree to read here, checks the same names.
+// hidden only from the eye, an image's `alt` and a drawing's `title`, else by `title`. The oracle is Chromium's
+// accessibility tree: the name it gives each entry equals the one it gives the unfolded button. WebKit, which has no
+// such tree to read here, checks the same names as words.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss =
@@ -22,6 +23,8 @@ const cases = [
   ["aria-labelledby: a hidden node and another in their order, the button's own words not before them", "Lackfabrik Rechnung 42"],
   ["aria-label over the words", "Rechnung öffnen"],
   ["words without hidden, display: none, aria-hidden and the symbol, with words hidden only from the eye", "Archivieren alle"],
+  ["an image's alt, not one shown for the look", "PDF öffnen"],
+  ["a drawing's title, not its desc, not a hidden drawing", "PDF laden"],
   ["title alone", "Speichern"],
 ] as const;
 
@@ -34,11 +37,11 @@ afterAll(async () => {
   await browser?.close();
 });
 
-/** The names Chromium's accessibility tree gives the head's buttons after "Zuerst", while none is folded. */
-const heard = async (page: Page): Promise<string[]> => {
+/** The names Chromium's accessibility tree gives the elements a selector finds, after the first ("Zuerst"). */
+const heard = async (page: Page, selector: string): Promise<string[]> => {
   const cdp = await page.context().newCDPSession(page);
   const { root } = await cdp.send("DOM.getDocument", { depth: 0 });
-  const { nodeIds } = await cdp.send("DOM.querySelectorAll", { nodeId: root.nodeId, selector: '[data-slot="head"] .k2-bar-end .k2-btn' });
+  const { nodeIds } = await cdp.send("DOM.querySelectorAll", { nodeId: root.nodeId, selector });
   const names: string[] = [];
   for (const nodeId of nodeIds.slice(1)) {
     const { nodes } = await cdp.send("Accessibility.getPartialAXTree", { nodeId, fetchRelatives: false });
@@ -60,7 +63,8 @@ test("a folded button's entry has the name the button has where it stands", asyn
     await page.waitForFunction(() => window.__k2Mounted === true);
     await settled(page);
     expect(await page.getByRole("button", { name: "Weitere Aktionen" }).count()).toBe(0);
-    const oracle = browserName === "chromium" ? await heard(page) : undefined;
+    const chromium = browserName === "chromium";
+    const oracle = chromium ? await heard(page, '[data-slot="head"] .k2-bar-end .k2-btn') : undefined;
     if (oracle) expect(oracle).toEqual(cases.map(([, name]) => name));
     // narrow: every case folds into "…"
     await page.evaluate(() => document.getElementById("root")?.style.setProperty("width", "220px"));
@@ -71,18 +75,22 @@ test("a folded button's entry has the name the button has where it stands", asyn
     const folded = labels.filter((label) => label !== "Zuerst");
     for (const [index, [what, name]] of cases.entries()) expect(folded[index], what).toBe(name);
     expect(folded).toHaveLength(cases.length);
-    if (oracle) expect(folded).toEqual(oracle);
+    // what the tree says for each entry, not only the words it shows
+    if (oracle) expect(await heard(page, '[role="menuitem"]')).toEqual(oracle);
+    const names: string[] = cases.map(([, name]) => name);
+    const entries = async () =>
+      (await page.locator('[role="menuitem"] .k2-mi-label').allTextContents()).filter((label) => label !== "Zuerst");
+    // a drawn word that is heard once its aria-hidden goes, while the menu is open: the entry says it at once
+    await page.evaluate(() => window.__k2Uncover?.());
+    await page.getByRole("menuitem", { name: "Archivieren gezeichnet alle", exact: true }).waitFor({ state: "visible" });
+    expect(await entries()).toEqual(names.with(3, "Archivieren gezeichnet alle"));
     // a title and hidden words that change while the menu is open: the entries say the new names at once
     await page.evaluate(() => {
       window.__k2Rename?.("Entwurf speichern");
       window.__k2Reveal?.();
     });
     await page.getByRole("menuitem", { name: "Entwurf speichern", exact: true }).waitFor({ state: "visible" });
-    expect((await page.locator('[role="menuitem"] .k2-mi-label').allTextContents()).filter((label) => label !== "Zuerst")).toEqual([
-      ...cases.slice(0, 3).map(([, name]) => name),
-      "Archivieren verborgen alle",
-      "Entwurf speichern",
-    ]);
+    expect(await entries()).toEqual(names.with(3, "Archivieren verborgen gezeichnet alle").with(6, "Entwurf speichern"));
     expect(errors).toEqual([]);
   } finally {
     await page.close();

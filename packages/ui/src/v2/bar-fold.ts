@@ -427,7 +427,9 @@ const watchFonts = () => {
  * The states of a button that its menu entry shows, with what names it (`wordsOf`) on the button and inside it; and a
  * head search's words and overlay, which set its room in the row. The nodes `aria-labelledby` names outside the button
  * are not watched: that would take an observer on each of them, anywhere on the page, for a name that changes there
- * while its button stays folded, which v2 barely has (`about` names a row's title, which a new row brings anew).
+ * while its button stays folded, which v2 barely has (`about` names a row's title, which a new row brings anew). Nor is
+ * `style`: inline styles change in every frame of a motion or a hover, and each change would start a fold; an inline
+ * `display: none` is read when the entry is drawn, and v2 hides with `hidden` and `aria-hidden`.
  */
 const states = [
   "disabled",
@@ -437,6 +439,7 @@ const states = [
   "aria-labelledby",
   "title",
   "hidden",
+  "aria-hidden",
   "aria-busy",
   "href",
   "data-filled",
