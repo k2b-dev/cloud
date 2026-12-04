@@ -1,5 +1,5 @@
 import type { DateContext } from "@k2b/stdlib";
-import { AppWorkspace, appWorkspaceLayoutStyle, KeyboardPlatformProvider, LocaleProvider, NoticeCard, PageTrailProvider } from "@k2b/ui";
+import { AppWorkspace, appWorkspaceLayoutStyle, keyboardPlatform, LocaleProvider, NoticeCard, PageTrailProvider } from "@k2b/ui";
 import { WorkspaceLayout } from "@k2b/ui/v2";
 import type { JSX } from "solid-js/jsx-runtime";
 import {
@@ -19,7 +19,6 @@ import { defaultRailPreferences } from "../contracts/rail-preferences";
 import { defaultScreenPreferences } from "../contracts/screen-preferences";
 import { hasRole, type User } from "../contracts/shared";
 import { isAppSessionActor } from "../server/actor";
-import { requestKeyboardPlatform } from "../server/keyboard";
 import { getLocale } from "../server/locale";
 import { getDateConfig } from "../server/time";
 import { readSharedWorkstationMark } from "../services/session/shared-workstation";
@@ -319,11 +318,10 @@ export default function Layout(props: LayoutProps) {
     ? { providers, provider: panelState.provider ?? providers[0]?.id, context: pageContext, consent: c.get("panelConsent") }
     : undefined;
   const cloudOrigin = settings?.app?.url ? publicCloudOrigin(settings.app.url) : undefined;
-  const keyboard = requestKeyboardPlatform(c.req.raw.headers);
   const shellData: ShellData = {
     ...(cloudOrigin ? { cloudOrigin } : {}),
     ...(panel ? { panel } : {}),
-    platform: keyboard,
+    platform: keyboardPlatform(c.req.raw.headers.get("User-Agent") ?? ""),
     apps: allApps,
     ...(user
       ? {
@@ -377,72 +375,70 @@ export default function Layout(props: LayoutProps) {
     const focusContent: ShellContentState = { workspaceNavigation: false, ownTitle: false, pageMenu: false };
     return (
       <LocaleProvider locale={lang}>
-        <KeyboardPlatformProvider platform={keyboard}>
-          <div
-            class="cloud-app-canvas relative flex h-dvh w-full overflow-hidden"
-            style={canvasStyle}
-            data-panel-transient=""
-            data-app-id={currentApp?.id}
-            data-app-base={currentRoute?.prefix}
-            data-page-trail-title-only=""
-            data-layout-full-page="true"
-            data-workspace-sidebar-collapsed={workspaceLayout?.sidebarCollapsed ? "true" : undefined}
-          >
-            <ShellRuntime
-              {...(currentApp?.access ? { appAccess: { id: currentApp.id, routes: currentApp.routes } } : {})}
-              pageTrail
-              panel={panel ? true : undefined}
-              privacy={user ? { timerSeconds: privacyTimerSeconds, name: appName } : undefined}
-              browserSession={signedInBrowser}
-              {...(maintenance ? { maintenance } : {})}
-            />
-            {/* Without an app bar, the privacy screen's countdown floats at the bottom start corner. */}
-            {user && (
-              <div class="cloud-privacy-float">
-                <PrivacyCountdown timerSeconds={privacyTimerSeconds} />
-              </div>
-            )}
-            <PageTrailProvider trail={pageTrail} onOwnTitle={() => (focusContent.ownTitle = true)}>
-              {(() => {
-                // As in the full shell: the page renders first, so its area can say whether it shows its own title.
-                const page = (
-                  <ShellContentStateContext.Provider value={focusContent}>
-                    <AppWorkspace.LayoutStateProvider state={workspaceLayout}>{pageContent()}</AppWorkspace.LayoutStateProvider>
-                  </ShellContentStateContext.Provider>
-                );
-                return (
-                  <main
-                    class="min-h-0 min-w-0 flex-1"
-                    data-cloud-app-area=""
-                    data-k2b-title-host=""
-                    data-k2b-own-title={focusContent.ownTitle ? "" : undefined}
-                  >
-                    {page}
-                  </main>
-                );
-              })()}
-            </PageTrailProvider>
-            {/* Focus pages keep the request's profile and canonical origin available to their islands. */}
-            <ShellDataProvider
-              data={{
-                cloudOrigin,
-                panel,
-                platform: shellData.platform,
-                theme,
-                apps: [],
-                legalLinks: [],
-                searchLinks: {},
-                ...(user ? { privacyTimerSeconds, profile: shellData.profile } : {}),
-              }}
-            >
-              {panel && <PanelSlot panel={panel} state={{ ...panelState, open: false }} platform={shellData.platform} />}
-            </ShellDataProvider>
-            <div data-print-fallback="">
-              <p>{t.printFallbackTitle}</p>
-              <p>{props.printHint ?? t.printFallbackHint}</p>
+        <div
+          class="cloud-app-canvas relative flex h-dvh w-full overflow-hidden"
+          style={canvasStyle}
+          data-panel-transient=""
+          data-app-id={currentApp?.id}
+          data-app-base={currentRoute?.prefix}
+          data-page-trail-title-only=""
+          data-layout-full-page="true"
+          data-workspace-sidebar-collapsed={workspaceLayout?.sidebarCollapsed ? "true" : undefined}
+        >
+          <ShellRuntime
+            {...(currentApp?.access ? { appAccess: { id: currentApp.id, routes: currentApp.routes } } : {})}
+            pageTrail
+            panel={panel ? true : undefined}
+            privacy={user ? { timerSeconds: privacyTimerSeconds, name: appName } : undefined}
+            browserSession={signedInBrowser}
+            {...(maintenance ? { maintenance } : {})}
+          />
+          {/* Without an app bar, the privacy screen's countdown floats at the bottom start corner. */}
+          {user && (
+            <div class="cloud-privacy-float">
+              <PrivacyCountdown timerSeconds={privacyTimerSeconds} />
             </div>
+          )}
+          <PageTrailProvider trail={pageTrail} onOwnTitle={() => (focusContent.ownTitle = true)}>
+            {(() => {
+              // As in the full shell: the page renders first, so its area can say whether it shows its own title.
+              const page = (
+                <ShellContentStateContext.Provider value={focusContent}>
+                  <AppWorkspace.LayoutStateProvider state={workspaceLayout}>{pageContent()}</AppWorkspace.LayoutStateProvider>
+                </ShellContentStateContext.Provider>
+              );
+              return (
+                <main
+                  class="min-h-0 min-w-0 flex-1"
+                  data-cloud-app-area=""
+                  data-k2b-title-host=""
+                  data-k2b-own-title={focusContent.ownTitle ? "" : undefined}
+                >
+                  {page}
+                </main>
+              );
+            })()}
+          </PageTrailProvider>
+          {/* Focus pages keep the request's profile and canonical origin available to their islands. */}
+          <ShellDataProvider
+            data={{
+              cloudOrigin,
+              panel,
+              platform: shellData.platform,
+              theme,
+              apps: [],
+              legalLinks: [],
+              searchLinks: {},
+              ...(user ? { privacyTimerSeconds, profile: shellData.profile } : {}),
+            }}
+          >
+            {panel && <PanelSlot panel={panel} state={{ ...panelState, open: false }} platform={shellData.platform} />}
+          </ShellDataProvider>
+          <div data-print-fallback="">
+            <p>{t.printFallbackTitle}</p>
+            <p>{props.printHint ?? t.printFallbackHint}</p>
           </div>
-        </KeyboardPlatformProvider>
+        </div>
       </LocaleProvider>
     );
   }
@@ -451,134 +447,132 @@ export default function Layout(props: LayoutProps) {
   // toolbar, and would let a viewport-bound page scroll by that difference.
   return (
     <LocaleProvider locale={lang}>
-      <KeyboardPlatformProvider platform={keyboard}>
-        <div
-          class={`cloud-app-canvas relative flex w-full ${fullPage && !swap ? "h-dvh overflow-hidden" : "min-h-dvh md:h-dvh md:overflow-hidden"}`}
-          style={canvasStyle}
-          data-nav-shell={signature}
-          data-nav-scope={swap ? swapScope : undefined}
-          data-nav-attributes={swap ? "data-layout-full-page data-workspace-sidebar-collapsed" : undefined}
-          data-panel={panelState.open ? "open" : undefined}
-          data-app-id={currentApp?.id}
-          data-app-base={currentRoute?.prefix}
-          data-page-trail-title-only={titleOnly ? "" : undefined}
-          data-layout-full-page={fullPage ? "true" : undefined}
-          data-layout-plain={props.surface === false ? "" : undefined}
-          data-layout-authenticated={showRail ? "true" : undefined}
-          data-shell-focus={shellFocus ? "true" : undefined}
-          data-workspace-sidebar-collapsed={workspaceLayout?.sidebarCollapsed ? "true" : undefined}
-          data-layout-header=""
-        >
-          <ShellRuntime
-            {...(currentApp?.access ? { appAccess: { id: currentApp.id, routes: currentApp.routes } } : {})}
-            panel={panel ? true : undefined}
-            workspace={{ appId: currentApp?.id }}
-            pageTrail
-            focus={showRail}
-            commands={{ searchResources: !!user, ...(searchListWidth ? { listWidth: searchListWidth } : {}) }}
-            push={!!user}
-            announcements={
-              user && announcements?.announcements.length
-                ? { entries: announcements.announcements, latestVersion: announcements.latestAnnouncementVersion }
-                : undefined
-            }
-            banners={user && (swap || announcements?.banners.length) ? true : undefined}
-            privacy={user ? { timerSeconds: privacyTimerSeconds, name: appName } : undefined}
-            browserSession={signedInBrowser}
-            {...(maintenance ? { maintenance } : {})}
-          />
-          <ShellDataProvider data={shellData} skipScript={swap}>
-            {showRail && <LayoutRail currentPath={requestPath(c)} panelOpen={panel ? panelState.open : undefined} name={appName} />}
-            {showRail && <div class="cloud-shell-reveal" data-cloud-shell-reveal="" aria-hidden="true" />}
-            {(() => {
-              // The page renders before the shell's element, so its attributes can say what the page holds. The parts
-              // render in their document order, so their ids stay as they were.
-              const content: ShellContentState = { workspaceNavigation: false, ownTitle: false, pageMenu: false };
-              const script = swap && <ShellDataScript data={shellData} />;
-              // the notices above the page stand in one landmark of their own, so no content is outside one
-              const notices = [
-                user && announcements && <AnnouncementBanners banners={announcements.banners} />,
-                user && <ProfileWarnings user={user} locale={lang} />,
-                user && <ExpiryWarnings user={user} dateConfig={dateConfig} locale={lang} />,
-              ].filter(Boolean);
-              const header = [
-                <LayoutHeader
-                  panelOpen={panel ? panelState.open : undefined}
-                  authenticated={showRail}
-                  pageSearch={props.ui === "v2"}
-                  title={props.headTitle === "page" ? breadcrumbs.at(-1)?.title : (appLabel ?? breadcrumbs.at(-1)?.title)}
-                  launchpad={!!(user || appLabel)}
-                  breadcrumbs={user ? undefined : breadcrumbs}
-                  loginHref={user ? undefined : createLoginRedirectUrl(c.req.raw.url)}
-                />,
-                notices.length > 0 && (
-                  <section class="flex shrink-0 flex-col" aria-label={t.shellNotices}>
-                    {notices}
-                  </section>
-                ),
-              ].filter(Boolean);
-              const page = (
-                <ShellContentStateContext.Provider value={content}>
-                  <PageTrailProvider trail={pageTrail} onOwnTitle={() => (content.ownTitle = true)}>
-                    <PageTrailRow trail={pageTrail} />
-                    {(() => {
-                      // the page renders before its element, so the element can say what the page holds (its menu)
-                      const body = (
-                        <AppWorkspace.LayoutStateProvider state={workspaceLayout}>{pageContent()}</AppWorkspace.LayoutStateProvider>
-                      );
-                      return (
-                        <main
-                          // A v2 page's content is the v2 scope; its app colours sit on the body (see `page.appUi`).
-                          class={`layout-content-main min-h-0 min-w-0 flex-1 ${mainLayoutClass}${props.ui === "v2" ? " k2-ui" : ""}`}
-                          data-scroll-preserve={swap ? "cloud-main" : undefined}
-                          data-scroll-page={swap ? "" : undefined}
-                          // the phone bar's search opens the search of a v2 page's head, which then leaves that head
-                          data-k2-host-search={props.ui === "v2" && showRail ? "" : undefined}
-                          data-k2-host-navigation={props.ui === "v2" && showRail ? "" : undefined}
-                          // the phone bar repeats the page's menu "…" beside its search; the head's twin (`Menu hosted`) leaves
-                          data-k2-host-menu={content.pageMenu && showRail ? "" : undefined}
-                        >
-                          {body}
-                        </main>
-                      );
-                    })()}
-                  </PageTrailProvider>
-                </ShellContentStateContext.Provider>
-              );
-              return (
-                <div
-                  class="layout-shell-content flex min-h-0 min-w-0 flex-1 flex-col"
-                  data-cloud-app-area=""
-                  data-nav-root={swap ? "" : undefined}
-                  data-k2b-title-host=""
-                  data-k2b-own-title={content.ownTitle ? "" : undefined}
-                  data-workspace-navigation={content.workspaceNavigation ? "" : undefined}
-                  // the phone bar shows the page's menu "…" beside its search
-                  data-page-menu={content.pageMenu && showRail ? "" : undefined}
-                >
-                  {script}
-                  {header}
-                  {page}
-                  {!fullPage && !showRail && <LayoutFooter appName={settings?.app?.copyright || appName} legalLinks={legalLinks} />}
-                  {swap && (
-                    <div data-print-fallback="">
-                      <p>{t.printFallbackTitle}</p>
-                      <p>{props.printHint ?? t.printFallbackHint}</p>
-                    </div>
-                  )}
-                </div>
-              );
-            })()}
-            {panel && <PanelSlot panel={panel} state={panelState} platform={shellData.platform} />}
-          </ShellDataProvider>
-          {!swap && (
-            <div data-print-fallback="">
-              <p>{t.printFallbackTitle}</p>
-              <p>{props.printHint ?? t.printFallbackHint}</p>
-            </div>
-          )}
-        </div>
-      </KeyboardPlatformProvider>
+      <div
+        class={`cloud-app-canvas relative flex w-full ${fullPage && !swap ? "h-dvh overflow-hidden" : "min-h-dvh md:h-dvh md:overflow-hidden"}`}
+        style={canvasStyle}
+        data-nav-shell={signature}
+        data-nav-scope={swap ? swapScope : undefined}
+        data-nav-attributes={swap ? "data-layout-full-page data-workspace-sidebar-collapsed" : undefined}
+        data-panel={panelState.open ? "open" : undefined}
+        data-app-id={currentApp?.id}
+        data-app-base={currentRoute?.prefix}
+        data-page-trail-title-only={titleOnly ? "" : undefined}
+        data-layout-full-page={fullPage ? "true" : undefined}
+        data-layout-plain={props.surface === false ? "" : undefined}
+        data-layout-authenticated={showRail ? "true" : undefined}
+        data-shell-focus={shellFocus ? "true" : undefined}
+        data-workspace-sidebar-collapsed={workspaceLayout?.sidebarCollapsed ? "true" : undefined}
+        data-layout-header=""
+      >
+        <ShellRuntime
+          {...(currentApp?.access ? { appAccess: { id: currentApp.id, routes: currentApp.routes } } : {})}
+          panel={panel ? true : undefined}
+          workspace={{ appId: currentApp?.id }}
+          pageTrail
+          focus={showRail}
+          commands={{ searchResources: !!user, ...(searchListWidth ? { listWidth: searchListWidth } : {}) }}
+          push={!!user}
+          announcements={
+            user && announcements?.announcements.length
+              ? { entries: announcements.announcements, latestVersion: announcements.latestAnnouncementVersion }
+              : undefined
+          }
+          banners={user && (swap || announcements?.banners.length) ? true : undefined}
+          privacy={user ? { timerSeconds: privacyTimerSeconds, name: appName } : undefined}
+          browserSession={signedInBrowser}
+          {...(maintenance ? { maintenance } : {})}
+        />
+        <ShellDataProvider data={shellData} skipScript={swap}>
+          {showRail && <LayoutRail currentPath={requestPath(c)} panelOpen={panel ? panelState.open : undefined} name={appName} />}
+          {showRail && <div class="cloud-shell-reveal" data-cloud-shell-reveal="" aria-hidden="true" />}
+          {(() => {
+            // The page renders before the shell's element, so its attributes can say what the page holds. The parts
+            // render in their document order, so their ids stay as they were.
+            const content: ShellContentState = { workspaceNavigation: false, ownTitle: false, pageMenu: false };
+            const script = swap && <ShellDataScript data={shellData} />;
+            // the notices above the page stand in one landmark of their own, so no content is outside one
+            const notices = [
+              user && announcements && <AnnouncementBanners banners={announcements.banners} />,
+              user && <ProfileWarnings user={user} locale={lang} />,
+              user && <ExpiryWarnings user={user} dateConfig={dateConfig} locale={lang} />,
+            ].filter(Boolean);
+            const header = [
+              <LayoutHeader
+                panelOpen={panel ? panelState.open : undefined}
+                authenticated={showRail}
+                pageSearch={props.ui === "v2"}
+                title={props.headTitle === "page" ? breadcrumbs.at(-1)?.title : (appLabel ?? breadcrumbs.at(-1)?.title)}
+                launchpad={!!(user || appLabel)}
+                breadcrumbs={user ? undefined : breadcrumbs}
+                loginHref={user ? undefined : createLoginRedirectUrl(c.req.raw.url)}
+              />,
+              notices.length > 0 && (
+                <section class="flex shrink-0 flex-col" aria-label={t.shellNotices}>
+                  {notices}
+                </section>
+              ),
+            ].filter(Boolean);
+            const page = (
+              <ShellContentStateContext.Provider value={content}>
+                <PageTrailProvider trail={pageTrail} onOwnTitle={() => (content.ownTitle = true)}>
+                  <PageTrailRow trail={pageTrail} />
+                  {(() => {
+                    // the page renders before its element, so the element can say what the page holds (its menu)
+                    const body = (
+                      <AppWorkspace.LayoutStateProvider state={workspaceLayout}>{pageContent()}</AppWorkspace.LayoutStateProvider>
+                    );
+                    return (
+                      <main
+                        // A v2 page's content is the v2 scope; its app colours sit on the body (see `page.appUi`).
+                        class={`layout-content-main min-h-0 min-w-0 flex-1 ${mainLayoutClass}${props.ui === "v2" ? " k2-ui" : ""}`}
+                        data-scroll-preserve={swap ? "cloud-main" : undefined}
+                        data-scroll-page={swap ? "" : undefined}
+                        // the phone bar's search opens the search of a v2 page's head, which then leaves that head
+                        data-k2-host-search={props.ui === "v2" && showRail ? "" : undefined}
+                        data-k2-host-navigation={props.ui === "v2" && showRail ? "" : undefined}
+                        // the phone bar repeats the page's menu "…" beside its search; the head's twin (`Menu hosted`) leaves
+                        data-k2-host-menu={content.pageMenu && showRail ? "" : undefined}
+                      >
+                        {body}
+                      </main>
+                    );
+                  })()}
+                </PageTrailProvider>
+              </ShellContentStateContext.Provider>
+            );
+            return (
+              <div
+                class="layout-shell-content flex min-h-0 min-w-0 flex-1 flex-col"
+                data-cloud-app-area=""
+                data-nav-root={swap ? "" : undefined}
+                data-k2b-title-host=""
+                data-k2b-own-title={content.ownTitle ? "" : undefined}
+                data-workspace-navigation={content.workspaceNavigation ? "" : undefined}
+                // the phone bar shows the page's menu "…" beside its search
+                data-page-menu={content.pageMenu && showRail ? "" : undefined}
+              >
+                {script}
+                {header}
+                {page}
+                {!fullPage && !showRail && <LayoutFooter appName={settings?.app?.copyright || appName} legalLinks={legalLinks} />}
+                {swap && (
+                  <div data-print-fallback="">
+                    <p>{t.printFallbackTitle}</p>
+                    <p>{props.printHint ?? t.printFallbackHint}</p>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+          {panel && <PanelSlot panel={panel} state={panelState} platform={shellData.platform} />}
+        </ShellDataProvider>
+        {!swap && (
+          <div data-print-fallback="">
+            <p>{t.printFallbackTitle}</p>
+            <p>{props.printHint ?? t.printFallbackHint}</p>
+          </div>
+        )}
+      </div>
     </LocaleProvider>
   );
 }

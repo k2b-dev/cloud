@@ -1,4 +1,3 @@
-import type { KeyboardPlatform } from "@k2b/ui";
 import { type AppSkillDefinition, appSkillManifestHash, registerAppSkills, validateAppSkillCatalog } from "../ai/app-skills";
 import { aiConfigRequestScope } from "../ai/config-reads";
 import { createOwnedAppAccessRoutes } from "../api/app-access";
@@ -41,6 +40,7 @@ import type { HtmlFn, SsrConfig, SsrOptions } from "@k2b/ssr";
 import { createConfig as createSsrConfig } from "@k2b/ssr";
 import { routes } from "@k2b/ssr/hono";
 import type { Sync } from "@k2b/sync";
+import { keyboardPlatformScript } from "@k2b/ui";
 import { type Context, type Handler, Hono } from "hono";
 import { generateSpecs } from "hono-openapi";
 import { CLOUD_CLI_PLUGIN_ROUTE } from "../cli/plugin";
@@ -76,7 +76,6 @@ import type { AppRegistryEntry } from "../contracts/registry";
 import type { ScreenPreferences } from "../contracts/screen-preferences";
 import type { AppSettingsMap, KindToType } from "../contracts/settings-types";
 import type { Role } from "../contracts/shared";
-import { requestKeyboardPlatform } from "../server/keyboard";
 import { getLocale, resolveLocale } from "../server/locale";
 import { requireAppAccess, stopAppAccessConnections } from "../server/middleware/app-access";
 import { type AuthContext, auth } from "../server/middleware/auth";
@@ -170,8 +169,6 @@ type ResolvedPageOptions = PageOptions & {
   installable?: AppInstallable;
   performanceRoute?: string;
   themePreference?: CloudThemePreference;
-  /** The request's keyboard (`requestKeyboardPlatform`): an Apple one writes `<html data-k2-keyboard="apple">`. */
-  keyboard?: KeyboardPlatform;
   appAccent?: string;
   /** `Layout ui="v2"`: the body carries the app's v2 inks beside its accent. */
   appUi?: "v2";
@@ -599,7 +596,6 @@ export const defineApp = <
       theme,
       themePreference,
       lang,
-      keyboard,
       performanceRoute,
       pwa,
       appAccent,
@@ -668,7 +664,7 @@ export const defineApp = <
       // Cloud's theme, so its `grid-cols-1` would otherwise cancel the shared
       // `md:grid-cols-2` (define-app.css-order.browser.test.ts).
       return `<!DOCTYPE html>
-<html lang="${normalizeLocale(lang)}" class="${resolved ?? "light"}"${fixed ? " data-theme-fixed" : ""}${keyboard === "apple" ? ' data-k2-keyboard="apple"' : ""}${head.html}>
+<html lang="${normalizeLocale(lang)}" class="${resolved ?? "light"}"${fixed ? " data-theme-fixed" : ""}${head.html}>
   <head><meta charset="UTF-8"><meta name="viewport" content="${head.viewport}">
     <meta name="view-transition" content="same-origin">
     <title>${escapeHtml(title ?? "Cloud")}</title>
@@ -679,7 +675,7 @@ export const defineApp = <
     ${FONT_PRELOAD_LINKS}
     ${FONT_FALLBACK_HEAD}
     ${pageStylesheetLinks({ appStylesheet, appVersion, sharedVersion, stylesheets: sheets })}${head.styles}
-    <script>${themeBootstrapScript}</script>${pageInstallable ? `<script>${installableThemeScript(pageInstallable)}</script>` : ""}
+    <script>${themeBootstrapScript}</script><script>${keyboardPlatformScript}</script>${pageInstallable ? `<script>${installableThemeScript(pageInstallable)}</script>` : ""}
   </head>
   <body class="k2b-ui${pageScopeClass(sheets)}${accentStyle ? " app-accent-scope" : ""}"${accentStyle ? ` style="${escapeHtml(accentStyle)}"` : ""}${appPrimary === "ai" ? ' data-k2b-primary="ai"' : ""} data-k2b-app-workspace-controller="global">
     ${body}
@@ -714,8 +710,6 @@ export const defineApp = <
       if (opts.pageSwap && !c.get("page").installable && (!swapPaths || swapScope))
         registerPageSwap(c, isDevelopment ? String(developmentStamp) : `${buildMetadata.version}:${buildMetadata.release}`, swapScope);
       c.get("page").lang = getLocale(c);
-      // the request's keyboard beside its locale: islands read it from <html>, as they read the language
-      c.get("page").keyboard = requestKeyboardPlatform(c.req.raw.headers);
       c.get("page").themePreference = readThemePreferenceFromCookieHeader(c.req.header("Cookie"));
       const user = c.get("user");
       // A session from before the generation cookie existed gets one now, so its page swaps can compare it.

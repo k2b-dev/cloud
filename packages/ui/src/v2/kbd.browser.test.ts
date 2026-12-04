@@ -4,10 +4,11 @@ import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { demoBundle, serverMarkup } from "../../test/v2-behavior/harness";
+import { keyboardPlatformScript } from "../intl/shortcut";
 import { measureV2Layout } from "./testing";
 
-// Shortcuts as keycaps (test/v2-kbd.demo.tsx) in a real engine with v2.css: the server's caps, one round cap per key,
-// the keys heard by name, and a menu entry's `keys`. Runs in Chromium and in WebKit (TEST_BROWSER=webkit).
+// Shortcuts as keycaps (test/v2-kbd.demo.tsx) in a real engine with v2.css: one round cap per key, the keys heard by
+// name, a menu entry's `keys`, and the keyboard the page names. Runs in Chromium and in WebKit (TEST_BROWSER=webkit).
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss =
@@ -16,27 +17,22 @@ const testCss =
 let browser: Browser;
 let bundle: string;
 let markup: string;
-let appleMarkup: string;
 beforeAll(async () => {
-  [bundle, markup, appleMarkup, browser] = await Promise.all([
-    demoBundle("../v2-kbd"),
-    serverMarkup("../v2-kbd"),
-    serverMarkup("../v2-kbd-apple"),
-    launchBrowser(),
-  ]);
+  [bundle, markup, browser] = await Promise.all([demoBundle("../v2-kbd"), serverMarkup("../v2-kbd"), launchBrowser()]);
 }, launchHookMs);
 afterAll(async () => {
   await browser?.close();
 });
+
+const pageHtml = (head = "") =>
+  `<!doctype html><html lang="de"><head><meta charset="utf-8">${head}<style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${markup}</div></body></html>`;
 
 const withPage = async (run: (page: Page) => Promise<void>, width = 1440) => {
   const page = await browser.newPage({ viewport: { width, height: 900 } });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
   try {
-    await page.setContent(
-      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${markup}</div></body></html>`,
-    );
+    await page.setContent(pageHtml());
     await page.addScriptTag({ content: bundle });
     await page.waitForFunction(() => window.__mounted === true);
     await settled(page);
@@ -46,20 +42,25 @@ const withPage = async (run: (page: Page) => Promise<void>, width = 1440) => {
     await page.close();
   }
 };
-const caps = (page: Page, title: string) => page.locator(".k2-row", { hasText: title }).locator(".k2-kbd-key").allTextContents();
+/** The caps a person sees in a row: the keyboard that does not show is not rendered. */
+const caps = (page: Page, title: string) => page.locator(".k2-row", { hasText: title }).locator(".k2-kbd-key:visible").allTextContents();
 
-test("server markup: the caps of the given keyboard, the other keyboards' caps without one, the keys' names", () => {
+test("server markup: one keyboard where one is given or the caps do not differ, both where they do", () => {
   expect(markup).toContain("Befehlstaste K");
   expect(markup).toContain(">⌘<");
   expect(markup).toContain(">Strg<");
-  // without a platform the server cannot know the keyboard: it sends the other keyboards' caps
+  // "Befehle" (mod+shift+p) holds both keyboards; "Suchen", "Senden" and "Abbrechen" (escape) hold one
+  expect(markup.match(/data-k2-kbd-other/g)).toHaveLength(1);
+  expect(markup.match(/data-k2-kbd-apple/g)).toHaveLength(1);
   expect(markup).toContain("Steuerung Umschalttaste P");
+  expect(markup).toContain("Umschalttaste Befehlstaste P");
 });
 
 test("keycaps: one round cap per key in the meta type; the keys are heard by name, the caps are not", async () => {
   await withPage(async (page) => {
     expect(await caps(page, "Suchen")).toEqual(["⌘", "K"]);
     expect(await caps(page, "Senden")).toEqual(["Strg", "↵"]);
+    expect(await caps(page, "Abbrechen")).toEqual(["Esc"]);
     const shape = await page.locator(".k2-row", { hasText: "Suchen" }).evaluate((row) => {
       const kbd = row.querySelector(".k2-kbd");
       const cap = row.querySelector(".k2-kbd-key");
@@ -91,9 +92,8 @@ test("a menu entry with keys shows its shortcut as keycaps after its words", asy
     await page.getByRole("button", { name: "Aktionen" }).click();
     const entry = page.getByRole("menuitem", { name: /Duplizieren/ });
     await entry.waitFor({ state: "visible" });
-    const keys = await entry.locator(".k2-kbd-key").allTextContents();
     // the page names no keyboard: the other keyboards' caps, whatever the browser runs on
-    expect(keys).toEqual(["Strg", "D"]);
+    expect(await entry.locator(".k2-kbd-key:visible").allTextContents()).toEqual(["Strg", "D"]);
     const order = await entry.evaluate((item) => {
       const label = item.querySelector(".k2-mi-label")?.getBoundingClientRect();
       const kbd = item.querySelector(".k2-kbd")?.getBoundingClientRect();
@@ -118,25 +118,33 @@ for (const width of [1440, 390])
     }, width);
   });
 
-// An island renders again over the server's markup (it does not hydrate): its first render must show the caps the server
-// sent. The keyboard comes from the request (a provider on the server, <html data-k2-keyboard> in the island), never
-// from the browser, so a Mac browser on a page that names no keyboard shows the same caps on both passes too.
+// The markup is the same on every device; `keyboardPlatformScript` in the head names an Apple device on <html> before the
+// first paint, and CSS shows that keyboard's caps. An island renders again over the server's markup (it does not
+// hydrate): its first render shows what the server sent, in a Mac browser too, and the keys are heard once.
 const everyCap = (page: Page) =>
   page.evaluate(() =>
     [...document.querySelectorAll(".k2-row")].map((row) => ({
       row: row.querySelector(".k2-row-title")?.textContent,
-      caps: [...row.querySelectorAll(".k2-kbd-key")].map((cap) => {
-        const box = cap.getBoundingClientRect();
-        return { text: cap.textContent, left: box.left, top: box.top, width: box.width, height: box.height };
-      }),
-      name: row.querySelector(".k2-kbd-name")?.textContent,
+      caps: [...row.querySelectorAll(".k2-kbd-key")]
+        .filter((cap) => cap.getClientRects().length > 0)
+        .map((cap) => {
+          const box = cap.getBoundingClientRect();
+          return { text: cap.textContent, left: box.left, top: box.top, width: box.width, height: box.height };
+        }),
+      // what assistive technology hears: only names that are rendered
+      heard: [...row.querySelectorAll(".k2-kbd-name")].filter((name) => name.getClientRects().length > 0).map((name) => name.textContent),
     })),
   );
 for (const scene of [
-  { name: "a request from an Apple keyboard", server: () => appleMarkup, html: ' data-k2-keyboard="apple"', command: ["⇧", "⌘", "P"] },
-  { name: "a page that names no keyboard", server: () => markup, html: "", command: ["Strg", "Umschalt", "P"] },
+  {
+    name: "a Mac with the keyboard script",
+    head: `<script>${keyboardPlatformScript}</script>`,
+    caps: ["⇧", "⌘", "P"],
+    heard: "Umschalttaste Befehlstaste P",
+  },
+  { name: "a Mac on a page without the script", head: "", caps: ["Strg", "Umschalt", "P"], heard: "Steuerung Umschalttaste P" },
 ])
-  test(`${scene.name}: the island's first render shows the server's caps, in a Mac browser too`, async () => {
+  test(`${scene.name}: the island's first render shows the server's caps, heard once`, async () => {
     const page = await browser.newPage({
       viewport: { width: 1440, height: 900 },
       userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15",
@@ -144,20 +152,24 @@ for (const scene of [
     page.setDefaultTimeout(2000);
     const errors = pageErrors(page);
     try {
-      await page.setContent(
-        `<!doctype html><html lang="de"${scene.html}><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${scene.server()}</div></body></html>`,
-      );
-      await settled(page);
-      // a Mac browser, before the island's code runs: what a detection in the browser would read
-      // (an init script does not reach a document written with setContent)
-      await page.evaluate(() => Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel", configurable: true }));
+      // a Mac before any script of the page runs: what the keyboard script, and any detection in the browser, reads
+      await page.addInitScript(() => {
+        Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel", configurable: true });
+        if ("userAgentData" in Navigator.prototype)
+          Object.defineProperty(Navigator.prototype, "userAgentData", { get: () => ({ platform: "macOS" }), configurable: true });
+      });
+      await page.route("https://kbd.test/", (route) => route.fulfill({ contentType: "text/html", body: pageHtml(scene.head) }));
+      await page.goto("https://kbd.test/");
       expect(await page.evaluate(() => navigator.platform)).toBe("MacIntel");
+      await settled(page);
       const server = await everyCap(page);
       await page.addScriptTag({ content: bundle });
       await page.waitForFunction(() => window.__mounted === true);
       await settled(page);
       const island = await everyCap(page);
-      expect(server.find((row) => row.row === "Befehle")?.caps.map((cap) => cap.text)).toEqual(scene.command);
+      const commands = server.find((row) => row.row === "Befehle");
+      expect(commands?.caps.map((cap) => cap.text)).toEqual(scene.caps);
+      expect(commands?.heard).toEqual([scene.heard]);
       expect(island).toEqual(server);
       expect(errors).toEqual([]);
     } finally {

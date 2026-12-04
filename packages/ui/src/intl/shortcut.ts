@@ -10,6 +10,15 @@ export const keyboardPlatform = (source?: string): KeyboardPlatform =>
   /Mac|iPhone|iPad|iPod/.test(source ?? (typeof navigator === "undefined" ? "" : navigator.platform || navigator.userAgent))
     ? "apple"
     : "other";
+/**
+ * A script for the page's `<head>`, inline and before any stylesheet's content paints, as a theme script runs: on an
+ * Apple device it sets `<html data-k2-keyboard="apple">`, and every `Kbd` shows its Apple caps, before the first paint.
+ * The markup is the same for every device (a `Kbd` holds both keyboards' caps), so a server and a cache never vary by
+ * device. Without the script a page shows the other keyboards' caps.
+ * @example `<head><script>${keyboardPlatformScript}</script>…`
+ */
+export const keyboardPlatformScript =
+  '!function(){var n=navigator,p=n.userAgentData&&n.userAgentData.platform||n.platform||n.userAgent||"";/Mac|iPhone|iPad|iPod|iOS/.test(p)&&document.documentElement.setAttribute("data-k2-keyboard","apple")}()';
 
 export type ShortcutKey = {
   /** What the cap shows: "⌘", "Strg", "K", "↵". */

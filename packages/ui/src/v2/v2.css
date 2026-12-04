@@ -12520,6 +12520,19 @@
   font: var(--k2-t-meta);
   font-weight: 500;
 }
+/* A shortcut whose caps differ by keyboard holds both: the other keyboards' show, and the Apple ones where
+   `keyboardPlatformScript` named an Apple device on <html> before the first paint. The one that does not show is not
+   rendered, so it is not heard either. */
+.k2-ui .k2-kbd-variant {
+  display: contents;
+}
+.k2-ui .k2-kbd-variant[data-k2-kbd-apple],
+.k2-ui .k2-kbd-variant[data-k2-kbd-other]:is([data-k2-keyboard="apple"] *) {
+  display: none;
+}
+.k2-ui .k2-kbd-variant[data-k2-kbd-apple]:is([data-k2-keyboard="apple"] *) {
+  display: contents;
+}
 .k2-ui .k2-kbd-name {
   position: absolute;
   width: 1px;

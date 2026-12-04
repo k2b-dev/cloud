@@ -1787,9 +1787,9 @@ For a button whose only deed is its menu, use `Menu` with words or an
   colour; a hex colour is kept at 3:1, `oklch()` and `var()` stand as
   given, anything else leaves the entry neutral), `meta` (a quiet hint at the end), `keys` (the shortcut as
   keycaps: `menuKeys("mod+d")` is ⌘ D on a Mac, Strg + D elsewhere, and
-  brings the keycaps' code along; the keyboard comes from the request, a
-  `KeyboardPlatformProvider` on the server and `<html data-k2-keyboard>` in
-  an island, never from the browser, else Strg), `description`
+  brings the keycaps' code along; the markup holds both keyboards' caps, and
+  `keyboardPlatformScript` in the page's head shows the Apple ones on an
+  Apple device before the first paint, else Strg), `description`
   (one quiet sentence under the words, such as what a level of access allows or
   why a disabled entry cannot be chosen; the entry grows to two lines), `checked`
   (an entry that toggles; `onClick` flips it, the tick stands at the end),
