@@ -8436,10 +8436,12 @@
 /* a name of two lines (the phone) is measured as lines of whole words, not cut: bar-fold.ts tries the width that a
    fold leaves it, and a word is broken only where no deed is left to fold */
 .k2-ui .k2-ohead-top[data-k2-measuring] > .k2-ohead-name > .k2-record-title {
-  display: block;
-  -webkit-line-clamp: none;
-  line-clamp: none;
+  /* one line more than the phone's two, so a try never lays out a long name whole */
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
   overflow-wrap: normal;
+  /* not the height it keeps from its first drawing (bar-fold.ts sets it on the element) */
+  min-height: 0 !important;
 }
 /* the deeds stand right after what they need beside them, so the room before them is what it takes: no free room
    before the block's deeds, and the line's facts at their least */

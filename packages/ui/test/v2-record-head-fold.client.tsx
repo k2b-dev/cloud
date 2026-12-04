@@ -1,5 +1,5 @@
-import { render } from "solid-js/web";
-import { Button, List, Menu, Pane, RecordHead, Row, Workspace } from "../src/v2";
+import { hydrate, render } from "solid-js/web";
+import { Fixture } from "./v2-record-head-fold.fixture";
 
 declare global {
   interface Window {
@@ -10,50 +10,13 @@ declare global {
     __foldBack?: boolean;
     /** The deeds without a menu of their own: the head and its line each show a "…" of their own for what folds. */
     __foldNoMenu?: boolean;
-    /** The head's height as first laid out, before its deeds are measured and folded. */
-    __headStart?: number;
   }
 }
 
-// A record's head with more deeds than fit beside a long name (src/v2/record-head-fold.browser.test.ts), in a pane whose
-// head scrolls away, so its line folds as well.
+// The head of src/v2/record-head-fold.browser.test.ts: hydrates the server's markup where #root holds it, else draws it.
 const root = document.getElementById("root");
 if (!root) throw new Error("record-head-fold: #root is missing");
-render(
-  () => (
-    <Workspace>
-      <Pane
-        headScrolls
-        detail={window.__foldBack}
-        back={window.__foldBack ? { label: "Alarme", href: "#alarme" } : undefined}
-        label="Alarm"
-        head={
-          <RecordHead
-            mark={{ icon: "alert-triangle", color: "#b45309" }}
-            name={window.__foldName}
-            meta="Gateway · seit 09:12"
-            facts={[{ label: "Stand", value: "offen" }]}
-            actions={
-              <>
-                <Button icon="check">Bestätigen</Button>
-                <Button icon="bell-off">Stummschalten</Button>
-                <Button icon="share">Teilen</Button>
-                <Button icon="pencil">Bearbeiten</Button>
-                {window.__foldNoMenu ? null : <Menu label="Weitere Aktionen" items={[{ label: "Löschen", icon: "trash" }]} />}
-              </>
-            }
-          />
-        }
-      >
-        <List label="Ereignisse">
-          {Array.from({ length: 40 }, (_, index) => (
-            <Row lines={[`Ereignis ${index + 1}`, "Gateway"]} />
-          ))}
-        </List>
-      </Pane>
-    </Workspace>
-  ),
-  root,
-);
-window.__headStart = document.querySelector(".k2-ohead")?.getBoundingClientRect().height;
+const props = { name: window.__foldName, back: window.__foldBack, noMenu: window.__foldNoMenu };
+if (root.firstElementChild) hydrate(() => <Fixture {...props} />, root);
+else render(() => <Fixture {...props} />, root);
 window.__k2Mounted = true;
