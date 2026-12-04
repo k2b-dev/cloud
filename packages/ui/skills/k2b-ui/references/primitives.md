@@ -284,6 +284,13 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   both mark their foot: while the detail is open, its foot stands fixed.
   The mark is in the server's markup, so nothing moves when the page
   comes alive.
+- `footPhoneOnly`: the `foot` stands on the phone only; a wide screen does
+  not draw it. For a page whose main action stands at the top right of
+  its head on a wide screen: give the head's buttons `wideOnly` and the
+  same buttons to the `foot` with `footPhoneOnly` and `footFixed`, so
+  each width shows the action once and assistive technology finds one. CSS alone, so the
+  server's picture is the live one and nothing moves across 768 px.
+  Recipe: `form-head-action.tsx`.
 - children: bands, sections, groups, lists, tables, notices, `Text`.
 
 ### Pane.Split
