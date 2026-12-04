@@ -583,7 +583,6 @@ beforeAll(async () => {
     target: "browser",
     format: "esm",
     conditions: ["browser"],
-    define: { "process.env.NODE_ENV": JSON.stringify("production") },
     plugins: [
       {
         name: "assistant-v2",

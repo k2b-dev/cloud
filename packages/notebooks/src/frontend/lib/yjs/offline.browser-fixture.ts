@@ -57,6 +57,8 @@ export async function startOfflineNotebookFixture() {
   let historyIncomplete = false;
   let authorizationStatus = 200;
   let locked = false;
+  // the names of the files the editor uploaded, in order
+  let uploads: string[] = [];
   const sockets = new Set<ServerWebSocket<{ noteId: string }>>();
   const cursor = "s6t.bm90ZWJvb2tz.1";
   const server = Bun.serve<{ noteId: string }>({
@@ -68,6 +70,21 @@ export async function startOfflineNotebookFixture() {
       const url = new URL(request.url);
       const asset = build.outputs.find((output) => url.pathname === `/${output.path.split("/").at(-1)}`);
       if (asset) return new Response(asset);
+      if (request.method === "POST" && url.pathname.endsWith("/attachments")) {
+        const file = (await request.formData()).get("file");
+        if (!(file instanceof File)) return new Response(null, { status: 400 });
+        uploads.push(file.name);
+        return Response.json({
+          id: `Att0${uploads.length}`,
+          kind: file.type.startsWith("image/") ? "image" : "file",
+          filename: file.name,
+          notebookId: "Book01",
+          mimeType: file.type,
+          sizeBytes: file.size,
+          createdBy: "user-1",
+          createdAt: "2020-01-01T00:00:00Z",
+        });
+      }
       if (url.pathname.startsWith("/api/") && !url.pathname.endsWith("/document") && url.pathname !== "/api/notebooks/ws")
         return Response.json({ text: "Saved\n", items: [], nextCursor: null, cursor: null });
       if (url.pathname === "/conflict") {
@@ -217,9 +234,11 @@ export async function startOfflineNotebookFixture() {
       authorizationStatus = 200;
       sessionExpired = false;
       locked = false;
+      uploads = [];
     },
     url: new URL("/app/notebooks/Book01/notes/Note01?mode=write", server.url),
     text: () => doc.getText("codemirror").toString(),
+    uploads: () => uploads,
     stop() {
       server.stop(true);
       doc.destroy();

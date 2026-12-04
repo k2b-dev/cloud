@@ -96,6 +96,28 @@ test("clicking a table cell opens its source at the table start", async () => {
   }
 });
 
+test("an editor without the focus runs no blink of its hidden caret when its selection changes (#5501)", async () => {
+  const page = await browser.newPage({ viewport: { width: 720, height: 900 } });
+  try {
+    await page.goto(server.url.href);
+    const blinks = await page.evaluate(() => {
+      const view = (window as unknown as { rich: import("@codemirror/view").EditorView }).rich;
+      // Each selection change switches the cursor layer's inline animation between cm-blink and cm-blink2.
+      for (const anchor of [1, 2]) view.dispatch({ selection: { anchor } });
+      return {
+        focused: view.hasFocus,
+        endTimes: view.dom
+          .querySelector(".cm-cursorLayer")!
+          .getAnimations()
+          .map((animation) => animation.effect?.getComputedTiming().endTime ?? null),
+      };
+    });
+    expect(blinks).toEqual({ focused: false, endTimes: [] });
+  } finally {
+    await page.close();
+  }
+});
+
 test("the editor table widget bleeds like the Book: flush text, one width for lines and bands, nothing clipped", async () => {
   const page = await browser.newPage({ viewport: { width: 720, height: 900 } });
   try {

@@ -53,7 +53,7 @@ decides.
    line and at most two type styles (font, size, weight). Colour carries
    quiet and state inside them; an accent is colour OR weight, never both.
    Codes (`B-05-1`, `EP-2023`) use the row font
-   and size with tabular figures, units the same size, only quiet, icons
+   and size with proportional figures, units the same size, only quiet, icons
    centred on the text. Table names get free width first, then lose a
    secondary column, then wrap between words: two lines are the aim, a
    longer name wraps and is never cut (look rule 4). Table amounts

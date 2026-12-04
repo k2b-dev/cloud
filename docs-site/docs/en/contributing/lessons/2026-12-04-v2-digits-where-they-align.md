@@ -1,0 +1,6 @@
+### Table cells and counts read "K7M HGT 1 1 8" and "1 2" in Onest
+
+- **What happened:** In `@k2b/ui` v2 every table cell and every count in the sidebar, tabs, section heads and reactions used tabular figures. With Onest a tabular "1" is as wide as a "0", so an article code "K7M HGT 118" read like "K7M HGT 1 1 8", a date "03.11." like "03.1 1." and the counts "10" and "12" like "1 0" and "1 2".
+- **Root cause:** `.k2-table` set `font-variant-numeric: tabular-nums` on the whole table, and the counters set it on themselves. #5225 had moved list rows to proportional figures when Onest came in, but not tables and counters.
+- **Error class:** A typographic default set on a whole container instead of on the part that needs it: tabular figures belong to digits that line up in a column, and the gap they leave only shows with some fonts.
+- **Guard:** `packages/ui/src/v2/figures-align.browser.test.ts` loads Onest and checks that a table's text columns and the sidebar, tab and section counts use proportional figures and that its end column stays tabular. It also checks that live counts (sidebar 1 to 999, a tab 1 to 47, a reaction 1 to 47) keep the room of their figures (`--k2-digits`), so the dot, the name, the next tab and the next chip never move. `row-baseline.browser.test.ts` pins a code in a text column to proportional figures.

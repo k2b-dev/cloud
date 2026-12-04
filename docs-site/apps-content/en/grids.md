@@ -338,6 +338,14 @@ not retain it indefinitely.
 
 ### Configure Grids v2 table rules
 
+New Grids v2 tables and uploaded imports have at most **246 fields**, including
+computed fields. The remaining storage columns hold record identity, revision
+and finalization stamps, with one column reserved for type conversions. An
+existing wider table remains readable and can be restored from its own backup.
+Schema edits may keep or reduce its field count, but cannot increase it. A type
+conversion that needs more storage columns than available is refused before
+anything changes; remove fields first.
+
 While `grids.v2_preview` is enabled, the table API exposes its rules at
 `/api/grids/v2/bases/:id/tables/:table/rules`. Read returns
 `{ "id": "entries", "schemaVersion": 3, "rules": {} }` and requires Read
@@ -367,7 +375,10 @@ Rules use the same typed condition trees as the base schema, never SQL:
 
 Each condition tree has at most eight levels and 64 nodes, including numeric
 expressions inside comparisons. Unknown fields and invalid rule shapes
-return HTTP 400. Conditions support comparisons, `empty`, `and`, `or`, `not`
+return HTTP 400. Checks can reference only fields stored in the record, including
+stored formulas and list sums. Reference sums (`refsum`) and formulas calculated
+on read cannot be used in checks; preview and save refuse them with the field
+identifier in the error message. Conditions support comparisons, `empty`, `and`, `or`, `not`
 and `draft`; `draft` requires finalization to be configured. A condition must
 hold on every write path. As in SQLite CHECK constraints, an empty comparison
 result passes; use required fields or an explicit emptiness check to reject it.
@@ -435,6 +446,11 @@ break the reversal rule. Finalize the draft separately to assign its own
 number. A draft cannot be reversed, and an original can have only one reversal.
 Moving a reversal draft to the trash frees the original for a new reversal.
 Restoring that draft fails if another active reversal has already taken its place.
+A page of records (`POST …/records/query`) names both sides of each finalized
+reversal in `reversals`, keyed by record ID: a reversal maps to its original's
+number, and a reversed original maps to its reversal's number. The table view
+shows a finalized reversal as "Reversal of 00209" and its original as
+struck-through "Reversed by 00211", without the number's prefix.
 
 `GET …/records/:record/history` requires Read and remains available after
 deletion. It returns `{ "entries": [...], "next": 42 }`, oldest first, with
@@ -531,7 +547,7 @@ finds no base.
 ### Control record changes
 
 The [Grids v2 trash contract](/en/docs/reference/grids-trash) describes the
-preview's draft-only record trash, base recovery and guarded permanent deletion.
+preview's draft-only record trash, base recovery and guarded removal from trash.
 Removing a record from trash leaves its previous values readable in history.
 Audit-image erasure is a separate retention step: it requires the configured
 period, hold checks and administrator confirmation; expiration alone erases

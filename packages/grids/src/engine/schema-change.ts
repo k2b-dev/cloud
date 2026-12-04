@@ -8,14 +8,16 @@ import {
   SEQUENCES_KEEP,
   searchDdl,
   searchExpr,
+  storedColumns,
   tableDdl,
   tableIndexes,
   tableTriggers,
 } from "./ddl";
 import { formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, scaleOf, stored, type Table } from "./model";
-import { parseSchema } from "./schema";
+import { checkSchemaGrowth, checkTypeChangeCapacity, parseSchema } from "./schema";
 import { type BaseStore, GridsDbError, type Statement } from "./store";
+import { beginTableLifetime } from "./table-lifetimes";
 
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
 const NOW = "(SELECT now FROM grids_context WHERE id = 1)";
@@ -108,6 +110,7 @@ const conversion = (field: string, to: Extract<Field, { type: "integer" | "decim
  */
 export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Plan {
   const next = parseSchema({ ...requested, version: current.version + 1 });
+  checkSchemaGrowth(next, current);
   const before = new Map(current.tables.map((t) => [t.name, t]));
   const after = new Map(next.tables.map((t) => [t.name, t]));
   const steps: SchemaStep[] = [];
@@ -116,6 +119,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
   const recheck: Table[] = [];
   const structural = new Set<string>();
   const ddl: Statement[] = [];
+  const refsumFills: Statement[] = [];
   const backfill: Statement[] = [];
   let destructive = false;
 
@@ -131,6 +135,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
     destructive = true;
     if (old.fields.some((f) => f.type === "refsum")) ddl.push({ sql: `DROP TABLE ${q(`grids_sums_${name}`)}` });
     ddl.push(
+      { sql: `UPDATE grids_table_lifetimes SET last_audit_id = ${AUDIT_ID} - 1 WHERE name = ? AND last_audit_id IS NULL`, params: [name] },
       { sql: `DROP TABLE ${q(name)}` },
       // The table's running numbers go with it. Finalised records block the removal above, so these numbers name
       // nothing issued; the guard against deleting them steps aside for this one statement of the change.
@@ -147,7 +152,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
     if (!old) {
       steps.push({ kind: "add_table", table: name });
       structural.add(name);
-      ddl.push({ sql: tableDdl(t) });
+      ddl.push(beginTableLifetime(name, AUDIT_ID), { sql: tableDdl(t) });
       const refsums = t.fields.filter((f) => f.type === "refsum");
       if (refsums.length)
         ddl.push({
@@ -159,6 +164,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
     const was = fieldsOf(old);
     const is = fieldsOf(t);
     const T = q(name);
+    let columns = storedColumns(old).length;
     for (const [fname, f] of was) {
       if (is.has(fname)) continue;
       if (f.type === "reference") throw new GridsDbError(`removing the reference field ${fname} is not available yet`, "schema");
@@ -167,15 +173,22 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
       touches.push({ table: name, field: fname });
       destructive = true;
       if (f.type === "refsum") ddl.push(...dropSideColumn(old, t, fname));
-      else if (stored(old, f)) ddl.push({ sql: `ALTER TABLE ${T} DROP COLUMN ${q(fname)}` });
+      else if (stored(old, f)) {
+        ddl.push({ sql: `ALTER TABLE ${T} DROP COLUMN ${q(fname)}` });
+        columns--;
+      }
     }
     for (const [fname, f] of is) {
       const prev = was.get(fname);
       if (!prev) {
         steps.push({ kind: "add_field", table: name, field: fname });
         structural.add(name);
-        if (f.type === "refsum") ddl.push(...addSideColumn(old, t, f));
-        else if (stored(t, f)) {
+        if (f.type === "refsum") {
+          const side = addSideColumn(old, t, f);
+          ddl.push(...side.ddl);
+          refsumFills.push(side.fill);
+        } else if (stored(t, f)) {
+          columns++;
           ddl.push({ sql: `ALTER TABLE ${T} ADD COLUMN ${columnDef(f, t)}` });
           if (computed(t, f)) {
             touches.push({ table: name, field: fname });
@@ -185,6 +198,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
         continue;
       }
       if (prev.type !== f.type) {
+        checkTypeChangeCapacity(old, columns);
         if (prev.type !== "text" || (f.type !== "integer" && f.type !== "decimal"))
           throw new GridsDbError(`changing ${fname} from ${prev.type} to ${f.type} is not available yet`, "schema");
         if (prev.unique) throw new GridsDbError(`${fname} is unique; it cannot change its type`, "schema");
@@ -237,7 +251,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
     if (!sameShape(old.rules, t.rules)) steps.push({ kind: "edit_rules", table: name });
     if (!sameShape({ ...old, fields: [], rules: {} }, { ...t, fields: [], rules: {} }) || !sameShape([...was.keys()], [...is.keys()]))
       steps.push({ kind: "edit_table", table: name });
-    recheck.push(t);
+    if (!sameShape(old.fields, t.fields) || !sameShape(old.rules, t.rules)) recheck.push(t);
   }
 
   // Generated objects: drop what differs or goes, create what differs or comes.
@@ -272,7 +286,8 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
       }
     }
   }
-  const statements = [...drops, ...ddl, ...backfill, ...searches, ...indexes, ...triggers];
+  // Keep refsum fills ahead of other backfills, as when they ran within the DDL phase.
+  const statements = [...drops, ...ddl, ...refsumFills, ...backfill, ...searches, ...indexes, ...triggers];
   if (statements.length > MAX_STATEMENTS) throw new GridsDbError("too many changes for one step; save them in parts", "schema");
   return { next, steps, destructive, touches, retypes, recheck, statements };
 }
@@ -299,15 +314,20 @@ function backfillOf(t: Table, f: Field): Statement {
 }
 
 const sideTable = (t: Table) => q(`grids_sums_${t.name}`);
-function addSideColumn(old: Table, t: Table, f: Extract<Field, { type: "refsum" }>): Statement[] {
-  const fill = `UPDATE ${sideTable(t)} SET ${q(f.name)} = coalesce((SELECT sum(c.${q(f.of)}) FROM ${q(f.table)} c WHERE c.${q(f.ref)} = ${sideTable(t)}.id), 0)`;
+function addSideColumn(old: Table, t: Table, f: Extract<Field, { type: "refsum" }>): { ddl: Statement[]; fill: Statement } {
+  // The source table can be added later in this change: fill only after all DDL has run.
+  const fill = {
+    sql: `UPDATE ${sideTable(t)} SET ${q(f.name)} = coalesce((SELECT sum(c.${q(f.of)}) FROM ${q(f.table)} c WHERE c.${q(f.ref)} = ${sideTable(t)}.id), 0)`,
+  };
   if (old.fields.some((x) => x.type === "refsum"))
-    return [{ sql: `ALTER TABLE ${sideTable(t)} ADD COLUMN ${q(f.name)} INTEGER NOT NULL DEFAULT 0` }, { sql: fill }];
-  return [
-    { sql: `CREATE TABLE ${sideTable(t)} (id INTEGER PRIMARY KEY, ${q(f.name)} INTEGER NOT NULL DEFAULT 0) STRICT` },
-    { sql: `INSERT INTO ${sideTable(t)} (id) SELECT id FROM ${q(t.name)}` },
-    { sql: fill },
-  ];
+    return { ddl: [{ sql: `ALTER TABLE ${sideTable(t)} ADD COLUMN ${q(f.name)} INTEGER NOT NULL DEFAULT 0` }], fill };
+  return {
+    ddl: [
+      { sql: `CREATE TABLE ${sideTable(t)} (id INTEGER PRIMARY KEY, ${q(f.name)} INTEGER NOT NULL DEFAULT 0) STRICT` },
+      { sql: `INSERT INTO ${sideTable(t)} (id) SELECT id FROM ${q(t.name)}` },
+    ],
+    fill,
+  };
 }
 function dropSideColumn(old: Table, t: Table, field: string): Statement[] {
   return t.fields.some((x) => x.type === "refsum")

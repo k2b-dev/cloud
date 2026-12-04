@@ -5,6 +5,7 @@ import { entryPage, homePage, settingsPage } from "./bases/page";
 import configPage from "./config/page";
 import recordPage from "./record/page";
 import tablePage from "./table/page";
+import { basesTrashPage, recordsTrashPage } from "./trash/page";
 
 /**
  * The pages of Grids v2, mounted at `GRIDS_V2_BASE` (`/app/grids/v2`) before the old Grids pages. While the admin
@@ -17,6 +18,8 @@ export const v2PageRoutes = new Hono<AuthContext>()
     await next();
   })
   .get("/", auth.requireRole("user", ssr.access), ...entryPage)
+  .get("/papierkorb", auth.requireRole("user", ssr.access), ...basesTrashPage)
+  .get("/:baseId/-/papierkorb", auth.requireRole("user", ssr.access), ...recordsTrashPage)
   // a base's own addresses before its tables' (`/:baseId/:tableId`)
   .get("/:baseId/einstellungen", auth.requireRole("user", ssr.access), ...settingsPage)
   .get("/:baseId/einstellungen/:tab", auth.requireRole("user", ssr.access), ...settingsPage)

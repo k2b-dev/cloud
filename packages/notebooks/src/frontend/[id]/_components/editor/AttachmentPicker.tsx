@@ -5,8 +5,9 @@
  * type and drives whether the markdown insertion is `![...]()` (block
  * image) or `[...]()` (inline file pill).
  *
- * Its dropzone takes dropped files, and a click on it chooses files from
- * this device or from a Cloud app (`chooseFiles`).
+ * Its place to drop files (`FileDrop`) takes dropped and pasted files, and
+ * its button chooses files from this device or from a Cloud app
+ * (`chooseFiles`).
  *
  * Selecting (upload OR pick) dispatches `EDITOR_INSERT_ATTACHMENT_EVENT`
  * with {id, kind, filename}. The editor listens, inserts at cursor.
@@ -15,8 +16,8 @@
 import { chooseFiles } from "@k2b/cloud/browser/files";
 import { fileIcons } from "@k2b/stdlib";
 import { mutation, query } from "@k2b/stdlib/solid";
-import { FileDropzone, useLocale } from "@k2b/ui";
-import { Button, Canvas, Dialog, Failed, Notice, Row, Section } from "@k2b/ui/v2";
+import { useLocale } from "@k2b/ui";
+import { Button, Dialog, Failed, FileDrop, Notice, Row, Section } from "@k2b/ui/v2";
 import { createSignal, For, onCleanup, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { openV2Dialog } from "../../../lib/open-v2-dialog";
@@ -113,22 +114,15 @@ const AttachmentPicker = (props: Props) => {
       }}
       foot={<Button onClick={finish}>{t().cancel}</Button>}
     >
-      {/* k2b-ui gap: no v2 drop area for files of any kind (ImageInput takes one image). The v1 dropzone stays, drawn
-          in a Canvas on the dialog's text edge (note.port.css). */}
-      <Canvas label={t().attachmentDropTitle}>
-        <div class="nb-attach-drop">
-          <FileDropzone
-            title={t().attachmentDropTitle}
-            subtitle={t().attachmentDropSubtitle}
-            hint={t().attachmentLimit}
-            busy={upload.loading()}
-            // A click chooses from this device or from a Cloud app; either way the files take the upload path below.
-            // No `maxBytes`: a notebook has no attachment count and its size limit is per file, so there is no total.
-            choose={() => chooseFiles({ multiple: true })}
-            onDrop={handleFiles}
-          />
-        </div>
-      </Canvas>
+      {/* Its button chooses from this device or from a Cloud app; dropped, pasted and chosen files take the upload path
+          below. No `maxBytes`: a notebook has no attachment count and its size limit is per file, so there is no total.
+          While files upload, the hint says so and the place takes no more. */}
+      <FileDrop
+        onFiles={handleFiles}
+        choose={() => chooseFiles({ multiple: true })}
+        hint={upload.loading() ? t().uploadingAttachments : t().attachmentLimit}
+        disabled={upload.loading()}
+      />
 
       <Show when={upload.error()?.message ?? upload.data()?.error}>{(error) => <Notice tone="bad">{error()}</Notice>}</Show>
 
@@ -140,7 +134,9 @@ const AttachmentPicker = (props: Props) => {
       <Show when={(list.data() ?? []).length > 0}>
         <Section title={t().reuseExisting} level={3}>
           <For each={list.data() ?? []}>
-            {(att) => <Row lines={[att.filename]} icon={fileIcon(att)} time={formatBytes(att.sizeBytes)} onOpen={() => pick(att)} />}
+            {(att) => (
+              <Row lines={[att.filename]} icon={fileIcon(att)} time={formatBytes(att.sizeBytes, locale())} onOpen={() => pick(att)} />
+            )}
           </For>
         </Section>
       </Show>
