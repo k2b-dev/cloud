@@ -34,10 +34,12 @@ for (const width of [1440, 1024, 390])
         all.map((chip) => {
           const emoji = chip.querySelector(".k2-reaction-emoji")!.getBoundingClientRect();
           const count = chip.querySelector(".k2-reaction-count")!;
-          return { gap: count.getBoundingClientRect().left - emoji.right, figures: getComputedStyle(count).fontVariantNumeric };
+          const look = getComputedStyle(count);
+          return { gap: count.getBoundingClientRect().left - emoji.right, figures: look.fontVariantNumeric, least: look.minWidth };
         }),
       );
-      expect(spacing).toEqual(Array.from({ length: 3 }, () => ({ gap: 4, figures: "tabular-nums" })));
+      // proportional figures ("12", not "1 2") in the room of at least one figure, so 1 to 2 keeps the chip's width
+      expect(spacing).toEqual(Array.from({ length: 3 }, () => ({ gap: 4, figures: "normal", least: expect.stringMatching(/px$/) })));
       // the first chip stands on the text edge of its column, as the comment above it
       const edges = await page.evaluate(() => {
         const words = document.querySelector<HTMLElement>(".k2-sec > .k2-text")!;

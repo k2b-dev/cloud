@@ -1805,7 +1805,6 @@
   margin-left: auto;
   flex: none;
   color: var(--k2-text);
-  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .k2-ui .k2-cell-value {
@@ -2339,7 +2338,6 @@
 }
 .k2-ui .k2-sh > .k2-sh-count {
   color: var(--k2-subtle);
-  font-variant-numeric: tabular-nums;
 }
 /* a quiet note after the count (Section meta), such as the day of a day list; it gives way first, cut with "…" */
 .k2-ui .k2-sh > .k2-sh-meta {
@@ -3357,7 +3355,6 @@
 /* separate borders, so a row of 40 px is 40 px with its line, as in the large table of the mockup */
 .k2-ui .k2-table {
   width: 100%;
-  font-variant-numeric: tabular-nums;
   border-collapse: separate;
   border-spacing: 0;
   table-layout: fixed;
@@ -3425,8 +3422,11 @@
 .k2-ui .k2-table td:last-child {
   padding-right: var(--k2-edge);
 }
+/* A column at the end holds amounts, counts and sums: its figures line up, one width each. Every other cell keeps
+   proportional figures, so a name, a number such as "K7M HGT 118" or a date such as "03.11." reads without gaps. */
 .k2-ui .k2-table [data-align="end"] {
   text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 .k2-ui .k2-table tr:last-child td {
   border-bottom: 0;
@@ -3456,7 +3456,6 @@
 }
 .k2-ui .k2-list-group-count {
   font: var(--k2-t-meta);
-  font-variant-numeric: tabular-nums;
   color: var(--k2-subtle);
 }
 /* Fixed row geometry is shared by the table and list virtualizer; spacers never inherit a table cell's padding. */
@@ -5243,10 +5242,10 @@
   /* its own room, never more than its place: faces of 20 px, each over the one before by 2 px, and only when people
      are left over the room of its widest count at its end: 6 px and its signs (--k2-avs-rest, from the server, half a
      sign more for the "+"), in the count's own font, so "+1" and "+999" each fit and the width is the same before and
-     after the page comes alive; the faces it can hold whole decide how many stand (below) */
+     after the page comes alive (its proportional figures are each at most 1ch wide); the faces it can hold whole
+     decide how many stand (below) */
   container: k2-avs / inline-size;
   font: var(--k2-t-meta);
-  font-variant-numeric: tabular-nums;
   --k2-avs-room: calc(var(--k2-avs-rest) * 1ch + min(6px, var(--k2-avs-rest) * 6px));
   box-sizing: border-box;
   padding-inline-end: var(--k2-avs-room);
@@ -7053,11 +7052,14 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-/* the count speaks in the entry's size, quiet and in tabular figures, never in its weight */
+/* The count speaks in the entry's size, quiet and in proportional figures ("12", not "1 2"), never in its weight. It
+   stands at the end in the room of two figures, so a count that changes live (1 to 2, 9 to 10, 11 to 12) never moves
+   the dot beside it or the cut of the name. */
 .k2-ui .k2-ni-count {
+  min-width: 2ch;
+  text-align: end;
   font: var(--k2-t-row);
   color: var(--k2-subtle);
-  font-variant-numeric: tabular-nums;
 }
 .k2-ui .k2-ni[data-hint] {
   display: grid;
@@ -7389,6 +7391,7 @@
   .k2-ui .k2-ni > :is(.k2-ni-name, .k2-ni-count) {
     position: absolute;
     width: 1px;
+    min-width: 0;
     height: 1px;
     margin: 0;
     overflow: hidden;
@@ -7424,6 +7427,7 @@
     top: 8px;
     inset-inline-end: 8px;
     width: 6px;
+    min-width: 0;
     height: 6px;
     border-radius: var(--k2-r-round);
     background: var(--k2-subtle);
@@ -7649,7 +7653,6 @@
 .k2-ui .k2-tab-count {
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
-  font-variant-numeric: tabular-nums;
 }
 .k2-ui .k2-tab[aria-current] {
   color: var(--k2-text);
@@ -9808,7 +9811,6 @@
   border-radius: var(--k2-r-control);
   background: none;
   font: var(--k2-t-row);
-  font-variant-numeric: tabular-nums;
   color: var(--k2-text-2);
   cursor: default;
   outline: none;
@@ -10904,7 +10906,8 @@
 }
 
 /* Reactions: a chip per emoji with its count, closer than a word chip; the "+" is framed and round like them, one
-   height for all; they wrap in a narrow place. Emoji and count stand 4 px apart; digits use tabular figures. The quick
+   height for all; they wrap in a narrow place. Emoji and count stand 4 px apart. The count has proportional figures in
+   the room of at least one figure, so a count that changes live from 1 to 2 keeps its chip's width. The quick
    choices stand in a grid of six. */
 .k2-ui .k2-reactions {
   display: flex;
@@ -10922,7 +10925,9 @@
   margin-inline-end: 4px;
 }
 .k2-ui .k2-reaction-count {
-  font-variant-numeric: tabular-nums;
+  display: inline-block;
+  min-width: 1ch;
+  text-align: center;
 }
 .k2-ui .k2-reactions > .k2-chip[data-kind="control"] {
   padding: 0 8px;
@@ -11872,7 +11877,6 @@
 .k2-ui .k2-es-code {
   font: 600 280px/1 var(--k2-font);
   letter-spacing: -0.045em;
-  font-variant-numeric: tabular-nums;
   color: transparent;
   -webkit-text-stroke: 1px var(--k2-n300);
   margin: 0 0 4px;

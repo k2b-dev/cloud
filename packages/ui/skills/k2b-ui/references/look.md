@@ -183,7 +183,11 @@ never a picture as decoration.
   meta.
 
 Red only for failure. A column of numbers stands right-aligned in tabular
-figures.
+figures (a `Table` column with `align: "end"`, a row's end, a total), so its
+digits line up. Everything else keeps proportional figures: names, numbers
+such as "K7M HGT 118", dates in a text column ("03.11.") and counts that
+stand alone (in the sidebar, tabs, section heads, reactions). With Onest a
+tabular "1" leaves a gap that reads as a space.
 
 ### 4. Rows keep one height
 
