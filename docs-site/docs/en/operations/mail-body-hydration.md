@@ -64,6 +64,10 @@ Changes to rights or folder selection without a hydration request take effect
 by the next recheck. The minute recovery scheduler republishes active passes while
 preserving their progress. Explicit requests for a single body still address
 that message directly.
+Direct IMAP body requests include that target independently and fill the source
+batch from at most twenty pending bodies, built from bounded queue-index prefixes
+before checking their folder and attempts. A sparse prefix can load only the
+requested body; the mailbox cursor continues reaching older pending bodies.
 
 A body that has already failed or returned no source waits for a subsequent
 scheduled pass instead of retrying continuously. A message has at most five

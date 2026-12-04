@@ -1782,6 +1782,27 @@ suite("mail provider lease fairness", () => {
     }
   });
 
+  test.each([1, 20])("a direct hydration batch of %s bodies keeps its SQL cost pinned", async (count) => {
+    const mailbox = await connect(`direct-hydration-sql-${count}`);
+    await deliverAndSync(mailbox, count, `direct-hydration-sql-${count}`);
+    const [target] = await sql<{ id: string }[]>`SELECT id FROM mail.message_contents
+      WHERE mailbox_id = ${mailbox.mailboxId}::uuid ORDER BY internal_date, id DESC LIMIT 1`;
+    if (!target) throw new Error("Missing direct hydration target");
+    const meter = await meterSql();
+    try {
+      const statements = await meter.during(async () => {
+        expect(await hydrateMessageBatch({ input: { messageId: target.id }, heartbeat: async () => {}, resubmit: () => {} })).toEqual({
+          hydrated: true,
+        });
+      });
+      console.info("IMAP_DIRECT_HYDRATION_STATEMENTS", count, statements.length);
+      expect(statements).toHaveLength(count === 1 ? 57 : 931);
+      expect(consumedPerBatch.at(-1)?.count, "the direct request fills its bounded batch").toBe(count);
+    } finally {
+      await meter.close();
+    }
+  });
+
   test("a first-attempt body keeps the lease ahead of a sync arriving one second later, and yields after one body", async () => {
     const mailbox = await connect("body-not-background");
     await deliverAndSync(mailbox, 21, "fresh-bodies");
