@@ -2095,6 +2095,15 @@
 .k2-ui .k2-tile[data-color] > .k2-tile-preview > .k2-icon {
   color: color-mix(in srgb, var(--k2-c) 85%, var(--k2-ink-mix));
 }
+/* ways to start that each show only a sign (mockup grids-v2-templates-board v5): the sign alone, 30 px in the middle of a
+   lower preview, 84 px; the name stands without a second sign beside it. 64 px with a 24 px sign on the phone */
+.k2-ui .k2-tiles[data-signs] > .k2-tile > .k2-tile-preview {
+  height: 84px;
+  padding: 0;
+}
+.k2-ui .k2-tiles[data-signs] > .k2-tile > .k2-tile-preview > .k2-icon {
+  font-size: 30px;
+}
 /* a start card's line says what the way makes, such as a template's tables: it wraps, never cut; the cards of a row
    keep one height, the grid's */
 .k2-ui .k2-tiles[data-variant="card"] > .k2-tile[data-preview] .k2-tile-meta {
@@ -2112,6 +2121,13 @@
   }
   .k2-ui .k2-tiles[data-variant="card"] > .k2-tile[data-preview] > .k2-tile-preview {
     margin: -10px -10px 0;
+  }
+  .k2-ui .k2-tiles[data-signs] > .k2-tile > .k2-tile-preview {
+    height: 64px;
+    padding: 0;
+  }
+  .k2-ui .k2-tiles[data-signs] > .k2-tile > .k2-tile-preview > .k2-icon {
+    font-size: 24px;
   }
   .k2-ui .k2-tiles[data-variant="card"] > .k2-tile[data-preview] > .k2-tile-top {
     gap: 8px;

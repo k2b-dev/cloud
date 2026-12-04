@@ -443,7 +443,10 @@ the card's colour), `preview` (a glance of what it holds across its top,
 112 px, 84 px on the phone: `{ table: { columns, rows } }` as a small
 table of words (a column `{ label, align: "end" }` for amounts), two columns on the phone, `{ page: { title, text? } }`, or
 `{ icon }` for a thing that holds nothing yet, on a tint of the tile's
-`color` in its ink when it has one (a template), neutral without; it is a picture, the card
+`color` in its ink when it has one (a template), neutral without; when every
+card of the grid shows only a sign (ways to start: empty and templates),
+the preview is 84 px (64 px on the phone) and the name stands without a
+second mark; it is a picture, the card
 keeps its name; a card with a `preview` wraps its `meta` instead of cutting it; keep its values short, about 12 characters a cell, so
 nothing is cut at 1440 or on the phone: leave out what does not fit; the
 phone shows a table's first two columns, so an amount comes second). The whole card opens its `href`. `create` adds the last
