@@ -230,7 +230,7 @@ export default function SpaceScreen(props: SpaceScreenProps) {
   const spaceMenu = (): MenuEntry[] => [
     { label: t.spaceSettings, icon: "settings", href: `${spaceHref}/settings` },
     // Head rule (29.11.): no search field in a head; the Space's search is the Cloud search scoped to it, here and ⌘ ⇧ K.
-    { label: t.searchInSpace({ space: state.space.name }), icon: "search", meta: "⌘ ⇧ K", onClick: () => void searchSpace() },
+    { label: t.searchInSpace({ space: state.space.name }), icon: "search", keys: "⌘ ⇧ K", onClick: () => void searchSpace() },
     // The ways to create, from a template too, that the head's create menu held before the head rule; New task itself
     // stands at the top of the sidebar.
     ...(state.canWrite ? (["separator", ...createEntries(), "separator"] satisfies MenuEntry[]) : []),

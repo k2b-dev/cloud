@@ -4,6 +4,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  createUniqueId,
   DEV,
   For,
   type JSX,
@@ -24,6 +25,7 @@ import { useOverlayMessages } from "./overlay-messages";
 import { PageLayer } from "./page-layer";
 import { usePhone } from "./phone";
 import { safeProps } from "./safe-props";
+import { useToast } from "./toast";
 import type { OnNavigate } from "./types";
 
 /**
@@ -57,13 +59,19 @@ export type MenuItem = {
   danger?: boolean;
   /** The entry cannot be chosen now: dimmed, and focus passes over it. */
   disabled?: boolean;
-  /** A quiet hint at the end, such as the key that does the same ("⌘ D"). */
+  /** A quiet note at the end, such as a count; the keys that do the same go in `keys`. */
   meta?: string;
   /**
-   * The key that runs the entry while the focus is in the thing the menu belongs to (a `Table` row's menu), as
-   * `KeyboardEvent.key` names it, such as "F2" or "Delete"; name it in `meta` too ("Entf"). Only a named key without
+   * The keys that do the same, as a quiet hint at the end, such as "F2", "Entf" or "⌘ D". A touch screen without a
+   * pointer that hovers has no keyboard to speak of, so the hint is not drawn there.
+   */
+  keys?: string;
+  /**
+   * The key that runs the entry while the thing the menu belongs to has the focus (a `Table` row's link, or the row),
+   * as `KeyboardEvent.key` names it, such as "F2" or "Delete"; name it in `keys` too ("Entf"). Only a named key without
    * Ctrl, Alt, Cmd or Shift, never one that moves or opens (arrows, Home, End, Page Up and Down, Enter, Tab, Escape) nor
-   * a letter, which stays the page's (such as "U"); not while a field or an editor has the focus. It runs `onClick`.
+   * a letter, which stays the page's (such as "U"). It runs `onClick` once per press, not again while that runs, and a
+   * failure says so in a toast.
    */
   key?: string;
   /**
@@ -168,24 +176,13 @@ const movingKeys = new Set([
   "Escape",
 ]);
 
-/**
- * Internal to @k2b/ui: runs the entry whose `key` was pressed on the thing the entries belong to (see `MenuItem key`);
- * the key does nothing else then.
- */
-export const runEntryKey = (event: KeyboardEvent, entries: readonly MenuEntry[] | undefined) => {
-  if (!entries || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+/** The entry whose `key` was pressed (see `MenuItem key`), or none. */
+const entryForKey = (event: KeyboardEvent, entries: readonly MenuEntry[]) => {
+  if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
   if (event.key.length === 1 || movingKeys.has(event.key)) return;
-  if (
-    event.target instanceof Element &&
-    event.target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false']), [role=menu]")
-  )
-    return;
-  const entry = entries
+  return entries
     .flatMap((each): readonly MenuItem[] => (each === "separator" ? [] : isSection(each) ? each.items : [each]))
     .find((each) => each.key === event.key && !each.disabled && each.onClick);
-  if (!entry) return;
-  event.preventDefault();
-  void entry.onClick?.();
 };
 
 type Variant = "primary" | "secondary" | "ghost" | "text";
@@ -581,9 +578,13 @@ export const EntryFace = (props: { item: MenuItem; lead: boolean; end?: JSX.Elem
           </span>
         )}
       </Show>
-      <Show when={props.item.current ?? props.item.meta}>
+      <Show when={props.item.current ?? props.item.meta ?? props.item.keys}>
         {(meta) => (
-          <span class="k2-mi-meta" data-set={props.item.current ? "" : undefined}>
+          <span
+            class="k2-mi-meta"
+            data-set={props.item.current ? "" : undefined}
+            data-keys={(props.item.current ?? props.item.meta) ? undefined : ""}
+          >
             {meta()}
           </span>
         )}
@@ -964,9 +965,10 @@ export type MenuContextProps = {
  * menu key at the thing. The thing keeps its own element; nothing wraps it.
  */
 const MenuContext = (props: MenuContextProps) => {
-  const level = useMenuLevels();
   const resolved = resolveChildren(() => props.children);
   const element = () => resolved.toArray().find((node): node is HTMLElement => node instanceof HTMLElement);
+  // the thing keeps its look of the pointer over it while its menu is open, so it is clear what the menu is about
+  const level = useMenuLevels(() => ({ onOpenChange: (open: boolean) => element()?.toggleAttribute("data-menu-open", open) }));
   createEffect(() => {
     const area = element();
     if (!area || props.disabled) return;
@@ -983,6 +985,158 @@ const MenuContext = (props: MenuContextProps) => {
         </level.Popup>
       </PageLayer>
     </>
+  );
+};
+
+/** What a field is: it keeps the browser's own menu (cut, paste, spelling) and its keys. */
+const fields = "input, textarea, select, [contenteditable]:not([contenteditable='false'])";
+
+/** Where a row's focus stands: the row itself where it takes the focus, else its link or button that opens it. */
+const focusOf = (row: HTMLElement) => (row.hasAttribute("tabindex") ? row : (row.querySelector<HTMLElement>(".k2-row-open") ?? undefined));
+
+/**
+ * The menu of a table's rows (internal to `Table menu`): one menu and one set of listeners for all rows of a table
+ * and of its phone list, not a menu on each row. A right-click or a long press on a row opens the row's deeds at the
+ * pointer, its "…" (`data-row-deeds`) beside it, Shift+F10 on the row's focus at its "…" (also in WebKit, which sends
+ * no context menu event for it). An entry's `key` runs it there. Only the row's focus takes these keys: a control, a
+ * field or an overlay in a cell keeps its own; a field keeps the browser's menu too. The row whose menu is open carries
+ * `data-menu-open`, and a closing menu gives the focus back to the row's focus.
+ */
+export const RowsMenu = (props: {
+  /** Where the rows stand: the table, and its phone list once it shows. */
+  areas: readonly HTMLElement[];
+  /** The row an element stands in and that row's deeds; none outside a row, or for a row without deeds. */
+  rowOf: (element: Element) => { row: HTMLElement; deeds: readonly MenuEntry[] } | undefined;
+}) => {
+  const t = useOverlayMessages();
+  const toast = useToast();
+  const back = createUniqueId();
+  const [deeds, setDeeds] = createSignal<readonly MenuEntry[]>([]);
+  let aimed: HTMLElement | undefined;
+  let open = false;
+  // the row the event in hand belongs to has deeds (read by core as the area's `disabled`)
+  let ready = false;
+  const level = useMenuLevels(() => ({
+    onOpenChange: (now: boolean) => {
+      open = now;
+      aimed?.toggleAttribute("data-menu-open", now);
+    },
+  }));
+  /** Makes the row of `target` the menu's; false outside a row with deeds and in a field. */
+  const aim = (target: EventTarget | null) => {
+    const found = target instanceof Element && !target.closest(fields) ? props.rowOf(target) : undefined;
+    if (!found) return false;
+    if (found.row !== aimed) {
+      if (aimed) focusOf(aimed)?.removeAttribute("data-deeds-back");
+      aimed?.removeAttribute("data-menu-open");
+      aimed = found.row;
+      focusOf(aimed)?.setAttribute("data-deeds-back", back);
+      if (open) aimed.setAttribute("data-menu-open", "");
+    }
+    setDeeds(found.deeds);
+    return true;
+  };
+  const running = new WeakMap<HTMLElement, Set<string>>();
+  /** As a click in the menu: once at a time, and a failure says so (a Promise marks the row busy while it runs). */
+  const run = (row: HTMLElement, entry: MenuItem, key: string) => {
+    const busy = running.get(row) ?? new Set<string>();
+    if (busy.has(key)) return;
+    const failed = () => void toast(t().deedFailed({ deed: entry.label }), { status: "bad" });
+    let result: unknown;
+    try {
+      result = entry.onClick?.();
+    } catch {
+      return failed();
+    }
+    if (!(result instanceof Promise)) return;
+    busy.add(key);
+    running.set(row, busy);
+    row.setAttribute("data-pending", "");
+    result.catch(failed).finally(() => {
+      busy.delete(key);
+      if (!busy.size) row.removeAttribute("data-pending");
+    });
+  };
+  const keys = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || !(event.target instanceof HTMLElement)) return;
+    const found = props.rowOf(event.target);
+    if (!found || focusOf(found.row) !== event.target) return;
+    if (event.key === "F10" && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
+      // one menu: the browser that sends a context menu event for these keys sends none now
+      event.preventDefault();
+      const dots = found.row.querySelector<HTMLElement>("[data-row-deeds]");
+      // a context menu event that no pointer sent opens the menu at its target, with the focus on the first entry
+      (dots?.getClientRects().length ? dots : event.target).dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+      );
+      return;
+    }
+    const entry = entryForKey(event, found.deeds);
+    if (!entry?.key) return;
+    event.preventDefault();
+    if (!event.repeat) run(found.row, entry, entry.key);
+  };
+  /** The "…": the menu opens below its end, as from the pointer there. */
+  const dots = (event: MouseEvent) => {
+    const button = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-row-deeds]") : null;
+    if (!button) return;
+    const box = button.getBoundingClientRect();
+    const at = { clientX: box.right, clientY: box.bottom, button: 2, pointerType: "mouse" };
+    button.dispatchEvent(new PointerEvent("contextmenu", { bubbles: true, cancelable: true, ...at }));
+  };
+  // a right-click and a finger aim before core's own listeners on the area decide (capture runs first)
+  const press = (event: Event) => {
+    ready = aim(event.target);
+  };
+  const touch = (event: PointerEvent) => {
+    if (event.pointerType !== "mouse") press(event);
+  };
+  createEffect(() => {
+    for (const area of props.areas) {
+      area.addEventListener("contextmenu", press, true);
+      area.addEventListener("pointerdown", touch, true);
+      area.addEventListener("keydown", keys);
+      area.addEventListener("click", dots);
+      const unbind = level.bindContext(area, () => !ready);
+      onCleanup(() => {
+        unbind();
+        area.removeEventListener("contextmenu", press, true);
+        area.removeEventListener("pointerdown", touch, true);
+        area.removeEventListener("keydown", keys);
+        area.removeEventListener("click", dots);
+      });
+    }
+  });
+  onCleanup(() => {
+    if (aimed) focusOf(aimed)?.removeAttribute("data-deeds-back");
+    aimed?.removeAttribute("data-menu-open");
+  });
+  return (
+    <PageLayer from={() => props.areas[0]}>
+      <level.Popup class="k2-menu" data-k2-part="Menu" collisionPadding={edgeRoom} finalFocus={`[data-deeds-back="${back}"]`}>
+        <Entries level={level} entries={deeds()} />
+      </level.Popup>
+    </PageLayer>
+  );
+};
+
+/** The "…" of a row whose menu `RowsMenu` holds: the pointer's only, as a tree place's (no Tab stop, unseen by readers). */
+export const RowDeedsButton = () => {
+  const t = useOverlayMessages();
+  return (
+    <button
+      type="button"
+      class="k2-btn"
+      data-k2-part="Button"
+      data-variant="ghost"
+      data-icon-only=""
+      data-row-deeds=""
+      title={t().moreActions}
+      tabindex={-1}
+      aria-hidden="true"
+    >
+      <Icon name="dots" />
+    </button>
   );
 };
 
