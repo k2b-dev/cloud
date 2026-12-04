@@ -2,7 +2,7 @@ import { sql } from "@k2b/cloud";
 import { hasPermission, lockAccessMutationAuthority } from "@k2b/cloud/server";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { GridsBase } from "../engine/base";
-import type { BaseSchema, Table } from "../engine/model";
+import type { BaseSchema, Table, TableRules } from "../engine/model";
 import { applySchema, previewSchema, type SchemaPreview, type SchemaStep, schemaVersions } from "../engine/schema-change";
 import { GridsDbError } from "../engine/store";
 import type { Field as UiField } from "../frontend/v2/model";
@@ -45,24 +45,27 @@ export type V2SchemaVersion = {
 /** `clearFailing`: values a type change cannot convert become empty (the dialog's "leeren"). */
 export type FieldsChange = { version: number; fields: UiField[]; clearFailing?: boolean };
 export type FieldsPreview = { issues: MapIssue[]; preview: SchemaPreview | null };
+export type V2TableRules = { id: string; schemaVersion: number; rules: TableRules };
+export type RulesChange = { version: number; rules: TableRules };
 
 /** Versions shown per table; the history in the base is longer. */
 const VERSIONS = 50;
 
 /** Who changes the schema, as the engine stores it. */
-const engineActor = (caller: BaseCaller) => ({ id: actorIdOf(caller.accessSubject) });
+const engineActor = (caller: BaseCaller) => ({ id: actorIdOf(caller.actor) });
 
 /** Engine refusals as answers: what the caller can resolve is a conflict, what the base cannot do now is unavailable. */
 const refused = (error: unknown): Result<never> => {
   if (!(error instanceof GridsDbError)) throw error;
   switch (error.code) {
     case "changed":
-      return fail(err.conflict("The fields changed in the meantime. Reload and try again."));
+      return fail(err.conflict("The table configuration changed in the meantime. Reload and try again."));
     case "schema":
       return fail(err.badInput(error.message.replace(/^invalid schema: /, "")));
     case "blocked":
     case "conversion":
     case "schema_rows":
+    case "trash_schema":
     case "unique":
     case "schema_empty":
       return fail({ code: `SCHEMA_${error.code.toUpperCase()}`, message: error.message, status: 409 });
@@ -127,6 +130,45 @@ export const tableConfig = async (baseId: string, table: string, caller: BaseCal
   } catch (error) {
     return refused(error);
   }
+};
+
+/** Rules use stable field identifiers and typed condition trees; reading requires Read. */
+export const tableRules = async (baseId: string, table: string, caller: BaseCaller): Promise<Result<V2TableRules>> => {
+  const opened = await openBase(baseId, caller, "read");
+  if (!opened.ok) return opened;
+  const t = tableOf(opened.data, table);
+  return t ? ok({ id: t.name, schemaVersion: opened.data.schema.version, rules: t.rules }) : fail(err.notFound("Table"));
+};
+
+const withRules = (schema: BaseSchema, table: string, rules: TableRules): Result<BaseSchema> =>
+  schema.tables.some((t) => t.name === table)
+    ? ok({ ...schema, tables: schema.tables.map((t) => (t.name === table ? { ...t, rules } : t)) })
+    : fail(err.notFound("Table"));
+
+/** Preview against stored rows without writes; Manage is required just as for saving the schema. */
+export const previewRules = async (
+  baseId: string,
+  table: string,
+  input: RulesChange,
+  caller: BaseCaller,
+): Promise<Result<SchemaPreview>> => {
+  const opened = await openBase(baseId, caller, "admin");
+  if (!opened.ok) return opened;
+  if (opened.data.schema.version !== input.version) return refused(new GridsDbError("changed", "changed"));
+  const next = withRules(opened.data.schema, table, input.rules);
+  if (!next.ok) return next;
+  try {
+    return ok(await previewSchema(opened.data, next.data));
+  } catch (error) {
+    return refused(error);
+  }
+};
+
+/** Save through the same authority lock, version check, engine transaction and live invalidation as fields. */
+export const changeRules = async (baseId: string, table: string, input: RulesChange, caller: BaseCaller): Promise<Result<V2TableRules>> => {
+  const changed = await change(baseId, caller, input.version, (schema) => withRules(schema, table, input.rules));
+  if (!changed.ok) return changed;
+  return ok({ id: table, schemaVersion: changed.data.schema.version, rules: tableOf(changed.data, table)!.rules });
 };
 
 /** What changing a table's fields would do, read before anything changes; Manage is required. */
@@ -195,7 +237,7 @@ async function change(
     return refused(error);
   } finally {
     // Whatever came of it, every change (also one that removed nothing) leaves the base with one backup.
-    if (attempted) await cleanBaseBackups(baseId);
+    if (attempted) await cleanBaseBackups(baseId, undefined, caller);
   }
 }
 

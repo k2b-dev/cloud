@@ -12,6 +12,7 @@ import {
   type AiWakeupPatch,
   AiWakeupPatchSchema,
 } from "./wakeup-contracts";
+import { storedAlarmCron } from "./wakeup-cron-migration";
 import { type AiWakeupRow, publicAiWakeup, recordAiWakeupEvent } from "./wakeup-store";
 import { prepareAiWakeupTime } from "./wakeup-time";
 
@@ -135,7 +136,7 @@ export const aiWakeups = {
         throw new AiWakeupError("forbidden", "An alarm turn may only postpone its own time.");
       if (snooze && row.snoozes >= AI_WAKEUP_SNOOZE_LIMIT)
         throw new AiWakeupError("snooze_limit", "This alarm has already been postponed three times.");
-      const cron = input.cron === undefined ? row.cron : input.cron;
+      const cron = input.cron === undefined ? storedAlarmCron(row.cron) : input.cron;
       const unchangedTime =
         input.at === undefined && input.cron === undefined && input.endsAt === undefined && (!cron || input.timezone === undefined);
       const time = validatedTime(

@@ -237,15 +237,16 @@ const expectFloating = async (page: Page, app: string, theme: "light" | "dark") 
   expect(found.length).toBeGreaterThan(0);
   for (const one of found) {
     if (theme === "light") {
-      const painted = await page.evaluate((color) => {
+      // the floating bars' surface (the app's colour darkened under white words, C's neutral one for a yellow), and white
+      const painted = await page.evaluate(() => {
         const probe = document.createElement("span");
-        probe.style.color = color;
-        document.body.append(probe);
+        probe.style.color = "var(--k2-bar-bg)";
+        document.querySelector(".k2-floatbar")!.append(probe);
         const value = getComputedStyle(probe).color;
         probe.remove();
         return value;
-      }, app);
-      expect({ app, ground: one.look[0] }).toEqual({ app, ground: painted });
+      });
+      expect({ app, ground: one.look[0], ink: one.look[1] }).toEqual({ app, ground: painted, ink: "rgb(255, 255, 255)" });
     }
     expect({ app, theme, top: Math.round(one.top) }).toEqual({ app, theme, top: Math.round(one.right) });
     expect({ app, theme, radius: one.radius }).toEqual({ app, theme, radius: one.cornerRadius + Math.round(one.right) });
@@ -258,7 +259,7 @@ const expectFloating = async (page: Page, app: string, theme: "light" | "dark") 
     });
   }
 };
-// Notebooks' yellow, a teal and a blue (#0079c9 stands at the turn between black and white ink)
+// Notebooks' yellow, a teal and a blue (#0079c9 once stood at the turn between black and white ink)
 for (const [app, theme] of [
   ["#eab308", "light"],
   ["#0f766e", "light"],
@@ -951,9 +952,14 @@ describe.each(Object.entries(devices))("toolbar active states and keyboard navig
       expect(await first.isVisible()).toBe(false);
       expect(await trigger.getAttribute("aria-expanded")).toBe("false");
       if (name === "desktop") {
+        // a press of the pointer opens it and leaves the focus where it was (keepFocus); a key then walks into it
         await trigger.click();
         await page.evaluate(() => window.toolbarHarness.settle());
-        expect(await first.evaluate((item) => document.activeElement === item)).toBe(true);
+        await first.waitFor();
+        expect(await trigger.evaluate((button) => document.activeElement === button)).toBe(true);
+        await page.keyboard.press("ArrowDown");
+        await page.evaluate(() => window.toolbarHarness.settle());
+        expect(await page.evaluate(() => document.activeElement?.getAttribute("role"))).toBe("menuitemradio");
       }
     } finally {
       await page.context().close();
@@ -998,16 +1004,22 @@ describe.each(Object.entries(devices))("toolbar active states and keyboard navig
       await load(page, "word here");
       if (name === "phone") await caret(page, "word");
       const items = page.locator(".notebooks-editor-toolbar__tools");
+      // each control in sight by its place in the bar (a menu's button is named by its words, not an aria-label)
       const visible = await items.evaluate((toolbar) =>
         Array.from(toolbar.querySelectorAll<HTMLElement>("button, a[href], input, select, textarea, [tabindex]"))
-          .filter((control) => !control.closest("[popover]") && !control.matches(":disabled") && control.getClientRects().length > 0)
-          .map((control) => control.getAttribute("aria-label")),
+          .filter(
+            (control) => !control.closest("[popover], .k2-menu") && !control.matches(":disabled") && control.getClientRects().length > 0,
+          )
+          .map((control, index) => {
+            control.dataset.place = String(index);
+            return String(index);
+          }),
       );
       const first = visible[0]!,
         second = visible[1]!,
         last = visible.at(-1)!;
-      await page.getByRole("button", { name: first, exact: true }).focus();
-      const focused = () => page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
+      await items.locator(`[data-place="${first}"]`).focus();
+      const focused = () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.place);
       for (const [key, expected] of [
         ["ArrowRight", second],
         ["ArrowLeft", first],

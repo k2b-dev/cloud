@@ -1,6 +1,7 @@
 import type { Field, Table } from "../../../engine/model";
 import type { PageQuery } from "../../../engine/page";
-import { pageQueryOf, tableListQuery } from "./table-query";
+import { viewTable } from "../record-values";
+import { pageQueryOf, tableQuery } from "../table/query";
 import type { ViewKind } from "./view-kind";
 
 /**
@@ -9,7 +10,7 @@ import type { ViewKind } from "./view-kind";
  */
 export type ViewConfig = {
   /**
-   * The view's filters, search, order and grouping as address text of the table's list query (`tableListQuery`), as
+   * The view's filters, search, order and grouping as address text of the table's list query (`tableQuery` in `table/query.ts`), as
    * `@k2b/ui` keeps a saved view: `lagerort=Regal%20B&sort=name.asc`. Empty: everything, newest first.
    */
   query?: string;
@@ -126,11 +127,17 @@ export function displayIssue(t: Table, display: V2Display): string | null {
 }
 
 /**
+ * A table as its list query reads a stored view: the one address contract of the table's pages (`table/query.ts`).
+ * Its names and the schema version do not change what a query means.
+ */
+export const listTable = (t: Table) => viewTable(t, [t], 0, false);
+
+/**
  * A view's query as the table reads it now: its list query parses the text and drops filters, orders and groups on
  * fields that went, so the canonical text it writes back holds only what still fits.
  */
 export const canonical = (t: Table, query: string | undefined) => {
-  const list = tableListQuery(t, "en");
+  const list = tableQuery("", listTable(t), "en");
   const { state, issues } = list.parse(query ?? "");
   return { text: list.serialize({ ...state, view: undefined }).toString(), state, issues };
 };
@@ -145,4 +152,4 @@ export function configOf(t: Table, stored: unknown): ViewConfig {
 }
 
 /** The page of records a view stands for, before the address changes it. */
-export const viewQuery = (t: Table, config: ViewConfig): PageQuery => pageQueryOf(t, canonical(t, config.query).state);
+export const viewQuery = (t: Table, config: ViewConfig): PageQuery => pageQueryOf(listTable(t), canonical(t, config.query).state);

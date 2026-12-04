@@ -21,6 +21,13 @@ export const custom = (values: Record<string, string | undefined>): JSX.CSSPrope
   return entries.length ? Object.fromEntries(entries) : undefined;
 };
 
+/**
+ * The room of a count that can change while it is shown (`--k2-digits`): one figure's width per sign it has now. Every
+ * proportional figure is at most 1ch wide, so a new value with as many signs keeps the count's width, as tabular
+ * figures did, and moves nothing beside it.
+ */
+export const digitsRoom = (shown: string | number | undefined) => custom({ "--k2-digits": String(String(shown ?? "").length) });
+
 // ── Marks ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export { Icon, type IconProps } from "./icon";
@@ -31,6 +38,11 @@ export type AvatarProps = Person & {
    * says nothing a second time. The places that show the name set it themselves.
    */
   decorative?: boolean;
+  /**
+   * The lines of words it leads where no v2 place sets its size, such as a ported table whose row has two lines on the
+   * phone: two or three take the 32 px of a person leading such a row. A v2 `Row` sets it by itself.
+   */
+  lines?: 2 | 3;
 };
 
 /**
@@ -93,6 +105,7 @@ export const Face = (props: AvatarProps & { place?: number }) => {
       data-k2-part="Avatar"
       data-k2-avatar=""
       data-place={props.place === undefined ? undefined : String(props.place)}
+      data-lines={props.lines}
       data-image={props.image ? (picture.state() ?? "") : undefined}
       role="img"
       aria-label={props.name}

@@ -5,7 +5,7 @@ section: Platform services
 order: 537
 description: Use the installation's shared RSQL connection for app-owned SQLite databases.
 tags: [storage, sqlite, rsql, services]
-updated: 2026-12-01
+updated: 2026-12-04
 ---
 
 # Application databases
@@ -68,11 +68,62 @@ write's outcome unknown; check that outcome before retrying the write.
 This classifier is not a query retry policy. A query that exceeds its deadline
 can need a cheaper query or a larger configured budget; repeating it unchanged
 does not resolve that limit.
-Use `configure(bytes, timeoutMs)` to enforce the current quota before execution.
+Use `configure(bytes, timeoutMs, options?)` to enforce the current quota before execution.
 Quotas must be positive safe integers. Query timeouts must fit the connection's
 statement deadline. Namespaces use WAL, foreign keys and a busy timeout of at
 most five seconds. Removing an absent database returns RSQL's 404 result and
 also clears its placement; other failures retain placement for recovery.
+
+For databases whose contents will be erased under a retention policy, pass
+`{ ftsSecureDelete: true }` as the third argument to `create(bytes, timeoutMs,
+options)`. This enables RSQL's FTS overwriting before the first full-text index
+write. Creation checks the server's confirmation and throws `RsqlCapabilityError`
+with code `rsql_fts_unsupported` if protection was requested but not confirmed.
+`configure(bytes, timeoutMs, options?)` reads and preserves the namespace's current
+FTS policy when the third argument is omitted or null. This read followed by an
+update is not atomic; pass `{ ftsSecureDelete: true }` explicitly for protected
+databases, including quota changes. If RSQL rejects the read, configuration
+returns that failure without an update. A transport timeout or unreachable
+server rejects with `RsqlTransportError`. Pass `{ ftsSecureDelete: false }` to
+choose an unprotected policy explicitly. Creation defaults to
+false. Enabling protection later does not erase previous FTS residue. Invalid
+configuration arguments reject the returned promise with `TypeError`.
+
+After the application authorizes and commits an erasure, call
+`database.purge()` to finish RSQL's storage cleanup, including its WAL
+checkpoint. This keeps the database and its remaining rows. It uses the same
+app-bound placement, allowlist, statement deadline and cancellation signal as
+queries. Check the result before marking an erasure complete: retry
+`database_busy` or `sql_timeout`; `fts_purge_disabled` and `fts_residue` refuse
+completion. Only a 404 with `error: "namespace_not_found"` identifies an absent
+target. Other 404 responses, including an unsupported purge endpoint, do not
+confirm completion and must be treated as unavailable.
+A successful SQL deletion alone does not establish that storage
+cleanup finished. Imported FTS segments have unverified protection history,
+including segments exported from RSQL, and can return `fts_residue` even in
+an opted-in target. RSQL 1.3.0 or later is required.
+
+`database.import(readableStream)` replaces an existing database of the calling
+application with a SQLite file. The application authorizes the operation and
+validates its file before importing into a private candidate object. Publish
+that candidate only after all domain checks pass. Import never accepts a
+physical namespace or creates a missing database.
+
+The upload streams with backpressure and stops when the SQLite bytes exceed
+the target's current storage quota. A zero or unlimited quota is refused.
+Import uses the connection's `exportMs` deadline and the signal passed to
+`database()`. Cancellation stops the upload; after an uncertain response, read
+the candidate before retrying. Successful imports retain the target's RSQL
+configuration. Check `rsqlFailure()` before retrying upstream lifecycle errors.
+
+Transport failures throw `RsqlTransportError`: `rsql_limit` when the upload
+exceeds the target quota or a response exceeds `resultBytes`, `rsql_timeout`
+when the deadline expires, and `rsql_unavailable` for an unreachable server,
+cancellation or an invalid success response. A zero or unlimited target quota
+throws `TypeError`. Ordinary upstream failures return `{ ok: false, status,
+error }`, including `413 import_too_large` when RSQL's `max-import-bytes`
+server limit is lower than the target quota. A non-JSON upstream error uses
+`error: "unknown_error"` in that result.
 
 `connection.objects(prefix, { after, limit })` lists this application's object
 keys that start with `prefix`, one page at a time. The listing reads placement,

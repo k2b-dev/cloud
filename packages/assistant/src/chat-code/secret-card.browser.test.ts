@@ -24,7 +24,6 @@ beforeAll(async () => {
     splitting: true,
     minify: true,
     conditions: ["browser"],
-    define: { "process.env.NODE_ENV": JSON.stringify("production") },
     plugins: [
       {
         name: "assistant-secret-card",

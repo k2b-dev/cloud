@@ -147,11 +147,11 @@ describe("Grids v2 views and display", () => {
 
     must(await setDisplay(id, "teile", display, anna.caller));
     expect(status(await setDisplay(id, "teile", { ...display, title: "bestand" }, anna.caller))).toBe(400);
-    const renamed = must(await updateView(id, "teile", katalog.id, { name: "Lager B", kind: "calendar" }, anna.caller));
+    const renamed = must(await updateView(id, "teile", katalog.id, { name: "Lager B" }, anna.caller));
     expect(renamed).toMatchObject({
       id: katalog.id,
       name: "Lager B",
-      kind: "calendar",
+      kind: "tiles",
       config: { query: "lagerort=Regal+B&sort=name.asc" },
     });
     const read = must(await listViews(id, "teile", ben.caller));
@@ -305,7 +305,7 @@ describe("Grids v2 views and display", () => {
     const engine = must(await openEngine(id));
     await applySchema(
       engine,
-      { id: actorIdOf(anna.caller.accessSubject) },
+      { id: actorIdOf(anna.caller.actor) },
       {
         ...engine.schema,
         tables: engine.schema.tables.map((t) =>

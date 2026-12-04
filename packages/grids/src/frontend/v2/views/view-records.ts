@@ -2,7 +2,9 @@ import type { Row } from "../../../engine/base";
 import { type Field, scaleOf, type Table } from "../../../engine/model";
 import { type CalendarEntry, dayOf } from "../calendar/calendar-model";
 import { decimalText } from "../exact";
+import { fileHref } from "../file-href";
 import { v2Paths } from "../paths";
+import { fileName } from "../record-values";
 import type { TileRecord } from "../tiles/tiles-model";
 import type { V2Display } from "./view-model";
 import { momentOf } from "./week";
@@ -113,11 +115,26 @@ export function tileOf(row: Row, ctx: RecordsContext): TileRecord {
     title: titleOf(row, ctx),
     ...(meta?.text ? { meta: { text: meta.text, ...(meta.f.type === "text" || meta.f.type === "sequence" ? { mono: true } : {}) } } : {}),
     foot: [foot(start), foot(end)],
-    // the file's address waits for the base's file helper (lane GR-UI); until then a record with a picture shows its sign
-    picture: picture && row[picture.name] ? { color: PICTURE_TONES[Number(row.id) % PICTURE_TONES.length]!, icon: "photo" } : null,
+    picture: pictureOf(row, picture, ctx),
     ...(chosen ? { choice: { label: chosen, tone: "neutral" as const } } : {}),
   };
 }
+
+/** Files a tile shows as its picture: what a browser draws as an image. */
+const IMAGE = /\.(?:avif|gif|jpe?g|png|webp)$/i;
+
+/**
+ * A tile's picture: an image file through its record and field (`fileHref`, so only who may read the base reads it);
+ * another kind of file a quiet tone with its sign; no file the tile's "no picture" sign.
+ */
+const pictureOf = (row: Row, field: Field | undefined, ctx: RecordsContext): TileRecord["picture"] => {
+  const value = field ? row[field.name] : null;
+  if (!field || typeof value !== "string" || !value) return null;
+  const name = fileName(value);
+  if (IMAGE.test(name))
+    return { src: fileHref(ctx.baseId, { table: ctx.table.name, record: String(row.id), field: field.name }), alt: name };
+  return { color: PICTURE_TONES[Number(row.id) % PICTURE_TONES.length]!, icon: "file" };
+};
 
 /** The colour of a choice's option, by its place among the options. */
 export const choiceColor = (f: Field | undefined, value: unknown) => {

@@ -29,6 +29,7 @@ export { Board, type BoardArrange, type BoardProps, type BoardSize, BoardSizes, 
 export { Button, type ButtonMutation, type ButtonProps } from "./button";
 // Layer 1: the primitives.
 export { Canvas, type CanvasProps } from "./canvas";
+export { Code, type CodeProps } from "./code";
 // Layer 2: components made of the primitives.
 export {
   type ActivityEntry,
@@ -138,11 +139,16 @@ export { ErrorScreen, type ErrorScreenInviteProps, type ErrorScreenProps } from 
 export { Failed, type FailedProps } from "./failed";
 // the head of a page that answers with a number: a module of its own, so a page without it loads none of it
 export { type Figure, type FigureListProps, Figures, type FiguresProps } from "./figures";
+// A place to drop or pick files, and the whole page as one: a module of its own
+export { type DroppedFolders, FileDrop, type FileDropProps, FileDropTarget, type FileDropTargetProps } from "./file-drop";
 // Lists people filter, sort and group: the statements of a `defineListQuery` declaration, and values that load.
 export { FilterBar, type FilterBarProps, type FilterBarViews, ListOrder, type ListOrderProps, viewIcon } from "./filter-bar";
 export { HeadSearch } from "./head-search";
 // A year of days as a picture: what happened per day, in tones of one colour.
 export { Heat, type HeatDay, type HeatProps } from "./heat";
+// spot illustrations above the sentence of a main page's Empty or Failed: a module of its own, so a page without one
+// loads none of them
+export { Illustration, type IllustrationName, type IllustrationProps } from "./illustration";
 export {
   Band,
   type BandProps,
@@ -228,9 +234,14 @@ export {
 } from "./overlays";
 // The name of an open object in its pane's head, once its own head scrolled away.
 export { PaneName, type PaneNameProps } from "./pane-name";
+// whether the window is the v2 phone (below 768 px), for the few deeds that differ there; layout belongs to v2.css
+export { phoneQuery, usePhone } from "./phone";
 export { Popover, type PopoverPanelProps, type PopoverProps, type PopoverTipProps } from "./popover";
+// Work that runs on while the person goes on (an upload): a floating card with its progress and the pieces worth a look.
+export { ProgressTray, type ProgressTrayProps, type ProgressTrayRow } from "./progress-tray";
 // Reactions to a thing: a chip per emoji with its count, and "+".
 export { type Reaction, type ReactionChoices, type ReactionPicker, Reactions, type ReactionsProps } from "./reactions";
+export { SectionSearch, type SectionSearchProps } from "./section-search";
 // a few values side by side, one chosen (a format, a unit): a module of its own, so a page without it loads none of it
 export { SegmentedControl, type SegmentedControlProps, type SegmentOption } from "./segmented";
 // The floating bar of what is chosen in a list: its count, its deeds, "…" and "Aufheben".
@@ -241,7 +252,7 @@ export { Empty, type EmptyProps, Loading, type LoadingProps } from "./states";
 export { Disclosure, type DisclosureProps, Group, type GroupProps, Section, type SectionProps } from "./structure";
 export { type ShowToast, type ToastOptions, useToast } from "./toast";
 export { fontWeights, gripTolerance, hairline, heights, radii, type TypeRole, textEdge, typeRoles } from "./tokens";
-export type { Action, OnNavigate, Person, State, Status, TwoActions, Width } from "./types";
+export type { Action, FourActions, OnNavigate, Person, State, Status, TwoActions, Width } from "./types";
 export { UnsavedBar, type UnsavedBarProps, type UnsavedChanges } from "./unsaved-bar";
-export { VirtualList, type VirtualListProps } from "./virtual-list";
+export { VirtualList, type VirtualListProps, type VirtualListRender } from "./virtual-list";
 export { readWidthCookie, type WidthPersistence } from "./width-cookie";

@@ -304,7 +304,7 @@ export default function PeopleScreen(props: PeopleScreenProps) {
                   label={t().people}
                   items={entries()}
                   rowKey={(entry) => entry.id}
-                  restoreKey="admin-people"
+                  restoreKey={`admin-people:${list.pages()[0]?.source ?? source()}`}
                   marked
                   // two lines beside an open account
                   lines={props.open ? 2 : 1}
@@ -317,17 +317,16 @@ export default function PeopleScreen(props: PeopleScreenProps) {
                             : { key: "rest", label: t().everyoneElse, count: number((figures()?.total ?? 0) - (figures()?.needs ?? 0)) }
                   }
                   paging={list}
-                >
-                  {(entry, index) => (
+                  row={(entry, index) => (
                     <PersonRow
                       ctx={ctx()}
-                      entry={entry}
-                      href={peopleHref(query(), state(), entry.id)}
-                      current={props.open?.id === entry.id}
-                      last={lastOf(index)}
+                      entry={entry()}
+                      href={peopleHref(query(), state(), entry().id)}
+                      current={props.open?.id === entry().id}
+                      last={lastOf(index())}
                     />
                   )}
-                </VirtualList>
+                />
               </Show>
             </div>
           </Canvas>

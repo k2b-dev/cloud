@@ -22,8 +22,8 @@ for (const [locale, label, add] of [
     expect(html).toContain('aria-pressed="false"');
     expect(html).toContain("👍");
     expect(html).toContain("🎉");
-    expect(html).toContain('class="k2-reaction-count">3');
-    expect(html).toContain('class="k2-reaction-count">1');
+    expect(html).toMatch(/class="k2-reaction-count"[^>]*>3</);
+    expect(html).toMatch(/class="k2-reaction-count"[^>]*>1</);
     expect(html).not.toContain('data-k2-part="EmojiPicker"');
   });
 }

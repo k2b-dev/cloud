@@ -3,18 +3,21 @@ import {
   AUDIT_ID,
   columnDef,
   retiredGuard,
+  reversalBad,
   rowRules,
   SEQUENCES_KEEP,
   searchDdl,
   searchExpr,
+  storedColumns,
   tableDdl,
   tableIndexes,
   tableTriggers,
 } from "./ddl";
 import { formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, scaleOf, stored, type Table } from "./model";
-import { parseSchema } from "./schema";
+import { checkSchemaGrowth, checkTypeChangeCapacity, parseSchema } from "./schema";
 import { type BaseStore, GridsDbError, type Statement } from "./store";
+import { beginTableLifetime } from "./table-lifetimes";
 
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
 const NOW = "(SELECT now FROM grids_context WHERE id = 1)";
@@ -24,7 +27,7 @@ const MAX_STATEMENTS = 97;
 
 /** What one schema change does, table by table. */
 export type SchemaStep =
-  | { kind: "add_table" | "remove_table" | "edit_table"; table: string }
+  | { kind: "add_table" | "remove_table" | "edit_table" | "edit_rules"; table: string }
   | { kind: "add_field" | "remove_field" | "change_type" | "edit_field"; table: string; field: string }
   /** The whole base went back to its backup from before version `before`. */
   | { kind: "restore"; before: number };
@@ -37,6 +40,8 @@ export type SchemaPreview = {
   destructive: boolean;
   /** Finalised records whose values the change would touch: the change cannot be made. */
   blocked: { table: string; field?: string; finalised: number }[];
+  /** Tables must keep their trash until it has been restored or explicitly purged. */
+  trashed: { table: string; records: number }[];
   /** A text field that becomes a number: how many values convert, and the first that do not. */
   conversions: {
     table: string;
@@ -105,6 +110,7 @@ const conversion = (field: string, to: Extract<Field, { type: "integer" | "decim
  */
 export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Plan {
   const next = parseSchema({ ...requested, version: current.version + 1 });
+  checkSchemaGrowth(next, current);
   const before = new Map(current.tables.map((t) => [t.name, t]));
   const after = new Map(next.tables.map((t) => [t.name, t]));
   const steps: SchemaStep[] = [];
@@ -113,6 +119,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
   const recheck: Table[] = [];
   const structural = new Set<string>();
   const ddl: Statement[] = [];
+  const refsumFills: Statement[] = [];
   const backfill: Statement[] = [];
   let destructive = false;
 
@@ -128,6 +135,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
     destructive = true;
     if (old.fields.some((f) => f.type === "refsum")) ddl.push({ sql: `DROP TABLE ${q(`grids_sums_${name}`)}` });
     ddl.push(
+      { sql: `UPDATE grids_table_lifetimes SET last_audit_id = ${AUDIT_ID} - 1 WHERE name = ? AND last_audit_id IS NULL`, params: [name] },
       { sql: `DROP TABLE ${q(name)}` },
       // The table's running numbers go with it. Finalised records block the removal above, so these numbers name
       // nothing issued; the guard against deleting them steps aside for this one statement of the change.
@@ -135,6 +143,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
       { sql: "DELETE FROM grids_sequences WHERE name LIKE ? ESCAPE '\\'", params: [`${name.replace(/_/g, "\\_")}.%`] },
       { sql: SEQUENCES_KEEP },
       { sql: "DELETE FROM grids_views WHERE table_name = ?", params: [name] },
+      { sql: "DELETE FROM grids_meta WHERE key = 'display:' || ?", params: [name] },
     );
   }
 
@@ -143,7 +152,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
     if (!old) {
       steps.push({ kind: "add_table", table: name });
       structural.add(name);
-      ddl.push({ sql: tableDdl(t) });
+      ddl.push(beginTableLifetime(name, AUDIT_ID), { sql: tableDdl(t) });
       const refsums = t.fields.filter((f) => f.type === "refsum");
       if (refsums.length)
         ddl.push({
@@ -155,6 +164,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
     const was = fieldsOf(old);
     const is = fieldsOf(t);
     const T = q(name);
+    let columns = storedColumns(old).length;
     for (const [fname, f] of was) {
       if (is.has(fname)) continue;
       if (f.type === "reference") throw new GridsDbError(`removing the reference field ${fname} is not available yet`, "schema");
@@ -163,15 +173,22 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
       touches.push({ table: name, field: fname });
       destructive = true;
       if (f.type === "refsum") ddl.push(...dropSideColumn(old, t, fname));
-      else if (stored(old, f)) ddl.push({ sql: `ALTER TABLE ${T} DROP COLUMN ${q(fname)}` });
+      else if (stored(old, f)) {
+        ddl.push({ sql: `ALTER TABLE ${T} DROP COLUMN ${q(fname)}` });
+        columns--;
+      }
     }
     for (const [fname, f] of is) {
       const prev = was.get(fname);
       if (!prev) {
         steps.push({ kind: "add_field", table: name, field: fname });
         structural.add(name);
-        if (f.type === "refsum") ddl.push(...addSideColumn(old, t, f));
-        else if (stored(t, f)) {
+        if (f.type === "refsum") {
+          const side = addSideColumn(old, t, f);
+          ddl.push(...side.ddl);
+          refsumFills.push(side.fill);
+        } else if (stored(t, f)) {
+          columns++;
           ddl.push({ sql: `ALTER TABLE ${T} ADD COLUMN ${columnDef(f, t)}` });
           if (computed(t, f)) {
             touches.push({ table: name, field: fname });
@@ -181,6 +198,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
         continue;
       }
       if (prev.type !== f.type) {
+        checkTypeChangeCapacity(old, columns);
         if (prev.type !== "text" || (f.type !== "integer" && f.type !== "decimal"))
           throw new GridsDbError(`changing ${fname} from ${prev.type} to ${f.type} is not available yet`, "schema");
         if (prev.unique) throw new GridsDbError(`${fname} is unique; it cannot change its type`, "schema");
@@ -219,6 +237,8 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
       }
     }
     if (old.rules.finalise && !t.rules.finalise) throw new GridsDbError(`${name} cannot stop being finalisable yet`, "schema");
+    if (old.rules.finalise && t.rules.finalise && old.rules.finalise.sequenceField !== t.rules.finalise.sequenceField)
+      throw new GridsDbError(`${name} cannot change its finalisation number field`, "schema");
     if (!old.rules.finalise && t.rules.finalise) {
       structural.add(name);
       ddl.push(
@@ -228,9 +248,10 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
         sequenceRow(t),
       );
     }
-    if (!sameShape({ ...old, fields: [] }, { ...t, fields: [] }) || !sameShape([...was.keys()], [...is.keys()]))
+    if (!sameShape(old.rules, t.rules)) steps.push({ kind: "edit_rules", table: name });
+    if (!sameShape({ ...old, fields: [], rules: {} }, { ...t, fields: [], rules: {} }) || !sameShape([...was.keys()], [...is.keys()]))
       steps.push({ kind: "edit_table", table: name });
-    recheck.push(t);
+    if (!sameShape(old.fields, t.fields) || !sameShape(old.rules, t.rules)) recheck.push(t);
   }
 
   // Generated objects: drop what differs or goes, create what differs or comes.
@@ -265,7 +286,8 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
       }
     }
   }
-  const statements = [...drops, ...ddl, ...backfill, ...searches, ...indexes, ...triggers];
+  // Keep refsum fills ahead of other backfills, as when they ran within the DDL phase.
+  const statements = [...drops, ...ddl, ...refsumFills, ...backfill, ...searches, ...indexes, ...triggers];
   if (statements.length > MAX_STATEMENTS) throw new GridsDbError("too many changes for one step; save them in parts", "schema");
   return { next, steps, destructive, touches, retypes, recheck, statements };
 }
@@ -292,15 +314,20 @@ function backfillOf(t: Table, f: Field): Statement {
 }
 
 const sideTable = (t: Table) => q(`grids_sums_${t.name}`);
-function addSideColumn(old: Table, t: Table, f: Extract<Field, { type: "refsum" }>): Statement[] {
-  const fill = `UPDATE ${sideTable(t)} SET ${q(f.name)} = coalesce((SELECT sum(c.${q(f.of)}) FROM ${q(f.table)} c WHERE c.${q(f.ref)} = ${sideTable(t)}.id), 0)`;
+function addSideColumn(old: Table, t: Table, f: Extract<Field, { type: "refsum" }>): { ddl: Statement[]; fill: Statement } {
+  // The source table can be added later in this change: fill only after all DDL has run.
+  const fill = {
+    sql: `UPDATE ${sideTable(t)} SET ${q(f.name)} = coalesce((SELECT sum(c.${q(f.of)}) FROM ${q(f.table)} c WHERE c.${q(f.ref)} = ${sideTable(t)}.id), 0)`,
+  };
   if (old.fields.some((x) => x.type === "refsum"))
-    return [{ sql: `ALTER TABLE ${sideTable(t)} ADD COLUMN ${q(f.name)} INTEGER NOT NULL DEFAULT 0` }, { sql: fill }];
-  return [
-    { sql: `CREATE TABLE ${sideTable(t)} (id INTEGER PRIMARY KEY, ${q(f.name)} INTEGER NOT NULL DEFAULT 0) STRICT` },
-    { sql: `INSERT INTO ${sideTable(t)} (id) SELECT id FROM ${q(t.name)}` },
-    { sql: fill },
-  ];
+    return { ddl: [{ sql: `ALTER TABLE ${sideTable(t)} ADD COLUMN ${q(f.name)} INTEGER NOT NULL DEFAULT 0` }], fill };
+  return {
+    ddl: [
+      { sql: `CREATE TABLE ${sideTable(t)} (id INTEGER PRIMARY KEY, ${q(f.name)} INTEGER NOT NULL DEFAULT 0) STRICT` },
+      { sql: `INSERT INTO ${sideTable(t)} (id) SELECT id FROM ${q(t.name)}` },
+    ],
+    fill,
+  };
 }
 function dropSideColumn(old: Table, t: Table, field: string): Statement[] {
   return t.fields.some((x) => x.type === "refsum")
@@ -332,17 +359,36 @@ function checkableNow(current: Table, next: Table): Table {
   const checks = (next.rules.checks ?? []).filter((c) =>
     [...JSON.stringify(c.when).matchAll(/"ref":"([^"]+)"/g)].every((m) => names.has(m[1]!)),
   );
-  return { ...next, fields, rules: { checks } };
+  const finalise =
+    next.rules.finalise && names.has(next.rules.finalise.sequenceField)
+      ? { ...next.rules.finalise, requires: next.rules.finalise.requires?.filter((name) => names.has(name)) }
+      : undefined;
+  const rev = next.rules.reversal;
+  const reversal =
+    rev && names.has("reverses_id") && names.has(rev.invert.list) && rev.negate.every((name) => names.has(name)) ? rev : undefined;
+  return { ...next, fields, rules: { checks, finalise, reversal } };
 }
-const violationSql = (t: Table) => {
-  const rules = rowRules(t, "r");
-  return rules.length ? `(${rules.map((r) => `(${r.bad})`).join(" OR ")})` : "0";
+const violationSql = (t: Table, draft = false) => {
+  // Before the first finalisation rule, state and finalisation stamps have no physical columns yet.
+  const checkable = draft ? { ...t, rules: { ...t.rules, finalise: undefined } } : t;
+  const bad = rowRules(checkable, "r", draft ? "draft" : undefined).map((rule) => rule.bad);
+  if (draft && t.rules.finalise) bad.push(`r.${q(t.rules.finalise.sequenceField)} IS NOT NULL`);
+  const required = draft ? [] : (t.rules.finalise?.requires ?? []);
+  if (required.length) bad.push(`r.state = 'final' AND (${required.map((name) => `r.${q(name)} IS NULL`).join(" OR ")})`);
+  if (t.rules.reversal) bad.push(draft ? "r.reverses_id IS NOT NULL" : reversalBad(t, "r"));
+  return bad.length ? `(${bad.map((sql) => `(${sql})`).join(" OR ")})` : "0";
 };
 
 /** What the change would do, from the stored records, without changing anything. */
 export async function previewSchema(base: GridsBase, requested: BaseSchema): Promise<SchemaPreview> {
   const plan = planSchemaChange(base.schema, requested);
   const blocked: SchemaPreview["blocked"] = [];
+  const trashed: SchemaPreview["trashed"] = [];
+  for (const step of plan.steps)
+    if (step.kind === "remove_table") {
+      const [row] = await read(base, "SELECT count(*) AS n FROM grids_trash WHERE table_name = ?", [step.table]);
+      if (Number(row!.n)) trashed.push({ table: step.table, records: Number(row!.n) });
+    }
   for (const { touch, sql } of finalisedTouches(base.schema, plan)) {
     const [row] = await read(base, `SELECT ${sql} AS n`);
     if ((row!.n as number) > 0) blocked.push({ ...touch, finalised: row!.n as number });
@@ -375,7 +421,7 @@ export async function previewSchema(base: GridsBase, requested: BaseSchema): Pro
   const duplicates: SchemaPreview["duplicates"] = [];
   for (const t of plan.recheck) {
     const old = base.schema.tables.find((x) => x.name === t.name)!;
-    const bad = violationSql(checkableNow(old, t));
+    const bad = violationSql(checkableNow(old, t), !old.rules.finalise);
     const ids = (await read(base, `SELECT r.id FROM ${q(t.name)} r WHERE ${bad} ORDER BY r.id LIMIT 20`)).map((row) => row.id as number);
     if (ids.length) {
       const [count] = await read(base, `SELECT count(*) AS n FROM ${q(t.name)} r WHERE ${bad}`);
@@ -399,7 +445,16 @@ export async function previewSchema(base: GridsBase, requested: BaseSchema): Pro
       }
     }
   }
-  return { version: plan.next.version, steps: plan.steps, destructive: plan.destructive, blocked, conversions, violations, duplicates };
+  return {
+    version: plan.next.version,
+    steps: plan.steps,
+    destructive: plan.destructive,
+    blocked,
+    trashed,
+    conversions,
+    violations,
+    duplicates,
+  };
 }
 
 /**
@@ -421,6 +476,8 @@ export async function applySchema(
   base.schema = current;
   const plan = planSchemaChange(base.schema, requested);
   const preview = await previewSchema(base, requested);
+  if (preview.trashed.length)
+    throw new GridsDbError("Restore or permanently delete this table's trashed records before removing it.", "trash_schema");
   if (preview.blocked.length) throw new GridsDbError("finalised records hold values this change would touch", "blocked");
   if (!opts.clearFailing && preview.conversions.some((c) => c.failingCount > 0))
     throw new GridsDbError("values cannot be converted", "conversion");
@@ -521,11 +578,24 @@ export async function recordRestore(store: BaseStore, actor: Actor, opts: { vers
   ]);
 }
 
+/** One fenced head read: seek each historical table prefix instead of scanning its audit rows. */
+export const RESTORE_HEAD_SQL = `WITH RECURSIVE audited_tables(name) AS (
+  SELECT min(table_name) FROM grids_audit
+  UNION ALL
+  SELECT (SELECT min(table_name) FROM grids_audit WHERE table_name > t.name)
+  FROM audited_tables t WHERE t.name IS NOT NULL
+)
+SELECT max(coalesce((SELECT max(id) FROM grids_audit), 0),
+  coalesce((SELECT CAST(value AS INTEGER) FROM grids_meta WHERE key = 'audit_floor'), 0)) AS id,
+  max(coalesce((SELECT max((SELECT max(row_id) FROM grids_audit WHERE table_name = t.name))
+    FROM audited_tables t WHERE t.name IS NOT NULL), 0),
+    coalesce((SELECT CAST(value AS INTEGER) FROM grids_meta WHERE key = 'record_floor'), 0)) AS record_id`;
+
 /**
- * The still-private restored copy skips historical delivery and allocates its next audit id above the retired
- * generation. Reinstall its three audit triggers per table: an older backup may predate the floor-aware DDL.
+ * The still-private restored copy skips historical delivery and reserves audit and record identities above the
+ * retired generation. Reinstall its audit and record-ID triggers: an older backup may predate the floor-aware DDL.
  */
-export async function continueAuditAfter(store: BaseStore, floor: number): Promise<void> {
+export async function continueAuditAfter(store: BaseStore, floor: number, recordFloor: number): Promise<void> {
   const [row] = await store.query("SELECT value FROM grids_meta WHERE key = 'schema'");
   const schema = parseSchema(JSON.parse(String(row!.value)));
   const statements: Statement[] = [
@@ -533,9 +603,13 @@ export async function continueAuditAfter(store: BaseStore, floor: number): Promi
       sql: "INSERT INTO grids_meta (key, value) VALUES ('audit_floor', ?), ('events_sent', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
       params: [String(floor), String(floor)],
     },
+    {
+      sql: "INSERT INTO grids_meta (key, value) VALUES ('record_floor', ?) ON CONFLICT (key) DO UPDATE SET value = CAST(max(CAST(grids_meta.value AS INTEGER), CAST(excluded.value AS INTEGER)) AS TEXT)",
+      params: [String(recordFloor)],
+    },
     ...schema.tables.flatMap((table) =>
       tableTriggers(table, schema)
-        .filter((trigger) => trigger.sql.includes("INSERT INTO grids_audit"))
+        .filter((trigger) => trigger.sql.includes("INSERT INTO grids_audit") || trigger.name === `grids_${table.name}_record_id`)
         .flatMap((trigger) => [{ sql: `DROP TRIGGER IF EXISTS ${q(trigger.name)}` }, { sql: trigger.sql }]),
     ),
   ];

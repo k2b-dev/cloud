@@ -209,7 +209,7 @@ jobs:
     strategy:
       fail-fast: false
       # All three modes balance measured suite times from scripts/test-weights.json:
-      # longest first; unknown suites use the median. Choose the smallest count
+      # longest first; unknown suites use the median (integration: the 90th percentile). Choose the smallest count
       # with a predicted slowest shard <= 15 min for unit/integration;
       # WebKit reserves more headroom as described below.
       # Unit timings are maxima from the twelve runs 46211307791 to 46214033922
@@ -327,7 +327,7 @@ jobs:
       # 43926823665, 43925976959 and 43925118899 total 70.9 min: 5 shards
       # need 14.2 min, 6 need 11.8 min and leave room for growth.
       matrix:
-        # The full set's 6 shards are fullShards.integration in scripts/affected-workspaces.ts.
+        # The full set's 7 shards are fullShards.integration in scripts/affected-workspaces.ts.
         shard: ${{ fromJSON(needs.changes.outputs.integrationshards) }}
     services:
       clickhouse:
@@ -375,7 +375,7 @@ jobs:
           --health-cmd "valkey-cli ping"
           --health-interval 5s --health-timeout 5s --health-retries 10
       rsql:
-        image: &rsql-image ghcr.io/k2b-dev/rsql:1.2.1
+        image: &rsql-image ghcr.io/k2b-dev/rsql:1.3.0
         env:
           RSQL_LISTEN: 0.0.0.0:8080
           RSQL_API_TOKEN: cloud-code-test-token
@@ -386,6 +386,9 @@ jobs:
           --health-interval 2s --health-timeout 2s --health-retries 30
       gotenberg:
         image: &gotenberg-image ghcr.io/k2b-dev/mirror/gotenberg/gotenberg:8.36.0@sha256:87c16b9f364279d321bc9772d31fa58aa6abe036423c270698bd636c3a8e9466
+        options: --log-opt max-size=1m --log-opt max-file=2
+        env:
+          LOG_LEVEL: debug
         ports: ["3001:3000"]
     env:
       CLOUD_TEST_CLICKHOUSE_URL: http://cloud_ci:cloud_ci@127.0.0.1:8123
@@ -410,7 +413,7 @@ jobs:
         run: |
           set -euo pipefail
           # The Files Filegate suites, the Notebooks shared-log suite and the Assistant artifact suite start their own containers from these images.
-          "$GITHUB_WORKSPACE/.github/pull-images.sh" nats:2.14.3-alpine ghcr.io/k2b-dev/filegate:7.1.0 debian:13-slim postgres:17-alpine ghcr.io/k2b-dev/rsql:1.2.1 dxflrs/garage:v2.3.0 stalwartlabs/stalwart:v1.0.0
+          "$GITHUB_WORKSPACE/.github/pull-images.sh" nats:2.14.3-alpine ghcr.io/k2b-dev/filegate:7.1.0 debian:13-slim postgres:17-alpine ghcr.io/k2b-dev/rsql:1.3.0 dxflrs/garage:v2.3.0 stalwartlabs/stalwart:v1.0.0
           docker run --detach --name ci-nats --publish 127.0.0.1:4222:4222 --volume "$GITHUB_WORKSPACE/.github/nats-ci.conf:/etc/nats.conf:ro" nats:2.14.3-alpine --config /etc/nats.conf
           docker run --detach --name ci-stalwart --publish 127.0.0.1:8080:8080 --env STALWART_RECOVERY_ADMIN=admin:cloud_jmap_test stalwartlabs/stalwart:v1.0.0
           docker compose -f compose.test-s3.yml up -d --wait
@@ -478,6 +481,12 @@ jobs:
           docker logs ci-stalwart || true
           exit 1
       - run: bun run test --integration --exclude grids --shard ${{ matrix.shard }}/${{ strategy.job-total }} --workspaces "${{ needs.changes.outputs.workspaces }}" --max-minutes 20
+      - name: Print Gotenberg container state on failure
+        if: failure()
+        continue-on-error: true
+        timeout-minutes: 1
+        run: >-
+          docker inspect --format '{{.State.Status}} oom={{.State.OOMKilled}} exit={{.State.ExitCode}} restarts={{.RestartCount}}' ${{ job.services.gotenberg.id }}
       - name: Stop Postgres storage and host pressure sampler and print samples
         if: always()
         env:
@@ -530,11 +539,12 @@ jobs:
           --health-interval 2s --health-timeout 2s --health-retries 30
       gotenberg:
         image: *gotenberg-image
+        options: --log-opt max-size=1m --log-opt max-file=2
         ports: ["3001:3000"]
         # Gotenberg logs LibreOffice's own error (unoconverter stderr) only at
         # debug level; without it a failed PDF/A conversion is just "exit
-        # status 1" (#926). A shard sends fewer than ten requests, so the
-        # service log printed at the end of the job stays small.
+        # status 1" (#926). Actions prints the raw service log under "Stop
+        # containers"; the rotating log files bound its retained size.
         env:
           LOG_LEVEL: debug
     env:
@@ -582,6 +592,12 @@ jobs:
       - run: bun run --cwd packages/grids test:all --shard ${{ matrix.shard }}/3
         env:
           GRIDS_VERIFY_REPORTS_DIR: ${{ runner.temp }}/grids-certification
+      - name: Print Gotenberg container state on failure
+        if: failure()
+        continue-on-error: true
+        timeout-minutes: 1
+        run: >-
+          docker inspect --format '{{.State.Status}} oom={{.State.OOMKilled}} exit={{.State.ExitCode}} restarts={{.RestartCount}}' ${{ job.services.gotenberg.id }}
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

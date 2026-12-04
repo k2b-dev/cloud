@@ -192,7 +192,7 @@ export default function AttachmentsScreen(props: AttachmentsScreenProps) {
                 lead={
                   props.search
                     ? t().attachmentCount({ count: props.total })
-                    : `${t().attachmentCount({ count: figures().count })} · ${formatBytes(figures().bytes)}`
+                    : `${t().attachmentCount({ count: figures().count })} · ${formatBytes(figures().bytes, locale())}`
                 }
               />
             </>
@@ -223,7 +223,7 @@ export default function AttachmentsScreen(props: AttachmentsScreenProps) {
                       // k2b-ui gap: a Row of one line draws its time and its end (the "…") in one place and keeps its
                       // note beside the title on the phone, so the rows keep two lines (name; size · date) until Row has
                       // B's one line on the desktop and two on the phone (B rule 4).
-                      lines={[attachment.filename, `${formatBytes(attachment.sizeBytes)} · ${when(attachment.createdAt)}`]}
+                      lines={[attachment.filename, `${formatBytes(attachment.sizeBytes, locale())} · ${when(attachment.createdAt)}`]}
                       onOpen={() => openAttachment(notebookId(), attachment, items())}
                       end={<Menu label={t().attachmentActions({ filename: attachment.filename })} items={menu(attachment)} />}
                     />

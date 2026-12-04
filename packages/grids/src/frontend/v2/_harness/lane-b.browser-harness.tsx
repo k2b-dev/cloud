@@ -19,6 +19,7 @@ import {
 import { WERKSTATT } from "../_fixtures/werkstatt";
 import CalendarScreen from "../calendar/CalendarScreen";
 import DisplayScreen from "../config/DisplayScreen";
+import { viewTable } from "../record-values";
 import TilesScreen from "../tiles/TilesScreen";
 import ExportDialog from "../transfer/ExportDialog";
 import ImportDialog from "../transfer/ImportDialog";
@@ -215,6 +216,7 @@ const RealTilesPage = () => {
     <ViewScreen
       base={WERKSTATT}
       table={PARTS}
+      shown={viewTable(PARTS, [PARTS], 1, true)}
       display={PARTS_DISPLAY}
       views={[
         { id: "1", name: "Katalog", kind: "tiles", count: 642 },
@@ -233,6 +235,7 @@ const RealCalendarPage = () => (
   <ViewScreen
     base={WERKSTATT}
     table={APPOINTMENTS}
+    shown={viewTable(APPOINTMENTS, [APPOINTMENTS], 1, true)}
     display={APPOINTMENTS_DISPLAY}
     views={[
       { id: "1", name: "Woche", kind: "calendar", count: 8 },

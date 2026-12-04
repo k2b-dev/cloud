@@ -301,8 +301,9 @@ test("Reactions sends its chips, counts, pressed state and add button, without a
   expect(markup).toContain('role="group" aria-label="Reactions"');
   expect(markup).toContain('aria-pressed="true"');
   expect(markup).toContain('aria-pressed="false"');
-  expect(markup).toContain('class="k2-reaction-count">3');
-  expect(markup).toContain('class="k2-reaction-count">12');
+  // each count carries the room of its figures, so a live count with as many figures keeps its chip's width
+  expect(markup).toMatch(/class="k2-reaction-count" style="--k2-digits:\s?1;?">3</);
+  expect(markup).toMatch(/class="k2-reaction-count" style="--k2-digits:\s?2;?">12</);
   expect(markup).toContain('aria-label="Add reaction"');
   expect(markup).not.toContain('data-k2-part="EmojiPicker"');
 });
@@ -999,6 +1000,33 @@ test("Tools sends its place and the buttons and menus it holds in the server's m
   expect(markup).toContain('aria-label="Karte bearbeiten"');
   expect(markup).toContain('aria-label="Weitere Aktionen"');
   expect(markup.match(/class="k2-btn/g)?.length).toBe(2);
+});
+
+// A server's render binds nothing to the window: a test that lends the server a `window` and takes it back before the
+// render's owner is cleaned up failed between tests (#5406, menu columns listened for resize).
+test("a menu in columns listens to no window on the server, also where a window exists while it renders", async () => {
+  const { Menu } = await import("./menu");
+  const listened: string[] = [];
+  Reflect.set(globalThis, "window", {
+    innerWidth: 1440,
+    addEventListener: (type: string) => listened.push(type),
+    removeEventListener: () => {},
+  });
+  try {
+    renderToString(() =>
+      createComponent(Menu, {
+        label: "Weitere Aktionen",
+        columns: 3,
+        items: [
+          { title: "Bestellung", items: [{ label: "Bearbeiten" }] },
+          { title: "Versand", items: [{ label: "Etikett" }] },
+        ],
+      }),
+    );
+  } finally {
+    Reflect.deleteProperty(globalThis, "window");
+  }
+  expect(listened).toEqual([]);
 });
 
 test("a field that takes the focus says so in the server's markup, so the first page already has it there", () => {

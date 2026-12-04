@@ -33,14 +33,6 @@ const Gauge = (props: { value: number; max: number; text: string; label: string 
   );
 };
 
-/**
- * Text of a command or a terminal that breaks only between its words: each word stands whole in a span of its own
- * (a browser also breaks after a hyphen, which would split "--mode"); spaces and line ends stay as written.
- */
-const Words = (props: { text: string }) => (
-  <For each={props.text.split(/(\s+)/)}>{(part) => (/^\s*$/.test(part) ? part : <span class="spd-w">{part}</span>)}</For>
-);
-
 /** One figure of the strip: its sign and name, the value with its unit, and what it means. */
 export type SpeedtestFigure = { icon: string; label: string; value: string; unit: string; note: string };
 
@@ -132,11 +124,11 @@ export const SpeedtestView = (props: {
   terminal: {
     title: string;
     hint: string;
-    label: string;
-    text: string;
+    /** The command and its output: @k2b/ui's `Code terminal`, whose button copies the command. */
+    code: JSX.Element;
     /** The JSON switch and the copy of the result. */
     actions: JSX.Element;
-    /** Under the terminal, quiet: the runtime the command is for and the way to copy it (the terminal's first line). */
+    /** Under the terminal, quiet: the runtime the command is for (the terminal's first line). */
     run: JSX.Element;
   };
 }) => (
@@ -215,12 +207,7 @@ export const SpeedtestView = (props: {
               <em>{props.terminal.hint}</em>
               <span class="spd-end">{props.terminal.actions}</span>
             </h3>
-            {/* the terminal scrolls by keyboard too */}
-            <div class="spd-term" role="group" tabIndex={0} aria-label={props.terminal.label}>
-              <pre>
-                <Words text={props.terminal.text} />
-              </pre>
-            </div>
+            {props.terminal.code}
             <div class="spd-run">{props.terminal.run}</div>
           </section>
         </div>

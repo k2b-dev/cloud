@@ -114,6 +114,7 @@ export default function PersonRecordPane(props: {
         return (
           <Pane
             detail
+            headScrolls
             label={record().name}
             back={{ label: t().people, href: props.back }}
             head={
@@ -175,8 +176,8 @@ export default function PersonRecordPane(props: {
               />
             }
           >
-            <Canvas label={record().name} height="fill">
-              <div class="pl pl-record-page" data-port="">
+            <Canvas label={record().name}>
+              <div class="pl" data-port="">
                 <div class="pl-dcols" data-port="">
                   <div>
                     <Show when={agent()}>

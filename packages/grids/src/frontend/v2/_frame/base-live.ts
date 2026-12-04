@@ -1,5 +1,5 @@
 import { type LiveSubscription, liveConnection } from "@k2b/cloud/browser/live";
-import { createSignal, onCleanup, onMount } from "solid-js";
+import { createEffect, createMemo, createSignal, on, onCleanup } from "solid-js";
 import { type GridsV2LiveEvent, GridsV2LiveEventSchema } from "../../../live-events";
 import { GRIDS_V2_BASE } from "../paths";
 
@@ -7,8 +7,9 @@ import { GRIDS_V2_BASE } from "../paths";
 export type LiveReason = "restore" | "schema" | "records";
 
 /**
- * The page's cursor is captured before its SSR reads, so a restore during hydration is replayed too. `schemaChanges`
- * follows changes of the fields; `records` follows saved and deleted records of that table (a view of it).
+ * The page's cursor is captured before its SSR reads, so a restore during hydration is replayed too. `records`: the
+ * table whose saved and deleted records make the page read again. `refresh` learns why; a page that reads the same way
+ * for every reason may ignore it.
  */
 export type BaseLive = {
   cursor: string;
@@ -56,60 +57,75 @@ export function recordsGate(read: () => Promise<void>, gather: () => Promise<voi
   };
 }
 
-/** One subscription per mounted base screen; the live client serializes refetches and acknowledges after them. */
+/**
+ * One subscription per mounted base screen while `live` names one; the live client serializes refetches and
+ * acknowledges after them. It starts once `live` is there (a new record follows the base once it is stored) and
+ * starts again when its cursor, table or kind of change differs; the screen's state stays. Record changes of a burst
+ * share one read (`recordsGate`): the live client hands them over in batches of 100, one after another.
+ */
 export function followBase(id: () => string, live: () => BaseLive | undefined) {
   const [failed, setFailed] = createSignal(false);
   let retry = () => {};
-  onMount(() => {
-    const options = live();
-    if (!options) return;
-    const controller = new AbortController();
-    let subscription: LiveSubscription | undefined;
-    const refresh = async (reason?: LiveReason) => {
-      await options.refresh(controller.signal, reason);
-      if (!controller.signal.aborted) setFailed(false);
-    };
-    // record changes of a burst share one read (the live client hands them over in batches of 100, one after another)
-    const records = recordsGate(
-      () => refresh("records"),
-      () => new Promise((resolve) => setTimeout(resolve, GATHER_MS)),
-    );
-    const start = () => {
-      if (controller.signal.aborted) return;
-      subscription?.close();
-      subscription = liveConnection("/api/grids/live").subscribe(
-        "v2",
-        { base: id() },
-        {
-          cursor: options.cursor,
-          parse: (data) => ({ event: GridsV2LiveEventSchema.parse(data), seq: records.receive() }),
-          apply: async (events) => {
-            const reason = refreshReason(
-              events.map(({ data }) => data.event),
-              options,
-            );
-            if (reason === "records") await records.apply(Math.max(...events.map(({ data }) => data.seq)));
-            else if (reason) await refresh(reason);
-          },
-          resync: () => refresh("restore"),
-          revoked: () => location.assign(GRIDS_V2_BASE),
-          unavailable: () => setFailed(true),
-        },
-      );
-    };
-    retry = () => {
-      subscription?.close();
-      void refresh()
-        .then(start)
-        .catch(() => {
-          if (!controller.signal.aborted) setFailed(true);
-        });
-    };
-    start();
-    onCleanup(() => {
-      controller.abort();
-      subscription?.close();
-    });
+  // read in this scope, not after an await in a live message: a page that writes `live` as a condition makes a memo
+  // per read
+  const current = createMemo(live);
+  // what makes the subscription another one, compared as text: a screen that sets new objects with the same base,
+  // cursor and kind (its data after a refresh) keeps its subscription; the options' functions are read when they run
+  const key = createMemo(() => {
+    const options = current();
+    return options ? `${id()}|${options.cursor}|${options.records ?? ""}|${options.schemaChanges ? 1 : 0}` : undefined;
   });
+  createEffect(
+    on(key, (subscribed) => {
+      const options = current();
+      if (!subscribed || !options) return;
+      const controller = new AbortController();
+      let subscription: LiveSubscription | undefined;
+      const refresh = async (reason?: LiveReason) => {
+        await (current() ?? options).refresh(controller.signal, reason);
+        if (!controller.signal.aborted) setFailed(false);
+      };
+      const records = recordsGate(
+        () => refresh("records"),
+        () => new Promise((resolve) => setTimeout(resolve, GATHER_MS)),
+      );
+      const start = () => {
+        if (controller.signal.aborted) return;
+        subscription?.close();
+        subscription = liveConnection("/api/grids/live").subscribe(
+          "v2",
+          { base: id() },
+          {
+            cursor: options.cursor,
+            parse: (data) => ({ event: GridsV2LiveEventSchema.parse(data), seq: records.receive() }),
+            apply: async (events) => {
+              const reason = refreshReason(
+                events.map(({ data }) => data.event),
+                options,
+              );
+              if (reason === "records") await records.apply(Math.max(...events.map(({ data }) => data.seq)));
+              else if (reason) await refresh(reason);
+            },
+            resync: () => refresh("restore"),
+            revoked: () => location.assign(GRIDS_V2_BASE),
+            unavailable: () => setFailed(true),
+          },
+        );
+      };
+      retry = () => {
+        subscription?.close();
+        void refresh()
+          .then(start)
+          .catch(() => {
+            if (!controller.signal.aborted) setFailed(true);
+          });
+      };
+      start();
+      onCleanup(() => {
+        controller.abort();
+        subscription?.close();
+      });
+    }),
+  );
   return { failed, retry: () => retry() };
 }

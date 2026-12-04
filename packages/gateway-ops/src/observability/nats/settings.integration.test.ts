@@ -9,7 +9,7 @@ import { settings, settingsService } from "@k2b/cloud/services";
 import { session } from "@k2b/cloud/services/session";
 import { buildProjectedUser } from "@k2b/cloud/services/session/user";
 import { registerSettings, SETTINGS } from "@k2b/cloud/services/settings/defaults";
-import { suiteFor, useFreshDatabase } from "../../../../../scripts/fixtures/test-infra";
+import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { app } from "../../config";
 import { getNatsClusterDiagnostics, natsDiagnosticsConfig } from "./service";
 import { natsDiagnosticsSettings } from "./settings";
@@ -27,12 +27,10 @@ suite("NATS diagnostics settings startup import", () => {
   const previous = new Map(variables.map((key) => [key, process.env[key]]));
   const seed = "SUAKUXPEVUSGATY3QL7DLSWRPVMI2BJTSIBBYDT36YKPKKAFQYVMXHVVDA";
   let directory: string;
-  let database: Awaited<ReturnType<typeof useFreshDatabase>>;
+  let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
   beforeAll(async () => {
     for (const variable of variables) delete process.env[variable];
-    database = await useFreshDatabase("cloud_nats_access_endpoint");
-    await sql`CREATE SCHEMA settings`;
-    await sql`CREATE TABLE settings.entries (key text PRIMARY KEY, value text NOT NULL, updated_at timestamptz NOT NULL DEFAULT now())`;
+    database = await useMigratedDatabase("cloud_nats_access_endpoint");
     directory = mkdtempSync(join(tmpdir(), "cloud-nats-bootstrap-"));
     writeFileSync(join(directory, "system.seed"), seed);
     writeFileSync(join(directory, "ca.pem"), rootCertificates[0]!);

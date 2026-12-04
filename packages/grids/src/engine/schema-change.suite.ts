@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { applyChange, GridsBase } from "./base";
+import { applyChange, GridsBase, importBase, verify } from "./base";
 import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
-import type { BaseSchema, Field, Table } from "./model";
-import { applySchema, continueAuditAfter, previewSchema, retire, schemaVersions, unretire } from "./schema-change";
-import { GridsDbError, type Host } from "./store";
+import { type BaseSchema, type Field, stored, type Table } from "./model";
+import { tablePage } from "./page";
+import { applySchema, continueAuditAfter, previewSchema, RESTORE_HEAD_SQL, retire, schemaVersions, unretire } from "./schema-change";
+import { type BaseStore, GridsDbError, type Host } from "./store";
 
 const code = async (p: Promise<unknown>) =>
   p.then(
@@ -50,6 +51,261 @@ export function schemaChangeSuite(host: Host) {
       return { base, mia, tom };
     };
 
+    for (const existingSum of [false, true]) {
+      test(`refsum fills wait for a new child table with an ${existingSum ? "existing" : "absent"} side table`, async () => {
+        const prior: Table = {
+          name: "prior",
+          label: "Prior",
+          fields: [
+            { name: "customer_id", type: "reference", table: "customer" },
+            { name: "amount", type: "integer" },
+          ],
+          rules: {},
+        };
+        const parent: Table = {
+          ...customers,
+          fields: [
+            ...customers.fields,
+            ...(existingSum
+              ? [
+                  {
+                    name: "prior_total",
+                    type: "refsum" as const,
+                    table: "prior",
+                    ref: "customer_id",
+                    of: "amount",
+                  },
+                ]
+              : []),
+          ],
+        };
+        const base = await GridsBase.create(host, `sc${n++}`, withTables(1, parent, prior), frozenClock());
+        const mia = await base.insert(anna, "customer", { name: "Mia" });
+        const tom = await base.insert(anna, "customer", { name: "Tom" });
+        await base.insert(anna, "prior", { customer_id: mia, amount: 5 });
+        const before = await base.get("customer", mia);
+        const history = await base.audit("customer", mia);
+        const child: Table = { ...prior, name: "payments", label: "Payments" };
+        const nextParent: Table = {
+          ...parent,
+          fields: [
+            ...parent.fields,
+            {
+              name: "paid_total",
+              type: "refsum",
+              table: child.name,
+              ref: "customer_id",
+              of: "amount",
+            },
+          ],
+        };
+        // Keep the existing parent first: its fill depends on a table created later in this same change.
+        const next = withTables(base.schema.version, nextParent, prior, child);
+        expect((await previewSchema(base, next)).violations).toEqual([]);
+        await apply(base, next);
+        expect(await base.get("customer", mia)).toMatchObject({ ...before, paid_total: 0 });
+        expect((await base.get("customer", tom))?.paid_total).toBe(0);
+        expect(await base.audit("customer", mia)).toEqual(history);
+        const payment = await base.insert(anna, "payments", { customer_id: mia, amount: 7 });
+        expect((await base.get("customer", mia))?.paid_total).toBe(7);
+        await base.update(ben, "payments", payment, { amount: 11 });
+        expect((await base.get("customer", mia))?.paid_total).toBe(11);
+        await base.delete(anna, "payments", payment);
+        expect((await base.get("customer", mia))?.paid_total).toBe(0);
+        if (existingSum) expect((await base.get("customer", mia))?.prior_total).toBe(5);
+        await verify(base);
+      });
+    }
+
+    test("a formula listed before its new refsum reads the filled side column in the same change", async () => {
+      const child: Table = {
+        name: "payments",
+        label: "Payments",
+        fields: [
+          { name: "customer_id", type: "reference", table: "customer" },
+          { name: "amount", type: "money", currency: "EUR" },
+        ],
+        rules: {},
+      };
+      const base = await GridsBase.create(host, `sc${n++}`, withTables(1, customers, child), frozenClock());
+      const mia = await base.insert(anna, "customer", { name: "Mia" });
+      const payment = await base.insert(anna, "payments", { customer_id: mia, amount: 10000 });
+      const before = await base.get("customer", mia);
+      const history = await base.audit("customer", mia);
+      const gross: Field = {
+        name: "gross",
+        type: "money",
+        currency: "EUR",
+        formula: { op: "mul", args: [{ ref: "total" }, { const: "1.19" }] },
+      };
+      const parent: Table = {
+        ...customers,
+        fields: [
+          ...customers.fields,
+          gross,
+          { name: "total", type: "refsum", table: "payments", ref: "customer_id", of: "amount", currency: "EUR" },
+        ],
+      };
+      const next = withTables(base.schema.version, parent, child);
+      expect((await previewSchema(base, next)).violations).toEqual([]);
+      await apply(base, next);
+      // Formulas over refsums are read-time fields, never stored formulas or backfills.
+      expect(stored(parent, gross)).toBe(false);
+      const [physical] = await base.store.query("SELECT * FROM customer WHERE id = ?", [mia]);
+      expect(physical).not.toHaveProperty("gross");
+      expect(physical).not.toHaveProperty("total");
+      expect(await base.get("customer", mia)).toMatchObject({ ...before, total: 10000, gross: 11900 });
+      expect((await tablePage(base, "customer", {})).rows[0]).toMatchObject({ id: mia, total: 10000, gross: 11900 });
+      expect(await base.audit("customer", mia)).toEqual(history);
+      await base.update(ben, "payments", payment, { amount: 20000 });
+      expect(await base.get("customer", mia)).toMatchObject({ total: 20000, gross: 23800 });
+      expect((await tablePage(base, "customer", {})).rows[0]).toMatchObject({ total: 20000, gross: 23800 });
+      await verify(base);
+    });
+
+    for (const field of ["paid_total", "open_total"]) {
+      test(`checks refuse the non-stored field ${field} before preview or schema publication`, async () => {
+        const base = await GridsBase.create(host, `sc${n++}`, invoicesSchema, frozenClock());
+        const current = base.schema;
+        const requested: BaseSchema = {
+          ...current,
+          tables: current.tables.map((t) =>
+            t.name === "invoice"
+              ? {
+                  ...t,
+                  rules: {
+                    ...t.rules,
+                    checks: [
+                      ...(t.rules.checks ?? []),
+                      {
+                        name: "positive_computed",
+                        message: "Total must be positive.",
+                        when: { op: "gt", args: [{ op: "add", args: [{ ref: field }, { const: "0" }] }, { const: "0" }] },
+                      },
+                    ],
+                  },
+                }
+              : t,
+          ),
+        };
+        const refusal = { code: "schema", message: expect.stringContaining(field) };
+        await expect(GridsBase.create(host, `sc${n++}`, requested, frozenClock())).rejects.toMatchObject(refusal);
+        await expect(apply(base, requested)).rejects.toMatchObject(refusal);
+        await expect(previewSchema(base, requested)).rejects.toMatchObject(refusal);
+        expect(base.schema).toEqual(current);
+        expect(await base.store.query("SELECT value FROM grids_meta WHERE key = 'schema'")).toEqual([{ value: JSON.stringify(current) }]);
+        expect(await base.store.query("SELECT version FROM grids_migrations")).toEqual([]);
+        const customer = await base.insert(anna, "customer", { name: "Mia" });
+        await expect(
+          base.insert(anna, "invoice", {
+            customer_id: customer,
+            issue_date: "2026-11-30",
+            kind: "invoice",
+            lines: sampleLines,
+          }),
+        ).resolves.toBeGreaterThan(0);
+      });
+    }
+
+    test("own metadata writes use one guarded actor turn without record audit", async () => {
+      const base = await empty();
+      await apply(base, withTables(1, customers));
+      let writes = 0;
+      const store: BaseStore = {
+        name: base.store.name,
+        query: (sql, params) => base.store.query(sql, params),
+        transaction: (statements) => {
+          writes++;
+          return base.store.transaction(statements);
+        },
+        exportFile: () => base.store.exportFile(),
+        duplicate: (target) => base.store.duplicate(target),
+      };
+      const own = new GridsBase(store, base.schema, frozenClock());
+      const result = await own.writeOwn(ben, [
+        { kind: "view.create", table: "customer", name: "All", viewKind: "table", config: { visible: true } },
+        { kind: "display.set", table: "customer", value: {} },
+      ]);
+      expect(writes).toBe(1);
+      expect(result).toHaveLength(2);
+      expect(result[0]!.data![0]!.id).toBe(1);
+      expect(JSON.parse(String(result[0]!.data![0]!.config))).toEqual({ visible: true });
+      expect(await store.query("SELECT actor, now FROM grids_context")).toEqual([{ actor: null, now: null }]);
+      expect(await store.query("SELECT count(*) AS n FROM grids_meta WHERE key = 'expect'")).toEqual([{ n: 0 }]);
+      expect(await store.query("SELECT count(*) AS n FROM grids_audit")).toEqual([{ n: 0 }]);
+      await expect(
+        own.writeOwn(anna, [
+          { kind: "view.update", table: "customer", id: 1, name: "Changed", config: {} },
+          { kind: "display.set", table: "missing", value: {} },
+        ]),
+      ).rejects.toMatchObject({ code: "not_found", message: "unknown table missing" });
+      expect(await store.query("SELECT name FROM grids_views")).toEqual([{ name: "All" }]);
+    });
+
+    test("own metadata writes refuse stale schemas and retired generations before touching settings", async () => {
+      const base = await empty();
+      await apply(base, withTables(1, customers));
+      const stale = await GridsBase.open(base.store, frozenClock());
+      await apply(base, withTables(base.schema.version, { ...customers, label: "People" }));
+      const write: import("./own").OwnOperation[] = [{ kind: "display.set", table: "customer", value: {} }];
+      expect(await code(stale.writeOwn(anna, write))).toBe("schema_changed");
+      await retire(base.store, "settings-restore");
+      expect(await code(base.writeOwn(anna, write))).toBe("restoring");
+      expect(await base.store.query("SELECT key FROM grids_meta WHERE key IN ('display:customer', 'expect')")).toEqual([]);
+      expect(await base.store.query("SELECT actor, now FROM grids_context")).toEqual([{ actor: null, now: null }]);
+    });
+
+    test("removing a table clears its display and views without changing another table's settings", async () => {
+      const { base } = await seeded();
+      await base.writeOwn(anna, [
+        { kind: "display.set", table: "customer", value: {} },
+        { kind: "display.set", table: "orders", value: {} },
+        { kind: "view.create", table: "customer", name: "Customers", viewKind: "table", config: {} },
+        { kind: "view.create", table: "orders", name: "Orders", viewKind: "table", config: {} },
+      ]);
+      await base.store.transaction([{ sql: "INSERT INTO grids_meta (key, value) VALUES ('display:orders_archive', '{}')" }]);
+      await apply(base, withTables(base.schema.version, customers));
+      expect(await base.store.query("SELECT key FROM grids_meta WHERE key LIKE 'display:%' ORDER BY key")).toEqual([
+        { key: "display:customer" },
+        { key: "display:orders_archive" },
+      ]);
+      expect(await base.store.query("SELECT table_name FROM grids_views")).toEqual([{ table_name: "customer" }]);
+      await apply(base, withTables(base.schema.version, customers, orders));
+      expect(await base.store.query("SELECT value FROM grids_meta WHERE key = 'display:orders'")).toEqual([]);
+      expect(await base.store.query("SELECT id FROM grids_views WHERE table_name = 'orders'")).toEqual([]);
+    });
+
+    test("schema rechecks read changed tables only in preview and commit", async () => {
+      const { base } = await seeded();
+      const statements: string[] = [];
+      const store: BaseStore = {
+        name: base.store.name,
+        query: (sql, params) => {
+          statements.push(sql);
+          return base.store.query(sql, params);
+        },
+        transaction: (batch) => {
+          statements.push(...batch.map((statement) => statement.sql));
+          return base.store.transaction(batch);
+        },
+        exportFile: () => base.store.exportFile(),
+        duplicate: (target) => base.store.duplicate(target),
+      };
+      const watched = new GridsBase(store, base.schema, frozenClock());
+      const changed = withFields(
+        customers,
+        customers.fields.map((field) => (field.name === "name" ? { ...field, maxLength: 99 } : field)),
+      );
+      const next = withTables(base.schema.version, changed, orders);
+      expect((await previewSchema(watched, next)).violations).toEqual([]);
+      expect(statements.some((sql) => sql.includes('FROM "customer" r WHERE'))).toBe(true);
+      expect(statements.some((sql) => sql.includes('FROM "orders" r WHERE'))).toBe(false);
+      statements.length = 0;
+      await apply(watched, next);
+      expect(statements.some((sql) => sql.includes('FROM "customer" r WHERE'))).toBe(true);
+      expect(statements.some((sql) => sql.includes('FROM "orders" r WHERE'))).toBe(false);
+    });
+
     test("tables come into an empty base and enforce their rules at once", async () => {
       const base = await empty();
       const result = await apply(base, withTables(1, customers));
@@ -60,6 +316,139 @@ export function schemaChangeSuite(host: Host) {
       const versions = await schemaVersions(base);
       expect(versions[0]!.version).toBe(2);
     });
+
+    const ledger: Table = {
+      name: "entry",
+      label: "Entry",
+      rules: {},
+      fields: [
+        { name: "number", type: "sequence", prefix: "N-", width: 4 },
+        { name: "alternate", type: "sequence", prefix: "A-", width: 4 },
+        { name: "amount", type: "integer" },
+        { name: "document", type: "file" },
+        { name: "items", type: "list", maxItems: 10, fields: [{ name: "units", type: "integer" }] },
+        { name: "reverses_id", type: "reference", table: "entry" },
+      ],
+    };
+    test("enabling finalisation previews existing records as drafts before the state column exists", async () => {
+      const base = await empty();
+      await apply(base, withTables(base.schema.version, ledger));
+      const id = await base.insert(anna, "entry", { amount: 0 });
+      const finalisable: Table = {
+        ...ledger,
+        rules: {
+          finalise: { sequenceField: "number" },
+          checks: [
+            {
+              name: "positive",
+              message: "A final amount is positive.",
+              when: { op: "or", args: [{ op: "draft" }, { op: "gt", args: [{ ref: "amount" }, { const: "0" }] }] },
+            },
+          ],
+        },
+      };
+      const next = withTables(base.schema.version, finalisable);
+      expect((await previewSchema(base, next)).violations).toEqual([]);
+      await apply(base, next);
+      expect((await base.get("entry", id))!.state).toBe("draft");
+      expect(await code(base.finalise(anna, "entry", id, {}))).toBe("check");
+      await base.finalise(anna, "entry", id, { amount: 1 });
+      expect((await base.get("entry", id))!.number).toBe("N-0001");
+    });
+
+    test("enabling finalisation reports existing number values with the same IDs the commit refuses", async () => {
+      const base = await empty();
+      await apply(base, withTables(base.schema.version, ledger));
+      const id = await base.insert(anna, "entry", { number: "N-0042" });
+      await base.insert(anna, "entry", { amount: 1 });
+      const before = await base.get("entry", id);
+      const next = withTables(base.schema.version, { ...ledger, rules: { finalise: { sequenceField: "number" } } });
+      expect((await previewSchema(base, next)).violations).toEqual([{ table: "entry", rows: 1, ids: [id] }]);
+      expect(await code(apply(base, next))).toBe("schema_rows");
+      expect(await base.get("entry", id)).toEqual(before);
+      expect(base.schema.version).toBe(2);
+    });
+
+    test("new finalisation requirements reject existing final records and number-field changes preserve the sequence", async () => {
+      const base = await empty();
+      const finalisable: Table = { ...ledger, rules: { finalise: { sequenceField: "number" } } };
+      await apply(base, withTables(base.schema.version, finalisable));
+      const id = await base.insert(anna, "entry", { amount: 1 });
+      await base.finalise(anna, "entry", id, {});
+      const before = await base.get("entry", id);
+      const required: Table = { ...finalisable, rules: { finalise: { sequenceField: "number", requires: ["document"] } } };
+      const next = withTables(base.schema.version, required);
+      expect((await previewSchema(base, next)).violations).toEqual([{ table: "entry", rows: 1, ids: [id] }]);
+      expect(await code(apply(base, next))).toBe("schema_rows");
+      const switched: Table = { ...finalisable, rules: { finalise: { sequenceField: "alternate" } } };
+      expect(await code(apply(base, withTables(base.schema.version, switched)))).toBe("schema");
+      expect(await base.get("entry", id)).toEqual(before);
+      expect(await base.nextNumber("entry")).toBe("N-0002");
+    });
+
+    test("a new reversal rule checks links and amounts already stored before installing triggers", async () => {
+      const base = await empty();
+      const finalisable: Table = { ...ledger, rules: { finalise: { sequenceField: "number" } } };
+      await apply(base, withTables(base.schema.version, finalisable));
+      const original = await base.insert(anna, "entry", { amount: 1 });
+      await base.finalise(anna, "entry", original, {});
+      const draft = await base.insert(anna, "entry", { amount: 2, reverses_id: original });
+      const rules = { ...finalisable.rules, reversal: { negate: ["amount"], invert: { list: "items", column: "units" } } };
+      const next = withTables(base.schema.version, { ...finalisable, rules });
+      expect((await previewSchema(base, next)).violations).toEqual([{ table: "entry", rows: 1, ids: [draft] }]);
+      expect(await code(apply(base, next))).toBe("schema_rows");
+      expect((await base.get("entry", draft))!.amount).toBe(2);
+    });
+
+    test("a record finalised after a rule preview is checked again inside the schema transaction", async () => {
+      const base = await empty();
+      const finalisable: Table = { ...ledger, rules: { finalise: { sequenceField: "number" } } };
+      await apply(base, withTables(base.schema.version, finalisable));
+      const id = await base.insert(anna, "entry", { amount: 1 });
+      let raced = false;
+      const store: BaseStore = {
+        name: base.store.name,
+        query: (sql, params) => base.store.query(sql, params),
+        exportFile: () => base.store.exportFile(),
+        duplicate: (target) => base.store.duplicate(target),
+        transaction: async (statements) => {
+          if (!raced && statements.some((st) => st.sql.startsWith("INSERT INTO grids_migrations"))) {
+            raced = true;
+            await base.finalise(ben, "entry", id, {});
+          }
+          return base.store.transaction(statements);
+        },
+      };
+      const racing = new GridsBase(store, base.schema, frozenClock());
+      const next = withTables(base.schema.version, {
+        ...finalisable,
+        rules: {
+          finalise: { sequenceField: "number", requires: ["document"] },
+        },
+      });
+      expect((await previewSchema(racing, next)).violations).toEqual([]);
+      expect(await code(apply(racing, next))).toBe("schema_rows");
+      expect(raced).toBe(true);
+      expect((await GridsBase.open(base.store, frozenClock())).schema).toEqual(base.schema);
+      expect((await base.get("entry", id))!.state).toBe("final");
+    });
+
+    for (const recreate of [false, true])
+      test(`record IDs retain their history after ${recreate ? "recreating a table" : "deleting its highest record"}`, async () => {
+        const base = await empty();
+        await apply(base, withTables(base.schema.version, customers));
+        const first = await base.insert(anna, "customer", { name: "Mia" });
+        if (recreate) {
+          await apply(base, withTables(base.schema.version));
+          await apply(base, withTables(base.schema.version, customers));
+        } else await base.delete(anna, "customer", first);
+        const history = await base.audit("customer", first);
+        const second = await base.insert(ben, "customer", { name: "Tom" });
+        expect(second).toBeGreaterThan(first);
+        expect(await base.audit("customer", first)).toEqual(history);
+        expect(await base.audit("customer", second)).toHaveLength(1);
+        expect(JSON.parse(String((await base.audit("customer", second))[0]!.after))).toMatchObject({ name: "Tom" });
+      });
 
     test("rules of a table others point to change without rebuilding it", async () => {
       const { base, mia } = await seeded();
@@ -193,11 +582,89 @@ export function schemaChangeSuite(host: Host) {
       await apply(base, withTables(base.schema.version, table));
       await base.insert(anna, "meter", { value: "12" });
       await base.insert(anna, "meter", { value: "34" });
-      await continueAuditAfter(base.store, 50);
+      await continueAuditAfter(base.store, 50, 0);
       await base.insert(anna, "meter", { value: "56" });
-      await continueAuditAfter(base.store, 100);
+      await continueAuditAfter(base.store, 100, 0);
       await apply(base, withTables(base.schema.version, withFields(table, [{ name: "value", type: "integer" }])));
       expect((await base.store.query("SELECT id FROM grids_audit ORDER BY id")).map((row) => row.id)).toEqual([1, 2, 51, 101, 102, 103]);
+    });
+
+    test("the restore head seeks audit table prefixes and record maxima through their index", async () => {
+      const { base } = await seeded();
+      await base.store.transaction([
+        {
+          sql: "INSERT INTO grids_audit (id, at, actor, table_name, row_id, op) VALUES (10, ?, ?, 'removed_a', 900, 'delete'), (11, ?, ?, 'removed_b', 700, 'delete')",
+          params: [frozenClock()(), anna.id, frozenClock()(), anna.id],
+        },
+      ]);
+      expect(await base.store.query(RESTORE_HEAD_SQL)).toEqual([{ id: 11, record_id: 900 }]);
+      // rsql's SELECT-only read route refuses EXPLAIN; its transaction query mode returns the plan.
+      const [explained] = await base.store.transaction([{ sql: `EXPLAIN QUERY PLAN ${RESTORE_HEAD_SQL}`, mode: "query" }]);
+      const plan = explained!.data!.map((row) => String(row.detail)).join("\n");
+      expect(plan).not.toMatch(/SCAN grids_audit\b/);
+      expect(plan).toContain("USING COVERING INDEX grids_audit_row (table_name>?)");
+      expect(plan).toContain("USING COVERING INDEX grids_audit_row (table_name=?)");
+    });
+
+    test("a restore carries the current record floor into a file without audit or a floor", async () => {
+      const current = await GridsBase.create(host, `sc${n++}`, withTables(1, customers), frozenClock());
+      const next = await GridsBase.create(host, `sc${n++}`, withTables(1, customers), frozenClock());
+      await continueAuditAfter(current.store, 50, 100);
+      expect(await next.store.query("SELECT id FROM grids_audit")).toEqual([]);
+      expect(await next.store.query("SELECT value FROM grids_meta WHERE key = 'record_floor'")).toEqual([]);
+      const [head] = await current.store.query(RESTORE_HEAD_SQL);
+      expect(head).toEqual({ id: 50, record_id: 100 });
+      await continueAuditAfter(next.store, Number(head!.id), Number(head!.record_id));
+      const stamps =
+        "(SELECT now FROM grids_context), (SELECT actor FROM grids_context), (SELECT now FROM grids_context), (SELECT actor FROM grids_context)";
+      const explicit = {
+        sql: `INSERT INTO customer (id, name, created_at, created_by, updated_at, updated_by) VALUES (?, 'From Tx', ${stamps})`,
+        params: [100],
+      };
+      const automatic = {
+        sql: `INSERT INTO customer (name, created_at, created_by, updated_at, updated_by) VALUES ('From Tx', ${stamps})`,
+      };
+      const snapshot = () =>
+        Promise.all([
+          next.store.query("SELECT id, name FROM customer ORDER BY id"),
+          next.store.query("SELECT id, row_id, actor, op, before, after FROM grids_audit ORDER BY id"),
+          next.store.query("SELECT key, value FROM grids_meta ORDER BY key"),
+          next.store.query("SELECT actor, now FROM grids_context"),
+        ]);
+      const before = await snapshot();
+      for (const statement of [explicit, automatic]) {
+        expect(await code(next.tx(ben, [statement]))).toBe("record_id");
+        expect(await snapshot()).toEqual(before);
+      }
+      // The refusal also rolls back preceding writes and their audit, not only the refused row.
+      expect(await code(next.tx(ben, [{ ...explicit, params: [101] }, explicit]))).toBe("record_id");
+      expect(await snapshot()).toEqual(before);
+      await continueAuditAfter(next.store, Number(head!.id), 0);
+      expect(await snapshot()).toEqual(before);
+      expect(await code(next.tx(ben, [explicit]))).toBe("record_id");
+      expect(await snapshot()).toEqual(before);
+
+      await next.tx(ben, [{ ...explicit, params: [101] }]);
+      expect(await next.insert(anna, "customer", { name: "After restore" })).toBe(102);
+      await next.tx(ben, [automatic]);
+      expect(await next.get("customer", 101)).toMatchObject({ name: "From Tx", created_by: ben.id });
+      expect(await next.get("customer", 103)).toMatchObject({ name: "From Tx", created_by: ben.id });
+      expect(await next.store.query("SELECT id, row_id, actor FROM grids_audit ORDER BY id")).toEqual([
+        { id: 51, row_id: 101, actor: ben.id },
+        { id: 52, row_id: 102, actor: anna.id },
+        { id: 53, row_id: 103, actor: ben.id },
+      ]);
+      expect(await next.store.query("SELECT actor, now FROM grids_context")).toEqual([{ actor: null, now: null }]);
+    });
+
+    test("record reservations survive lower restore floors and an exported file", async () => {
+      const base = await empty();
+      await apply(base, withTables(base.schema.version, customers));
+      await continueAuditAfter(base.store, 50, 100);
+      await continueAuditAfter(base.store, 50, 0);
+      const imported = await importBase(host, `sc${n++}`, await base.store.exportFile(), frozenClock(), { bytes: 64 * 1024 * 1024 });
+      expect(await imported.insert(anna, "customer", { name: "New identity" })).toBe(101);
+      expect(await imported.audit("customer", 1)).toEqual([]);
     });
 
     test("audit changes continue above a restore floor when the direct conversion writes first", async () => {
@@ -208,7 +675,7 @@ export function schemaChangeSuite(host: Host) {
       );
       await base.insert(anna, "meter", { value: "12" });
       await base.insert(anna, "meter", { value: "34" });
-      await continueAuditAfter(base.store, 50);
+      await continueAuditAfter(base.store, 50, 0);
       await applyChange(
         base,
         anna,

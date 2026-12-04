@@ -94,7 +94,10 @@ describe("Grids v2 restore live data", () => {
       await row.getByRole("cell", { name: "902", exact: true }).waitFor();
       expect(await documentKept(tab)).toBe("kept");
       expect(tab.url()).toBe(`${origin}${address}`);
+      // each event reads once; the new data the home sets keeps its subscription (no new one from the old cursor)
+      await settled(tab);
       expect(reads).toBe(2);
+      expect(live.subscriptions).toHaveLength(1);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -148,6 +151,7 @@ describe("Grids v2 restore live data", () => {
       steps: [],
       destructive: false,
       blocked: [],
+      trashed: [],
       conversions: [],
       violations: [],
       duplicates: [],

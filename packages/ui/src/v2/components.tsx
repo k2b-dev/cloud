@@ -6,6 +6,7 @@ import {
   createMemo,
   createSignal,
   createUniqueId,
+  DEV,
   For,
   Index,
   type JSX,
@@ -20,14 +21,15 @@ import {
 import { Dynamic } from "solid-js/web";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
-import { InBarStart, watchFold } from "./bar-fold";
+import { type Fold, type FoldParts, InBarStart, watchFold } from "./bar-fold";
 import { ActionButton } from "./button";
 import { RailContext } from "./columns-context";
 import { RowOpen } from "./content";
 import { Input, MarkCheck } from "./controls";
+import { HeadScrollsContext } from "./head-scrolls";
 import { linkOr } from "./link";
-import { Avatar, Chip, custom, Dot, Icon, Mark, type MarkProps, RecordMark } from "./marks";
-import { Menu, type MenuEntry, type MenuItem, MenuTab } from "./menu";
+import { Avatar, Chip, custom, Dot, digitsRoom, Icon, Mark, type MarkProps, RecordMark } from "./marks";
+import { BarFold, Menu, type MenuEntry, type MenuItem, MenuTab } from "./menu";
 import type { NavDrop } from "./nav-drop";
 import type { NavFace } from "./nav-face";
 import type { NavTreeGroup } from "./nav-tree";
@@ -36,7 +38,7 @@ import { useOverlayMessages } from "./overlay-messages";
 import { PaneFloatContext, type StatusSelection } from "./pane-float";
 import { safeProps } from "./safe-props";
 import { useStatusToolbar } from "./status-toolbar";
-import type { Action, OnNavigate, Person, Status, TwoActions } from "./types";
+import type { Action, FourActions, OnNavigate, Person, Status, TwoActions } from "./types";
 
 // Layer 2: components made only of the primitives. They exist where a form must be the same everywhere.
 
@@ -255,7 +257,9 @@ const NavEnd = (props: { item: NavItem; hintId?: string }) => {
         </Show>
       </Show>
       <Show when={props.item.count !== undefined}>
-        <span class="k2-ni-count">{countIn(props.item.count ?? "", locale())}</span>
+        <span class="k2-ni-count" style={digitsRoom(countIn(props.item.count ?? "", locale()))}>
+          {countIn(props.item.count ?? "", locale())}
+        </span>
       </Show>
       <Show when={props.item.hint}>
         {(hint) => (
@@ -515,7 +519,9 @@ const TabFace = (props: { tab: Tab }) => {
       <Show when={props.tab.icon}>{(name) => <Icon name={name()} />}</Show>
       {props.tab.label}
       <Show when={props.tab.count !== undefined}>
-        <span class="k2-tab-count">{countIn(props.tab.count ?? "", locale())}</span>
+        <span class="k2-tab-count" style={digitsRoom(countIn(props.tab.count ?? "", locale()))}>
+          {countIn(props.tab.count ?? "", locale())}
+        </span>
       </Show>
       <Show when={props.tab.endIcon}>
         {(name) => (
@@ -1221,7 +1227,10 @@ type NoticeBase = {
   inset?: boolean;
 };
 
-/** At most two deeds in all: two quiet text buttons, or the one thing to do and one quiet deed beside it. */
+/**
+ * At most two deeds at the end: two quiet text buttons, or the one thing to do and one quiet deed beside it. A state
+ * with more ways out takes up to four `deeds` on a line of their own under the words instead.
+ */
 export type NoticeProps = NoticeBase &
   (
     | {
@@ -1238,14 +1247,32 @@ export type NoticeProps = NoticeBase &
          */
         primary: Action;
       }
-  );
+  ) & {
+    /**
+     * Up to four deeds for a state with several ways out, such as a copy that a device could not save ("Erneut
+     * versuchen", "In diesem Tab bearbeiten", "Text kopieren", "Verwerfen"): on a line of their own under the words, on
+     * their edge, all of one size; the first is framed (the one thing to do), the others quiet. They wrap, two to a
+     * line on a phone. The notice then has as much room above and below as at its side. With them, `actions` and
+     * `primary` do not show.
+     */
+    deeds?: FourActions;
+  };
 
 const toneIcon = { note: "note", ai: "sparkles", bad: "alert-circle", warn: "alert-triangle" } as const;
 
-/** A band with a sign, a sentence and its consequence, and at most two deeds. The tint is its edge. */
+let warnedDeedsBeside = false;
+
+/** A band with a sign, a sentence and its consequence, and at most two deeds (or four under it). The tint is its edge. */
 export const Notice = (props: NoticeProps) => {
   // Read the caller's getter in one owning computation; a child must not re-read cleared failure state during disposal.
-  const actions = createMemo(() => props.actions ?? []);
+  const actions = createMemo((): readonly Action[] => props.actions ?? []);
+  const deeds = createMemo((): readonly Action[] => props.deeds ?? []);
+  if (DEV)
+    createEffect(() => {
+      if (warnedDeedsBeside || !deeds().length || !(actions().length || props.primary)) return;
+      warnedDeedsBeside = true;
+      console.warn("Notice: `deeds` replace `actions` and `primary`; give the notice one of them. The deeds show, the others do not.");
+    });
   return (
     <div
       class="k2-notice"
@@ -1254,6 +1281,7 @@ export const Notice = (props: NoticeProps) => {
       data-title={props.title ? "" : undefined}
       data-inset={props.inset ? "" : undefined}
       data-bare={props.icon === false ? "" : undefined}
+      data-deeds={deeds().length ? "" : undefined}
       role={props.tone === "bad" ? "alert" : "note"}
     >
       <Show when={props.icon !== false}>
@@ -1269,7 +1297,21 @@ export const Notice = (props: NoticeProps) => {
         </span>
       </Show>
       <span class="k2-notice-text">{props.children}</span>
-      <Show when={actions().length || props.primary}>
+      <Show when={deeds().length}>
+        <span class="k2-notice-deeds">
+          <For each={deeds().map((deed) => deed.label)}>
+            {(_, index) => {
+              const deed = createMemo<Action>(
+                (previous) => deeds()[index()] ?? previous,
+                untrack(() => deeds()[index()]!),
+              );
+              // a long name wraps to two lines; one longer still ends in "…" and keeps its whole name as its title
+              return <ActionButton action={deed()} variant={index() === 0 ? "secondary" : "text"} titled />;
+            }}
+          </For>
+        </span>
+      </Show>
+      <Show when={!deeds().length && (actions().length || props.primary)}>
         <span class="k2-notice-end">
           {/* A deed keeps its words while busy: key those, so rebuilt action data keeps focus and a reorder cannot give it to another deed. */}
           <For each={actions().map((action) => action.label)}>
@@ -1515,6 +1557,8 @@ export type RecordFact = {
   status?: Status;
   /** A quiet word after the value, such as "vor 8 Tagen" after a date. */
   hint?: string;
+  /** A fact for a wide screen only: on the phone it is not there, where the app keeps it elsewhere, such as in its "…". As `Button wideOnly`. */
+  wideOnly?: boolean;
 };
 
 export type RecordNote = {
@@ -1539,8 +1583,13 @@ export type RecordHeadProps = {
    */
   actions?: JSX.Element;
   /**
-   * As a pane's `head`: at most four facts under the name, each its label over its value, side by side without boxes
-   * or lines (two by two on the phone). What sums the record up; the rest stands in the page's `Facts`.
+   * As a pane's `head`: the facts that sum the record up (usually up to four) under the name, each its label over its
+   * value, side by side without boxes or lines; they fold to a second line where the room ends (each as wide as its
+   * words), on the phone two by two. Every value stands on the face line (24 px, centred): a word, a face (`Avatar`) and
+   * a control share it, so a face that comes and goes keeps its row's height. Every fact given shows; the rest of the record stands in the page's `Facts`. A head that scrolls
+   * away shows in its line the facts with a word or a number as far as they fit beside the name, whole, from the first.
+   * A fact that comes and goes while the page is open (who reads along) stays, with a quiet "–", where its row would
+   * move the content.
    */
   facts?: readonly RecordFact[];
   /** As a pane's `head`: the record's one problem, a line in the waiting tone under the facts. */
@@ -1604,139 +1653,313 @@ export type RecordHeadProps = {
 /**
  * The identity of a record. As a pane's `head` it is the record's own head (look rule 5, the tinted head of the open
  * object): on a tint of the app, its sign of 40 px, the name in 18/600 with one quiet line under it, the deeds at the
- * end, up to four facts (label over value), its one problem or note, and its tabs as the last line on the head's bottom edge.
+ * end, the facts that sum it up (label over value, usually up to four; more wrap), its one problem or note, and its tabs as the last line on the head's bottom edge.
  * In the start of a head `Bar` it is the identity in the bar's line: avatar or mark, name, kinds, identifiers.
  */
 export const RecordHead = (props: RecordHeadProps) => (useContext(InBarStart) ? <RecordLine {...props} /> : <RecordBlock {...props} />);
 
-/** A record's own head: the tinted block of a pane's head. */
-const RecordBlock = (props: RecordHeadProps) => (
-  <header class="k2-ohead" data-k2-part="RecordHead" data-sign={props.avatar || props.mark ? "" : undefined}>
-    <div class="k2-ohead-top">
+/**
+ * A record's own head: the tinted block of a pane's head. In a pane whose head scrolls away (`Pane headScrolls`) its
+ * line stands over the pane's top as well (on the phone only its deeds, at the way back's end), and its tabs stand
+ * after the block, where they can stick under that line.
+ */
+const RecordBlock = (props: RecordHeadProps) => {
+  const scrolls = useContext(HeadScrollsContext);
+  // Each slot that takes JSX is made once and read from here: a `Show` that read the prop again would make it again,
+  // and a hydrating browser would look for nodes the server never sent (#5378). The line and the block each make their
+  // own deeds, once.
+  const problem = resolveChildren(() => props.problem);
+  const tabs = resolveChildren(() => props.tabs);
+  // The facts are read once as well: a fact's value can be JSX (a link), which each read of the prop would make anew.
+  const facts = createMemo(() => props.facts);
+  return (
+    <>
+      <Show when={scrolls}>{(scrolls) => <RecordHeadLine {...props} facts={facts()} problem={problem()} back={scrolls().back()} />}</Show>
+      <RecordHeadBlock {...props} facts={facts()} made={{ problem, tabs }} tabsAfter={scrolls !== undefined} />
+      <Show when={scrolls && tabs()}>
+        <div class="k2-ohead-tabs" data-sticks="">
+          {tabs()}
+        </div>
+      </Show>
+    </>
+  );
+};
+
+/**
+ * The fold of a record's head row, its block's or its line's: the deeds that do not fit beside the whole name go into
+ * a "…" at the end, the last first, as a bar's do (bar-fold.ts); an icon-only `Menu` among the deeds takes them as its
+ * first section. Only then does the name shorten.
+ */
+const useHeadFold = (parts: FoldParts, deeds: () => JSX.Element) => {
+  const [folded, setFolded] = createSignal<readonly MenuItem[]>([]);
+  const [host, setHost] = createSignal<HTMLElement>();
+  let row: HTMLElement | undefined;
+  let watch: Fold | undefined;
+  // menus that offered themselves before the row was watched (children mount first)
+  const waiting = new Map<HTMLElement, () => void>();
+  const offer = (trigger: HTMLElement) => {
+    if (watch) return watch.offer(trigger);
+    waiting.set(trigger, () => {});
+    return () => {
+      waiting.get(trigger)?.();
+      waiting.delete(trigger);
+    };
+  };
+  onMount(() => {
+    if (!row) return;
+    const fold = watchFold(row, (entries, menu) => batch(() => (setFolded(entries), setHost(menu))), parts);
+    watch = fold;
+    for (const trigger of waiting.keys()) waiting.set(trigger, fold.offer(trigger));
+    onCleanup(() => {
+      watch = undefined;
+      fold.stop();
+    });
+  });
+  return {
+    ref: (element: HTMLElement) => {
+      row = element;
+    },
+    // the deeds, made once, inside the fold's context
+    deeds: resolveChildren(() => <BarFold.Provider value={{ offer, host, entries: folded }}>{deeds()}</BarFold.Provider>),
+    // the row's own "…", where no menu of the deeds takes them
+    more: () => (
+      <Show when={folded().length > 0 && !host()}>
+        <span class="k2-bar-fold">
+          <BarFold.Provider value={undefined}>
+            <Menu items={folded()} />
+          </BarFold.Provider>
+        </span>
+      </Show>
+    ),
+  };
+};
+
+/**
+ * The line of a head that has scrolled away: its sign, its name, its quiet line and the facts that fit, which repeat
+ * the head and stay hidden from assistive technology, and the same deeds (its own copies of them; on
+ * the phone their symbols), which are there to press and to reach while the line shows. Unseen it is `inert`, from
+ * the server on, so nothing in it is a stop of the Tab key (pane-head-scroll.ts takes `inert` while it shows).
+ * A fact stands here only with a value that can be said twice, a text or a number; a fact with other content stays in
+ * the head alone. No sign of a problem or a note stands beside the name: the line stays quiet there, and the head
+ * says it (Valentin 03.12.).
+ */
+const RecordHeadLine = (props: RecordHeadProps & { back?: Action }) => {
+  // its own copy of the deeds, made once (#5378), which fold as the block's do
+  const head = useHeadFold(
+    { start: ":scope > :is(.k2-av, .k2-mk, .k2-ohead-line-name)", end: ":scope > .k2-ohead-line-end" },
+    () => props.actions,
+  );
+  const actions = head.deeds;
+  // its pane says when the head has scrolled away (pane-head-scroll.ts), loaded only for such a pane; a server page
+  // that only attaches its workspace starts the same watch from there (attach.tsx)
+  let line: HTMLDivElement | undefined;
+  onMount(() => {
+    const pane = line?.closest<HTMLElement>(".k2-pane[data-head-scrolls]");
+    if (!pane) return;
+    let stop: (() => void) | undefined;
+    let gone = false;
+    void import("./pane-head-scroll").then(({ watchHeadScroll }) => {
+      if (!gone) stop = watchHeadScroll(pane);
+    });
+    onCleanup(() => {
+      gone = true;
+      stop?.();
+    });
+  });
+  return (
+    <div
+      ref={(element) => {
+        line = element;
+        head.ref(element);
+      }}
+      class="k2-ohead-line"
+      inert
+    >
+      <Show when={props.back}>
+        {(back) => (
+          <span class="k2-ohead-line-back">
+            <ActionButton action={{ icon: "chevron-left", ...back() }} variant="ghost" iconOnly />
+          </span>
+        )}
+      </Show>
       <Show when={props.avatar}>{(person) => <Avatar {...person()} decorative />}</Show>
       <Show when={props.mark}>{(mark) => <RecordMark {...mark()} />}</Show>
-      <div class="k2-ohead-name">
-        <h1 class="k2-record-title">{props.name}</h1>
+      <b class="k2-ohead-line-name" aria-hidden="true">
+        {props.name}
+      </b>
+      <span class="k2-ohead-line-facts" aria-hidden="true">
         <Show when={props.meta}>
-          <span class="k2-ohead-meta">{props.meta}</span>
+          <span class="k2-ohead-line-fact k2-ohead-line-meta">{props.meta}</span>
         </Show>
-      </div>
-      <For each={props.kinds}>{(kind) => <Chip>{kind}</Chip>}</For>
-      <Show when={props.actions}>
-        <div class="k2-ohead-end">{props.actions}</div>
-      </Show>
-    </div>
-    <Show when={props.facts?.length}>
-      <dl class="k2-ohead-facts">
-        <For each={props.facts?.slice(0, 4)}>
+        <For each={props.facts?.filter((fact) => typeof fact.value === "string" || typeof fact.value === "number")}>
           {(fact) => (
-            <div class="k2-ohead-fact">
-              <dt>{fact.label}</dt>
-              <dd>
-                <Show when={fact.status}>{(status) => <Dot status={status()} />}</Show>
-                {fact.value}
-                <Show when={fact.hint}>
-                  <span class="k2-ohead-hint">{fact.hint}</span>
-                </Show>
-              </dd>
-            </div>
+            <span class="k2-ohead-line-fact">
+              <Show when={fact.status} fallback={<span class="k2-ohead-line-label">{fact.label}</span>}>
+                {(status) => <Dot status={status()} />}
+              </Show>
+              <span class="k2-ohead-line-value">{fact.value}</span>
+            </span>
           )}
         </For>
-      </dl>
-    </Show>
-    <Show when={props.problem}>
-      <p class="k2-ohead-problem">
-        <Icon name="alert-triangle" />
-        <span>{props.problem}</span>
-      </p>
-    </Show>
-    <Show when={props.note}>
-      {(note) => (
-        <div class="k2-ohead-note" data-tone={note().tone}>
-          <Icon name={note().icon} />
-          <p>
-            <b>{note().title}</b>
-            <Show when={note().text}>{(text) => <small>{text()}</small>}</Show>
-          </p>
-          <Show when={note().action}>{(action) => <ActionButton action={action()} variant="secondary" />}</Show>
+      </span>
+      <Show when={actions()}>
+        <span class="k2-ohead-line-end k2-ohead-end">
+          {actions()}
+          {head.more()}
+        </span>
+      </Show>
+    </div>
+  );
+};
+
+/**
+ * The tinted block itself; with `tabsAfter` its tabs stand after it (a head that scrolls away). Its problem and its
+ * tabs come made once from `RecordBlock` (`made`), which the line reads as well.
+ */
+const RecordHeadBlock = (
+  props: Omit<RecordHeadProps, "problem" | "tabs"> & { made: { problem: () => JSX.Element; tabs: () => JSX.Element }; tabsAfter: boolean },
+) => {
+  // its own deeds, made once (#5378); where they do not fit beside the whole name, they fold into "…"
+  const head = useHeadFold(
+    { start: ":scope > :is(.k2-av, .k2-mk, .k2-ohead-name, .k2-chip)", end: ":scope > .k2-ohead-end" },
+    () => props.actions,
+  );
+  const actions = head.deeds;
+  return (
+    <header class="k2-ohead" data-k2-part="RecordHead" data-sign={props.avatar || props.mark ? "" : undefined}>
+      <div ref={head.ref} class="k2-ohead-top">
+        <Show when={props.avatar}>{(person) => <Avatar {...person()} decorative />}</Show>
+        <Show when={props.mark}>{(mark) => <RecordMark {...mark()} />}</Show>
+        <div class="k2-ohead-name">
+          <h1 class="k2-record-title">{props.name}</h1>
+          <Show when={props.meta}>
+            <span class="k2-ohead-meta">{props.meta}</span>
+          </Show>
         </div>
-      )}
-    </Show>
-    <Show when={props.tabs}>
-      <div class="k2-ohead-tabs">{props.tabs}</div>
-    </Show>
-  </header>
-);
+        <For each={props.kinds}>{(kind) => <Chip>{kind}</Chip>}</For>
+        <Show when={actions()}>
+          <div class="k2-ohead-end">
+            {actions()}
+            {head.more()}
+          </div>
+        </Show>
+      </div>
+      <Show when={props.facts?.length}>
+        <dl class="k2-ohead-facts">
+          <For each={props.facts}>
+            {(fact) => (
+              <div class="k2-ohead-fact" data-wide-only={fact.wideOnly ? "" : undefined}>
+                <dt>{fact.label}</dt>
+                <dd>
+                  <Show when={fact.status}>{(status) => <Dot status={status()} />}</Show>
+                  {fact.value}
+                  <Show when={fact.hint}>
+                    <span class="k2-ohead-hint">{fact.hint}</span>
+                  </Show>
+                </dd>
+              </div>
+            )}
+          </For>
+        </dl>
+      </Show>
+      <Show when={props.made.problem()}>
+        <p class="k2-ohead-problem">
+          <Icon name="alert-triangle" />
+          <span>{props.made.problem()}</span>
+        </p>
+      </Show>
+      <Show when={props.note}>
+        {(note) => (
+          <div class="k2-ohead-note" data-tone={note().tone}>
+            <Icon name={note().icon} />
+            <p>
+              <b>{note().title}</b>
+              <Show when={note().text}>{(text) => <small>{text()}</small>}</Show>
+            </p>
+            <Show when={note().action}>{(action) => <ActionButton action={action()} variant="secondary" />}</Show>
+          </div>
+        )}
+      </Show>
+      <Show when={props.made.tabs() && !props.tabsAfter}>
+        <div class="k2-ohead-tabs">{props.made.tabs()}</div>
+      </Show>
+    </header>
+  );
+};
 
 /** A record's identity in the start of a head `Bar`. */
-const RecordLine = (props: RecordHeadProps) => (
-  <>
-    {/* a name of two lines on the phone: the row keeps the avatar's height, also without one (see v2.css) */}
-    <Show when={props.wrap}>
-      <span class="k2-record-strut" aria-hidden="true" />
-    </Show>
-    <Show when={props.avatar}>{(person) => <Avatar {...person()} decorative />}</Show>
-    <Show when={props.mark}>{(mark) => <RecordMark {...mark()} />}</Show>
-    {/* with a line under it, the name and its line are one block in the head's place of the name (see v2.css) */}
-    <Show
-      when={props.meta}
-      fallback={
-        <h1
-          class="k2-record-name"
-          data-k2-part="RecordHead"
-          data-wrap={props.wrap ? "" : undefined}
-          data-compact={props.compact ? "" : undefined}
-        >
-          {props.name}
-        </h1>
-      }
-    >
-      {(meta) => (
-        <div class="k2-record-name" data-meta="" data-wrap={props.wrap ? "" : undefined} data-compact={props.compact ? "" : undefined}>
-          <h1 class="k2-record-title" data-k2-part="RecordHead">
+const RecordLine = (props: RecordHeadProps) => {
+  // made once, as the block's slots (#5378)
+  const switcher = resolveChildren(() => props.switcher);
+  return (
+    <>
+      {/* a name of two lines on the phone: the row keeps the avatar's height, also without one (see v2.css) */}
+      <Show when={props.wrap}>
+        <span class="k2-record-strut" aria-hidden="true" />
+      </Show>
+      <Show when={props.avatar}>{(person) => <Avatar {...person()} decorative />}</Show>
+      <Show when={props.mark}>{(mark) => <RecordMark {...mark()} />}</Show>
+      {/* with a line under it, the name and its line are one block in the head's place of the name (see v2.css) */}
+      <Show
+        when={props.meta}
+        fallback={
+          <h1
+            class="k2-record-name"
+            data-k2-part="RecordHead"
+            data-wrap={props.wrap ? "" : undefined}
+            data-compact={props.compact ? "" : undefined}
+          >
             {props.name}
           </h1>
-          <span class="k2-record-meta">{meta()}</span>
-        </div>
-      )}
-    </Show>
-    <Show when={props.switcher}>
-      {/* where its words are cut with "…", their whole stays as a hint on hover (its name has them whole) */}
-      <span
-        class="k2-record-switch"
-        onPointerEnter={(event) => {
-          const button = event.currentTarget.querySelector<HTMLElement>(":scope > .k2-btn");
-          const label = button?.querySelector<HTMLElement>(":scope > .k2-btn-label");
-          if (!button || !label) return;
-          if (label.scrollWidth > label.clientWidth + 0.5) button.title = label.textContent?.trim() ?? "";
-          else button.removeAttribute("title");
-        }}
+        }
       >
-        {props.switcher}
-      </span>
-    </Show>
-    <For each={props.kinds}>{(kind) => <Chip>{kind}</Chip>}</For>
-    <For each={props.ids}>
-      {(id) => (
-        <span class="k2-record-id">
-          <Show when={id.icon && !id.label}>
-            <Icon name={id.icon!} />
-          </Show>
-          {/* the words in a part of their own, so a short place cuts them with "…" (a flex box alone cuts without) */}
-          <span class="k2-record-id-text">
-            <Show when={id.label}>{id.label} </Show>
-            <Show when={id.label} fallback={id.value}>
-              <b>{id.value}</b>
+        {(meta) => (
+          <div class="k2-record-name" data-meta="" data-wrap={props.wrap ? "" : undefined} data-compact={props.compact ? "" : undefined}>
+            <h1 class="k2-record-title" data-k2-part="RecordHead">
+              {props.name}
+            </h1>
+            <span class="k2-record-meta">{meta()}</span>
+          </div>
+        )}
+      </Show>
+      <Show when={switcher()}>
+        {/* where its words are cut with "…", their whole stays as a hint on hover (its name has them whole) */}
+        <span
+          class="k2-record-switch"
+          onPointerEnter={(event) => {
+            const button = event.currentTarget.querySelector<HTMLElement>(":scope > .k2-btn");
+            const label = button?.querySelector<HTMLElement>(":scope > .k2-btn-label");
+            if (!button || !label) return;
+            if (label.scrollWidth > label.clientWidth + 0.5) button.title = label.textContent?.trim() ?? "";
+            else button.removeAttribute("title");
+          }}
+        >
+          {switcher()}
+        </span>
+      </Show>
+      <For each={props.kinds}>{(kind) => <Chip>{kind}</Chip>}</For>
+      <For each={props.ids}>
+        {(id) => (
+          <span class="k2-record-id">
+            <Show when={id.icon && !id.label}>
+              <Icon name={id.icon!} />
+            </Show>
+            {/* the words in a part of their own, so a short place cuts them with "…" (a flex box alone cuts without) */}
+            <span class="k2-record-id-text">
+              <Show when={id.label}>{id.label} </Show>
+              <Show when={id.label} fallback={id.value}>
+                <b>{id.value}</b>
+              </Show>
+            </span>
+            <Show when={id.copy}>
+              <Icon name="copy" />
             </Show>
           </span>
-          <Show when={id.copy}>
-            <Icon name="copy" />
-          </Show>
-        </span>
-      )}
-    </For>
-  </>
-);
+        )}
+      </For>
+    </>
+  );
+};
 
 // ── CodeFigure ───────────────────────────────────────────────────────────────────────────────────────────────────
 

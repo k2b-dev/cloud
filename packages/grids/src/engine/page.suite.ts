@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { GridsBase } from "./base";
 import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
 import type { BaseSchema } from "./model";
@@ -51,6 +51,28 @@ export function pageSuite(host: Host) {
       const net = all.rows.reduce((sum, row) => sum + Number(row.net_total), 0);
       expect(grouped.groups.reduce((sum, g) => sum + g.sums.net_total!, 0)).toBe(net);
       expect(grouped.groups[1]!.sums.gross_total).toBe(25787);
+    });
+
+    test("a page names both sides of a finalised reversal by their numbers, wherever the other side is", async () => {
+      const { base, ids } = await invoices();
+      const original = ids[0]!;
+      const reversal = await base.reverse(ben, "invoice", original, { kind: "reversal" });
+      // a reversal still a draft cancels nothing yet
+      expect((await tablePage(base, "invoice", {})).reversals).toEqual({});
+      await base.finalise(ben, "invoice", reversal);
+      const numberOf = async (id: number) => String((await base.get("invoice", id))!.number);
+      // the reversals ride in the page's one statement, beside its rows and titles
+      const statements = spyOn(base.store, "query");
+      const page = await tablePage(base, "invoice", {});
+      expect(statements).toHaveBeenCalledTimes(1);
+      statements.mockRestore();
+      expect(page.reversals).toEqual({ [original]: await numberOf(reversal), [reversal]: await numberOf(original) });
+      // each side alone on a page still names the other
+      const only = (id: number) => tablePage(base, "invoice", { filters: [{ field: "id", in: [id] }] });
+      expect((await only(reversal)).reversals).toEqual({ [reversal]: await numberOf(original) });
+      expect((await only(original)).reversals).toEqual({ [original]: await numberOf(reversal) });
+      expect((await only(ids[1]!)).reversals).toEqual({});
+      expect((await tablePage(base, "customer", {})).reversals).toEqual({});
     });
 
     test("a record someone changed since a screen read it is not overwritten", async () => {

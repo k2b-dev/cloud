@@ -49,10 +49,12 @@ describe("Spaces sidebar", () => {
       // The open counts stay beside each Space.
       expect(nav.querySelector('a[href="/app/spaces/Spc029"]')?.textContent).toContain("28");
 
-      // A Space beyond them is one search away (the sidebar's "Search Spaces" and "+10 more"; the search lists a Space
-      // whose name is the words first): the sidebar holds no filter field of its own since the head rule (29.11.).
+      // A Space beyond them is one search away (the "Search Spaces" symbol beside New task and "+10 more"; the search
+      // lists a Space whose name is the words first): the sidebar holds no filter field of its own since the head rule
+      // (29.11.), and the search is no entry of its list (#5191).
       expect(nav.querySelector('input[type="search"]')).toBeNull();
-      expect([...nav.querySelectorAll(".k2-ni")].some((entry) => entry.textContent?.trim() === "Search Spaces")).toBe(true);
+      expect(nav.querySelectorAll('.k2-nav-title button[aria-label="Search Spaces"]')).toHaveLength(1);
+      expect([...nav.querySelectorAll(".k2-ni")].some((entry) => entry.textContent?.trim() === "Search Spaces")).toBe(false);
     } finally {
       dispose();
       dom.cleanup();

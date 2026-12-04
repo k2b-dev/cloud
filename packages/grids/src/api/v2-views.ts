@@ -84,7 +84,7 @@ const v2ViewsApi = new Hono<AuthContext>()
     "/views/:view",
     describeRoute({
       tags: ["Grids v2:View"],
-      summary: "Change a view's name, kind or settings (Write)",
+      summary: "Change a view's name or settings (Write)",
       responses: { 200: jsonResponse(ViewSchema, "The view after the change"), ...errors },
     }),
     v("param", ViewParam),
@@ -92,8 +92,8 @@ const v2ViewsApi = new Hono<AuthContext>()
       "json",
       z
         .object({
+          // a view keeps the kind it was made with; `art` in the address shows it as another
           name: ViewName.optional(),
-          kind: Kind.optional(),
           // what the change names replaces, the rest stays; `columns: null` shows every field again
           config: ConfigSchema.extend({ columns: z.array(name).max(200).nullable().optional() }).optional(),
         })

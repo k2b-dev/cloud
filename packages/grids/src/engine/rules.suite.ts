@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { applyChange, dryRun, GridsBase, importBase, personLabel } from "./base";
 import { metaTables, tableTriggers } from "./ddl";
 import { anna, ben, cents, dec, frozenClock, invoicesSchema, type Line, sampleLines, stdlibTotals } from "./engine.test-fixture";
+import { tablePage } from "./page";
 import { GridsDbError, type Host } from "./store";
 
 const code = async (p: Promise<unknown>) => {
@@ -131,7 +132,7 @@ export function rulesSuite(host: Host) {
       ).toBe("number");
       // Locked: no edit, no delete, also not through raw SQL.
       expect(await code(base.update(anna, "invoice", a, { issue_date: "2026-12-01" }))).toBe("locked");
-      expect(await code(base.delete(anna, "invoice", a))).toBe("locked");
+      expect(await code(base.delete(anna, "invoice", a))).toBe("final_record");
       expect(await code(base.tx(anna, [{ sql: "UPDATE invoice SET order_ref = 'x' WHERE id = ?", params: [a] }]))).toBe("locked");
     });
 
@@ -236,9 +237,9 @@ export function rulesSuite(host: Host) {
       const { base, customer } = await fresh();
       const a = await draft(base, customer);
       await draft(base, customer, [{ description: "Server-Miete", qty: 1000, unit_price: 100000, vat_rate: 1900 }]);
-      expect((await base.list(anna, "invoice", { search: "kaffee" })).map((r) => r.id)).toEqual([a]);
-      expect((await base.list(anna, "invoice", { search: "buro" })).map((r) => r.id)).toEqual([a]);
-      expect((await base.list(anna, "customer", { search: "muller" })).map((r) => r.id)).toEqual([customer]);
+      expect((await tablePage(base, "invoice", { search: "kaffee" })).rows.map((r) => r.id)).toEqual([a]);
+      expect((await tablePage(base, "invoice", { search: "buro" })).rows.map((r) => r.id)).toEqual([a]);
+      expect((await tablePage(base, "customer", { search: "muller" })).rows.map((r) => r.id)).toEqual([customer]);
     });
 
     test("a type-changing schema step has a dry run, a backup, and never touches finalised data", async () => {
@@ -260,7 +261,12 @@ export function rulesSuite(host: Host) {
 
       await base.update(anna, "customer", bad, { discount: "10.5" });
       const { backup } = await applyChange(base, anna, step, { backupName: "pre_v2" });
-      expect((await base.list(anna, "customer")).map((r) => r.discount)).toEqual([250, 1000, null, 1050]);
+      expect((await tablePage(base, "customer", { sort: { field: "id", direction: "asc" } })).rows.map((r) => r.discount)).toEqual([
+        250,
+        1000,
+        null,
+        1050,
+      ]);
       const [old] = await backup.query("SELECT discount FROM customer WHERE id = ?", [customer]);
       expect(old!.discount).toBe("2,5"); // backup keeps the previous version
       const [mig] = await base.store.query("SELECT version, actor, json_extract(report, '$.converted') AS converted FROM grids_migrations");
@@ -318,12 +324,17 @@ export function rulesSuite(host: Host) {
 
       const copy = await importBase(host, `imp${n++}`, file, frozenClock(), { bytes: 64 * 1024 * 1024 });
       for (const t of ["customer", "invoice", "grids_audit", "grids_sequences", "grids_meta"]) {
-        expect(await copy.store.query(`SELECT * FROM ${t} ORDER BY 1`)).toEqual(await base.store.query(`SELECT * FROM ${t} ORDER BY 1`));
+        const source = await base.store.query(`SELECT * FROM ${t} ORDER BY 1`);
+        expect(await copy.store.query(`SELECT * FROM ${t} ORDER BY 1`)).toEqual(
+          source.map((row) => (t === "grids_meta" && row.key === "table_lifetimes" ? { ...row, value: "partial" } : row)),
+        );
       }
       expect(await code(copy.update(anna, "invoice", a, { order_ref: "x" }))).toBe("locked");
       await issue(copy, b);
       expect((await copy.get("invoice", b))!.number).toBe("RE-2026-00002");
-      expect((await copy.list(anna, "invoice", { search: "kaffee" })).map((r) => r.id)).toEqual([a, b]);
+      expect(
+        (await tablePage(copy, "invoice", { search: "kaffee", sort: { field: "id", direction: "asc" } })).rows.map((r) => r.id),
+      ).toEqual([a, b]);
     });
   });
 }

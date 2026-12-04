@@ -261,6 +261,51 @@ describe("Personen in the Cloud shell", () => {
       }
   }, 600_000);
 
+  test("an account's head scrolls away with its page; wide, its line stays", async () => {
+    // a long account in a narrow and a wide pane, and the phone: at 1440 px an account like Milan's fits without
+    // scrolling, and its head stays
+    for (const [width, open] of [
+      [1440, worstPerson],
+      [1024, worstPerson],
+      [390, milan],
+    ] as const) {
+      const { context, tab, errors } = await openPeople("", { ...(width === 390 ? all : worst), open }, width);
+      try {
+        const pane = tab.locator(".k2-pane[data-detail]");
+        await pane.locator(".k2-ohead").waitFor();
+        if (shots) await tab.screenshot({ path: join(shots, `kopf-person-${width}.png`) });
+        await pane.locator(":scope > .k2-scroll").evaluate((column) => column.scrollTo(0, column.scrollHeight));
+        // wide the line comes; on the phone the head goes whole and no line comes (@k2b/ui Pane headScrolls)
+        if (width === 390) {
+          await tab.waitForFunction(() => {
+            const pane = document.querySelector(".k2-pane[data-detail]")!;
+            const column = pane.querySelector(":scope > .k2-scroll")!.getBoundingClientRect();
+            return pane.querySelector(".k2-ohead")!.getBoundingClientRect().bottom <= column.top + 1;
+          });
+          expect(await pane.getAttribute("data-head-rolled")).toBeNull();
+        } else await tab.locator(".k2-pane[data-detail][data-head-rolled]").waitFor();
+        await settled(tab);
+        const where = await pane.evaluate((element) => {
+          const column = element.querySelector(":scope > .k2-scroll")!;
+          const name = element.querySelector(".k2-ohead-line-name")!.getBoundingClientRect();
+          return {
+            // the page itself scrolled, and its head went with it, out of the column's sight
+            scrolled: column.scrollTop > 0,
+            gone: element.querySelector(".k2-ohead")!.getBoundingClientRect().bottom <= column.getBoundingClientRect().top + 1,
+            // the line with the name is what stands on top at its name
+            line: Boolean(document.elementFromPoint(name.left + name.width / 2, name.top + name.height / 2)?.closest(".k2-ohead-line")),
+          };
+        });
+        // the phone's bar stays the way back, and no line comes there (no name to find on top)
+        expect(width === 390 ? { ...where, line: true } : where).toEqual({ scrolled: true, gone: true, line: true });
+        if (shots) await tab.screenshot({ path: join(shots, `gerollt-person-${width}.png`) });
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
   test("just above the phone, 768 px, a name still has room", async () => {
     const { context, tab, errors } = await openPeople("", all, 768);
     try {
@@ -438,16 +483,26 @@ describe("Personen in the Cloud shell", () => {
       // the last row of the first page comes again: someone moved while the list loaded
       page(rows.slice(99), null),
     );
+    const response = Promise.withResolvers<void>();
     try {
       const list = tab.getByRole("list", { name: "Personen" });
       // all-forms: the list mounts only what is in view, whatever its size
       expect(await list.getByRole("listitem").count()).toBeLessThan(40);
+      // Hold page two until the first scroll has sent its request: request arrival is not rendered data.
+      await tab.route("**/api/admin/core/people?after=cursor", async (route) => {
+        await response.promise;
+        await route.fulfill({ json: page(rows.slice(99), null) });
+      });
       const request = tab.waitForRequest((wanted) => wanted.url().includes("/api/admin/core/people?after=cursor"));
       await tab
         .locator(".k2-scroll")
         .first()
         .evaluate((element) => element.scrollTo(0, 3_600));
       await request;
+      expect(await list.getByRole("listitem").first().getAttribute("aria-setsize")).toBe("-1");
+      response.resolve();
+      // The final scroll needs the appended rows and their new height, not just a sent request.
+      await list.locator('[role="listitem"][aria-setsize="231"]').first().waitFor();
       await tab
         .locator(".k2-scroll")
         .first()
@@ -459,6 +514,7 @@ describe("Personen in the Cloud shell", () => {
       expect(await list.getByRole("listitem").count()).toBeLessThan(40);
       expect(errors).toEqual([]);
     } finally {
+      response.resolve();
       await context.close();
     }
   }, 60_000);

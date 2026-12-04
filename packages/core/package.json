@@ -5,7 +5,10 @@
   "type": "module",
   "module": "src/index.ts",
   "scripts": {
-    "typecheck": "tsc --checkers 2 -p tsconfig.json --noEmit --pretty false"
+    "typecheck": "tsc --checkers 2 -p tsconfig.json --noEmit --pretty false",
+    "test": "bun test --path-ignore-patterns '**/*.behavior.test.*'",
+    "test:part:admin": "bun test --path-ignore-patterns '**/*.behavior.test.*' ./src/pages/admin",
+    "test:part:rest": "bun test --path-ignore-patterns '**/*.behavior.test.*' --path-ignore-patterns 'src/pages/admin/**'"
   },
   "dependencies": {
     "@fontsource/ibm-plex-sans-condensed": "5.3.0",

@@ -1,6 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { FilegateError } from "@k2b/filegate";
+import { stubConnections } from "../../../../scripts/fixtures/platform";
 import { browsePage } from "./browsing";
+
+// continuations are sealed with a key of the platform's secret
+const secret = stubConnections();
+afterAll(() => secret.mockRestore());
 
 describe("globally ordered browsing", () => {
   test("directories exhaust their sorted cursor before the first file page", async () => {
@@ -99,6 +104,20 @@ describe("globally ordered browsing", () => {
     ])
       await expect(browsePage(input, "root/path", forbidden)).rejects.toMatchObject({ code: "cursor_invalid", status: 409 });
     await expect(browsePage({ after: first.next! }, "other/path", forbidden)).rejects.toMatchObject({ code: "cursor_invalid" });
+  });
+});
+
+test("a continuation says nothing of where it stands upstream, and one that was changed does not open", async () => {
+  const first = await browsePage({}, "root/path", async () => ({ items: ["one"], next: "offset-150-of-filtered" }));
+  for (const shown of [first.next!, Buffer.from(first.next!, "base64url").toString("latin1")]) expect(shown).not.toContain("offset");
+  // one bit of the sealed bytes changed
+  const sealed = Buffer.from(first.next!.slice("c1.".length), "base64url");
+  sealed[sealed.length - 1]! ^= 1;
+  const forbidden = async () => {
+    throw new Error("must not read");
+  };
+  await expect(browsePage({ after: `c1.${sealed.toString("base64url")}` }, "root/path", forbidden)).rejects.toMatchObject({
+    code: "cursor_invalid",
   });
 });
 

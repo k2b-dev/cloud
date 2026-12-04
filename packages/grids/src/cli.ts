@@ -14,6 +14,7 @@ import { recordEventCommands } from "./cli/record-events";
 import { recordCommands, snapshotCommands } from "./cli/records";
 import { fieldCommands, tableCommands } from "./cli/schema";
 import { baseTemplateCommands } from "./cli/templates";
+import { v2RecordCommands } from "./cli/v2-records";
 import { formulaCommands, gqlCommands, viewCommands } from "./cli/views-gql";
 import { emailTemplateCommands, workflowCommands, workflowEmailCommands, workflowRunCommands } from "./cli/workflows";
 
@@ -42,6 +43,7 @@ export const gridsCommands = [
   ...workflowCommands,
   ...workflowRunCommands,
   ...workflowEmailCommands,
+  ...v2RecordCommands,
 ];
 
 type CommandDefinition = ReturnType<typeof command>;
@@ -104,6 +106,8 @@ export const GRIDS_GROUP_SUMMARIES: Readonly<Record<string, string>> = {
   "documents links": "Create, inspect, and revoke public document links",
   "records files": "Upload, download, and manage record files",
   "tables combined": "Configure and publish Combined tables",
+  v2: "Work with Grids v2 bases (preview)",
+  "v2 records": "Read, create, change, and finalise records of Grids v2 tables",
 };
 
 const gridsCli = (locale?: string) => {

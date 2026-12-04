@@ -559,6 +559,61 @@ test("Gustav's settings at ?prefs=<tab> render as the page's own view, so a relo
   expect(islandProps(unknown).initialPrefsTab).toBeNull();
 });
 
+test("a Skill's editor at ?prefs=skills&skill=… shows its instructions in the first picture, in the editor's field", async () => {
+  spies.push(
+    spyOn(sidebar, "loadAssistantSidebarSnapshot").mockResolvedValue({
+      counts: { unread: 0, needsAttention: 0, places: { total: 0, unread: 0, needsAttention: 0 }, hasArchived: false },
+      projects: [],
+      doneCount: 0,
+      questions: { items: [], count: 0 },
+      conversations: [chat],
+    }),
+  );
+  spies.push(spyOn(ai.aiConversations, "getConversationByShortId").mockResolvedValue(null));
+  mockCodeQueries([]);
+  spies.push(
+    spyOn(ai.aiUserPrefs, "get").mockResolvedValue({
+      userId: user.id,
+      memoryEnabled: true,
+      suggestNextMessage: false,
+      memoryLearningEnabled: true,
+      selection: null,
+      about: { name: "", role: "", answerStyle: null },
+      updatedAt: "2026-11-14T08:00:00.000Z",
+    }),
+  );
+  spies.push(
+    spyOn(ai, "loadPublicAiSkill").mockResolvedValue({
+      skill: {
+        source: null,
+        id: "SkL123",
+        shortId: "SkL123",
+        name: "angebote-pruefen",
+        description: "Prüft ein Angebot vor dem Versand.",
+        permission: "admin",
+        enabled: true,
+        manualOnly: false,
+        revision: 1,
+        referenceCount: 0,
+        createdAt: "2026-11-14T08:00:00.000Z",
+        updatedAt: "2026-11-14T08:00:00.000Z",
+        instructions: "**Prüfe jedes Angebot**, bevor es rausgeht.",
+        extraFrontmatter: {},
+        references: [],
+      },
+      access: [],
+      projects: [],
+    }),
+  );
+  const html = await (await request("https://cloud.example.test/app/assistant?prefs=skills&skill=SkL123")).text();
+  // The instructions stand in the editor's field and in the layer that shows them, so nothing appears late.
+  expect(html).toMatch(
+    /<textarea[^>]*class="k2b-markdown-editor__input[^"]*"[^>]*>\n?\*\*Prüfe jedes Angebot\*\*, bevor es rausgeht\.<\/textarea>/,
+  );
+  const layer = /class="k2b-markdown-editor__preview"[^>]*>([\s\S]*?)<\/div>/.exec(html)?.[1] ?? "";
+  expect(layer.replace(/<[^>]+>/g, "")).toContain("Prüfe jedes Angebot");
+});
+
 test('Personalization\'s "About you" comes filled from the server: name, role and style stand in the first picture', async () => {
   spies.push(
     spyOn(sidebar, "loadAssistantSidebarSnapshot").mockResolvedValue({

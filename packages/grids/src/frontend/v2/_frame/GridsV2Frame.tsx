@@ -9,10 +9,12 @@ import { basesMessages } from "../bases/messages";
 import { v2Messages } from "../messages";
 import type { Base } from "../model";
 import { v2Paths } from "../paths";
+import { trashMessages } from "../trash/messages";
 import { type BaseLive, followBase } from "./base-live";
 
 /** The `current` of the base's home: its sidebar entry "Übersicht". */
 export const OVERVIEW = "__overview";
+export const TRASH = "__trash";
 
 export type GridsV2FrameProps = {
   base: Base;
@@ -87,6 +89,16 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
             })),
           },
         ]),
+    {
+      items: [
+        {
+          label: trashMessages.resolve([locale()]).t.trash,
+          icon: "trash",
+          href: v2Paths.trash(props.base.id),
+          current: props.current === TRASH,
+        },
+      ],
+    },
   ];
   // what can be made in the base: a table, a Code page (slices 4 and 10 wire them)
   const create = (): MenuEntry[] => [
@@ -123,6 +135,11 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
                           })),
                         },
                         "separator",
+                        {
+                          label: trashMessages.resolve([locale()]).t.bases,
+                          icon: "trash",
+                          href: v2Paths.trashBases(undefined, props.base.id),
+                        },
                         { label: basesMessages.resolve([locale()]).t.newBase, icon: "plus", onClick: () => setCreating(true) },
                       ]}
                     >

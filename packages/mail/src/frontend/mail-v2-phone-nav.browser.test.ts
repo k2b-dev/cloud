@@ -4,6 +4,7 @@ import type {} from "@k2b/cloud/ssr/workspace-navigation";
 import type { Browser } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 import { MAIL_V2_NOW } from "./mail-v2.browser-clock";
+import { mailV2Page, waitForMailV2 } from "./mail-v2-ready.test-fixture";
 
 // On the phone a v2 workspace puts its sidebar away, so Mail's mailboxes and folders live in the shell's menu
 // ("Mail ⌄"), as on v1. The page sends the menu's entries with its first render (the phone bar shows the menu before
@@ -79,7 +80,7 @@ test("390 px: the shell's menu lists the mailboxes and folders, and a folder cho
   expect(filed?.label).toBe("Lieferanten");
   expect(entries.find((entry) => entry.active)?.label).toBe("Kontakt");
 
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await mailV2Page(browser, server, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   try {
     const errors = pageErrors(page);
     const lists: string[] = [];
@@ -87,7 +88,7 @@ test("390 px: the shell's menu lists the mailboxes and folders, and a folder cho
       if (/\/workspace-(route|list)/.test(request.url())) lists.push(new URL(request.url()).searchParams.get("href") ?? "");
     });
     await page.goto(`${server.url}${MAIL_V2_PATH}`);
-    await page.waitForFunction(() => document.documentElement.dataset.mailV2Ready === "true", undefined, { timeout: 30_000 });
+    await waitForMailV2(page);
     // The island registers the same entries the server sent.
     const live = await page.evaluate(() => JSON.stringify(window.__cloudWorkspaceNavigation?.navigation.items() ?? null));
     expect(shape(JSON.parse(live))).toEqual(shape(first));

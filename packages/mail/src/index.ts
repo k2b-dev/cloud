@@ -1,10 +1,9 @@
-import { requireIdentityAccessEvents } from "@k2b/cloud/events";
-import { logger, startRuntimeInterval, stopRuntimeResources } from "@k2b/cloud/services";
+import { logger } from "@k2b/cloud/services";
 import { websocket } from "hono/bun";
 import apiRoutes from "./api";
-import { stopMailDraftConnections } from "./api/draft-document-socket";
 import { mailCapabilities } from "./capabilities";
 import { app } from "./config";
+import { createMailLifecycle } from "./lifecycle";
 import {
   buildActivityFeedIndex,
   buildActorAssignmentIndex,
@@ -12,6 +11,7 @@ import {
   buildCommandTargetIndex,
   buildDraftRemoteIdIndex,
   buildFolderIdentityIndexes,
+  buildMessageRepairIndexes,
   buildOpenConversationIndex,
   buildOptionalSearchIndex,
   buildProviderMessageIndex,
@@ -22,42 +22,11 @@ import {
 import { migrateSharedDrafts } from "./migrate-shared-drafts";
 import { createMailNotificationService } from "./notifications";
 import { router } from "./router";
-import { commandRuntime, mailRuntime } from "./service";
-import { applicationAiRuntime } from "./service/application-ai-runtime";
-import { startAttachmentFileBackfill, stopAttachmentFileBackfill } from "./service/attachment-file-index";
-import { startConversationSummaryRuntime, stopConversationSummaryRuntime } from "./service/conversation-summary-jobs";
-import { stopDraftDocumentPruning } from "./service/draft-document-log";
-import { startDraftDocumentLogPolicy, stopDraftDocumentLogPolicy } from "./service/draft-document-log-policy";
+import { startDraftDocumentLogPolicy } from "./service/draft-document-log-policy";
 import { retryPendingDraftSendCloses } from "./service/draft-document-send";
-import { draftDocumentSnapshots, stopDraftDocumentSnapshots } from "./service/draft-document-snapshots";
-import { stopDraftDocumentCancellation } from "./service/draft-document-socket-sql";
-import { finishReplyDraftRetirements } from "./service/draft-retirement";
-import { createMailRuleBrokerRetirement } from "./service/retired-rule-broker";
-import { stopConversationViewCountCache } from "./service/view-count-cache";
+import { draftDocumentSnapshots } from "./service/draft-document-snapshots";
 
 const mailNotifications = createMailNotificationService(app.notifications);
-let retiredRuleCleanup: ReturnType<typeof startRuntimeInterval> | undefined;
-
-const stopMailRuntimes = (): Promise<void> =>
-  stopRuntimeResources([
-    async () => {
-      await retiredRuleCleanup?.stop();
-      retiredRuleCleanup = undefined;
-    },
-    stopMailDraftConnections,
-    stopDraftDocumentLogPolicy,
-    stopDraftDocumentSnapshots,
-    stopDraftDocumentPruning,
-    stopConversationViewCountCache,
-    stopAttachmentFileBackfill,
-    () => stopConversationSummaryRuntime(),
-    () => mailRuntime.stop(),
-    applicationAiRuntime.stop,
-    () => commandRuntime.stop(),
-    () => mailNotifications.stop(),
-    stopDraftDocumentCancellation,
-  ]);
-
 const result = await app.start({
   capabilities: mailCapabilities,
   fetch: router.fetch,
@@ -69,6 +38,7 @@ const result = await app.start({
       // the next start: concurrent expression builds can wait on each other's snapshots.
       void (async () => {
         await buildRuntimeHistoryIndexes();
+        if ((await buildMessageRepairIndexes()) === "busy") return;
         if ((await buildBackfillActivityIndex()) === "busy") return;
         if ((await buildCommandTargetIndex()) === "busy") return;
         if ((await buildProviderMessageIndex()) === "busy") return;
@@ -82,44 +52,7 @@ const result = await app.start({
         await buildFolderIdentityIndexes();
       })();
     },
-    start: async () => {
-      try {
-        await requireIdentityAccessEvents();
-        const retireMailRuleBroker = createMailRuleBrokerRetirement();
-        retiredRuleCleanup = startRuntimeInterval({
-          intervalMs: 60_000,
-          run: async (signal) => {
-            if (await retireMailRuleBroker(signal)) {
-              const cleanup = retiredRuleCleanup;
-              retiredRuleCleanup = undefined;
-              void cleanup
-                ?.stop()
-                .catch((error) => logger("mail:retired-rules").error("Could not stop retired Mail cleanup", { error: String(error) }));
-            }
-          },
-          onError: (error) =>
-            logger("mail:retired-rules").error("Retired Mail rule broker cleanup failed; retrying", {
-              error: error instanceof Error ? error.message : String(error),
-            }),
-        });
-        await finishReplyDraftRetirements();
-        await draftDocumentSnapshots.start();
-        await mailNotifications.start();
-        await mailRuntime.start();
-        await commandRuntime.start();
-        await applicationAiRuntime.start();
-        await startConversationSummaryRuntime();
-        startAttachmentFileBackfill();
-      } catch (startError) {
-        try {
-          await stopMailRuntimes();
-        } catch (cleanupError) {
-          throw new AggregateError([startError, cleanupError], "Mail startup and cleanup failed");
-        }
-        throw startError;
-      }
-    },
-    stop: stopMailRuntimes,
+    ...createMailLifecycle(mailNotifications),
   },
 });
 // After startup: the platform has provisioned every resource declared so far,

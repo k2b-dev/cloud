@@ -4,7 +4,8 @@ import { ssr } from "../../../config";
 import { gridsLive } from "../../../service/live";
 import type { BaseCaller } from "../../../v2/access";
 import { getBase } from "../../../v2/bases";
-import { tableConfig } from "../../../v2/tables";
+import { nextRecordNumber } from "../../../v2/records";
+import { tableConfig, tableRules } from "../../../v2/tables";
 import { displayTab } from "../../../v2/views";
 import { DISPLAY_CONFIGS, DISPLAY_SETTINGS, PREVIEW_RECORDS } from "../_fixtures/display";
 import { WERKSTATT } from "../_fixtures/werkstatt";
@@ -18,11 +19,13 @@ import DisplayScreen from "./DisplayScreen.island";
 import { displayEditorProps } from "./display-tab";
 import FieldsScreen from "./FieldsScreen.island";
 import { tableConfigOf } from "./fields-store";
+import { readAtOneVersion } from "./one-version";
+import RulesScreen from "./RulesScreen.island";
 
 /**
- * A table's configuration in Grids v2: the tab "Felder" with its editor and the schema change dialog, and the other
- * tabs' frame until their screens land (Regeln in slice 7, Darstellung in slice 8). The base and the table come from
- * the engine; reading needs Read on the base, changing its fields needs Manage.
+ * A table's configuration in Grids v2: the tab "Felder" with its editor and the schema change dialog, the tab "Regeln"
+ * with its checks and finalising, and the tab "Darstellung" with the table's display (slice 8). The base and the
+ * table come from the engine; reading needs Read on the base, changing fields or rules needs Manage.
  */
 export default ssr<AuthContext>(async (c) => {
   const locale = getLocale(c);
@@ -60,6 +63,31 @@ export default ssr<AuthContext>(async (c) => {
     return () => (
       <Layout c={c} fullWidth ui="v2" title={t.configTitle({ table: config.name })}>
         <DisplayEditor base={frame} config={config} {...editor} editable={hasPermission(base.data.permission, "admin")} />
+      </Layout>
+    );
+  }
+  if (known === "regeln") {
+    // the fields and the rules of one schema version: a change between the two reads reads both again
+    const read = await readAtOneVersion(
+      () => Promise.all([tableConfig(baseId, tableId, caller), tableRules(baseId, tableId, caller)]),
+      ([fields, rules]) => [fields.ok ? fields.data.schemaVersion : undefined, rules.ok ? rules.data.schemaVersion : undefined],
+    );
+    if (!read) return ssr.error(c, 409);
+    const [fields, rules] = read;
+    if (!fields.ok) return ssr.error(c, fields.error.status);
+    if (!rules.ok) return ssr.error(c, rules.error.status);
+    const current = tableConfigOf(fields.data, t, locale);
+    // the number the next finalised record takes; only a person who may write reads it
+    const next = rules.data.rules.finalise ? await nextRecordNumber(baseId, tableId, caller) : undefined;
+    return () => (
+      <Layout c={c} fullWidth ui="v2" title={t.configTitle({ table: current.name })}>
+        <RulesScreen
+          liveCursor={liveCursor}
+          base={frame}
+          config={current}
+          rules={rules.data.rules}
+          nextNumber={next?.ok ? next.data.number : null}
+        />
       </Layout>
     );
   }

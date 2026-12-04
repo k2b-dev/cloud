@@ -29,9 +29,10 @@ import { ActionButton, CopyButton } from "./button";
 import { type Column, ColumnsContext, type DetailEmpty, InnerContext, type Rail, RailContext, type RailLook } from "./columns-context";
 import { RowOpen } from "./content";
 import { MarkCheck } from "./controls";
+import { HeadScrollsContext } from "./head-scrolls";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./marks";
-import { BarFold, Menu, type MenuEntry, type MenuItem } from "./menu";
+import { BarFold, FabMenu, Menu, type MenuEntry, type MenuItem } from "./menu";
 import { noMemo } from "./no-memo";
 import { useOverlayMessages } from "./overlay-messages";
 import { createPaneFloat, PaneFloatContext } from "./pane-float";
@@ -70,7 +71,12 @@ const centerGrip = (grip: HTMLElement) => {
 };
 
 /** A grip on a seam: its name and the one column it moves. */
-type SeamGrip = Omit<GripOptions, "label" | "min" | "reset" | "observe"> & { label: string; width: Width };
+type SeamGrip = Omit<GripOptions, "label" | "min" | "reset" | "observe"> & {
+  label: string;
+  width: Width;
+  /** The least the column can take where a neighbour's limits ask more than its own `min`. */
+  min?: () => number;
+};
 
 /** The grip of a seam: a pointer drag or the keys move the width of its column (`useGrip`). */
 const SeamGrip = (props: { grip: SeamGrip }) => {
@@ -78,10 +84,13 @@ const SeamGrip = (props: { grip: SeamGrip }) => {
     label: () => props.grip.label,
     value: () => props.grip.value(),
     onChange: (px) => props.grip.onChange(px),
-    min: () => props.grip.width.min,
+    min: () => props.grip.min?.() ?? props.grip.width.min,
     reset: () => props.grip.width.default,
     get rest() {
       return props.grip.rest;
+    },
+    get onReset() {
+      return props.grip.onReset;
     },
     direction: () => props.grip.direction(),
     measure: (element) => props.grip.measure(element),
@@ -89,9 +98,11 @@ const SeamGrip = (props: { grip: SeamGrip }) => {
     get collapse() {
       return props.grip.collapse;
     },
-    // the row of columns around the seam and every column in it
+    // the row of columns around the seam and every column in it; a `Seam` stands in a root of its own, whose parent is
+    // that row (a host of 1 px never changes size, so watching it would leave the grip's value behind its column)
     observe: (element) => {
-      const row = element.parentElement?.parentElement;
+      const seam = element.parentElement;
+      const row = seam?.parentElement?.classList.contains("k2-seam-host") ? seam.parentElement.parentElement : seam?.parentElement;
       return row ? [row, ...row.children] : [];
     },
   });
@@ -119,8 +130,13 @@ const PaneSeam = (props: { grip?: SeamGrip }) => (
 export type SeamProps = {
   /** The grip's name, such as the column's: "Breite der Trefferliste". */
   label: string;
-  /** The width of the column before the seam, in px. */
+  /** The width of the column before the seam, in px; with `after`, of the column after it. */
   value: number;
+  /**
+   * The width belongs to the column after the seam, such as a preview at the end of a row: it grows as the grip moves
+   * towards the start, and the arrow keys move the grip the way they point.
+   */
+  after?: boolean;
   /** Called with the new width while the grip moves, and with `reset` on Enter or a double click. */
   onChange: (px: number) => void;
   /** The narrowest the column gets. */
@@ -150,11 +166,11 @@ export const Seam = (incoming: SeamProps) => {
           width: { min: props.min, default: props.reset },
           value: () => props.value,
           onChange: (px) => props.onChange(px),
-          direction: () => 1,
+          direction: () => (props.after ? -1 : 1),
           measure: (grip) => {
             // grip → seam → this root, which stands between the two columns of the row
             const host = grip.parentElement?.parentElement;
-            const column = host?.previousElementSibling;
+            const column = props.after ? host?.nextElementSibling : host?.previousElementSibling;
             const row = host?.parentElement;
             if (!column || !row) return undefined;
             const now = column.getBoundingClientRect().width;
@@ -213,7 +229,10 @@ export type WorkspaceProps = {
    * the page, and while a detail is the page it gives way, as the list does.
    */
   top?: JSX.Element;
-  /** The main action; on the phone it floats at the bottom right. `onClick` needs the Workspace in an island. */
+  /**
+   * The main action; on the phone it floats at the bottom right. With `items` it opens them as its menu there, as its
+   * twin in the sidebar or the head does. `onClick` and `items` need the Workspace in an island.
+   */
   primary?: Action;
   /**
    * A detail opens beside the columns at times (a reader beside a list), and keeps at least this width (`true`:
@@ -528,23 +547,35 @@ export const Workspace = (incoming: WorkspaceProps) => {
       </Show>
       <Show when={props.primary}>
         {(action) => (
-          // a disabled link is an anchor without an address, as in `Button`
-          <Dynamic
-            component={action().disabled && action().href !== undefined ? "a" : linkOr(action().href, "button")}
-            type={action().href !== undefined ? undefined : "button"}
-            class="k2-btn k2-fab"
-            data-variant="primary"
-            href={noMemo(() => (action().disabled ? undefined : action().href))}
-            onNavigate={noMemo(() => (action().href !== undefined && !action().disabled ? action().onNavigate : undefined))}
-            disabled={noMemo(() => (action().href === undefined ? action().disabled : undefined))}
-            aria-disabled={action().href !== undefined && action().disabled ? "true" : undefined}
-            onClick={() => {
-              if (!action().disabled) action().onClick?.();
-            }}
+          <Show
+            when={action().items}
+            fallback={
+              // a disabled link is an anchor without an address, as in `Button`
+              <Dynamic
+                component={action().disabled && action().href !== undefined ? "a" : linkOr(action().href, "button")}
+                type={action().href !== undefined ? undefined : "button"}
+                class="k2-btn k2-fab"
+                data-variant="primary"
+                href={noMemo(() => (action().disabled ? undefined : action().href))}
+                onNavigate={noMemo(() => (action().href !== undefined && !action().disabled ? action().onNavigate : undefined))}
+                disabled={noMemo(() => (action().href === undefined ? action().disabled : undefined))}
+                aria-disabled={action().href !== undefined && action().disabled ? "true" : undefined}
+                onClick={() => {
+                  if (!action().disabled) action().onClick?.();
+                }}
+              >
+                <Show when={action().icon}>{(name) => <Icon name={name()} />}</Show>
+                {action().label}
+              </Dynamic>
+            }
           >
-            <Show when={action().icon}>{(name) => <Icon name={name()} />}</Show>
-            {action().label}
-          </Dynamic>
+            {/* further choices, such as what "Neu" makes: the floating button opens them as its menu, a sheet on the phone */}
+            {(items) => (
+              <FabMenu icon={action().icon} disabled={action().disabled} items={items()}>
+                {action().label}
+              </FabMenu>
+            )}
+          </Show>
         )}
       </Show>
       {/* the page's one live region: `announce` says its news here, also from another island */}
@@ -650,6 +681,21 @@ export type PaneProps = {
    */
   ownHead?: boolean;
   /**
+   * The head scrolls away with the column: for a record's page whose `RecordHead` (the pane's `head`) is tall, with its
+   * facts. The full head stands first in the column and scrolls like the rest; once no more of it is in sight than its
+   * line, that line fades in over the pane's top (56 px): its sign, its name (whole: the facts give way first; no sign
+   * of a problem or a note beside it), its facts as far as they fit beside it (from the first) and the same deeds. The
+   * head's `tabs` stick under the line. On the phone the head scrolls away whole, its tabs with it, and no line comes:
+   * the way back (`back`) stays and carries the head's deeds at its end, room for two and "…" (`Button wideOnly` leaves one
+   * out there); without a way back the deeds go with the head.
+   * Nothing changes its height, so nothing moves while it scrolls. The server draws the full head
+   * and the line unseen and out of reach; while it shows, its deeds are there to press and to reach with the Tab key,
+   * and what repeats the head is hidden from assistive technology. A fact repeats in the line only with a text or a
+   * number as its value. Not for a pane whose content scrolls itself (a large table), and not in a phone's sheet
+   * (`phone="sheet"`), whose head stays where its grip is.
+   */
+  headScrolls?: boolean;
+  /**
    * The way back shows on a wide screen too: for a page that stands in the place of another one, not beside a list,
    * such as a discussion in the place of its room's stream ("‹ Frühlingsausstellung").
    */
@@ -689,6 +735,13 @@ export type PaneProps = {
    * line and no box of its own, and it is CSS alone, so the server's first render already stands there.
    */
   center?: boolean;
+  /**
+   * A task for a wide screen only, such as setting up a table, which is done on a computer: on the phone the column
+   * shows this one sentence (`Empty` with a screen's sign) in place of its content, under its head and its way back.
+   * Server and phone draw the same; the stylesheet chooses, so nothing moves when the page comes alive. Its head stays
+   * above the column (`headScrolls` does not apply), so the phone keeps it while the column gives way.
+   */
+  wideOnly?: string;
   /**
    * This column is what the page prints, such as the open conversation of a reader: on paper the column alone at its
    * full length, with its head's title and its content, and without the page around it or its controls (buttons,
@@ -776,6 +829,10 @@ export const Pane = (incoming: PaneProps) => {
   ));
   // the head's bar takes the toolbar between its start and its end, and says what it made of it
   const [block, setBlock] = createSignal<string>();
+  // a head that scrolls away draws its line with the pane's way back (`headScrolls`); not in a phone's sheet, whose head
+  // is its grip's place and stays
+  const scrolls = { back: () => props.back };
+  const scrolling = () => props.headScrolls === true && !(props.detail === true && props.phone === "sheet" && props.back !== undefined);
   const head = resolveChildren(() => {
     let taken = false;
     const claim: HeadBlock = () => {
@@ -793,10 +850,31 @@ export const Pane = (incoming: PaneProps) => {
     };
     return (
       <PaneFloatContext.Provider value={float}>
-        <HeadBlockContext.Provider value={claim}>{props.head}</HeadBlockContext.Provider>
+        <HeadScrollsContext.Provider value={scrolling() ? scrolls : undefined}>
+          <HeadBlockContext.Provider value={claim}>{props.head}</HeadBlockContext.Provider>
+        </HeadScrollsContext.Provider>
       </PaneFloatContext.Provider>
     );
   });
+  // a task for a wide screen keeps its head above the column: on the phone the column gives way to its sentence
+  const rolls = () => scrolling() && Boolean(head()) && !props.wideOnly;
+  // The head and its status, above the column or, for a head that scrolls away, first in it. A head with a toolbar in
+  // its bar is one block; any other status keeps its own place under the head (the bar that told the block takes it
+  // back when it goes).
+  const slots = () => (
+    <>
+      <Show when={head()}>
+        <div class="k2-slot" data-slot="head" data-block={block()}>
+          {head()}
+        </div>
+      </Show>
+      <Show when={status() && block() === undefined}>
+        <div class="k2-slot" data-slot="status">
+          {status()}
+        </div>
+      </Show>
+    </>
+  );
   let section: HTMLElement | undefined;
   const sheet = () => props.detail === true && props.phone === "sheet" && props.back !== undefined;
   // `phone="sheet"`: the detail watches the phone's sheet (pane-sheet.ts), loaded only for such a detail
@@ -856,12 +934,15 @@ export const Pane = (incoming: PaneProps) => {
       data-k2-width-key={entry.persistence?.["data-k2-width-key"]}
       data-k2-width-index={entry.persistence?.["data-k2-width-index"]}
       data-k2-width-max={entry.persistence?.["data-k2-width-max"]}
+      data-k2-width-default={draggable(props.width) ? props.width.default : undefined}
       data-detail={props.detail ? "" : undefined}
       data-phone={sheet() ? "sheet" : undefined}
       data-sheet-head={sheet() && head() ? "" : undefined}
       data-side={props.side ? "" : undefined}
       data-wide-back={props.wideBack && props.back ? "" : undefined}
       data-center={props.center ? "" : undefined}
+      data-wide-only={props.wideOnly ? "" : undefined}
+      data-head-scrolls={rolls() ? "" : undefined}
       data-print-region={props.print ? "" : undefined}
       style={custom({
         "--k2-pane-w": props.width ? `${size() ?? columnPx(props.width)}px` : undefined,
@@ -891,21 +972,20 @@ export const Pane = (incoming: PaneProps) => {
       {/* A head and its status row are one block (look rule 30): no line between them, close together, and where
           the pane is wide, or the head has no start, the status row joins the head's row. Decided while the parts are
           made, the same on the server. */}
-      <Show when={head()}>
-        <div class="k2-slot" data-slot="head" data-block={block()}>
-          {head()}
-        </div>
-      </Show>
-      {/* a head with a toolbar in its bar is one block; any other status keeps its own place under the head (the bar
-          that told the block takes it back when it goes) */}
-      <Show when={status() && block() === undefined}>
-        <div class="k2-slot" data-slot="status">
-          {status()}
-        </div>
-      </Show>
+      <Show when={!rolls()}>{slots()}</Show>
       <div class="k2-scroll" data-scroll-preserve={props.scrollKey}>
+        {/* a head that scrolls away stands first in the column, its status after it (`headScrolls`) */}
+        <Show when={rolls()}>{slots()}</Show>
         {content()}
       </div>
+      {/* beside the column, not in it: the column's own order (its last part, a centred start) stays as it is */}
+      <Show when={props.wideOnly}>
+        {(sentence) => (
+          <div class="k2-wide-note">
+            <Empty icon="device-desktop" text={sentence()} />
+          </div>
+        )}
+      </Show>
     </section>
   );
 };
@@ -990,12 +1070,55 @@ const SplitBody = (props: {
     if (pane === undefined) return undefined;
     return props.entries.find((entry) => entry.element !== undefined && entry.element === pane) ?? props.entries[index];
   };
+  // A column with a width the grip may move, and no `narrow` of its own.
+  const pairable = (entry: SplitEntry): boolean => draggable(entry.width) && entry.width?.narrow === undefined;
+  // `left` is the pane at `index`, the column after it; every pane but the first stands after a line
+  const pairGrip = (left: SplitEntry, right: SplitEntry, index: number): SeamGrip | undefined => {
+    const width = left.width;
+    const other = right.width;
+    if (!draggable(width) || !draggable(other)) return undefined;
+    const most = (entry: SplitEntry) => entry.persistence?.["data-k2-width-max"] ?? Number.POSITIVE_INFINITY;
+    // its minimum as the grip counts it: a column after a line stands at its `min` without the line (v2.css)
+    const least = { left: width.min + (index > 0 ? 1 : 0), right: other.min + 1 };
+    // what the two have together, from their widths: the same on the server and in the browser
+    const both = () => Math.max(left.size?.() ?? width.default, least.left) + Math.max(right.size?.() ?? other.default, least.right);
+    // the first goes down to its minimum, or as far as the second can grow
+    const min = () => Math.max(least.left, both() - most(right));
+    return {
+      label: left.label ?? "Column",
+      width,
+      min,
+      value: () => left.size?.() ?? width.default,
+      onChange: (px) => {
+        // the two share what they have now; each stays within its own limits, on whole pixels
+        const total = both();
+        const next = Math.round(Math.min(Math.max(px, min()), most(left), total - least.right));
+        left.resize?.(next);
+        right.resize?.(total - next);
+      },
+      // back to both defaults; kept widths are forgotten (`persist`)
+      onReset: () => {
+        left.resize?.(undefined);
+        right.resize?.(undefined);
+      },
+      direction: () => 1,
+      measure: () => {
+        const pane = left.element;
+        const rendered = pane?.getBoundingClientRect().width;
+        if (!pane || !rendered) return undefined;
+        return { now: rendered + (index > 0 ? 1 : 0), max: Math.min(both() - least.right, most(left)) };
+      },
+    };
+  };
   // The seam after pane `index`: the pane on its right moves it if it has a width, else the pane on its left. The place
   // of a detail that is not open counts as a pane without a width, so the grip stays where it is when it opens.
   const grip = (index: number): SeamGrip | undefined => {
     const left = entryOf(index);
     const right = entryOf(index + 1) ?? (props.empty && index === panes().length - 1 ? emptyDetail : undefined);
     if (!right) return undefined;
+    // Two columns with a width at the grip: the grip moves the line between them, one grows as the other gives way, and
+    // no other column changes (#5387).
+    if (left && pairable(left) && pairable(right)) return pairGrip(left, right, index);
     const moving = right.width ? right : left?.width ? left : undefined;
     const width = moving?.width;
     // a fixed width has no grip: it keeps its width
@@ -1004,7 +1127,11 @@ const SplitBody = (props: {
       label: moving.label ?? "Column",
       width,
       value: () => moving.size?.() ?? width.default,
-      onChange: (px) => moving.resize?.(px),
+      // whole pixels, so the line stands on one
+      onChange: (px) => moving.resize?.(Math.round(px)),
+      // where the width is kept (`persist`): back to the default, and the kept width is forgotten; elsewhere Enter puts
+      // the default back within the room there is
+      onReset: moving.persistence ? () => moving.resize?.(undefined) : undefined,
       rest: width.narrow === undefined ? undefined : { on: () => moving.size?.() === undefined, back: () => moving.resize?.(undefined) },
       direction: () => (moving === right ? -1 : 1),
       measure: () => {
@@ -1049,7 +1176,8 @@ const SplitBody = (props: {
     `${split}::-webkit-scrollbar { display: none; } } ` +
     `@container ${own} (width < ${px}px) { ` +
     `${split} > .k2-pane, ${split} > .k2-seam + .k2-pane[data-width] { flex: 0 0 100%; width: auto; min-width: 0; min-height: auto; overflow: visible; } ` +
-    `${split} > .k2-pane > .k2-scroll { flex: none; overflow: visible; -webkit-mask-image: none; mask-image: none; animation: none; } ` +
+    // a column that follows its content measures no height of its own for a sticky drawing (`container-type`, v2.css)
+    `${split} > .k2-pane > .k2-scroll { flex: none; overflow: visible; container-type: normal; -webkit-mask-image: none; mask-image: none; animation: none; } ` +
     `${split} > .k2-seam { flex: 0 0 100%; width: auto; height: 1px; } ${split} > .k2-seam > .k2-grip { display: none; } ` +
     // the line across under the main column is the one line there: the last line inside the main column gives way
     `${split} > .k2-pane:first-child > .k2-scroll > :is(.k2-sec, .k2-row):last-child, ` +

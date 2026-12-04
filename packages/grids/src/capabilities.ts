@@ -111,7 +111,7 @@ import type { Base, Field, GridRecord, Table } from "./service/types";
 import { admitRecordLauncher, invokeRecordLauncher } from "./service/workflow-launcher-invocations";
 import { listLaunchersForBase } from "./service/workflow-launchers";
 import { getWorkflowRunByShortId } from "./service/workflow-runs";
-import { v2CapabilityQueries, v2CapabilityTypes } from "./v2/capabilities";
+import { v2CapabilityQueries, v2CapabilityTypes, v2RecordActions, v2RecordQueries } from "./v2/capabilities";
 import { correctionDraftIntent } from "./workflows/contracts";
 
 export const DocumentCaptureDataSchema = z
@@ -1994,6 +1994,7 @@ export const gridsCapabilities = defineCapabilities({
   discussions: { item: "record", containers: "base.containers" },
   queries: {
     ...v2CapabilityQueries,
+    ...v2RecordQueries,
     ...integrityCapabilities.queries,
     ...dailyCapabilities.queries,
     "base.containers": {
@@ -2099,6 +2100,7 @@ export const gridsCapabilities = defineCapabilities({
     },
   },
   actions: {
+    ...v2RecordActions,
     ...integrityCapabilities.actions,
     ...dailyCapabilities.actions,
     "view.create": {

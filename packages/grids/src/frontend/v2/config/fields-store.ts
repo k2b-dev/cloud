@@ -37,6 +37,7 @@ const when = (iso: string, t: V2Words, locale: string) => {
 const wordsOf = (steps: V2TableConfig["versions"][number]["steps"], t: V2Words): SchemaVersion["words"] => {
   const first = steps[0];
   if (first?.kind === "restore") return [t.restoredWords({ version: first.before ?? 0 }), "", ""];
+  if (first?.kind === "edit_rules") return [t.rulesChanged, "", ""];
   if (!first?.field) return [t.reorders, "", ""];
   if (first.kind === "add_field") return [`${t.newField} `, first.field.name, ""];
   if (first.kind === "remove_field") return [`${t.deleteField} `, first.field.name, ""];

@@ -62,6 +62,9 @@ export type SyncScheduleView = {
   meta: ScheduleInfo["meta"] | null;
 };
 
+/** A retained definition that cannot currently be scheduled. Content follows the same scope redaction as valid schedules. */
+export type SyncScheduleProblemView = Omit<SyncScheduleView, "nextRunAt"> & { configurationError: string };
+
 export const SYNC_OPS_DEAD_LETTER_LIMIT = { default: 20, max: 100 } as const;
 const DATA_PREVIEW_BYTES = 1_024;
 const DETAIL_PREVIEW_BYTES = 16_384;
@@ -104,13 +107,12 @@ const toEntry = (
   ...(entry.streamSequence !== undefined ? { streamSequence: entry.streamSequence } : {}),
 });
 
-const toScheduleView = (schedulerId: string, info: ScheduleInfo, content = true): SyncScheduleView => ({
+const toScheduleDefinition = (schedulerId: string, info: ScheduleInfo, content: boolean): Omit<SyncScheduleView, "nextRunAt"> => ({
   schedulerId,
   id: info.id,
   cron: info.cron,
   timezone: info.timezone,
   misfire: info.misfire,
-  nextRunAt: iso(info.nextRunAt),
   runNumber: info.runNumber,
   failureCount: info.failureCount,
   lastError: content ? (info.lastError ?? null) : null,
@@ -375,14 +377,24 @@ export const createSyncOpsRoutes = (getSync: () => Sync, dependencies: SyncOpsRo
 
       /** Schedules of every declared scheduler, each row tagged with its scheduler id. */
       .get("/schedules", async (c) => {
-        const schedules = (
-          await Promise.all(
-            schedulers().map(async (registration) =>
-              (await registration.scheduler.list()).map((info) => toScheduleView(registration.id, info, canReadContent(c))),
-            ),
-          )
-        ).flat();
-        return respond(c, ok({ schedules }));
+        const listed = await Promise.all(
+          schedulers().map(async (registration) => ({ id: registration.id, definitions: await registration.scheduler.list() })),
+        );
+        const schedules: SyncScheduleView[] = [];
+        const invalidSchedules: SyncScheduleProblemView[] = [];
+        const content = canReadContent(c);
+        for (const registration of listed) {
+          for (const info of registration.definitions) {
+            const definition = toScheduleDefinition(registration.id, info, content);
+            if (info.nextRunAt) schedules.push({ ...definition, nextRunAt: iso(info.nextRunAt) });
+            else
+              invalidSchedules.push({
+                ...definition,
+                configurationError: content ? (info.configurationError ?? "Invalid schedule configuration") : "[redacted]",
+              });
+          }
+        }
+        return respond(c, ok({ schedules, invalidSchedules }));
       })
 
       /** Durably accept a manual run; the requestId dedupes repeats within the broker window. */

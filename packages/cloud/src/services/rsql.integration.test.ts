@@ -4,7 +4,7 @@ import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { requireInfraUrl, suiteFor, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../_internal/process-identity";
 import { sql } from "../runtime/clients";
-import { connectRsql } from "./rsql";
+import { connectRsql, RsqlCapabilityError } from "./rsql";
 import { migrateCodeRsqlNamespaces, migrateRsqlSchema } from "./rsql-migration";
 import { placedObjectsQuery } from "./rsql-namespace";
 import { encryptValue } from "./settings/crypto";
@@ -86,12 +86,142 @@ suiteFor(
             expect(connectRsql(budgets)).toBe(app);
             const current = await app.database(objectId, { signal: new AbortController().signal });
             expect((await current.query.run({ sql: "SELECT 1 AS value", params: [] })).ok).toBe(true);
+            expect((await current.purge()).ok).toBe(true);
           }
         }),
       ).toEqual([]);
     } finally {
       await meter.close();
       await database.remove();
+    }
+  });
+  test("purge stays app-scoped and refuses FTS databases without storage protection", async () => {
+    const app = connection("rsql-purge-disabled");
+    const database = await app.database(objectId);
+    expect((await database.create(1048576, 15000)).ok).toBe(true);
+    try {
+      expect((await database.query.exec({ sql: "CREATE VIRTUAL TABLE search USING fts5(value)" })).ok).toBe(true);
+      expect((await database.query.exec({ sql: "INSERT INTO search VALUES ('retained')" })).ok).toBe(true);
+      const refused = await database.purge();
+      expect(refused.ok).toBe(false);
+      if (!refused.ok) expect([refused.status, refused.error.error]).toEqual([409, "fts_purge_disabled"]);
+      expect((await database.configure(1048576, 15000, { ftsSecureDelete: true })).ok).toBe(true);
+      const late = await database.purge();
+      expect(late.ok).toBe(false);
+      if (!late.ok) expect([late.status, late.error.error]).toEqual([409, "fts_residue"]);
+      const other = connection("rsql-purge-other");
+      expect((await (await other.database(objectId)).purge()).status).toBe(404);
+      expect((await (await other.database(database.name)).purge()).status).toBe(404);
+      const read = await database.query.run({ sql: "SELECT value FROM search" });
+      expect(read.ok && read.data.data).toEqual([{ value: "retained" }]);
+    } finally {
+      await database.remove();
+    }
+  });
+  test("FTS protection survives explicit configuration and duplication; imported FTS provenance is refused", async () => {
+    const app = connection("rsql-purge-protected");
+    const source = await app.database(objectId);
+    const copyId = `${objectId}_copy`;
+    const copy = await app.database(copyId);
+    const imported = await app.database(`${objectId}_imported`);
+    try {
+      const created = await source.create(1048576, 15000, { ftsSecureDelete: true });
+      expect(created.ok).toBe(true);
+      if (created.ok) expect(created.data.config?.fts_secure_delete).toBe(true);
+      const compatible = await source.configure(2097152, 15000);
+      expect(compatible.ok).toBe(true);
+      if (compatible.ok) expect(compatible.data.config).toMatchObject({ max_db_size: 2097152, fts_secure_delete: true });
+      expect((await imported.create(1048576, 15000, { ftsSecureDelete: true })).ok).toBe(true);
+      expect((await source.query.exec({ sql: "CREATE VIRTUAL TABLE search USING fts5(value)" })).ok).toBe(true);
+      expect((await source.query.exec({ sql: "INSERT INTO search VALUES ('erased')" })).ok).toBe(true);
+      const resized = await source.configure(2097152, 15000, { ftsSecureDelete: true });
+      expect(resized.ok).toBe(true);
+      if (resized.ok) expect(resized.data.config).toMatchObject({ max_db_size: 2097152, fts_secure_delete: true });
+      // @ts-expect-error Untyped callers can pass null instead of omitting the storage option.
+      const nullable = await source.configure(2097152, 15000, null);
+      expect(nullable.ok).toBe(true);
+      if (nullable.ok) expect(nullable.data.config?.fts_secure_delete).toBe(true);
+      expect((await source.duplicate(copyId)).ok).toBe(true);
+      const snapshot = await source.export();
+      if (!snapshot.ok || !snapshot.data.body) throw new Error("No snapshot");
+      expect((await imported.import(snapshot.data.body)).ok).toBe(true);
+      for (const database of [source, copy]) {
+        expect((await database.query.exec({ sql: "DELETE FROM search" })).ok).toBe(true);
+        expect((await database.purge()).ok).toBe(true);
+        const read = await database.query.run({ sql: "SELECT value FROM search" });
+        expect(read.ok && read.data.data).toEqual([]);
+      }
+      const unverified = await imported.purge();
+      expect(unverified.ok).toBe(false);
+      if (!unverified.ok) expect([unverified.status, unverified.error.error]).toEqual([409, "fts_residue"]);
+      // Explicit policies change protection; omitted policies preserve the server's current value.
+      expect((await source.configure(1048576, 15000, { ftsSecureDelete: false })).ok).toBe(true);
+      const unprotected = await source.configure(2097152, 15000);
+      expect(unprotected.ok).toBe(true);
+      if (unprotected.ok) expect(unprotected.data.config).toMatchObject({ max_db_size: 2097152, fts_secure_delete: false });
+      const reset = await source.purge();
+      expect(reset.ok).toBe(false);
+      if (!reset.ok) expect([reset.status, reset.error.error]).toEqual([409, "fts_purge_disabled"]);
+      const abort = new AbortController();
+      const cancelled = await app.database(objectId, { signal: abort.signal });
+      abort.abort();
+      await expect(cancelled.purge()).rejects.toMatchObject({ code: "rsql_unavailable" });
+    } finally {
+      await source.remove();
+      await copy.remove();
+      await imported.remove();
+    }
+  });
+  test("protected creation refuses servers that do not confirm the requested capability", async () => {
+    let response: object = { name: "old-server" };
+    let requests = 0;
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch() {
+        requests++;
+        return Response.json(response, { status: 201 });
+      },
+    });
+    try {
+      await writeKey("rsql.url", server.url.toString());
+      await writeKey("rsql.allowed_targets", ["127.0.0.1"]);
+      const database = await connection("rsql-capability").database(objectId);
+      for (const reply of [{ name: "old-server" }, { config: { fts_secure_delete: false } }]) {
+        response = reply;
+        await expect(database.create(1048576, 15000, { ftsSecureDelete: true })).rejects.toBeInstanceOf(RsqlCapabilityError);
+        await expect(database.create(1048576, 15000, { ftsSecureDelete: true })).rejects.toMatchObject({ code: "rsql_fts_unsupported" });
+      }
+      response = { config: { fts_secure_delete: true } };
+      expect((await database.create(1048576, 15000, { ftsSecureDelete: true })).ok).toBe(true);
+      const before = requests;
+      await expect(database.configure(0, 15000)).rejects.toBeInstanceOf(TypeError);
+      await expect(database.configure(2097152, 15001, { ftsSecureDelete: true })).rejects.toBeInstanceOf(TypeError);
+      expect(requests).toBe(before);
+    } finally {
+      await server.stop(true);
+    }
+  });
+  test("configuration without a policy stops if the current namespace configuration cannot be read", async () => {
+    const methods: string[] = [];
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        methods.push(request.method);
+        return Response.json({ error: "database_busy", message: "retry shortly" }, { status: 503 });
+      },
+    });
+    try {
+      await writeKey("rsql.url", server.url.toString());
+      await writeKey("rsql.allowed_targets", ["127.0.0.1"]);
+      const database = await connection("rsql-config-read").database(objectId);
+      const result = await database.configure(2097152, 15000);
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.error.error).toBe("database_busy");
+      expect(methods).toEqual(["GET"]);
+    } finally {
+      await server.stop(true);
     }
   });
   test("adopted Code databases read through their original physical namespace", async () => {
@@ -135,6 +265,90 @@ suiteFor(
       await copy.remove();
     } finally {
       await source.remove();
+    }
+  });
+  test("stream import replaces only an existing object of this app and keeps its quota", async () => {
+    const app = connection("rsql-import");
+    const source = await app.database(`${objectId}_source`);
+    const target = await app.database(`${objectId}_target`);
+    const quota = 1048576;
+    expect((await source.create(quota, 15000)).ok).toBe(true);
+    expect((await target.create(quota, 15000)).ok).toBe(true);
+    try {
+      expect((await source.query.exec({ sql: "CREATE TABLE marker(value TEXT)" })).ok).toBe(true);
+      expect((await source.query.exec({ sql: "INSERT INTO marker VALUES ('kept')" })).ok).toBe(true);
+      const snapshot = await source.export();
+      if (!snapshot.ok || !snapshot.data.body) throw new Error("No snapshot");
+      expect((await target.import(snapshot.data.body)).ok).toBe(true);
+      const read = await target.query.run({ sql: "SELECT value FROM marker" });
+      expect(read.ok && read.data.data).toEqual([{ value: "kept" }]);
+      const overview = await target.overview.get();
+      expect(overview.ok && overview.data.storage.quota_bytes).toBe(quota);
+      const other = await connection("rsql-import-other").database(target.name);
+      let cancelled = false;
+      const denied = await other.import(
+        new ReadableStream({
+          cancel() {
+            cancelled = true;
+          },
+        }),
+      );
+      expect(denied.ok).toBe(false);
+      expect(denied.status).toBe(404);
+      expect(cancelled).toBe(true);
+      const untouched = await target.query.run({ sql: "SELECT value FROM marker" });
+      expect(untouched.ok && untouched.data.data).toEqual([{ value: "kept" }]);
+    } finally {
+      await source.remove();
+      await target.remove();
+    }
+  });
+  test("stream import aborts a blocked producer and quota overflow preserves the target", async () => {
+    const app = connection("rsql-import-bounds");
+    const id = `${objectId}_bounds`;
+    const target = await app.database(id);
+    expect((await target.create(1048576, 15000)).ok).toBe(true);
+    try {
+      expect((await target.query.exec({ sql: "CREATE TABLE marker(value TEXT)" })).ok).toBe(true);
+      expect((await target.query.exec({ sql: "INSERT INTO marker VALUES ('original')" })).ok).toBe(true);
+      await expect(
+        target.import(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(new Uint8Array(1048577));
+            },
+          }),
+        ),
+      ).rejects.toMatchObject({ code: "rsql_limit" });
+      const controller = new AbortController();
+      const cancellable = await app.database(id, { signal: controller.signal });
+      let cancelled = false;
+      let began: () => void = () => {};
+      const started = new Promise<void>((resolve) => {
+        began = resolve;
+      });
+      const pending = cancellable.import(
+        new ReadableStream(
+          {
+            pull() {
+              began();
+              return new Promise<void>(() => {});
+            },
+            cancel() {
+              cancelled = true;
+            },
+          },
+          { highWaterMark: 0 },
+        ),
+      );
+      await started;
+      controller.abort();
+      await expect(pending).rejects.toMatchObject({ code: "rsql_unavailable" });
+      expect(cancelled).toBe(true);
+      const read = await target.query.run({ sql: "SELECT value FROM marker" });
+      expect(read.ok && read.data.data).toEqual([{ value: "original" }]);
+    } finally {
+      await target.remove();
     }
   });
   test("objects lists an app's own placed objects by prefix, page by page, and forgets a removed one", async () => {

@@ -25,7 +25,15 @@
  */
 import { readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import { discoverTestSuites, planShards, shardTargetMinutes, suiteWeight, type TestSuite, type TestWeights } from "./run-tests";
+import {
+  discoverTestSuites,
+  planShards,
+  shardTargetMinutes,
+  suiteWeight,
+  type TestSuite,
+  type TestWeights,
+  unmeasuredRank,
+} from "./run-tests";
 import { recommendShardCount } from "./test-weights";
 import committedWeights from "./test-weights.json";
 import { workspacePackages, workspaceRoot } from "./workspace";
@@ -42,22 +50,24 @@ export const fullSetWorkspaces = [
 ];
 
 /** Minimum full-set counts preserve the measured headroom; more files or heavier weights add shards automatically. */
-export const fullShards = { unit: 15, webkit: 30, integration: 6 } as const;
+export const fullShards = { unit: 15, webkit: 30, integration: 7 } as const;
 
 type Kind = keyof typeof fullShards;
 
-/** Use the runner's measured plan, including the median weight for new suites, without raising its target. */
+/** Use the runner's measured plan, including its estimate for new suites, without raising its target. */
 export const measuredShardCount = (kind: Kind, suites: TestSuite[], weights: TestWeights = committedWeights, minimum = 1): number => {
   if (suites.length === 0) return minimum;
   const table = kind === "webkit" ? weights.browser : weights[kind];
   const target = shardTargetMinutes(kind === "webkit");
+  // the runner's estimate for an unmeasured suite (`unmeasuredRank`), so the plan and the run agree
+  const rank = unmeasuredRank(kind === "integration");
   // #4906 reserves 15% of aggregate capacity for growth. The existing per-shard
   // target still governs the actual LPT plan, including indivisible heavy suites.
   const capacity = Math.min(
     suites.length,
-    Math.ceil(suites.reduce((sum, suite) => sum + suiteWeight(suite.name, table), 0) / (target * 60 * 0.85)),
+    Math.ceil(suites.reduce((sum, suite) => sum + suiteWeight(suite.name, table, rank), 0) / (target * 60 * 0.85)),
   );
-  const count = recommendShardCount(suites, table, target, Math.max(minimum, capacity));
+  const count = recommendShardCount(suites, table, target, Math.max(minimum, capacity), rank);
   if (count === undefined) throw new Error(`${kind}: one suite exceeds the shard target; split it or refresh its measured weight`);
   return Math.max(minimum, count);
 };
@@ -233,23 +243,36 @@ const ownsSuite = (names: string[], suite: string) =>
 
 /**
  * The shards one kind needs: the smallest count whose planned slowest shard fits the
- * target the full matrix is planned to, at most the full count, at least one.
+ * target the full matrix is planned to, at most the full count, at least one. With
+ * `discovered`, the suites the runner will actually run (a new one without a weight
+ * counts at the runner's estimate); else the suites the weight table names.
  */
-export const shardsFor = (kind: Kind, workspaces: string[] | "all", graph: Graph, weights: TestWeights = committedWeights): number[] => {
+export const shardsFor = (
+  kind: Kind,
+  workspaces: string[] | "all",
+  graph: Graph,
+  weights: TestWeights = committedWeights,
+  discovered?: readonly TestSuite[],
+): number[] => {
   const total = (count: number) => Array.from({ length: count }, (_, index) => index + 1);
   if (workspaces === "all") return total(fullShards[kind]);
   const table = kind === "webkit" ? weights.browser : weights[kind];
   const names = workspaces.map((dir) => graph.get(dir)?.name ?? dir);
   // Grids runs its integration suites in its own job (`--exclude grids`).
-  const suites: TestSuite[] = Object.keys(table)
-    .filter((name) => ownsSuite(names, name) && !(kind === "integration" && name.includes("grids")))
-    .map((name) => ({ name, cwd: "", command: [] }));
+  const suites: TestSuite[] = [...(discovered ?? Object.keys(table).map((name) => ({ name, cwd: "", command: [] })))].filter(
+    (suite) => ownsSuite(names, suite.name) && !(kind === "integration" && suite.name.includes("grids")),
+  );
   const target = shardTargetMinutes(kind === "webkit") * 60;
+  const rank = unmeasuredRank(kind === "integration");
   for (let count = 1; count < fullShards[kind]; count += 1) {
-    if (Math.max(...planShards(suites, count, table).map((shard) => shard.seconds)) <= target) return total(count);
+    if (Math.max(...planShards(suites, count, table, rank).map((shard) => shard.seconds)) <= target) return total(count);
   }
   return total(fullShards[kind]);
 };
+
+/** The integration suites a selection runs, discovered as the runner discovers them (Grids runs in its own job). */
+export const integrationSuites = (workspaces: string[] | "all", root = workspaceRoot): Promise<TestSuite[]> =>
+  discoverTestSuites(root, { integration: true, exclude: "grids", workspaces: workspaces === "all" ? undefined : workspaces });
 
 if (import.meta.main) {
   const args = Bun.argv.slice(2);
@@ -263,10 +286,13 @@ if (import.meta.main) {
   const graph = workspaceGraph();
   const workspaces = event === undefined ? "all" : selectionFor(event, (await Bun.stdin.text()).split("\n"), graph);
   const counts = await testShardCounts(workspaces);
+  const integration = workspaces === "all" ? [] : await integrationSuites(workspaces);
   console.log(`workspaces=${workspaces === "all" ? "all" : workspaces.join(" ")}`);
   for (const kind of Object.keys(fullShards) as Kind[]) {
     const shards =
-      kind === "integration" ? shardsFor(kind, workspaces, graph) : Array.from({ length: counts[kind] }, (_, index) => index + 1);
+      kind === "integration"
+        ? shardsFor(kind, workspaces, graph, committedWeights, integration)
+        : Array.from({ length: counts[kind] }, (_, index) => index + 1);
     console.log(`${kind}shards=${JSON.stringify(shards)}`);
   }
   console.log(`browsertests=${hasBrowserTests(workspaces, graph)}`);

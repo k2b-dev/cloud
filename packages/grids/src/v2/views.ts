@@ -2,14 +2,15 @@ import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { Actor, GridsBase, Row } from "../engine/base";
 import type { Table } from "../engine/model";
 import { tablePage } from "../engine/page";
-import { GridsDbError, type Statement } from "../engine/store";
-import { pageQueryOf } from "../frontend/v2/views/table-query";
+import { GridsDbError } from "../engine/store";
+import { pageQueryOf } from "../frontend/v2/table/query";
 import { VIEW_KINDS, type ViewKind } from "../frontend/v2/views/view-kind";
 import {
   canonical,
   configOf,
   displayIssue,
   displayOf,
+  listTable,
   type V2Display,
   type V2TableViews,
   type V2View,
@@ -64,25 +65,6 @@ export async function readTableViews(base: GridsBase, t: Table): Promise<V2Table
   };
 }
 
-/**
- * Statements of Grids' own settings rows in the base, framed like every Grids write: the actor and the schema version
- * they were checked against, so a base being restored or a schema changed meanwhile refuses them.
- * Transitional: the same frame as `GridsBase.write`, until the engine offers it for its own rows (contract with lane GR).
- */
-async function settingsWrite(base: GridsBase, actor: Actor, statements: Statement[], now = new Date().toISOString()) {
-  const results = await base.store.transaction([
-    {
-      sql: "INSERT INTO grids_meta (key, value) VALUES ('expect', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-      params: [String(base.schema.version)],
-    },
-    { sql: "UPDATE grids_context SET actor = ?, now = ? WHERE id = 1", params: [actor.id, now] },
-    ...statements,
-    { sql: "UPDATE grids_context SET actor = NULL, now = NULL WHERE id = 1" },
-    { sql: "DELETE FROM grids_meta WHERE key = 'expect'" },
-  ]);
-  return results.slice(2, -2);
-}
-
 /** Why a view's input does not fit, checked against the table by the same query a page of it runs. */
 async function viewIssue(base: GridsBase, t: Table, input: ViewInput): Promise<string | null> {
   const name = input.name.trim();
@@ -96,7 +78,7 @@ async function viewIssue(base: GridsBase, t: Table, input: ViewInput): Promise<s
   if (issue) return `the query cannot hold ${issue.param || "its length"}: ${issue.code}`;
   try {
     // One record is enough to let the engine refuse what it cannot filter, order or group by.
-    await tablePage(base, t.name, { ...pageQueryOf(t, query.state), limit: 1 });
+    await tablePage(base, t.name, { ...pageQueryOf(listTable(t), query.state), limit: 1 });
   } catch (error) {
     if (error instanceof GridsDbError && (error.code === "query" || error.code === "search")) return error.message;
     throw error;
@@ -104,10 +86,10 @@ async function viewIssue(base: GridsBase, t: Table, input: ViewInput): Promise<s
   return null;
 }
 
-/** The settings in their canonical text, so equal settings store equal text. */
-const storedConfig = (t: Table, config: ViewConfig) => {
+/** The settings in their canonical form, so equal settings store equal text. */
+const storedConfig = (t: Table, config: ViewConfig): ViewConfig => {
   const query = canonical(t, config.query).text;
-  return JSON.stringify({ ...(query ? { query } : {}), ...(config.columns ? { columns: config.columns } : {}) });
+  return { ...(query ? { query } : {}), ...(config.columns ? { columns: config.columns } : {}) };
 };
 
 // --- the service ---------------------------------------------------------------------------------------------------
@@ -136,7 +118,7 @@ async function open(baseId: string, table: string, caller: BaseCaller, need: "re
   return t ? ok({ base: opened.data, table: t }) : fail(err.notFound("Table"));
 }
 
-const actorOf = (caller: BaseCaller): Actor => ({ id: actorIdOf(caller.accessSubject) });
+const actorOf = (caller: BaseCaller): Actor => ({ id: actorIdOf(caller.actor) });
 
 /** A table's views and its display; Read is required. */
 export const listViews = async (baseId: string, table: string, caller: BaseCaller): Promise<Result<V2TableViews>> => {
@@ -157,20 +139,17 @@ export const createView = async (baseId: string, table: string, input: ViewInput
   try {
     const issue = await viewIssue(base, t, input);
     if (issue) return fail(err.badInput(issue));
-    const [inserted] = await settingsWrite(base, actorOf(caller), [
-      {
-        // The bound holds in the statement: two views made at once cannot pass it together.
-        sql: `INSERT INTO grids_views (table_name, name, kind, config) SELECT ?, ?, ?, ? WHERE (SELECT count(*) FROM grids_views WHERE table_name = ?) < ${VIEWS_MAX}`,
-        params: [t.name, input.name.trim(), input.kind, storedConfig(t, input.config), t.name],
-      },
+    // the bound is read before the write: two views made at the very same moment may pass it together, one more at most
+    // per concurrent request (the engine's own write, `writeOwn`, takes no condition)
+    const [held] = await base.store.query("SELECT count(*) AS n FROM grids_views WHERE table_name = ?", [t.name]);
+    if (Number(held?.n ?? 0) >= VIEWS_MAX)
+      return fail({ code: "VIEWS_FULL", message: `A table keeps at most ${VIEWS_MAX} views.`, status: 409 });
+    const config = storedConfig(t, input.config);
+    const [inserted] = await base.writeOwn(actorOf(caller), [
+      { kind: "view.create", table: t.name, name: input.name.trim(), viewKind: input.kind, config },
     ]);
-    if (!inserted?.changes) return fail({ code: "VIEWS_FULL", message: `A table keeps at most ${VIEWS_MAX} views.`, status: 409 });
-    return ok({
-      id: String(inserted.lastInsertRowid),
-      name: input.name.trim(),
-      kind: input.kind,
-      config: configOf(t, JSON.parse(storedConfig(t, input.config))),
-    });
+    const id = inserted?.data?.[0]?.id;
+    return ok({ id: String(id), name: input.name.trim(), kind: input.kind, config: configOf(t, config) });
   } catch (error) {
     return refused(error);
   }
@@ -178,9 +157,9 @@ export const createView = async (baseId: string, table: string, input: ViewInput
 
 /**
  * A change of a view: what it names replaces, what it leaves out stays, also inside the settings (a new query keeps the
- * columns); `columns: null` shows every field again.
+ * columns); `columns: null` shows every field again. A view keeps the kind it was made with; `art` shows it as another.
  */
-export type ViewChange = { name?: string; kind?: ViewKind; config?: { query?: string; columns?: string[] | null } };
+export type ViewChange = { name?: string; config?: { query?: string; columns?: string[] | null } };
 
 const mergedConfig = (current: ViewConfig, change: ViewChange["config"]): ViewConfig => {
   if (!change) return current;
@@ -188,7 +167,7 @@ const mergedConfig = (current: ViewConfig, change: ViewChange["config"]): ViewCo
   return { ...rest, ...(columns ? { columns } : {}) };
 };
 
-/** Changes a view's name, kind or settings; what the change leaves out stays. Write is required. */
+/** Changes a view's name or settings; what the change leaves out stays. Write is required. */
 export const updateView = async (
   baseId: string,
   table: string,
@@ -205,19 +184,17 @@ export const updateView = async (
     if (!current) return fail(err.notFound("View"));
     const next: ViewInput = {
       name: change.name ?? current.name,
-      kind: change.kind ?? current.kind,
+      kind: current.kind,
       config: mergedConfig(current.config, change.config),
     };
     const issue = await viewIssue(base, t, next);
     if (issue) return fail(err.badInput(issue));
-    const [updated] = await settingsWrite(base, actorOf(caller), [
-      {
-        sql: "UPDATE grids_views SET name = ?, kind = ?, config = ? WHERE id = ? AND table_name = ?",
-        params: [next.name.trim(), next.kind, storedConfig(t, next.config), Number(view), t.name],
-      },
+    const config = storedConfig(t, next.config);
+    const [updated] = await base.writeOwn(actorOf(caller), [
+      { kind: "view.update", table: t.name, id: Number(view), name: next.name.trim(), config },
     ]);
     if (!updated?.changes) return fail(err.notFound("View"));
-    return ok({ id: view, name: next.name.trim(), kind: next.kind, config: configOf(t, JSON.parse(storedConfig(t, next.config))) });
+    return ok({ id: view, name: next.name.trim(), kind: next.kind, config: configOf(t, config) });
   } catch (error) {
     return refused(error);
   }
@@ -229,8 +206,8 @@ export const deleteView = async (baseId: string, table: string, view: string, ca
   const opened = await open(baseId, table, caller, "write");
   if (!opened.ok) return opened;
   try {
-    const [deleted] = await settingsWrite(opened.data.base, actorOf(caller), [
-      { sql: "DELETE FROM grids_views WHERE id = ? AND table_name = ?", params: [Number(view), opened.data.table.name] },
+    const [deleted] = await opened.data.base.writeOwn(actorOf(caller), [
+      { kind: "view.delete", table: opened.data.table.name, id: Number(view) },
     ]);
     return deleted?.changes ? ok() : fail(err.notFound("View"));
   } catch (error) {
@@ -270,12 +247,7 @@ export const setDisplay = async (baseId: string, table: string, display: V2Displ
   const issue = displayIssue(t, display);
   if (issue) return fail(err.badInput(issue));
   try {
-    await settingsWrite(base, actorOf(caller), [
-      {
-        sql: "INSERT INTO grids_meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-        params: [displayKey(t.name), JSON.stringify(display)],
-      },
-    ]);
+    await base.writeOwn(actorOf(caller), [{ kind: "display.set", table: t.name, value: display }]);
     return ok(displayOf(t, display));
   } catch (error) {
     return refused(error);

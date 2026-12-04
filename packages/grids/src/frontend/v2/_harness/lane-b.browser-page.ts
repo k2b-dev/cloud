@@ -116,7 +116,7 @@ const page = async (address: string) => {
   // a table's view names the table in the phone's head, as the server's page does (`headTitle="page"`)
   const view = /\/(ersatzteile|termine)\/view-/.exec(address)?.[1];
   const html = view
-    ? await setup.shell.page(address, [{ title: view === "termine" ? "Termine" : "Ersatzteile" }], { headTitle: "page" })
+    ? await setup.shell.page(address, [{ title: view === "termine" ? "Termine" : "Ersatzteile" }], "page")
     : await setup.shell.page(address, [{ title: "Start", href: "/" }, { title: "Grids" }]);
   return html
     .replace(/<link\b[^>]*rel="(?:stylesheet|preload)"[^>]*>/g, "")

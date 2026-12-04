@@ -541,7 +541,13 @@ export const prompts = Object.assign(sharedPrompts, {
    * for example while saving. Explicit close(result) bypasses the guard. Without a handler, dismissal
    * keeps its existing behavior, including a header close button independent of cancelBehavior.
    */
-  dialog: <T extends unknown = unknown>(component: DialogRender<T>, options?: DialogOptions): Promise<T | undefined> =>
+  dialog: <T extends unknown = unknown>(
+    component: DialogRender<T>,
+    options?: DialogOptions & {
+      /** The dialog's first focus, at opening and for `focusReady` without a target: see `OpenDialogOptions`. */
+      initialFocus?: OpenDialogOptions["initialFocus"];
+    },
+  ): Promise<T | undefined> =>
     openPrompt<T>(
       (close, context) => {
         // A dismiss handler the component sets guards the header's close button as well as Escape and the backdrop.
@@ -567,6 +573,7 @@ export const prompts = Object.assign(sharedPrompts, {
       resolveUiMessages().dialog,
       // Without its header a custom dialog draws its own chrome and keeps the dialog frame.
       options?.header !== false,
+      options?.initialFocus,
     ),
 
   search: openSearchPrompt,

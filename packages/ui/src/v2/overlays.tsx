@@ -1,9 +1,10 @@
-import { createEffect, createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
-import { isServer, render } from "solid-js/web";
+import { createEffect, createSignal, type JSX, onCleanup, onMount, children as resolveChildren, Show } from "solid-js";
+import { render } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
 import { createQuestion, type Question, quietFocus, useDialog } from "./behavior/overlays";
 import { OverPage } from "./columns-context";
 import { Icon, Mark, type MarkProps } from "./marks";
+import { usePhone } from "./phone";
 import { safeProps } from "./safe-props";
 import { SectionLevel } from "./section-level";
 
@@ -42,31 +43,26 @@ export type DialogProps = {
    * of 480, within the window. On the phone it is the same sheet.
    */
   wide?: boolean;
+  /**
+   * A dialog that is a whole task in columns, such as choosing files: the places, a folder and the file in focus beside
+   * them. 1120 × 720 px within the window, and it keeps that size while its columns change, so
+   * nothing in it moves when a folder opens or a preview loads. The content lays itself out and fills the dialog; each
+   * column scrolls on its own. On the phone the sheet takes the window's height.
+   */
+  stage?: boolean;
+  /**
+   * One quiet line at the start of the foot, beside its buttons: what the choice holds or why the main action waits,
+   * such as "3 Dateien · 1,5 von 25 MB". Screen readers hear it when it changes.
+   */
+  status?: JSX.Element;
 };
 
 /** What takes the focus first in a dialog: a field, a link or a button in its content, else an action of its foot. */
 const focusable =
   'input:not([type="hidden"]):not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
 
-/** The phone of v2: every width below 768 px, the one query of v2.css for the phone layout. */
-const phoneQuery = "not all and (min-width: 768px)";
-
-/**
- * Whether the window is the v2 phone; false on the server, where a dialog or panel is closed anyway. In the browser it
- * is known from the start, so a dialog or a popover's panel on the phone is a sheet from its first render on (and core
- * prepares the sheet early). Internal: `Dialog` and `Popover`.
- */
-export const usePhone = () => {
-  const [phone, setPhone] = createSignal(!isServer && matchMedia(phoneQuery).matches);
-  onMount(() => {
-    const media = matchMedia(phoneQuery);
-    const update = () => setPhone(media.matches);
-    update();
-    media.addEventListener("change", update);
-    onCleanup(() => media.removeEventListener("change", update));
-  });
-  return phone;
-};
+// the phone of v2 (`phone.ts`): Dialog and Popover are a sheet there from their first render on
+export { usePhone };
 
 /**
  * The one dialog: 480 px in the middle of the window (720 px `wide`); on the phone (below 768 px, where v2 lays out the phone) a sheet
@@ -107,6 +103,8 @@ const DialogRoot = (incoming: DialogProps) => {
   };
   const [more, setMore] = createSignal<"above" | "below" | "both">();
   const measure = (body: HTMLElement) => {
+    // a stage never scrolls as a whole: its columns scroll on their own, and its head and foot carry their lines anyway
+    if (props.stage) return setMore(undefined);
     const above = body.scrollTop > 0;
     const below = body.scrollTop + body.clientHeight < body.scrollHeight - 1;
     setMore(above && below ? "both" : above ? "above" : below ? "below" : undefined);
@@ -146,6 +144,7 @@ const DialogRoot = (incoming: DialogProps) => {
       class="k2-dialog"
       data-k2-part="Dialog"
       data-wide={props.wide ? "" : undefined}
+      data-stage={props.stage ? "" : undefined}
       data-more={more()}
       backdrop={{ class: "k2-backdrop" }}
       // the first field takes the focus, not the close button; without one the first action of the foot
@@ -181,10 +180,28 @@ const DialogRoot = (incoming: DialogProps) => {
       </div>
       <div class="k2-slot" data-slot="foot" ref={foot}>
         <div class="k2-bar">
+          <DialogStatus>{props.status}</DialogStatus>
           <div class="k2-bar-end">{props.foot}</div>
         </div>
       </div>
     </dialog.Popup>
+  );
+};
+
+/**
+ * The dialog's status in its foot, made once and only inside the open dialog: a `Show` that read the slot again would
+ * make it again, and one made beside the popup would be made on the server while the dialog is closed (without its
+ * nodes, which a hydrating browser then looks for) and would outlive the dialog's closing.
+ */
+const DialogStatus = (props: { children: JSX.Element }) => {
+  const status = resolveChildren(() => props.children);
+  return (
+    // rendered also when empty, so the first change of its words is announced
+    <Show when={status() !== undefined}>
+      <div class="k2-bar-start k2-dialog-status" role="status">
+        {status()}
+      </div>
+    </Show>
   );
 };
 

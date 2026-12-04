@@ -90,6 +90,7 @@ export default function GroupRecordPane(props: {
         return (
           <Pane
             detail
+            headScrolls
             label={name()}
             back={{ label: t().groups, href: back() }}
             head={
@@ -188,7 +189,7 @@ export default function GroupRecordPane(props: {
               />
             }
           >
-            <Canvas label={name()} height="fill">
+            <Canvas label={name()} sticky>
               <GroupBody
                 open={props.open}
                 record={record()}
@@ -446,32 +447,34 @@ const GroupBody = (props: {
                   label={t().members}
                   items={entries()}
                   rowKey={(entry) => entry.id}
-                  restoreKey="admin-group-members"
+                  // the details have a place of their own: while they show, the members are out of the page and the
+                  // column takes the details' height, so the members' place stays the one they had, for the way back
+                  // to them, a reload and Back
+                  restoreKey={`admin-group-members:${props.record.id}:${list.pages()[0]?.source ?? search()}${details() ? ":details" : ""}`}
                   marked
                   lines={1}
                   paging={list}
-                >
-                  {(entry, index) => (
-                    <div class="pl-line" data-port="" data-last={index === entries().length - 1 && !list.hasMore() ? "" : undefined}>
+                  row={(entry, index) => (
+                    <div class="pl-line" data-port="" data-last={index() === entries().length - 1 && !list.hasMore() ? "" : undefined}>
                       <LineWords
-                        lead={<Sign entry={entry} />}
-                        name={entry.name}
-                        href={person(entry.id)}
-                        meta={[kind(entry), core() ? standing(entry, t(), locale()) : "FreeIPA", entry.manages ? t().manages : ""]
+                        lead={<Sign entry={entry()} />}
+                        name={entry().name}
+                        href={person(entry().id)}
+                        meta={[kind(entry()), core() ? standing(entry(), t(), locale()) : "FreeIPA", entry().manages ? t().manages : ""]
                           .filter(Boolean)
                           .join(" · ")}
                         deed={
-                          core() && entry.direct
+                          core() && entry().direct
                             ? removeButton(
-                                entry.name,
+                                entry().name,
                                 removal(
                                   {
-                                    title: t().removeQuestion({ name: entry.name, group: name() }),
+                                    title: t().removeQuestion({ name: entry().name, group: name() }),
                                     description: t().removeText,
                                     confirm: t().remove,
                                     cancel: t().cancel,
                                   },
-                                  () => removeEntry(props.record.id, "members", { type: kindOf(entry), id: entry.id }),
+                                  () => removeEntry(props.record.id, "members", { type: kindOf(entry()), id: entry().id }),
                                   refused,
                                   props.changed,
                                 ),
@@ -481,7 +484,7 @@ const GroupBody = (props: {
                       />
                     </div>
                   )}
-                </VirtualList>
+                />
               </Show>
             </Show>
           </Sec>

@@ -17,6 +17,16 @@ export type CanvasProps = {
    * is cut away.
    */
   height?: number | "fill";
+  /**
+   * Parts of the drawing may hold on the pane's scroll (`position: sticky`), such as the foot of a letter being
+   * written in a thread, which stays at the bottom of the view while the text runs below it. The drawing is still cut
+   * at its edges, but it is no scroll box of its own, and its column draws no fade at its end (it would wash out what
+   * holds there). Only without `height`: a drawing with a height scrolls itself. A part that holds beside a long one
+   * (the details beside a record's members) may take `var(--k2-sticky-room)` as its height: what the pane's column
+   * shows under what sticks at its top (a head's line). On a wide screen that is the column's own height, so a banner
+   * of the shell above the page takes nothing off it; where the window scrolls (a phone), the window's.
+   */
+  sticky?: boolean;
   /** The drawing: an SVG, a map, a chart of `@k2b/ui`; inside it, CSS is free. */
   children: JSX.Element;
 };
@@ -35,6 +45,7 @@ export const Canvas = (props: CanvasProps) => (
     aria-label={props.label}
     data-height={props.height !== undefined ? "" : undefined}
     data-fill={props.height === "fill" ? "" : undefined}
+    data-sticky={props.sticky && props.height === undefined ? "" : undefined}
     style={custom({ "--k2-canvas-h": typeof props.height === "number" ? `${props.height}px` : undefined })}
   >
     {props.children}

@@ -16,6 +16,8 @@ export type FilePickOptions = {
   announcement?: (change: { added: File[]; rejected: readonly unknown[] }) => string | null;
   accept?: string;
   maxSize?: number;
+  /** Several files at once (a pick, a drop); one at a time without it. */
+  multiple?: boolean;
   disabled?: boolean;
   required?: boolean;
   name?: string;
@@ -32,8 +34,8 @@ export type FilePickParts = {
 };
 
 /**
- * One file at a time. The picker holds no files itself (its value stays empty): the caller turns the picked file into
- * its own value, so the same file can be picked again.
+ * One file at a time, or several with `multiple`. The picker holds no files itself (its value stays empty): the caller
+ * turns the picked files into its own value, so the same file can be picked again.
  */
 export function useFilePick(options: () => FilePickOptions): FilePickParts {
   const handle = usePrimitive(fileInput, () => {
@@ -41,7 +43,7 @@ export function useFilePick(options: () => FilePickOptions): FilePickParts {
     return {
       ...rest,
       value: [],
-      multiple: false,
+      multiple: rest.multiple ?? false,
       onValueChange: (files: File[]) => onValueChange?.(files),
       onReject: (rejected: { file: File }[]) => onReject?.(rejected.map((entry) => entry.file)),
     };

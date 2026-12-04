@@ -7,6 +7,7 @@ import { basesMessages } from "../bases/messages";
 import { v2Messages } from "../messages";
 import type { Base, TableConfig } from "../model";
 import { type ConfigTab, v2Paths } from "../paths";
+import { recordsMessages } from "../records-messages";
 import ConfigHead from "./ConfigHead";
 import { apiFieldsStore } from "./fields-store";
 
@@ -47,13 +48,14 @@ export default function ConfigPending(props: { base: Base; config: TableConfig; 
             }
       }
     >
-      <Pane label={t().configTitle({ table: config().name })}>
+      {/* a table is set up on a computer: on the phone one sentence stands in place of the editor */}
+      <Pane label={t().configTitle({ table: config().name })} wideOnly={recordsMessages.resolve([locale()]).t.configOnDesktop}>
         <Canvas label={t().configTitle({ table: config().name })}>
           <div class="gv-cfg">
             <ConfigHead locale={locale()} base={base()} table={{ ...config(), fields: config().fields.length }} tab={props.tab} />
           </div>
+          <Empty icon="hammer" text={t().pendingTab} />
         </Canvas>
-        <Empty icon="hammer" text={t().pendingTab} />
       </Pane>
     </GridsV2Frame>
   );

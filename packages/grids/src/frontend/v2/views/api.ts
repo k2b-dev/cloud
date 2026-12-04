@@ -40,7 +40,7 @@ export const viewsApi = {
     base: string,
     table: string,
     view: string,
-    change: { name?: string; kind?: ViewKind; config?: { query?: string; columns?: string[] | null } },
+    change: { name?: string; config?: { query?: string; columns?: string[] | null } },
     failed: string,
   ): Promise<V2View> => {
     const response = await client[":id"].tables[":table"].views[":view"].$patch({ param: { id: base, table, view }, json: change });

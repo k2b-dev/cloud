@@ -58,6 +58,10 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 
 <Example recipe="record-groups" height="720" default="Deliveries" />
 
+## Record whose head scrolls away
+
+<Example recipe="record-scroll" height="720" default="Delivery" />
+
 ## Form
 
 <Example recipe="form" height="640" default="Conflict" />
@@ -85,6 +89,10 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 ## The states of a list
 
 <Example recipe="states" height="440" default="Rows" />
+
+## Empty and failed main pages
+
+<Example recipe="illustrated-states" height="560" default="Empty" />
 
 ## A page to read
 

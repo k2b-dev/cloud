@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Table } from "../../../engine/model";
-import { pageQueryOf, paramOf, tableListQuery } from "./table-query";
-import { canonical, configOf, defaultDisplay, displayIssue, displayOf } from "./view-model";
+import { codeOf } from "../table/query";
+import { canonical, configOf, defaultDisplay, displayIssue, displayOf, viewQuery } from "./view-model";
 import { entryOf, legendOf, type RecordsContext, tileOf, valueText } from "./view-records";
 
 /** "Ersatzteile" of a workshop with every kind of field a view reads. Invented data. */
@@ -26,19 +26,14 @@ const parts: Table = {
 };
 
 describe("a table's list query", () => {
-  test("declares filters, orders and groups from the fields and reads a page of records from a state", () => {
-    const list = tableListQuery(parts, "de");
-    expect(Object.keys(list.fields)).toEqual(["name", "art-nr", "bestand", "preis", "lagerort", "lieferung", "annahme", "bestellt"]);
-    expect(Object.keys(list.group ?? {})).toEqual(["lagerort", "monteur", "bestellt"]);
-    const { state, issues } = list.parse(
-      "lagerort=Regal%20B,Keller%252C%20hinten&preis=10..25.5&lieferung=2026-12-01..2026-12-07&q=Kette&sort=name.asc",
-    );
-    expect(issues).toEqual([]);
-    expect(pageQueryOf(parts, state)).toEqual({
+  test("a stored view reads with the table's own list query, the same address contract as the table page", () => {
+    const query = "lagerort=Regal%20B,Keller%252C%20hinten&preis=10..25.5&lieferung=2026-12-01..2026-12-07&q=Kette&sort=name.asc";
+    expect(canonical(parts, query).issues).toEqual([]);
+    expect(viewQuery(parts, { query })).toEqual({
       filters: [
         { field: "preis", min: 1000, max: 2550 },
         { field: "lagerort", in: ["Regal B", "Keller, hinten"] },
-        { field: "lieferung", min: "2026-12-01", max: "2026-12-07~" },
+        { field: "lieferung", min: "2026-12-01", max: "2026-12-07" },
       ],
       search: "Kette",
       sort: { field: "name", direction: "asc" },
@@ -49,7 +44,7 @@ describe("a table's list query", () => {
     const shrunk: Table = { ...parts, fields: parts.fields.filter((f) => f.name !== "lagerort") };
     expect(canonical(shrunk, "lagerort=Regal%20A&sort=name.asc&view=3").text).toBe("sort=name.asc");
     expect(configOf(shrunk, { query: "lagerort=Regal%20A", columns: ["name", "lagerort"] })).toEqual({ columns: ["name"] });
-    expect(paramOf("art_nr")).toBe("art-nr");
+    expect(codeOf("art_nr")).toBe("art-nr");
   });
 });
 

@@ -9,11 +9,12 @@ import CalendarScreen from "../calendar/CalendarScreen";
 import type { CalendarEntry } from "../calendar/calendar-model";
 import type { Base } from "../model";
 import { v2Paths } from "../paths";
+import type { ViewTable } from "../record-values";
+import { pageQueryOf, type TableListState, tableQuery } from "../table/query";
 import TilesScreen from "../tiles/TilesScreen";
 import type { TileRecord } from "../tiles/tiles-model";
 import { viewsApi } from "./api";
 import { viewMessages } from "./messages";
-import { pageQueryOf, type TableListState, tableListQuery } from "./table-query";
 import ViewBar from "./ViewBar";
 import { kindIcon, type ViewKind, type ViewSummary } from "./view-kind";
 import type { V2Display } from "./view-model";
@@ -23,6 +24,8 @@ import { weekOf, weekWindow } from "./week";
 export type ViewScreenProps = {
   base: Base;
   table: Table;
+  /** The table as its list query reads it, the same on the server and here (`table/query.ts`). */
+  shown: ViewTable;
   display: V2Display;
   views: ViewSummary[];
   /** The open view's id; empty for the whole table, which has no saved view yet. */
@@ -64,7 +67,7 @@ export default function ViewScreen(props: ViewScreenProps) {
   const locale = useLocale();
   const t = () => viewMessages.resolve([locale()]).t;
   const toast = useToast();
-  const list = createMemo(() => tableListQuery(props.table, locale(), { groups: false }));
+  const list = createMemo(() => tableQuery(props.base.id, props.shown, locale(), {}, { groups: false }));
   // the state names the open view from the first picture on, so every address the filters write keeps it
   const [state, setState] = createSignal<TableListState>({
     ...list().parse(props.query).state,
@@ -136,7 +139,7 @@ export default function ViewScreen(props: ViewScreenProps) {
 
   // the tiles: a state's first page, the pages after it, and a live change reads again as many as show
   let loading: AbortController | undefined;
-  const tilesQuery = (state: TableListState) => pageQueryOf(props.table, state);
+  const tilesQuery = (state: TableListState) => pageQueryOf(props.shown, state);
   const readTiles = async (state: TableListState, opts: { wanted: number; after?: PageCursor; signal?: AbortSignal }) => {
     if (opts.wanted <= 0) return;
     loading?.abort();
@@ -235,7 +238,7 @@ export default function ViewScreen(props: ViewScreenProps) {
     const start = props.display.calendar.start;
     if (!calendar || !start) return undefined;
     return {
-      ...pageQueryOf(props.table, state()),
+      ...pageQueryOf(props.shown, state()),
       group: undefined,
       window: weekWindow(props.table, start, weekOf(calendar.week), calendar.timeZone),
       sort: { field: start, direction: "asc" },

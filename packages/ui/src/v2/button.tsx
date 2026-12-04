@@ -105,6 +105,11 @@ type ButtonBase = {
    */
   floats?: boolean;
   /**
+   * A deed for a wide screen only, such as setting up a table, which is done on a computer: on the phone the button
+   * is not there. Server and phone draw the same; the stylesheet chooses, so nothing moves when the page comes alive.
+   */
+  wideOnly?: boolean;
+  /**
    * The close x of a detail's head. On the phone the detail is a page with its way back (`Pane back`) above it, which
    * stands for the x there, so the head lets it go: the detail has one way back.
    */
@@ -253,6 +258,7 @@ export const Button = (props: ButtonProps) => {
       data-menu={props.menu ? "" : undefined}
       data-keep={props.keep ? "" : undefined}
       data-floats={props.floats ? "" : undefined}
+      data-wide-only={props.wideOnly ? "" : undefined}
       data-closes={props.closes ? "" : undefined}
     >
       <>
@@ -286,6 +292,8 @@ export const ActionButton = (props: {
   iconOnly?: boolean;
   titled?: boolean;
   about?: string;
+  /** As `Button floats`: the page's main action that the floating button repeats on the phone. */
+  floats?: boolean;
 }) => (
   <Show
     when={!props.action.items}
@@ -316,6 +324,7 @@ export const ActionButton = (props: {
           onClick={() => props.action.onClick?.()}
           disabled={props.action.disabled}
           busy={props.action.busy}
+          floats={props.floats}
         >
           {props.action.label}
         </Button>

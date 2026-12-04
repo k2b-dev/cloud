@@ -13,8 +13,9 @@ import { frameBase } from "../bases/frame-base";
 import { basesMessages } from "../bases/messages";
 import { dayOf } from "../calendar/calendar-model";
 import type { Base } from "../model";
+import { type ViewTable, viewTable } from "../record-values";
+import { pageQueryOf, type TableListState, type TableQuery, tableQuery } from "../table/query";
 import { viewMessages } from "./messages";
-import { pageQueryOf, type TableListQuery, type TableListState, tableListQuery } from "./table-query";
 import ViewScreen from "./ViewScreen.island";
 import type { ViewKind, ViewSummary } from "./view-kind";
 import type { V2Display, V2View } from "./view-model";
@@ -39,7 +40,9 @@ export type OpenedView = {
   view: V2View | null;
   /** The kind shown: the view's own, or the one `art` asks for. */
   kind: ViewKind;
-  list: TableListQuery;
+  /** The table as its pages show it and its list query reads it (`table/query.ts`). */
+  shown: ViewTable;
+  list: TableQuery;
   /** The list state of the address, or of the view when the address names none. */
   state: TableListState;
   /** The open view's query text, which "Zurücksetzen" returns to. */
@@ -79,7 +82,9 @@ export async function resolveView<E extends AuthContext>(c: Context<E>): Promise
   // a calendar needs a begin; without one the view shows as a table
   const wanted = asked ?? view?.kind ?? "table";
   const kind = wanted === "calendar" && !display.calendar.start ? "table" : wanted;
-  const list = tableListQuery(table, locale);
+  const writable = hasPermission(base.data.permission, "write");
+  const shown = viewTable(table, engine.data.schema.tables, engine.data.schema.version, writable);
+  const list = tableQuery(baseId, shown, locale);
   const viewQuery = view?.config.query ?? "";
   // An address that holds the state (`stand=eigen`, or filters of its own) shows it, also emptied; one that names only
   // the view opens the view's query, and the page then writes that query into the address (ViewScreen). The state keeps
@@ -100,7 +105,8 @@ export async function resolveView<E extends AuthContext>(c: Context<E>): Promise
     list,
     state,
     viewQuery,
-    writable: hasPermission(base.data.permission, "write"),
+    shown,
+    writable,
   };
 }
 
@@ -147,7 +153,7 @@ export async function viewScreen<E extends AuthContext>(c: Context<E>, opened: O
   const { t } = viewMessages.resolve([locale]);
   const params = new URL(c.req.url).searchParams;
   // tiles and calendars show no groups
-  const query = { ...pageQueryOf(opened.table, opened.state), group: undefined };
+  const query = { ...pageQueryOf(opened.shown, opened.state), group: undefined };
   /** The views as tabs: a view without filters counts the whole table, the open one what it shows. */
   const summaries = (counts: { total: number; open?: number }): ViewSummary[] =>
     opened.views.length
@@ -167,6 +173,7 @@ export async function viewScreen<E extends AuthContext>(c: Context<E>, opened: O
   const common = {
     base: opened.frame,
     table: opened.table,
+    shown: opened.shown,
     display: opened.display,
     view: opened.view?.id ?? "",
     viewQuery: opened.viewQuery,

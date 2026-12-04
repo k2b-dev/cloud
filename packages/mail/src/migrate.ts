@@ -12,8 +12,10 @@
 import { lazySync, sql } from "@k2b/cloud";
 import { migrateWorkflowAi } from "@k2b/cloud/ai/tasks";
 import { logger } from "@k2b/cloud/services";
+import { ensureConcurrentIndexes } from "@k2b/cloud/services/concurrent-index";
 import { addColumns } from "@k2b/cloud/services/migration-ddl";
 import automationLogSchema from "./automation-log-schema.sql" with { type: "text" };
+import { MESSAGE_REPAIR_INDEXES } from "./message-repair-indexes";
 import { migrateAiDailyBudget } from "./migrate-ai-daily-budget";
 import {
   migrateReplyDrafts,
@@ -48,6 +50,34 @@ const LEGACY_SUGGESTIONS_PER_AUTHOR_VERSION = 4;
 
 const MIGRATION_LOCK_KEY = "cloud.mail.migrations";
 const log = logger("mail:migrate");
+
+// Called only by the non-awaited startup build sequence; never inside migrate().
+export const buildMessageRepairIndexes = async (db: SqlClient = sql) => {
+  try {
+    const names = MESSAGE_REPAIR_INDEXES.map((index) => `${index.table.split(".")[0]}.${index.name}`);
+    const [indexes] = await db<{ ready: boolean }[]>`SELECT bool_and(EXISTS (
+      SELECT 1 FROM pg_index WHERE indexrelid = to_regclass(name) AND indisvalid AND indisready AND indislive
+    )) AS ready FROM jsonb_array_elements_text(${names}::jsonb) AS indexes(name)`;
+    if (indexes?.ready) return "ready" as const;
+    // The platform lease serializes builds on this table. Mail's existing lease also
+    // excludes its expression/partial builds on other tables across replicas.
+    const mutex = indexBuildMutex();
+    const lease = await mutex.acquire({ resource: "mail-indexes" });
+    if (!lease) return "busy" as const;
+    // runtime-timer: renews the existing Mail index-build lease until background DDL settles.
+    const renewal = setInterval(() => void mutex.extend(lease).catch(() => false), INDEX_BUILD_LEASE_MS / 3);
+    renewal.unref();
+    try {
+      return await ensureConcurrentIndexes(MESSAGE_REPAIR_INDEXES, { db, log, purpose: "Mail message repair" });
+    } finally {
+      clearInterval(renewal);
+      await mutex.release(lease).catch(() => false);
+    }
+  } catch (error) {
+    log.warn("Mail message repair indexes unavailable; the next start retries", { error: String(error) });
+    return "failed" as const;
+  }
+};
 
 /** Refuse unsupported legacy or newer schemas before any additions replace shared functions. */
 const assertSupportedSchema = (applied: readonly { version: number; name: string }[]): void => {
@@ -213,6 +243,7 @@ const applyAdditions = async (tx: SqlClient): Promise<void> => {
     CREATE INDEX IF NOT EXISTS hydration_work_unpublished_idx ON mail.hydration_work (queued_at, mailbox_id)
     WHERE job_id IS NOT NULL AND published_at IS NULL
   `.simple();
+  await addColumns(tx, "mail.hydration_work", { probe: "jsonb" });
   await tx`ALTER TABLE mail.mailboxes ADD COLUMN IF NOT EXISTS draft_edit_mode text NOT NULL DEFAULT 'shared'
     CHECK (draft_edit_mode IN ('lock', 'shared'))`.simple();
   await tx`ALTER TABLE mail.mailboxes ALTER COLUMN draft_edit_mode SET DEFAULT 'shared'`.simple();

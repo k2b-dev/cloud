@@ -52,9 +52,11 @@ const boundElsewhere = (actor: RequestActor, baseId: string) => {
 export const boundToOneBase = (actor: RequestActor) => actor.kind === "service_account" && actor.serviceAccount.kind === "resource_bound";
 
 const accessIds = async (baseId: string, db: SQL) =>
-  (await db<{ access_id: string }[]>`SELECT access_id FROM grids.v2_base_access WHERE base_id = ${baseId}::uuid`).map(
-    (row) => row.access_id,
-  );
+  (
+    await db<
+      { access_id: string }[]
+    >`SELECT access_id FROM grids.v2_base_access ba JOIN grids.v2_bases b ON b.id = ba.base_id WHERE base_id = ${baseId}::uuid AND b.deleted_at IS NULL`
+  ).map((row) => row.access_id);
 
 /** The permission a caller holds on one base: the highest grant, lowered to the credential's scopes. */
 export const basePermission = async (baseId: string, caller: BaseCaller, db: SQL = sql): Promise<PermissionLevel> =>
@@ -62,10 +64,23 @@ export const basePermission = async (baseId: string, caller: BaseCaller, db: SQL
 
 /** `basePermission` for several callers at once (the viewers of a live subscription), in one statement. */
 export const basePermissions = async (baseId: string, callers: readonly BaseCaller[], db: SQL = sql): Promise<PermissionLevel[]> => {
+  return directoryPermissions(baseId, callers, db, false);
+};
+
+/** Explicit trash services only; normal entry points always use the active-directory predicate. */
+export const basePermissionIncludingTrash = async (baseId: string, caller: BaseCaller, db: SQL = sql): Promise<PermissionLevel> =>
+  (await directoryPermissions(baseId, [caller], db, true))[0]!;
+
+const directoryPermissions = async (
+  baseId: string,
+  callers: readonly BaseCaller[],
+  db: SQL,
+  includeTrash: boolean,
+): Promise<PermissionLevel[]> => {
   // The base's grants as a subquery: the permission is one statement, and a base that does not exist has none.
   const granted = await getEffectivePermissions(
     {
-      accessIds: db`SELECT access_id FROM grids.v2_base_access WHERE base_id = ${baseId}::uuid`,
+      accessIds: db`SELECT access_id FROM grids.v2_base_access ba JOIN grids.v2_bases b ON b.id = ba.base_id WHERE base_id = ${baseId}::uuid AND (${includeTrash} OR b.deleted_at IS NULL)`,
       subjects: callers.map((caller) => caller.accessSubject),
     },
     db,
