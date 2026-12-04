@@ -43,3 +43,17 @@ bun --no-env-file packages/mail/scripts/memory-load.ts --profile guard --json
 The script takes the heavy lock, creates a disposable `mail_*_test` database and private Sync namespace, and runs real hydration, extraction, API reads and folder sync against simulated IMAP. `incident` (default) uses four mailboxes, each with 40 small folders and an INBOX with three 10–40 MiB messages and 20 small messages. `guard` keeps four mailboxes with fewer messages and targets a run under 90 seconds; host load can extend it. `--only`, `--html-mib` and `--csv-mib` isolate load paths; `--help` lists all overrides without connecting.
 
 Results go to `.local/mail-memory/<UTC timestamp>/`: `samples.ndjson`, `summary.json` and `summary.md`. RSS is sampled by a worker every 20 ms; heap and database state samples pause during main-thread stalls. API traffic stays in process; there is no browser or real IMAP/network latency. See [measurement details and limits](../../../docs-site/docs/en/contributing/performance-baseline.md#measure-mail-memory-under-hydration-load).
+
+## Measure external shared-draft body edits
+
+`measure-draft-body-diff.ts` compares five warmed CPU/wall samples of the previous
+time-limited diff and the bounded external-edit compiler at 4 Ki, 64 Ki and 2 Mi
+UTF-16 units. It covers signature insertion, disjoint small edits and refused
+adversarial replacements, without services or writes:
+
+```sh
+bun packages/mail/scripts/measure-draft-body-diff.ts
+```
+
+CPU includes the whole process, including GC/JIT threads. Results and limits:
+[External body edits](../../../docs-site/docs/en/operations/mail-collaborative-drafts.md#external-body-edits).

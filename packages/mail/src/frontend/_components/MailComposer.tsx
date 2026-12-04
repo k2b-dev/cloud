@@ -3,6 +3,7 @@ import { chooseFiles } from "@k2b/cloud/browser/files";
 import { importOnDemand } from "@k2b/cloud/browser/reload";
 import { navigateTo, onBeforeLeave } from "@k2b/ssr/nav";
 import { type DateContext, dates } from "@k2b/stdlib";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation as mutations, query, timed } from "@k2b/stdlib/solid";
 import {
   activatePanesItem,
@@ -761,7 +762,7 @@ export default function MailComposer(props: {
     if (!element) return;
     const sendOnShortcut = (event: KeyboardEvent) => {
       // A composing IME owns Enter; Safari reports the key that ends a composition as keyCode 229.
-      if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
+      if (event.key !== "Enter" || isComposingKey(event)) return;
       if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
       // The reply box's internal note owns its own Mod+Enter; a suspended draft never sends from a shortcut.
       if (props.host?.box?.suspended()) return;

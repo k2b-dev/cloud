@@ -1,6 +1,8 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import {
   createContext,
   createEffect,
+  createMemo,
   createRenderEffect,
   createSignal,
   createUniqueId,
@@ -26,12 +28,16 @@ import { usePopover } from "./behavior/overlays";
 import { useColor, useRange } from "./behavior/pickers";
 import { type ChoiceItem, useCombobox } from "./behavior/select";
 import { hourCycleOf, readTime, timeExample } from "./behavior/time-text";
+import { useTip } from "./behavior/tip";
 import { ActionButton, Button } from "./button";
 import { useControlMessages } from "./control-messages";
 import { useDateMessages } from "./date-messages";
 import { DatePicker } from "./date-picker";
 import { Ends } from "./ends";
 import { Avatar, Chip, custom, Icon } from "./marks";
+import { PageLayer } from "./page-layer";
+import { dataColorOf } from "./palette";
+import { useDataColorNames } from "./palette-names";
 import { safeProps } from "./safe-props";
 import { useSettingMessages } from "./setting-messages";
 import { textEdge } from "./tokens";
@@ -318,6 +324,12 @@ type InputBase = {
   type?: "text" | "email" | "number" | "search" | "tel" | "url" | "password";
   /** An amount at the end of the field, with tabular figures; pair with `end` for its unit. */
   align?: "end";
+  /**
+   * The one amount a dialog or form is for, such as the sum of a payment: its value in 24 px figures at the end of a
+   * field of 48 px (as `align="end"`), its `end` (a unit such as "€") quiet beside it. One per dialog; every other
+   * field, other amounts too, keeps its size. A field of several lines ignores it.
+   */
+  amount?: boolean;
   /** A Tabler icon before the text, such as `search`. */
   icon?: string;
   /** A text of several lines: it shows `rows` lines at least and grows with its words up to ten lines, then scrolls. */
@@ -343,8 +355,8 @@ type InputBase = {
   onInput?: (value: string) => void;
   /**
    * A key in the field, such as Enter to search or Escape to clear; the handler may call `preventDefault`. While
-   * `event.isComposing` is true the key belongs to an input method (Japanese, Chinese, …): Enter then confirms the
-   * characters and must not search.
+   * `isComposingKey(event)` (`@k2b/stdlib/browser`) is true the key belongs to an input method (Japanese, Chinese, …):
+   * Enter then confirms the characters and must not search.
    */
   onKeyDown?: (event: KeyboardEvent) => void;
   /**
@@ -561,7 +573,8 @@ export const Input = (incoming: InputProps) => {
       data-invalid={field?.invalid ? "" : undefined}
       data-disabled={props.disabled ? "" : undefined}
       data-multiline={props.multiline ? "" : undefined}
-      data-align={props.align}
+      data-align={props.amount && !props.multiline ? "end" : props.align}
+      data-amount={props.amount && !props.multiline ? "" : undefined}
       data-search={props.type === "search" ? "" : undefined}
       style={props.multiline && props.rows !== undefined ? custom({ "--k2-rows": String(props.rows) }) : undefined}
     >
@@ -1362,8 +1375,12 @@ export type ColorInputProps = {
   onChange?: (value: string) => void;
   /** Called once a drag, a typed colour or a press on a swatch ends: for saving. */
   onCommit?: (value: string) => void;
-  /** Colours to pick at a press, such as the colours of the app's areas. */
-  swatches?: readonly string[];
+  /**
+   * Colours to pick at a press, such as the colours of the app's areas. A tone of the data palette (`dataColorTones`)
+   * is named by its colour ("Smaragd") and drawn in its light step on a dark page; an own colour may bring its name as
+   * `{ value, label }`. A named swatch shows its name as a tip.
+   */
+  swatches?: readonly (string | { value: string; label: string })[];
   /**
    * `false`: the colour is one of `swatches`, such as the colour of a space: only the row of swatches, one Tab stop,
    * the arrows move and Enter or Space picks; no code and no picker of an own colour.
@@ -1396,6 +1413,7 @@ export const ColorInput = (incoming: ColorInputProps) => {
   const field = useField();
   field?.group();
   const t = useControlMessages();
+  const colorNames = useDataColorNames();
   const picker = usePopover(() => ({}));
   // the code beside the swatch describes it: the swatch is named for its deed and says which colour it holds
   const code = field?.control ?? createUniqueId();
@@ -1406,8 +1424,23 @@ export const ColorInput = (incoming: ColorInputProps) => {
     disabled: props.disabled,
     name: props.name ?? field?.name,
   }));
+  // each swatch with its name: a palette tone by its colour, an own colour by the name it brings, else by its code
+  const swatches = createMemo(() =>
+    (props.swatches ?? []).map((swatch) => {
+      const value = typeof swatch === "string" ? swatch : swatch.value;
+      const palette = dataColorOf(value);
+      return { value, palette, label: typeof swatch === "string" ? palette && colorNames(palette) : swatch.label };
+    }),
+  );
+  // one tip for all swatches: each says its name in its own label, so the tip only shows it
+  const [tipText, setTipText] = createSignal<string>();
+  const tip = useTip(() => ({ onPayloadChange: (payload: unknown) => typeof payload === "string" && setTipText(payload) }), "visual");
+  let element: HTMLElement | undefined;
   return (
     <color.Root
+      ref={(root: HTMLElement) => {
+        element = root;
+      }}
       class="k2-color"
       data-k2-part="ColorInput"
       data-disabled={props.disabled ? "" : undefined}
@@ -1441,17 +1474,30 @@ export const ColorInput = (incoming: ColorInputProps) => {
       <Show when={preview()}>
         <span class="k2-color-preview">{preview()}</span>
       </Show>
-      <Show when={props.swatches?.length}>
+      <Show when={swatches().length}>
         <color.Swatches
           class="k2-color-swatches"
           // the swatches alone are the control: the field's label names them (else the picker's own name)
           aria-labelledby={props.custom === false && field?.label && !props.label ? field.label : undefined}
           aria-label={props.custom === false && field?.label && !props.label ? undefined : (props.label ?? t().colorCode)}
         >
-          <For each={props.swatches}>
-            {(swatch) => <color.SwatchItem class="k2-color-preset" value={swatch} aria-label={t().color({ value: swatch })} />}
+          <For each={swatches()}>
+            {(swatch) => (
+              <color.SwatchItem
+                class="k2-color-preset"
+                value={swatch.value}
+                data-k2-data={swatch.palette}
+                aria-label={swatch.label ?? t().color({ value: swatch.value })}
+                ref={(item: HTMLElement) => swatch.label && onCleanup(tip.bindTrigger(item, swatch.label))}
+              />
+            )}
           </For>
         </color.Swatches>
+        <PageLayer from={() => element}>
+          <tip.Popup class="k2-tip" data-k2-part="Popover" side="top" sideOffset={6} collisionPadding={8} aria-hidden="true">
+            {tipText()}
+          </tip.Popup>
+        </PageLayer>
       </Show>
       <color.HiddenInput />
     </color.Root>
@@ -1570,7 +1616,7 @@ export const DateInput = (incoming: DateInputProps) => {
         onInput={(event) => setText(event.currentTarget.value)}
         onChange={(event) => commit(event.currentTarget.value)}
         onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.isComposing) commit(event.currentTarget.value);
+          if (event.key === "Enter" && !isComposingKey(event)) commit(event.currentTarget.value);
           if (event.key === "ArrowDown" && event.altKey) {
             event.preventDefault();
             setOpen(true);
@@ -1735,7 +1781,7 @@ export const TimeInput = (incoming: TimeInputProps) => {
         onInput={(event) => setText(event.currentTarget.value)}
         onChange={(event) => commit(event.currentTarget.value)}
         onKeyDown={(event) => {
-          if (event.isComposing) return;
+          if (isComposingKey(event)) return;
           if (event.key === "Enter") commit(event.currentTarget.value);
           if ((event.key === "ArrowUp" || event.key === "ArrowDown") && !event.altKey && !props.disabled) {
             event.preventDefault();

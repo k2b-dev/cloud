@@ -1,4 +1,5 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { useLocale } from "@k2b/ui";
 import { Button, Canvas, Empty, Failed, Figures, FilterBar, Icon, Input, type NavProps, Notice, Pane } from "@k2b/ui/v2";
 import { createMemo, For, Show } from "solid-js";
@@ -186,7 +187,7 @@ export default function RoutesScreen(props: RoutesScreenProps) {
                       placeholder={t().filterRoutes}
                       value={props.state.search ?? ""}
                       onKeyDown={(event) => {
-                        if (event.isComposing) return;
+                        if (isComposingKey(event)) return;
                         const input = event.currentTarget as HTMLInputElement;
                         if (event.key === "Enter") go({ ...props.state, search: input.value.trim() || undefined });
                         if (event.key === "Escape" && input.value) go({ ...props.state, search: undefined });
