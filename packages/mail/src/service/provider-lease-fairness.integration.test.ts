@@ -999,10 +999,13 @@ suite("mail provider lease fairness", () => {
         await meter.close();
       }
     } finally {
-      await stopHydrationRuntime();
-      hydrationStarted = false;
-      background.mockRestore();
-      await startCommandWorkers();
+      try {
+        await stopHydrationRuntime();
+      } finally {
+        hydrationStarted = false;
+        background.mockRestore();
+        await startCommandWorkers();
+      }
     }
   });
 
@@ -1837,23 +1840,30 @@ suite("mail provider lease fairness", () => {
   test.each([1, 20])("a readable hydration batch of %s bodies keeps its SQL cost pinned", async (count) => {
     const mailbox = await connect(`hydration-sql-${count}`);
     await deliverAndSync(mailbox, count, `hydration-sql-${count}`);
-    const meter = await meterSql();
+    // Drain queued command deliveries before the meter rebinds the shared SQL
+    // pool: their idle/retry polls are unrelated to this hydration turn.
+    await stopCommandWorkers();
     try {
-      const statements = await meter.during(async () => {
-        expect(
-          await hydrateMessageBatch({
-            input: { mailboxId: mailbox.mailboxId, retryBodies: false },
-            heartbeat: async () => {},
-            resubmit: () => {},
-          }),
-        ).toEqual({ hydrated: true });
-      });
-      console.info("IMAP_HYDRATION_READABLE_STATEMENTS", count, statements.length);
-      // 11 fixed per turn + 26 per body (46 before bundled blob/projection writes).
-      // Includes transport fencing, individual commits, conversation state and live invalidation.
-      expect(statements, JSON.stringify(statements)).toHaveLength(11 + 26 * count);
+      const meter = await meterSql();
+      try {
+        const statements = await meter.during(async () => {
+          expect(
+            await hydrateMessageBatch({
+              input: { mailboxId: mailbox.mailboxId, retryBodies: false },
+              heartbeat: async () => {},
+              resubmit: () => {},
+            }),
+          ).toEqual({ hydrated: true });
+        });
+        console.info("IMAP_HYDRATION_READABLE_STATEMENTS", count, statements.length);
+        // 11 fixed per turn + 26 per body (46 before bundled blob/projection writes).
+        // Includes transport fencing, individual commits, conversation state and live invalidation.
+        expect(statements, JSON.stringify(statements)).toHaveLength(11 + 26 * count);
+      } finally {
+        await meter.close();
+      }
     } finally {
-      await meter.close();
+      await startCommandWorkers();
     }
   });
 
