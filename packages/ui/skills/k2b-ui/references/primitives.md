@@ -364,7 +364,9 @@ The head of a page whose question is a number ("311 Serverfehler",
 them, `status`), `figures`
 (up to three `{ label, value, unit?, status?, link?, wide? }` at the end,
 24 px each side of a line; `wide` leaves in a pane under 1180 px; in a
-pane under 600 px the rest share equal columns under the main figure). Only where the figure answers
+pane under 600 px the rest share equal columns under the main figure; a
+value too long for its column breaks between its words, the state's dot
+before the first). Only where the figure answers
 the page's question, once per screen, at the top; never decoration.
 `href` and `onNavigate` on `Figures` or a side figure make the number a quiet
 “›” target. A side figure with `status` stays plain. A number's `href` takes
