@@ -451,6 +451,7 @@ test("rows that come above leave the focused row where it was; when it goes itse
   await withPage({ mode: "list", initial: 200, total: 200, rows: true }, async (page) => {
     await scroll(page, 1500);
     await page.getByRole("button", { name: "Entry 45", exact: true }).focus();
+    await settled(page);
     const tops = await placesThrough(page, "row-45", { call: "prepend", arg: 2 });
     expect(tops).toEqual(tops.map(() => tops[0]!));
     await settled(page);
