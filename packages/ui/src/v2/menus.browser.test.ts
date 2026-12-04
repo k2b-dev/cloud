@@ -287,6 +287,55 @@ test("context menu: Shift+F10 opens it at the row; a long press shows no link pr
   });
 });
 
+// On the phone a context menu is a sheet, as a menu behind a button is there (mockup cloud/grids-v2-templates-board v5,
+// "Status ändern"): its title and the thing's name head it under the grip; beside the pointer on a wide screen it stays
+// a popover without that head. Both name the menu for a screen reader.
+// The phone case waits on upstream: @ui-sdk/core (beta.14 to beta.24, menu-api.js `presentation`) keeps every context
+// menu a popover whatever the menu asks for. Upstream issue: <pending, draft not filed yet>.
+const contextMenuAt = (width: number) => async () => {
+  await withPage(
+    async (page) => {
+      const row = page.locator(".k2-list > .k2-row").first();
+      // Safari (WebKit) fires no context menu event for Shift+F10: there the pointer's context menu opens it
+      if (browserName === "webkit") await row.click({ button: "right" });
+      else {
+        await row.locator("button, a").first().focus();
+        await page.keyboard.press("Shift+F10");
+      }
+      await page.locator(menu).waitFor();
+      await settled(page);
+      const found = await page.evaluate(() => {
+        const shown = document.querySelector<HTMLElement>(".k2-menu")!;
+        const head = shown.querySelector<HTMLElement>(".k2-mhead");
+        const box = shown.getBoundingClientRect();
+        return {
+          presentation: shown.getAttribute("data-presentation"),
+          name: shown.getAttribute("aria-label"),
+          head: head ? [...head.children].map((part) => part.textContent) : null,
+          hidden: head?.getAttribute("aria-hidden") ?? null,
+          bottom: Math.round(window.innerHeight - box.bottom),
+          wide: Math.round(box.width) === document.documentElement.clientWidth,
+        };
+      });
+      expect(found.name).toBe("Auftrag bearbeiten: Einbauschrank Flur");
+      if (width < 768)
+        expect(found).toMatchObject({
+          presentation: "sheet",
+          head: ["Auftrag bearbeiten", "Einbauschrank Flur"],
+          hidden: "true",
+          bottom: 0,
+          wide: true,
+        });
+      else expect(found).toMatchObject({ head: null });
+      await page.keyboard.press("Escape");
+      await closed(page, menu);
+    },
+    { width },
+  );
+};
+test.todo("context menu at 390 px: a sheet headed by what it does and its thing (waits on upstream @ui-sdk/core)", contextMenuAt(390));
+test("context menu at 1440 px: a popover at the thing, named by what it does and its thing", contextMenuAt(1440));
+
 test("tabs: 'Weitere +2' is the button of a menu of the views without a tab; keys open it, a choice runs, Escape returns", async () => {
   await withPage(async (page) => {
     const more = page.getByRole("navigation", { name: "Ansichten" }).getByRole("button", { name: /Weitere/ });

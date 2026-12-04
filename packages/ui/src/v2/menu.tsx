@@ -928,14 +928,21 @@ export type MenuContextProps = {
   children: JSX.Element;
   /** No menu opens on a right-click or a long press; the browser's own menu shows instead. */
   disabled?: boolean;
+  /** What the menu does ("Status ändern"): on the phone the sheet's title, and the menu's name for a screen reader. */
+  title?: string;
+  /** The thing it belongs to ("Navigation umbauen"): on the phone the line under the title, and part of the name. */
+  label?: string;
 };
 
 /**
  * The same menu on a thing itself: a right-click or a long press opens it at the pointer, Shift+F10 or the context
- * menu key at the thing. The thing keeps its own element; nothing wraps it.
+ * menu key at the thing. On the phone it is a sheet from the bottom, as a menu behind a button is there, headed by its
+ * `title` and the thing's `label`. The thing keeps its own element; nothing wraps it.
  */
 const MenuContext = (props: MenuContextProps) => {
-  const level = useMenuLevels();
+  const phone = usePhone();
+  const level = useMenuLevels(() => ({ presentation: phone() ? "sheet" : "popover" }));
+  const name = () => [props.title, props.label].filter(Boolean).join(": ") || undefined;
   const resolved = resolveChildren(() => props.children);
   const element = () => resolved.toArray().find((node): node is HTMLElement => node instanceof HTMLElement);
   createEffect(() => {
@@ -949,7 +956,18 @@ const MenuContext = (props: MenuContextProps) => {
     <>
       {resolved()}
       <PageLayer from={element}>
-        <level.Popup class="k2-menu" data-k2-part="Menu" collisionPadding={edgeRoom}>
+        <level.Popup class="k2-menu" data-k2-part="Menu" aria-label={name()} collisionPadding={edgeRoom}>
+          {/* the sheet's head, beside the pointer none: the menu's name carries the same words for a screen reader */}
+          <Show when={phone() && name()}>
+            <div class="k2-mhead" aria-hidden="true">
+              <Show when={props.title}>
+                <b>{props.title}</b>
+              </Show>
+              <Show when={props.label}>
+                <span>{props.label}</span>
+              </Show>
+            </div>
+          </Show>
           <Entries level={level} entries={props.items} />
         </level.Popup>
       </PageLayer>
