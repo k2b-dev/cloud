@@ -16,8 +16,11 @@ const STATIC_BUDGET = 1280 * 1024;
 // on demand). Since 03.12.2026 each draws the chats as a `VirtualList` and loads only its own frame: on the same base,
 // where the one v2 island measured 1,644,789 bytes, the page measured 1,657,439 (+12,650) and the panel 1,654,101
 // (+9,312); the virtual list, its paging and its states make that. A small margin as above; each island stays within
-// it on its own.
-const V2_STATIC_BUDGET = 1632 * 1024;
+// it on its own. Since 04.12.2026 a record's head can page (`RecordHead pager`): Chat's heads are record heads, so the
+// pager's steps and words come along although Chat does not page. Its keys load only where a pager stands, which took
+// the pager module in this graph from 3,136 to 1,602 bytes; its markup, its words (514) and the head's room for it
+// (424) stay, about 2.5 KB. The page then measured 1,671,520 bytes and the panel 1,667,796. The same small margin.
+const V2_STATIC_BUDGET = 1636 * 1024;
 
 for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx", "ChatPanelV2.island.tsx"])
   test(`Chat keeps dialogs, subpages, YAML and dictation outside the initial JS of ${island}`, async () => {
