@@ -637,7 +637,8 @@ export type PaneProps = {
    * What stays under the head while the column scrolls: a `StatusRow` (52 px) above a list, or a `Bar` (40 px) with
    * the state of an open entry, such as "3 Nachrichten · Wartet auf Antwort · Tag" above a reader. With a `head` it is
    * one block: no line between them, close together; from 1080 px of the pane, or under a head of actions only, it
-   * joins the head's row.
+   * joins the head's row. A `FilterBar` joins it only while nothing is set ("+ Filter"); with a filter set its
+   * statements take a row of their own under the head on every width, and the head's start and end stay where they were.
    */
   status?: JSX.Element;
   /**

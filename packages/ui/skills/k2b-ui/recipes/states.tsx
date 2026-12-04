@@ -86,8 +86,10 @@ export default function IncomingGoods(props: Props) {
         }
       >
         {props.problem && (
+          // the scale failed before the page loaded: the problem stands, so it is not announced as an alert on each visit
           <Notice
             tone="bad"
+            announce={false}
             title="Waage an Tor 2 antwortet nicht"
             actions={[{ label: "Schlüssel prüfen", forward: true, href: "#waage" }]}
           >

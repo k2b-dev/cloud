@@ -160,12 +160,12 @@ export const startMailV2Server = async (
       createComponent(Fixture, { source: `${url.pathname}${url.search}`, locale, now: now(), cloudUrl: url.origin }),
     );
     // The shell runs once the body is parsed (it appends to it), and before the islands, as the module below waits.
+    // The islands load while the fonts load, as on Mail's own page: one after the other cost each test a few hundred
+    // ms in WebKit (#5595). The page is ready once both are there and two frames are drawn.
     return `<!doctype html><html lang="${locale}" class="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mail v2</title><link rel="stylesheet" href="/ui/onest.css"><link rel="stylesheet" href="/ui/tabler.css"><link rel="stylesheet" href="/mail-v2.css"><style>${frame}</style><script defer src="/mail-v2-shell.js"></script></head><body class="k2b-ui app-accent-scope" data-theme="light" style="${appAccentStyle("#0f766e")}">${url.searchParams.has("rail") ? `<div class="v2-rail">${rail()}</div>` : ""}<div class="v2-shell"><main class="k2-ui" data-k2-host-navigation>${html}</main></div><script type="module">
 try {
-document.documentElement.dataset.mailV2Boot="fonts";
-await document.fonts.ready;
 document.documentElement.dataset.mailV2Boot="islands";
-await Promise.all(Array.from(document.querySelectorAll('main solid-island'),e=>import('/_ssr/'+e.dataset.id+'.js')));
+await Promise.all([document.fonts.ready,...Array.from(document.querySelectorAll('main solid-island'),e=>import('/_ssr/'+e.dataset.id+'.js'))]);
 document.documentElement.dataset.mailV2Boot="frame";
 await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
 document.documentElement.dataset.mailV2Ready='true';
