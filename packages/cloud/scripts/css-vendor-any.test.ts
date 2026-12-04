@@ -1,0 +1,87 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { dropVendorAnyCopies, dropVendorAnyCopiesIn } from "./css-vendor-any";
+import tailwind from "./tailwind";
+
+const triple = (args: string, body = "color:red") => `.x:-webkit-any(${args}){${body}}.x:-moz-any(${args}){${body}}.x:is(${args}){${body}}`;
+
+describe("dropVendorAnyCopies", () => {
+  test("keeps only the :is() copy of a rule whose arguments are as specific as a class", () => {
+    expect(dropVendorAnyCopies(triple(".a,.b"))).toBe(".x:is(.a,.b){color:red}");
+    expect(dropVendorAnyCopies(triple("[open],:popover-open"))).toBe(".x:is([open],:popover-open){color:red}");
+    expect(dropVendorAnyCopies(triple("h2,.b"))).toBe(".x:is(h2,.b){color:red}");
+    const nested = [":-webkit-any", ":-moz-any", ":is"]
+      .map((any) => `.x${any}(${any}(:lang(ar),:lang(he)),[dir=rtl] *){color:red}`)
+      .join("");
+    expect(dropVendorAnyCopies(nested)).toBe(".x:is(:is(:lang(ar),:lang(he)),[dir=rtl] *){color:red}");
+  });
+
+  test("keeps every copy where the vendor copy is more specific than :is()", () => {
+    // :-webkit-any(h2, h3) counts as a class in WebKit and Blink, :is(h2, h3) as a tag: the vendor copy wins over a class rule
+    for (const args of ["h2,h3", "solid-island,solid-client", ":where(.a),b", "::before", ""])
+      expect(dropVendorAnyCopies(triple(args))).toBe(triple(args));
+    const mixed = ".a:-webkit-any(.b,.c) :-webkit-any(th,td){color:red}.a:is(.b,.c) :is(th,td){color:red}";
+    expect(dropVendorAnyCopies(mixed)).toBe(mixed);
+  });
+
+  test("drops a vendor copy only for a later :is() copy with the same declarations in the same block", () => {
+    for (const css of [
+      ".x:-webkit-any(.a,.b){color:red}.x:is(.a,.b){color:blue}",
+      ".x:-webkit-any(.a,.b){color:red}",
+      ".x:is(.a,.b){color:red}.x:-webkit-any(.a,.b){color:red}",
+      "@media print{.x:-webkit-any(.a,.b){color:red}}.x:is(.a,.b){color:red}",
+    ])
+      expect(dropVendorAnyCopies(css)).toBe(css);
+    // a rebundled sheet interleaves the copies of neighbouring rules
+    expect(
+      dropVendorAnyCopies(
+        ".x:-webkit-any(.a,.b){color:red}.y:-webkit-any(.a,.b){color:blue}.x:-moz-any(.a,.b){color:red}.y:-moz-any(.a,.b){color:blue}.x:is(.a,.b){color:red}.y:is(.a,.b){color:blue}",
+      ),
+    ).toBe(".x:is(.a,.b){color:red}.y:is(.a,.b){color:blue}");
+    expect(dropVendorAnyCopies(`@media print{${triple(".a,.b")}}`)).toBe("@media print{.x:is(.a,.b){color:red}}");
+  });
+});
+
+describe("dropVendorAnyCopiesIn", () => {
+  let directory: string;
+  beforeEach(async () => {
+    directory = await mkdtemp(join(tmpdir(), "cloud-css-vendor-any-"));
+  });
+  afterEach(async () => {
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  test("rewrites every stylesheet below the directory and nothing else", async () => {
+    await mkdir(join(directory, "mail"));
+    await writeFile(join(directory, "global.css"), triple(".a,.b"));
+    await writeFile(join(directory, "mail", "app.css"), triple(".a,.b"));
+    await writeFile(join(directory, "mail", "notes.txt"), triple(".a,.b"));
+    await dropVendorAnyCopiesIn(directory);
+    expect(await readFile(join(directory, "global.css"), "utf8")).toBe(".x:is(.a,.b){color:red}");
+    expect(await readFile(join(directory, "mail", "app.css"), "utf8")).toBe(".x:is(.a,.b){color:red}");
+    expect(await readFile(join(directory, "mail", "notes.txt"), "utf8")).toBe(triple(".a,.b"));
+  });
+});
+
+// The guard: Bun still lowers every :is() rule into vendor copies, and the shipped sheets keep only those that can win.
+// A vendor copy that stays names an argument group of tags alone, like :-webkit-any(th,td).
+const WEAK_GROUP = /:-(?:webkit|moz)-any\((?:(?:[a-z][\w-]*|\*)(?:,\s*(?:[a-z][\w-]*|\*))*)?\)/i;
+const root = resolve(import.meta.dir, "../../..");
+test.each([
+  ["global.css", resolve(root, "styles.css"), [tailwind]],
+  ["v2.css", resolve(root, "packages/cloud/src/styles/v2-page.css"), []],
+] as const)(
+  "the shipped %s keeps no vendor copy of an :is() rule that cannot win",
+  async (_name, entry, plugins) => {
+    const build = await Bun.build({ entrypoints: [entry], minify: true, plugins: [...plugins] });
+    if (!build.success) throw new AggregateError(build.logs, `Could not build ${entry}`);
+    const css = await build.outputs[0]!.text();
+    const vendor = (text: string) => text.match(/[^{}]*:-(?:webkit|moz)-any\([^{]*\{/g) ?? [];
+    const shipped = dropVendorAnyCopies(css);
+    expect(vendor(css).length).toBeGreaterThan(4 * vendor(shipped).length);
+    expect(vendor(shipped).filter((selector) => !WEAK_GROUP.test(selector))).toEqual([]);
+  },
+  60_000,
+);

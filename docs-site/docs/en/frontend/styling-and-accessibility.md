@@ -5,7 +5,7 @@ section: Frontend
 order: 890
 description: Apply Cloud's visual and interaction rules without forking shared primitives.
 tags: [css, accessibility, themes, design, colors, selection]
-updated: 2026-11-07
+updated: 2026-12-04
 ---
 
 # Styling and accessibility
@@ -246,6 +246,20 @@ variables or `currentColor`:
 Shorthands, gradients, mixed-color custom properties, and `@apply` utilities
 with opacity modifiers are covered too. There is no need to split them into
 separate rules.
+
+### Target Cloud's browsers
+
+Cloud supports the browsers that Tailwind CSS v4 supports: Safari 16.4,
+Chrome 111, and Firefox 128 or later, and browsers built on the same engines.
+Write CSS that these browsers understand, such as `:is()`, `:where()`, `:has()`,
+and `color-mix()`, without fallbacks for older browsers.
+
+Bun writes two vendor copies beside each `:is()` rule, as `:-webkit-any()` and
+`:-moz-any()`. Every supported browser reads `:is()`, so the `@k2b/cloud` build
+and preload scripts remove these copies; they only cost the browser selector
+matching. A copy stays where all arguments of `:is()` are tags, such as
+`:is(th, td)`. Browsers count the vendor copy as specific as a class, but
+`:is(th, td)` only as a tag, so removing the copy could change which rule wins.
 
 ### Render Mermaid diagrams with Cloud colors
 
