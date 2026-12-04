@@ -30,9 +30,12 @@ const HeadActions = (props: { actions?: TwoActions }) => (
 );
 
 export type SectionProps = {
-  /** The symbol of the section. With `color` it stands on a tinted tile, otherwise plain. */
+  /**
+   * Not drawn: a section's head carries no symbol (section heads A and B, without icon). It stays only so the screens
+   * that still pass one keep working; leave it out.
+   */
   icon?: string;
-  /** The data colour of the section's area, such as the colour of deliveries. */
+  /** Not drawn, as `icon`: the colour of the tile a section's symbol once stood on. */
   color?: string;
   /** The title of the section. */
   title: string;
@@ -64,8 +67,8 @@ export type SectionProps = {
    */
   measure?: boolean;
   /**
-   * The way to all of it ("All deliveries ›"): under the rows, its words on their text edge (after the symbol where the
-   * section has one), never at the right. In a side column it is a row of its own. An `icon` replaces the chevron,
+   * The way to all of it ("All deliveries ›"): under the rows, its words on their text edge (after the rows' symbols
+   * where they have one), never at the right. In a side column it is a row of its own. An `icon` replaces the chevron,
    * such as `chevron-up` for "Show fewer".
    */
   more?: Action;
@@ -115,16 +118,8 @@ export const Section = (incoming: SectionProps) => {
   );
   return (
     <section class="k2-sec" data-k2-part="Section" id={props.id} aria-label={props.title} data-measure={props.measure ? "" : undefined}>
+      {/* a section's head carries no symbol: its title stands on the text edge (section heads A and B) */}
       <div class="k2-sh">
-        <Show when={props.icon}>
-          {(name) => (
-            <Show when={props.color} fallback={<Icon name={name()} />}>
-              <span class="k2-stile" style={custom({ "--k2-c": props.color })}>
-                <Icon name={name()} />
-              </span>
-            </Show>
-          )}
-        </Show>
         <Dynamic component={heading()}>{props.title}</Dynamic>
         <Show when={props.count !== undefined}>
           <span class="k2-sh-count">{props.count}</span>

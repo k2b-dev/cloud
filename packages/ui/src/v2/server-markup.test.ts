@@ -981,6 +981,23 @@ test("a button with a person draws the avatar it was given in place of its symbo
   expect(markup).not.toContain("ti-user");
 });
 
+// Section heads A and B carry no symbol (QA round 40: Pulse's "Wird gelöscht" showed a bin): a section's head draws its
+// title on the text edge, also where a screen still passes `icon` and `color`.
+test("a section's head carries no symbol, also where icon and color are passed", () => {
+  const markup = renderToString(() =>
+    createComponent(Section, {
+      title: "Wird gelöscht",
+      icon: "trash",
+      color: "#dc2626",
+      count: 2,
+      children: createComponent(Row, { lines: ["Lager"] }),
+    }),
+  );
+  const head = markup.match(/<div class="k2-sh"[^>]*>([\s\S]*?)<\/h[23]>/)?.[1] ?? "";
+  expect(head).toContain("Wird gelöscht");
+  expect(head).not.toMatch(/k2-icon|k2-stile|data-name="trash"/);
+});
+
 // A card's deeds stand in `Tools` on the server's page already, so v2.css draws them small before the page wakes.
 test("Tools sends its place and the buttons and menus it holds in the server's markup", async () => {
   const { Button } = await import("./button");
