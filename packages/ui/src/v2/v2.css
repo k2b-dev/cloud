@@ -5861,8 +5861,8 @@
   color: var(--k2-pressed);
 }
 /* Busy: the sign turns over the label, which keeps its place unseen, so the button keeps its width; the button keeps
-   its look (it is not off, its deed is under way). */
-.k2-ui .k2-btn[data-busy] {
+   its look (it is not off, its deed is under way). The floating main action is placed already (absolute), and stays so. */
+.k2-ui .k2-btn[data-busy]:not(.k2-fab) {
   position: relative;
 }
 .k2-ui .k2-btn[data-busy] > :not(.k2-btn-busy) {
@@ -8465,18 +8465,14 @@
   font-weight: 400;
   color: var(--k2-subtle);
 }
+/* the words are one size in every tone: a warning reads as large as a note */
 .k2-ui .k2-notice-text {
-  font: var(--k2-t-meta);
+  font: var(--k2-t-row);
   color: var(--k2-text-2);
   grid-column: 2;
 }
 .k2-ui .k2-notice[data-title] .k2-notice-text {
   grid-column: 2 / -1;
-}
-.k2-ui .k2-notice[data-tone="note"] .k2-notice-text,
-.k2-ui .k2-notice[data-tone="neutral"] .k2-notice-text,
-.k2-ui .k2-notice[data-tone="ai"] .k2-notice-text {
-  font: var(--k2-t-row);
 }
 /* Notice deeds (approved Notebooks proposal A of 03.12.): up to four deeds on a line of their own under the words, on
    their edge, of one size (a small framed first, quiet text after it on its baseline), wrapping two to a line on a
@@ -8627,13 +8623,10 @@
    across an empty second row or a wrapped paragraph. Negative deed margins keep their control height out of the
    text track; the band's minimum and an inset's deed minimum still reserve the same outer height. */
 .k2-ui .k2-notice:not([data-title]) {
-  --k2-notice-line: 16px;
+  --k2-notice-line: 20px;
   --k2-notice-deed: var(--k2-h-control-small);
   align-content: center;
   align-items: start;
-}
-.k2-ui .k2-notice:not([data-title]):is([data-tone="note"], [data-tone="neutral"], [data-tone="ai"]) {
-  --k2-notice-line: 20px;
 }
 .k2-ui .k2-notice:not([data-title]):has(> .k2-notice-end > .k2-btn:not([data-variant="text"])) {
   --k2-notice-deed: var(--k2-h-control);
@@ -8820,6 +8813,53 @@
   gap: 6px;
   flex: none;
   margin-left: auto;
+}
+/* A record's pager (RecordHead pager): "‹ 3 von 17 ›" before the deeds, quiet ghost steps around the place, which
+   leads back to the list. The place of "3" is as wide as the largest place (`--k2-digits`), so paging moves nothing;
+   a first or last record keeps its step there, disabled. The line of a head that scrolled away carries a copy. On the
+   phone only the two symbols stand, in the head or, where the head scrolls away, at the way back's end. */
+.k2-ui .k2-pager {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+.k2-ui .k2-pager:not(:last-child) {
+  margin-inline-end: 6px;
+}
+.k2-ui .k2-pager-step {
+  display: contents;
+}
+.k2-ui .k2-pager-at {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25em;
+  min-height: var(--k2-h-control-small);
+  padding-inline: 4px;
+  border-radius: var(--k2-r-control);
+  font: var(--k2-t-row);
+  color: var(--k2-subtle);
+  white-space: nowrap;
+  text-decoration: none;
+}
+.k2-ui .k2-pager-at:hover {
+  color: var(--k2-text);
+  text-decoration: underline;
+}
+.k2-ui .k2-pager-at:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+}
+/* only the place has tabular figures: each as wide as the room counts them; the total keeps its own */
+.k2-ui .k2-pager-index {
+  display: inline-block;
+  min-width: calc(var(--k2-digits, 0) * 1ch);
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-pager-at {
+    display: none;
+  }
 }
 /* Where the deeds do not fit beside the whole name, they fold into "…", the last first, as a bar's do (bar-fold.ts),
    in the head and in its line; only then does the name shorten. While measured, the name stands at its whole width
@@ -9221,6 +9261,10 @@
     --k2-head-stick: 0px;
     /* the deeds at the way back's end: two symbols and "…" (pane-head-scroll.ts warns of more while developing) */
     --k2-back-deeds: calc(3 * var(--k2-h-control) + 2 * 6px);
+  }
+  /* a pager's two steps stand there before them, 6 px apart from them (RecordHead pager) */
+  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-scroll > [data-slot="head"] > .k2-ohead-line .k2-pager) {
+    --k2-back-deeds: calc(5 * var(--k2-h-control) + 3 * 6px);
   }
   .k2-ui .k2-pane[data-head-scrolls] > .k2-scroll,
   .k2-ui .k2-pane[data-head-scrolls] > .k2-scroll:has(> [data-slot="head"] > .k2-ohead-tabs) {
@@ -9654,6 +9698,51 @@
   width: fit-content;
   max-width: 100%;
   overflow-wrap: anywhere;
+}
+/* a run's step that failed: red with a cross, its words in the ink of the text; one skipped after it: a quiet dash */
+.k2-ui .k2-step[data-state="failed"] > .k2-step-mark {
+  background: var(--k2-bad);
+  border-color: var(--k2-bad);
+  color: var(--k2-white);
+}
+.k2-ui .k2-step[data-state="failed"] > .k2-step-label {
+  color: var(--k2-text);
+  font-weight: 500;
+}
+.k2-ui .k2-step[data-state="skipped"] > .k2-step-mark {
+  color: var(--k2-subtle);
+}
+/* the steps of a run (Steps vertical): the way runs down at every width, the words beside the circle and the meta on
+   a quiet line under them; the line joins the circles across the gap */
+.k2-ui .k2-steps[data-vertical] {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.k2-ui .k2-steps[data-vertical] > .k2-step {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  column-gap: 10px;
+  row-gap: 0;
+  align-items: start;
+  padding-right: 0;
+}
+.k2-ui .k2-steps[data-vertical] > .k2-step > .k2-step-mark {
+  grid-row: 1 / span 2;
+}
+.k2-ui .k2-steps[data-vertical] > .k2-step > :not(.k2-step-mark) {
+  grid-column: 2;
+}
+.k2-ui .k2-steps[data-vertical] > .k2-step > .k2-step-label {
+  margin-top: 0;
+}
+.k2-ui .k2-steps[data-vertical] > .k2-step::before {
+  top: 20px;
+  bottom: -12px;
+  left: 9px;
+  right: auto;
+  width: 1px;
+  height: auto;
+  background: var(--k2-n400);
 }
 
 /* ── Overlays: they float above the content; 8 px, the one shadow. Behaviour (focus, Escape, placement) comes from
@@ -12345,6 +12434,14 @@
     border-radius: var(--k2-r-round);
     box-shadow: var(--k2-float);
     z-index: 4;
+  }
+  /* a floating main action that cannot be taken now stays opaque over the page (a dimmed one let the rows show through):
+     the quiet surface and ink, its shadow kept; its reason, if any, is its tip */
+  .k2-ui .k2-btn.k2-fab:is(:disabled, [aria-disabled="true"]:not([aria-busy])) {
+    opacity: 1;
+    background: var(--k2-n100);
+    border-color: var(--k2-n100);
+    color: var(--k2-subtle);
   }
   /* The floating layers at the bottom of a phone's page stand on each other in one order, from the bottom up: a bar of
      a pane (the UnsavedBar, or the SelectionBar, which the floating main action gives way to), the floating main
