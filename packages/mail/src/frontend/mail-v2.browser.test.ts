@@ -1697,6 +1697,100 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
+  test.each([false, true])(
+    "saved refused input remains reachable after a lost response (reload notice: %s)",
+    async (reloadNotice) => {
+      const recovered = {
+        id: "DrfNew",
+        mailboxId: "Box001",
+        conversationId: null,
+        intent: "new",
+        sourceMessageId: null,
+        derivedFromMessageId: null,
+        derivationKind: null,
+        quoteSource: null,
+        senderIdentityId: null,
+        signatureTemplateId: null,
+        to: [{ name: null, address: "recipient@example.test" }],
+        cc: [],
+        bcc: [],
+        subject: "Recovered device input",
+        body: "Text kept before sending",
+        format: "markdown",
+        priority: "normal",
+        requestDeliveryReceipt: false,
+        requestReadReceipt: false,
+        attachments: [],
+        suggestion: false,
+        suggestedBy: null,
+        createdBy: { kind: "user", userId: "Usr001" },
+        lastEditedBy: { kind: "user", userId: "Usr001" },
+        lastEditedByDisplayName: "Mira Solberg",
+        recoveryCopyCount: 0,
+        revision: 1,
+        state: "draft",
+        deliveryClass: "normal",
+        createdAt: MAIL_V2_NOW,
+        updatedAt: MAIL_V2_NOW,
+      };
+      const page = await mailV2Page(browser, server, { viewport: { width: 390, height: 844 } });
+      const errors = pageErrors(page);
+      const requests: unknown[] = [];
+      let lists = 0;
+      let refuse = true;
+      try {
+        await answerReplyApi(page, { draft: recovered });
+        await page.route("**/api/mail/mailboxes/Box001/drafts/Drf001/recovery-copies", (route) => {
+          lists++;
+          return route.fulfill({
+            json: [
+              {
+                id: "10000000-0000-4000-8000-000000000001",
+                content: recovered,
+                createdBy: { kind: "user", userId: "Usr001" },
+                refusedDeviceInput: true,
+                restoredAt: requests.length ? MAIL_V2_NOW : null,
+                openedDraftId: requests.length ? recovered.id : null,
+              },
+            ],
+          });
+        });
+        await page.route("**/api/mail/mailboxes/Box001/drafts/Drf001/recovery-copies/*/restore", (route) => {
+          requests.push(route.request().postDataJSON());
+          return route.fulfill(
+            refuse ? { status: 503, json: { message: "Die Kopie ist noch gespeichert. Bitte erneut versuchen." } } : { json: recovered },
+          );
+        });
+        await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
+        await page.goto(`${server.url}${MAIL_V2_PATH}?folder=Drafts1&draftView=Drf001&draftPage=sent&refusedCopy=1`);
+        await waitForMailV2(page);
+        const action = page.getByRole("button", { name: "Als neuen Entwurf öffnen", exact: true });
+        await action.click();
+        await page.getByRole("alert").getByText("Die Kopie ist noch gespeichert. Bitte erneut versuchen.").waitFor();
+        expect(await action.isEnabled()).toBe(true);
+        if (reloadNotice) {
+          // The reader has the original eligibility snapshot, but this fresh
+          // notice must rediscover the committed copy without an in-memory key.
+          await page.reload();
+          await waitForMailV2(page);
+        }
+        refuse = false;
+        await action.click();
+        await page.locator(".mail-compose-window").getByText("Recovered device input").first().waitFor();
+        expect(requests).toEqual([
+          { expectedRevision: 3, asNew: true },
+          { expectedRevision: 3, asNew: true },
+        ]);
+        expect(lists, "a fresh notice can rediscover the committed copy after a lost response").toBe(reloadNotice ? 2 : 1);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    },
+    60_000,
+  );
+
   // A search from Drafts shows its results alone: the draft read beside the list closes (sol review, #4947).
   test("a search from a draft read beside the Drafts list closes the draft", async () => {
     const page = await open(`${MAIL_V2_PATH}?folder=Drafts1&draftView=Drf001&reader=1`);
