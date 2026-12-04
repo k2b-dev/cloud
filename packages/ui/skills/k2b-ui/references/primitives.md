@@ -284,6 +284,13 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   both mark their foot: while the detail is open, its foot stands fixed.
   The mark is in the server's markup, so nothing moves when the page
   comes alive.
+- `footPhoneOnly`: the `foot` stands on the phone only; a wide screen does
+  not draw it. For a page whose main action stands at the top right of
+  its head on a wide screen: give the head's buttons `wideOnly` and the
+  same buttons to the `foot` with `footPhoneOnly` and `footFixed`, so
+  each width shows the action once and assistive technology finds one. CSS alone, so the
+  server's picture is the live one and nothing moves across 768 px.
+  Recipe: `form-head-action.tsx`.
 - children: bands, sections, groups, lists, tables, notices, `Text`.
 
 ### Pane.Split
@@ -1549,7 +1556,9 @@ screens. Compact buttons keep 28 px.
   consequence), `inset` (a card in a reading column: on the text edges,
   framed in its tone, rounded; such as "Kurz gesagt" or an internal note
   above a conversation; `icon={false}` drops the sign, its words then start
-  at the inner edge, as the internal note). Use it for errors with a way out instead of
+  at the inner edge, as the internal note), `announce` (`false` for a `bad`
+  problem already there on load: it reads as a note, not an alert; the
+  default announces it). Use it for errors with a way out instead of
   "try again" buttons of your own. Without a title its sign and adjacent
   deeds centre on the first text line, even when the message wraps. A
   phone deed under the text leaves the sign at that first line; a short
@@ -1688,7 +1697,9 @@ For a button whose only deed is its menu, use `Menu` with words or an
   primary), children (fields, a notice, text; they scroll). 480 px in the
   middle; `wide` makes it 720 px for a list, a table or settings in
   sections (all chats of a project). Below 768 px a sheet from the bottom
-  that a swipe down closes, `wide` or not.
+  that a swipe down closes, `wide` or not; its foot is the phone's foot, as a
+  `Pane` foot's: the buttons 48 px high, the main one taking the room the
+  others leave (a foot with a `status` keeps its words beside the buttons).
   `stage` is a whole task in columns, such as choosing files (places, a
   folder, the file in focus): 1120 × 720 px within the window, one fixed
   size so nothing moves while a folder opens or a preview loads. A column
