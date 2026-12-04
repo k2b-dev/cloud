@@ -61,7 +61,8 @@ beforeAll(async () => {
     cwd: rootDir,
     componentRoots: [resolve(import.meta.dir, "page-swap-fixture"), resolve(rootDir, "src")],
     outdir: output,
-    dev: false,
+    // Solid's development build, which warns about a computation without an owner (the launcher's guard, #5338)
+    dev: true,
     verbose: false,
   });
   const styles = await Bun.build({ entrypoints: [resolve(rootDir, "../../styles.css")], plugins: [tailwind] });

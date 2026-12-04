@@ -898,7 +898,7 @@ describe("Grids v2 transfers", () => {
     const existing = await createTransfer({ kind: "export", key, baseId: source.id }, caller);
     if (!existing.ok) throw new Error(existing.error.message);
     const db = await connectRsql(GRIDS_RSQL_BUDGETS).database(source.id);
-    expect((await db.configure(2 * 1024 ** 3 + 1, GRIDS_RSQL_BUDGETS.statementMs)).ok).toBe(true);
+    expect((await db.configure(2 * 1024 ** 3 + 1, GRIDS_RSQL_BUDGETS.statementMs, { ftsSecureDelete: true })).ok).toBe(true);
     const replay = await createTransfer({ kind: "export", key, baseId: source.id }, caller);
     expect(replay.ok && replay.data.id).toBe(existing.data.id);
     const made = await createTransfer({ kind: "export", key: testUuid(), baseId: source.id }, caller);

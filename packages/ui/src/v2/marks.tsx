@@ -21,6 +21,13 @@ export const custom = (values: Record<string, string | undefined>): JSX.CSSPrope
   return entries.length ? Object.fromEntries(entries) : undefined;
 };
 
+/**
+ * The room of a count that can change while it is shown (`--k2-digits`): one figure's width per sign it has now. Every
+ * proportional figure is at most 1ch wide, so a new value with as many signs keeps the count's width, as tabular
+ * figures did, and moves nothing beside it.
+ */
+export const digitsRoom = (shown: string | number | undefined) => custom({ "--k2-digits": String(String(shown ?? "").length) });
+
 // ── Marks ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export { Icon, type IconProps } from "./icon";

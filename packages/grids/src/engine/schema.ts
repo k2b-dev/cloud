@@ -2,7 +2,7 @@ import { CAPABILITY_RESOURCE_COLORS } from "@k2b/cloud/contracts";
 import { z } from "zod";
 import { finaliseColumns, searchDdl, storedColumns, systemColumns, tableSupport, tableTriggers } from "./ddl";
 import { conditionSql, FormulaError } from "./formula";
-import type { BaseSchema, Condition, Field, Formula, ListField, Table } from "./model";
+import { type BaseSchema, type Condition, type Field, type Formula, type ListField, stored, type Table } from "./model";
 import { GridsDbError } from "./store";
 
 /**
@@ -323,7 +323,12 @@ function meaningIssue(schema: BaseSchema): string | null {
     const dupRule = duplicate((t.rules.checks ?? []).map((c) => c.name));
     if (dupRule) return `${t.name} rule ${dupRule} twice`;
     try {
-      for (const c of t.rules.checks ?? []) conditionSql(c.when, t.fields, (n) => n);
+      for (const c of t.rules.checks ?? [])
+        conditionSql(c.when, t.fields, (name) => {
+          const referenced = field(name);
+          if (referenced && !stored(t, referenced)) throw new FormulaError(`rule ${c.name} cannot use non-stored field ${name}`);
+          return name;
+        });
     } catch (e) {
       if (e instanceof FormulaError) return `${t.name}: ${e.message}`;
       throw e;

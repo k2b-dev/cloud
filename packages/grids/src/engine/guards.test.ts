@@ -4,7 +4,7 @@ import { GridsBase, importBase } from "./base";
 import { anna, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
 import { compileSql, conditionSql, evaluate } from "./formula";
 import { MemoryHost } from "./memory-store";
-import type { BaseSchema, Field, Formula } from "./model";
+import type { BaseSchema, Condition, Field, Formula } from "./model";
 import { parseSchema, TableRulesSchema } from "./schema";
 import { type BaseStore, GridsDbError, gridsError, type Host, type Result, type Statement } from "./store";
 
@@ -85,6 +85,50 @@ describe("a schema from outside cannot change generated SQL", () => {
   const good = JSON.parse(JSON.stringify(invoicesSchema)) as BaseSchema;
   test("the example schema parses", () => {
     expect(parseSchema(good).tables.map((t) => t.name)).toEqual(["customer", "invoice", "payment"]);
+  });
+  test("checks accept stored formulas and list sums but refuse non-stored references in conditions and expressions", () => {
+    const checked = (when: Condition) => ({
+      ...good,
+      tables: good.tables.map((t) =>
+        t.name === "invoice"
+          ? {
+              ...t,
+              rules: { ...t.rules, checks: [{ name: "stored_only", message: "Stored values only.", when }] },
+            }
+          : t,
+      ),
+    });
+    for (const name of ["net_total", "gross_total"])
+      expect(() => parseSchema(checked({ op: "gte", args: [{ ref: name }, { const: "0" }] }))).not.toThrow();
+    for (const name of ["paid_total", "open_total"]) {
+      for (const when of [
+        { op: "empty", ref: name },
+        { op: "gt", args: [{ ref: name }, { const: "0" }] },
+        { op: "or", args: [{ op: "draft" }, { op: "not", arg: { op: "empty", ref: name } }] },
+        { op: "eq", args: [{ op: "add", args: [{ ref: "gross_total" }, { ref: name }] }, { const: "0" }] },
+      ] satisfies Condition[]) {
+        try {
+          parseSchema(checked(when));
+          throw new Error("a rule must refuse a non-stored reference");
+        } catch (error) {
+          expect(error).toBeInstanceOf(GridsDbError);
+          expect(error).toMatchObject({ code: "schema", message: expect.stringContaining(name) });
+        }
+      }
+    }
+    // A computed formula itself is allowed when stored, unlike a formula that reads a refsum.
+    const formula = checked({ op: "gt", args: [{ ref: "stored_formula" }, { const: "0" }] });
+    const invoice = formula.tables.find((t) => t.name === "invoice")!;
+    invoice.fields = [
+      ...invoice.fields,
+      {
+        name: "stored_formula",
+        type: "money",
+        currency: "EUR",
+        formula: { ref: "gross_total" },
+      },
+    ];
+    expect(() => parseSchema(formula)).not.toThrow();
   });
   test("rule trees are bounded before recursive decoding, including malformed mixed branches", () => {
     let deep: unknown = { op: "draft" };

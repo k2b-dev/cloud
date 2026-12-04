@@ -491,6 +491,33 @@ describe("Tabelle", () => {
     }
   }, 120_000);
 
+  test("a reversal names the original it cancels; the cancelled original is struck through and names its reversal", async () => {
+    // the engine numbers the invoices as it finalises them: read the numbers it gave, without the table's prefix
+    const numberOf = async (key: string) =>
+      String((await werkstatt.engine.get("rechnungen", werkstatt.ids.get(key)!))!.nr).replace("RE-2026-", "");
+    const [original, reversal] = [await numberOf("re-00209"), await numberOf("re-00211")];
+    const { context, tab, errors } = await open(TABLE);
+    try {
+      const row = (number: string) => rows(tab).filter({ hasText: `RE-2026-${number}` });
+      const cancelling = row(reversal).locator(".gv-state");
+      expect(await cancelling.evaluate((state) => [...state.childNodes].map((node) => node.textContent?.trim()))).toEqual([
+        "Storno zu",
+        original,
+      ]);
+      const cancelled = row(original).locator(".gv-state[data-void]");
+      expect(await cancelled.evaluate((state) => [...state.children].map((node) => node.textContent))).toEqual([
+        "Storniert",
+        `durch ${reversal}`,
+      ]);
+      // its amounts stand quiet, as the mockup draws them; the link to the original has no column of its own
+      expect(await row(original).locator("td.gv-num:not([data-muted])").count()).toBe(0);
+      expect(await table(tab).locator("thead").innerText()).not.toContain("Storno zu");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("keeps the v2 rules and axe at 1440 and 390 px", async () => {
     for (const view of [wide, phone]) {
       const { context, tab, errors } = await open(ALLE, view);

@@ -2,10 +2,14 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { sql } from "../../packages/cloud/src/runtime/clients";
+import { settleBackgroundIndexBuilds } from "../../packages/cloud/src/services/concurrent-index";
 import { appIds, workspaceRoot } from "../workspace";
 import { initializeTestPlatform, requireInfra } from "./test-infra";
 
 export const migrateIntegrationDatabase = async (): Promise<void> => {
+  const settleIndexes = async () => {
+    if (!(await settleBackgroundIndexBuilds())) throw new Error("Migration index builds did not settle before the next migration phase");
+  };
   await initializeTestPlatform();
   const { runCoreSetup } = await import("../../packages/core/src/runtime-helpers");
   await runCoreSetup();
@@ -17,6 +21,10 @@ export const migrateIntegrationDatabase = async (): Promise<void> => {
 
   for (const appId of appIds()) {
     if (appId === "core" || appId === "gateway") continue;
+    // This one-shot builder runs every app in one process. Core's concurrent AI index build waits for older
+    // snapshots; Assistant's FK DDL then waits for that build's table lock, completing a deadlock. Finish the
+    // preceding phase's builds before entering another migration transaction. A running app never waits here.
+    await settleIndexes();
     const special = migrationModules[appId];
     if (special) {
       const module = (await import(join(workspaceRoot, "packages", appId, special.path))) as Record<string, () => Promise<void>>;
@@ -30,8 +38,7 @@ export const migrateIntegrationDatabase = async (): Promise<void> => {
     }
   }
   // A running app never waits for its index builds; this process closes its connections next, so it waits here.
-  const { settleBackgroundIndexBuilds } = await import("../../packages/cloud/src/services/concurrent-index");
-  await settleBackgroundIndexBuilds();
+  await settleIndexes();
 };
 
 if (import.meta.main) {
