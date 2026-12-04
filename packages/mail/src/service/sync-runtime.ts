@@ -4311,7 +4311,8 @@ const submitSyncFolderJob = async (
     // Only a submitted request stands in for the scheduled sync.
     if (trigger !== "scheduled") await redis.send("SET", [recentRequestKey(folderId), "1", "PX", String(RECENT_REQUEST_MS)]);
   });
-  if (!submission) return false;
+  // An eligible IMAP request retains its legacy acknowledgement even while this replica
+  // accepts no tasks: the wait marker above lets another replica's scheduled sync finish it.
   await submission;
   return true;
 };
@@ -4601,7 +4602,8 @@ export const enqueueMailboxSync = async (
 /**
  * `awaited`: a sync command waits for the folder, so it records a completed run. `pushed`: the
  * provider reported a change of the folder, so its next batch ranks as a command (`pushedSyncKey`).
- * A known IMAP `remoteResourceId` avoids a lookup. Returns whether this process accepted the submit.
+ * A known IMAP `remoteResourceId` avoids a lookup. Returns whether this is an eligible IMAP request,
+ * including one acknowledged while this replica stops and another replica can synchronize it.
  */
 export const enqueueFolderSync = async (
   folderId: string,
