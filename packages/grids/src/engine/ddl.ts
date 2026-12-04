@@ -83,7 +83,7 @@ export function recordIdGuard(table: string, ifNotExists = "") {
 
 /** Columns every table has. `revision` counts writes, so a write based on an older read is refused. */
 export const systemColumns = ["id", "created_at", "created_by", "updated_at", "updated_by", "revision"];
-const finaliseColumns = ["state", "finalised_at", "finalised_by"];
+export const finaliseColumns = ["state", "finalised_at", "finalised_by"];
 
 /**
  * Column definition: the STRICT type, a reference and the defaults a list needs; nothing else. Every rule a field

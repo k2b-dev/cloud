@@ -21,8 +21,8 @@ import { safeColor } from "./colors";
 import { custom, Icon } from "./marks";
 import { noMemo } from "./no-memo";
 import { useOverlayMessages } from "./overlay-messages";
-import { usePhone } from "./overlays";
 import { PageLayer } from "./page-layer";
+import { usePhone } from "./phone";
 import { safeProps } from "./safe-props";
 import type { OnNavigate } from "./types";
 
@@ -161,6 +161,8 @@ export type TriggerProps = {
    * floating button stands for it, so the head lets it go there. As `Button floats`.
    */
   floats?: boolean;
+  /** A deed for a wide screen only: on the phone it is not there (the app keeps it elsewhere, such as in its foot). As `Button wideOnly`. */
+  wideOnly?: boolean;
 } & (
   | {
       /** The words on the button; a chevron follows them. They are its name (a `Menu` can put a `name` before them). */
@@ -751,11 +753,18 @@ const MenuRoot = (incoming: MenuRootProps) => {
       if (props.items.some((entry) => entry !== "separator" && !isSection(entry) && !!(entry.items || entry.panel)))
         console.warn("Menu keepFocus holds flat menus and choices only: a submenu or a panel takes the focus.");
     });
+  // A menu for a wide screen only (`wideOnly`) keeps its open state here: when the window turns there it closes the usual
+  // way, instead of staying beside a button that has gone; in a head, the pane's watcher hands the focus on
+  // (pane-head-scroll.ts).
+  const [opened, setOpened] = createSignal(false);
+  createEffect(() => props.wideOnly && phone() && setOpened(false));
   const level = useMenuLevels(() => ({
     // keepFocus: beside its button also on the phone (a sheet traps the focus), and a press beside it reaches the page
     presentation: phone() && !props.keepFocus ? "sheet" : "popover",
     ...(props.keepFocus ? { modal: false } : {}),
+    ...(props.wideOnly ? { open: opened() } : {}),
     onOpenChange: (open: boolean) => {
+      setOpened(open);
       if (!open) {
         setQuiet(false);
         return;
@@ -803,6 +812,7 @@ const MenuRoot = (incoming: MenuRootProps) => {
         data-icon-only={iconOnly() ? "" : undefined}
         data-menu={iconOnly() ? undefined : ""}
         data-floats={props.floats ? "" : undefined}
+        data-wide-only={props.wideOnly ? "" : undefined}
         data-hosted={props.hosted ? "" : undefined}
         data-grouping={props.grouping ? "" : undefined}
         aria-label={iconOnly() ? name() : undefined}

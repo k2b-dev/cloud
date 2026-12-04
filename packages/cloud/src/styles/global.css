@@ -471,6 +471,22 @@ solid-island {
     height: 2.875rem;
     padding-right: var(--cloud-phone-bar-controls);
   }
+  /* A record whose head scrolls away (`Pane headScrolls`) puts its deeds at the way back's end: they stand in the
+     way back's row, as high, and end before the bar's controls; the way back's name ends before the deeds. */
+  .cloud-app-canvas[data-layout-authenticated]
+    .layout-header
+    + [data-k2b-page-trail]
+    + .layout-page-head
+    + .layout-content-main
+    .k2-pane[data-head-scrolls]:has(> [data-k2-part="Back"]) {
+    --k2-head-line: 2.875rem;
+    & .k2-ohead-line {
+      padding-right: var(--cloud-phone-bar-controls);
+    }
+    &:has(> .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end) > [data-k2-part="Back"] {
+      padding-right: calc(var(--cloud-phone-bar-controls) + var(--k2-back-deeds));
+    }
+  }
 }
 
 /* Phone overviews: object navigation sits on the shell before the card.

@@ -3,7 +3,7 @@ import { type AuthContext, auth, jsonResponse, respond } from "@k2b/cloud/server
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
-import { TableRulesSchema } from "../engine/schema";
+import { STORED_TABLE_FIELDS_MAX, TableRulesSchema } from "../engine/schema";
 import {
   addTable,
   changeFields,
@@ -78,7 +78,7 @@ const FieldSchema = z.discriminatedUnion("type", [
 ]);
 const Version = z.number().int().min(0);
 const FieldsChangeSchema = z
-  .object({ version: Version, fields: z.array(FieldSchema).max(500), clearFailing: z.boolean().optional() })
+  .object({ version: Version, fields: z.array(FieldSchema).max(STORED_TABLE_FIELDS_MAX), clearFailing: z.boolean().optional() })
   .strict();
 const TableNameSchema = z.object({ version: Version, name: label, recordName: z.string().trim().max(200).nullish() }).strict();
 const RulesChangeSchema = z.object({ version: Version, rules: TableRulesSchema }).strict();
