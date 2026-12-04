@@ -81,18 +81,25 @@ const Parts = (props: {
       gone.disconnect();
       if (!aside.isConnected) return;
       aside.append(body);
-      // the drawer closed because the window grew: the focus it held goes to the column's current entry
+      // the drawer closed because its button left: the focus it held goes to the column's current entry where the
+      // window grew, or to the host's own button for the navigation where the host's bar took it (a hosted workspace
+      // under 48rem, `data-k2-host-navigation-button`)
       if (!refocus) return;
       refocus = false;
       requestAnimationFrame(() => {
-        if (toggle && toggle.getClientRects().length > 0) toggle.focus();
-        else aside.querySelector<HTMLElement>('[aria-current="page"], a[href], button:not([disabled])')?.focus();
+        const shown = (target: HTMLElement | null | undefined) => (target && target.getClientRects().length > 0 ? target : undefined);
+        (
+          shown(toggle) ??
+          shown(aside.querySelector<HTMLElement>('[aria-current="page"], a[href], button:not([disabled])')) ??
+          [...document.querySelectorAll<HTMLElement>("[data-k2-host-navigation-button]")].find((button) => shown(button))
+        )?.focus();
       });
     });
   };
 
   // When the window grows while the drawer is open, the sidebar is a column again and the drawer closes. Its button is
-  // gone then, so a focus inside the drawer goes to the column's current entry once the entries are back there.
+  // gone then, so a focus inside the drawer goes to the column's current entry once the entries are back there. Where a
+  // host's bar takes the navigation instead (a hosted workspace under 48rem), it goes to the host's button for it.
   const sizes = new ResizeObserver(() => {
     if (!open() || !toggle || toggle.getClientRects().length > 0) return;
     refocus = (panel?.contains(document.activeElement) ?? false) || document.activeElement === toggle;

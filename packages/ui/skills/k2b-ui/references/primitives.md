@@ -94,7 +94,10 @@ The working surface of an app: one per screen.
   supplies a phone bar marks the v2 scope with `data-k2-host-search`,
   `data-k2-host-menu` or `data-k2-host-navigation`, so workspaces inside it,
   including nested `k2-ui` scopes, add no second menu button. Use
-  `data-k2-host-navigation` when the host offers neither search nor a page menu. The server already sends the
+  `data-k2-host-navigation` when the host offers neither search nor a page menu. The host hands these parts over
+  under 48rem, where its bar shows, so the edge follows the browser's font size. It marks its own button for the
+  navigation `data-k2-host-navigation-button`: an open drawer that closes as the bar takes over hands its focus
+  there. The server already sends the
   sidebar room and trigger; the phone head has its final height before
   the browser attaches its behaviour.
   Put the location and `Tabs` in `Bar start` inside an `Inline`: the active
@@ -910,6 +913,24 @@ stay, so rows with their hits marked stand exactly as without. The app
 knows where its hits are and wraps each one (recipe `conversations`,
 state `searched`). Never use it for emphasis or a state.
 
+### VisuallyHidden
+
+Words only for assistive technology: a screen reader reads them where
+they stand, the screen shows nothing, and the layout does not change.
+Use it for words that complete a name the screen gives by place, such
+as "Belege offen" after a count, or for a column head whose column
+shows no words of its own (the actions at a row's end). It is never a
+hiding place for an action, a link or words a sighted person needs.
+A control names itself: a button without words by its `label`, a
+`Check` whose row already says what it does by `labelHidden`. A change
+that happened goes through `announce`. Never write a hidden class
+yourself.
+
+```tsx
+<Row lines={["Lieferungen"]} meta={<>12<VisuallyHidden> Belege offen</VisuallyHidden></>} />
+<th scope="col"><VisuallyHidden>Mehr</VisuallyHidden></th>
+```
+
 ### Prose
 
 Reading text (14/22, measure 720): `markdown` (rendered safely: no images,
@@ -1211,6 +1232,16 @@ screens. Compact buttons keep 28 px.
   shown, while it cannot be changed). The page carries its trigger and
   form input; the list's code loads when someone first reaches for it,
   and their first press or key is carried out then.
+- `Combobox`: a free text with suggestions while typing (a maker, a
+  brand): `value` (the text), `onChange(text, item?)` (on typing, on a
+  chosen suggestion with its item, `""` on "Leeren"), `load` (the
+  `LookupLoad` of `Lookup`, same timing and states), `allowCustom`
+  (default; `false` takes only a suggestion, a text no one chose goes
+  back to the last one), `minChars` (1), `limit` (8, at most 50),
+  `placeholder`, `name`, `label`, `disabled`. The focus stays in the
+  field (`aria-activedescendant`); Enter or a press takes a suggestion,
+  Escape and Tab keep the typed text. "Leeren" keeps its place while the
+  field is empty. The list stands over the page.
 - `TagsInput`: several short values as chips in one field (domains,
   server addresses): `value`, `onChange`, `suggestions` (values to pick
   while typing; any other text is taken on Enter), `placeholder`,
