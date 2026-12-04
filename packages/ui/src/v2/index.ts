@@ -70,6 +70,8 @@ export {
   type Fact,
   Facts,
   type FactsProps,
+  Hit,
+  type HitProps,
   Inline,
   type InlineProps,
   List,

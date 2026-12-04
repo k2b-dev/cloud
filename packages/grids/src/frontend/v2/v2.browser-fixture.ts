@@ -91,12 +91,11 @@ export const buildV2Browser = async () => {
   const icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
   const plexCss = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css"));
   const plex = { css: (await Bun.file(plexCss).text()).replaceAll("./fonts/", "/fonts/"), dir: join(plexCss, "..", "fonts") };
-  const v2Css = readFileSync(fileURLToPath(import.meta.resolve("@k2b/ui/v2.css")), "utf8");
+  // Cloud global.css already includes the shipped v2 sheet. Load it once, as in production.
   const css = [
     "@layer properties, theme, base, components, utilities;",
     await buildCss(resolve(import.meta.dir, "../../../../../styles.css")),
     await buildCss(resolve(import.meta.dir, "../../styles/app.css")),
-    v2Css,
   ].join("\n");
   built = { css, harness, icons, plex };
 };
