@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, spyOn } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setSystemTime, spyOn } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { ServiceAccountSchema, type User } from "@k2b/cloud/contracts";
 import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
@@ -23,6 +23,7 @@ import { GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 import { createRecord, deleteRecord, getTrashedRecord, purgeRecord, recordHistory } from "./records";
 import { createHold, getRetentionPolicy, listHolds, listRetentionPolicies, releaseHold, setRetentionPolicy } from "./retention";
 import type { RetentionPolicyInput } from "./retention-contracts";
+import { retentionPurgeGuard } from "./retention-guard";
 import { defineRetentionSchema } from "./retention-schema";
 import { addTable, removeTable } from "./tables";
 import { installPurgeGuard } from "./trash-contracts";
@@ -133,6 +134,143 @@ describe("Grids v2 retention foundations", () => {
     }
     expect(blocked).toBe(true);
   };
+
+  retentionTest("the record guard has no default, uses the deletion time and admits only the exact expiry boundary or later", async () => {
+    setSystemTime(new Date("2026-01-01T12:00:00Z"));
+    try {
+      const id = await fixture();
+      const record = await deletedDraft(id);
+      const later = await deletedDraft(id);
+      installPurgeGuard(retentionPurgeGuard);
+      expect(await purgeRecord(id, "entry", record, { revision: 1 }, caller)).toMatchObject({
+        ok: false,
+        error: { code: "RETENTION_POLICY_REQUIRED" },
+      });
+      expect((await setPolicy(id, "entry", { revision: 0, minimumDays: 30 }, caller)).ok).toBe(true);
+      setSystemTime(new Date("2026-01-31T11:59:59.999Z"));
+      expect(await purgeRecord(id, "entry", record, { revision: 1 }, caller)).toMatchObject({
+        ok: false,
+        error: { code: "RETENTION_PENDING" },
+      });
+      expect(await sql`SELECT 1 FROM grids.v2_record_purges WHERE base_id=${id}::uuid`).toHaveLength(0);
+      setSystemTime(new Date("2026-01-31T12:00:00Z"));
+      expect((await purgeRecord(id, "entry", record, { revision: 1 }, caller)).ok).toBe(true);
+      expect(await getTrashedRecord(id, "entry", record, caller)).toMatchObject({ ok: false, error: { status: 404 } });
+      const history = await recordHistory(id, "entry", record, {}, caller);
+      expect(history.ok && history.data.entries.some((event) => event.before?.body === "Preserved audit contents")).toBe(true);
+      setSystemTime(new Date("2026-02-01T12:00:00Z"));
+      expect((await purgeRecord(id, "entry", later, { revision: 1 }, caller)).ok).toBe(true);
+    } finally {
+      installPurgeGuard();
+      setSystemTime();
+    }
+  });
+
+  retentionTest(
+    "the record guard includes base and matching table Holds, ignores other tables and pins one decision statement",
+    async () => {
+      setSystemTime(new Date("2026-01-01T12:00:00Z"));
+      try {
+        const id = await fixture();
+        const record = await deletedDraft(id);
+        expect((await setPolicy(id, "entry", { revision: 0, minimumDays: 1 }, caller)).ok).toBe(true);
+        const other = { ...holdInput(), scope: { type: "table" as const, table: "other", tableId: identity(id, "other") } };
+        const held = { ...holdInput(), scope: { type: "table" as const, table: "entry", tableId: identity(id, "entry") } };
+        const whole = holdInput();
+        for (const input of [other, held, whole]) expect((await createHold(id, input, caller)).ok).toBe(true);
+        setSystemTime(new Date("2026-01-03T12:00:00Z"));
+        installPurgeGuard(retentionPurgeGuard);
+        const refused = { ok: false, error: { code: "PURGE_HELD", status: 409 } };
+        expect(await purgeRecord(id, "entry", record, { revision: 1 }, caller)).toMatchObject(refused);
+        expect((await releaseHold(id, held.id, { reason: "Table cleared" }, caller)).ok).toBe(true);
+        expect(await purgeRecord(id, "entry", record, { revision: 1 }, caller)).toMatchObject(refused);
+        expect((await releaseHold(id, whole.id, { reason: "Base cleared" }, caller)).ok).toBe(true);
+        const meter = await meterSql();
+        try {
+          await sql.begin(async (tx) => {
+            await tx`SELECT id FROM grids.v2_bases WHERE id=${id}::uuid FOR UPDATE`;
+            const target = {
+              kind: "record" as const,
+              baseId: id,
+              table: "entry",
+              tableId: identity(id, "entry"),
+              recordId: Number(record),
+              revision: 1,
+              deletion: { deletionId: testUuid(), deletedAt: "2026-01-01T12:00:00.000Z", deletedBy: `account:${anna.id}` },
+            };
+            const statements = await meter.during(async () => {
+              expect((await retentionPurgeGuard(target, { tx, caller })).ok).toBe(true);
+            });
+            expect(statements).toHaveLength(1);
+            expect(await retentionPurgeGuard(target, { tx })).toMatchObject({ ok: false, error: { status: 503 } });
+            expect(
+              await retentionPurgeGuard({ ...target, deletion: { ...target.deletion, deletedAt: "unknown" } }, { tx, caller }),
+            ).toMatchObject({
+              ok: false,
+              error: { status: 503 },
+            });
+          });
+        } finally {
+          await meter.close();
+        }
+        expect((await purgeRecord(id, "entry", record, { revision: 1 }, caller)).ok).toBe(true);
+        expect(await listHolds(id, { status: "active" }, caller)).toMatchObject({ ok: true, data: { entries: [{ id: other.id }] } });
+      } finally {
+        installPurgeGuard();
+        setSystemTime();
+      }
+    },
+  );
+
+  retentionTest(
+    "a pending record removal rechecks an extended or disabled policy and never grants base or backup destruction",
+    async () => {
+      setSystemTime(new Date("2026-01-01T12:00:00Z"));
+      try {
+        const id = await fixture();
+        const record = await deletedDraft(id);
+        expect((await setPolicy(id, "entry", { revision: 0, minimumDays: 1 }, caller)).ok).toBe(true);
+        setSystemTime(new Date("2026-01-03T12:00:00Z"));
+        installPurgeGuard(retentionPurgeGuard);
+        const removing = spyOn(GridsBase.prototype, "purge").mockRejectedValueOnce(new GridsDbError("Storage offline", "unavailable"));
+        try {
+          expect(await purgeRecord(id, "entry", record, { revision: 1 }, caller)).toMatchObject({ ok: false, error: { status: 503 } });
+        } finally {
+          removing.mockRestore();
+        }
+        expect((await setPolicy(id, "entry", { revision: 1, minimumDays: 10 }, caller)).ok).toBe(true);
+        expect(await purgeRecord(id, "entry", record, { revision: 1 }, caller)).toMatchObject({
+          ok: false,
+          error: { code: "RETENTION_PENDING" },
+        });
+        expect((await setPolicy(id, "entry", { revision: 2, minimumDays: null }, caller)).ok).toBe(true);
+        expect(await purgeRecord(id, "entry", record, { revision: 1 }, caller)).toMatchObject({
+          ok: false,
+          error: { code: "RETENTION_POLICY_REQUIRED" },
+        });
+        expect((await getTrashedRecord(id, "entry", record, caller)).ok).toBe(true);
+        const [intent] = await sql`SELECT completed_at FROM grids.v2_record_purges WHERE base_id=${id}::uuid`;
+        expect(intent!.completed_at).toBe(null);
+        await sql.begin(async (tx) => {
+          await tx`SELECT id FROM grids.v2_bases WHERE id=${id}::uuid FOR UPDATE`;
+          const target = { kind: "base" as const, baseId: id, contents: async () => ({ entries: [], next: null }) };
+          const deletion = { deletionId: testUuid(), deletedAt: "2026-01-01T12:00:00.000Z", deletedBy: `account:${anna.id}` };
+          expect(await retentionPurgeGuard({ ...target, deletion }, { tx, caller })).toMatchObject({
+            ok: false,
+            error: { code: "PURGE_GUARD_UNAVAILABLE", status: 503 },
+          });
+          for (const operation of ["backup_restore", "backup_cleanup"] as const)
+            expect(await retentionPurgeGuard({ ...target, operation }, { tx, caller })).toMatchObject({
+              ok: false,
+              error: { code: "PURGE_GUARD_UNAVAILABLE", status: 503 },
+            });
+        });
+      } finally {
+        installPurgeGuard();
+        setSystemTime();
+      }
+    },
+  );
 
   retentionTest("a Hold that wins the base lock fences record purge before its intent", async () => {
     const id = await fixture();

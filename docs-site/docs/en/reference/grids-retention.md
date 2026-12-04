@@ -88,6 +88,19 @@ dependent rows. Future purge and content-destruction guards must use the
 same lock order and hold the base lock through their protected mutation.
 Failure to evaluate a guard must refuse destruction.
 
+The internal record guard is implemented but is not bound at startup yet.
+When bound for integration tests, it checks active base and matching-table
+holds and the current policy in one Postgres statement under the base lock.
+It uses the engine's deletion timestamp, with each day equal to 24 hours;
+removal becomes eligible exactly at the end of the period. A pending removal
+checks the policy again on retry, including an extension or disable.
+`PURGE_HELD` (409), `RETENTION_POLICY_REQUIRED` (409) and `RETENTION_PENDING`
+(409) refuse removal. Missing request authority or an unknown deletion time
+returns `PURGE_GUARD_UNAVAILABLE` (503). This record-only guard also refuses
+base and backup operations with 503 while their complete fences and external
+destruction state are unavailable. It never schedules removal or erases audit
+images, and does not establish protection on the remaining engine paths.
+
 Domain state, audit and the `v2.retention.changed` live invalidation commit
 in one transaction. The invalidation carries no reasons or policy contents.
 A broker outage leaves the durable outbox pending. A failed audit or outbox
