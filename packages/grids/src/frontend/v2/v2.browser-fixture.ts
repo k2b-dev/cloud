@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { renderCloudShell } from "../../../../../tests/fixtures/cloud-shell";
-import { browserTestConditions, launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
 import { recordResizeObservers } from "../../../../ui/test/resize-observers";
 
 /**
@@ -30,7 +30,7 @@ const buildHarness = async (): Promise<{ entry: string; scripts: Map<string, str
     format: "esm",
     splitting: true,
     minify: true,
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [
       {
         name: "solid-grids-v2-test",

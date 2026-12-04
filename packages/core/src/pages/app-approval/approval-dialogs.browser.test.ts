@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page, Route } from "playwright";
-import { browserTestConditions, launchBrowser, settled } from "../../../../ui/test/browser";
+import { launchBrowser, settled } from "../../../../ui/test/browser";
 import { appApprovalMessages } from "./messages";
 
 // Revoking a device and pairing a further one wait for approval on a paired device, in v2 dialogs that a stray press
@@ -29,7 +29,7 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [resolve(import.meta.dir, "ApprovalDialogs.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [
       {
         name: "solid-approval-dialogs-test",

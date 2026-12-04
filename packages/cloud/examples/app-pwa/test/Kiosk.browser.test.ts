@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { browserTestConditions, launchBrowser, settled } from "../../../../ui/test/browser";
+import { launchBrowser, settled } from "../../../../ui/test/browser";
 import type { KioskSnapshot } from "../src/model";
 import { fixtureSnapshot } from "./fixtures";
 
@@ -19,7 +19,7 @@ beforeAll(async () => {
     entrypoints: [entry],
     target: "browser",
     format: "esm",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [
       {
         name: "app-pwa-example-browser",

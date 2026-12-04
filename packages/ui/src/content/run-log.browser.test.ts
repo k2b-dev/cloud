@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { browserTestConditions, launchBrowser, settled } from "../../test/browser";
+import { launchBrowser, settled } from "../../test/browser";
 import type {} from "../../test/run-log.browser-harness";
 import type { RunLogAction, RunLogProps, RunStepEntry } from "./RunLog";
 
@@ -22,7 +22,7 @@ beforeAll(async () => {
     entrypoints: [resolve(ui, "test/run-log.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [
       {
         name: "run-log-dom",

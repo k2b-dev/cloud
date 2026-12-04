@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { basename, resolve } from "node:path";
 import type { GeoAddress } from "@k2b/cloud/contracts/geo";
 import { serializeGeoDocument } from "@k2b/cloud/geo/document";
-import { browserTestConditions } from "../../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
 import { renderNotebookBook } from "../../lib/book-renderer";
 import { fictionalMap, fictionalRouteMap, mapProvenance } from "../../lib/map.test-fixture";
@@ -33,7 +32,7 @@ export async function createNotebookMapFixtureServer(port = 0) {
   const built = await Bun.build({
     entrypoints: [resolve(import.meta.dir, "notebook-maps.browser-harness.tsx")],
     target: "browser",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     format: "esm",
     splitting: true,
     outdir: directory,

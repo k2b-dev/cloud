@@ -4,7 +4,7 @@ import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
-import { browserTestConditions, launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
 import type { CodeRunEntries } from "../../code/run-ledger";
 import { RUN_LEDGER_NOW, runLedgerFixture, runLedgerOutput } from "./run-ledger.fixture";
 
@@ -25,7 +25,7 @@ beforeAll(async () => {
     format: "esm",
     splitting: true,
     minify: true,
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [
       {
         name: "solid-run-ledger",

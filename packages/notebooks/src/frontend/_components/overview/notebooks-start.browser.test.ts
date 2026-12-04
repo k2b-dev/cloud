@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
-import { browserTestConditions, launchBrowser, pageErrors, settled } from "../../../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../../../ui/test/browser";
 
 // Notebooks for a person without a notebook, on v2, and the same new-notebook dialog opened from a page that is not
 // v2 (the notebook switcher): the test answers the notebooks API itself and records what the page asked.
@@ -42,7 +42,7 @@ beforeAll(async () => {
   const build = await Bun.build({
     entrypoints: [resolve(import.meta.dir, "notebooks-start.browser-harness.tsx")],
     target: "browser",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     format: "esm",
     plugins: [
       {

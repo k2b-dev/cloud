@@ -3,8 +3,9 @@
 // Runs in Chromium and in WebKit (TEST_BROWSER=webkit).
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
+import type { PluginBuilder } from "bun";
 import type { Browser } from "playwright";
-import { browserTestConditions, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { resolveSolidDev } from "../../test/solid-test-plugin";
 import type {} from "../../test/v2-behavior/button-condition.demo";
 import { contractCss, demoBundle, openDemo } from "../../test/v2-behavior/harness";
@@ -28,8 +29,9 @@ test("a memo outside any owner before the mount fails the test", async () => {
   }
 }, 20_000);
 
-// The apps build their harnesses with `Bun.build` and a plugin of their own. They pass `browserTestConditions`, and a
-// build that resolves Solid itself takes `resolveSolidDev`; the launcher puts the guard before the page's scripts.
+// The apps build their harnesses with `Bun.build` and a plugin of their own; under `bun test` (NODE_ENV "test") Bun
+// resolves Solid's development build, whatever the conditions. The launcher puts the guard before the page's scripts,
+// and a build that resolves Solid's modules itself takes `resolveSolidDev`.
 const entry = resolve(import.meta.dir, "../../test/ownerless-app.entry.ts");
 const ownerless = async (script: string) => {
   const page = await browser.newPage();
@@ -48,18 +50,21 @@ const built = async (config: Omit<Bun.BuildConfig, "entrypoints">) => {
   if (!result.success) throw new AggregateError(result.logs, "the app entry did not build");
   return result.outputs[0]!.text();
 };
+// as the split and lazy-chunk builds resolved Solid before: its production modules, which warn about nothing
+const productionSolid = (build: PluginBuilder): void => {
+  build.onResolve({ filter: /^solid-js(?:\/(?:web|store))?$/ }, (args) => {
+    const module = args.path === "solid-js" ? "solid" : args.path.slice("solid-js/".length);
+    return { path: Bun.resolveSync(`${args.path}/dist/${module}.js`, import.meta.dir) };
+  });
+};
 
-test("an app's harness bundle with browserTestConditions fails the test on a memo outside any owner", async () => {
-  expect(await ownerless(await built({ conditions: browserTestConditions }))).toBe(true);
+test("an app's harness bundle, built with a plain Bun.build, fails the test on a memo outside any owner", async () => {
+  expect(await ownerless(await built({ conditions: ["browser"] }))).toBe(true);
 }, 20_000);
 
-test("a build that resolves Solid itself through resolveSolidDev fails the test too", async () => {
-  const script = await built({ plugins: [{ name: "own-solid", setup: (build) => resolveSolidDev(build) }] });
-  expect(await ownerless(script)).toBe(true);
-}, 20_000);
-
-test("a size measurement's production build stays as it is: no development warning, no page error", async () => {
-  expect(await ownerless(await built({ conditions: ["browser", "production"] }))).toBe(false);
+test("a build that resolves Solid itself reports through resolveSolidDev, and says nothing with Solid's production modules", async () => {
+  expect(await ownerless(await built({ plugins: [{ name: "own-solid", setup: (build) => resolveSolidDev(build) }] }))).toBe(true);
+  expect(await ownerless(await built({ plugins: [{ name: "production-solid", setup: productionSolid }] }))).toBe(false);
 }, 20_000);
 
 for (const presses of [1, 3])

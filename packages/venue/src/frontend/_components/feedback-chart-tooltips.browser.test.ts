@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { browserTestConditions, launchBrowser, settled } from "../../../../ui/test/browser";
+import { launchBrowser, settled } from "../../../../ui/test/browser";
 
 type Browser = Awaited<ReturnType<typeof launchBrowser>>;
 type Page = Awaited<ReturnType<Browser["newPage"]>>;
@@ -17,7 +17,7 @@ beforeAll(async () => {
     entrypoints: [new URL("./feedback-chart-tooltips.browser-harness.tsx", import.meta.url).pathname],
     target: "browser",
     format: "iife",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [
       {
         name: "solid-venue-chart-tooltips-test",

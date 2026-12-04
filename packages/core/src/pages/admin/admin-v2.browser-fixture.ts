@@ -7,7 +7,6 @@ import tailwind from "bun-plugin-tailwind";
 import { type Context, Hono } from "hono";
 import { createComponent, type JSX } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { browserTestConditions } from "../../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
 import { adminShellAsset, adminShellRuntime } from "./admin-v2.shell-fixture";
 
@@ -129,7 +128,7 @@ export async function adminV2BrowserFixture() {
   const bundle = await Bun.build({
     entrypoints: [resolve(import.meta.dir, "admin-v2.browser-harness.tsx")],
     target: "browser",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     format: "iife",
     plugins: [
       {

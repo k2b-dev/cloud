@@ -5,7 +5,7 @@ import { dirname, resolve } from "node:path";
 import type { BunPlugin } from "bun";
 import type { Browser, ConsoleMessage } from "playwright";
 import { receptionStylesheet, renderReceptionFrame } from "../../../../../tests/fixtures/reception-frame";
-import { browserTestConditions, launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
 
 // The shared document page as the server sends it and the browser takes it over: rendered with hydration keys on the
 // server, hydrated in the page, the same elements, texts and link, and no hydration error. The UI source is compiled
@@ -96,7 +96,7 @@ hydrate(() => createComponent(Fixture, { document: location.pathname.includes("/
 document.body.dataset.hydrated = "true";`,
   },
   target: "browser",
-  conditions: browserTestConditions,
+  conditions: ["browser"],
   // as islands ship: an ES module and its chunks, served by address
   format: "esm",
   splitting: true,

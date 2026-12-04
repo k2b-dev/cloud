@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { browserTestConditions, launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 
 // The Secret card of mockup v4 in Chromium with the real Assistant CSS, typeface and icons. Every state of one card
 // keeps one geometry; on a phone both answers share one row, without icons, each label on one line.
@@ -23,7 +23,7 @@ beforeAll(async () => {
     format: "esm",
     splitting: true,
     minify: true,
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
     plugins: [
       {

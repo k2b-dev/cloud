@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, BrowserContext, Page } from "playwright";
-import { browserTestConditions, launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../ui/test/browser";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../ui/test/browser";
 import { notesContext, sampleNotes } from "../notes/notes-list.fixture";
 
 // The attachments page in a real browser: a row opens the preview, its menu deletes after asking (and names the notes
@@ -23,7 +23,7 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [resolve(import.meta.dir, "attachments.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [
       {
         name: "solid-attachments-test",

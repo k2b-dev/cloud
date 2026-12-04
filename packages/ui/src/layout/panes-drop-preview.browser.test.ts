@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { browserName, browserTestConditions, launchBrowser, settled } from "../../test/browser";
+import { browserName, launchBrowser, settled } from "../../test/browser";
 
 // The drop previews shown while a pane tab is dragged are a finished design (Valentin, 13.11.2026): every
 // redesign of Panes leaves them exactly as they are. This test pins what a person sees while dragging: which
@@ -43,7 +43,7 @@ const build = await Bun.build({
   entrypoints: [entry],
   files: { [entry]: source },
   target: "browser",
-  conditions: browserTestConditions,
+  conditions: ["browser"],
   format: "iife",
 });
 if (!build.success) throw new AggregateError(build.logs, "Could not bundle the Panes drop preview fixture.");

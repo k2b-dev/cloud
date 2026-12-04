@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, BrowserContext, BrowserContextOptions, CDPSession, Page } from "playwright";
-import { browserName, browserTestConditions, launchBrowser, touchTargetMin } from "../../test/browser";
+import { browserName, launchBrowser, touchTargetMin } from "../../test/browser";
 
 // Whether a finger scrolls the list or swipes a row, whether a long press survives the release, and whether anything
 // moves are decided by a real engine's touch handling and layout. Rows sit in a scrolling list; the conversation
@@ -117,7 +117,7 @@ const bundle = async (path: string, source: string) => {
     entrypoints: [path],
     files: { [path]: source },
     target: "browser",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     format: "iife",
   });
   if (!build.success) throw new AggregateError(build.logs, "Could not bundle a GestureMenu fixture for the browser.");

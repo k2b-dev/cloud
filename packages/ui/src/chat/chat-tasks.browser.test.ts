@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { meterType } from "../../../../scripts/fixtures/type-meter";
-import { browserTestConditions, launchBrowser, settled } from "../../test/browser";
+import { launchBrowser, settled } from "../../test/browser";
 import type {} from "../../test/chat-tasks.browser-harness";
 
 const ui = resolve(import.meta.dir, "../..");
@@ -25,7 +25,7 @@ beforeAll(async () => {
     entrypoints: [resolve(import.meta.dir, "../../test/chat-tasks.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [
       {
         name: "chat-tasks-dom",

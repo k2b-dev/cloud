@@ -4,7 +4,6 @@ import { appAccentStyle } from "@k2b/cloud/ssr/app-appearance";
 import { createConfig } from "@k2b/ssr";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { browserTestConditions } from "../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 
 /**
@@ -84,7 +83,7 @@ export const startMailV2Server = async (options: { port?: number; hostname?: str
     files: { [shellEntry]: 'import { installPageSwap } from "@k2b/ssr/nav"; installPageSwap();' },
     target: "browser",
     format: "iife",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
   });
   if (!shellBuild.success) throw new AggregateError(shellBuild.logs, "Mail v2 shell failed");
   const shell = await shellBuild.outputs[0]!.text();

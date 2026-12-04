@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
-import { browserName, browserTestConditions, launchBrowser } from "../../../../../ui/test/browser";
+import { browserName, launchBrowser } from "../../../../../ui/test/browser";
 import { renderNotebookBook } from "../../../lib/book-renderer";
 import type { ReadingColumnHarness } from "./reading-column.browser-harness";
 
@@ -75,7 +75,7 @@ beforeAll(async () => {
   const build = await Bun.build({
     entrypoints: [resolve(import.meta.dir, "reading-column.browser-harness.ts")],
     target: "browser",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     // Query previews include MapLibre's import.meta worker URLs, so the fixture must remain a module.
     format: "esm",
     plugins: [

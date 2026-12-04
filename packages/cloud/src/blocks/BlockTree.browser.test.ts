@@ -8,7 +8,7 @@ import type { Browser, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { measureV2Layout } from "../../../ui/src/v2/testing";
-import { browserTestConditions, launchBrowser, settled } from "../../../ui/test/browser";
+import { launchBrowser, settled } from "../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import {
   type BlockScene,
@@ -59,7 +59,7 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [resolve(import.meta.dir, "BlockTree.browser-harness.tsx")],
     target: "browser",
     format: "esm",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [
       {
         name: "solid-block-tree-test",

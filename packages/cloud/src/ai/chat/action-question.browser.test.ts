@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
-import { browserTestConditions, launchBrowser, settled } from "../../../../ui/test/browser";
+import { launchBrowser, settled } from "../../../../ui/test/browser";
 
 // Layout and painted styles at the shared ApprovalCard seam require a real browser.
 const ui = resolve(import.meta.dir, "../../../../ui");
@@ -17,7 +17,7 @@ const buildHarness = async (): Promise<string> => {
     target: "browser",
     // MapView's lazy worker uses import.meta; keep the shared chat harness a module.
     format: "esm",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [
       {
         name: "solid-action-question-test",

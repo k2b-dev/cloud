@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { browserName, browserTestConditions, launchBrowser, settled } from "../../test/browser";
+import { browserName, launchBrowser, settled } from "../../test/browser";
 
 // Keeping the reading position is a layout result: rows measure in a real engine, and the probe reads every row's
 // place at the end of each frame, after the feed's measure-and-correct pass and right before paint.
@@ -422,7 +422,7 @@ const build = await Bun.build({
   entrypoints: [entry],
   files: { [entry]: fixture },
   target: "browser",
-  conditions: browserTestConditions,
+  conditions: ["browser"],
   format: "iife",
 });
 if (!build.success) throw new AggregateError(build.logs, "Could not bundle the VirtualFeed fixture for the browser.");

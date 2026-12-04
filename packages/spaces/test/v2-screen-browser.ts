@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, BrowserContext, Page, Route } from "playwright";
-import { browserTestConditions, launchBrowser, pageErrors, settled } from "../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../ui/test/browser";
 
 /**
  * A browser for one v2 screen of Spaces: it builds a harness entry (a `.tsx` that renders the screen from invented
@@ -31,7 +31,7 @@ const buildHarness = async (entry: string): Promise<string> => {
     target: "browser",
     format: "esm",
     splitting: false,
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [
       {
         name: "solid-spaces-v2-screen",

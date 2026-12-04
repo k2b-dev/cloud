@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { browserName, browserTestConditions, launchBrowser } from "../../test/browser";
+import { browserName, launchBrowser } from "../../test/browser";
 
 // A VirtualFeed that starts at the top, as a work list: the server's first rows are the browser's first picture, it
 // loads below, keeps its place when items arrive above, and keeps each group's heading in view.
@@ -162,7 +162,7 @@ if (!options.serverFirst) mount();
 `,
   },
   target: "browser",
-  conditions: browserTestConditions,
+  conditions: ["browser"],
   format: "iife",
 });
 if (!build.success) throw new AggregateError(build.logs, "Could not bundle the list fixture for the browser.");

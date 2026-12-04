@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, BrowserContext, BrowserContextOptions, Page } from "playwright";
-import { browserName, browserTestConditions, hoverInPlace, launchBrowser, touchTargetMin } from "../../../test/browser";
+import { browserName, hoverInPlace, launchBrowser, touchTargetMin } from "../../../test/browser";
 
 // Keyboard use, focus, and whether anything moves are results of a real engine. The fixture is a conversation
 // composer whose emoji button opens EmojiPicker.Popover, as an application wires it, plus an inline picker.
@@ -84,7 +84,7 @@ const build = await Bun.build({
   entrypoints: [entry],
   files: { [entry]: fixtureSource },
   target: "browser",
-  conditions: browserTestConditions,
+  conditions: ["browser"],
   format: "iife",
 });
 if (!build.success) throw new AggregateError(build.logs, "Could not bundle the EmojiPicker fixture for the browser.");

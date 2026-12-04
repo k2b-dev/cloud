@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { browserTestConditions, hoverInPlace, launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { hoverInPlace, launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 import { solidTestPlugin } from "../../../ui/test/solid-test-plugin";
 import type { CodeDecisionPages } from "./code-decision-pages";
 
@@ -49,7 +49,7 @@ beforeAll(async () => {
     entrypoints: [resolve(import.meta.dir, "code-decision.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [solidTestPlugin("dom")],
   });
   if (!built.success) throw new AggregateError(built.logs, "Could not build the page handoff fixture");

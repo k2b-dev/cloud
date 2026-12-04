@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { browserTestConditions, launchBrowser, pageErrors, settled } from "../../../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../../../ui/test/browser";
 import {
   KEPT_NOW,
   keptAdminNav,
@@ -33,7 +33,7 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [resolve(import.meta.dir, "mail-admin.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [
       {
         name: "mail-admin-kept",

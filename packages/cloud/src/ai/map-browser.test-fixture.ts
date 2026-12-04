@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import tailwind from "bun-plugin-tailwind";
-import { browserTestConditions } from "../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import type { GeoPlaceSearchInput } from "../contracts/geo";
 import { GeoRouteResolvedStopSchema } from "../contracts/geo-route";
@@ -26,7 +25,7 @@ export async function startMapBrowserFixture() {
   const build = await Bun.build({
     entrypoints: [resolve(import.meta.dir, "chat/map-widget.browser-harness.tsx")],
     target: "browser",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     format: "esm",
     splitting: true,
     outdir: join(fixtureDir, "build"),

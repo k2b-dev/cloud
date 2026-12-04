@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
-import { browserTestConditions, launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
 import {
   emptyDashboard,
   FIXTURE_NOW,
@@ -40,7 +40,7 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [resolve(import.meta.dir, "VenueScreens.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [
       {
         name: "solid-venue-screens-test",

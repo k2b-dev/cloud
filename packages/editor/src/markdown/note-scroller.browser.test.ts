@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser } from "playwright";
-import { browserTestConditions, launchBrowser } from "../../../ui/test/browser";
+import { launchBrowser } from "../../../ui/test/browser";
 import type { NoteScrollerHarness } from "./note-scroller.browser-harness";
 
 // The page scroller only clamps in a real browser layout; WebKit is the engine that showed it.
@@ -11,7 +11,7 @@ beforeAll(async () => {
   const build = await Bun.build({
     entrypoints: [new URL("./note-scroller.browser-harness.ts", import.meta.url).pathname],
     target: "browser",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     format: "iife",
   });
   if (!build.success) throw new AggregateError(build.logs, "Could not bundle the note scroller harness.");

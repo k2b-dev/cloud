@@ -5,15 +5,7 @@ import { appAccentStyle } from "@k2b/cloud/ssr/app-appearance";
 import type { Browser, Locator, Logger, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import {
-  browserName,
-  browserTestConditions,
-  pageErrors as collectPageErrors,
-  hoverInPlace,
-  launchBrowser,
-  settled,
-  storedCookie,
-} from "../../../ui/test/browser";
+import { browserName, pageErrors as collectPageErrors, hoverInPlace, launchBrowser, settled, storedCookie } from "../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import type { MailSearchExpression, MailWorkspacePreference } from "../contracts";
 import { resolveMailSearchRoute, simpleMailSearchExpression } from "../search-state";
@@ -241,7 +233,7 @@ beforeAll(async () => {
       files: { [entry]: source },
       target: "browser",
       format: "iife",
-      conditions: browserTestConditions,
+      conditions: ["browser"],
       plugins: [
         {
           name: "mail-shell-mobile-navigation",

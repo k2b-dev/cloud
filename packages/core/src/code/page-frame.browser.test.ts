@@ -6,7 +6,7 @@ import { type CodeFrameKit, codeFrameDocument } from "@k2b/cloud/code";
 import type { Browser, Frame, Page, Route } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { browserTestConditions, launchBrowser } from "../../../ui/test/browser";
+import { launchBrowser } from "../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 
 // The real host and bridge in Chromium: the server's page with its sandboxed frame, the bridge island that answers
@@ -84,7 +84,7 @@ render(() => createComponent(Bridge, JSON.parse(document.getElementById("frame-p
     entrypoints: [entry],
     files: { [entry]: fixture },
     target: "browser",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     format: "iife",
     plugins: [
       {

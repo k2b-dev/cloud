@@ -15,7 +15,6 @@ import tailwind from "bun-plugin-tailwind";
 import { Hono } from "hono";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { browserTestConditions } from "../../../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
 import { adminNavFixture } from "../admin-v2.fixture";
 import { adminShellRuntime } from "../admin-v2.shell-fixture";
@@ -118,7 +117,7 @@ export async function placesAndMapsBrowserFixture() {
   const bundle = await Bun.build({
     entrypoints: [resolve(import.meta.dir, "PlacesAndMaps.browser-harness.tsx")],
     target: "browser",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     format: "iife",
     plugins: [
       {

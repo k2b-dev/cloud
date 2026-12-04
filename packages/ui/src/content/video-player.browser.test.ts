@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { browserName, browserTestConditions, launchBrowser } from "../../test/browser";
+import { browserName, launchBrowser } from "../../test/browser";
 
 // Range requests, decoding, the frame's geometry, and the engines' own keyboard handling only exist in a real
 // browser. A real HTTP server answers the media requests, so the engine's media stack sees genuine 206 responses.
@@ -110,7 +110,7 @@ const build = await Bun.build({
   entrypoints: [entry],
   files: { [entry]: fixtureSource },
   target: "browser",
-  conditions: browserTestConditions,
+  conditions: ["browser"],
   format: "iife",
 });
 if (!build.success) throw new AggregateError(build.logs, "Could not bundle the VideoPlayer fixture for the browser.");

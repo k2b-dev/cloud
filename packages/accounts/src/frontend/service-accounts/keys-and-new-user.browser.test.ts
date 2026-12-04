@@ -7,7 +7,7 @@ import { appAppearanceStyle } from "@k2b/cloud/ssr/app-appearance";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, BrowserContext, Page } from "playwright";
-import { browserTestConditions, launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
 import { recordResizeObservers } from "../../../../ui/test/resize-observers";
 import "../../../../ui/test/solid-ssr-preload";
 import {
@@ -49,7 +49,7 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [resolve(import.meta.dir, "KeysAndNewUser.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [
       {
         name: "solid-keys-and-new-user-test",

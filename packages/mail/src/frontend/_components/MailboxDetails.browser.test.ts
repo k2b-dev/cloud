@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { browserTestConditions, launchBrowser, settled } from "../../../../ui/test/browser";
+import { launchBrowser, settled } from "../../../../ui/test/browser";
 import type { SenderIdentity } from "../../contracts";
 import type { MailboxDetails } from "../../service/mailbox-details";
 import type { MailboxDetailsHarnessOptions } from "./MailboxDetails.browser-harness";
@@ -16,7 +16,7 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [new URL("./MailboxDetails.browser-harness.tsx", import.meta.url).pathname],
     target: "browser",
     format: "iife",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [
       {
         name: "solid-mailbox-details-test",

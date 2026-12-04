@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser } from "playwright";
-import { browserTestConditions, hoverInPlace, launchBrowser } from "../../../ui/test/browser";
+import { hoverInPlace, launchBrowser } from "../../../ui/test/browser";
 import { solidTestPlugin } from "../../../ui/test/solid-test-plugin";
 
 // The table widget's bleed reaches into the editor content's inline padding,
@@ -44,7 +44,7 @@ editor("raw", [rawLightInit(), lineNumbers()]);
     entrypoints: [entry],
     files: { [entry]: fixture },
     target: "browser",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     format: "iife",
     plugins: [solidTestPlugin()],
   });

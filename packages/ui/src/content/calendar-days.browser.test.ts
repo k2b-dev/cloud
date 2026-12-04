@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { browserName, browserTestConditions, launchBrowser, settled } from "../../test/browser";
+import { browserName, launchBrowser, settled } from "../../test/browser";
 import type { CalendarCommand, CalendarEvent } from "./Calendar";
 import { GESTURE_GAP_MS } from "./calendar-day-scroll";
 
@@ -142,7 +142,7 @@ const build = await Bun.build({
   entrypoints: [entry],
   files: { [entry]: fixture },
   target: "browser",
-  conditions: browserTestConditions,
+  conditions: ["browser"],
   format: "iife",
 });
 if (!build.success) throw new AggregateError(build.logs, "Could not bundle the calendar day fixture for the browser.");

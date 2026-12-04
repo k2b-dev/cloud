@@ -6,7 +6,7 @@ import { appAccentStyle, appV2InkStyle } from "@k2b/cloud/ssr/app-appearance";
 import { type CodePageFixtureState, codePageFixture } from "@k2b/cloud/ssr/code-page/code-page.fixture";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Locator, Page, Route } from "playwright";
-import { browserTestConditions, launchBrowser, launchHookMs, pageErrors, settled, storedCookie } from "../../../../ui/test/browser";
+import { launchBrowser, launchHookMs, pageErrors, settled, storedCookie } from "../../../../ui/test/browser";
 import { FIXTURE_NOW as APPS_NOW, myAppsFixture } from "../code-overview.fixture";
 import {
   type AssistantV2FixtureState,
@@ -582,7 +582,7 @@ beforeAll(async () => {
     files: { [fakeLive]: fakeLiveSource },
     target: "browser",
     format: "esm",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
     plugins: [
       {

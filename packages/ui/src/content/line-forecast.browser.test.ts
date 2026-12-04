@@ -4,7 +4,7 @@ import type { Browser, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { lineExamples } from "../../../../docs-site/src/ui/demo-sections/charts/examples/line";
-import { browserTestConditions, launchBrowser, pageErrors, settled } from "../../test/browser";
+import { launchBrowser, pageErrors, settled } from "../../test/browser";
 import { lineForecastFixture } from "../../test/line-forecast-fixture";
 
 let browser: Browser, bundle: string, hostsBundle: string, css: string, baseCss: string;
@@ -25,7 +25,7 @@ beforeAll(async () => {
       ],
       target: "browser",
       format: "esm",
-      conditions: browserTestConditions,
+      conditions: ["browser"],
       plugins: [
         {
           name: "line-forecast-dom",

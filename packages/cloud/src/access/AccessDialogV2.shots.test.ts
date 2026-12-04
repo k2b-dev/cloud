@@ -2,7 +2,7 @@ import { afterAll, beforeAll, test } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { browserTestConditions, launchBrowser, launchHookMs, settled } from "../../../ui/test/browser";
+import { launchBrowser, launchHookMs, settled } from "../../../ui/test/browser";
 import { html, installCompactShellHarness } from "../ssr/compact-shell.browser-harness";
 
 // Design-review images of the v2 access dialog (not part of the suite; see `shots` below): the dialog over a real Cloud
@@ -27,7 +27,7 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [resolve(import.meta.dir, "AccessDialogV2.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [
       {
         name: "solid-sharing-v2-shots",

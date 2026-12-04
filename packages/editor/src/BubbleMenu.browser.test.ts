@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
-import { browserTestConditions, launchBrowser, settled } from "../../ui/test/browser";
+import { launchBrowser, settled } from "../../ui/test/browser";
 import { solidTestPlugin } from "../../ui/test/solid-test-plugin";
 
 // The menu lies in the top layer as a popover and follows the selection's geometry: only a real engine shows it.
@@ -60,7 +60,7 @@ window.bubble = {
     entrypoints: [entry],
     files: { [entry]: fixture },
     target: "browser",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     format: "iife",
     plugins: [solidTestPlugin()],
   });

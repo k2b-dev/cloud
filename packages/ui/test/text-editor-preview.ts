@@ -1,5 +1,3 @@
-import { browserTestConditions } from "./browser";
-
 /** Local fictional fixture; --help prints usage, Ctrl-C stops its server. */
 if (process.argv.includes("--help")) {
   console.log("bun packages/ui/test/text-editor-preview.ts [port] — fictional editor preview on loopback");
@@ -8,7 +6,7 @@ if (process.argv.includes("--help")) {
 const build = await Bun.build({
   entrypoints: [new URL("./text-editor-component-harness.ts", import.meta.url).pathname],
   target: "browser",
-  conditions: browserTestConditions,
+  conditions: ["browser"],
   format: "iife",
 });
 if (!build.success) throw new AggregateError(build.logs);

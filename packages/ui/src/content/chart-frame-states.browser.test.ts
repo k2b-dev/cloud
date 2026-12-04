@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { browserTestConditions, launchBrowser, pageErrors, settled } from "../../test/browser";
+import { launchBrowser, pageErrors, settled } from "../../test/browser";
 
 let browser: Browser;
 let bundle: string;
@@ -14,7 +14,7 @@ beforeAll(async () => {
     entrypoints: [resolve(import.meta.dir, "../../test/chart-frame-states.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [
       {
         name: "chart-frame-dom",

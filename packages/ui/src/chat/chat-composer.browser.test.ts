@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { browserName, browserTestConditions, launchBrowser, pressAcrossRebuild, settled } from "../../test/browser";
+import { browserName, launchBrowser, pressAcrossRebuild, settled } from "../../test/browser";
 
 // How far the field grows, whether it ever collapses to be measured, and whether anything moves are results of layout
 // in a real engine. The composer sits under a VirtualFeed, as in a conversation, inside a size container.
@@ -168,7 +168,7 @@ const build = await Bun.build({
   entrypoints: [entry],
   files: { [entry]: fixtureSource },
   target: "browser",
-  conditions: browserTestConditions,
+  conditions: ["browser"],
   format: "iife",
 });
 if (!build.success) throw new AggregateError(build.logs, "Could not bundle the ChatComposer fixture for the browser.");

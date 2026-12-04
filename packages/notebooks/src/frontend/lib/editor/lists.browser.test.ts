@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type Browser, type BrowserContextOptions, type Page, devices as playwrightDevices } from "playwright";
-import { browserName, browserTestConditions, launchBrowser } from "../../../../../ui/test/browser";
+import { browserName, launchBrowser } from "../../../../../ui/test/browser";
 import { solidTestPlugin } from "../../../../../ui/test/solid-test-plugin";
 import type { ListMeasurements } from "./lists.browser-harness";
 
@@ -31,7 +31,7 @@ beforeAll(async () => {
   const build = await Bun.build({
     entrypoints: [new URL("./lists.browser-harness.ts", import.meta.url).pathname],
     target: "browser",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     format: "iife",
     plugins: [solidTestPlugin()],
   });

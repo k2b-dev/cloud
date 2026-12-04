@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { browserTestConditions, launchBrowser } from "../../../../ui/test/browser";
+import { launchBrowser } from "../../../../ui/test/browser";
 
 // Whether switching between the pending body states moves anything needs real layout and real text wrapping.
 const buildHarness = async (): Promise<string> => {
@@ -13,7 +13,7 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [new URL("./MailMessageCard.browser-harness.tsx", import.meta.url).pathname],
     target: "browser",
     format: "iife",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [
       {
         name: "solid-mail-message-card-test",

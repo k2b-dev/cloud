@@ -6,7 +6,7 @@ import tailwind from "bun-plugin-tailwind";
 import { Hono } from "hono";
 import type { Browser, Page } from "playwright";
 import { createComponent } from "solid-js";
-import { browserTestConditions, launchBrowser } from "../../../ui/test/browser";
+import { launchBrowser } from "../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import { appAccentStyle } from "./app-appearance";
 import { appColors } from "./app-color";
@@ -47,7 +47,7 @@ beforeAll(async () => {
     entrypoints: [resolve(import.meta.dir, "dialog-app-colors.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [
       {
         name: "dialog-app-colors-test",

@@ -9,7 +9,7 @@ import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { browserTestConditions, launchBrowser, launchHookMs, pageErrors, settled } from "../../../ui/test/browser";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import type { PublicShare } from "../contracts";
 
@@ -243,7 +243,7 @@ beforeAll(async () => {
     entrypoints: [resolve(import.meta.dir, "PublicShare.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [
       {
         name: "public-share-client",

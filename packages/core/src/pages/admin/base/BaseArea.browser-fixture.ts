@@ -9,7 +9,6 @@ import { type Context, Hono } from "hono";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { checkFixtureSessionOrigin } from "../../../../../../scripts/fixtures/session-origin";
-import { browserTestConditions } from "../../../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
 import { adminShellAsset, adminShellRuntime } from "../admin-v2.shell-fixture";
 import type { SettingFieldDef } from "../settings/_components/setting-field";
@@ -193,7 +192,7 @@ export async function baseAreaBrowserFixture(options: { port?: number } = {}) {
   const bundle = await Bun.build({
     entrypoints: [resolve(import.meta.dir, "BaseArea.browser-harness.tsx")],
     target: "browser",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     format: "iife",
     plugins: [
       {

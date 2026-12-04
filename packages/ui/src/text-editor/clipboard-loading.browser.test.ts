@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { basename } from "node:path";
 import type { Browser, Page } from "playwright";
-import { browserTestConditions, launchBrowser, pageErrors } from "../../test/browser";
+import { launchBrowser, pageErrors } from "../../test/browser";
 import type {} from "../../test/clipboard-grid.fixture";
 import type {} from "../../test/text-editor-browser-harness";
 
@@ -15,7 +15,7 @@ beforeAll(async () => {
       new URL("../../test/clipboard-grid.fixture.ts", import.meta.url).pathname,
     ],
     target: "browser",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     format: "esm",
     splitting: true,
   });

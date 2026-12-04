@@ -6,7 +6,7 @@ import { transformAsync } from "@babel/core";
 import typescript from "@babel/preset-typescript";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, BrowserContext, Page } from "playwright";
-import { browserTestConditions, launchBrowser, settled } from "../../../ui/test/browser";
+import { launchBrowser, settled } from "../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 
 // The shared workstation's browser half in a real engine: only trusted input reaches the server, the warning keeps
@@ -52,7 +52,7 @@ render(() => createComponent(ShellRuntime, { browserSession: window.__browserSes
 `,
     },
     target: "browser",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     format: "iife",
     plugins: [
       {

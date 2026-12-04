@@ -5,7 +5,7 @@ import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { browserName, browserTestConditions, launchBrowser } from "../../../../../../ui/test/browser";
+import { browserName, launchBrowser } from "../../../../../../ui/test/browser";
 import { parseGraphViewState } from "../graph/view-state";
 import { bookNavigationState } from "../sidebar/sidebar-tree.test-fixture";
 import { BookGraphFixture, type BookGraphFixtureProps } from "./book-graph.browser-harness";
@@ -37,7 +37,7 @@ beforeAll(async () => {
   const build = await Bun.build({
     entrypoints: [resolve(import.meta.dir, "book-graph.browser-harness.tsx")],
     target: "browser",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     format: "esm",
     plugins: [
       {

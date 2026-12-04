@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { browserTestConditions, launchBrowser, settled } from "../../../test/browser";
+import { launchBrowser, settled } from "../../../test/browser";
 
 // Live dictation in the assistant composer with a scripted source: where text lands, what replaces the footer and
 // whether anything moves are results of layout and focus in a real engine.
@@ -105,7 +105,7 @@ const build = await Bun.build({
   entrypoints: [entry],
   files: { [entry]: fixtureSource },
   target: "browser",
-  conditions: browserTestConditions,
+  conditions: ["browser"],
   format: "iife",
 });
 if (!build.success) throw new AggregateError(build.logs, "Could not bundle the dictation fixture for the browser.");

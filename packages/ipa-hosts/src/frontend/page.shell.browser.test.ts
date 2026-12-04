@@ -10,7 +10,7 @@ import { Hono } from "hono";
 import type { Browser } from "playwright";
 import { cloudShellSheets } from "../../../../scripts/fixtures/cloud-shell-sheets";
 import { stubRailSnapshot } from "../../../../tests/fixtures/rail-snapshot";
-import { browserTestConditions, launchBrowser, launchHookMs, settled } from "../../../ui/test/browser";
+import { launchBrowser, launchHookMs, settled } from "../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import { ipaHostsService } from "../service";
 import { denseGroups, denseUngrouped, LONG_GROUP, LONG_HOST, worstGroups, worstUngrouped } from "./_components/hosts-fixture-data";
@@ -141,7 +141,7 @@ const buildShellHarness = async (): Promise<string> => {
     entrypoints: [resolve(import.meta.dir, "_components/HostsScreen.shell-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [
       {
         name: "solid-ipa-hosts-shell",

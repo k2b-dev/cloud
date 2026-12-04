@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { Browser, BrowserContextOptions } from "playwright";
-import { browserTestConditions, hoverInPlace, launchBrowser } from "../../../ui/test/browser";
+import { hoverInPlace, launchBrowser } from "../../../ui/test/browser";
 
 // Card layout, touch targets and hover stability need a real layout engine.
 const ui = new URL("../../../ui/", import.meta.url).pathname;
@@ -17,7 +17,7 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [new URL("./StorageOverview.browser-harness.tsx", import.meta.url).pathname],
     target: "browser",
     format: "iife",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [
       {
         name: "solid-storage-overview-test",

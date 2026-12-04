@@ -8,7 +8,6 @@ import tailwind from "bun-plugin-tailwind";
 import { type Context, Hono } from "hono";
 import { type Component, createComponent, type JSX } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { browserTestConditions } from "../../../../../ui/test/browser";
 import { plexPreloads } from "../../../../../ui/test/plex-preloads";
 import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
 import { adminShellAsset, adminShellRuntime } from "../admin-v2.shell-fixture";
@@ -83,7 +82,7 @@ export async function aiAreaBrowserFixture(options: { port?: number } = {}) {
   const bundle = await Bun.build({
     entrypoints: [resolve(import.meta.dir, "AiArea.browser-harness.tsx")],
     target: "browser",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     format: "iife",
     plugins: [
       {

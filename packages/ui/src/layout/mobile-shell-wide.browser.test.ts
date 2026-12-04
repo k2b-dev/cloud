@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { browserTestConditions, launchBrowser } from "../../test/browser";
+import { launchBrowser } from "../../test/browser";
 
 // Which navigation shows and how levels stand side by side are layout results of media queries, so a real engine runs
 // the built package at the widths of a phone, an iPad in Split View, an iPad upright and across, and a monitor.
@@ -121,7 +121,7 @@ const build = await Bun.build({
   entrypoints: [entry],
   files: { [entry]: fixture },
   target: "browser",
-  conditions: browserTestConditions,
+  conditions: ["browser"],
   format: "iife",
 });
 if (!build.success) throw new AggregateError(build.logs, "Could not bundle the wide MobileShell fixture for the browser.");

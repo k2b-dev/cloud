@@ -11,7 +11,7 @@ import { Hono } from "hono";
 import type { Browser } from "playwright";
 import { cloudShellSheets } from "../../../../scripts/fixtures/cloud-shell-sheets";
 import { stubRailSnapshot } from "../../../../tests/fixtures/rail-snapshot";
-import { browserTestConditions, launchBrowser, launchHookMs } from "../../../ui/test/browser";
+import { launchBrowser, launchHookMs } from "../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import { proxyAuthService } from "../service";
 import { fixtureClients, type ProxyAuthFixtureData } from "./_components/proxy-auth-fixture-data";
@@ -105,7 +105,7 @@ const buildShellHarness = async (): Promise<string> => {
     entrypoints: [resolve(import.meta.dir, "_components/ProxyAuthScreen.shell-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [
       {
         name: "solid-proxy-auth-shell",

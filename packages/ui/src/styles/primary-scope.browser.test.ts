@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { browserTestConditions, hoverInPlace, launchBrowser, pageErrors, settled } from "../../test/browser";
+import { hoverInPlace, launchBrowser, pageErrors, settled } from "../../test/browser";
 import { auditPrimaryColors } from "../../test/primary-scope-audit";
 
 const ui = resolve(import.meta.dir, "../..");
@@ -127,7 +127,7 @@ const build = await Bun.build({
   files: { [entry]: fixture },
   target: "browser",
   define: { "import.meta.url": JSON.stringify(assets) },
-  conditions: browserTestConditions,
+  conditions: ["browser"],
   format: "iife",
   plugins: [
     {

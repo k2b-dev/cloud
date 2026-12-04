@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser } from "playwright";
-import { browserTestConditions, launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
 
 let browser: Browser;
 let harness: string;
@@ -21,7 +21,7 @@ beforeAll(async () => {
     entrypoints: [resolve(import.meta.dir, "CodeAccountHandle.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [
       {
         name: "solid-code-handle",

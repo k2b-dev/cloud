@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { browserTestConditions, hoverInPlace, launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { hoverInPlace, launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 import type { AssistantQueueEntry } from "./AssistantQueue";
 
 // Queued messages (Gustav chat Feinschliff v6, 6b) are layout first: the row and its list lie over the timeline's free
@@ -148,7 +148,7 @@ beforeAll(async () => {
     files: { [entry]: entrySource },
     target: "browser",
     format: "iife",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
     plugins: [
       {

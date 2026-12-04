@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { browserTestConditions, hoverInPlace, launchBrowser, pageErrors, settled } from "../../test/browser";
+import { hoverInPlace, launchBrowser, pageErrors, settled } from "../../test/browser";
 import { waterfallFixture } from "../../test/waterfall-fixture";
 import { renderWaterfallSvg } from "../charts/core/waterfall";
 
@@ -18,7 +18,7 @@ beforeAll(async () => {
     entrypoints: [resolve(import.meta.dir, "../../test/waterfall.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [
       {
         name: "waterfall-dom",

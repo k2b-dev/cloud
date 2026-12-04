@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { browserTestConditions, launchBrowser, settled } from "../../test/browser";
+import { launchBrowser, settled } from "../../test/browser";
 
 // The usage control reserves its box in a real layout engine: a warning, the number, and the details must not move
 // "+", the controls after the ring, or the model and send controls on the right.
@@ -129,7 +129,7 @@ const build = await Bun.build({
   entrypoints: [entry],
   files: { [entry]: fixtureSource },
   target: "browser",
-  conditions: browserTestConditions,
+  conditions: ["browser"],
   format: "iife",
 });
 if (!build.success) throw new AggregateError(build.logs, "Could not bundle the usage fixture for the browser.");

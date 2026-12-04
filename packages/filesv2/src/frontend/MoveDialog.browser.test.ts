@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { browserTestConditions, launchBrowser, settled } from "../../../ui/test/browser";
+import { launchBrowser, settled } from "../../../ui/test/browser";
 
 // Where the folder picker sits and how high it opens are layout; only a real engine shows them.
 const ui = new URL("../../../ui/", import.meta.url).pathname;
@@ -18,7 +18,7 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [new URL("./MoveDialog.browser-harness.tsx", import.meta.url).pathname],
     target: "browser",
     format: "iife",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [
       {
         name: "solid-move-dialog-test",

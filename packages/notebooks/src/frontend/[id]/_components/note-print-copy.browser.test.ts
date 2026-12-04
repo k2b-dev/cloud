@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser } from "playwright";
-import { browserTestConditions, launchBrowser, settled } from "../../../../../ui/test/browser";
+import { launchBrowser, settled } from "../../../../../ui/test/browser";
 import type { PrintCopyHarness } from "./editor/note-print-copy.browser-harness";
 
 declare const window: Window & { printCopyHarness: PrintCopyHarness; printMediaMatches: boolean };
@@ -50,7 +50,7 @@ beforeAll(async () => {
   const build = await Bun.build({
     entrypoints: [resolve(import.meta.dir, "editor/note-print-copy.browser-harness.tsx")],
     target: "browser",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     format: "iife",
     plugins: [
       {

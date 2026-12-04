@@ -1,7 +1,6 @@
 /** The model chooser harness: the Assistant's empty chat, real composer, chip, card and note, fictional models. */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { browserTestConditions } from "../../../ui/test/browser";
 
 const ui = resolve(import.meta.dir, "../../../ui");
 const cloud = resolve(import.meta.dir, "../../../cloud");
@@ -16,7 +15,7 @@ export async function startModelChooserHarness(options: { port?: number } = {}) 
       entrypoints: [resolve(import.meta.dir, "model-chooser.browser-harness.tsx")],
       target: "browser",
       format: "iife",
-      conditions: browserTestConditions,
+      conditions: ["browser"],
       plugins: [
         {
           name: "solid-model-chooser-harness",

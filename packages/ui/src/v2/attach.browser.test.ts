@@ -8,7 +8,7 @@ import { basename, join, resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { transform } from "../../../ssr/src/transform";
 import { transparentIslands } from "../../scripts/v2-island-css";
-import { browserTestConditions, launchBrowser, launchHookMs, pageErrors, settled, storedCookie } from "../../test/browser";
+import { launchBrowser, launchHookMs, pageErrors, settled, storedCookie } from "../../test/browser";
 import { resolveSolidDev } from "../../test/solid-test-plugin";
 import type {} from "../../test/v2-behavior/frame.entry";
 import type {} from "../../test/v2-behavior/frame-live.entry";
@@ -52,7 +52,7 @@ const splitBuild = async (demo: string, marker: string): Promise<Split> => {
     entrypoints: [entry],
     outdir: directory,
     target: "browser",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     splitting: true,
     metafile: true,
     naming: { entry: "[name].js", chunk: "chunk-[hash].js" },

@@ -4,7 +4,6 @@
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { browserTestConditions } from "../../../../ui/test/browser";
 
 const ui = resolve(import.meta.dir, "../../../../ui");
 const cloud = resolve(import.meta.dir, "../../..");
@@ -21,7 +20,7 @@ export async function startChatGallery(options: { port?: number } = {}) {
       entrypoints: [resolve(import.meta.dir, "chat-gallery.browser-harness.tsx")],
       target: "browser",
       format: "esm",
-      conditions: browserTestConditions,
+      conditions: ["browser"],
       plugins: [
         {
           name: "solid-chat-gallery",

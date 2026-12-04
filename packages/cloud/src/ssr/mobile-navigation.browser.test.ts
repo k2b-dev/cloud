@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser } from "playwright";
-import { browserTestConditions, launchBrowser, settled } from "../../../ui/test/browser";
+import { launchBrowser, settled } from "../../../ui/test/browser";
 
 const ui = resolve(import.meta.dir, "../../../ui");
 let browser: Browser;
@@ -16,7 +16,7 @@ beforeAll(async () => {
     entrypoints: [resolve(import.meta.dir, "mobile-navigation.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [
       {
         name: "mobile-navigation-test",

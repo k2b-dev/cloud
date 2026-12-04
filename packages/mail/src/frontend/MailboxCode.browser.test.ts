@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CODE_PAGE_FIXTURE_STATES } from "@k2b/cloud/ssr/code-page/code-page.fixture";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { browserTestConditions, launchBrowser, settled } from "../../../ui/test/browser";
+import { launchBrowser, settled } from "../../../ui/test/browser";
 import { MAIL_CODE_CATCH_UP_STATES } from "./MailCodeTools.fixture";
 
 // The shared Code page inside Mail: layout at real widths, the switch-on flow with Core's answers, and recovery.
@@ -17,7 +17,7 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [new URL("./MailboxCode.browser-harness.tsx", import.meta.url).pathname],
     target: "browser",
     format: "iife",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [
       {
         name: "solid-mailbox-code-test",

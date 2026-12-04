@@ -4,7 +4,7 @@ import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
-import { browserTestConditions, launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
 import { HEAD_RUN_ID, HEAD_STATES, type HeadState } from "./head-action.fixture";
 
 let browser: Browser;
@@ -34,7 +34,7 @@ beforeAll(async () => {
     format: "esm",
     splitting: true,
     minify: true,
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [
       {
         name: "solid-code-handle",

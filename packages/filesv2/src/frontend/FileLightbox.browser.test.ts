@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { browserTestConditions, launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 import { pdfFixture } from "../../../ui/test/pdf-fixture";
 
 // Files shows a file large in the Lightbox of @k2b/ui: pictures and videos from a short-lived lease, PDFs from Files'
@@ -24,7 +24,7 @@ const buildHarness = async () => {
     format: "esm",
     splitting: true,
     naming: { entry: "harness.js", chunk: "chunk-[hash].js", asset: "[name]-[hash].[ext]" },
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     define: { "process.env.NODE_ENV": '"production"' },
     plugins: [
       {

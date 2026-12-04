@@ -1,7 +1,6 @@
 import { resolve } from "node:path";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { browserTestConditions } from "../browser";
 import { balanceFixture } from "./balance-flow-fixture";
 
 const root = resolve(import.meta.dir, "../..");
@@ -19,7 +18,7 @@ export async function balanceFlowPage() {
     entrypoints: ["balance-flow-fixture"],
     target: "browser",
     format: "iife",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [
       {
         name: "fixture",

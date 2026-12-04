@@ -1,5 +1,4 @@
 import { readFileSync } from "node:fs";
-import { browserTestConditions } from "../../../ui/test/browser";
 import type { DirectoryView, WorkspaceSnapshot } from "./workspace-state";
 
 const ui = new URL("../../../ui/", import.meta.url).pathname;
@@ -24,7 +23,7 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [new URL("./Pagination.browser-harness.tsx", import.meta.url).pathname],
     target: "browser",
     format: "iife",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [
       {
         name: "solid-upload-panel-test",

@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Locator, Page } from "playwright";
-import { browserTestConditions, launchBrowser, pageErrors } from "../../../../ui/test/browser";
+import { launchBrowser, pageErrors } from "../../../../ui/test/browser";
 
 const ui = `${resolve(import.meta.dir, "../../../../ui")}/`;
 // axe-core comes from @k2b/ui's test tools (loaded as a script below); only its run and its violations are read here
@@ -26,7 +26,7 @@ beforeAll(async () => {
   const build = await Bun.build({
     entrypoints: [resolve(import.meta.dir, "admin-notebooks.browser-harness.tsx")],
     target: "browser",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     format: "esm",
     plugins: [
       {

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { browserTestConditions, launchBrowser, settled } from "../../test/browser";
+import { launchBrowser, settled } from "../../test/browser";
 import type {} from "../../test/choice-slider.browser-harness";
 
 let browser: Browser;
@@ -15,7 +15,7 @@ beforeAll(async () => {
     entrypoints: [resolve(import.meta.dir, "../../test/choice-slider.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [
       {
         name: "choice-slider-dom",

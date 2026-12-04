@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser } from "playwright";
-import { browserTestConditions, launchBrowser } from "../../../../ui/test/browser";
+import { launchBrowser } from "../../../../ui/test/browser";
 import type { ReaderHeadHarnessOptions } from "./MailReaderHead.browser-harness";
 
 // The chip row under the subject with the shipped CSS and font: chip labels clip their overflow, so their line box
@@ -15,7 +15,7 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [new URL("./MailReaderHead.browser-harness.tsx", import.meta.url).pathname],
     target: "browser",
     format: "iife",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [
       {
         name: "solid-reader-head-test",

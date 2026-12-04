@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
 import { z } from "zod";
-import { browserTestConditions, launchBrowser } from "../../../ui/test/browser";
+import { launchBrowser } from "../../../ui/test/browser";
 import { compileCapabilityManifest } from "../capabilities/testing";
 import {
   type CapabilityActionDefinition,
@@ -32,7 +32,7 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [resolve(import.meta.dir, "save-files.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [
       {
         name: "solid-file-saver-test",

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { browserTestConditions, launchBrowser } from "../../../ui/test/browser";
+import { launchBrowser } from "../../../ui/test/browser";
 import type { FolderBatchResult, FolderResult } from "../contracts";
 
 // Crumb truncation, fixed preview heights and keyboard focus need a real layout engine.
@@ -18,7 +18,7 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [new URL("./NewFolderDialog.browser-harness.tsx", import.meta.url).pathname],
     target: "browser",
     format: "iife",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [
       {
         name: "solid-new-folder-test",

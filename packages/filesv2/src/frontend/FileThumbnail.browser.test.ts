@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { browserTestConditions, launchBrowser, settled } from "../../../ui/test/browser";
+import { launchBrowser, settled } from "../../../ui/test/browser";
 
 // Fixed tile boxes, the delayed placeholder and the fade-in need a real layout engine and real image loading.
 const ui = new URL("../../../ui/", import.meta.url).pathname;
@@ -17,7 +17,7 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [new URL("./FileThumbnail.browser-harness.tsx", import.meta.url).pathname],
     target: "browser",
     format: "iife",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [
       {
         name: "solid-file-thumbnail-test",

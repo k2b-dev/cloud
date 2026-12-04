@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, BrowserContext, Page } from "playwright";
-import { browserTestConditions, launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 import { authoringStopNow, authoringStopReasons, authoringStopSaves } from "./authoring-stop.test-fixture";
 
 // Real Assistant CSS, typeface, icons, timeline and continuation. Fictional data, one browser at a time.
@@ -23,7 +23,7 @@ beforeAll(async () => {
     target: "browser",
     format: "esm",
     minify: true,
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
     plugins: [
       {

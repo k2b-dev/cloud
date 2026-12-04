@@ -16,14 +16,6 @@ import { launchBudgetMs, launchHookMs } from "./browser-budget";
 import { ownerlessGuard } from "./ownerless-guard";
 
 /**
- * The conditions of a browser test bundle: Solid's development build, which warns about a memo or an effect made
- * outside any owner. The launcher turns that warning into a page error (`ownerlessGuard`), so `pageErrors` fails the
- * test (follow-up of #5338). Pass them in a harness's `Bun.build`; a build that measures size keeps
- * `["browser", "production"]`.
- */
-export const browserTestConditions = ["browser", "development"];
-
-/**
  * The engine that Playwright tests run in, chosen with `TEST_BROWSER`:
  * `chromium` (the default) or `webkit`, the engine of Safari and of every
  * browser on iOS.

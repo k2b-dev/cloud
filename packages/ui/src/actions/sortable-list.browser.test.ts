@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { browserName, browserTestConditions, launchBrowser, settled } from "../../test/browser";
+import { browserName, launchBrowser, settled } from "../../test/browser";
 import { layoutProblems } from "../../test/layout-check";
 
 const ui = resolve(import.meta.dir, "../..");
@@ -96,7 +96,7 @@ const build = await Bun.build({
   entrypoints: [entry],
   files: { [entry]: source },
   target: "browser",
-  conditions: browserTestConditions,
+  conditions: ["browser"],
   format: "iife",
 });
 if (!build.success) throw new AggregateError(build.logs, "Could not bundle the sortable list fixture.");

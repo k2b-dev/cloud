@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, BrowserContextOptions, Locator, Page } from "playwright";
-import { browserTestConditions, hoverInPlace, launchBrowser, pageErrors, settled } from "../../../../../../ui/test/browser";
+import { hoverInPlace, launchBrowser, pageErrors, settled } from "../../../../../../ui/test/browser";
 import type { VersionSample } from "./version-history.browser-harness";
 
 const ui = `${resolve(import.meta.dir, "../../../../../../ui")}/`;
@@ -39,7 +39,7 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [resolve(import.meta.dir, "version-history.browser-harness.tsx")],
     target: "browser",
     format: "esm",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [
       {
         name: "solid-version-history-test",

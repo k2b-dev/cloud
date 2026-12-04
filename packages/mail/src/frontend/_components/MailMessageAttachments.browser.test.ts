@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { browserTestConditions, launchBrowser, settled } from "../../../../ui/test/browser";
+import { launchBrowser, settled } from "../../../../ui/test/browser";
 import type { MailAttachmentsHarnessAttachment } from "./MailMessageAttachments.browser-harness";
 
 // Type sizes, line clamping, truncation and focus need real layout, so the real attachment list runs in a browser.
@@ -14,7 +14,7 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [new URL("./MailMessageAttachments.browser-harness.tsx", import.meta.url).pathname],
     target: "browser",
     format: "iife",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [
       {
         name: "solid-mail-attachments-test",

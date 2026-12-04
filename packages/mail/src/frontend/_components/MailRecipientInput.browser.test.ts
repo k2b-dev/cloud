@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { browserTestConditions, hoverInPlace, launchBrowser, settled } from "../../../../ui/test/browser";
+import { hoverInPlace, launchBrowser, settled } from "../../../../ui/test/browser";
 import type { MailRecipientHarnessOptions } from "./MailRecipientInput.browser-harness";
 
 // Whether the suggestion list opens at its final size without moving the field is a layout question that only a real
@@ -16,7 +16,7 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [new URL("./MailRecipientInput.browser-harness.tsx", import.meta.url).pathname],
     target: "browser",
     format: "iife",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [
       {
         name: "solid-mail-recipient-test",

@@ -8,7 +8,7 @@ import tailwind from "bun-plugin-tailwind";
 import type { Browser, Request } from "playwright";
 import { createComponent, type JSX } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { browserTestConditions, launchBrowser, pageErrors } from "../../../ui/test/browser";
+import { launchBrowser, pageErrors } from "../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import { APPROVAL_COUNTS_PATH } from "../contracts/approval-paths";
 import type { RailApp } from "./rail-navigation";
@@ -64,7 +64,7 @@ document.querySelector("#stop").onclick = watchAppBadges([endpoint, endpoint]);
 `,
     },
     target: "browser",
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     format: "iife",
   });
   if (!runtime.success) throw new AggregateError(runtime.logs, "Could not bundle the badge lifecycle fixture.");

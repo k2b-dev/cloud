@@ -3,7 +3,7 @@ import { basename, resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
 import { z } from "zod";
-import { browserTestConditions, launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
 import type { CloudResourceRef } from "../../contracts/capabilities";
 import { renderMarkdownSync } from "../../shared/markdown";
@@ -33,7 +33,7 @@ const buildHarness = async (): Promise<{ assets: Map<string, string>; chartEntry
     splitting: true,
     metafile: true,
     naming: { entry: "harness.js", chunk: "chunk-[hash].js" },
-    conditions: browserTestConditions,
+    conditions: ["browser"],
     plugins: [
       {
         name: "solid-view-block-test",
