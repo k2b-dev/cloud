@@ -27,11 +27,14 @@ const SIMPLE_PSEUDO_CLASSES = new Set(
 );
 
 const isNot = (node: Node): node is Pseudo => selectorParser.isPseudo(node) && /^:not$/i.test(node.value);
-const ATTRIBUTE_OPERATORS = new Set([undefined, "=", "~=", "|=", "^=", "$=", "*="]);
+// An attribute selector as written, in full: a plain name, optionally a CSS 3 match against a plain name or a string
+// without backslash, and optionally the modifier ` i`. No namespace, escape, comment or other modifier.
+const NAME = "[a-zA-Z_-][a-zA-Z0-9_-]*";
+const PLAIN_ATTRIBUTE = new RegExp(`^\\[${NAME}(?:[~|^$*]?=(?:${NAME}|"[^"\\\\]*"|'[^'\\\\]*')(?: i)?)?\\]$`);
 
 /** Whether a part of a vendor `any()` is surely read the same by every supported browser and by Blink's `:-webkit-any()`,
- * which takes compound selectors only: a type, class, ID or `*` without namespace, an attribute without namespace
- * whose match is one of CSS 3's (`i` as the only modifier), the pseudo-classes above, `:lang()` of one plain language
+ * which takes compound selectors only: a type, class, ID or `*` without namespace, an attribute written as
+ * {@link PLAIN_ATTRIBUTE} allows, the pseudo-classes above, `:lang()` of one plain language
  * code, and `:is()`, `:where()` or `:not()` of compound selectors of the same. Anything else (a combinator, `:has()`,
  * `:nth-child()`, `:dir()`, `:open`, a namespace, an empty argument, a pseudo-element, the unknown) keeps the vendor copy:
  * `:is()` forgives an argument a browser cannot read and drops it, so it could weigh less or match otherwise. */
@@ -46,11 +49,7 @@ const simple = (node: Node): boolean => {
   if (node.type === "class" || node.type === "id") return true;
   // a namespace prefix (`ns|a`, `*|*`) is written with `|`; the type definitions leave it out for `*`
   if (node.type === "tag" || node.type === "universal") return !String(node).includes("|");
-  if (node.type === "attribute") {
-    // a modifier follows the value after a space; `insensitive` is set for `i` alone
-    const modifier = /\s[a-z]\s*\]$/i.test(String(node).trim());
-    return node.namespace === undefined && ATTRIBUTE_OPERATORS.has(node.operator) && (!modifier || node.insensitive === true);
-  }
+  if (node.type === "attribute") return PLAIN_ATTRIBUTE.test(String(node).trim());
   return false;
 };
 

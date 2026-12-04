@@ -11,7 +11,17 @@ describe("dropVendorAnyCopies", () => {
   test("keeps only the :is() copy of a rule whose arguments are as specific as a class", () => {
     expect(dropVendorAnyCopies(triple(".a,.b"))).toBe(".x:is(.a,.b){color:red}");
     expect(dropVendorAnyCopies(triple("[open],:focus-visible"))).toBe(".x:is([open],:focus-visible){color:red}");
-    for (const args of ["#a,*:hover", ":not(.a)", ":not(.a.b)", "[data-x=y i]", '[a|="v" I],.b', ":lang(ar),.b", ":not(:hover,.a)"])
+    for (const args of [
+      "#a,*:hover",
+      ":not(.a)",
+      ":not(.a.b)",
+      "[data-x=y i]",
+      "[a],.b",
+      '[a="v"],.b',
+      "[a|='v'],.b",
+      ":lang(ar),.b",
+      ":not(:hover,.a)",
+    ])
       expect(dropVendorAnyCopies(triple(args))).toBe(`.x:is(${args}){color:red}`);
     expect(dropVendorAnyCopies(triple("h2,.b"))).toBe(".x:is(h2,.b){color:red}");
     const nested = [":-webkit-any", ":-moz-any", ":is"]
@@ -66,6 +76,12 @@ describe("dropVendorAnyCopies", () => {
       ":lang(zh-Hant),.b",
       ":lang(ar,he),.b",
       "[data-x=y s],.b",
+      '[x="y"s],.b',
+      "[x=y \\73],.b",
+      "[x=y s/**/],.b",
+      '[x="a\\"b"],.b',
+      "[x=y  i],.b",
+      '[a|="v" I],.b',
       "ns|a,.b",
       "*|a,.b",
       "[ns|a],.b",
@@ -139,7 +155,7 @@ test.each([
     const vendor = (text: string) => text.match(/[^{}]*:-(?:webkit|moz)-any\([^{]*\{/g) ?? [];
     const shipped = dropVendorAnyCopies(css);
     // without vendor copies from Bun none may stay; with them at most a third. On 2026-12-04 the production sheets went
-    // from 4132 to 1092 (global) and from 1886 to 346 (v2): copies with a combinator, `:has()` or a tag-only group stay.
+    // from 4132 to 1094 (global) and from 1886 to 348 (v2): copies with a combinator, `:has()` or a tag-only group stay.
     expect(3 * vendor(shipped).length).toBeLessThanOrEqual(vendor(css).length);
     expect(vendor(shipped).filter((rule) => vendorCopyMayGo(rule.slice(0, -1)))).toEqual([]);
   },
