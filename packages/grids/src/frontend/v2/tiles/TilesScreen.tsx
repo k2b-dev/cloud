@@ -1,4 +1,4 @@
-import { Button, Canvas, Empty, FilterBar, type FilterBarViews, Pane, useLocale } from "@k2b/ui/v2";
+import { Button, Canvas, Empty, Failed, FilterBar, type FilterBarViews, Pane, useLocale } from "@k2b/ui/v2";
 import type { ListQuery, ListQueryField, ListQueryState } from "@k2b/ui/v2/list-query";
 import { type JSX, Show } from "solid-js";
 import { viewMessages } from "../views/messages";
@@ -23,6 +23,8 @@ export type TilesScreenProps<F extends Record<string, ListQueryField>, S extends
   more?: string;
   /** Loads the next page in place; the link stays for a new tab. */
   onMore?: () => void;
+  /** The records of the filters could not be read: the failure with its retry stands in place of the tiles. */
+  failed?: { text: string; onRetry: () => void };
   /** Saving the filters and order as the open view, or as a new one. */
   views?: FilterBarViews;
   current?: string;
@@ -64,32 +66,40 @@ export default function TilesScreen<F extends Record<string, ListQueryField>, S 
       }
     >
       <Show
-        when={props.tiles.length > 0}
+        when={props.failed}
+        keyed
         fallback={
-          <Empty
-            icon="layout-grid"
-            text={filtered() ? t().noMatches : t().noRecords}
-            action={filtered() ? undefined : { label: props.table.record, icon: "plus", href: props.newRecord }}
-          />
+          <Show
+            when={props.tiles.length > 0}
+            fallback={
+              <Empty
+                icon="layout-grid"
+                text={filtered() ? t().noMatches : t().noRecords}
+                action={filtered() ? undefined : { label: props.table.record, icon: "plus", href: props.newRecord }}
+              />
+            }
+          >
+            <Canvas label={props.table.name}>
+              <TileGrid tiles={props.tiles} current={props.current} label={props.table.name} />
+            </Canvas>
+            <Show when={props.more}>
+              {(href) => (
+                <Button
+                  href={href()}
+                  onClick={(event) => {
+                    if (!props.onMore) return;
+                    event.preventDefault();
+                    props.onMore();
+                  }}
+                >
+                  {t().moreTiles}
+                </Button>
+              )}
+            </Show>
+          </Show>
         }
       >
-        <Canvas label={props.table.name}>
-          <TileGrid tiles={props.tiles} current={props.current} label={props.table.name} />
-        </Canvas>
-        <Show when={props.more}>
-          {(href) => (
-            <Button
-              href={href()}
-              onClick={(event) => {
-                if (!props.onMore) return;
-                event.preventDefault();
-                props.onMore();
-              }}
-            >
-              {t().moreTiles}
-            </Button>
-          )}
-        </Show>
+        {(failed) => <Failed text={failed.text} onRetry={failed.onRetry} />}
       </Show>
     </Pane>
   );

@@ -134,10 +134,11 @@ export const listTable = (t: Table) => viewTable(t, [t], 0, false);
 
 /**
  * A view's query as the table reads it now: its list query parses the text and drops filters, orders and groups on
- * fields that went, so the canonical text it writes back holds only what still fits.
+ * fields that went, so the canonical text it writes back holds only what still fits. A view holds no full-text search
+ * (`q`): its pages show no search field, and a search must never filter out of sight.
  */
 export const canonical = (t: Table, query: string | undefined) => {
-  const list = tableQuery("", listTable(t), "en");
+  const list = tableQuery("", listTable(t), "en", {}, { search: false });
   const { state, issues } = list.parse(query ?? "");
   return { text: list.serialize({ ...state, view: undefined }).toString(), state, issues };
 };

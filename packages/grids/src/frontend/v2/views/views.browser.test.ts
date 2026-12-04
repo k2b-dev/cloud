@@ -93,6 +93,65 @@ describe("a real table's views", () => {
     }
   }, 60_000);
 
+  test("a full-text search in the address filters nothing, as the view shows no search field", async () => {
+    const { context, tab, errors } = await open(wide, "/app/grids/v2/werkstatt/ersatzteile/view-tiles?variant=search");
+    try {
+      const asked: unknown[] = [];
+      const answer = { rows: PART_ROWS, total: 642, matching: PART_ROWS.length, groups: [], titles: {}, people: {} };
+      await tab.route("**/api/grids/v2/bases/**", (route) => {
+        asked.push(route.request().postDataJSON());
+        return route.fulfill({ json: answer });
+      });
+      await tab.locator("[data-k2-canvas] .gk-grid .gk-card").first().waitFor();
+      // the view's own filter, and no "Zurücksetzen": the address's `q` is no part of the state
+      expect(await tab.getByText("Zurücksetzen").count()).toBe(0);
+      const read = tab.waitForRequest("**/api/grids/v2/bases/**");
+      await tab.getByRole("button", { name: "Filter Lagerort entfernen" }).click();
+      await read;
+      await tab.waitForFunction(() => !new URLSearchParams(location.search).has("lagerort"));
+      expect(asked.length).toBe(1);
+      expect(asked[0]).not.toHaveProperty("search");
+      expect(new URLSearchParams(new URL(tab.url()).search).has("q")).toBe(false);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a filter whose records could not be read shows the failure and its retry, not the tiles of the filter before", async () => {
+    const { context, tab, errors } = await open(wide, "/app/grids/v2/werkstatt/ersatzteile/view-tiles");
+    try {
+      let down = true;
+      const answer = { rows: PART_ROWS.slice(0, 3), total: 642, matching: 642, groups: [], titles: {}, people: {} };
+      await tab.route("**/api/grids/v2/bases/**", (route) =>
+        down ? route.fulfill({ status: 500, json: { message: "down" } }) : route.fulfill({ json: answer }),
+      );
+      const cards = tab.locator("[data-k2-canvas] .gk-grid .gk-card");
+      await cards.first().waitFor();
+      expect(words(await tab.locator(".gw-count").first().textContent())).toBe("8 von 642");
+      // the last filter removed while the base cannot be read: the chip goes, and so do the 8 tiles of "Regal B"
+      await tab.getByRole("button", { name: "Filter Lagerort entfernen" }).click();
+      const failed = tab.locator('[data-k2-part="Failed"]');
+      await failed.waitFor();
+      expect(words(await failed.innerText())).toContain("Die Datensätze ließen sich nicht laden");
+      expect(await cards.count()).toBe(0);
+      expect(await tab.locator(".gw-count").count()).toBe(0);
+      expect(await tab.getByRole("button", { name: "Filter Lagerort entfernen" }).count()).toBe(0);
+      // the order stays where it was
+      expect(await tab.locator('.k2-pane [data-slot="status"] .gw-tool').count()).toBe(1);
+      // again, once the base answers: the records of the state that shows, with their count
+      down = false;
+      await failed.getByRole("button").click();
+      await cards.first().waitFor();
+      expect(await cards.count()).toBe(3);
+      expect(await failed.count()).toBe(0);
+      expect(words(await tab.locator(".gw-count").first().textContent())).toBe("642");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("tiles without a filter keep “+ Filter” in the head's row, with one line under the head", async () => {
     const { context, tab, errors } = await open(wide, "/app/grids/v2/werkstatt/ersatzteile/view-tiles?variant=quiet");
     try {

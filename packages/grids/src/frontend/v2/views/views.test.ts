@@ -27,7 +27,7 @@ const parts: Table = {
 
 describe("a table's list query", () => {
   test("a stored view reads with the table's own list query, the same address contract as the table page", () => {
-    const query = "lagerort=Regal%20B,Keller%252C%20hinten&preis=10..25.5&lieferung=2026-12-01..2026-12-07&q=Kette&sort=name.asc";
+    const query = "lagerort=Regal%20B,Keller%252C%20hinten&preis=10..25.5&lieferung=2026-12-01..2026-12-07&sort=name.asc";
     expect(canonical(parts, query).issues).toEqual([]);
     expect(viewQuery(parts, { query })).toEqual({
       filters: [
@@ -35,9 +35,16 @@ describe("a table's list query", () => {
         { field: "lagerort", in: ["Regal B", "Keller, hinten"] },
         { field: "lieferung", min: "2026-12-01", max: "2026-12-07" },
       ],
-      search: "Kette",
       sort: { field: "name", direction: "asc" },
     });
+  });
+
+  test("a view holds no full-text search: its pages show no search field, and a search never filters out of sight", () => {
+    // the table has a search (`rules.search`), the view's list query still reads no `q`
+    const { text, state } = canonical(parts, "lagerort=Regal%20B&q=Kette&sort=name.asc");
+    expect(state.search).toBeUndefined();
+    expect(text).toBe("lagerort=Regal+B&sort=name.asc");
+    expect(viewQuery(parts, { query: "q=Kette" })).toEqual({ sort: { field: "id", direction: "desc" } });
   });
 
   test("a stored query keeps only what still fits the table, in one canonical text", () => {

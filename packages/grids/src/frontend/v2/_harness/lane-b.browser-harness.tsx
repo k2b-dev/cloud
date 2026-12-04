@@ -223,9 +223,16 @@ const RealTilesPage = () => {
         { id: "2", name: "Liste", kind: "table", count: 642 },
       ]}
       view="1"
-      // `quiet`: a view that saves no filter, so all 642 records match and the head holds "+ Filter" in its row
+      // `quiet`: a view that saves no filter, so all 642 records match and the head holds "+ Filter" in its row;
+      // `search`: an address with a full-text search, which a view has no field for
       viewQuery={variant === "quiet" ? "sort=name.asc" : "lagerort=Regal+B&sort=name.asc"}
-      query={variant === "quiet" ? "sort=name.asc" : "lagerort=Regal+B&sort=name.asc"}
+      query={
+        variant === "quiet"
+          ? "sort=name.asc"
+          : variant === "search"
+            ? "lagerort=Regal+B&q=Kette&sort=name.asc"
+            : "lagerort=Regal+B&sort=name.asc"
+      }
       kind="tiles"
       writable
       tiles={{

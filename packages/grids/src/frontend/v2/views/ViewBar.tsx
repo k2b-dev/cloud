@@ -49,22 +49,25 @@ export function ViewTools(props: ViewToolsProps) {
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
   return (
     <>
-      <Show when={props.count}>
-        {(count) => (
-          <Canvas label={t().count}>
-            <span class="gw-tool">
-              <span class="gw-count">
-                <Show when={count().shown !== count().total} fallback={number(count().total)}>
-                  <b>{number(count().shown)}</b> {t().ofTotal({ total: number(count().total) })}
-                </Show>
-              </span>
-              <Show when={props.order}>
-                <span class="gw-sep" aria-hidden="true" />
-                {props.order}
-              </Show>
-            </span>
-          </Canvas>
-        )}
+      {/* the order stays where the count is not known (a state that could not be read) */}
+      <Show when={props.count || props.order}>
+        <Canvas label={t().count}>
+          <span class="gw-tool">
+            <Show when={props.count}>
+              {(count) => (
+                <span class="gw-count">
+                  <Show when={count().shown !== count().total} fallback={number(count().total)}>
+                    <b>{number(count().shown)}</b> {t().ofTotal({ total: number(count().total) })}
+                  </Show>
+                </span>
+              )}
+            </Show>
+            <Show when={props.count && props.order}>
+              <span class="gw-sep" aria-hidden="true" />
+            </Show>
+            {props.order}
+          </span>
+        </Canvas>
       </Show>
       <Show when={props.kind}>
         {(kind) => (

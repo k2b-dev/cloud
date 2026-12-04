@@ -91,7 +91,8 @@ export async function resolveView<E extends AuthContext>(c: Context<E>): Promise
   const kind = wanted === "calendar" && !display.calendar.start ? "table" : wanted;
   const writable = hasPermission(base.data.permission, "write");
   const shown = viewTable(table, engine.data.schema.tables, engine.data.schema.version, writable);
-  const list = tableQuery(baseId, shown, locale);
+  // no full-text search: a view's pages show no search field, so `q` filters nothing out of sight
+  const list = tableQuery(baseId, shown, locale, {}, { search: false });
   const viewQuery = view?.config.query ?? "";
   // An address that holds the state (`stand=eigen`, or filters of its own) shows it, also emptied; one that names only
   // the view opens the view's query, and the page then writes that query into the address (ViewScreen). The state keeps
