@@ -27,7 +27,7 @@ import { acknowledgeChanges, publishStoreChanges } from "./change-delivery";
 import { CHANGE_BATCH, deliverChanges, startV2Changes, stopV2Changes, sweepPage } from "./changes";
 import { people } from "./people";
 import { attemptObject, PlatformHost } from "./platform-store";
-import { createRecord, deleteRecord, getRecord, recordPage, updateRecord } from "./records";
+import { createRecord, deleteRecord, getRecord, recordPage, recordTitles, updateRecord } from "./records";
 import { addTable, changeFields, previewFields, removeTable, renameTable, setGroups, tableConfig } from "./tables";
 import { installPurgeGuard } from "./trash-contracts";
 
@@ -1217,6 +1217,155 @@ describe("Grids v2 base directory", () => {
     }
     expect((await deleteBase(id, anna.caller)).ok).toBe(true);
   });
+
+  baseTest(
+    "records with long titles: the base home and a page that points to them read, each title cut to what a title holds",
+    async () => {
+      const created = await createBase({ name: "Lange Titel" }, anna.caller);
+      if (!created.ok) throw new Error(created.error.message);
+      const id = created.data.id;
+      const must = <T>(result: { ok: true; data: T } | { ok: false; error: { message: string } }): T => {
+        if (!result.ok) throw new Error(result.error.message);
+        return result.data;
+      };
+      let version = must(await addTable(id, { version: created.data.schemaVersion, name: "Notizen" }, anna.caller)).schemaVersion;
+      version = must(await addTable(id, { version, name: "Aufgaben" }, anna.caller)).schemaVersion;
+      version = must(
+        await changeFields(id, "notizen", { version, fields: [{ id: "titel", name: "Titel", type: "text", required: true }] }, anna.caller),
+      ).schemaVersion;
+      must(
+        await changeFields(
+          id,
+          "aufgaben",
+          { version, fields: [{ id: "notiz", name: "Notiz", type: "reference", table: "Notizen" }] },
+          anna.caller,
+        ),
+      );
+      // Five titles of 215 KiB each: whole, the base's latest writes and a page of their references are more than one
+      // answer may hold (1 MiB), as the base GR-UI met in #5463.
+      const long = (n: number) => `Notiz ${n} `.padEnd(215 * 1024, "x");
+      const notes = [];
+      for (const n of [1, 2, 3, 4, 5]) notes.push(must(await createRecord(id, "notizen", { titel: long(n) }, anna.caller)).record);
+      for (const note of notes) must(await createRecord(id, "aufgaben", { notiz: Number(note.id) }, anna.caller));
+      // the five latest writes of the base are the notes again, each with its long title
+      for (const [i, note] of notes.entries())
+        must(
+          await updateRecord(
+            id,
+            "notizen",
+            String(note.id),
+            { revision: Number(note.revision), values: { titel: long(11 + i) } },
+            anna.caller,
+          ),
+        );
+
+      // the base home names its latest writes, each by its title cut to 500 characters
+      const base = must(await getBase(id, anna.caller));
+      expect(base.activity.map((write) => [write.table, write.title?.length, write.title?.slice(0, 8)])).toEqual([
+        ["notizen", 500, "Notiz 15"],
+        ["notizen", 500, "Notiz 14"],
+        ["notizen", 500, "Notiz 13"],
+        ["notizen", 500, "Notiz 12"],
+        ["notizen", 500, "Notiz 11"],
+      ]);
+      // the table page reads, and its references are named by their cut titles
+      const page = must(await recordPage(id, "aufgaben", {}, anna.caller));
+      expect(
+        Object.entries(page.titles.notiz ?? {})
+          .sort(([a], [b]) => Number(a) - Number(b))
+          .map(([, title]) => [title.length, title.slice(0, 8)]),
+      ).toEqual([
+        [500, "Notiz 11"],
+        [500, "Notiz 12"],
+        [500, "Notiz 13"],
+        [500, "Notiz 14"],
+        [500, "Notiz 15"],
+      ]);
+      // a reference picker reads only the titles, cut, where it read whole records before
+      const offered = must(await recordTitles(id, "notizen", { search: "notiz 1", limit: 50 }, anna.caller));
+      expect(offered.items.map((item) => [String(item.title).length, String(item.title).slice(0, 8)])).toEqual([
+        [500, "Notiz 11"],
+        [500, "Notiz 12"],
+        [500, "Notiz 13"],
+        [500, "Notiz 14"],
+        [500, "Notiz 15"],
+      ]);
+      expect((await deleteBase(id, anna.caller)).ok).toBe(true);
+    },
+  );
+
+  baseTest(
+    "many long titles: a page grouped by a reference, a long page and a picker take only the titles one answer holds",
+    async () => {
+      const created = await createBase({ name: "Viele Titel" }, anna.caller);
+      if (!created.ok) throw new Error(created.error.message);
+      const id = created.data.id;
+      const must = <T>(result: { ok: true; data: T } | { ok: false; error: { message: string } }): T => {
+        if (!result.ok) throw new Error(result.error.message);
+        return result.data;
+      };
+      let version = must(await addTable(id, { version: created.data.schemaVersion, name: "Notizen" }, anna.caller)).schemaVersion;
+      version = must(await addTable(id, { version, name: "Aufgaben" }, anna.caller)).schemaVersion;
+      version = must(
+        await changeFields(id, "notizen", { version, fields: [{ id: "titel", name: "Titel", type: "text", required: true }] }, anna.caller),
+      ).schemaVersion;
+      must(
+        await changeFields(
+          id,
+          "aufgaben",
+          { version, fields: [{ id: "notiz", name: "Notiz", type: "reference", table: "Notizen" }] },
+          anna.caller,
+        ),
+      );
+      // 400 notes whose titles are 500 times "<", which rsql writes as six bytes each: their cut titles alone are
+      // about 1.2 MB, more than one answer holds (1 MiB), and one task points to each note
+      const COUNT = 400;
+      const batch = async (n: number, write: (i: number) => Promise<unknown>) => {
+        for (let from = 0; from < n; from += 50)
+          await Promise.all(Array.from({ length: Math.min(50, n - from) }, (_, i) => write(from + i)));
+      };
+      const notes: number[] = [];
+      await batch(COUNT, async (i) => {
+        notes[i] = Number(
+          must(await createRecord(id, "notizen", { titel: `${String(i).padStart(3, "0")}${"<".repeat(600)}` }, anna.caller)).record.id,
+        );
+      });
+      await batch(COUNT, async (i) => must(await createRecord(id, "aufgaben", { notiz: notes[i]! }, anna.caller)));
+      const named = (page: { titles: Record<string, Record<string, string>> }) => Object.entries(page.titles.notiz ?? {});
+
+      // grouped by the reference: every group's key may want its title, the page's one row first
+      const grouped = must(await recordPage(id, "aufgaben", { group: "notiz", limit: 1 }, anna.caller));
+      expect(grouped.groups.length).toBe(COUNT);
+      const row = String(grouped.rows[0]?.notiz);
+      expect(named(grouped).length).toBeGreaterThan(0);
+      expect(named(grouped).length).toBeLessThan(COUNT);
+      expect(grouped.titles.notiz?.[row]?.length).toBe(500);
+      // a long page without groups: its rows' titles, as many as the answer holds
+      const long = must(await recordPage(id, "aufgaben", { limit: 1000 }, anna.caller));
+      expect(long.rows.length).toBe(COUNT);
+      expect(named(long).length).toBeGreaterThan(0);
+      expect(named(long).length).toBeLessThan(COUNT);
+      expect(named(long).every(([, title]) => title.length === 500)).toBe(true);
+      // a picker: the titles in their order, as many as the answer holds
+      const offered = must(await recordTitles(id, "notizen", { limit: 1000 }, anna.caller)).items;
+      expect(offered.length).toBeGreaterThan(0);
+      expect(offered.length).toBeLessThan(COUNT);
+      expect(offered.slice(0, 2).map((item) => String(item.title).slice(0, 4))).toEqual(["000<", "001<"]);
+      // Postgres per picker search: the same statements for one title as for as many as the answer holds
+      const meter = await meterSql();
+      try {
+        const count = async (work: () => Promise<unknown>) => (await meter.during(work)).length;
+        const few = await count(() => recordTitles(id, "notizen", { search: "001", limit: 5 }, anna.caller));
+        const many = await count(() => recordTitles(id, "notizen", { limit: 1000 }, anna.caller));
+        expect(few).toBeGreaterThan(0);
+        expect(many).toBe(few);
+      } finally {
+        await meter.close();
+      }
+      expect((await deleteBase(id, anna.caller)).ok).toBe(true);
+    },
+    120_000,
+  );
 
   baseTest("records over the API: a read-only key queries, an empty record is made, a value of the wrong kind is a 400", async () => {
     const created = await createBase({ name: "Über die API" }, anna.caller);
