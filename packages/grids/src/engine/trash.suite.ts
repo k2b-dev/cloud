@@ -3,6 +3,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { GridsBase, importBase } from "./base";
 import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
 import type { BaseSchema } from "./model";
+import { tablePage } from "./page";
 import { applySchema, previewSchema, retire } from "./schema-change";
 import { GridsDbError, type Host } from "./store";
 
@@ -105,7 +106,7 @@ export function trashSuite(host: Host) {
       const original = (await base.get("parent", id))!;
       await base.delete(ben, "parent", id, { expectRevision: 0 });
       expect(await base.get("parent", id)).toBeNull();
-      expect(await base.list(anna, "parent", { search: "Needle" })).toEqual([]);
+      expect((await tablePage(base, "parent", { search: "Needle" })).rows).toEqual([]);
       expect(await base.tx(anna, [{ sql: "SELECT count(*) AS n FROM parent", mode: "query" }])).toMatchObject([{ data: [{ n: 0 }] }]);
       const trashed = (await base.getTrashed("parent", id))!;
       expect(trashed.record).toEqual({ ...original, revision: 1 });
@@ -122,7 +123,7 @@ export function trashSuite(host: Host) {
         updated_by: anna.id,
       });
       expect(await base.getTrashed("parent", id)).toBeNull();
-      expect(await base.list(anna, "parent", { search: "Needle" })).toHaveLength(1);
+      expect((await tablePage(base, "parent", { search: "Needle" })).rows).toHaveLength(1);
       const history = await base.audit("parent", id);
       expect(history.map((r) => r.op)).toEqual(["insert", "delete", "insert"]);
       expect(JSON.parse(String(history[1]!.after))._trash).toEqual(trashed.deletion);

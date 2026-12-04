@@ -195,8 +195,9 @@ for (const which of ["short", "long"] as const)
         const lines = [...new Set(found.deeds.map((deed) => deed.top))];
         expect(lines.length).toBe(2);
         for (const top of lines) expect(found.deeds.filter((deed) => deed.top === top).length).toBe(2);
-        // the second column starts at one place on both lines
+        // the second column starts at one place on both lines, one gap after the wider deed of the first column
         expect(found.deeds[1]!.left).toBe(found.deeds[3]!.left);
+        expect(Math.abs(found.deeds[1]!.left - Math.max(found.deeds[0]!.right, found.deeds[2]!.right) - 16)).toBeLessThanOrEqual(1);
         expect(found.page).toBe(0);
       },
       which,

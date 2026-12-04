@@ -40,7 +40,7 @@ import {
 import { compute, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, readTime, stored, type Table } from "./model";
 import { type OwnOperation, ownStatement } from "./own";
-import { parseSchema } from "./schema";
+import { checkSchemaGrowth, checkTypeChangeCapacity, parseSchema } from "./schema";
 import { type BaseStore, GRIDS_QUERY_BYTES, GridsDbError, type Host, type Statement } from "./store";
 import { decodeTrash, type TrashedRow, trashFileRefs, trashInstallGuard, trashTables } from "./trash";
 
@@ -75,6 +75,8 @@ const NOW = "(SELECT now FROM grids_context WHERE id = 1)";
 // Default page size and the platform's pagination cap (paginate()).
 const PAGE = 100;
 const PAGE_MAX = 1000;
+const TRASH_READ =
+  "SELECT json_object('table_name', table_name, 'row_id', row_id, 'deletion_id', deletion_id, 'deleted_at', deleted_at, 'deleted_by', deleted_by, 'revision', revision, 'record', record) AS entry FROM grids_trash";
 const ACTOR = "(SELECT actor FROM grids_context WHERE id = 1)";
 
 /** Grids-side write path: compute formulas exactly, then let the base enforce every rule. */
@@ -87,6 +89,7 @@ export class GridsBase {
 
   static async create(host: Host, name: string, schema: BaseSchema, clock: () => string) {
     const checked = parseSchema(schema);
+    checkSchemaGrowth(checked);
     const store = await host.create(name);
     // A fresh object is not published yet. rsql accepts at most 100 statements per turn;
     // format/schema are the final marker, so an interrupted bootstrap never opens as a usable base.
@@ -95,7 +98,7 @@ export class GridsBase {
     return new GridsBase(store, checked, clock);
   }
 
-  /** Open an existing base: its schema is read from the file and checked like any schema from outside. */
+  /** Open an existing base, including schemas accepted before the current growth limit. */
   static async open(store: BaseStore, clock: () => string) {
     const [row] = await store.query(
       "SELECT value, (SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name IN ('grids_context_schema', 'grids_context_retired')) = 2 AS guarded, (SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name GLOB 'grids_*_record_id') AS identities, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'retired') AS retired, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'files' AND value = '3') AS files, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'trash' AND value = '3') AS trash, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'trashed') AS trashed FROM grids_meta WHERE key = 'schema'",
@@ -501,9 +504,16 @@ export class GridsBase {
   }
 
   async get(table: string, id: number): Promise<Row | null> {
-    const [row] = await this.store.query(`${this.selectSql(table)} WHERE r.id = ?`, [id]);
-    if (!row) return null;
     const t = this.table(table);
+    // rsql divides its SQLite value budget by the result column count. One JSON column keeps a readable
+    // record's budget independent of its table width; the store still bounds the complete response.
+    const columns = [...storedColumns(t), ...t.fields.filter((f) => f.type === "refsum" || readTime(t, f)).map((f) => f.name)];
+    const object = columns.map((name) => `'${name}', r.${q(name)}`).join(", ");
+    const [result] = await this.store.query(`SELECT json_object(${object}) AS record FROM (${this.selectSql(table)}) r WHERE r.id = ?`, [
+      id,
+    ]);
+    if (!result) return null;
+    const row: Row = JSON.parse(String(result.record));
     for (const f of t.fields) {
       if (jsonField(f)) row[f.name] = JSON.parse(row[f.name] as string);
       else if (f.type === "boolean" && row[f.name] !== null) row[f.name] = row[f.name] === 1;
@@ -595,8 +605,8 @@ export class GridsBase {
 
   async getTrashed(table: string, id: number): Promise<TrashedRow | null> {
     this.table(table);
-    const [row] = await this.store.query("SELECT * FROM grids_trash WHERE table_name = ? AND row_id = ?", [table, id]);
-    return row ? decodeTrash(row, this.schema) : null;
+    const [row] = await this.store.query(`${TRASH_READ} WHERE table_name = ? AND row_id = ?`, [table, id]);
+    return row ? decodeTrash(JSON.parse(String(row.entry)), this.schema) : null;
   }
 
   async listTrashed(table: string, opts: { after?: number; limit?: number } = {}): Promise<TrashedRow[]> {
@@ -605,9 +615,9 @@ export class GridsBase {
     const limit = opts.limit ?? PAGE;
     if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > PAGE_MAX)
       throw new GridsDbError("invalid trash page", "range");
-    return (
-      await this.store.query("SELECT * FROM grids_trash WHERE table_name = ? AND row_id > ? ORDER BY row_id LIMIT ?", [table, after, limit])
-    ).map((row) => decodeTrash(row, this.schema));
+    return (await this.store.query(`${TRASH_READ} WHERE table_name = ? AND row_id > ? ORDER BY row_id LIMIT ?`, [table, after, limit])).map(
+      (row) => decodeTrash(JSON.parse(String(row.entry)), this.schema),
+    );
   }
 
   /** Restore a draft through today's input/formula/rule guards, preserving its original identity and creation stamps. */
@@ -687,43 +697,25 @@ export class GridsBase {
     return this.insert(actor, table, { ...inputs, ...patch, reverses_id: id });
   }
 
-  /** One page in id order. The page size follows the platform's pagination cap. */
-  async list(_actor: Actor, table: string, opts: { search?: string; limit?: number; after?: number } = {}) {
-    const asked = opts.limit !== undefined && Number.isFinite(opts.limit) ? Math.trunc(opts.limit) : PAGE;
-    const limit = Math.min(Math.max(1, asked), PAGE_MAX);
-    const where: string[] = [];
-    const params: (string | number)[] = [];
-    // Keyset cursor: the next page starts after the last id of the previous one.
-    if (opts.after !== undefined) {
-      if (!Number.isSafeInteger(opts.after) || opts.after < 0) throw new GridsDbError("after is not a record id", "range");
-      where.push("r.id > ?");
-      params.push(opts.after);
-    }
-    if (opts.search) {
-      where.push(`r.id IN (SELECT rowid FROM ${q(`${table}_search`)} WHERE ${q(`${table}_search`)} MATCH ?)`);
-      params.push(opts.search);
-    }
-    const sql = `${this.selectSql(table)}${where.length ? ` WHERE ${where.join(" AND ")}` : ""} ORDER BY r.id LIMIT ?`;
-    try {
-      return await this.store.query(sql, [...params, limit]);
-    } catch (e) {
-      if (opts.search && e instanceof GridsDbError && e.code === "sql") throw new GridsDbError(e.message, "search");
-      throw e;
-    }
-  }
-
-  /** Stored snapshots, oldest first; the cursor is exclusive. Uses grids_audit_row, bounded by the platform page cap. */
-  async audit(table: string, id: number, opts: { after?: number; limit?: number } = {}) {
-    const after = opts.after ?? 0;
+  /** Stored snapshots in either direction with an exclusive cursor, using grids_audit_row and the platform page cap. */
+  async audit(table: string, id: number, opts: { after?: number; before?: number; order?: "oldest" | "newest"; limit?: number } = {}) {
+    const newest = opts.order === "newest";
+    const cursor = newest ? opts.before : (opts.after ?? 0);
     const limit = opts.limit ?? PAGE;
-    if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > PAGE_MAX)
+    if (
+      (newest ? opts.after !== undefined : opts.before !== undefined) ||
+      (cursor !== undefined && (!Number.isSafeInteger(cursor) || cursor < (newest ? 1 : 0))) ||
+      !Number.isSafeInteger(limit) ||
+      limit < 1 ||
+      limit > PAGE_MAX
+    )
       throw new GridsDbError("invalid history page", "range");
-    return this.store.query(`SELECT * FROM grids_audit WHERE table_name = ? AND row_id = ? AND id > ? ORDER BY id LIMIT ?`, [
-      table,
-      id,
-      after,
-      limit,
-    ]);
+    const object = ["id", "at", "actor", "table_name", "row_id", "op", "before", "after"].map((name) => `'${name}', ${q(name)}`).join(", ");
+    const rows = await this.store.query(
+      `SELECT json_object(${object}) AS entry FROM grids_audit WHERE table_name = ? AND row_id = ?${cursor === undefined ? "" : ` AND id ${newest ? "<" : ">"} ?`} ORDER BY id ${newest ? "DESC" : "ASC"} LIMIT ?`,
+      [table, id, ...(cursor === undefined ? [] : [cursor]), limit],
+    );
+    return rows.map((row): Row => JSON.parse(String(row.entry)));
   }
 }
 
@@ -847,6 +839,7 @@ const read = async (base: GridsBase, sql: string) => (await base.store.transacti
 
 /** The schema after a change, checked like any schema from outside. */
 function nextSchemaFor(base: GridsBase, step: ChangeType): BaseSchema {
+  checkTypeChangeCapacity(base.table(step.table));
   const t = base.table(step.table);
   const from = t.fields.find((f) => f.name === step.field);
   if (!from || from.type !== "text") throw new GridsDbError("only a text field changes to a number", "schema");
@@ -1060,6 +1053,7 @@ export async function rebuildImport(
       );
       if (meta.format !== "1") throw new GridsDbError("unknown base format", "import");
       schema = parseSchema(JSON.parse(meta.schema ?? "null"));
+      checkSchemaGrowth(schema);
     } catch (e) {
       if (e instanceof GridsDbError) throw e;
       throw new GridsDbError(`invalid base metadata: ${(e as Error).message}`, "import");
