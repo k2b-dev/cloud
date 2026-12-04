@@ -7,6 +7,7 @@
 
 import type { EditorView } from "@codemirror/view";
 import { tableAround } from "@k2b/editor";
+import { text } from "@k2b/stdlib";
 import { images } from "@k2b/stdlib/browser";
 import { apiClient } from "../../../../api/client";
 
@@ -72,8 +73,6 @@ export {
   extractAttachmentId,
   extractAttachmentIds,
 } from "../../../lib/editor/attachment-url";
-
-import { formatBytes as sharedFormatBytes } from "@k2b/cloud/shared";
 
 export type AttachmentRef = {
   id: string;
@@ -147,5 +146,5 @@ export const uploadAndInsert = async (view: EditorView, notebookId: string, file
   insertAttachment(view, att);
 };
 
-/** Re-exported for existing callers; the implementation is shared. */
-export const formatBytes = (bytes: number): string => sharedFormatBytes(bytes);
+/** A size in the locale of the request, in decimal units ("1,83 MB" in German), from stdlib. */
+export const formatBytes = (bytes: number, locale: string): string => text.pprintBytes(bytes, { mode: "si", locale });

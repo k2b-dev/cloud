@@ -133,7 +133,21 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
     await applySchema(
       engine,
       { id: "account:fixture" },
-      { version: 1, tables: [entries, { name: "notes", label: "Notizen", fields: [{ name: "title", type: "text" }], rules: {} }] },
+      {
+        version: 1,
+        tables: [
+          entries,
+          {
+            name: "notes",
+            label: "Notizen",
+            fields: [
+              { name: "title", type: "text" },
+              { name: "body", type: "longtext" },
+            ],
+            rules: {},
+          },
+        ],
+      },
       { expectVersion: made.schemaVersion, backupName: "v2" },
     );
     for (const [principal, permission] of [
@@ -268,6 +282,19 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
         .number,
     ).toBe("N-0002");
     expect(must(await getRecord(id, "entries", record, manager)).record.number).toBe("N-0001");
+  });
+
+  finalTest("Read can retrieve history snapshots larger than 512 KiB, oldest and newest first", async () => {
+    const id = await base();
+    const body = "x".repeat(540 * 1024);
+    const row = must(await createRecord(id, "notes", { title: "Large note", body }, manager)).record;
+    const record = idOf(row);
+    const first = must(await recordHistory(id, "notes", record, { limit: 1 }, reader));
+    expect(first.entries[0]!.after?.body).toBe(body);
+    must(await updateRecord(id, "notes", record, { revision: 0, values: { body: "short" } }, manager));
+    const last = must(await recordHistory(id, "notes", record, { order: "newest", limit: 1 }, reader));
+    expect(last.entries[0]!.before?.body).toBe(body);
+    expect(last.entries[0]!.after?.body).toBe("short");
   });
 
   finalTest("history uses an exclusive bounded cursor, remains after deletion and resolves a page of names once", async () => {

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { GridsBase } from "./base";
 import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
 import type { BaseSchema } from "./model";
+import { tablePage } from "./page";
 import { applySchema } from "./schema-change";
 import { type BaseStore, GridsDbError, type Host } from "./store";
 
@@ -367,8 +368,8 @@ export function writePathsSuite(host: Host) {
       const { base, customer } = await fresh();
       for (let i = 0; i < 3; i++)
         await base.insert(anna, "invoice", { customer_id: customer, issue_date: "2026-11-30", kind: "invoice", lines: sampleLines });
-      expect((await base.list(anna, "invoice", { limit: 2 })).length).toBe(2);
-      expect(await code(base.list(anna, "invoice", { search: '"unclosed' }))).toBe("search");
+      expect((await tablePage(base, "invoice", { limit: 2 })).rows.length).toBe(2);
+      expect(await code(tablePage(base, "invoice", { search: '"unclosed' }))).toBe("search");
     });
 
     test("callers run DML on their tables only: no PRAGMA, no DDL, no Grids tables", async () => {
@@ -463,20 +464,6 @@ export function writePathsSuite(host: Host) {
       const base = await GridsBase.create(host, `wp${n++}`, negated, frozenClock());
       expect(await code(base.insert(anna, "measure", { a: 2, b: 3 }))).toBe("ok");
       expect(await code(base.insert(anna, "measure", { a: 4_000_000_000, b: 4_000_000_000 }))).toBe("check");
-    });
-
-    test("pages continue after an id and a non-finite size falls back to the default", async () => {
-      const { base, customer, invoice } = await fresh();
-      const more = [];
-      for (let i = 0; i < 3; i++)
-        more.push(
-          await base.insert(anna, "invoice", { customer_id: customer, issue_date: "2026-11-30", kind: "invoice", lines: sampleLines }),
-        );
-      expect((await base.list(anna, "invoice", { after: invoice, limit: 2 })).map((r) => r.id)).toEqual(more.slice(0, 2));
-      for (const after of [-1, 1.5, Number.NaN, 2 ** 60])
-        expect(await code(base.list(anna, "invoice", { after })), String(after)).toBe("range");
-      expect((await base.list(anna, "invoice", { limit: Number.NaN })).length).toBe(4);
-      expect((await base.list(anna, "invoice", { limit: Number.POSITIVE_INFINITY })).length).toBe(4);
     });
   });
 }

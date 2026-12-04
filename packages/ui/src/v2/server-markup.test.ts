@@ -301,8 +301,9 @@ test("Reactions sends its chips, counts, pressed state and add button, without a
   expect(markup).toContain('role="group" aria-label="Reactions"');
   expect(markup).toContain('aria-pressed="true"');
   expect(markup).toContain('aria-pressed="false"');
-  expect(markup).toContain('class="k2-reaction-count">3');
-  expect(markup).toContain('class="k2-reaction-count">12');
+  // each count carries the room of its figures, so a live count with as many figures keeps its chip's width
+  expect(markup).toMatch(/class="k2-reaction-count" style="--k2-digits:\s?1;?">3</);
+  expect(markup).toMatch(/class="k2-reaction-count" style="--k2-digits:\s?2;?">12</);
   expect(markup).toContain('aria-label="Add reaction"');
   expect(markup).not.toContain('data-k2-part="EmojiPicker"');
 });

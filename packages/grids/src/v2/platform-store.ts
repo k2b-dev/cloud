@@ -2,6 +2,8 @@ import { connectRsql, RsqlTransportError } from "@k2b/cloud/services/rsql";
 import { unwrap } from "../engine/rsql-store";
 import { currentBackup } from "../engine/schema-change";
 import { type BaseStore, GRIDS_QUERY_BYTES, GridsDbError, type Host, type Result, type Statement } from "../engine/store";
+import { tableLifetimes } from "../engine/table-lifetimes";
+import type { ContentObjectPage } from "./trash-contracts";
 
 /**
  * Budgets of the platform rsql connection for Grids bases: a transaction may run as long as rsql allows one
@@ -70,6 +72,12 @@ class PlatformBase implements BaseStore {
     // A copy an interrupted change left under this name is no backup anyone refers to.
     await this.host.remove(id, { backup: false });
     await transport(async () => unwrap(await this.db.duplicate(id), "unavailable"));
+    await (await this.host.open(id)).transaction([
+      {
+        sql: "INSERT INTO grids_meta (key, value) VALUES ('snapshot_at', ?), ('snapshot_of', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+        params: [new Date().toISOString(), id],
+      },
+    ]);
     return this.host.open(id);
   }
 }
@@ -117,6 +125,12 @@ export class PlatformHost implements Host {
       const db = await this.database(id, this.signal);
       await transport(async () => unwrap(await db.import(body), "import"));
       await transport(async () => unwrap(await db.configure(await this.bytes(), GRIDS_RSQL_BUDGETS.statementMs), "import"));
+      await (await this.open(id)).transaction([
+        {
+          sql: "INSERT INTO grids_meta (key, value) VALUES ('snapshot_at', ?), ('snapshot_of', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+          params: [new Date().toISOString(), id],
+        },
+      ]);
       return this.open(id);
     } finally {
       if (!body.locked) await body.cancel().catch(() => {});
@@ -134,6 +148,41 @@ export class PlatformHost implements Host {
       page = await transport(() => handle.objects(`${id}:`, { after: page.at(-1) }));
     }
     return all;
+  }
+
+  /** Full object inventory under the service's base lock, without accumulating historical copies in memory. */
+  async contents(
+    id: string,
+    createdAt: string,
+    input: { after?: string; limit?: number } = {},
+    deadline: AbortSignal = AbortSignal.timeout(GRIDS_RSQL_BUDGETS.statementMs),
+  ): Promise<ContentObjectPage> {
+    const limit = input.limit ?? 100;
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000 || (input.after && !input.after.startsWith(id)))
+      throw new GridsDbError("invalid content inventory page", "table_identity");
+    const signal = this.signal ? AbortSignal.any([this.signal, deadline]) : deadline;
+    signal.throwIfAborted();
+    const names = await transport(() => connectRsql(GRIDS_RSQL_BUDGETS).objects(id, { after: input.after, limit, signal }));
+    const entries = [];
+    for (const object of names) {
+      signal.throwIfAborted();
+      const store = await this.open(object, signal);
+      const [meta] = await store.query(`SELECT
+        (SELECT value FROM grids_meta WHERE key = 'table_lifetimes') AS provenance,
+        (SELECT value FROM grids_meta WHERE key = 'snapshot_at') AS snapshot_at,
+        (SELECT value FROM grids_meta WHERE key = 'snapshot_of') AS snapshot_of,
+        EXISTS (SELECT 1 FROM sqlite_schema WHERE name = 'grids_table_lifetimes' AND type = 'table') AS catalog`);
+      entries.push({
+        object,
+        // The original object was made with its directory. Copies need their own creation stamp.
+        createdAt:
+          object === id ? createdAt : meta?.snapshot_of === object && typeof meta.snapshot_at === "string" ? meta.snapshot_at : null,
+        complete: meta?.provenance === "1" && Boolean(meta.catalog),
+        tables: (page?: { after?: string; limit?: number }) =>
+          meta?.catalog ? tableLifetimes(store, page) : Promise.resolve({ complete: false, entries: [], next: null }),
+      });
+    }
+    return { entries, next: names.length === limit ? names.at(-1)! : null };
   }
 
   /**
@@ -204,6 +253,12 @@ export class PlatformHost implements Host {
     const source = await this.database(from);
     await this.remove(to, { backup: false });
     await transport(async () => unwrap(await source.duplicate(to), "unavailable"));
+    await (await this.open(to)).transaction([
+      {
+        sql: "INSERT INTO grids_meta (key, value) VALUES ('snapshot_at', ?), ('snapshot_of', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+        params: [new Date().toISOString(), to],
+      },
+    ]);
   }
 
   /**
