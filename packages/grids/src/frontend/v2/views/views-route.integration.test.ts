@@ -25,9 +25,6 @@ const { createBase, deleteBase } = await import("../../../v2/bases");
 const { createRecord } = await import("../../../v2/records");
 const { addTable, changeFields } = await import("../../../v2/tables");
 const { createView } = await import("../../../v2/views");
-const { tableQuery } = await import("../table/query");
-const { listTable } = await import("./view-model");
-const { viewAddress } = await import("./view-address");
 
 // A table's saved views through the real page route of Grids v2 (its role check, its SSR handler, the shell's Layout):
 // the HTML holds the view's records and the island's first state, the links a page writes reload as they were left,
@@ -174,21 +171,64 @@ describe("Grids v2 views on the page route", () => {
     expect(props(html)).toContain("Regal B");
     expect(props(html)).toContain(`"${liste.id}"`);
 
-    // the link the page writes after its last filter went and the kind changed to tiles: a reload keeps it so
-    const list = tableQuery(base.id, listTable({ name: "teile", label: "Teile", fields: [], rules: {} }), "de");
-    const emptied = list.parse("sort=name.asc").state;
-    const toTiles = viewAddress(list, emptied, { path: "", view: liste.id, savedKind: "table", kind: "tiles" });
-    expect(new URLSearchParams(toTiles.slice(1)).get("stand")).toBe("eigen");
-    const tiles = await (await page(toTiles)).text();
-    for (const name of ["Bremsbelag", "Kette", "Schlauch"]) expect(tiles).toContain(name);
+    // the links the table page itself renders, followed as a person reloads them: what they name, then what they open
+    const unescape = (href: string) => href.replaceAll("&amp;", "&");
+    const visit = async (href: string) => {
+      const response = await app.request(`https://cloud.example.test${href}`, { headers: { cookie, "accept-language": "de" } });
+      expect(response.status).toBe(200);
+      return response.text();
+    };
+    const query = (href: string) => new URL(href, "https://cloud.example.test").searchParams;
+    /** The kind the page shows: the kind switch's current entry (its title). */
+    const shownKind = (html: string) => /<a class="gw-kind"[^>]*aria-current="true"[^>]*title="([^"]+)"/.exec(html)?.[1];
+    const kindLink = (html: string, title: string) => {
+      const href = new RegExp(`<a class="gw-kind" href="([^"]*)"[^>]*title="${title}"`).exec(html)?.[1];
+      if (!href) throw new Error(`no kind switch link to ${title}`);
+      return unescape(href);
+    };
 
-    // "Filter zurücksetzen" of a tiles view shown as a table: the link keeps the table and the emptied filters
-    const reset = viewAddress(list, emptied, { path: "", view: katalog.id, savedKind: "tiles", kind: "table" });
-    expect(new URLSearchParams(reset.slice(1)).get("art")).toBe("tabelle");
-    const table = await (await page(reset)).text();
+    // the view's last filter removed (the address holds the state), then the kind switch to tiles
+    const emptied = await visit(`${GRIDS_V2_BASE}/${base.id}/teile?view=${liste.id}&stand=eigen&sort=name.asc`);
+    expect(shownKind(emptied)).toBe("Tabelle");
+    const toTiles = kindLink(emptied, "Kacheln");
+    expect([query(toTiles).get("view"), query(toTiles).get("stand"), query(toTiles).get("art"), query(toTiles).has("lagerort")]).toEqual([
+      liste.id,
+      "eigen",
+      "kacheln",
+      false,
+    ]);
+    const tiles = await visit(toTiles);
+    expect(shownKind(tiles)).toBe("Kacheln");
+    for (const name of ["Bremsbelag", "Kette", "Schlauch"]) expect(tiles).toContain(name);
+    expect(filtered(tiles)).toBe(false);
+    expect(props(tiles)).toContain(`"${liste.id}"`);
+
+    // a tiles view shown as a table, with a filter nothing matches: its empty state's "Filter zurücksetzen"
+    const empty = await visit(`${GRIDS_V2_BASE}/${base.id}/teile?view=${katalog.id}&art=tabelle&stand=eigen&name=keins`);
+    expect(shownKind(empty)).toBe("Tabelle");
+    const resetHref = /<a\b[^>]*href="([^"]*)"[^>]*>(?:(?!<\/a>)[\s\S])*Filter zurücksetzen/.exec(empty)?.[1];
+    if (!resetHref) throw new Error("no link Filter zurücksetzen in the empty state");
+    const reset = unescape(resetHref);
+    expect([query(reset).get("view"), query(reset).get("stand"), query(reset).get("art"), query(reset).has("name")]).toEqual([
+      katalog.id,
+      "eigen",
+      "tabelle",
+      false,
+    ]);
+    const table = await visit(reset);
+    expect(shownKind(table)).toBe("Tabelle");
     for (const name of ["Bremsbelag", "Kette", "Schlauch"]) expect(table).toContain(name);
     expect(filtered(table)).toBe(false);
     expect(props(table)).toContain(`"${katalog.id}"`);
+
+    // `art` that is no kind, also one of an object's own names, shows the view as its own kind
+    for (const art of ["constructor", "toString", "__proto__", "kachel"]) {
+      const odd = await page(`?view=${liste.id}&art=${art}`);
+      expect(odd.status).toBe(200);
+      expect(shownKind(await odd.text())).toBe("Tabelle");
+    }
+    // an empty `view=` names no view of this table, as an unknown one
+    expect((await page("?view=")).status).toBe(404);
 
     // a view of another table is no view of this one, and the first view does not stand in for it
     expect((await page(`?view=${kunden.id}`)).status).toBe(404);

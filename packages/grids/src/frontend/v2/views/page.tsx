@@ -17,7 +17,8 @@ import { type ViewTable, viewTable } from "../record-values";
 import { pageQueryOf, type TableListState, type TableQuery, tableQuery } from "../table/query";
 import { viewMessages } from "./messages";
 import ViewScreen from "./ViewScreen.island";
-import type { ViewKind, ViewSummary } from "./view-kind";
+import { ART } from "./view-address";
+import { VIEW_KINDS, type ViewKind, type ViewSummary } from "./view-kind";
 import type { V2Display, V2View } from "./view-model";
 import { entryOf, type RecordsContext, tileOf } from "./view-records";
 import { weekOf, weekWindow } from "./week";
@@ -51,7 +52,6 @@ export type OpenedView = {
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const KIND_OF_ART: Record<string, ViewKind> = { tabelle: "table", kacheln: "tiles", kalender: "calendar" };
 /** Tiles per page: four rows of a wide screen's twelve columns, and an even number for the phone's two. */
 export const TILE_PAGE = 48;
 /** Entries of one week a calendar reads per request: the operational bound of one week's request. */
@@ -78,10 +78,14 @@ export async function resolveView<E extends AuthContext>(c: Context<E>): Promise
   const { views, display } = await readTableViews(engine.data, table);
   const params = new URL(c.req.url).searchParams;
   // a view the address names must be one of this table's; only an address that names none opens the first
+  // (an empty `view=` names none of them either)
   const named = params.get("view");
-  const view = named ? views.find((entry) => entry.id === named) : (views[0] ?? null);
+  const view = named !== null ? views.find((entry) => entry.id === named) : (views[0] ?? null);
   if (view === undefined) return ssr.error(c, 404);
-  const asked = KIND_OF_ART[params.get("art") ?? ""];
+  // `art` names one of the three kinds (`ART`); any other word, also one of an object's own names, is no kind, and the
+  // view shows as its own, as list parameters the page cannot read are left out
+  const art = params.get("art");
+  const asked = VIEW_KINDS.find((kind) => ART[kind] === art);
   // a calendar needs a begin; without one the view shows as a table
   const wanted = asked ?? view?.kind ?? "table";
   const kind = wanted === "calendar" && !display.calendar.start ? "table" : wanted;
