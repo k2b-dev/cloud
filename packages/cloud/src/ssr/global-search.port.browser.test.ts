@@ -316,7 +316,12 @@ describe("global search v2 (mockup port)", () => {
       const { page, close } = await open({ width, height: 900, touch: false }, "q=rechnung%202026-118");
       try {
         await waitForRows(page, 6);
-        const { pixel } = await measureV2Layout(page, { root: '[data-k2-part="SearchDialog"]', untyped: "kbd", skip: ".gs-pvb", grips: "[data-none]" });
+        const { pixel } = await measureV2Layout(page, {
+          root: '[data-k2-part="SearchDialog"]',
+          untyped: "kbd",
+          skip: ".gs-pvb",
+          grips: "[data-none]",
+        });
         expect({ width, pixel }).toEqual({ width, pixel: [] });
       } finally {
         await close();

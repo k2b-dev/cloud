@@ -95,11 +95,14 @@ for (const deviceScaleFactor of [1, 2])
         `<!doctype html><html><head><style>${css}</style><style>html, body { margin: 0; background: #fff; }</style></head><body class="k2-ui">${boxes}${blank}</body></html>`,
       );
       await settled(page);
-      const styles = () => page.evaluate(() => [...document.querySelectorAll("[data-probe]")].map((element) => element.getAttribute("style")));
+      const styles = () =>
+        page.evaluate(() => [...document.querySelectorAll("[data-probe]")].map((element) => element.getAttribute("style")));
       const before = await styles();
       const { pixel } = await measureV2Layout(page);
       expect(await styles()).toEqual(before);
-      const named = controls.map((control) => control.probe).filter((probe) => pixel.some((line) => line.includes(`[data-probe="${probe}"]`)));
+      const named: string[] = controls
+        .map((control) => control.probe)
+        .filter((probe) => pixel.some((line) => line.includes(`[data-probe="${probe}"]`)));
       expect(pixel.some((line) => line.includes('"blank"'))).toBe(false);
       const png = (await page.screenshot({ scale: "device" })).toString("base64");
       const smeared = await page.evaluate(
@@ -135,9 +138,7 @@ for (const deviceScaleFactor of [1, 2])
       if (browserName === "chromium") expect(named).toEqual(smeared);
       else expect(smeared.filter((probe) => !named.some((name) => name === probe))).toEqual([]);
       expect(named).toEqual(
-        deviceScaleFactor === 1
-          ? ["move-half", "layout-half-move-half", "move-quarter", "centred-odd", "wrapper-half"]
-          : ["move-quarter"],
+        deviceScaleFactor === 1 ? ["move-half", "layout-half-move-half", "move-quarter", "centred-odd", "wrapper-half"] : ["move-quarter"],
       );
     } finally {
       await context.close();
