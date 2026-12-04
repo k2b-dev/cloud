@@ -244,8 +244,8 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
   // A submit button with its reason is a plain button (a press before the page wakes sends nothing), and a natively
   // disabled submit button stands in its place, unseen. Enter in a field sends nothing only while that stand-in is its
   // form's first submit button in the document: after an enabled submit button of the form (such as this button outside
-  // its form with `form=`, after an enabled submit button inside it), Enter goes to that one. While a reason holds, the button is no submitter
-  // (`requestSubmit(button)` and `new FormData(form, button)` throw).
+  // its form with `form=`, after an enabled submit button inside it), Enter goes to that one. While a reason holds, the
+  // button is no submitter (`requestSubmit(button)` and `new FormData(form, button)` throw).
   const standIn = () => reason() !== undefined && props.href === undefined && props.type === "submit";
   // a disabled link is an anchor without an address: it leads nowhere and takes no `onNavigate`
   const main = (
@@ -254,7 +254,7 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
       href={noMemo(() => (off() ? undefined : href()))}
       onNavigate={navigation()}
       download={off() || props.href === undefined || !props.download ? undefined : props.download === true ? "" : props.download}
-      type={props.href ? undefined : standIn() ? "button" : (props.type ?? "button")}
+      type={noMemo(() => (props.href ? undefined : standIn() ? "button" : (props.type ?? "button")))}
       form={props.href ? undefined : props.form}
       name={props.href ? undefined : props.name}
       value={noMemo(() => (props.href ? undefined : props.value))}
