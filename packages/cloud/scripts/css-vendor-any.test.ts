@@ -26,6 +26,19 @@ describe("dropVendorAnyCopies", () => {
     expect(dropVendorAnyCopies(mixed)).toBe(mixed);
   });
 
+  test("keeps every copy where an argument of :is() might be dropped as invalid", () => {
+    // `:is()` forgives `#ignored::before` and drops it, so `:is(:is(th, #ignored::before), td)` weighs a tag, not an id
+    for (const args of [":is(th,#ignored::before),td", "th:before,.b", ":-moz-focusring,.b", ":matches(.a),.b"])
+      expect(dropVendorAnyCopies(triple(args))).toBe(triple(args));
+  });
+
+  test("rewrites only real vendor pseudo-classes, never an attribute value", () => {
+    const quoted = '[data-selector=":-webkit-any(.a)"]{color:red}[data-selector=":is(.a)"]{color:red}';
+    expect(dropVendorAnyCopies(quoted)).toBe(quoted);
+    const escaped = ".a\\:-webkit-any\\(\\.b\\){color:red}.a\\:is\\(\\.b\\){color:red}";
+    expect(dropVendorAnyCopies(escaped)).toBe(escaped);
+  });
+
   test("drops a vendor copy only for a later :is() copy with the same declarations in the same block", () => {
     for (const css of [
       ".x:-webkit-any(.a,.b){color:red}.x:is(.a,.b){color:blue}",
@@ -80,7 +93,8 @@ test.each([
     const css = await build.outputs[0]!.text();
     const vendor = (text: string) => text.match(/[^{}]*:-(?:webkit|moz)-any\([^{]*\{/g) ?? [];
     const shipped = dropVendorAnyCopies(css);
-    expect(vendor(css).length).toBeGreaterThan(4 * vendor(shipped).length);
+    // without vendor copies from Bun none may stay; with them at most a quarter
+    expect(4 * vendor(shipped).length).toBeLessThanOrEqual(vendor(css).length);
     expect(vendor(shipped).filter((selector) => !WEAK_GROUP.test(selector))).toEqual([]);
   },
   60_000,

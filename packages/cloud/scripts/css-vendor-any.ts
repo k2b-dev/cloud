@@ -1,7 +1,7 @@
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import postcss, { type Rule } from "postcss";
-import selectorParser, { type Node, type Selector } from "postcss-selector-parser";
+import selectorParser, { type Node, type Pseudo, type Selector } from "postcss-selector-parser";
 
 // Bun's CSS lowering writes every `:is()` rule three times: as `:-webkit-any()`, `:-moz-any()` and `:is()`. Cloud's
 // browser floor is Tailwind v4's (Safari 16.4, Chrome 111, Firefox 128), and every one of them supports `:is()`, so the
@@ -15,8 +15,16 @@ const compare = (a: Specificity, b: Specificity) => a[0] - b[0] || a[1] - b[1] |
 const max = (list: Specificity[]): Specificity => list.reduce((high, value) => (compare(value, high) > 0 ? value : high), NONE);
 
 const VENDOR_ANY = /:-(?:webkit|moz)-any\(/i;
+const isVendorAny = (node: Node): node is Pseudo => selectorParser.isPseudo(node) && /^:-(?:webkit|moz)-any$/i.test(node.value);
 const LEGACY_PSEUDO_ELEMENTS = new Set([":before", ":after", ":first-line", ":first-letter"]);
 const SELECTOR_LIST_PSEUDOS = new Set([":is", ":matches", ":not", ":has", ":-webkit-any", ":-moz-any"]);
+// The standard pseudo-classes. Inside a vendor `any()` anything else counts as unknown: `:is()` forgives an argument it
+// cannot read and drops it, so its weight could be less than reckoned here, and the vendor copy stays.
+const KNOWN_PSEUDO_CLASSES = new Set(
+  "active any-link autofill checked default defined dir disabled empty enabled first-child first-of-type focus focus-visible focus-within fullscreen has hover in-range indeterminate invalid is lang last-child last-of-type link modal not nth-child nth-last-child nth-last-of-type nth-of-type only-child only-of-type open optional out-of-range placeholder-shown popover-open read-only read-write required root scope target user-invalid user-valid valid visited where"
+    .split(" ")
+    .map((name) => `:${name}`),
+);
 
 /** The specificity of the `:is()` form, where a vendor `any()` counts like `:is()`. It errs low, never high: a
  * pseudo-class or pseudo-element with other arguments (`:nth-child(… of S)`, `::slotted()`) counts without them. */
@@ -33,18 +41,39 @@ const specificity = (selector: Selector): Specificity =>
     return add(total, PSEUDO_CLASS);
   }, NONE);
 
-/** WebKit, Blink and Gecko count a vendor `any()` as one pseudo-class, `:is()` as its most specific argument. The
+/** Whether every argument of a vendor `any()` is surely valid in `:is()`: no pseudo-element, which `:is()` drops, no
+ * unknown pseudo-class, nesting selector, string or comment. Validity per browser is not reckoned: unsure keeps. */
+const surelyValid = (node: Node): boolean => {
+  if (node.type === "nesting" || node.type === "string" || node.type === "comment") return false;
+  if (selectorParser.isPseudo(node)) {
+    const name = node.value.toLowerCase();
+    if (name.startsWith("::") || LEGACY_PSEUDO_ELEMENTS.has(name)) return false;
+    if (!isVendorAny(node) && !KNOWN_PSEUDO_CLASSES.has(name)) return false;
+  }
+  return !selectorParser.isContainer(node) || node.nodes.every(surelyValid);
+};
+
+/** The `:is()` copy of a vendor copy's selector, and whether removing the vendor copy is safe. Only real vendor
+ * pseudo-classes are rewritten, never text in an attribute value or an escape; without one there is no copy.
+ * WebKit, Blink and Gecko count a vendor `any()` as one pseudo-class, `:is()` as its most specific argument. The
  * `:is()` copy is at least as specific as the vendor copy when every outermost vendor `any()` has an argument as
  * specific as a class. `:is(h2, h3)` does not: its vendor copy wins where a class rule competes, so it stays. */
-const isCopyRedundant = (selector: string): boolean => {
+const isCopy = (selector: string): { twin: string; redundant: boolean } | undefined => {
+  const root = selectorParser().astSync(selector);
   let redundant = true;
+  const outermost: Pseudo[] = [];
   const visit = (node: Node): void => {
-    if (selectorParser.isPseudo(node) && /^:-(?:webkit|moz)-any$/i.test(node.value)) {
-      if (compare(max(node.nodes.map(specificity)), PSEUDO_CLASS) < 0) redundant = false;
-    } else if (selectorParser.isContainer(node)) node.each(visit);
+    if (isVendorAny(node)) outermost.push(node);
+    else if (selectorParser.isContainer(node)) node.each(visit);
   };
-  selectorParser().astSync(selector).each(visit);
-  return redundant;
+  root.each(visit);
+  if (outermost.length === 0) return undefined;
+  for (const any of outermost)
+    if (!any.nodes.every(surelyValid) || compare(max(any.nodes.map(specificity)), PSEUDO_CLASS) < 0) redundant = false;
+  root.walkPseudos((pseudo) => {
+    if (isVendorAny(pseudo)) pseudo.value = ":is";
+  });
+  return { twin: root.toString(), redundant };
 };
 
 const key = (selector: string, rule: Rule) => `${selector}{${rule.nodes.map(String).join(";")}}`;
@@ -66,8 +95,10 @@ export const dropVendorAnyCopies = (css: string): string => {
   const redundant: Rule[] = [];
   root.walkRules((rule) => {
     if (!VENDOR_ANY.test(rule.selector)) return;
-    const twin = lastIndex.get(rule.parent)?.get(key(rule.selector.replace(/:-(?:webkit|moz)-any\(/gi, ":is("), rule));
-    if (twin !== undefined && twin > (rule.parent?.index(rule) ?? -1) && isCopyRedundant(rule.selector)) redundant.push(rule);
+    const copy = isCopy(rule.selector);
+    if (!copy?.redundant) return;
+    const twin = lastIndex.get(rule.parent)?.get(key(copy.twin, rule));
+    if (twin !== undefined && twin > (rule.parent?.index(rule) ?? -1)) redundant.push(rule);
   });
   for (const rule of redundant) rule.remove();
   return root.toString();
