@@ -78,7 +78,7 @@ const lines = [
 
 /**
  * Where the toasts stand against the line under them: `rest` 16 px above the window's bottom, `above` 8 px above the
- * line's top, else the numbers; and whether they keep clear of it.
+ * line's top, else the numbers; and whether they keep clear of it, whole in the window.
  */
 const place = (page: Page, line: string) =>
   page.evaluate((line) => {
@@ -93,19 +93,21 @@ const place = (page: Page, line: string) =>
         : under && Math.round(under.top) - bottom === 8
           ? "above"
           : `bottom ${bottom}, line ${under ? Math.round(under.top) : "-"}, window ${window.innerHeight}`;
+    const inside = top >= 0 && bottom <= window.innerHeight;
     const clear =
-      !under ||
-      under.height === 0 ||
-      bottom <= Math.round(under.top) - 8 ||
-      top >= Math.round(under.bottom) ||
-      toasts.right <= under.left ||
-      toasts.left >= under.right;
+      inside &&
+      (!under ||
+        under.height === 0 ||
+        bottom <= Math.round(under.top) - 8 ||
+        top >= Math.round(under.bottom) ||
+        toasts.right <= under.left ||
+        toasts.left >= under.right);
     return { where, clear };
   }, line);
 
 /**
  * Where the toasts stand against every bar at the bottom of a column: `rest`, `above` (8 px above one of them) or the
- * numbers, and the bars under them that they do not keep clear of.
+ * numbers, whether they stand whole in the window, and the bars under them that they do not keep clear of.
  */
 const among = (page: Page) =>
   page.evaluate(() => {
@@ -124,7 +126,7 @@ const among = (page: Page) =>
     const covered = bars
       .filter((box) => bottom > Math.round(box.top) - 8 && top < Math.round(box.bottom))
       .map((box) => `${Math.round(box.top)}–${Math.round(box.bottom)} under ${top}–${bottom}`);
-    return { where, covered };
+    return { where, inside: top >= 0 && bottom <= window.innerHeight, covered };
   });
 
 for (const width of [1440, 1024])
@@ -195,30 +197,42 @@ test("1440 px: a 340 px column beside the toasts leaves them 16 px above the win
   );
 }, 20_000);
 
-test("1440 px: two columns with their buttons at different heights: three toasts keep clear of both, wherever the second one stands", async () => {
-  await open(1440, "two", async (page) => {
-    await toEnd(page);
-    await show(page, 3);
-    const found: string[] = [];
-    // the first column's buttons lift the toasts; the second form grows above its buttons, 12 px at a time, until
-    // they stand at the window's bottom, so on the way they reach the lifted toasts though not their place at rest
-    for (let room = 0; room <= 480; room += 12) {
-      await page.evaluate((room) => {
-        const second = document.querySelectorAll<HTMLElement>(".k2-pane > .k2-scroll > [data-slot='foot']")[1]!;
-        if (second.previousElementSibling?.matches("[data-room]")) second.previousElementSibling.remove();
-        const space = document.createElement("div");
-        space.dataset.room = "";
-        space.style.height = `${room}px`;
-        second.before(space);
-      }, room);
-      await drawn(page);
-      const at = await among(page);
-      if (at.covered.length > 0 || (at.where !== "rest" && at.where !== "above"))
-        found.push(`${room} px more: ${at.where}, covers ${at.covered.join(", ")}`);
-    }
-    expect(found).toEqual([]);
-  });
-}, 60_000);
+for (const height of [700, 400])
+  test(`1440 px, ${height} px high: two columns with their buttons at different heights: three toasts keep clear of both, wherever the second one stands, and never leave the window`, async () => {
+    await open(
+      1440,
+      "two",
+      async (page) => {
+        await toEnd(page);
+        await show(page, 3);
+        const found: string[] = [];
+        let over = 0;
+        // the first column's buttons lift the toasts; the second form grows above its buttons, 12 px at a time, until
+        // they stand at the window's bottom, so on the way they reach the lifted toasts though not their place at rest
+        for (let room = 0; room <= 480; room += 12) {
+          await page.evaluate((room) => {
+            const second = document.querySelectorAll<HTMLElement>(".k2-pane > .k2-scroll > [data-slot='foot']")[1]!;
+            if (second.previousElementSibling?.matches("[data-room]")) second.previousElementSibling.remove();
+            const space = document.createElement("div");
+            space.dataset.room = "";
+            space.style.height = `${room}px`;
+            second.before(space);
+          }, room);
+          await drawn(page);
+          const at = await among(page);
+          const covers = at.covered.length > 0;
+          if (!at.inside || (at.where !== "rest" && at.where !== "above") || (covers && (at.where === "above" || height === 700)))
+            found.push(`${room} px more: ${at.where}, inside ${at.inside}, covers ${at.covered.join(", ")}`);
+          if (covers && at.where === "rest") over++;
+        }
+        expect(found).toEqual([]);
+        // in the low window the toasts, lifted by one foot and then by the other, would leave it on the way: there they
+        // stay at rest over the bar; in the high one they always find room
+        expect({ height, over: over > 0 }).toEqual({ height, over: height === 400 });
+      },
+      { height },
+    );
+  }, 60_000);
 
 test("1440 px: a bar moved by a transform counts where it is drawn, and one that is not seen does not count", async () => {
   await open(
@@ -238,6 +252,54 @@ test("1440 px: a bar moved by a transform counts where it is drawn, and one that
       expect(await place(page, "")).toEqual({ where: "rest", clear: true });
     },
     { more: ".k2-ui .k2-selbar[data-on] { visibility: hidden; }" },
+  );
+}, 20_000);
+
+test("1440 px: a bar that hides, shows or moves itself while a toast stands moves the toast with it", async () => {
+  await open(1440, "select", async (page) => {
+    await show(page);
+    const bar = ".k2-selbar[data-on]";
+    expect(await place(page, bar)).toEqual({ where: "above", clear: true });
+    // only the bar's own style changes: no size, no tree, no scroll
+    const style = (property: string, value: string) =>
+      page.evaluate(
+        ([property, value]) => document.querySelector<HTMLElement>(".k2-selbar[data-on]")!.style.setProperty(property!, value!),
+        [property, value],
+      );
+    await style("visibility", "hidden");
+    await drawn(page);
+    expect(await place(page, "")).toEqual({ where: "rest", clear: true });
+    await style("visibility", "visible");
+    await drawn(page);
+    expect(await place(page, bar)).toEqual({ where: "above", clear: true });
+    await style("transform", "translateY(-40px)");
+    await drawn(page);
+    expect(await place(page, bar)).toEqual({ where: "above", clear: true });
+  });
+}, 20_000);
+
+test("1440 px: toasts never leave the window: under a bar as high as the column, and three of them in a low window, they stay at rest over the bar", async () => {
+  await open(
+    1440,
+    "foot",
+    async (page) => {
+      await toEnd(page);
+      await show(page);
+      const at = await among(page);
+      expect({ where: at.where, inside: at.inside, covers: at.covered.length > 0 }).toEqual({ where: "rest", inside: true, covers: true });
+    },
+    { more: ".k2-ui .k2-pane > .k2-scroll > [data-slot='foot'] { height: 680px; }" },
+  );
+  await open(
+    1440,
+    "foot",
+    async (page) => {
+      await toEnd(page);
+      await show(page, 3);
+      const at = await among(page);
+      expect({ where: at.where, inside: at.inside, covers: at.covered.length > 0 }).toEqual({ where: "rest", inside: true, covers: true });
+    },
+    { height: 220 },
   );
 }, 20_000);
 
