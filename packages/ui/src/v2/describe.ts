@@ -116,7 +116,16 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
     return /hidden|clip/.test(`${style.overflowX} ${style.overflowY}`) && head.getBoundingClientRect().height === 0;
   };
   const hidden = (element: Element) => options.layout === true && (element.getClientRects().length === 0 || clippedAway(element));
-  const textOf = (element: Element | null | undefined) => clip(element?.textContent ?? "");
+  /** A control's words without what is drawn only (`aria-hidden`) and its keycaps (as `wordsOf` in words.ts). */
+  const wordsOf = (element: Element): string => {
+    const walk = (node: Node): string =>
+      node.nodeType === 3
+        ? (node.textContent ?? "")
+        : node.nodeType === 1 && (node as Element).matches('[aria-hidden="true"], .k2-kbd')
+          ? ""
+          : [...node.childNodes].map(walk).join("");
+    return walk(element);
+  };
   /** Stands directly in the flow of a column, not in a head, a bar or a row. */
   const inFlow = (element: Element) => {
     const parent = parentOf(element);
@@ -150,8 +159,8 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
   const word = (element: Element): string => {
     const name = part(element);
     if (name === "Button") {
-      // The label only: an avatar's initials in the button are no part of its name.
-      const label = element.getAttribute("aria-label") ?? textOf(element.querySelector(".k2-btn-label") ?? element);
+      // The label only: an avatar's initials and its keycaps (`Kbd`, a part of its own) are no part of its name.
+      const label = element.getAttribute("aria-label") ?? clip(wordsOf(element.querySelector(".k2-btn-label") ?? element));
       const variant = element.getAttribute("data-variant");
       const busy = element.getAttribute("aria-busy") === "true";
       const disabled = element.hasAttribute("disabled") || element.getAttribute("aria-disabled") === "true";
@@ -209,7 +218,12 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
       const placeholder = name === "Select" ? shownValue?.textContent : control?.getAttribute("placeholder");
       return `${name}${value ? ` ${quote(value, 40)}` : placeholder ? ` placeholder ${quote(placeholder, 40)}` : " empty"}${element.hasAttribute("data-invalid") ? " invalid" : ""}${element.hasAttribute("data-disabled") ? " disabled" : ""}`;
     }
-    if (name === "Kbd") return `[${clip(element.querySelector(".k2-kbd-name")?.textContent ?? "", 30)}]`;
+    if (name === "Kbd") {
+      // the keyboard the page names (`<html data-k2-keyboard>`): a shortcut whose caps differ holds both
+      const shown = element.closest('[data-k2-keyboard="apple"]') ? "[data-k2-kbd-apple]" : "[data-k2-kbd-other]";
+      const keys = element.querySelector(shown) ?? element;
+      return `[${clip(keys.querySelector(".k2-kbd-name")?.textContent ?? "", 30)}]`;
+    }
     if (name === "CodeInput") {
       const control = element.querySelector("input") as HTMLInputElement | null;
       const value = control?.value ?? control?.getAttribute("value") ?? "";

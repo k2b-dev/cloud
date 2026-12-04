@@ -123,7 +123,7 @@ describe("shortcut formatting", () => {
 // The head script reads what the browser reports: Chromium's userAgentData.platform ("macOS", lower-case m), else
 // navigator.platform ("MacIntel", "iPhone"), else the User-Agent. Each Apple value names the keyboard, no other does.
 test("keyboardPlatformScript names an Apple keyboard from each way a browser reports one", () => {
-  const run = (navigator: { userAgentData?: { platform: string }; platform?: string; userAgent?: string }) => {
+  const run = (navigator: object) => {
     const attributes: Record<string, string> = {};
     const document = { documentElement: { setAttribute: (name: string, value: string) => (attributes[name] = value) } };
     new Function("navigator", "document", keyboardPlatformScript)(navigator, document);
@@ -136,4 +136,52 @@ test("keyboardPlatformScript names an Apple keyboard from each way a browser rep
   for (const platform of ["Win32", "Linux x86_64"]) expect(run({ platform })).toBe("other");
   expect(run({ platform: "", userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X)" })).toBe("apple");
   expect(run({ platform: "", userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" })).toBe("other");
+});
+
+test("keyboardPlatformScript passes over a source whose getter throws and reads the next", () => {
+  const run = (navigator: object) => {
+    const attributes: Record<string, string> = {};
+    const document = { documentElement: { setAttribute: (name: string, value: string) => (attributes[name] = value) } };
+    new Function("navigator", "document", keyboardPlatformScript)(navigator, document);
+    return attributes["data-k2-keyboard"] ?? "other";
+  };
+  const broken = () => {
+    throw new Error("blocked");
+  };
+  expect(
+    run({
+      get userAgentData() {
+        return broken();
+      },
+      platform: "MacIntel",
+    }),
+  ).toBe("apple");
+  expect(
+    run({
+      userAgentData: {
+        get platform() {
+          return broken();
+        },
+      },
+      platform: "iPhone",
+    }),
+  ).toBe("apple");
+  expect(
+    run({
+      get platform() {
+        return broken();
+      },
+      userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
+    }),
+  ).toBe("apple");
+  expect(
+    run({
+      get platform() {
+        return broken();
+      },
+      get userAgent() {
+        return broken();
+      },
+    }),
+  ).toBe("other");
 });
