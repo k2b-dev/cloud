@@ -5,6 +5,7 @@ import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-fab-room.client";
+import { measureV2Layout } from "./testing";
 
 // The floating main action on the phone (test/v2-fab-room.client.tsx): scrolled to the end, the last row of the page
 // stands above the button, not under it (Weather v4 on the phone: "Ort hinzufügen" covered the last day's rain). One
@@ -23,7 +24,10 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (options: { width: number; split?: boolean; reader?: boolean }, run: (page: Page) => Promise<void>) => {
+const withPage = async (
+  options: { width: number; split?: boolean; reader?: boolean; unsaved?: boolean },
+  run: (page: Page) => Promise<void>,
+) => {
   const page = await browser.newPage({ viewport: { width: options.width, height: options.width < 768 ? 844 : 900 } });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
@@ -33,6 +37,7 @@ const withPage = async (options: { width: number; split?: boolean; reader?: bool
     );
     if (options.split) await page.evaluate(() => Object.assign(window, { __k2Split: true }));
     if (options.reader) await page.evaluate(() => Object.assign(window, { __k2EmptyReader: true }));
+    if (options.unsaved) await page.evaluate(() => Object.assign(window, { __k2Unsaved: true }));
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
     await settled(page);
@@ -83,6 +88,34 @@ for (const shape of ["pane", "split", "reader"] as const)
       expect(end.lastRowBottom).toBeLessThanOrEqual(end.fabTop - 8);
     });
   }, 30_000);
+
+test("on the phone the floating layers stand on each other: the UnsavedBar, the action above it, a toast above both (#5473)", async () => {
+  await withPage({ width: 390, unsaved: true }, async (page) => {
+    const box = (selector: string) => page.locator(selector).evaluate((element) => element.getBoundingClientRect().toJSON());
+    const shoot = async (name: string) => {
+      const shots = process.env.FAB_ROOM_SHOTS;
+      if (shots) await page.screenshot({ path: `${shots}/${name}-390.png` });
+    };
+    // a toast comes too: the layers stand on each other from the bottom up, the bar, the action, the toast
+    await page.evaluate(() => window.__k2FabToast?.());
+    await page.locator(".k2-toast").waitFor();
+    await settled(page);
+    await shoot("fab-unsaved");
+    const bar = await box(".k2-unsaved");
+    const fab = await box(".k2-fab");
+    const toast = await box(".k2-toast");
+    // above the bar's "Speichern", never on it; the toast above the action
+    expect(fab.bottom).toBeLessThanOrEqual(bar.top - 8);
+    expect(toast.bottom).toBeLessThanOrEqual(fab.top - 8);
+    expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+    // the action where it stood before: on the bar, and the layout check says so
+    await page.addStyleTag({ content: ".k2-ui .k2-ws > .k2-fab { bottom: 16px !important; }" });
+    await settled(page);
+    await shoot("fab-unsaved-before");
+    const problems = (await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems;
+    expect(problems.some((problem) => /k2-fab.*k2-unsaved.*lie over each other/.test(problem))).toBe(true);
+  });
+}, 30_000);
 
 test("the wide screen has no floating action and keeps no room for one", async () => {
   await withPage({ width: 1440 }, async (page) => {

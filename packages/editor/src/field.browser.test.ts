@@ -297,6 +297,32 @@ test("maxLength holds for what is typed while the editor loads, and in the edito
   }
 }, 30_000);
 
+test("typing and then settling passes, and an editor without the focus runs no blink of its hidden caret", async () => {
+  const { page, errors, release } = await open();
+  try {
+    release();
+    await page.locator(".k2-mdfield-read").click();
+    await editing(page);
+    await page.keyboard.type("xy");
+    await settled(page);
+    // CodeMirror restarts the blink on each change of the selection by switching the cursor layer's inline animation
+    // between cm-blink and cm-blink2; only a focused editor makes it endless. Without the focus it would be a finite
+    // 1.2 s animation each time, which settled() rightly waits for, as WebKit showed (#5501).
+    await page.locator("#other").focus();
+    await page.waitForFunction(() => document.querySelector(".cm-editor.cm-focused") === null);
+    const blinks = await page.evaluate(() => {
+      const layer = document.querySelector<HTMLElement>(".cm-cursorLayer")!;
+      for (const name of ["cm-blink2", "cm-blink"]) layer.style.animationName = name;
+      return layer.getAnimations().map((animation) => animation.effect?.getComputedTiming().endTime ?? null);
+    });
+    expect(blinks).toEqual([]);
+    await settled(page);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
 test("a failed load says so in the bar, keeps the text, the place and the height, and its retry loads the editor", async () => {
   const { page, errors, release, heal, asked } = await open({ failing: true });
   try {

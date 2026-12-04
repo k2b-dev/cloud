@@ -11,6 +11,7 @@ import { RsqlHost } from "./rsql-store";
 import { rulesSuite } from "./rules.suite";
 import { schemaChangeSuite } from "./schema-change.suite";
 import { sumsSuite } from "./sums.suite";
+import { tableLifetimesSuite } from "./table-lifetimes.suite";
 import { trashSuite } from "./trash.suite";
 import { writePathsSuite } from "./write-paths.suite";
 
@@ -31,6 +32,7 @@ suiteFor("rsql")("Grids engine on rsql", () => {
   });
   rulesSuite(host);
   sumsSuite(host);
+  tableLifetimesSuite(host);
   propertySuite(host);
   recipeSuite(host);
   automationSuite(host);

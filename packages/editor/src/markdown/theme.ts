@@ -56,6 +56,9 @@ const baseEditorCSS = EditorView.theme({
     paddingLeft: "8px",
   },
   ".cm-foldPlaceholder": { backgroundColor: "transparent", border: "none" },
+  // CodeMirror restarts its caret blink on every selection change through inline styles, but only a focused editor
+  // blinks endlessly: an unfocused one would run a 1.2 s animation of a hidden caret each time.
+  "&:not(.cm-focused) > .cm-scroller > .cm-cursorLayer": { animationName: "none !important" },
   ".cm-cursor": { borderLeftWidth: "2px" },
   ".cm-cursor-primary": {
     borderLeftWidth: "2px",
