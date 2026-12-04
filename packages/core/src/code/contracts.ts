@@ -2,6 +2,7 @@ import {
   CAPABILITY_MAX_RESULT_BYTES,
   CloudResourceRefSchema,
   CODE_BRIDGE_REFUSAL_KINDS,
+  CODE_LIST_MAX_ITEMS,
   CodeOutputWindowSchema,
   CodePageLinksSchema,
 } from "@k2b/cloud/contracts";
@@ -123,7 +124,7 @@ export const CodeSchema = z
     activeVersionId: z.uuid().nullable(),
     activatedAt: timestamp.nullable().optional(),
     activatedBy: z.object({ name: z.string() }).strict().nullable().optional(),
-    pausedBy: z.object({ name: z.string() }).strict().nullable().optional(),
+    pausedBy: z.object({ name: z.string(), isYou: z.boolean().optional() }).strict().nullable().optional(),
     pausedAt: timestamp.nullable().optional(),
     needsReconfirmation: z.boolean().optional(),
     pauseReason: z.string().nullable(),
@@ -216,7 +217,7 @@ export const CodeCallSchema = z
 export type CodeCall = z.infer<typeof CodeCallSchema>;
 const pageInput = {
   cursor: z.string().max(100).optional().describe("Previous page cursor."),
-  limit: z.number().int().min(1).max(50).default(20).describe("Page size."),
+  limit: z.number().int().min(1).max(CODE_LIST_MAX_ITEMS).default(20).describe("Page size."),
 };
 const page = { nextCursor: z.string().nullable() };
 const textChunkInput = {
@@ -334,6 +335,32 @@ export const codeQueryContracts = {
       .strict(),
   },
   runEntries: { input: CodeRunEntriesInputSchema, data: CodeRunEntriesSchema },
+  /** Runs of one Code per local day and result, for the last days up to today (a Code's run chart). */
+  runDays: {
+    input: z
+      .object({
+        codeId: CodeIdSchema,
+        days: z.number().int().min(1).max(30).default(30).describe("Number of days up to and including today, at most 30."),
+        timeZone: z.string().min(1).max(64).describe("IANA time zone the days are counted in, such as Europe/Berlin."),
+      })
+      .strict(),
+    data: z
+      .object({
+        /** Oldest first, one entry per day of the window, also for days without a run. */
+        days: z
+          .array(
+            z
+              .object({
+                day: z.iso.date(),
+                succeeded: z.number().int().nonnegative(),
+                failed: z.number().int().nonnegative(),
+              })
+              .strict(),
+          )
+          .max(30),
+      })
+      .strict(),
+  },
   /** Runs of the caller's own personal Code created since a moment in the last 7 days. */
   runCount: {
     input: z

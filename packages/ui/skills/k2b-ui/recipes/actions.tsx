@@ -55,7 +55,6 @@ export default function OfferActions(props: Props) {
   };
   // The same deeds behind the row's "…" and on its right-click: one list, given to both.
   const deeds = (offer: Offer): MenuEntry[] => [
-    { label: "Öffnen", icon: "external-link", href: `#${offer.id}` },
     { label: "Duplizieren", icon: "copy", meta: "⌘ D" },
     { label: "Verschieben nach", icon: "folder", items: [{ label: "Werkstatt" }, { label: "Montage" }, { label: "Archiv" }] },
     { label: "Löschen", icon: "trash", danger: true, onClick: () => remove(offer) },
@@ -81,6 +80,18 @@ export default function OfferActions(props: Props) {
       primary={{ label: "Neues Angebot", icon: "plus" }}
       sidebar={
         <Nav
+          primary={{
+            label: "Neues Angebot",
+            icon: "plus",
+            items: [
+              { label: "Leeres Angebot", icon: "file" },
+              {
+                label: "Aus Vorlage",
+                icon: "template",
+                items: [{ label: "Einbauschrank" }, { label: "Küchenfront" }, { label: "Reparatur" }],
+              },
+            ],
+          }}
           title="Werkstatt"
           icon="hammer"
           groups={[
@@ -122,21 +133,6 @@ export default function OfferActions(props: Props) {
                 Filter
               </Menu>
               <Menu label="Ansicht" icon="adjustments-horizontal" items={view()} />
-              <Menu
-                variant="primary"
-                floats
-                icon="plus"
-                items={[
-                  { label: "Leeres Angebot", icon: "file" },
-                  {
-                    label: "Aus Vorlage",
-                    icon: "template",
-                    items: [{ label: "Einbauschrank" }, { label: "Küchenfront" }, { label: "Reparatur" }],
-                  },
-                ]}
-              >
-                Neues Angebot
-              </Menu>
             </>
           }
         />
@@ -205,7 +201,10 @@ export default function OfferActions(props: Props) {
                 <Facts
                   items={[
                     { label: "Nummer", value: offer().id, copy: offer().id },
-                    { label: "Kunde", value: offer().customer },
+                    {
+                      label: "Kunde",
+                      value: <Text href={`/customers?name=${encodeURIComponent(offer().customer)}`}>{offer().customer}</Text>,
+                    },
                     { label: "Betrag", value: offer().amount },
                     { label: "Gültig bis", value: "12. Dez. 2026" },
                   ]}

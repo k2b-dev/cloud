@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { createBaseStore } from "./base-store";
+import { createBaseStore, storeErrorCode } from "./base-store";
 import { StoreQueryError } from "./client";
 import { createSqlRunner, mapSqlStoreError, scrubSqlMessage } from "./sql-run";
 
@@ -71,6 +71,15 @@ test("error classes and wrapper positions are mapped; tenant names and credentia
   expect(mapSqlStoreError(new Error("private"), own).code).toBe("STORE_UNAVAILABLE");
   expect(mapSqlStoreError(new Error(), own, AbortSignal.abort()).code).toBe("CANCELLED");
   expect(scrubSqlMessage("plain", own)).toBe("plain");
+});
+
+test("request timeouts retain their diagnostic through SQL and durable base errors", () => {
+  const error = new StoreQueryError("timeout");
+  const own = { database: "fixture_db", user: "fixture_reader" };
+  expect(mapSqlStoreError(error, own)).toMatchObject({ code: "TIME_LIMIT", message: "The query time limit was reached" });
+  expect(mapSqlStoreError(error, own, AbortSignal.abort()).code).toBe("CANCELLED");
+  expect(storeErrorCode(error)).toBe("STORE_TIMEOUT");
+  expect(storeErrorCode(new StoreQueryError("unreachable"))).toBe("STORE_UNREACHABLE");
 });
 
 test("a stalled credential read exhausts admission time and never submits SQL later", async () => {

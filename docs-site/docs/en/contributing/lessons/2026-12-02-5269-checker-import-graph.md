@@ -1,0 +1,6 @@
+### Reuse compiler preparation across isolated checker phases
+
+- **What happened:** Two Code checker tests exhausted their unchanged five-second deadline in an unrelated Mail gate. Both tests perform two real checks, and each check starts separate analysis and bundle workers.
+- **Root cause:** Both analysis and bundling loaded TypeScript. Worker initialization took about half a second, while the bundle phase itself took about 30 ms. Analysis now prepares the same AST-generated host and runtime import list while TypeScript is already loaded; the bundle worker consumes those prepared inputs. Analysis ships as a separate image artifact because Bun lifts external static imports out of inlined dynamic modules. Median test times fell from 3.65/3.44 seconds to 2.54/2.42 seconds in ten VM samples per case, with unchanged deadlines.
+- **Error class:** A short-lived worker repeats expensive initialization for preparation that an earlier isolated phase can already perform.
+- **Guard:** The worker test replaces TypeScript imports with a failing sentinel, then executes the bundle role and its resulting export. The old worker fails because it eagerly loads the compiler dependency. The complete checker tests retain real type checking, sandboxing, title/hash comparisons, AI examples and their original deadlines.

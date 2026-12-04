@@ -1,17 +1,20 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describeV2Page } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
-import type { Browser, Page } from "playwright";
+import type { Browser, Locator, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../ui/test/browser";
 
 // The access dialog on v2: a person adds someone, changes a level, removes and undoes, switches General, saves in
 // order after confirming a removal, and leaves with staged changes only after confirming. Invented people only.
 const ui = resolve(import.meta.dir, "../../../ui");
 const origin = "https://cloud.example.test";
+// A test walks several steps through a real browser; the default five seconds is one step on a busy machine.
+setDefaultTimeout(30_000);
 const shots = process.env.CLOUD_SHARING_V2_SHOTS;
+const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", ui), "utf8");
 
 const buildHarness = async (): Promise<string> => {
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
@@ -101,7 +104,8 @@ const open = async (view: View, query = "") => {
   });
   await tab.goto(`${origin}/share${query}`);
   await tab.evaluate(() => document.fonts.ready);
-  const dialog = tab.getByRole("dialog");
+  // the access dialog by its name: with `?modal` the settings it opens from are a dialog too
+  const dialog = tab.getByRole("dialog", { name: /^(Access to|Zugriff auf) / });
   await dialog.waitFor();
   await settled(tab);
   return { context, tab, errors, dialog };
@@ -114,17 +118,42 @@ const clean = async (tab: Page) => {
   const outline = await describeV2Page(tab, '[data-k2-part="Dialog"]');
   expect(outline.includes("Problems (") ? outline : "").toBe("");
   expect(await tab.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  await tab.addScriptTag({ content: axeSource });
+  const violations = await tab.evaluate(async () => {
+    type Violation = { id: string; impact?: string | null; nodes: { target: string[] }[] };
+    type Axe = { run: (context: string, options: unknown) => Promise<{ violations: Violation[] }> };
+    const axe = (window as unknown as { axe: Axe }).axe;
+    const result = await axe.run('[data-k2-part="Dialog"]', {
+      resultTypes: ["violations"],
+      runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
+    });
+    return result.violations.map(
+      (violation) => `${violation.impact} ${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`,
+    );
+  });
+  expect(violations).toEqual([]);
 };
+/** The level menu of one row: its button says the level, the row says whose it is. */
+const levelButton = (dialog: ReturnType<Page["getByRole"]>, name: string) =>
+  row(dialog, name).getByRole("button", { name: /^(View|Edit|Manage|Ansehen|Bearbeiten|Verwalten)/ });
 
 describe("the access dialog on v2", () => {
   for (const view of views)
-    test(`${view.name} px: who has access, General and nothing staged, clean`, async () => {
+    test(`${view.name} px: who has access by kind, General and nothing staged, clean`, async () => {
       const { context, tab, errors, dialog } = await open(view);
       try {
-        await dialog.getByRole("region", { name: /People/ }).waitFor();
-        for (const name of ["Mia Hoffmann", "Jonas Weber", "Logistik", "Lagerbot", "Lea Schmitt"])
-          await row(dialog, name).first().waitFor();
-        expect(await dialog.getByRole("button", { name: /^Save/ }).isDisabled()).toBe(true);
+        for (const [section, name] of [
+          ["People", "Mia Hoffmann"],
+          ["People", "Jonas Weber"],
+          ["Groups", "Logistik"],
+          ["Agents", "Lagerbot"],
+        ] as const)
+          await row(dialog.getByRole("region", { name: new RegExp(`^${section}`) }), name)
+            .first()
+            .waitFor();
+        // nothing staged: the foot closes, and its height stays when the unsaved bar takes its place
+        await dialog.getByRole("button", { name: "Close" }).last().waitFor();
+        expect(await dialog.getByRole("region", { name: "Unsaved changes" }).count()).toBe(0);
         await clean(tab);
         if (shots) await tab.screenshot({ path: join(shots, `01-sharing-v2-${view.name}.png`) });
         expect(errors).toEqual([]);
@@ -133,26 +162,37 @@ describe("the access dialog on v2", () => {
       }
     });
 
-  test("adding someone, changing a level and removing one save in order after the removal is confirmed", async () => {
+  test("adding at a chosen level, changing a level and removing one save in order after the removal is confirmed", async () => {
     const { context, tab, dialog } = await open(views[0]!);
     try {
-      await dialog.getByRole("searchbox").fill("noah");
-      // each result's Add is named by its words and then the name (review of #4222), so ten results are told apart
-      await row(dialog, "Noah Becker").getByRole("button", { name: "Add: Noah Becker", exact: true }).click();
-      await row(dialog, "Noah Becker").getByText("New").waitFor();
-      await row(dialog, "Lea Schmitt").getByRole("button", { name: /View/ }).click();
+      const foot = () => tab.locator('[data-k2-part="Dialog"] [data-slot="foot"]').boundingBox();
+      const before = await foot();
+      // the level for new entries is chosen beside the field, before adding
+      await dialog.getByRole("button", { name: /^as View/ }).click();
       await tab.getByRole("menuitemradio", { name: /Edit/ }).click();
-      await row(dialog, "Jonas Weber").getByRole("button", { name: /Edit/ }).click();
-      await tab.getByRole("menuitem", { name: "Remove" }).click();
+      await dialog.getByRole("searchbox").fill("noah");
+      await dialog.getByRole("button", { name: /Noah Becker/ }).click();
+      await row(dialog, "Noah Becker").getByText("New").waitFor();
+      expect(await levelButton(dialog, "Noah Becker").textContent()).toContain("Edit");
+      await levelButton(dialog, "Lea Schmitt").click();
+      // every level says what it allows
+      await tab.getByRole("menuitemradio", { name: /Edit/ }).getByText("Adds and changes content.").waitFor();
+      await tab.getByRole("menuitemradio", { name: /Edit/ }).click();
+      await levelButton(dialog, "Jonas Weber").click();
+      await tab.getByRole("menuitem", { name: /Remove/ }).click();
       await row(dialog, "Jonas Weber").getByRole("button", { name: "Undo" }).waitFor();
       await dialog.getByRole("region", { name: /What changes/ }).waitFor();
-      await dialog.getByRole("button", { name: /^Save/ }).click();
+      // the unsaved bar counts the changes in the foot, which keeps its height
+      const bar = dialog.getByRole("region", { name: "Unsaved changes" });
+      await bar.getByText("3 changes").waitFor();
+      expect((await foot())?.height).toBe(before?.height);
+      await bar.getByRole("button", { name: "Save" }).click();
       const question = tab.getByRole("alertdialog");
       await question.waitFor();
       await question.getByRole("button", { name: /Remove/ }).click();
       await tab.waitForFunction(() => (window as unknown as { result?: boolean }).result === true);
       const made = (await calls(tab)) as Record<string, unknown>[];
-      expect(made.some((call) => "grant" in call)).toBe(true);
+      expect(made.find((call) => "grant" in call)?.permission).toBe("write");
       expect(made.some((call) => "update" in call && call.permission === "write")).toBe(true);
       expect(made.some((call) => "revoke" in call)).toBe(true);
     } finally {
@@ -160,17 +200,95 @@ describe("the access dialog on v2", () => {
     }
   });
 
-  test("Undo brings a removed row back, and the last manager cannot be removed", async () => {
+  test("opened from a modal dialog, it takes input, asks before a removal and saves", async () => {
+    const { context, tab, dialog } = await open(views[0]!, "?modal");
+    try {
+      // a v1 settings dialog is open and modal; the access dialog stands inside it, so nothing of it is inert
+      expect(await tab.evaluate(() => document.querySelector('[data-k2-part="Dialog"]')?.closest("dialog")?.matches(":modal"))).toBe(true);
+      await dialog.getByRole("searchbox").fill("noah");
+      expect(await dialog.getByRole("searchbox").inputValue()).toBe("noah");
+      await dialog.getByRole("button", { name: /Noah Becker/ }).click();
+      await row(dialog, "Noah Becker").getByText("New").waitFor();
+      await levelButton(dialog, "Jonas Weber").click();
+      await tab.getByRole("menuitem", { name: /Remove/ }).click();
+      await dialog.getByRole("region", { name: "Unsaved changes" }).getByRole("button", { name: "Save" }).click();
+      // the question before a removal opens inside the modal too and takes the click
+      const question = tab.getByRole("alertdialog");
+      await question.waitFor();
+      await question.getByRole("button", { name: /Remove/ }).click();
+      await tab.waitForFunction(() => (window as unknown as { result?: boolean }).result === true);
+      const made = (await calls(tab)) as Record<string, unknown>[];
+      expect(made.some((call) => "grant" in call)).toBe(true);
+      expect(made.some((call) => "revoke" in call)).toBe(true);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("a result already listed says its level and points at its row instead of adding it again", async () => {
     const { context, tab, dialog } = await open(views[0]!);
     try {
-      await row(dialog, "Lea Schmitt").getByRole("button", { name: /View/ }).click();
-      await tab.getByRole("menuitem", { name: "Remove" }).click();
-      await row(dialog, "Lea Schmitt").getByRole("button", { name: "Undo" }).click();
-      await row(dialog, "Lea Schmitt").getByRole("button", { name: /View/ }).waitFor();
-      await row(dialog, "Mia Hoffmann")
-        .getByRole("button", { name: /Manage/ })
+      await dialog.getByRole("searchbox").fill("jonas");
+      await dialog.getByText("already has Edit").waitFor();
+      await dialog
+        .getByRole("button", { name: /Jonas Weber/ })
+        .first()
         .click();
-      expect(await tab.getByRole("menuitem", { name: "Remove" }).isDisabled()).toBe(true);
+      expect(await dialog.getByRole("searchbox").inputValue()).toBe("");
+      expect(await row(dialog, "Jonas Weber").count()).toBe(1);
+      expect(await calls(tab)).toEqual([]);
+      expect(await dialog.getByRole("region", { name: "Unsaved changes" }).count()).toBe(0);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("a service account is found only by its exact handle, in the same field", async () => {
+    const { context, dialog } = await open(views[0]!);
+    try {
+      await dialog.getByRole("searchbox").fill("code-7k2q9m4xwt");
+      await dialog.getByRole("button", { name: /Code von Protokolle Vorstand/ }).click();
+      // Code never manages: it starts with Edit and lands under service accounts
+      await row(dialog.getByRole("region", { name: /^Service accounts/ }), "Code von Protokolle Vorstand")
+        .getByText("New")
+        .waitFor();
+      await dialog.getByRole("searchbox").fill("zz");
+      await dialog.getByText("Service accounts are found only by their exact handle", { exact: false }).waitFor();
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("Undo brings a removed row back, and the last manager cannot be removed and says why", async () => {
+    const { context, tab, dialog } = await open(views[0]!);
+    try {
+      await levelButton(dialog, "Lea Schmitt").click();
+      await tab.getByRole("menuitem", { name: /Remove/ }).click();
+      await row(dialog, "Lea Schmitt").getByRole("button", { name: "Undo" }).click();
+      await levelButton(dialog, "Lea Schmitt").waitFor();
+      await levelButton(dialog, "Mia Hoffmann").click();
+      const remove = tab.getByRole("menuitem", { name: /Remove/ });
+      expect(await remove.isDisabled()).toBe(true);
+      await remove.getByText("Only Mia Hoffmann manages. Give someone else “Manage” first.").waitFor();
+      expect(await tab.getByRole("menuitemradio", { name: /^View/ }).isDisabled()).toBe(true);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("a failed save keeps the changes with Try again in the bar; Discard drops them", async () => {
+    const { context, tab, dialog } = await open(views[0]!, "?saveFails");
+    try {
+      await dialog.getByRole("searchbox").fill("noah");
+      await dialog.getByRole("button", { name: /Noah Becker/ }).click();
+      const bar = dialog.getByRole("region", { name: "Unsaved changes" });
+      await bar.getByRole("button", { name: "Save" }).click();
+      await bar.getByText("Not saved: 1 change open").waitFor();
+      await bar.getByRole("button", { name: "Try again" }).waitFor();
+      await bar.getByRole("button", { name: "Discard" }).click();
+      expect(await row(dialog, "Noah Becker").count()).toBe(0);
+      await dialog.getByRole("button", { name: "Close" }).last().waitFor();
+      expect(await result(tab)).toBeUndefined();
     } finally {
       await context.close();
     }
@@ -180,12 +298,12 @@ describe("the access dialog on v2", () => {
     const { context, tab, dialog } = await open(views[2]!);
     try {
       await dialog.getByRole("switch", { name: /signed-in/i }).check({ force: true });
-      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await dialog.getByRole("button", { name: "Close" }).first().click();
       const question = tab.getByRole("alertdialog");
       await question.waitFor();
       await question.getByRole("button", { name: /Keep/ }).click();
       await dialog.waitFor();
-      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await dialog.getByRole("button", { name: "Close" }).first().click();
       await tab
         .getByRole("alertdialog")
         .getByRole("button", { name: /Discard/ })
@@ -194,6 +312,53 @@ describe("the access dialog on v2", () => {
       expect(await calls(tab)).toEqual([]);
     } finally {
       await context.close();
+    }
+  });
+
+  for (const view of [views[0]!, views[2]!])
+    test(`${view.name} px: inherited access stands read-only with the way to where it is changed`, async () => {
+      const { context, tab, errors, dialog } = await open(view, "?inherited");
+      try {
+        const inherited = dialog.getByRole("region", { name: /^Inherited from Base Einkauf/ });
+        await row(inherited, "Noah Becker").getByText("Edit · inherited").waitFor();
+        expect(await inherited.getByRole("button").count()).toBe(0);
+        expect(await inherited.getByRole("link", { name: /Open access to Base Einkauf/ }).getAttribute("href")).toBe(
+          "/app/grids/bases/einkauf/settings#access",
+        );
+        await clean(tab);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    });
+
+  test("a long list shows eight rows per kind and every staged one, and opens the rest in place", async () => {
+    const { context, tab, dialog } = await open(views[0]!, "?long");
+    try {
+      const people = dialog.getByRole("region", { name: /^People/ });
+      expect(await people.locator('[data-k2-part="Row"]').count()).toBe(8);
+      await people.getByRole("button", { name: "Show all 52" }).click();
+      expect(await people.locator('[data-k2-part="Row"]').count()).toBe(52);
+      await clean(tab);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("nobody listed, and a list that fails to load, each say so in place", async () => {
+    const empty = await open(views[0]!, "?empty");
+    try {
+      await empty.dialog.getByText("Nobody has access yet.").waitFor();
+      await clean(empty.tab);
+    } finally {
+      await empty.context.close();
+    }
+    const failed = await open(views[0]!, "?loadFails");
+    try {
+      await failed.dialog.getByText("Access could not be loaded.").waitFor();
+      expect(await failed.dialog.getByRole("searchbox").count()).toBe(0);
+    } finally {
+      await failed.context.close();
     }
   });
 
@@ -306,25 +471,61 @@ describe("the access dialog on v2", () => {
       }
     });
 
-  // In a notebook (German, as the review sees it): only its owner, no service account yet, nobody found, the handle of
-  // a code account, and staged changes. Every empty state is one quiet line; the field's words fit on the phone.
+  // In a notebook (German, as the review sees it): only its owner, nobody found, the handle of a code account, and
+  // staged changes. Every empty state is one quiet line; the field's words fit on the phone.
+  // The add field's words fit beside its level, in the size of its text. A placeholder never widens its input, so its
+  // words are measured in the placeholder's font against the room inside the input.
+  const expectAddWordsFit = async (dialog: Locator) => {
+    const field = await dialog.getByRole("searchbox").evaluate((input: HTMLInputElement) => {
+      const style = getComputedStyle(input, "::placeholder");
+      const context = document.createElement("canvas").getContext("2d")!;
+      context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      const own = getComputedStyle(input);
+      return {
+        width: Math.ceil(context.measureText(input.placeholder).width),
+        room: input.clientWidth - parseFloat(own.paddingLeft) - parseFloat(own.paddingRight),
+        placeholder: style.fontSize,
+        text: own.fontSize,
+        words: input.placeholder,
+      };
+    });
+    expect(field.width, `${field.words}: ${field.width} px in ${field.room} px`).toBeLessThanOrEqual(field.room);
+    expect(field.placeholder).toBe(field.text);
+    return field.words;
+  };
+
+  test("a dialog open while the window crosses the phone's width takes the add field's words of its new width", async () => {
+    const { context, tab, errors, dialog } = await open(views[0]!, "?notebook&de");
+    try {
+      await row(dialog, "Mia Hoffmann").first().waitFor();
+      expect(await expectAddWordsFit(dialog)).toBe("Person, Gruppe oder Agent hinzufügen");
+      // the words follow the width (they wait for it), then they fit the field at that width
+      const words = (expected: string) =>
+        tab.waitForFunction(
+          (text) => document.querySelector<HTMLInputElement>('[role="dialog"] input[type="search"]')?.placeholder === text,
+          expected,
+        );
+      await tab.setViewportSize({ width: 390, height: 844 });
+      await words("Hinzufügen …");
+      await settled(tab);
+      expect(await expectAddWordsFit(dialog)).toBe("Hinzufügen …");
+      await tab.setViewportSize({ width: 1440, height: 900 });
+      await words("Person, Gruppe oder Agent hinzufügen");
+      await settled(tab);
+      expect(await expectAddWordsFit(dialog)).toBe("Person, Gruppe oder Agent hinzufügen");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+
   for (const view of [views[0]!, views[2]!])
     test(`${view.name} px: a notebook's dialog in each state, every empty one a quiet line`, async () => {
       const { context, tab, errors, dialog } = await open(view, "?notebook&de");
       try {
         await row(dialog, "Mia Hoffmann").first().waitFor();
-        const services = dialog.getByRole("region", { name: /Dienstkonten/ });
-        await services.getByText("Noch kein Dienstkonto.").waitFor();
         expect(await dialog.getByText(/Postfach|Base/).count()).toBe(0);
-        // the search field's words fit, in the size of its text
-        const field = await dialog.getByRole("searchbox").evaluate((input: HTMLInputElement) => ({
-          fits: input.scrollWidth <= input.clientWidth,
-          placeholder: getComputedStyle(input, "::placeholder").fontSize,
-          text: getComputedStyle(input).fontSize,
-          words: input.placeholder,
-        }));
-        expect(field.fits, field.words).toBe(true);
-        expect(field.placeholder).toBe(field.text);
+        await expectAddWordsFit(dialog);
         await clean(tab);
         if (shots) await tab.screenshot({ path: join(shots, `03-notebook-${view.name}.png`) });
 
@@ -333,28 +534,18 @@ describe("the access dialog on v2", () => {
         await dialog.getByText("Niemand heißt „zz“.", { exact: false }).waitFor();
         expect(await dialog.locator('[data-k2-part="Empty"]').count()).toBe(0);
         await clean(tab);
-        if (shots) await tab.screenshot({ path: join(shots, `04-notebook-nobody-${view.name}.png`) });
 
-        // found: rows that add
+        // found: a row that adds
         await dialog.getByRole("searchbox").fill("noah");
-        await row(dialog, "Noah Becker").waitFor();
-        if (shots) await tab.screenshot({ path: join(shots, `05-notebook-search-${view.name}.png`) });
-        await row(dialog, "Noah Becker").getByRole("button", { name: "Hinzufügen" }).click();
+        await dialog.getByRole("button", { name: /Noah Becker/ }).click();
 
-        // a code account by its handle
-        await services.getByRole("button", { name: "Dienstkonto hinzufügen" }).click();
-        const handle = services.getByRole("textbox", { name: "Kennung des Dienstkontos" });
-        // the empty line gives way to the field that adds one
-        await handle.waitFor();
-        expect(await services.getByText("Noch kein Dienstkonto.").count()).toBe(0);
-        await handle.fill("code-7k2q9m4xwt");
-        await handle.press("Enter");
+        // a code account by its handle, in the same field
+        await dialog.getByRole("searchbox").fill("code-7k2q9m4xwt");
+        await dialog.getByRole("button", { name: /Code von Protokolle Vorstand/ }).click();
+        const services = dialog.getByRole("region", { name: /^Dienstkonten/ });
         await row(services, "Code von Protokolle Vorstand").waitFor();
-        await clean(tab);
-        if (shots) await tab.screenshot({ path: join(shots, `06-notebook-handle-${view.name}.png`) });
-        await row(services, "Code von Protokolle Vorstand").getByRole("button", { name: "Dienstkonto hinzufügen" }).click();
 
-        // staged: marks and what changes; the body scrolls, and the search field keeps its height
+        // staged: marks and what changes; the search field keeps its height
         await dialog.getByRole("region", { name: /Was sich ändert/ }).waitFor();
         expect(
           (await dialog.getByRole("searchbox").evaluate((input) => input.closest(".k2-input")!.getBoundingClientRect().height)) >= 32,

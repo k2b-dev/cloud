@@ -20,6 +20,8 @@ export const SHELL_ORIGIN = "https://cloud.example.test";
 const LOGO =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#2563eb"/><path d="M9 20a5 5 0 0 1 1-9.9A7 7 0 0 1 23 12a4 4 0 0 1 0 8z" fill="#fff"/></svg>';
 
+const HOUSE_LOGO = fileURLToPath(new URL("../../public/logo.svg", import.meta.url));
+
 export type ShellAssets = {
   /** Answers a request for one of the shell's assets; false when the path is none of them. */
   serve: (route: Route, url: URL) => Promise<boolean>;
@@ -29,12 +31,12 @@ export type ShellAssets = {
 
 /** Serves the page's stylesheets (path to text, in the order of its head), the Plex fonts and the icons at their paths. */
 export const loadShellAssets = async (sheets: Record<string, string>): Promise<ShellAssets> => {
-  const uiDist = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/plex.css")));
+  const uiDist = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css")));
   const icons = await Bun.file(resolve(uiDist, "tabler.css")).text();
   const iconFont = /tabler-icons-[\w-]+\.woff2/.exec(icons)?.[0];
   if (!iconFont) throw new Error("The Tabler preset names no font");
   const stylesheets: Record<string, string> = {
-    "/public/fonts.css": (await Bun.file(resolve(uiDist, "plex.css")).text()).replaceAll("./fonts/", "/public/fonts/"),
+    "/public/fonts.css": (await Bun.file(resolve(uiDist, "onest.css")).text()).replaceAll("./fonts/", "/public/fonts/"),
     "/public/tabler-icons.css": icons.replace(/\.\/tabler-icons-[\w-]+\.woff2(\?[^)]*)?/, "/public/tabler-icons.woff2"),
     ...sheets,
   };
@@ -52,6 +54,8 @@ export const loadShellAssets = async (sheets: Record<string, string>): Promise<S
         if (!path.startsWith(`${fonts}/`)) return route.fulfill({ status: 404, body: "" }).then(() => true);
         return route.fulfill({ path }).then(() => true);
       }
+      // the house's logo as Cloud ships it, which an Empfang page's plate carries (not the invented mark of an app)
+      if (url.pathname === "/branding/logo") return route.fulfill({ path: HOUSE_LOGO }).then(() => true);
       if (route.request().resourceType() === "image") return route.fulfill({ contentType: "image/svg+xml", body: LOGO }).then(() => true);
       return false;
     },
@@ -64,7 +68,8 @@ export const loadShellAssets = async (sheets: Record<string, string>): Promise<S
  *
  * `extra` puts a test's own script into the real page, such as a harness that renders the app's screen from invented
  * data into its island, so a dialog opens inside the shell's frame: `html` goes before `</body>`, and `files` answer
- * their paths (a script, or what an API returns for any method). The page then waits for `body[data-ready]`.
+ * their paths (a script, or what an API returns for any method; a key `"GET /path"` answers only that method and comes
+ * first, such as a list read again after a create). The page then waits for `body[data-ready]`.
  */
 export const openShellPage = async (
   browser: Browser,
@@ -86,7 +91,7 @@ export const openShellPage = async (
     if (url.origin !== SHELL_ORIGIN) return route.abort("blockedbyclient");
     if (url.pathname === new URL(page.path, SHELL_ORIGIN).pathname)
       return route.fulfill({ contentType: "text/html; charset=utf-8", body: html });
-    const file = page.extra?.files[url.pathname];
+    const file = page.extra?.files[`${route.request().method()} ${url.pathname}`] ?? page.extra?.files[url.pathname];
     if (file) return route.fulfill({ contentType: file.type, body: file.body });
     if (await assets.serve(route, url)) return;
     if (route.request().resourceType() === "script") return route.fulfill({ contentType: "text/javascript", body: "" });

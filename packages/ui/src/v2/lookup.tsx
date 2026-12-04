@@ -1,21 +1,18 @@
 import { createEffect, createMemo, createSignal, createUniqueId, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
+import { useCoreBehaviorMessages } from "./behavior/core-messages";
 import { useListbox } from "./behavior/lists";
 import { useBehaviorMessages } from "./behavior/messages";
 import { useFilterMessages } from "./filter-messages";
 import type { LookupItem } from "./list-query";
+import { type LookupLoad, useLookupSearch } from "./lookup-search";
 import type { MarkProps } from "./marks";
 import { Avatar, Icon, Mark } from "./marks";
+import { noMemo } from "./no-memo";
+import { safeProps } from "./safe-props";
 import { Empty, Failed } from "./states";
 import type { Person } from "./types";
 
-/**
- * Loads the values for a search. `signal` aborts when a newer search replaces this one or the lookup closes; pass it
- * to `fetch`. `counts` may say how many entries each value would leave with the other filters.
- */
-export type LookupLoad = (
-  query: string,
-  context: { signal: AbortSignal; limit: number },
-) => Promise<{ items: readonly LookupItem[]; counts?: Readonly<Record<string, number>> }>;
+export { type LookupLoad, lookupTiming } from "./lookup-search";
 
 /** Names the given codes, such as those a link carries; a code it does not name stays a code with a warning. */
 export type LookupResolve = (values: readonly string[], context: { signal: AbortSignal }) => Promise<readonly LookupItem[]>;
@@ -35,12 +32,17 @@ export type LookupProps = {
   limit?: number;
   /** Characters a search needs before it loads; 0 by default, so an empty search shows the first values. */
   minChars?: number;
+  /**
+   * One value at most, such as the one person a form adds: the list is a single choice (no box before a value, a tick
+   * at its end), Enter, Space or a press chooses, and moving or extending the highlight never does. `value` holds at
+   * most one code; a choice calls `onChange` with that one.
+   */
+  single?: boolean;
+  /** Words in the empty search field, such as "Name oder Adresse"; the field keeps its name from `label`. */
+  placeholder?: string;
+  /** Nothing can be searched or chosen now, such as while its form sends: the field and every entry are locked. */
+  disabled?: boolean;
 };
-
-/** How long typing must pause before a search loads, and how long a load may run before its placeholders show. */
-export const lookupTiming = { debounce: 200, placeholder: 150 } as const;
-
-type Phase = "idle" | "waiting" | "loading" | "done" | "error";
 
 /**
  * Values that are loaded while the person types, for a filter or a form: a search field over a list that can choose
@@ -49,17 +51,13 @@ type Phase = "idle" | "waiting" | "loading" | "done" | "error";
  * What is chosen stands on top under "Gewählt" in every state. The list is the ui-sdk listbox (arrows, Home, End,
  * Space, typeahead); Arrow down in the field moves into it, Arrow up from its first entry back.
  */
-export const Lookup = (props: LookupProps) => {
+export const Lookup = (incoming: LookupProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const t = useFilterMessages();
   const said = useBehaviorMessages();
+  const shared = useCoreBehaviorMessages();
   const limit = () => Math.min(Math.max(props.limit ?? 8, 1), 50);
-  const [query, setQuery] = createSignal("");
-  const [phase, setPhase] = createSignal<Phase>("idle");
-  const [slow, setSlow] = createSignal(false);
-  const [items, setItems] = createSignal<readonly LookupItem[]>([]);
-  const [counts, setCounts] = createSignal<Readonly<Record<string, number>>>({});
-  const [loadedFor, setLoadedFor] = createSignal("");
-  const [answered, setAnswered] = createSignal(false);
   const [names, setNames] = createSignal<ReadonlyMap<string, LookupItem>>(new Map((props.known ?? []).map((item) => [item.value, item])));
   const [missing, setMissing] = createSignal<ReadonlySet<string>>(new Set());
   const remember = (list: readonly LookupItem[]) => {
@@ -71,57 +69,12 @@ export const Lookup = (props: LookupProps) => {
     });
   };
 
-  let running: AbortController | undefined;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let slowTimer: ReturnType<typeof setTimeout> | undefined;
-  const stop = () => {
-    running?.abort();
-    running = undefined;
-    clearTimeout(timer);
-    clearTimeout(slowTimer);
-  };
-  onCleanup(stop);
-
-  const run = (text: string) => {
-    stop();
-    const controller = new AbortController();
-    running = controller;
-    setPhase("loading");
-    slowTimer = setTimeout(() => setSlow(true), lookupTiming.placeholder);
-    props.load(text, { signal: controller.signal, limit: limit() }).then(
-      (result) => {
-        if (controller.signal.aborted) return;
-        clearTimeout(slowTimer);
-        setSlow(false);
-        const list = result.items.slice(0, limit());
-        remember(list);
-        setItems(list);
-        setCounts(result.counts ?? {});
-        setLoadedFor(text);
-        setAnswered(true);
-        setPhase("done");
-      },
-      () => {
-        if (controller.signal.aborted) return;
-        clearTimeout(slowTimer);
-        setSlow(false);
-        setLoadedFor(text);
-        setPhase("error");
-      },
-    );
-  };
-  const search = (text: string) => {
-    setQuery(text);
-    stop();
-    setSlow(false);
-    if (text.trim().length < (props.minChars ?? 0)) {
-      setItems([]);
-      setPhase("idle");
-      return;
-    }
-    setPhase("waiting");
-    timer = setTimeout(() => run(text.trim()), lookupTiming.debounce);
-  };
+  const { query, phase, slow, items, counts, loadedFor, answered, run, search } = useLookupSearch({
+    load: () => props.load,
+    limit,
+    minChars: () => props.minChars ?? 0,
+    onItems: remember,
+  });
   onMount(() => {
     if ((props.minChars ?? 0) === 0) run("");
   });
@@ -157,13 +110,19 @@ export const Lookup = (props: LookupProps) => {
   const showList = () => phase() === "done" || ((phase() === "loading" || phase() === "waiting") && !slow() && answered());
 
   const list = useListbox(() => ({
-    multiple: true,
-    value: [...props.value],
+    multiple: !props.single,
+    // a single choice is chosen by Enter, Space or a press, never by moving the highlight
+    ...(props.single ? { activation: "manual" as const } : {}),
+    value: props.single ? (props.value[0] ?? null) : [...props.value],
     loop: false,
     onValueChange: (value) => props.onChange(Array.isArray(value) ? value : value ? [value] : []),
   }));
 
   const [listId, setListId] = createSignal<string>();
+  // a listbox is there only while it holds options; the matches' head stays in sight in every state
+  const offeredShown = () => showList() && offered().length > 0;
+  const hasOptions = () => chosen().length > 0 || offeredShown();
+  const heading = () => (loadedFor() && showList() ? t().resultsFor({ query: loadedFor() }) : t().results);
   // core names a group by its label through the group's id, which a label is handed here (no renderer context does it)
   const chosenGroup = createUniqueId();
   const offeredGroup = createUniqueId();
@@ -174,7 +133,7 @@ export const Lookup = (props: LookupProps) => {
     target?.focus();
   };
   const announcement = () => {
-    if (phase() === "loading" && slow()) return said().loading;
+    if (phase() === "loading" && slow()) return shared().loading;
     if (phase() !== "done") return "";
     return offered().length ? said().listResults({ count: offered().length }) : said().listEmpty;
   };
@@ -184,14 +143,16 @@ export const Lookup = (props: LookupProps) => {
       class="k2-opt"
       value={item.value}
       label={item.label}
-      disabled={item.unavailable !== undefined && !props.value.includes(item.value)}
+      disabled={noMemo(() => props.disabled || (item.unavailable !== undefined && !props.value.includes(item.value)))}
       data-face={item.face ? "" : undefined}
     >
-      <span class="k2-check" data-checked={props.value.includes(item.value) ? "" : undefined} aria-hidden="true">
-        <Show when={props.value.includes(item.value)}>
-          <Icon name="check" />
-        </Show>
-      </span>
+      <Show when={!props.single}>
+        <span class="k2-check" data-checked={props.value.includes(item.value) ? "" : undefined} aria-hidden="true">
+          <Show when={props.value.includes(item.value)}>
+            <Icon name="check" />
+          </Show>
+        </span>
+      </Show>
       <Show when={item.face}>
         {(face) =>
           "avatar" in face() ? (
@@ -213,6 +174,14 @@ export const Lookup = (props: LookupProps) => {
       <Show when={counts()[item.value] !== undefined}>
         <span class="k2-opt-count">{counts()[item.value]}</span>
       </Show>
+      {/* a single choice's tick stands at the end of its row, as in a menu's choice */}
+      <Show when={props.single}>
+        <span class="k2-opt-tick" aria-hidden="true">
+          <Show when={props.value.includes(item.value)}>
+            <Icon name="check" />
+          </Show>
+        </span>
+      </Show>
     </list.Item>
   );
 
@@ -224,9 +193,11 @@ export const Lookup = (props: LookupProps) => {
           ref={field}
           type="search"
           aria-label={t().search({ field: props.label })}
-          aria-controls={listId()}
+          placeholder={props.placeholder}
+          aria-controls={hasOptions() ? listId() : undefined}
           autocomplete="off"
           spellcheck={false}
+          disabled={props.disabled}
           value={query()}
           onInput={(event) => search(event.currentTarget.value)}
           onKeyDown={(event) => {
@@ -252,30 +223,50 @@ export const Lookup = (props: LookupProps) => {
           }
         }}
       >
-        <list.Root
-          ref={(element: HTMLElement) => queueMicrotask(() => setListId(element.id || undefined))}
-          class="k2-lookup-list"
-          aria-label={props.label}
-          aria-busy={phase() === "loading" ? "true" : undefined}
+        {/* A list holds options: with none (loading, empty, failed) its head stands alone, in the same place, and the
+            state below says what is the matter. */}
+        <Show
+          when={hasOptions()}
+          fallback={
+            <div class="k2-lookup-list">
+              <div class="k2-opt-head" aria-hidden="true">
+                {heading()}
+              </div>
+            </div>
+          }
         >
-          <Show when={chosen().length > 0}>
-            <list.Group class="k2-opt-group" id={chosenGroup}>
-              <list.GroupLabel class="k2-opt-head" id={chosenGroup} group={chosenGroup}>
-                {t().chosen}
-              </list.GroupLabel>
-              <For each={chosen()}>{Option}</For>
-            </list.Group>
-          </Show>
-          <list.Group class="k2-opt-group" id={offeredGroup}>
-            <list.GroupLabel class="k2-opt-head" id={offeredGroup} group={offeredGroup}>
-              {loadedFor() && showList() ? t().resultsFor({ query: loadedFor() }) : t().results}
-            </list.GroupLabel>
-            <Show when={showList() && offered().length > 0}>
-              <For each={offered()}>{Option}</For>
+          <list.Root
+            ref={(element: HTMLElement) => queueMicrotask(() => setListId(element.id || undefined))}
+            class="k2-lookup-list"
+            aria-label={props.label}
+            aria-busy={phase() === "loading" ? "true" : undefined}
+          >
+            <Show when={chosen().length > 0}>
+              <list.Group class="k2-opt-group" id={chosenGroup}>
+                <list.GroupLabel class="k2-opt-head" id={chosenGroup} group={chosenGroup}>
+                  {t().chosen}
+                </list.GroupLabel>
+                <For each={chosen()}>{Option}</For>
+              </list.Group>
             </Show>
-          </list.Group>
-        </list.Root>
-        <Show when={!(showList() && offered().length > 0)}>
+            <Show
+              when={offeredShown()}
+              fallback={
+                <div class="k2-opt-head" aria-hidden="true">
+                  {heading()}
+                </div>
+              }
+            >
+              <list.Group class="k2-opt-group" id={offeredGroup}>
+                <list.GroupLabel class="k2-opt-head" id={offeredGroup} group={offeredGroup}>
+                  {heading()}
+                </list.GroupLabel>
+                <For each={offered()}>{Option}</For>
+              </list.Group>
+            </Show>
+          </list.Root>
+        </Show>
+        <Show when={!offeredShown()}>
           <div class="k2-lookup-state">
             <Show when={phase() === "error"}>
               <Failed text={t().loadFailed} onRetry={() => run(query().trim())} />

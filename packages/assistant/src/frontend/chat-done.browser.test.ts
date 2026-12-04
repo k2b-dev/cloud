@@ -42,7 +42,8 @@ const entrySource = `import { LocaleProvider } from "@k2b/ui";
 import { mount } from ${JSON.stringify(resolve(import.meta.dir, "../../../ssr/src/mount.ts"))};
 import { toJSON } from ${JSON.stringify(Bun.resolveSync("seroval", cloud))};
 import AssistantWorkspace from ${JSON.stringify(resolve(import.meta.dir, "AssistantWorkspace.island.tsx"))};
-function Workspace(props) { return <LocaleProvider locale="de"><AssistantWorkspace {...props} /></LocaleProvider>; }
+import AssistantPanel from ${JSON.stringify(resolve(import.meta.dir, "AssistantPanel.island.tsx"))};
+function Workspace(props) { return <LocaleProvider locale="de">{props.embedded ? <AssistantPanel {...props} /> : <AssistantWorkspace {...props} />}</LocaleProvider>; }
 document.getElementById("root").innerHTML = '<!--ssr-props:' + JSON.stringify(toJSON(window.harness)).replaceAll("<", "\\u003c").replaceAll(">", "\\u003e") + "-->";
 mount(Workspace, "#root");`;
 const fakeLiveSource = `export const liveConnection = () => ({ subscribe: (_channel, _scope, handlers) => {
@@ -59,7 +60,6 @@ beforeAll(async () => {
     splitting: true,
     minify: true,
     conditions: ["browser"],
-    define: { "process.env.NODE_ENV": JSON.stringify("production") },
     plugins: [
       {
         name: "chat-done-test",
@@ -89,7 +89,7 @@ beforeAll(async () => {
     if (!built.success) throw new AggregateError(built.logs, "Could not compile workspace styles.");
     styles.push(await built.outputs[0]!.text());
   }
-  const fonts = ["plex.css", "tabler.css"]
+  const fonts = ["onest.css", "tabler.css"]
     .map((file) =>
       readFileSync(resolve(ui, "dist", file), "utf8").replace(/url\((?!["']?(?:data:|https?:))(["']?)(?:\.\/)?/g, "url($1/ui/"),
     )

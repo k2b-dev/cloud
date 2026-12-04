@@ -6,13 +6,13 @@ import { createComponent, type JSX } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
 import { accentStyle, pageAccent } from "./accent";
-import { appTint, colorStyle, contrast, safeColor, selectedTint } from "./colors";
+import { appTint, colorStyle, contrast, darkScopes, safeColor, selectedTint } from "./colors";
 
 // Data colours reach a style only when they are colours, and their foregrounds stay readable whatever the colour is.
 const root = mkdtempSync(resolve(tmpdir(), "k2-v2-colors-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
-const { Avatar, Chip, Mark, custom } = await import("./marks");
+const { Avatar, Chip, Mark, Preview, custom } = await import("./marks");
 const { Tiles, Cells, Workspace, Pane } = await import("./layout");
 const { Digest, Nav } = await import("./components");
 const { Section } = await import("./structure");
@@ -55,6 +55,7 @@ describe("a data colour", () => {
     const evil = notColours[0]!;
     const markups = [
       html(Mark, { icon: "table", color: evil }),
+      html(Preview, { icon: "photo", color: evil, label: "Vorschau" }),
       html(Avatar, { name: "Jana Berger", color: evil }),
       html(Avatar.Stack, { people: [{ name: "Jana Berger", color: evil }] }),
       html(Chip, { tag: true, color: evil, children: "Kunde" }),
@@ -256,6 +257,11 @@ describe("a page's accent", () => {
     expect(css).toContain(`--k2-blue-tint: ${hexOf(selectedTint.dark)};`);
     expect(css).toContain(`--k2-app-tint-mix: color-mix(in srgb, var(--k2-app) ${Math.round(appTint.light * 100)}%, var(--k2-surface));`);
     expect(css).toContain(`--k2-app-tint-mix: color-mix(in srgb, var(--k2-app) ${Math.round(appTint.dark * 100)}%, var(--k2-surface));`);
+  });
+
+  test("the dark scopes a page layer asks for are the ones the stylesheet turns dark", () => {
+    const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+    expect(css).toContain(`@media screen {\n  ${darkScopes} {\n    --k2-n50:`);
   });
 
   test("the server sends the workspace with its accent, so the first paint is final; a value that is no colour sends none", () => {

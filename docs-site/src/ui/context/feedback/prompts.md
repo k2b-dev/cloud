@@ -188,7 +188,7 @@ Use `openSpotlightSearch` for application or workspace navigation. It supplies s
 
 The host owns keyboard bindings. `SpotlightButton` does not assume a shortcut;
 set `shortcutLabel` only for a binding the host actually registers. Cloud apps
-use context Commands so search and Layout Help share the active shortcuts.
+use context Commands to expose actions and shortcuts through search.
 
 ## Custom dialogs
 
@@ -392,6 +392,10 @@ type DialogRender<T> = (
     setPosition: (position: { x: number; y: number } | null) => void;
     requestDismiss: () => Promise<void>;
     setDismissHandler: (handler: () => void | Promise<void>) => void;
+    /** Content that arrives after opening is there: focus `target` or `initialFocus`, unless the person took it. */
+    focusReady: (target?: HTMLElement | null) => void;
+    /** A new view begins to load: the person's earlier actions no longer hold the focus for `focusReady`. */
+    focusPending: () => void;
   },
 ) => JSX.Element;
 

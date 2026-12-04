@@ -6,6 +6,8 @@
  *   bun run test --browser          only non-integration files that start a browser through packages/ui/test/browser
  *   bun run test --filter gateway   suites whose name or path contains "gateway" (repeat for a union)
  *   bun run test --exclude grids    everything except suites matching "grids"
+ *   bun run test --workspaces "packages/mail packages/chat"
+ *                                   only these workspace directories and the workspace root suites; `all` selects every suite
  *   bun run test --shard 2/4        slice balanced by measured suite time in scripts/test-weights.json
  *   bun run test --list             print the selected suite names without running or connecting
  *   bun run test --max-minutes 20   fail the run when it takes longer than 20 minutes, even when every suite passed
@@ -69,13 +71,16 @@ export type Options = {
   list?: boolean;
   filters?: string[];
   exclude?: string;
+  /** Workspace directories to test, from scripts/affected-workspaces.ts; the root suites always run. */
+  workspaces?: string[];
   shard?: { index: number; total: number };
   maxMinutes?: number;
 };
 
 const ignoredTestPaths = ["node_modules/", "dist/", "build/", "_ssr/"];
 const testFiles = new Bun.Glob("**/*.{test,spec}.{ts,tsx,js,jsx}");
-const integrationImport = /scripts\/fixtures\/test-infra/;
+/** How the runner recognizes an integration file; the `integration-discovery` rule holds test files to it. */
+export const integrationImport = /scripts\/fixtures\/test-infra/;
 const browserImport = /\/test\/browser["']/;
 /** A fresh WebKit needs seconds for this, so this budget only catches an engine that hangs; a suite's own limits stay untouched. */
 const browserWarmupMs = 120_000;
@@ -87,14 +92,23 @@ export const behaviorIgnore = "--path-ignore-patterns=**/*.behavior.test.*";
 /** The prediction a CI shard is planned to; the time between this and its budget is the margin for slow runners. */
 export const shardTargetMinutes = (browser?: boolean): number => (browser ? 11 : 15);
 
+/** The stored-weight planning cap; observed time above it gets a warning because runners vary. */
+export const unitSuiteCapSeconds = 0.9 * shardTargetMinutes() * 60;
+
+export const unitSuiteTimeNotice = (name: string, seconds: number): string | undefined =>
+  seconds > unitSuiteCapSeconds
+    ? `::warning title=Unit test suite above its size cap::${name} took ${seconds.toFixed(1)} s, over the ${unitSuiteCapSeconds} s unit-suite cap; split it into test:part:* scripts and refresh scripts/test-weights.json from CI measurements`
+    : undefined;
+
 /** How far a suite may run over its committed weight before its shard names it: #4386 hid 1.44x (693 s, 1000 s). */
 export const suiteDrift = 1.2;
 
-/** A suite that ran well above its own measured weight; the shard may still be green, but the plan no longer is. */
-export const suiteTimeNotice = (name: string, seconds: number, weight: number | undefined): string | undefined =>
-  weight === undefined || seconds <= weight * suiteDrift
-    ? undefined
-    : `::warning title=Test suite above its weight::${name} took ${seconds.toFixed(1)} s, ${(seconds / weight).toFixed(2)}x its ${weight} s in scripts/test-weights.json; refresh it with \`bun scripts/test-weights.ts --run <id>\` or split it`;
+/** A suite well above its measured weight or the estimate for an unmeasured one can overload an otherwise balanced shard. */
+export const suiteTimeNotice = (name: string, seconds: number, weight: number, measured = true): string | undefined => {
+  if (seconds <= weight * suiteDrift) return undefined;
+  const source = measured ? `its ${weight} s in scripts/test-weights.json` : `the ${weight} s estimate for this unmeasured suite`;
+  return `::warning title=Test suite above its weight::${name} took ${seconds.toFixed(1)} s, ${(seconds / weight).toFixed(2)}x ${source}; refresh it with \`bun scripts/test-weights.ts --run <id>\` or split it`;
+};
 
 /** A shard over its budget fails; one above the target stays green and asks for fresh weights before it fails. */
 export const shardTimeNotice = (label: string, minutes: number, maxMinutes: number | undefined, browser?: boolean): string | undefined => {
@@ -225,8 +239,17 @@ export const discoverTestSuites = async (workspaceRoot: string, options: Options
   return selectSuites(suites, options, workspaceRoot);
 };
 
-/** Unknown or invalid weights use the median of the table's valid measurements. */
-export const suiteWeight = (name: string, table: Record<string, number>): number => {
+/**
+ * Where an unmeasured suite stands among its table's measurements. Integration suites count at the 90th percentile: a
+ * new one is planned as one of the slow ones until CI has measured it, so it cannot push a shard past its budget
+ * unnoticed (#5464), and still needs no configuration. Unit and WebKit files keep the median; their measured counts
+ * already reserve headroom for growth (#4906), and the 90th percentile would add twelve WebKit shards for today's
+ * unmeasured files.
+ */
+export const unmeasuredRank = (integration: boolean): number => (integration ? 0.9 : 0.5);
+
+/** Unknown or invalid weights use the table's median, or at another `rank` its nearest-rank percentile. */
+export const suiteWeight = (name: string, table: Record<string, number>, rank = 0.5): number => {
   const valid = (value: number): boolean => Number.isFinite(value) && value >= 0;
   const weight = table[name];
   if (weight !== undefined && valid(weight)) return weight;
@@ -234,8 +257,16 @@ export const suiteWeight = (name: string, table: Record<string, number>): number
     .filter(valid)
     .sort((a, b) => a - b);
   if (values.length === 0) return 1;
+  if (rank !== 0.5) return values[Math.max(0, Math.ceil(values.length * rank) - 1)]!;
   const middle = Math.floor(values.length / 2);
   return values.length % 2 === 1 ? values[middle]! : values[middle - 1]! / 2 + values[middle]! / 2;
+};
+
+/** The suites of a shard without a measured weight, as one notice in the job's log. */
+export const unmeasuredNotice = (names: readonly string[], table: Record<string, number>, rank = 0.5): string | undefined => {
+  const unmeasured = names.filter((name) => !Object.hasOwn(table, name));
+  if (unmeasured.length === 0) return undefined;
+  return `::notice title=Unmeasured test suites::${unmeasured.length} suite(s) planned at the ${suiteWeight("", table, rank)} s estimate until measured: ${unmeasured.join(", ")}; refresh scripts/test-weights.json with \`bun scripts/test-weights.ts --run <id>\``;
 };
 
 /** Longest processing time first, with stable membership and discovery order inside each shard. */
@@ -243,11 +274,12 @@ export const planShards = (
   suites: TestSuite[],
   total: number,
   table: Record<string, number>,
+  rank = 0.5,
 ): { suites: TestSuite[]; seconds: number }[] => {
   const shards: { suites: TestSuite[]; seconds: number }[] = Array.from({ length: total }, () => ({ suites: [], seconds: 0 }));
   const assignments: number[] = [];
   const counts = Array.from({ length: total }, () => 0);
-  const weighted = suites.map((suite, position) => ({ suite, position, seconds: suiteWeight(suite.name, table) }));
+  const weighted = suites.map((suite, position) => ({ suite, position, seconds: suiteWeight(suite.name, table, rank) }));
   weighted.sort((a, b) => b.seconds - a.seconds || (a.suite.name < b.suite.name ? -1 : a.suite.name > b.suite.name ? 1 : 0));
   for (const entry of weighted) {
     let target = 0;
@@ -283,11 +315,21 @@ export const selectSuites = (
     const needle = options.exclude;
     selected = selected.filter((suite) => !matches(suite, needle));
   }
+  const workspaces = options.workspaces;
+  if (workspaces) {
+    selected = selected.filter((suite) => {
+      const dir = relative(workspaceRoot, suite.cwd);
+      return dir === "tests" || dir === "scripts" || workspaces.includes(dir);
+    });
+  }
   if (options.shard) {
     const { index, total } = options.shard;
-    selected = planShards(selected, total, options.integration ? weights.integration : options.browser ? weights.browser : weights.unit)[
-      index - 1
-    ]!.suites;
+    selected = planShards(
+      selected,
+      total,
+      options.integration ? weights.integration : options.browser ? weights.browser : weights.unit,
+      unmeasuredRank(options.integration),
+    )[index - 1]!.suites;
   }
   return selected;
 };
@@ -305,7 +347,13 @@ export const parseArgs = (argv: string[]): Options => {
       options.filters ??= [];
       options.filters.push(value);
     } else if (arg === "--exclude") options.exclude = argv[++i];
-    else if (arg === "--shard") {
+    else if (arg === "--workspaces") {
+      const value = argv[++i];
+      if (value === undefined || value.startsWith("--"))
+        throw new Error('--workspaces expects "all" or workspace directories separated by spaces');
+      const dirs = value.split(" ").filter(Boolean);
+      if (!dirs.includes("all")) options.workspaces = dirs;
+    } else if (arg === "--shard") {
       const match = /^(\d+)\/(\d+)$/.exec(argv[++i] ?? "");
       const index = Number(match?.[1]);
       const total = Number(match?.[2]);
@@ -326,6 +374,40 @@ export const parseArgs = (argv: string[]): Options => {
 /** How long a stopped suite's descendants get to exit after SIGKILL, and how often that is checked. */
 const descendantExitMs = 2_000;
 const descendantPollMs = 25;
+
+/**
+ * A suite runs in a session of its own. Processes still in that session after the suite exited inherited its output,
+ * and GitHub ends a step only when that output closes: one such process kept a unit shard running until the job
+ * timeout, although the runner had finished within its budget (#4748). Name them, so the leaking test can be found,
+ * and stop them. Where `ps` cannot list sessions, nothing is checked.
+ */
+export const stopLeftovers = (suite: string, session: number): number[] => {
+  const listed = Bun.spawnSync(["ps", "-eo", "pid=,sid=,stat=,args="], { stdout: "pipe", stderr: "pipe" });
+  if (listed.exitCode !== 0) return [];
+  const leftovers = listed.stdout
+    .toString()
+    .split("\n")
+    .flatMap((line) => {
+      const match = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line);
+      if (!match || Number(match[2]) !== session || match[3]!.startsWith("Z") || Number(match[1]) === process.pid) return [];
+      return [{ pid: Number(match[1]), args: match[4]! }];
+    });
+  if (leftovers.length === 0) return [];
+  const count = `${leftovers.length} process${leftovers.length === 1 ? "" : "es"}`;
+  console.error(
+    `::warning title=Test suite left processes running::${suite} left ${count} running after it exited; stopping ${leftovers
+      .map(({ pid, args }) => `${pid} (${args.slice(0, 200)})`)
+      .join(", ")}`,
+  );
+  for (const { pid } of leftovers) {
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) throw error;
+    }
+  }
+  return leftovers.map(({ pid }) => pid);
+};
 
 /** Stop a timed-out suite and its descendants before GitHub cancels the job without a runner error. */
 export const runTestCommand = async (suite: TestSuite, env: Record<string, string | undefined>, timeoutMs?: number): Promise<number> => {
@@ -430,6 +512,7 @@ export const runTestCommand = async (suite: TestSuite, env: Record<string, strin
       const reason = interrupted ? `test run interrupted by ${interrupted}` : "test run exceeded its time budget";
       throw new Error(survivors.length ? `${reason}; descendants still running after SIGKILL: ${survivors.join(", ")}` : reason);
     }
+    if (grouped) stopLeftovers(suite.name, child.pid);
     return code;
   } finally {
     clearTimeout(timer);
@@ -473,8 +556,15 @@ Example: bun run test --filter packages/core --filter packages/cloud`);
   const label = options.shard ? `shard ${options.shard.index}/${options.shard.total}` : "test run";
   if (options.shard) {
     const table = options.integration ? committedWeights.integration : options.browser ? committedWeights.browser : committedWeights.unit;
-    const seconds = suites.reduce((sum, suite) => sum + suiteWeight(suite.name, table), 0);
+    const rank = unmeasuredRank(options.integration);
+    const seconds = suites.reduce((sum, suite) => sum + suiteWeight(suite.name, table, rank), 0);
     console.log(`${label}: ${suites.length} suites, about ${(seconds / 60).toFixed(1)} min by scripts/test-weights.json`);
+    const notice = unmeasuredNotice(
+      suites.map((suite) => suite.name),
+      table,
+      rank,
+    );
+    if (notice) console.log(notice);
   }
   // An empty browser run would pass while WebKit tested nothing, for example after the launcher moved.
   if (options.browser && suites.length === 0) {
@@ -546,7 +636,6 @@ Example: bun run test --filter packages/core --filter packages/cloud`);
       : options.browser
         ? committedWeights.browser
         : committedWeights.unit;
-    const drifted: string[] = [];
     for (const suite of suites) {
       console.log(`\n=== ${suite.name} ===`);
       const started = performance.now();
@@ -562,10 +651,22 @@ Example: bun run test --filter packages/core --filter packages/cloud`);
       }
       const seconds = (performance.now() - started) / 1000;
       console.log(`=== ${suite.name}: ${seconds.toFixed(1)}s`);
-      // only a planned shard is measured against the table; a suite without its own entry has no weight to drift from
-      const weight = Object.hasOwn(table, suite.name) ? table[suite.name] : undefined;
-      const notice = options.shard && code === 0 ? suiteTimeNotice(suite.name, seconds, weight) : undefined;
-      if (notice) drifted.push(notice);
+      // Include the estimate for new suites, and report before a later suite can exhaust the shard (#5014).
+      const notice =
+        options.shard && code === 0
+          ? suiteTimeNotice(
+              suite.name,
+              seconds,
+              suiteWeight(suite.name, table, unmeasuredRank(options.integration)),
+              Object.hasOwn(table, suite.name),
+            )
+          : undefined;
+      if (notice) console.log(notice);
+      // The planning test can only inspect stored weights. Name observed overruns before a later suite spends
+      // the shard budget; runner variability must not turn a passing suite into a failure (#5147, #5148).
+      const sizeNotice =
+        options.shard && !options.integration && !options.browser && code === 0 ? unitSuiteTimeNotice(suite.name, seconds) : undefined;
+      if (sizeNotice) console.log(sizeNotice);
     }
 
     if (!options.integration && !options.browser && !hasIntegrationTarget()) {
@@ -580,7 +681,6 @@ Example: bun run test --filter packages/core --filter packages/cloud`);
     const overLimit = options.maxMinutes !== undefined && minutes > options.maxMinutes;
     const notice = shardTimeNotice(label, minutes, options.maxMinutes, options.browser);
     if (notice) console.log(notice);
-    for (const line of drifted) console.log(line);
     if (failed.length > 0) {
       console.error(`\nFailed test suites (${failed.length}): ${failed.join(", ")}`);
       process.exitCode = 1;

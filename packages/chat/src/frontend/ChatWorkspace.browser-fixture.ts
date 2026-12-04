@@ -56,6 +56,7 @@ import {
   UpdateMemberSchema,
   UpdateThreadSchema,
 } from "../service/contracts";
+import { messagePreview } from "../system-messages";
 import type { ChatWorkspaceProps } from "./ChatWorkspace.island";
 
 type Conversation = z.infer<typeof ConversationSchema>;
@@ -179,12 +180,12 @@ const buildCss = async (entry: string): Promise<string> => {
 };
 
 // The fonts Core serves, so rows have their real heights and icons show.
-const uiDist = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/plex.css")));
+const uiDist = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css")));
 const fonts = async () => {
   const icons = await Bun.file(resolve(uiDist, "tabler.css")).text();
   return {
     css:
-      (await Bun.file(resolve(uiDist, "plex.css")).text()).replaceAll("./fonts/", "/fonts/") +
+      (await Bun.file(resolve(uiDist, "onest.css")).text()).replaceAll("./fonts/", "/fonts/") +
       icons.replace(/\.\/tabler-icons-[\w-]+\.woff2(\?[^)]*)?/, "/tabler-icons.woff2"),
     icons: resolve(uiDist, /tabler-icons-[\w-]+\.woff2/.exec(icons)![0]),
   };
@@ -392,7 +393,9 @@ export const startChatHarness = async (
   };
   const lastIn = (chat: Chat, thread: string | null) => {
     const message = chat.messages.findLast((entry) => entry.thread === thread && entry.kind === "text" && !entry.deletedAt);
-    return message ? { id: message.id, author: message.author, preview: message.body ?? "", createdAt: message.createdAt } : null;
+    return message
+      ? { id: message.id, author: message.author, preview: messagePreview(message.body ?? ""), createdAt: message.createdAt }
+      : null;
   };
   const threadList = (chat: Chat): z.infer<typeof ThreadListSchema> => ({
     general: { unread: unreadIn(chat, null), lastMessage: lastIn(chat, null) },
@@ -566,7 +569,7 @@ export const startChatHarness = async (
               thread: thread ? { id: thread, name: entry.threads.find((candidate) => candidate.id === thread)!.name } : null,
               id: message.id,
               author: message.author,
-              preview: body,
+              preview: messagePreview(body),
               createdAt: message.createdAt,
             },
           }
@@ -614,7 +617,7 @@ export const startChatHarness = async (
       kind,
       author,
       createdAt,
-      preview: message.body,
+      preview: messagePreview(message.body ?? ""),
       mention: false,
     });
   };
@@ -1323,14 +1326,14 @@ export const startChatHarness = async (
           if (reply.replyTo && "id" in reply.replyTo && reply.replyTo.id === message.id)
             reply.replyTo = message.deletedAt ? { deleted: true } : { ...reply.replyTo, preview: message.body ?? "" };
         if (entry.conversation.lastMessage?.id === message.id) {
-          if (!message.deletedAt) entry.conversation.lastMessage.preview = message.body ?? "";
+          if (!message.deletedAt) entry.conversation.lastMessage.preview = messagePreview(message.body ?? "");
           else {
             const latest = entry.messages.findLast((row) => row.kind === "text" && !row.deletedAt);
             entry.conversation.lastMessage = latest
               ? {
                   id: latest.id,
                   author: latest.author,
-                  preview: latest.body ?? "",
+                  preview: messagePreview(latest.body ?? ""),
                   createdAt: latest.createdAt,
                   thread: latest.thread
                     ? { id: latest.thread, name: entry.threads.find((thread) => thread.id === latest.thread)!.name }

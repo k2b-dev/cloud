@@ -1,11 +1,12 @@
 import { mutation as mutations, query } from "@k2b/stdlib/solid";
-import { Button, ColorInput, IconButton, prompts, Select, SettingsCollection, SettingsGroup } from "@k2b/ui";
+import { Button, ColorInput, confirm, Dialog, Empty, Failed, Field, Loading, Menu, Notice, Row, Select, useToast } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { SpaceWormhole, SpaceWormholeDestination } from "@/contracts";
-import { hexColor } from "@/frontend/lib/color";
+import { SPACE_SWATCHES } from "../../../_components/space-colors";
 import { useSpaceMessages } from "../../messages";
 import { subscribeToSpacesDataInvalidation } from "../workspace/workspace-events";
+import { PortSection } from "./settings-port";
 import { readErrorMessage } from "./utils";
 
 type FormValue = { targetColumnId: string; color: string };
@@ -13,9 +14,10 @@ type FormValue = { targetColumnId: string; color: string };
 function WormholeForm(props: {
   destinations: SpaceWormholeDestination[];
   initial?: SpaceWormhole;
-  loading: boolean;
+  isNew: boolean;
   onCancel: () => void;
-  onSave: (value: FormValue) => void;
+  /** Saves and closes the form. The mutation belongs to this form: Retry sends its fields as they are then. */
+  onSave: (value: FormValue, signal: AbortSignal, unchanged: () => boolean) => Promise<void>;
 }) {
   const m = useSpaceMessages();
   const initialTarget = props.initial?.target;
@@ -32,52 +34,61 @@ function WormholeForm(props: {
     setTargetColumnId(destination?.columns[0]?.id ?? "");
   };
 
-  const submit = (event: Event) => {
-    event.preventDefault();
-    const columnId = selectedColumnId();
-    if (!columnId) return;
-    props.onSave({ targetColumnId: columnId, color: color() });
+  const saving = mutations.create({
+    mutation: async (_: void, { abortSignal }) => {
+      const value = { targetColumnId: selectedColumnId(), color: color() };
+      await props.onSave(value, abortSignal, () => selectedColumnId() === value.targetColumnId && color() === value.color);
+    },
+  });
+  const submit = () => {
+    if (!saving.loading() && selectedColumnId()) void saving.mutate();
   };
 
   return (
-    <form onSubmit={submit} class="flex flex-col gap-3 py-2">
-      <Select
-        label={m.destinationSpace}
-        description={m.destinationSpaceDescription}
-        value={targetSpaceId}
-        onValueChange={(value) => value && changeTargetSpace(value)}
-        options={props.destinations.map((destination) => ({
-          value: destination.spaceId,
-          label: destination.spaceName,
-          icon: "ti ti-layout-kanban",
-        }))}
-        required
-      />
-      <Select
-        label={m.destinationStatus}
-        description={m.destinationStatusDescription}
-        value={selectedColumnId}
-        onValueChange={(value) => value && setTargetColumnId(value)}
-        options={columns().map((column) => ({ value: column.id, label: column.name, icon: "ti ti-columns-3" }))}
-        disabled={columns().length === 0}
-        required
-      />
-      <ColorInput label={m.color} description={m.wormholeColorDescription} value={color} onValueChange={setColor} />
-      <div class="flex items-center gap-2">
-        <Button type="submit" size="sm" disabled={props.loading || !selectedColumnId()}>
-          <i class={`ti ${props.loading ? "ti-loader-2 animate-spin" : "ti-check"}`} />
-          {props.initial ? m.save : m.createWormhole}
-        </Button>
-        <Button type="button" variant="secondary" size="sm" onClick={props.onCancel} disabled={props.loading}>
-          {m.cancel}
-        </Button>
-      </div>
-    </form>
+    <Dialog
+      title={props.isNew ? m.newWormhole : m.editWormhole}
+      open
+      onOpenChange={(open) => !open && !saving.loading() && props.onCancel()}
+      foot={
+        <>
+          <Button onClick={props.onCancel} disabled={saving.loading()}>
+            {m.cancel}
+          </Button>
+          <Button variant="primary" mutation={saving} failed={(error) => error.message} disabled={!selectedColumnId()} action={submit}>
+            {props.isNew ? m.createWormhole : m.save}
+          </Button>
+        </>
+      }
+    >
+      <Field label={m.destinationSpace} name="wormhole-space" hint={m.destinationSpaceDescription} required>
+        <Select
+          value={targetSpaceId()}
+          options={props.destinations.map((destination) => ({ value: destination.spaceId, label: destination.spaceName }))}
+          onChange={changeTargetSpace}
+        />
+      </Field>
+      <Field label={m.destinationStatus} name="wormhole-status" hint={m.destinationStatusDescription} required>
+        <Select
+          value={selectedColumnId()}
+          options={columns().map((column) => ({ value: column.id, label: column.name }))}
+          onChange={setTargetColumnId}
+        />
+      </Field>
+      <Field label={m.color} name="wormhole-color" hint={m.wormholeColorDescription}>
+        <ColorInput value={color()} onChange={setColor} swatches={SPACE_SWATCHES} />
+      </Field>
+    </Dialog>
   );
 }
 
-export function WormholesSection(props: { spaceId: string; initialWormholes: SpaceWormhole[]; onDirtyChange: (dirty: boolean) => void }) {
+export function WormholesSection(props: {
+  spaceId: string;
+  initialWormholes: SpaceWormhole[];
+  initialDestinations?: SpaceWormholeDestination[] | null;
+  onDirtyChange: (dirty: boolean) => void;
+}) {
   const m = useSpaceMessages();
+  const toast = useToast();
   const [optimisticOrder, setOptimisticOrder] = createSignal<SpaceWormhole[] | null>(null);
   const [editingId, setEditingId] = createSignal<string | "new" | null>(null);
 
@@ -95,10 +106,16 @@ export function WormholesSection(props: { spaceId: string; initialWormholes: Spa
     subscribe: ({ invalidate }) => subscribeToSpacesDataInvalidation(["wormholes"], invalidate),
   });
   const wormholes = () => optimisticOrder() ?? wormholesQuery.data() ?? props.initialWormholes;
-  const refreshWormholes = () => void wormholesQuery.invalidate({ cursor: null }).catch(() => prompts.error(m.refreshWormholesFailed));
+  const readFailed = createMemo<boolean>((failed) => Boolean(wormholesQuery.error()) || (wormholesQuery.refreshing() && failed), false);
+  const refreshWormholes = () =>
+    void wormholesQuery.invalidate({ cursor: null }).catch(() => toast(m.refreshWormholesFailed, { status: "bad" }));
 
+  const [destinationsRetry, setDestinationsRetry] = createSignal(0);
+  const initialDestinations = props.initialDestinations;
   const destinationsQuery = query.create<string, SpaceWormholeDestination[], { cursor: string | null }>({
     source: () => props.spaceId,
+    initial: initialDestinations != null ? { source: props.spaceId, data: initialDestinations } : undefined,
+    enabled: () => initialDestinations !== null || destinationsRetry() > 0,
     load: async (spaceId, ctx) => {
       const response = await apiClient[":id"]["wormhole-destinations"].$get(
         { param: { id: spaceId } },
@@ -109,85 +126,67 @@ export function WormholesSection(props: { spaceId: string; initialWormholes: Spa
     },
     subscribe: ({ invalidate }) => subscribeToSpacesDataInvalidation(["wormholes"], invalidate),
   });
+  const destinationsReadFailed = createMemo<boolean>(
+    (failed) => Boolean(destinationsQuery.error()) || (destinationsQuery.refreshing() && failed),
+    false,
+  );
 
-  const createMutation = mutations.create<SpaceWormhole, FormValue>({
-    mutation: async (value) => {
-      const response = await apiClient[":id"].wormholes.$post({ param: { id: props.spaceId }, json: value });
-      if (!response.ok) throw new Error(await readErrorMessage(response, m.createWormholeFailed));
-      return response.json();
-    },
-    onSuccess: () => {
-      setEditingId(null);
-      refreshWormholes();
-    },
-    onError: (error) => prompts.error(error.message),
-  });
+  const saveWormhole = async (id: string, json: FormValue, signal: AbortSignal, unchanged: () => boolean) => {
+    const route = apiClient[":id"].wormholes;
+    const response =
+      id === "new"
+        ? await route.$post({ param: { id: props.spaceId }, json }, { init: { signal } })
+        : await route[":wormholeId"].$patch({ param: { id: props.spaceId, wormholeId: id }, json }, { init: { signal } });
+    if (!response.ok) throw new Error(await readErrorMessage(response, id === "new" ? m.createWormholeFailed : m.updateWormholeFailed));
+    // an edit made while the save ran stays open, as an edit of the wormhole that was saved
+    setEditingId(unchanged() ? null : (await response.json()).id);
+    refreshWormholes();
+  };
 
-  const updateMutation = mutations.create<SpaceWormhole, FormValue & { id: string }>({
-    mutation: async ({ id, ...value }) => {
-      const response = await apiClient[":id"].wormholes[":wormholeId"].$patch({
-        param: { id: props.spaceId, wormholeId: id },
-        json: value,
-      });
-      if (!response.ok) throw new Error(await readErrorMessage(response, m.updateWormholeFailed));
-      return response.json();
-    },
-    onSuccess: () => {
-      setEditingId(null);
-      refreshWormholes();
-    },
-    onError: (error) => prompts.error(error.message),
-  });
-
-  const deleteMutation = mutations.create<string, SpaceWormhole>({
-    mutation: async (wormhole) => {
-      const response = await apiClient[":id"].wormholes[":wormholeId"].$delete({
-        param: { id: props.spaceId, wormholeId: wormhole.id },
-      });
+  // Rows come and go with every refresh; a row's deletion belongs to the list, so a row drawn again keeps it.
+  const removals = mutations.keyed((wormholeId: string) => ({
+    mutation: async (_: void, { abortSignal }) => {
+      const response = await apiClient[":id"].wormholes[":wormholeId"].$delete(
+        {
+          param: { id: props.spaceId, wormholeId },
+        },
+        { init: { signal: abortSignal } },
+      );
       if (!response.ok) throw new Error(await readErrorMessage(response, m.deleteWormholeFailed));
-      return wormhole.id;
-    },
-    onSuccess: (id) => {
-      if (editingId() === id) setEditingId(null);
+      if (editingId() === wormholeId) setEditingId(null);
       refreshWormholes();
     },
-    onError: (error) => prompts.error(error.message),
-  });
-  let deletePromptPending = false;
-  const deleteWormhole = async (wormhole: SpaceWormhole) => {
-    if (deletePromptPending || deleteMutation.loading()) return;
-    deletePromptPending = true;
-    try {
-      const label = wormhole.target ? `${wormhole.target.spaceName} / ${wormhole.target.columnName}` : m.unavailableDestinationArticle;
-      const confirmed = await prompts.confirm(m.deleteWormholeConfirm({ destination: label }), {
-        title: m.deleteWormhole,
-        icon: "ti ti-trash",
-        variant: "danger",
-        confirmText: m.delete,
-      });
-      if (confirmed) void deleteMutation.mutate(wormhole);
-    } finally {
-      deletePromptPending = false;
-    }
+    onError: (error, _context, run) => toast(error.message, { status: "bad", retry: () => void run.retry() }),
+  }));
+  const askDelete = async (wormhole: SpaceWormhole) => {
+    const removal = removals(wormhole.id);
+    if (removal.loading()) return;
+    const current = wormholes().find((entry) => entry.id === wormhole.id) ?? wormhole;
+    const label = current.target ? `${current.target.spaceName} / ${current.target.columnName}` : m.unavailableDestinationArticle;
+    if (await confirm({ title: m.deleteWormhole, description: m.deleteWormholeConfirm({ destination: label }), confirm: m.delete }))
+      await removal.mutate();
   };
 
   const reorderMutation = mutations.create<void, { ids: string[] }>({
-    mutation: async ({ ids }) => {
-      const response = await apiClient[":id"].wormholes.order.$put({
-        param: { id: props.spaceId },
-        json: { wormholeIds: ids },
-      });
+    mutation: async ({ ids }, { abortSignal }) => {
+      const response = await apiClient[":id"].wormholes.order.$put(
+        {
+          param: { id: props.spaceId },
+          json: { wormholeIds: ids },
+        },
+        { init: { signal: abortSignal } },
+      );
       if (!response.ok) throw new Error(await readErrorMessage(response, m.reorderWormholesFailed));
     },
     onSuccess: () => {
       void wormholesQuery
         .invalidate({ cursor: null })
-        .catch(() => prompts.error(m.refreshWormholeOrderFailed))
+        .catch(() => toast(m.refreshWormholeOrderFailed, { status: "bad" }))
         .finally(() => setOptimisticOrder(null));
     },
     onError: (error) => {
       setOptimisticOrder(null);
-      prompts.error(error.message);
+      toast(error.message, { status: "bad" });
     },
     onAbort: () => setOptimisticOrder(null),
   });
@@ -208,120 +207,113 @@ export function WormholesSection(props: { spaceId: string; initialWormholes: Spa
   };
 
   const destinations = () => destinationsQuery.data() ?? [];
-  const formLoading = () => createMutation.loading() || updateMutation.loading();
+  const destinationsFailed = () => destinationsQuery.error() || (initialDestinations === null && destinationsRetry() === 0);
+  const retryDestinations = () => {
+    setDestinationsRetry((value) => value + 1);
+    void destinationsQuery.refresh();
+  };
 
   const editingWormhole = () => {
     const id = editingId();
     return id && id !== "new" ? wormholes().find((wormhole) => wormhole.id === id) : undefined;
   };
 
+  const label = (wormhole: SpaceWormhole) =>
+    wormhole.target ? `${wormhole.target.spaceName} / ${wormhole.target.columnName}` : m.unavailableDestination;
+  const editable = () => editingId() === null && !destinationsQuery.loading() && destinations().length > 0;
   return (
-    <>
+    <PortSection
+      id="wormholes"
+      title={m.destinations}
+      description={m.destinationsDescription}
+      count={wormholes().length}
+      action={
+        <Button icon="plus" disabled={!editable()} onClick={() => setEditingId("new")}>
+          {m.newWormholeAction}
+        </Button>
+      }
+    >
+      <Show when={readFailed()}>
+        {/* a read that failed is a band across the section's column */}
+        <Notice tone="bad" actions={[{ label: m.retry, icon: "refresh", onClick: () => void wormholesQuery.refresh() }]}>
+          {m.wormholesUnavailable}
+        </Notice>
+      </Show>
+      <Show when={destinationsQuery.loading()}>
+        <Loading rows={1} lines={2} />
+      </Show>
+      <Show when={destinationsQuery.data() !== undefined && destinationsReadFailed()}>
+        <Notice tone="bad" actions={[{ label: m.retry, icon: "refresh", onClick: retryDestinations }]}>
+          {m.destinationsUnavailable}
+        </Notice>
+      </Show>
+      <Show when={destinationsQuery.data() === undefined && !destinationsQuery.loading() && destinationsFailed()}>
+        <Failed text={`${m.destinationsUnavailable}. ${m.destinationsUnavailableDescription}`} onRetry={retryDestinations} />
+      </Show>
+      <Show when={!destinationsQuery.loading() && destinationsQuery.data() !== undefined && destinations().length === 0}>
+        {/* A card on the column's edge, where its facts and its empty state start too. */}
+        <Notice inset tone="note">
+          {m.noWormholeDestination}
+        </Notice>
+      </Show>
+      <Show when={wormholes().length > 0} fallback={<Empty icon="arrow-bounce" text={m.noWormholes} />}>
+        <For each={wormholes()}>
+          {(wormhole, index) => {
+            const removal = removals(wormhole.id);
+            return (
+              <Row
+                mark={{ icon: "arrow-bounce", color: wormhole.color }}
+                lines={[
+                  label(wormhole),
+                  wormhole.target
+                    ? m.wormholePositionDescription({ position: index() + 1, count: wormholes().length })
+                    : m.restoreDestinationAccess,
+                ]}
+                end={
+                  <Menu
+                    label={m.moreActionsFor({ label: label(wormhole) })}
+                    items={[
+                      {
+                        label: m.moveUp,
+                        icon: "arrow-up",
+                        disabled: reorderMutation.loading() || index() === 0,
+                        onClick: () => move(index(), -1),
+                      },
+                      {
+                        label: m.moveDown,
+                        icon: "arrow-down",
+                        disabled: reorderMutation.loading() || index() === wormholes().length - 1,
+                        onClick: () => move(index(), 1),
+                      },
+                      ...(wormhole.target
+                        ? [{ label: m.editWormhole, icon: "pencil", disabled: !editable(), onClick: () => setEditingId(wormhole.id) }]
+                        : []),
+                      {
+                        label: m.deleteWormhole,
+                        icon: "trash",
+                        danger: true,
+                        disabled: removal.loading(),
+                        onClick: () => void askDelete(wormhole),
+                      },
+                    ]}
+                  />
+                }
+              />
+            );
+          }}
+        </For>
+      </Show>
       <Show when={editingId()}>
         {(id) => (
-          <SettingsGroup title={id() === "new" ? m.newWormhole : m.editWormhole} description={m.wormholeFormDescription}>
-            <WormholeForm
-              destinations={destinations()}
-              initial={editingWormhole()}
-              loading={formLoading()}
-              onCancel={() => setEditingId(null)}
-              onSave={(value) => {
-                const wormhole = editingWormhole();
-                if (id() === "new") createMutation.mutate(value);
-                else if (wormhole) updateMutation.mutate({ id: wormhole.id, ...value });
-              }}
-            />
-          </SettingsGroup>
+          <WormholeForm
+            destinations={destinations()}
+            initial={editingWormhole()}
+            isNew={id() === "new"}
+            onCancel={() => setEditingId(null)}
+            onSave={(value, signal, unchanged) => saveWormhole(id(), value, signal, unchanged)}
+          />
         )}
       </Show>
-
-      <SettingsCollection title={m.destinations} description={m.destinationsDescription} empty={m.noWormholes}>
-        <SettingsCollection.Action>
-          <Button
-            type="button"
-            size="sm"
-            disabled={editingId() !== null || destinationsQuery.loading() || destinations().length === 0}
-            onClick={() => setEditingId("new")}
-          >
-            <i class={`ti ${destinationsQuery.loading() ? "ti-loader-2 animate-spin" : "ti-plus"}`} aria-hidden="true" />
-            {m.newWormholeAction}
-          </Button>
-        </SettingsCollection.Action>
-        <For each={wormholes()}>
-          {(wormhole, index) => (
-            <SettingsCollection.Item
-              title={wormhole.target ? `${wormhole.target.spaceName} / ${wormhole.target.columnName}` : m.unavailableDestination}
-              description={
-                wormhole.target
-                  ? m.wormholePositionDescription({ position: index() + 1, count: wormholes().length })
-                  : m.restoreDestinationAccess
-              }
-              icon={<span class="h-3 w-3 rounded-full" style={`background-color:${hexColor(wormhole.color) ?? "transparent"}`} />}
-            >
-              <SettingsCollection.Item.Actions>
-                <SettingsCollection.Item.Reorder
-                  label={wormhole.target ? `${wormhole.target.spaceName} / ${wormhole.target.columnName}` : m.wormholeLabel}
-                  index={index()}
-                  count={wormholes().length}
-                  disabled={reorderMutation.loading()}
-                  onMove={(direction) => move(index(), direction)}
-                />
-                <Show when={wormhole.target}>
-                  <IconButton
-                    label={m.editWormhole}
-                    size="sm"
-                    title={m.edit}
-                    disabled={editingId() !== null || destinationsQuery.loading() || destinations().length === 0}
-                    onClick={() => setEditingId(wormhole.id)}
-                  >
-                    <i class="ti ti-pencil" aria-hidden="true" />
-                  </IconButton>
-                </Show>
-                <IconButton
-                  label={m.deleteWormhole}
-                  size="sm"
-                  title={m.delete}
-                  disabled={deleteMutation.loading()}
-                  onClick={() => void deleteWormhole(wormhole)}
-                >
-                  <i class="ti ti-trash" aria-hidden="true" />
-                </IconButton>
-              </SettingsCollection.Item.Actions>
-            </SettingsCollection.Item>
-          )}
-        </For>
-      </SettingsCollection>
-
-      <Show when={wormholesQuery.error()}>
-        <SettingsGroup title={m.wormholesUnavailable} description={wormholesQuery.error()!.message}>
-          <SettingsGroup.Action>
-            <Button type="button" variant="secondary" size="sm" onClick={() => void wormholesQuery.refresh()}>
-              <i class="ti ti-refresh" aria-hidden="true" /> {m.retry}
-            </Button>
-          </SettingsGroup.Action>
-        </SettingsGroup>
-      </Show>
-
-      <Show when={destinationsQuery.error()}>
-        <SettingsGroup title={m.destinationsUnavailable} description={m.destinationsUnavailableDescription}>
-          <SettingsGroup.Action>
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                void destinationsQuery.refresh();
-              }}
-            >
-              <i class="ti ti-refresh" aria-hidden="true" /> {m.retry}
-            </Button>
-          </SettingsGroup.Action>
-        </SettingsGroup>
-      </Show>
-
-      <Show when={!destinationsQuery.loading() && !destinationsQuery.error() && destinations().length === 0}>
-        <p class="text-sm text-dimmed">{m.noWormholeDestination}</p>
-      </Show>
-    </>
+    </PortSection>
   );
 }

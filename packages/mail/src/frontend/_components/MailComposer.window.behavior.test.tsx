@@ -557,6 +557,62 @@ describe("MailComposer in a floating window", () => {
     }
   });
 
+  // What happens if the server refuses a file (too large, 413): it says why on the file, Send waits, and Retry or × end it.
+  test("a file the server refuses shows why on it and holds Send; Retry attaches it, × removes it", async () => {
+    const files = await import("@k2b/cloud/browser/files");
+    const big = new File(["x".repeat(100)], "Aufmass.pdf", { type: "application/pdf" });
+    const choose = spyOn(files, "chooseFiles").mockResolvedValue([big]);
+    let refuse = true;
+    const serve = globalThis.fetch;
+    const attached = {
+      id: "Att009",
+      filename: "Aufmass.pdf",
+      contentType: "application/pdf",
+      byteLength: 100,
+      contentHash: "0".repeat(64),
+      position: 0,
+      createdAt: initialDraft.updatedAt,
+    };
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = input instanceof Request ? input : new Request(new URL(String(input), "http://localhost"), init);
+        const url = new URL(request.url);
+        if (url.pathname.endsWith("/attachment-uploads") && request.method === "POST")
+          return refuse
+            ? Response.json({ code: "PAYLOAD_TOO_LARGE", message: "Die Datei ist größer als erlaubt." }, { status: 413 })
+            : Response.json({ id: "Upl009", chunkSize: 100 });
+        if (url.pathname.endsWith("/attachment-uploads/Upl009") && request.method === "PATCH") return new Response(null, { status: 204 });
+        if (url.pathname.endsWith("/attachment-uploads/Upl009/finalize"))
+          return Response.json({ ...initialDraft, revision: initialDraft.revision + 1, attachments: [attached] });
+        return serve(input, init);
+      },
+      { preconnect: originalFetch.preconnect },
+    );
+    try {
+      await mount();
+      const upload = () => dom.root.querySelector("[data-mail-upload]");
+      // refused: the reason stands on the file, and Send waits while the file is not attached or removed
+      dom.root.querySelector<HTMLButtonElement>('button[aria-label="Attach files"]')!.click();
+      await waitFor(() => upload()?.textContent?.includes("Die Datei ist größer als erlaubt.") === true);
+      expect(sendButton()!.disabled).toBe(true);
+      // Retry, now accepted: the file is attached and Send is free again
+      refuse = false;
+      upload()!.querySelector<HTMLButtonElement>('button[aria-label="Retry Aufmass.pdf"]')!.click();
+      await waitFor(() => upload() === null);
+      expect(dom.root.querySelector('[aria-label="Attached files"]')?.textContent).toContain("Aufmass.pdf");
+      await waitFor(() => sendButton()?.disabled === false);
+      // refused again for a second file: × removes it without a request to the server, and Send is free
+      refuse = true;
+      dom.root.querySelector<HTMLButtonElement>('button[aria-label="Attach files"]')!.click();
+      await waitFor(() => upload()?.textContent?.includes("Die Datei ist größer als erlaubt.") === true);
+      upload()!.querySelector<HTMLButtonElement>('button[aria-label="Cancel Aufmass.pdf"]')!.click();
+      await waitFor(() => upload() === null);
+      await waitFor(() => sendButton()?.disabled === false);
+    } finally {
+      choose.mockRestore();
+    }
+  });
+
   test("on a phone sheet Send stands in the window's head and the bottom bar has none", async () => {
     await mount({ sheet: true });
     expect(actionsSlot.querySelector(".mail-compose-action")).not.toBeNull();

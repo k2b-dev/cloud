@@ -64,6 +64,8 @@ export class FixtureEngine implements RunnerEngine {
     this.executed.push(lease.runId);
     try {
       const response = await entrypoint(lease.input, { call: loaded.call });
+      if (lease.kind === "request" && response?.kind === "file" && response.body instanceof ReadableStream)
+        return { outcome: "succeeded" as const, response: CodeRouteResponseSchema.parse({ ...response, body: "" }), file: response.body };
       return lease.kind === "request"
         ? { outcome: "succeeded" as const, response: CodeRouteResponseSchema.parse(response) }
         : ("succeeded" as const);
@@ -125,7 +127,7 @@ export function acceptanceDispatch(providers: Map<string, AcceptanceProvider>, i
       requireInvocation(() => ({ targetAppId: appId, operation, schemaHash: definition.schemaHash }), {
         getApp: (id) => getApp(id),
         verify: (token, expected, options) => verifyInvocationToken(token, expected, { ...options, issuer, key }),
-        resolve: (claims) => resolveInvocationAuthority(claims, sql, []),
+        resolve: (claims) => resolveInvocationAuthority(claims, sql),
       }),
     );
     provider.all("*", async (c) => {
@@ -156,8 +158,8 @@ export function acceptanceDispatch(providers: Map<string, AcceptanceProvider>, i
   };
   return {
     fetch,
-    withActiveSigner: async (_purpose, use) => sql.begin((db) => use({ ...signer, issuer, groupsAdmin: [] }, db)),
-    signInvocation: (params, options) => issueInvocationToken(params, { ...options, groupsAdmin: [] }),
+    withActiveSigner: async (_purpose, use) => sql.begin((db) => use({ ...signer, issuer }, db)),
+    signInvocation: (params, options) => issueInvocationToken(params, { ...options }),
   } satisfies CapabilityDispatchDependencies;
 }
 

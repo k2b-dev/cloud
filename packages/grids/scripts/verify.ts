@@ -12,6 +12,7 @@
  *   CLOUD_TEST_NATS_SERVERS   local NATS JetStream
  *   CLOUD_TEST_GOTENBERG_URL  local Gotenberg
  *   CLOUD_TEST_VALKEY_URL     Valkey for shared renderer admission
+ *   CLOUD_TEST_RSQL_URL       rsql for the engine's integration suites (token in RSQL_API_TOKEN)
  *   PDFTOTEXT                 optional path to Poppler pdftotext (phases `pdf` and
  *                             `database-and-standard` require it)
  *
@@ -22,7 +23,7 @@
  *   --bootstrap        internal: migrate and seed the database named by DATABASE_URL
  *
  * Phases in order: outbox, machine-authority, workflow-concurrency, workflow-kernel, database-and-standard,
- * sync, evidence-exports, browser-bundle, pdf, process-crashes, recovery-and-cleanup, dom.
+ * sync, evidence-exports, transfers, browser-bundle, pdf, process-crashes, recovery-and-cleanup, dom.
  * Every Grids test file runs in exactly one phase; see `verificationPhases` in ./verification-phases.ts.
  */
 import { closeSync, openSync } from "node:fs";
@@ -59,7 +60,7 @@ if (argv.includes("--bootstrap")) {
 } else {
   const allPhases = await verificationPhases(root);
   const { connectTestNats, createDisposableDatabase, requireInfra, testInfra } = await import("../../../scripts/fixtures/test-infra");
-  await requireInfra("database", "nats", "gotenberg", "valkey");
+  await requireInfra("database", "nats", "gotenberg", "valkey", "rsql");
   const adminUrl = localVerificationUrl("PostgreSQL", testInfra.database);
   const syncUrl = localVerificationUrl("NATS", testInfra.nats);
   const pdfUrl = localVerificationUrl("Gotenberg", testInfra.gotenberg);

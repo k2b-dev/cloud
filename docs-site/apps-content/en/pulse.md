@@ -5,7 +5,7 @@ section: Operations
 order: 420
 description: Collect telemetry and query each base with read-only SQL.
 tags: [pulse, telemetry, metrics]
-updated: 2026-11-06
+updated: 2026-11-30
 ---
 
 # Pulse
@@ -18,8 +18,9 @@ Open **Pulse** from the app menu. Pulse is hidden from the app bar by default;
 your saved choice to show or pin it there stays in place.
 
 Use SQL through the API, CLI, or `sql.run` capability to read measurements.
-Saved queries keep SQL and parameters for reuse. The live SQL console is a
-separate interface for these same operations. To show results as numbers,
+Saved queries keep SQL and parameters for reuse; in the SQL console they open
+from **Saved queries**, 50 a page (`?queries=`), and old `/queries` links open
+there. The live SQL console is a separate interface for these same operations. To show results as numbers,
 charts, or tables, build a Code page that reads the base
 ([Show Pulse data on a page](#show-pulse-data-on-a-page)).
 
@@ -27,26 +28,50 @@ Cloud administrators open **Administration → App administration → Pulse** to
 manage the data store, bases, and internal targets. **Data store** opens first.
 Pulse uses the shared app administration list, with no separate sidebar section.
 
+## Open a base
+
+Pulse has no list of bases. `/app/pulse` opens the base used last, while the
+person may still read it and it is not being deleted; otherwise it opens the
+readable base that changed most recently. Every base page remembers its base in
+the cookie `pulse_base` (path `/app/pulse`, one year, `HttpOnly`). Old
+`/app/pulse?q=` links lead the same way. Before the first base, `/app/pulse`
+shows a start page with **New base**; it lists the bases in deletion that the
+person administers.
+
+The sidebar lists the first 50 readable bases, newest change first, and always
+the open one. **+** next to **Bases** creates a base. Base administrators see
+up to 20 bases in deletion under **Being deleted**. The phone menu lists the
+same entries. A base beyond the first 50 opens from its link;
+`GET /api/pulse/bases?q=` finds it by name.
+
+A base you cannot open answers 403 with Pulse's own page: the bases you can
+open, "No access" and **Copy link**, to send the address to someone who
+manages the base. It names no one.
+
 ## See what needs attention
 
-The base switcher shows the number of configured members. Each person, group
-or agent counts once; general access rules do not count as individual members.
+A base opens on **Sources**, `/app/pulse/:baseId`. The head holds **Sources**
+and **SQL** (`/sql[/:queryId]`); **…** opens the base **Settings**.
 
-A base opens on **Sources**, `/app/pulse/:baseId`. The sidebar holds
-**Sources** and **SQL** (`/sql[/:queryId]`) and opens the base **Settings**.
-
-- **Sources** lists every source with its state and newest data and refreshes
-  every 5 seconds; focus and scroll position stay. A row opens the source
-  details on the right (`/sources/:id`). Keys show only to people who manage
+- **Sources** opens with one sentence: "All 4 sources receive" or "2 sources
+  need attention", then when the newest values came and how many entries came
+  today. The list shows 30 sources a page with their kind and cadence, state,
+  last input, entries today and input per hour over the last 24 hours, and
+  refreshes every 5 seconds; focus and scroll position stay. The search is the
+  head's search symbol. A last input older than two intervals of the source turns red with how
+  long ago, measured against the server's time of each refresh. A row opens the source
+  details on the right (`/sources/:id`): its state line and, while something
+  does not arrive, **What does not arrive** with the reason in words. Keys show only to people who manage
   the base. **Source** creates a source for people with edit access.
-- **Needs attention** stands above the sources when alerts fired or cannot be
+- **Needs attention** stands above the sources when sources fail or are
+  overdue (the first five, failing ones first) or alerts fired or cannot be
   checked: critical first, then warnings, then alerts with failed checks or no
   data, older first, at most 50; the server renders them. Each row says the
   condition in words, the value, and since when. **Adjust with Gustav** opens an
   unsent draft with the alert's SQL, and **Open SQL** opens it in the console.
   `?alert=:ruleId` on the base marks that alert in the list.
-- A data store that is not reachable shows the notice "Data store unreachable"
-  above the sources: no store is configured, the store instance has an outage,
+- A data store that is not reachable makes "Data store unreachable" the
+  sentence of Sources, with what it means for new data under it: no store is configured, the store instance has an outage,
   or the base's store failed, and nothing can be written or read until it
   answers again. A running provision, clear or delete is not an outage. While
   Sources is open and the page is visible, Pulse reads
@@ -150,13 +175,16 @@ cannot create bases.
 A new base moves from `provisioning` to `active`. Changes require an active
 base. Clearing (`clearing`) discards measurements and keeps sources, tokens,
 settings, and access. Deleting (`deleting`) revokes source tokens and database
-read access before removing the database. The overview keeps a deleting base
-visible to its administrators until deletion finishes. After five failed
-attempts the operation is `failed`. A base administrator chooses **Retry** in
-the base settings or overview; a Cloud administrator can retry from **Bases**.
-Open pages check a running operation every five seconds. If that check fails,
-the overview card and the **Bases** row say the status is unknown, keep
-checking, and offer **Retry** to check again at once.
+read access before removing the database. A deleting base stays in its
+administrators' sidebar under **Being deleted** until deletion finishes; its
+page `/app/pulse/:baseId` then shows the deletion's state instead of the base,
+and answers `404` to everyone else. After five failed attempts the operation is
+`failed`. A base administrator chooses **Retry** on that page or in the base
+settings; a Cloud administrator can retry from **Bases**. Open pages check a
+running operation every five seconds. If that check fails, the deletion's row
+and the **Bases** row say the status is unknown, keep checking, and offer
+**Retry** to check again at once. When the deletion is done, the row says so
+and leads back to Pulse.
 
 | Per-base setting | Default or fixed profile |
 | --- | --- |
@@ -762,8 +790,7 @@ confidential event data never appears, and it needs read access. Results are
 cached for five minutes; a read of one kind that is not cached counts against
 the hourly SQL quota.
 
-Run `cld pulse --help` for current commands and open **Help** inside Pulse for
-source setup, data types, and recovery.
+Run `cld pulse --help` for current commands.
 
 ### Base settings
 

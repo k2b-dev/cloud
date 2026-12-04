@@ -1,12 +1,13 @@
-import { mutation as mutations } from "@k2b/stdlib/solid";
-import { Button, IconButton, prompts, SettingsCollection, SettingsGroup, Switch } from "@k2b/ui";
+import { mutation as mutations, optimistic } from "@k2b/stdlib/solid";
+import { Button, Check, confirm, Empty, Menu, type MenuEntry, Row, useToast } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { type BoardColumn, boardColumnOrderId, orderBoardColumns } from "@/board-columns";
 import type { SpaceColumn, SpaceVirtualColumn, SpaceVirtualColumnKind } from "@/contracts";
-import { hexColor } from "@/frontend/lib/color";
 import { useSpaceMessages } from "../../messages";
-import { NameColorForm } from "./NameColorForm";
+import { statusColor } from "../list/ItemRow";
+import { NameColorDialog } from "./NameColorForm";
+import { PortSection } from "./settings-port";
 import { readErrorMessage } from "./utils";
 
 export function StatusesSection(props: {
@@ -18,19 +19,27 @@ export function StatusesSection(props: {
   onDirtyChange: (dirty: boolean) => void;
 }) {
   const m = useSpaceMessages();
+  const toast = useToast();
   const [optimisticBoard, setOptimisticBoard] = createSignal<BoardColumn[] | null>(null);
-  const [pendingVirtual, setPendingVirtual] = createSignal<Partial<Record<SpaceVirtualColumnKind, boolean>>>({});
+  const virtual = optimistic.create<{ kind: SpaceVirtualColumnKind; enabled: boolean }>({
+    key: (entry) => entry.kind,
+    onError: (error, failure) => toast(error.message, { status: "bad", retry: () => void failure.retry() }),
+  });
+  const virtualState = (kind: SpaceVirtualColumnKind) =>
+    virtual.item({
+      kind,
+      enabled: props.virtualColumns.some((entry) => entry.kind === kind),
+    });
+  const virtualChanging = () => virtual.pending("blocked") || virtual.pending("overdue");
   // Statuses and enabled automatic columns share one board order. A switch shows its column change at
   // once, where the server puts it, so the list never offers to move a column that is already gone.
   const board = () => {
     const optimistic = optimisticBoard();
     if (optimistic) return optimistic;
-    const pending = pendingVirtual();
-    const stored = orderBoardColumns(props.columns, props.virtualColumns).filter(
-      (entry) => entry.kind === "column" || pending[entry.kind] !== false,
-    );
+    const enabled = { blocked: virtualState("blocked").enabled, overdue: virtualState("overdue").enabled };
+    const stored = orderBoardColumns(props.columns, props.virtualColumns).filter((entry) => entry.kind === "column" || enabled[entry.kind]);
     for (const kind of ["blocked", "overdue"] as const) {
-      if (!pending[kind] || stored.some((entry) => entry.kind === kind)) continue;
+      if (!enabled[kind] || stored.some((entry) => entry.kind === kind)) continue;
       const firstDone = stored.findIndex((entry) => entry.kind === "column" && entry.column.isDone);
       stored.splice(firstDone < 0 ? stored.length : firstDone, 0, { kind, rank: "0" });
     }
@@ -38,75 +47,59 @@ export function StatusesSection(props: {
   };
   const columns = () => board().flatMap((entry) => (entry.kind === "column" ? [entry.column] : []));
   const virtualLabel = (kind: SpaceVirtualColumnKind) => (kind === "blocked" ? m.blockedColumn : m.overdueColumn);
-  const entryLabel = (entry: BoardColumn) => (entry.kind === "column" ? entry.column.name : virtualLabel(entry.kind));
   const [editingId, setEditingId] = createSignal<string | "new" | null>(null);
-  const reconcile = () => void props.onSettingsChange?.().catch((error) => prompts.error(error.message));
+  const reconcile = () => void props.onSettingsChange?.().catch((error) => toast(error.message, { status: "bad" }));
 
   createEffect(() => props.onDirtyChange(editingId() !== null));
   onCleanup(() => props.onDirtyChange(false));
 
-  const createMut = mutations.create({
-    mutation: async (data: { name: string; color?: string }) => {
-      const res = await apiClient[":id"].columns.$post({
-        param: { id: props.spaceId },
-        json: data,
-      });
-      if (!res.ok) {
-        throw new Error(await readErrorMessage(res, m.createStatusFailed));
-      }
-      return res.json();
-    },
-    onSuccess: () => {
-      setEditingId(null);
-      props.onWorkspaceChange?.();
-      reconcile();
-    },
-    onError: (err) => prompts.error(err.message),
-  });
+  /** Saves the dialog's status; the dialog's own mutation runs it. */
+  const saveStatus = async (id: string, json: { name: string; color: string }, signal: AbortSignal, unchanged: () => boolean) => {
+    const route = apiClient[":id"].columns;
+    const res =
+      id === "new"
+        ? await route.$post({ param: { id: props.spaceId }, json }, { init: { signal } })
+        : await route[":columnId"].$patch({ param: { id: props.spaceId, columnId: id }, json }, { init: { signal } });
+    if (!res.ok) throw new Error(await readErrorMessage(res, id === "new" ? m.createStatusFailed : m.updateStatusFailed));
+    // an edit made while the save ran stays open, as an edit of the status that was saved
+    setEditingId(unchanged() ? null : (await res.json()).id);
+    props.onWorkspaceChange?.();
+    reconcile();
+  };
 
-  const updateMut = mutations.create({
-    mutation: async (data: { id: string; name: string; color: string | null }) => {
-      const res = await apiClient[":id"].columns[":columnId"].$patch({
-        param: { id: props.spaceId, columnId: data.id },
-        json: { name: data.name, color: data.color },
-      });
-      if (!res.ok) {
-        throw new Error(await readErrorMessage(res, m.updateStatusFailed));
-      }
-      return res.json();
-    },
-    onSuccess: () => {
-      setEditingId(null);
+  // Rows come and go with every refresh; a row's deletion belongs to the list, so a row drawn again keeps it.
+  const removals = mutations.keyed((columnId: string) => ({
+    mutation: async (_: void, { abortSignal }) => {
+      const response = await apiClient[":id"].columns[":columnId"].$delete(
+        {
+          param: { id: props.spaceId, columnId },
+        },
+        { init: { signal: abortSignal } },
+      );
+      if (!response.ok) throw new Error(await readErrorMessage(response, m.deleteStatusFailed));
       props.onWorkspaceChange?.();
       reconcile();
     },
-    onError: (err) => prompts.error(err.message),
-  });
-
-  const deleteMut = mutations.create<SpaceColumn, SpaceColumn>({
-    mutation: async (column: SpaceColumn) => {
-      const res = await apiClient[":id"].columns[":columnId"].$delete({
-        param: { id: props.spaceId, columnId: column.id },
-      });
-      if (!res.ok) {
-        throw new Error(await readErrorMessage(res, m.deleteStatusFailed));
-      }
-      return column;
-    },
-    onSuccess: () => {
-      props.onWorkspaceChange?.();
-      reconcile();
-    },
-    onError: (err) => prompts.error(err.message),
-  });
+    onError: (error, _context, run) => toast(error.message, { status: "bad", retry: () => void run.retry() }),
+  }));
+  const askDelete = async (column: SpaceColumn) => {
+    const removal = removals(column.id);
+    if (removal.loading()) return;
+    const current = props.columns.find((entry) => entry.id === column.id) ?? column;
+    if (await confirm({ title: m.deleteStatus, description: m.deleteStatusConfirm({ name: current.name }), confirm: m.delete }))
+      await removal.mutate();
+  };
 
   type ReorderIntent = { columnIds: string[] };
   const reorderMut = mutations.create<void, ReorderIntent>({
-    mutation: async ({ columnIds }) => {
-      const res = await apiClient[":id"].columns.order.$put({
-        param: { id: props.spaceId },
-        json: { columnIds },
-      });
+    mutation: async ({ columnIds }, { abortSignal }) => {
+      const res = await apiClient[":id"].columns.order.$put(
+        {
+          param: { id: props.spaceId },
+          json: { columnIds },
+        },
+        { init: { signal: abortSignal } },
+      );
       if (!res.ok) {
         throw new Error(await readErrorMessage(res, m.reorderStatusesFailed));
       }
@@ -118,55 +111,30 @@ export function StatusesSection(props: {
         setOptimisticBoard(null);
         return;
       }
-      void refresh.catch((error) => prompts.error(error.message)).finally(() => setOptimisticBoard(null));
+      void refresh.catch((error) => toast(error.message, { status: "bad" })).finally(() => setOptimisticBoard(null));
     },
     onError: (err) => {
       setOptimisticBoard(null);
-      prompts.error(err.message);
+      toast(err.message, { status: "bad" });
     },
     onAbort: () => setOptimisticBoard(null),
   });
 
-  const virtualEnabled = (kind: SpaceVirtualColumnKind) =>
-    pendingVirtual()[kind] ?? props.virtualColumns.some((virtual) => virtual.kind === kind);
-  const toggleVirtualMut = mutations.create({
-    onBefore: ({ kind, enabled }: { kind: SpaceVirtualColumnKind; enabled: boolean }) =>
-      setPendingVirtual({ ...pendingVirtual(), [kind]: enabled }),
-    mutation: async ({ kind, enabled }: { kind: SpaceVirtualColumnKind; enabled: boolean }) => {
+  const virtualEnabled = (kind: SpaceVirtualColumnKind) => virtualState(kind).enabled;
+  const toggleVirtual = (kind: SpaceVirtualColumnKind, enabled: boolean) => {
+    virtual.change(kind, { enabled }, async (signal) => {
       const route = apiClient[":id"]["virtual-columns"][":kind"];
       const res = enabled
-        ? await route.$put({ param: { id: props.spaceId, kind } })
-        : await route.$delete({ param: { id: props.spaceId, kind } });
+        ? await route.$put({ param: { id: props.spaceId, kind } }, { init: { signal } })
+        : await route.$delete({ param: { id: props.spaceId, kind } }, { init: { signal } });
       if (!res.ok) throw new Error(await readErrorMessage(res, m.virtualColumnChangeFailed));
-    },
-    onSuccess: () => {
       props.onWorkspaceChange?.();
-      const refresh = props.onSettingsChange?.() ?? Promise.resolve();
-      void refresh.catch((error) => prompts.error(error.message)).finally(() => setPendingVirtual({}));
-    },
-    onError: (err) => {
-      setPendingVirtual({});
-      prompts.error(err.message);
-    },
-  });
-  let reorderSubmitting = false;
-  let deletePromptPending = false;
-  const deleteColumn = async (column: SpaceColumn) => {
-    if (deletePromptPending || deleteMut.loading()) return;
-    deletePromptPending = true;
-    try {
-      const confirmed = await prompts.confirm(m.deleteStatusConfirm({ name: column.name }), {
-        title: m.deleteStatus,
-        variant: "danger",
-      });
-      if (confirmed) await deleteMut.mutate(column);
-    } finally {
-      deletePromptPending = false;
-    }
+      reconcile();
+    });
   };
-
+  let reorderSubmitting = false;
   const moveColumn = (index: number, direction: -1 | 1) => {
-    if (reorderSubmitting || reorderMut.loading() || toggleVirtualMut.loading()) return;
+    if (reorderSubmitting || reorderMut.loading() || virtualChanging()) return;
     const newIndex = index + direction;
     if (newIndex < 0 || newIndex >= board().length) return;
 
@@ -179,112 +147,100 @@ export function StatusesSection(props: {
     void reorderMut.mutate({ columnIds: next.map(boardColumnOrderId) }).finally(() => (reorderSubmitting = false));
   };
 
+  const editingColumn = () => columns().find((item) => item.id === editingId());
   return (
     <>
-      <Show when={editingId()}>
-        {(id) => {
-          const column = () => columns().find((item) => item.id === id());
-          return (
-            <SettingsGroup
-              title={id() === "new" ? m.newStatus : column() ? m.editStatus({ name: column()!.name }) : m.editGenericStatus}
-              description={m.statusFormDescription}
-            >
-              <NameColorForm
-                mode={id() === "new" ? "create" : "edit"}
-                initialName={column()?.name}
-                initialColor={column()?.color}
-                nameLabel={m.name}
-                namePlaceholder={m.statusNamePlaceholder}
-                createLabel={m.createStatus}
-                onSave={(data) => {
-                  const current = column();
-                  if (id() === "new") createMut.mutate(data);
-                  else if (current) updateMut.mutate({ id: current.id, name: data.name, color: data.color ?? null });
-                }}
-                onCancel={() => setEditingId(null)}
-                loading={createMut.loading() || updateMut.loading()}
-              />
-            </SettingsGroup>
-          );
-        }}
-      </Show>
-
-      {/* Above the list: the rows a switch adds or removes then never move the switch itself. */}
-      <SettingsGroup title={m.automaticColumns} description={m.automaticColumnsDescription}>
+      {/* Above the list: the rows a switch adds or removes never move the switch itself. */}
+      <PortSection id="statuses" title={m.automaticColumns} description={m.automaticColumnsDescription}>
         <For each={["blocked", "overdue"] as const}>
           {(kind) => (
-            <Switch
-              label={virtualLabel(kind)}
-              description={kind === "blocked" ? m.blockedColumnDescription : m.overdueColumnDescription}
-              value={virtualEnabled(kind)}
-              disabled={toggleVirtualMut.loading() || reorderMut.loading()}
-              onValueChange={(enabled) => void toggleVirtualMut.mutate({ kind, enabled })}
+            <Row
+              icon={kind === "blocked" ? "lock" : "alert-triangle"}
+              lines={[virtualLabel(kind), kind === "blocked" ? m.blockedColumnDescription : m.overdueColumnDescription]}
+              end={
+                <Check
+                  switch
+                  label={virtualLabel(kind)}
+                  checked={virtualEnabled(kind)}
+                  disabled={virtualChanging() || reorderMut.loading()}
+                  onChange={(enabled) => toggleVirtual(kind, enabled)}
+                />
+              }
             />
           )}
         </For>
-      </SettingsGroup>
-
-      <SettingsCollection title={m.workflowStatuses} description={m.workflowStatusesDescription} empty={m.noStatuses}>
-        <SettingsCollection.Action>
-          <Button type="button" size="sm" disabled={editingId() !== null} onClick={() => setEditingId("new")}>
-            <i class="ti ti-plus" aria-hidden="true" />
+      </PortSection>
+      <PortSection
+        title={m.workflowStatuses}
+        description={m.workflowStatusesDescription}
+        count={columns().length}
+        action={
+          <Button icon="plus" disabled={editingId() !== null} onClick={() => setEditingId("new")}>
             {m.newStatus}
           </Button>
-        </SettingsCollection.Action>
-        <For each={board()}>
-          {(entry, index) => {
-            const position = () => m.positionOf({ position: index() + 1, count: board().length });
-            const reorder = () => (
-              <SettingsCollection.Item.Reorder
-                label={entryLabel(entry)}
-                index={index()}
-                count={board().length}
-                disabled={reorderMut.loading() || toggleVirtualMut.loading()}
-                onMove={(direction) => moveColumn(index(), direction)}
-              />
-            );
-            if (entry.kind !== "column") {
-              return (
-                <SettingsCollection.Item
-                  title={virtualLabel(entry.kind)}
-                  description={`${m.automaticColumn} · ${position()}`}
-                  icon={<i class={`ti ${entry.kind === "blocked" ? "ti-lock" : "ti-alert-triangle"} text-dimmed`} aria-hidden="true" />}
-                >
-                  <SettingsCollection.Item.Actions>{reorder()}</SettingsCollection.Item.Actions>
-                </SettingsCollection.Item>
+        }
+      >
+        <Show when={board().length > 0} fallback={<Empty icon="columns-3" text={m.noStatuses} />}>
+          <For each={board()}>
+            {(entry, index) => {
+              const removal = entry.kind === "column" ? removals(entry.column.id) : undefined;
+              const position = () => m.positionOf({ position: index() + 1, count: board().length });
+              const moving = () => reorderMut.loading() || virtualChanging();
+              // k2b-ui gap: no drag handle for a list in v2 yet; a status moves one place up or down from its menu.
+              const moves = (): MenuEntry[] => [
+                { label: m.moveUp, icon: "arrow-up", disabled: moving() || index() === 0, onClick: () => moveColumn(index(), -1) },
+                {
+                  label: m.moveDown,
+                  icon: "arrow-down",
+                  disabled: moving() || index() === board().length - 1,
+                  onClick: () => moveColumn(index(), 1),
+                },
+              ];
+              return entry.kind !== "column" ? (
+                <Row
+                  icon={entry.kind === "blocked" ? "lock" : "alert-triangle"}
+                  lines={[virtualLabel(entry.kind), `${m.automaticColumn} · ${position()}`]}
+                  end={<Menu label={m.moreActionsFor({ label: virtualLabel(entry.kind) })} items={moves()} />}
+                />
+              ) : (
+                <Row
+                  mark={{ icon: entry.column.isDone ? "circle-check" : "circle-dot", color: statusColor(entry.column) }}
+                  lines={[entry.column.name, position()]}
+                  end={
+                    <Menu
+                      label={m.moreActionsFor({ label: entry.column.name })}
+                      items={[
+                        ...moves(),
+                        { label: m.editGenericStatus, icon: "pencil", onClick: () => setEditingId(entry.column.id) },
+                        {
+                          label: m.deleteStatus,
+                          icon: "trash",
+                          danger: true,
+                          disabled: removal?.loading(),
+                          onClick: () => void (entry.kind === "column" && askDelete(entry.column)),
+                        },
+                      ]}
+                    />
+                  }
+                />
               );
-            }
-            const column = entry.column;
-            return (
-              <SettingsCollection.Item
-                title={column.name}
-                description={position()}
-                icon={<span class="h-3 w-3 rounded-full" style={`background-color:${hexColor(column.color) ?? "#6b7280"}`} />}
-              >
-                <SettingsCollection.Item.Actions>
-                  {reorder()}
-                  <IconButton
-                    label={m.editNamedStatus({ name: column.name })}
-                    size="sm"
-                    onClick={() => setEditingId(column.id)}
-                    title={m.editGenericStatus}
-                  >
-                    <i class="ti ti-pencil" aria-hidden="true" />
-                  </IconButton>
-                  <IconButton
-                    label={m.deleteNamedStatus({ name: column.name })}
-                    size="sm"
-                    onClick={() => void deleteColumn(column)}
-                    title={m.deleteStatus}
-                  >
-                    <i class="ti ti-trash" aria-hidden="true" />
-                  </IconButton>
-                </SettingsCollection.Item.Actions>
-              </SettingsCollection.Item>
-            );
-          }}
-        </For>
-      </SettingsCollection>
+            }}
+          </For>
+        </Show>
+      </PortSection>
+      <Show when={editingId()}>
+        {(id) => (
+          <NameColorDialog
+            title={id() === "new" ? m.newStatus : editingColumn() ? m.editStatus({ name: editingColumn()!.name }) : m.editGenericStatus}
+            initialName={editingColumn()?.name}
+            initialColor={editingColumn()?.color}
+            namePlaceholder={m.statusNamePlaceholder}
+            confirmLabel={id() === "new" ? m.createStatus : m.save}
+            onSave={(data, signal, unchanged) => saveStatus(id(), data, signal, unchanged)}
+            onClose={() => setEditingId(null)}
+          />
+        )}
+      </Show>
     </>
   );
 }

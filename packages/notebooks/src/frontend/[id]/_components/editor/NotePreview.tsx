@@ -1,12 +1,14 @@
 import { fadeScrollPadding } from "@k2b/editor/markdown/fade-scroll-margins";
 import { notebookChartFrameHtml } from "@k2b/editor/markdown/lib/chart-blocks";
 import { highlight } from "@k2b/stdlib";
-import { NoticeCard, personColor, ScrollArea, useLocale } from "@k2b/ui";
+import { personColor, ScrollArea, useLocale } from "@k2b/ui";
+import type { JSX } from "solid-js";
 import type { AnnotationProjection } from "../../../../lib/annotation-contracts";
 import { queryBlockMessages } from "../../../lib/editor/query-block-messages";
 import { changesBetween } from "../../../lib/yjs/lazy-collab";
 import { notebookWorkspaceMessages } from "../../messages";
 import { commentMessages } from "../comments/messages";
+import { EditorNotice } from "./editor-controls";
 import {
   NOTE_PREVIEW_BUDGET,
   NOTE_PREVIEW_ID,
@@ -25,6 +27,8 @@ type Props = {
   annotations?: AnnotationProjection | null;
   /** The reader's user ID, whose own comments read as "you". */
   me?: string;
+  /** The note's symbol and cover, above its text as the editor shows them. */
+  head?: JSX.Element;
 };
 
 /** The open comments' passages in the preview's text, moved by any edit saved after the comments were read. */
@@ -92,9 +96,13 @@ export default function NotePreview(props: Props) {
     <div id={NOTE_PREVIEW_ID} data-mode={props.mode} class="relative flex-1 min-w-0 flex flex-col overflow-hidden">
       <div class="flex-1 min-w-0 flex flex-col overflow-hidden">
         {props.historyIncomplete && (
-          <NoticeCard role="status" tone="warning" title={t().historyIncompleteTitle} detail={t().historyIncompleteDetail} />
+          <EditorNotice tone="warn" title={t().historyIncompleteTitle}>
+            {t().historyIncompleteDetail}
+          </EditorNotice>
         )}
+        {/* k2b-ui gap: no v2 scroll area; the editor's scroller is the same v1 ScrollArea, so nothing moves when it mounts. */}
         <ScrollArea class="relative min-h-0 flex-1 cursor-text" style={{ "scroll-padding-block": fadeScrollPadding }}>
+          {props.head}
           <div class="notebook-note-preview__scroller">
             <div class="notebook-note-preview__content">
               {props.mode === "source" && (

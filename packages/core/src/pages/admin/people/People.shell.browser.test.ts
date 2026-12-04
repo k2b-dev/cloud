@@ -1,0 +1,561 @@
+import { afterAll, beforeAll, describe, expect, setSystemTime, spyOn, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { CloudRuntime, PeopleEntry, PeopleOverview } from "@k2b/cloud/contracts";
+import type { AuthContext } from "@k2b/cloud/server";
+import { accountsAppService, appApproval, pwaDevices, serviceAccountCredentials } from "@k2b/cloud/services";
+import { openShellPage, type ShellAssets } from "@k2b/cloud/ssr/shell-page.test-fixture";
+import { measureV2Layout } from "@k2b/ui/v2/testing";
+import { Hono } from "hono";
+import type { Browser } from "playwright";
+import { stubRailSnapshot } from "../../../../../../tests/fixtures/rail-snapshot";
+import { launchBrowser, launchHookMs, settled } from "../../../../../ui/test/browser";
+import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
+import { axeViolations, buildHarness, openAlive, places, runtime, shellAssets, user } from "./directory-shell.test-fixture";
+import type { PeopleScreenProps } from "./PeopleScreen";
+import type { OpenPerson } from "./PersonRecordPane";
+import {
+  agentOpen,
+  awayAdmin,
+  emptyOverview,
+  ending,
+  extremes,
+  fromFreeIpa,
+  invitedGuest,
+  lockedPerson,
+  many,
+  milan,
+  needing,
+  others,
+  overview,
+  PEOPLE_NOW,
+  page,
+  unreadParts,
+  worstOverview,
+  worstPerson,
+} from "./people.fixture";
+
+// The real Personen page in the Cloud shell, from invented people: its first HTML with the shell's own stylesheets keeps
+// the v2 layout rules at 1440, 1024 and 390 px. `CLOUD_PEOPLE_SHOTS=<dir>` also saves light pictures.
+const root = mkdtempSync(join(tmpdir(), "people-shell-"));
+registerSsrTestPlugin({ dev: true, rootDir: root });
+process.once("exit", () => rmSync(root, { recursive: true, force: true }));
+const { peoplePage } = await import("./page");
+// after the compiler is registered: the navigation module renders JSX
+const { adminNavigation } = await import("@k2b/cloud/ssr");
+const { parsePeople, peopleQuery } = await import("./query");
+const shots = process.env.CLOUD_PEOPLE_SHOTS;
+
+type Data = {
+  items: PeopleEntry[] | null;
+  total?: number;
+  next?: string;
+  overview: PeopleOverview | null;
+  /** The account open beside the list; null: the address names one that does not exist. */
+  open?: OpenPerson | null;
+};
+/** What the directory finds while someone types in a dialog. */
+const DIRECTORY = {
+  items: [
+    {
+      kind: "user",
+      user: {
+        id: "0193f2a4-71c8-7000-8000-000000000501",
+        uid: "hannah.stein",
+        displayName: "Hannah Stein",
+        mail: "hannah.stein@solberg-kramer.example",
+        profile: "user",
+      },
+    },
+    {
+      kind: "group",
+      group: {
+        id: "0193f2a4-71c8-7000-9000-000000000502",
+        name: "aushilfen",
+        description: "Saisonkräfte in Laden und Lager",
+        provider: "local",
+      },
+    },
+  ],
+};
+const missing = "0193f2a4-71c8-7000-8000-999999999999";
+const pathOf = (data: Data) => (data.open === undefined ? "/admin/people" : `/admin/people/${data.open?.id ?? missing}`);
+const gone = { ok: false as const, error: { code: "NOT_FOUND" as const, message: "", status: 404 as const } };
+/** The keys as the service answers them. */
+const keysOf = (open: OpenPerson | null | undefined) => ({
+  items: (open?.keys?.items ?? []).map((key) => ({
+    ...key,
+    tokenPrefix: key.prefix.replace("cld_", "").replace("…", ""),
+    scopes: key.modelsOnly ? ["ai:inference"] : ["read", "write", "admin"],
+  })),
+  total: open?.keys?.total ?? 0,
+});
+const worst: Data = {
+  items: [...needing, ...extremes.filter((entry) => entry.need), ...extremes.filter((entry) => !entry.need), ...others],
+  total: 12_480,
+  overview: worstOverview,
+};
+const all: Data = { items: [...needing, ...others], total: 312, overview };
+
+const firstHtml = async (search: string, data: Data) => {
+  const spies = [
+    stubRailSnapshot(),
+    spyOn(accountsAppService.people, "overview").mockImplementation(async () => {
+      if (!data.overview) throw new Error("unavailable");
+      return { ok: true, data: data.overview };
+    }),
+    spyOn(accountsAppService.people, "list").mockImplementation(async () => {
+      if (!data.items) throw new Error("unavailable");
+      return { ok: true, data: page(data.items, data.total) };
+    }),
+    spyOn(accountsAppService.people, "record").mockImplementation(async () =>
+      data.open?.record ? { ok: true, data: data.open.record } : gone,
+    ),
+    spyOn(appApproval, "listUserDevices").mockImplementation((async () => {
+      if (!data.open?.confirming) throw new Error("unavailable");
+      return data.open.confirming;
+    }) as unknown as typeof appApproval.listUserDevices),
+    spyOn(pwaDevices, "listUserDevices").mockImplementation((async () => {
+      if (!data.open?.phones) throw new Error("unavailable");
+      return data.open.phones;
+    }) as unknown as typeof pwaDevices.listUserDevices),
+    spyOn(serviceAccountCredentials, "listOverview").mockImplementation((async () => {
+      if (!data.open?.keys) throw new Error("unavailable");
+      return keysOf(data.open);
+    }) as unknown as typeof serviceAccountCredentials.listOverview),
+  ];
+  try {
+    const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
+    app.use("*", async (c, next) => {
+      c.set("actor", { kind: "user", user });
+      c.set("user", user);
+      c.set("runtime", runtime);
+      await next();
+    });
+    app.get("/admin/people", async (c, next) => (c.req.query("nav") === "" ? c.json(adminNavigation(c)) : next()));
+    app.get("/admin/people", ...peoplePage);
+    app.get("/admin/people/:id", ...peoplePage);
+    return await (
+      await app.request(`${search === "?nav" ? "/admin/people" : pathOf(data)}${search}`, { headers: { "Accept-Language": "de" } })
+    ).text();
+  } finally {
+    for (const spy of spies) spy.mockRestore();
+  }
+};
+
+/** The page with its screen alive; `api` answers the list's own requests. */
+const openPeople = async (search: string, data: Data, width: number, api: object = page([]), more: Record<string, object> = {}) => {
+  const html = await firstHtml(search, data);
+  const nav = JSON.parse(await firstHtml("?nav", data)) as PeopleScreenProps["nav"];
+  const props: PeopleScreenProps = {
+    nav,
+    state: parsePeople(peopleQuery("de"), new URLSearchParams(search)),
+    first: data.items ? page(data.items, data.total, data.next) : null,
+    overview: data.overview,
+    groupNames: [],
+    open:
+      data.open === undefined
+        ? null
+        : (data.open ?? { id: missing, record: null, failed: false, confirming: null, phones: null, keys: null }),
+    now: PEOPLE_NOW,
+    timeZone: "Europe/Berlin",
+  };
+  return openAlive(browser, assets, harness, {
+    path: `${pathOf(data)}${search}`,
+    html,
+    width,
+    screen: "PeopleScreen",
+    props,
+    api: { "/api/admin/core/people": api, ...more },
+  });
+};
+
+let browser: Browser;
+let assets: ShellAssets;
+let harness: string;
+beforeAll(async () => {
+  setSystemTime(new Date(PEOPLE_NOW));
+  assets = await shellAssets();
+  harness = await buildHarness();
+  if (shots) mkdirSync(shots, { recursive: true });
+  browser = await launchBrowser();
+}, launchHookMs);
+afterAll(async () => {
+  setSystemTime();
+  await browser?.close();
+});
+
+describe("Personen in the Cloud shell", () => {
+  test("the first picture keeps the v2 rules at 1920, 1440, 1024 and 390 px, in every state", async () => {
+    const cases: [string, string, Data][] = [
+      ["01-personen", "", all],
+      ["02-gaeste", "?view=guests", { items: [...needing, ...others].filter((entry) => entry.kind === "guest"), total: 176, overview }],
+      ["03-agenten", "?view=agents", { items: [...needing, ...others].filter((entry) => entry.kind === "agent"), total: 8, overview }],
+      ["05-filter-aktiv", "?status=locked", { items: others.filter((entry) => entry.locked), overview }],
+      ["31-agenten-leer", "?view=agents", { items: [], overview: emptyOverview }],
+      ["33-nichts-gefunden", "?q=muehlbauer", { items: [], overview }],
+      ["36-fehler", "", { items: null, overview: null }],
+      ["38-worst", "", worst],
+    ];
+    for (const [name, search, data] of cases) {
+      const html = await firstHtml(search, data);
+      for (const width of [1920, 1440, 1024, 390]) {
+        const { context, tab, errors } = await openShellPage(browser, assets, { path: `/admin/people${search}`, html, width });
+        try {
+          if (shots) await tab.screenshot({ path: join(shots, `${name}-${width}.png`) });
+          const layout = await measureV2Layout(tab, { root: "[data-k2-workspace]" });
+          expect({ name, width, problems: layout.problems }).toEqual({ name, width, problems: [] });
+          // nothing scrolls sideways, and every name shows
+          expect(await tab.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+          if (width === 1440) expect(await tab.locator('nav [aria-current="page"]').first().innerText()).toBe("Personen");
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }
+    }
+  }, 300_000);
+
+  test("alive at 1440, 1024 and 390 px, the screen keeps the rules of its first picture", async () => {
+    // the widest window shows each layout once
+    for (const [name, search, data] of [
+      ["01-personen", "", all],
+      ["05-filter-aktiv", "?status=locked", { items: others.filter((entry) => entry.locked), overview }],
+      ["38-worst", "", worst],
+      ["06-person", "", { ...all, open: milan }],
+      ["07-gast-endet", "", { ...all, open: ending }],
+      ["08-gesperrt", "", { ...all, open: lockedPerson }],
+      ["09-freeipa-konto", "", { ...all, open: fromFreeIpa }],
+      ["10-admin-weg", "", { ...all, open: awayAdmin }],
+      ["11-eingeladen", "", { ...all, open: invitedGuest }],
+      ["12-agent", "", { ...all, open: agentOpen }],
+      ["person-worst", "", { ...worst, open: worstPerson }],
+      ["person-teile-fehlen", "", { ...all, open: unreadParts }],
+      ["person-fehlt", "", { ...all, open: null }],
+    ] satisfies [string, string, Data][])
+      for (const width of name === "01-personen" || name === "06-person" ? [1920, 1440, 1024, 390] : [1440, 1024, 390]) {
+        const { context, tab, errors } = await openPeople(search, data, width);
+        try {
+          if (shots) await tab.screenshot({ path: join(shots, `alive-${name}-${width}.png`) });
+          const layout = await measureV2Layout(tab, { root: "[data-k2-workspace]" });
+          expect({ name, width, problems: layout.problems }).toEqual({ name, width, problems: [] });
+          if (width !== 1920) expect({ name, width, axe: await axeViolations(tab) }).toEqual({ name, width, axe: [] });
+          // the first picture and the live screen stand at the same places
+          const still = await openShellPage(browser, assets, {
+            path: `${pathOf(data)}${search}`,
+            html: await firstHtml(search, data),
+            width,
+          });
+          try {
+            expect(await places(tab)).toEqual(await places(still.tab));
+            if (shots && name === "01-personen")
+              await Bun.write(join(shots, `places-${width}.json`), JSON.stringify(await places(tab), null, 1));
+          } finally {
+            await still.context.close();
+          }
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }
+  }, 600_000);
+
+  test("an account's head scrolls away with its page; wide, its line stays", async () => {
+    // a long account in a narrow and a wide pane, and the phone: at 1440 px an account like Milan's fits without
+    // scrolling, and its head stays
+    for (const [width, open] of [
+      [1440, worstPerson],
+      [1024, worstPerson],
+      [390, milan],
+    ] as const) {
+      const { context, tab, errors } = await openPeople("", { ...(width === 390 ? all : worst), open }, width);
+      try {
+        const pane = tab.locator(".k2-pane[data-detail]");
+        await pane.locator(".k2-ohead").waitFor();
+        if (shots) await tab.screenshot({ path: join(shots, `kopf-person-${width}.png`) });
+        await pane.locator(":scope > .k2-scroll").evaluate((column) => column.scrollTo(0, column.scrollHeight));
+        // wide the line comes; on the phone the head goes whole and no line comes (@k2b/ui Pane headScrolls)
+        if (width === 390) {
+          await tab.waitForFunction(() => {
+            const pane = document.querySelector(".k2-pane[data-detail]")!;
+            const column = pane.querySelector(":scope > .k2-scroll")!.getBoundingClientRect();
+            return pane.querySelector(".k2-ohead")!.getBoundingClientRect().bottom <= column.top + 1;
+          });
+          expect(await pane.getAttribute("data-head-rolled")).toBeNull();
+        } else await tab.locator(".k2-pane[data-detail][data-head-rolled]").waitFor();
+        await settled(tab);
+        const where = await pane.evaluate((element) => {
+          const column = element.querySelector(":scope > .k2-scroll")!;
+          const name = element.querySelector(".k2-ohead-line-name")!.getBoundingClientRect();
+          return {
+            // the page itself scrolled, and its head went with it, out of the column's sight
+            scrolled: column.scrollTop > 0,
+            gone: element.querySelector(".k2-ohead")!.getBoundingClientRect().bottom <= column.getBoundingClientRect().top + 1,
+            // the line with the name is what stands on top at its name
+            line: Boolean(document.elementFromPoint(name.left + name.width / 2, name.top + name.height / 2)?.closest(".k2-ohead-line")),
+          };
+        });
+        // the phone's bar stays the way back, and no line comes there (no name to find on top)
+        expect(width === 390 ? { ...where, line: true } : where).toEqual({ scrolled: true, gone: true, line: true });
+        if (shots) await tab.screenshot({ path: join(shots, `gerollt-person-${width}.png`) });
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+  test("just above the phone, 768 px, a name still has room", async () => {
+    const { context, tab, errors } = await openPeople("", all, 768);
+    try {
+      if (shots) await tab.screenshot({ path: join(shots, "alive-01-personen-768.png") });
+      const names = await tab
+        .locator(".pl-row:visible .pl-name")
+        .evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().width));
+      expect(Math.min(...names)).toBeGreaterThanOrEqual(160);
+      expect((await measureV2Layout(tab, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("an account's deeds ask first and go to Core: extend, remove from a group, delete", async () => {
+    const id = ending.record!.id;
+    const extended = { ...ending.record!, expires: "2027-03-03T23:59:59.000Z", need: null };
+    const { context, tab, errors } = await openPeople("", { ...all, open: ending }, 1440, page(all.items!, all.total), {
+      [`PUT /api/admin/core/people/${id}/last-day`]: {},
+      [`/api/admin/core/people/${id}`]: extended,
+    });
+    try {
+      await tab.evaluate(() => Reflect.set(window, "__stayed", true));
+      await tab.getByRole("button", { name: "Verlängern" }).click();
+      const extend = tab.getByRole("dialog", { name: "Konto verlängern" });
+      await extend.waitFor();
+      const set = tab.waitForRequest(
+        (wanted) => wanted.method() === "PUT" && wanted.url().endsWith(`/api/admin/core/people/${id}/last-day`),
+      );
+      await extend.getByRole("button", { name: /^Bis .* verlängern$/ }).click();
+      expect((await set).postDataJSON()).toEqual({ lastDay: "2027-03-03" });
+      // the record reads the account again in place: the new last day stands in its head, the page did not load anew
+      await extend.waitFor({ state: "hidden" });
+      await tab.locator(".k2-ohead-fact").filter({ hasText: "Endet" }).getByText("03.03.2027").waitFor();
+      expect(await tab.evaluate(() => Reflect.get(window, "__stayed"))).toBe(true);
+
+      const group = ending.record!.groups[0]!;
+      await tab.getByRole("button", { name: "Lager entfernen" }).click();
+      const leave = tab.waitForRequest(
+        (wanted) => wanted.method() === "DELETE" && wanted.url().endsWith(`/api/admin/core/groups/${group.id}/members/user/${id}`),
+      );
+      await tab.getByRole("button", { name: "Entfernen", exact: true }).click();
+      await leave;
+
+      await tab.getByRole("button", { name: "Löschen", exact: true }).click();
+      const asked = tab.getByRole("dialog", { name: "Tom Oswald löschen?" }).or(tab.getByRole("alertdialog"));
+      await asked.waitFor();
+      // Deleting cannot be taken back: the agreeing button is red.
+      expect(await asked.getByRole("button", { name: "Endgültig löschen" }).getAttribute("data-danger")).toBe("");
+      const removal = tab.waitForRequest((wanted) => wanted.method() === "DELETE" && wanted.url().endsWith(`/api/admin/core/people/${id}`));
+      await asked.getByRole("button", { name: "Endgültig löschen" }).click();
+      await removal;
+      expect(errors.filter((error) => !error.includes("404"))).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("every dialog of an account reads correctly at 1440 and 390 px", async () => {
+    for (const width of [1440, 390]) {
+      const { context, tab, errors } = await openPeople("", { ...all, open: ending }, width, page(all.items!, all.total), {
+        [`POST /api/admin/core/people/${ending.record!.id}/login-token`]: {
+          token: "t",
+          magicLink: "https://cloud.example/auth/t/8K2F-QX41",
+          expiresInSeconds: 900,
+        },
+        "/api/accounts/entities": DIRECTORY,
+      });
+      try {
+        const shot = async (name: string, dialog: ReturnType<typeof tab.getByRole>) => {
+          await dialog.waitFor();
+          await settled(tab);
+          if (shots) await tab.screenshot({ path: join(shots, `dialog-${name}-${width}.png`) });
+          expect({ name, width, axe: await axeViolations(tab) }).toEqual({ name, width, axe: [] });
+        };
+        const close = async (dialog: ReturnType<typeof tab.getByRole>, button = "Abbrechen") => {
+          await dialog.getByRole("button", { name: button, exact: true }).click();
+          await dialog.waitFor({ state: "hidden" });
+        };
+        if (width === 1440) {
+          await tab.getByRole("button", { name: "Bearbeiten" }).click();
+          const edit = tab.getByRole("dialog", { name: "Tom Oswald bearbeiten" });
+          await shot("bearbeiten", edit);
+          await close(edit);
+        }
+        await tab.getByRole("button", { name: "Verlängern" }).click();
+        const extend = tab.getByRole("dialog", { name: "Konto verlängern" });
+        await shot("verlaengern", extend);
+        await close(extend);
+        await tab.getByRole("button", { name: "Zu Gruppe hinzufügen" }).click();
+        const groupsDialog = tab.getByRole("dialog", { name: "Tom Oswald zu Gruppen hinzufügen" });
+        await shot("zugruppe", groupsDialog);
+        await close(groupsDialog);
+        if (width === 1440) {
+          await tab.getByRole("button", { name: "Weitere Aktionen" }).click();
+          await tab.getByRole("menuitem", { name: "Anmeldetoken erstellen" }).click();
+          const token = tab.getByRole("dialog", { name: "Anmeldetoken für Tom Oswald" });
+          await shot("token", token);
+          await close(token, "Fertig");
+        }
+        await tab.getByRole("button", { name: "Löschen", exact: true }).click();
+        const removal = tab.getByRole("dialog", { name: "Tom Oswald löschen?" }).or(tab.getByRole("alertdialog"));
+        await shot("loeschen", removal);
+        await close(removal);
+        expect(errors.filter((error) => !error.includes("404"))).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+    for (const width of [1440, 390]) {
+      const { context, tab, errors } = await openPeople("?view=guests", { ...all }, width, page([]), {
+        "/api/accounts/entities": DIRECTORY,
+      });
+      try {
+        const create = tab.getByRole("button", { name: "Neuer Gast" }).first();
+        await create.click();
+        const dialog = tab.getByRole("dialog", { name: "Neuer Gast" });
+        await dialog.waitFor();
+        await dialog.getByRole("button", { name: "Gast anlegen" }).click();
+        await settled(tab);
+        if (shots) await tab.screenshot({ path: join(shots, `dialog-neuer-gast-${width}.png`) });
+        expect({ width, axe: await axeViolations(tab) }).toEqual({ width, axe: [] });
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 180_000);
+
+  test("a welcome mail that did not go out is said, and a sign-in link goes out instead", async () => {
+    const { context, tab, errors } = await openPeople("", { ...all }, 1440, page([]), {
+      "/api/accounts/entities": DIRECTORY,
+    });
+    const made = "0193f2a4-71c8-7000-8000-000000000999";
+    try {
+      await tab.route("**/api/admin/core/people", (route) =>
+        route.request().method() === "POST"
+          ? route.fulfill({
+              status: 201,
+              contentType: "application/json",
+              body: JSON.stringify({ id: made, uid: "jana.berg", invited: false }),
+            })
+          : route.fallback(),
+      );
+      const link = tab.waitForRequest(
+        (wanted) => wanted.method() === "POST" && wanted.url().endsWith(`/api/admin/core/people/${made}/login-link`),
+      );
+      await tab.route(`**/api/admin/core/people/${made}/login-link`, (route) =>
+        route.fulfill({ status: 200, contentType: "application/json", body: "null" }),
+      );
+      await tab.getByRole("button", { name: "Neue Person" }).first().click();
+      const dialog = tab.getByRole("dialog", { name: "Neue Person" });
+      await dialog.getByRole("textbox", { name: "Vorname" }).fill("Jana");
+      await dialog.getByRole("textbox", { name: "Nachname" }).fill("Berg");
+      await dialog.getByRole("textbox", { name: /E-Mail/ }).fill("jana.berg@holzwerk.example");
+      await dialog.getByRole("button", { name: "Person anlegen" }).click();
+      // no silent end: the account stands, the mail did not go out, and the dialog offers the link
+      await dialog.getByText("Jana Berg ist angelegt, aber die Willkommensmail ging nicht raus").waitFor();
+      await dialog.getByRole("button", { name: "Anmeldelink senden" }).click();
+      await link;
+      await dialog.waitFor({ state: "hidden" });
+      expect(errors.filter((error) => !error.includes("404"))).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a long list mounts what is in view, loads the next page while scrolling and keeps each account once", async () => {
+    const rows = many(230);
+    const { context, tab, errors } = await openPeople(
+      "",
+      { items: rows.slice(0, 100), total: 230, next: "cursor", overview },
+      1440,
+      // the last row of the first page comes again: someone moved while the list loaded
+      page(rows.slice(99), null),
+    );
+    const response = Promise.withResolvers<void>();
+    try {
+      const list = tab.getByRole("list", { name: "Personen" });
+      // all-forms: the list mounts only what is in view, whatever its size
+      expect(await list.getByRole("listitem").count()).toBeLessThan(40);
+      // Hold page two until the first scroll has sent its request: request arrival is not rendered data.
+      await tab.route("**/api/admin/core/people?after=cursor", async (route) => {
+        await response.promise;
+        await route.fulfill({ json: page(rows.slice(99), null) });
+      });
+      const request = tab.waitForRequest((wanted) => wanted.url().includes("/api/admin/core/people?after=cursor"));
+      await tab
+        .locator(".k2-scroll")
+        .first()
+        .evaluate((element) => element.scrollTo(0, 3_600));
+      await request;
+      expect(await list.getByRole("listitem").first().getAttribute("aria-setsize")).toBe("-1");
+      response.resolve();
+      // The final scroll needs the appended rows and their new height, not just a sent request.
+      await list.locator('[role="listitem"][aria-setsize="231"]').first().waitFor();
+      await tab
+        .locator(".k2-scroll")
+        .first()
+        .evaluate((element) => element.scrollTo(0, element.scrollHeight));
+      await list.getByText("Person 00230").waitFor();
+      // 230 accounts and the one head "Alle anderen": every entry counts
+      expect(await list.getByRole("listitem").last().getAttribute("aria-setsize")).toBe("231");
+      // all-forms: also after the whole list is loaded
+      expect(await list.getByRole("listitem").count()).toBeLessThan(40);
+      expect(errors).toEqual([]);
+    } finally {
+      response.resolve();
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a search goes to the server and to the address, and back returns to the whole list", async () => {
+    const found = others.filter((entry) => entry.name.startsWith("Hannah"));
+    const { context, tab, errors } = await openPeople("", all, 1440, page(found));
+    try {
+      expect(await tab.locator(".k2-list-group:visible").allInnerTexts()).toEqual(["Brauchen dich\n5", "Alle anderen\n307"]);
+      const search = tab.getByRole("searchbox", { name: "Name, E-Mail oder Kennung" });
+      await search.focus();
+      await search.fill("hannah");
+      const request = tab.waitForRequest((wanted) => wanted.url().includes("/api/admin/core/people?q=hannah"));
+      await search.press("Enter");
+      await request;
+      const list = tab.getByRole("list", { name: "Personen" });
+      await list.getByText("Ada Renz").waitFor({ state: "detached" });
+      expect(await list.locator(".pl-t:visible").allInnerTexts()).toEqual(["Hannah Stein"]);
+      expect(new URL(tab.url()).searchParams.get("q")).toBe("hannah");
+      // a narrowed list is one list by name, with how many of all it holds
+      const heads = tab.locator(".k2-list-group:visible");
+      expect(await heads.count()).toBe(0);
+      expect(await tab.getByText("1 von 312").filter({ visible: true }).count()).toBe(1);
+      await tab.goBack();
+      await heads.first().waitFor();
+      expect(new URL(tab.url()).search).toBe("");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a list that could not be loaded says so and loads on retry", async () => {
+    const { context, tab, errors } = await openPeople("", { items: null, overview: null }, 1440, page([...needing, ...others], 22));
+    try {
+      await tab.getByText("Die Personen ließen sich nicht laden.").waitFor();
+      await tab.getByRole("button", { name: "Erneut versuchen" }).click();
+      await tab.getByRole("list", { name: "Personen" }).getByText("Ada Renz").waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+});

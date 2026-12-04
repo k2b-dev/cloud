@@ -1,15 +1,23 @@
 import type { EditorView } from "@codemirror/view";
 import { query } from "@k2b/stdlib/solid";
-import { Button, useLocale } from "@k2b/ui";
+import { useLocale } from "@k2b/ui";
 import { type Accessor, createEffect, createSignal, For, on, Show } from "solid-js";
 import type { PageTemplateSummary } from "@/lib/page-templates";
 import { notebookWorkspaceMessages } from "../../messages";
+import { QuietRetry, TemplateRow } from "./editor-controls";
 import { applyPageTemplateById, loadPageTemplates, pickPageTemplate } from "./page-templates";
 
 /** Rows the offer shows; the rest are one search away. */
 export const EMPTY_NOTE_TEMPLATE_ROWS = 4;
 
 type Place = { top: number; left: number; width: number };
+
+/** A template's sign as v2 takes it: `ti ti-template` → `template`. */
+const templateIcon = (icon: string) =>
+  icon
+    .split(" ")
+    .find((part) => part.startsWith("ti-"))
+    ?.slice(3) ?? "template";
 
 /**
  * Below the title of a note that holds nothing else, a quiet list of templates to start from. It lies over the empty
@@ -92,9 +100,7 @@ export function EmptyNoteTemplates(props: {
                 <p class="notebook-empty-templates__status" role="alert">
                   <i class="ti ti-alert-circle" aria-hidden="true" />
                   {t().failedLoadTemplates}
-                  <Button size="xs" variant="ghost" onClick={() => void templates.refresh()}>
-                    {t().retry}
-                  </Button>
+                  <QuietRetry label={t().retry} onClick={() => void templates.refresh()} />
                 </p>
               </Show>
             }
@@ -104,35 +110,19 @@ export function EmptyNoteTemplates(props: {
                 <For each={list().slice(0, EMPTY_NOTE_TEMPLATE_ROWS)}>
                   {(template) => (
                     <li>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        align="start"
-                        class="notebook-empty-templates__row"
-                        disabled={applying() !== null}
-                        loading={applying() === template.id}
-                        loadingLabel={t().applyingTemplate({ name: template.name })}
+                      <TemplateRow
+                        icon={templateIcon(template.icon)}
+                        label={template.name}
+                        disabled={applying() !== null && applying() !== template.id}
+                        busy={applying() === template.id}
                         onClick={() => void apply(template)}
-                      >
-                        <i class={template.icon} aria-hidden="true" />
-                        <span>{template.name}</span>
-                      </Button>
+                      />
                     </li>
                   )}
                 </For>
                 <Show when={list().length > EMPTY_NOTE_TEMPLATE_ROWS}>
                   <li>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      align="start"
-                      class="notebook-empty-templates__row"
-                      disabled={applying() !== null}
-                      onClick={() => void pickMore()}
-                    >
-                      <i class="ti ti-search" aria-hidden="true" />
-                      <span>{t().moreTemplates}</span>
-                    </Button>
+                    <TemplateRow icon="search" label={t().moreTemplates} disabled={applying() !== null} onClick={() => void pickMore()} />
                   </li>
                 </Show>
               </ul>

@@ -107,7 +107,7 @@ test("the open row is tinted in the colour of the app its rows belong to: the pa
       expect(await background('table[aria-label="Belege"] tr[aria-current] > td')).toBe(await tint("#7c3aed"));
       // a row chosen in a selection keeps the blue of a selection, apart from the open row (Mail's "2 ausgewählt")
       expect(await background('table[aria-label="Belege"] tr[data-selected] > td')).toBe(await resolved(page, "var(--k2-blue-tint)"));
-      // the quiet line under a tinted row leaves, as in study B: the tint parts it; the line keeps its pixel, so nothing moves
+      // Every divider stays the same quiet line, including under current and selected rows.
       const under = (selector: string) =>
         page.evaluate((target) => {
           const element = document.querySelector(target);
@@ -120,7 +120,7 @@ test("the open row is tinted in the colour of the app its rows belong to: the pa
         'table[aria-label="Positionen"] tr[aria-current] > td',
         'table[aria-label="Belege"] tr[data-selected] > td',
       ])
-        expect([selector, await under(selector)]).toEqual([selector, "1px rgba(0, 0, 0, 0)"]);
+        expect([selector, await under(selector)]).toEqual([selector, `1px ${await resolved(page, "var(--k2-line-subtle)")}`]);
       // a row that is not open keeps its quiet line
       expect(await under(".k2-list > .k2-row:not([data-current])")).toBe(`1px ${await resolved(page, "var(--k2-line-subtle)")}`);
     } finally {
@@ -204,7 +204,7 @@ for (const theme of [undefined, "dark"] as const)
       }
     });
 
-test("a list ends without a line; only a grid table keeps its clear end line", async () => {
+test("a list ends without a line; only a grid table keeps its clear end line, which gives way to the line of its section", async () => {
   const page = await open({ app: "#0f766e" });
   try {
     const clear = `1px ${await resolved(page, "var(--k2-line)")}`;
@@ -213,14 +213,22 @@ test("a list ends without a line; only a grid table keeps its clear end line", a
         const element = document.querySelector(selector);
         return element ? getComputedStyle(element).borderBottomWidth : "missing";
       };
-      const end = getComputedStyle(document.querySelector('table[aria-label="Belege"] tbody tr:last-child > td')!);
+      const gridEnd = () => {
+        const end = getComputedStyle(document.querySelector('table[aria-label="Belege"] tbody tr:last-child > td')!);
+        return `${end.borderBottomWidth} ${end.borderBottomColor}`;
+      };
+      // at the end of a section the section's line closes the table, 8 px below; out of the section it keeps its own
+      const inSection = gridEnd();
+      const scroll = document.querySelector('table[aria-label="Belege"]')!.closest(".k2-table-scroll")!;
+      scroll.closest(".k2-sec")!.after(scroll);
       return {
         list: under(".k2-list > .k2-row:last-child"),
         table: under('table[aria-label="Positionen"] tbody tr:last-child > td'),
-        grid: `${end.borderBottomWidth} ${end.borderBottomColor}`,
+        gridInSection: inSection.split(" ")[0],
+        grid: gridEnd(),
       };
     });
-    expect(found).toEqual({ list: "0px", table: "0px", grid: clear });
+    expect(found).toEqual({ list: "0px", table: "0px", gridInSection: "0px", grid: clear });
   } finally {
     await page.close();
   }

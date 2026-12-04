@@ -26,6 +26,7 @@ export const app = defineApp({
       "/_internal/code/runner/heartbeat",
       "/_internal/code/runner/complete",
       "/_internal/code/runner/output",
+      "/_internal/code/runner/file",
       "/_internal/code/runner/job-input",
       "/_internal/code/runner/job-call",
       "/auth/continue",
@@ -89,14 +90,13 @@ export const app = defineApp({
       "/api/capabilities/v1/streams/status",
       "/api/capabilities/v1/streams/abort",
       "/api/apps",
+      // Self identity authenticates its credential, including resource-bound credentials, without Core app access.
+      "/api/identity",
       "/api/ai/skills",
       "/api/ai/skills/*",
       "/cli/plugins",
-      "/api/help/v1/:appId/search",
-      "/api/help/v1/:appId/documents/:documentId",
       "/help/apps/:appId",
       "/help/apps/:appId/:topic",
-      "/panel",
       "/api/search",
       "/api/widgets/v1",
       "/api/widgets/v1/:appId/:widgetId",
@@ -126,7 +126,6 @@ export const app = defineApp({
     events: { module: "src/cli/events.ts", references: "src/cli-references/events" },
     capabilities: { module: "src/cli/capabilities.ts", references: "src/cli-references/capabilities" },
   },
-  panel: { href: "/panel", label: "Help", icon: "ti ti-help-circle" },
   name: "Cloud",
   icon: "ti ti-cloud",
   description: "Auth, search, admin, and platform services.",
@@ -134,7 +133,6 @@ export const app = defineApp({
     baseLocale: "en",
     translations: {
       de: {
-        panelLabel: "Hilfe",
         name: "Cloud",
         description: "Anmeldung, Suche, Administration und Plattformdienste.",
         legalLinks: {
@@ -204,6 +202,7 @@ export const app = defineApp({
     "/public/v2.css",
     "/public/logo.svg",
     "/public/core",
+    "/public/code-kit",
   ],
 });
 

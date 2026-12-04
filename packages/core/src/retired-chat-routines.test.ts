@@ -18,15 +18,26 @@ test("every restart removes old timers, including recovery, without registering 
   expect(removed).toEqual(["task:old-task", "core:ai-chat-tasks:recover"]);
 });
 
-test("failure to remove a durable timer fails startup visibly", async () => {
-  await expect(
-    retireChatTaskSchedules({
-      list: async () => [{ id: "task:old-task" }],
-      delete: async () => {
-        throw new Error("broker unavailable");
-      },
-    }),
-  ).rejects.toThrow("broker unavailable");
+test("failed cleanup is reported and retried even after the definition disappears", async () => {
+  const ids = new Set(["task:old-task", "core:ai-chat-tasks:recover"]);
+  const removed: string[] = [];
+  let fail = true;
+  const scheduler = {
+    list: async () => [...ids].map((id) => ({ id })),
+    delete: async ({ id }: { id: string }) => {
+      removed.push(id);
+      ids.delete(id);
+      if (id === "task:old-task" && fail) {
+        fail = false;
+        throw new Error("broker unavailable after definition removal");
+      }
+    },
+  };
+  await expect(retireChatTaskSchedules(scheduler)).rejects.toThrow("Retired chat schedule cleanup failed");
+  expect(ids.size).toBe(0);
+  await retireChatTaskSchedules(scheduler);
+  await retireChatTaskSchedules(scheduler);
+  expect(removed).toEqual(["task:old-task", "core:ai-chat-tasks:recover", "task:old-task"]);
 });
 
 test("Core no longer advertises routine types, readers or actions", async () => {
@@ -46,4 +57,41 @@ test("the retained routine router exposes definition exports only", async () => 
   expect([...endpoints]).toEqual(["GET /tasks/export", "GET /admin/tasks/export"]);
   const router = new Hono().route("/", aiChatTaskExportRoutes).get("/unrelated", (c) => c.text("ok"));
   expect((await router.request("/unrelated")).status).toBe(200);
+});
+
+test("retirement observes shutdown between schedule IDs", async () => {
+  const abort = new AbortController();
+  const removed: string[] = [];
+  await expect(
+    retireChatTaskSchedules(
+      {
+        list: async () => [{ id: "first" }, { id: "second" }],
+        delete: async ({ id }) => {
+          removed.push(id);
+          abort.abort();
+        },
+      },
+      abort.signal,
+    ),
+  ).rejects.toThrow();
+  expect(removed).toEqual(["first"]);
+});
+
+test("shutdown preserves collected cleanup failures for the interval error report", async () => {
+  const abort = new AbortController();
+  const removed: string[] = [];
+  await expect(
+    retireChatTaskSchedules(
+      {
+        list: async () => [{ id: "failed-id" }, { id: "unstarted-id" }],
+        delete: async ({ id }) => {
+          removed.push(id);
+          abort.abort();
+          throw new Error("cleanup failed");
+        },
+      },
+      abort.signal,
+    ),
+  ).rejects.toThrow("failed-id: cleanup failed");
+  expect(removed).toEqual(["failed-id"]);
 });

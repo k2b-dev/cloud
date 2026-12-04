@@ -24,7 +24,6 @@ beforeAll(async () => {
     format: "esm",
     minify: true,
     conditions: ["browser"],
-    define: { "process.env.NODE_ENV": JSON.stringify("production") },
     plugins: [
       {
         name: "assistant-authoring-stop",
@@ -51,13 +50,13 @@ beforeAll(async () => {
     if (!output.success) throw new AggregateError(output.logs, `Could not compile ${path}.`);
     outputs.push(await output.outputs[0]!.text());
   }
-  const fonts = ["plex.css", "tabler.css"]
+  const fonts = ["onest.css", "tabler.css"]
     .map((file) => readFileSync(resolve(ui, "dist", file), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, "url($1/ui/"))
     .join("\n");
   const css = [fonts, "@layer properties, theme, base, components, utilities;", ...outputs].join("\n");
   const preloads = [...fonts.matchAll(/url\(["']?([^"')]+\.woff2)/g)]
     .map((match) => match[1]!)
-    .filter((path) => /\/(?:ibm-plex-sans-latin-(?:400|600)-normal-|tabler-icons-)/.test(path))
+    .filter((path) => /\/(?:onest-latin-(?:400|600)-normal-|tabler-icons-)/.test(path))
     .map((path) => `<link rel="preload" href="${path}" as="font" type="font/woff2" crossorigin>`)
     .join("");
   const cache = { "cache-control": "public, max-age=3600" };

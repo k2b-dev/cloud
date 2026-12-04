@@ -48,6 +48,7 @@ import * as ownerChecks from "./owner-check";
 import { claimCodeRuns, codeRunnerLease, completeCodeRun, reconcileCodeRuns, startCodeRun } from "./scheduling";
 import { CODE_SETTINGS, codeSettings } from "./settings";
 import { codeBundleHash, codeSourceHash, findCode } from "./store";
+import { setCodePaused } from "./versions";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const owner = id(1),
@@ -145,7 +146,6 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
             workload_event: envelope.id,
           },
           sql,
-          [],
         );
         return authority !== null && readable;
       },
@@ -353,11 +353,11 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
     };
     const lease = spyOn(nestedInvocationLeases, "read").mockResolvedValue({ appId: "fixture", deadline: 1, origin: "app" });
     try {
-      expect(await resolveInvocationAuthority(proof, sql, [])).not.toBeNull();
+      expect(await resolveInvocationAuthority(proof, sql)).not.toBeNull();
       lease.mockResolvedValue(null);
-      expect(await resolveInvocationAuthority(proof, sql, [])).toBeNull();
+      expect(await resolveInvocationAuthority(proof, sql)).toBeNull();
       lease.mockResolvedValue({ appId: "foreign", deadline: 1, origin: "app" });
-      expect(await resolveInvocationAuthority(proof, sql, [])).toBeNull();
+      expect(await resolveInvocationAuthority(proof, sql)).toBeNull();
     } finally {
       lease.mockRestore();
     }
@@ -386,7 +386,7 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
     await sql.begin(async (db) => {
       await db`SELECT id FROM code.codes WHERE id=${codeId} FOR UPDATE`;
       await cancelResourceEventSubscriptions(db, CODE_EVENT_CONSUMER, codeId);
-      await db`UPDATE code.codes SET state='paused' WHERE id=${codeId}`;
+      await db`UPDATE code.codes SET state='paused',pause_reason='manual' WHERE id=${codeId}`;
     });
     for (const claim of claims) await broker.deliver(claim);
     const pauseTime = time;
@@ -417,6 +417,38 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
     expect(
       await admitCodeEvent(binding, envelope, { subscriptionId, eventId: envelope.id, attempt: 1, signal: new AbortController().signal }),
     ).toEqual({ cancelled: true });
+  });
+  test("manual pause cancels event subscriptions and resume subscribes only to future events", async () => {
+    const resource = spyOn(catalogProvider, "readResourcePrincipals").mockImplementation(async ({ principals }) => ({
+      state: "checked",
+      readable: [...principals],
+    }));
+    try {
+      const previousBinding = binding;
+      await setCodePaused(codeId, true, editor);
+      expect(await sql`SELECT id FROM events.app_subscriptions WHERE state='active' AND resource_binding->>'key'=${codeId}`).toHaveLength(
+        0,
+      );
+      const duringPause = await publish(91);
+      await broker.work();
+      expect(await runs()).toHaveLength(0);
+      await setCodePaused(codeId, false, editor);
+      const [subscription] = await sql<{ resource_binding: ResourceEventBinding }[]>`SELECT resource_binding FROM events.app_subscriptions
+      WHERE state='active' AND resource_binding->>'key'=${codeId}`;
+      expect(subscription!.resource_binding.revision).not.toBe(previousBinding.revision);
+      await broker.accept(duringPause, ++sequence);
+      await broker.work();
+      expect(await runs()).toHaveLength(0);
+      const [clock] = await sql<
+        { cutoff: string }[]
+      >`SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cutoff`;
+      time = clock!.cutoff;
+      await publish(92);
+      await broker.work();
+      expect(await runs()).toHaveLength(1);
+    } finally {
+      resource.mockRestore();
+    }
   });
   test("owner deletion cancels an already claimed event before any run is admitted", async () => {
     await publish(26);
@@ -747,6 +779,61 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
       expect.objectContaining({ input: envelope, entrypoint: "event:mail.message.received@1", version_id: versionId }),
     ]);
     expect((await claimCodeRuns(3, limits))[0]?.input).toEqual(z.json().parse(envelope));
+  });
+  test("manual pause refuses new catch-up and fences an already saved catch-up before admission", async () => {
+    const catalog = spyOn(catalogProvider, "getCapabilityCatalogApp").mockResolvedValue({
+      ok: true,
+      data: { appId: "fixture", appName: "Fixture", appIcon: "box", appDescription: "Fixture", manifest: declaration.manifest },
+    });
+    const resource = spyOn(catalogProvider, "readResourcePrincipals").mockImplementation(async ({ principals }) => ({
+      state: "checked",
+      readable: [...principals],
+    }));
+    const source = spyOn(catalogProvider, "invokeCapabilityWithDataSchema").mockImplementation(async (invocation, schema) => ({
+      ok: true,
+      data: {
+        data: schema.parse(
+          invocation.capabilityId === "collection.read" ? { view: { title: "Fixture collection", permission: "admin" } } : event(990),
+        ),
+      },
+    }));
+    const observed = Promise.withResolvers<void>();
+    const dispatch = codeEventCatchupPumpConfig.dispatch;
+    const pausedDispatch = spyOn(codeEventCatchupPumpConfig, "dispatch").mockImplementation(async (request) => {
+      // The worker has claimed the saved operation, but the Code pauses before admission.
+      await sql`UPDATE code.codes SET state='paused',pause_reason='manual' WHERE id=${codeId}`;
+      try {
+        await expect(dispatch(request)).rejects.toMatchObject({
+          code: "CONFLICT",
+          message: "Catch-up version is no longer active. Start a new operation for the new version.",
+        });
+        observed.resolve();
+      } catch (error) {
+        observed.reject(error);
+      }
+      throw new Error("fixture_paused_before_catchup_admission");
+    });
+    let stop: (() => Promise<void>) | undefined;
+    const input = { operationId: id(990), versionId, events: [event(990)] };
+    try {
+      await sql`UPDATE code.codes SET state='paused',pause_reason='manual' WHERE id=${codeId}`;
+      await expect(startCodeEventCatchup(codeId, input, editor)).rejects.toMatchObject({
+        code: "CONFLICT",
+        message: "Catch-up requires the active Code version.",
+      });
+      await sql`UPDATE code.codes SET state='active',pause_reason=NULL WHERE id=${codeId}`;
+      await startCodeEventCatchup(codeId, input, editor);
+      stop = await startCodeEventCatchupRuntime();
+      await observed.promise;
+      expect(await runs()).toHaveLength(0);
+    } finally {
+      await cancelCodeEventCatchup(codeId, input.operationId, editor);
+      await stop?.();
+      pausedDispatch.mockRestore();
+      catalog.mockRestore();
+      resource.mockRestore();
+      source.mockRestore();
+    }
   });
   test("catch-up cancels, resumes a pinned snapshot and recovers a dispatch committed before checkpoint without broadcast", async () => {
     const catalog = spyOn(catalogProvider, "getCapabilityCatalogApp").mockResolvedValue({

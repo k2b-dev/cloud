@@ -1,8 +1,10 @@
 // Recipe: the states of a list, each in the place where the rows stand, so the head and the status row never move.
-// Nothing yet and nothing behind a filter are two different sentences with their own way out; loading holds the place
-// of the rows that will come; data that failed to load once offers "Erneut versuchen" there and nowhere else. A problem
-// a person must fix is a Notice that names the deed; a connection that retries on its own says so in the status row.
-import { Bar, Button, Chip, Empty, Failed, List, Loading, Notice, Pane, Row, StatusRow, Tabs, Workspace } from "@k2b/ui/v2";
+// SSR supplies the initial rows: this recipe offers no first-paint loading scene. Nothing yet and nothing behind a
+// filter are two different sentences with their own way out; data that failed to load offers "Erneut versuchen" there.
+// For later-load shapes and marks, see mockup/starter.html and references/look.md. A problem
+// a person must fix is a Notice that names the deed; a connection that retries on its own says so in the status row; a
+// fact about the place that is no warning is a neutral Notice.
+import { Bar, Button, Chip, Empty, Failed, List, Nav, Notice, Pane, Row, StatusRow, Tabs, Workspace } from "@k2b/ui/v2";
 
 type Delivery = { id: string; supplier: string; place: string; time: string; state: "ok" | "warn" | "bad" };
 
@@ -16,7 +18,6 @@ const stateLabel = { ok: "Geprüft", warn: "Wartet", bad: "Beschädigt" } as con
 
 type Props = {
   rows?: Delivery[];
-  loading?: boolean;
   failed?: boolean;
   /** Only Tor 2 is shown: an empty list then says that the filter found nothing, not that nothing came. */
   filtered?: boolean;
@@ -24,6 +25,8 @@ type Props = {
   problem?: boolean;
   /** The live connection dropped and retries on its own. */
   reconnecting?: boolean;
+  /** A fact about the place that is no warning: a neutral notice, grey, with a quiet sign. */
+  notice?: boolean;
 };
 
 export default function IncomingGoods(props: Props) {
@@ -31,6 +34,21 @@ export default function IncomingGoods(props: Props) {
   return (
     <Workspace
       primary={{ label: "Einlieferung erfassen", icon: "plus", href: "#neu" }}
+      sidebar={
+        <Nav
+          title="Lager"
+          icon="building-warehouse"
+          primary={{ label: "Einlieferung erfassen", icon: "plus", href: "#neu" }}
+          groups={[
+            {
+              items: [
+                { label: "Wareneingang", icon: "truck-delivery", current: true },
+                { label: "Einlagerung", icon: "stack-2" },
+              ],
+            },
+          ]}
+        />
+      }
       head={
         <Bar
           start={
@@ -42,11 +60,6 @@ export default function IncomingGoods(props: Props) {
               ]}
             />
           }
-          end={
-            <Button variant="primary" floats icon="plus" href="#neu">
-              Einlieferung erfassen
-            </Button>
-          }
         />
       }
     >
@@ -54,7 +67,7 @@ export default function IncomingGoods(props: Props) {
         label="Wareneingang"
         status={
           <StatusRow
-            lead={props.loading || props.failed ? "Heute" : `${rows().length} angekommen`}
+            lead={props.failed ? "Heute" : `${rows().length} angekommen`}
             facts={
               props.reconnecting ? [{ value: "Verbindung unterbrochen", after: "· verbindet neu …" }] : [{ value: 1, after: "beschädigt" }]
             }
@@ -73,12 +86,19 @@ export default function IncomingGoods(props: Props) {
         }
       >
         {props.problem && (
+          // the scale failed before the page loaded: the problem stands, so it is not announced as an alert on each visit
           <Notice
             tone="bad"
+            announce={false}
             title="Waage an Tor 2 antwortet nicht"
             actions={[{ label: "Schlüssel prüfen", forward: true, href: "#waage" }]}
           >
             Seit 10:20 kommen keine Gewichte an. Einlieferungen an Tor 2 brauchen bis dahin ein Gewicht von Hand.
+          </Notice>
+        )}
+        {props.notice && (
+          <Notice tone="neutral" title="Inventur am Freitag">
+            Am 12.12. nimmt das Lager ab 14 Uhr nichts an. Was danach kommt, nimmt Tor 1 am Montag an.
           </Notice>
         )}
         {props.failed ? (
@@ -86,8 +106,6 @@ export default function IncomingGoods(props: Props) {
             text="Die Einlieferungen von heute konnten nicht geladen werden. Erfasste Einlieferungen bleiben gespeichert."
             onRetry={() => location.reload()}
           />
-        ) : props.loading ? (
-          <Loading rows={4} lines={2} />
         ) : rows().length === 0 ? (
           props.filtered ? (
             <Empty icon="filter-off" text="Keine Einlieferung an Tor 2." action={{ label: "Filter zurücksetzen", href: "#heute" }} />
@@ -120,8 +138,8 @@ export default function IncomingGoods(props: Props) {
 export const states = {
   empty: () => <IncomingGoods rows={[]} />,
   filtered: () => <IncomingGoods rows={deliveries.filter((row) => row.place.startsWith("Tor 1"))} filtered />,
-  loading: () => <IncomingGoods loading />,
   failed: () => <IncomingGoods failed />,
   problem: () => <IncomingGoods problem />,
   reconnecting: () => <IncomingGoods reconnecting />,
+  notice: () => <IncomingGoods notice />,
 };

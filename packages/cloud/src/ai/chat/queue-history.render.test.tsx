@@ -64,7 +64,7 @@ test("a message from an automation or another chat carries its source chip; one'
   expect(own).not.toContain("data-source");
   expect(automation).toContain("data-source");
   expect(automation).toContain('href="/app/assistant/code/a1"');
-  expect(automation).toContain("Von Automation „Morgen-Briefing“");
+  expect(automation).toContain("Von Code „Morgen-Briefing“");
   // Without the right to open the other chat, its name stands without a link.
   expect(chat).toContain("Aus dem Chat „Messe Köln“");
   expect(chat).not.toContain("<a ");
@@ -196,7 +196,7 @@ test("an automation Cloud could not name for this reader says only that an autom
     }),
   ]);
   const [automation = ""] = articles(html);
-  expect(automation).toContain("Von einer Automation");
+  expect(automation).toContain("Von Code");
   expect(automation).not.toContain("„Automation“");
   expect(automation).not.toContain("<a ");
 });

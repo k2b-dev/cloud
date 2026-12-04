@@ -1,5 +1,5 @@
 import { importOnDemand } from "@k2b/cloud/browser/reload";
-import { createSignal, mergeProps, onMount, Show } from "solid-js";
+import { createEffect, createSignal, mergeProps, on, onMount, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import type { MailDraft } from "../contracts";
 import { MailCloudIdProvider } from "./_components/mail-cloud-id";
@@ -11,10 +11,9 @@ import MailWorkspaceV2, { createMailV2Dom } from "./_components/v2/MailWorkspace
 import { createMailboxSessions, MailboxComposeWindows, type MailWorkspaceProps, useMailboxController } from "./mail-workspace";
 
 /**
- * Mail's mailbox page on the @k2b/ui v2 pilot (provisional, `mail.ui_v2_pilot`): the same sessions, controller, live
- * updates and actions as v1, drawn with v2. Its own island, so the v1 page loads none of it.
+ * Mail's mailbox page on @k2b/ui v2, using the shared sessions, controller, live updates and actions.
  */
-export default function MailWorkspacePilot(props: MailWorkspaceProps) {
+export default function MailWorkspacePageV2(props: MailWorkspaceProps) {
   const { mailboxPreferences, session, setControls, switching, cancelSwitch, switchMailbox } = createMailboxSessions(props);
   const v2 = createMailV2Dom();
   const workspace = {
@@ -47,6 +46,19 @@ export default function MailWorkspacePilot(props: MailWorkspaceProps) {
     controller().closeCompose();
   };
   // a draft of this mailbox opens as its window here, as New message in the mailbox; one of another mailbox opens there
+  // The draft the address reads (`draftView`): the one the server read, while the address still names it. Back or
+  // Forward to another one lets the server read that one, as a reload would.
+  const viewedDraftId = () => new URL(controller().requestPath(), "http://mail.invalid").searchParams.get("draftView");
+  const openDraft = () => (props.openDraft && viewedDraftId() === props.openDraft.draftId ? props.openDraft : undefined);
+  createEffect(
+    on(
+      viewedDraftId,
+      (id) => {
+        if (id && id !== props.openDraft?.draftId) window.location.reload();
+      },
+      { defer: true },
+    ),
+  );
   const openComposed = (draft: MailDraft) => {
     if (draft.mailboxId !== controller().data.mailbox.id) return openInMailbox(draft);
     closeCompose();
@@ -59,6 +71,7 @@ export default function MailWorkspacePilot(props: MailWorkspaceProps) {
         <MailWorkspaceV2
           controller={controller}
           dateConfig={props.dateConfig}
+          draft={openDraft()}
           shell={{
             mailboxes: props.sidebar.mailboxes,
             preferences: mailboxPreferences,
@@ -70,6 +83,7 @@ export default function MailWorkspacePilot(props: MailWorkspaceProps) {
             currentUserEmail: props.currentUserEmail,
             calendarIntegrationAvailable: props.calendarIntegrationAvailable,
             liveDictation: props.liveDictation ?? false,
+            now: props.now,
           }}
         />
         <MailboxComposeWindows {...props} {...workspace} controller={controller} area="[data-k2-workspace]" />

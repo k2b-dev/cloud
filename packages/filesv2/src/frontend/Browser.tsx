@@ -59,6 +59,7 @@ import {
   viewFor,
   withView,
 } from "./browser-preferences";
+import { directoryContext } from "./directory-pages";
 import { readDroppedEntries, uploadRelativePath } from "./dropped-files";
 import FileInspector from "./FileInspector";
 import FileList, { type FileOperationView, type FileRow, type RowAttributes, type VirtualRow } from "./FileList";
@@ -85,6 +86,7 @@ import {
   type SearchModified,
   type SearchSize,
   type SearchState,
+  searchEntries,
   searchFiltered,
   searchState,
 } from "./search-state";
@@ -133,8 +135,8 @@ export default function Browser(props: {
   onOpenDirectory?: (path: string) => void;
   onOpenTrash?: () => void;
   onOpenOverview?: () => void;
-  /** The complete next search, or null to show the folder again. */
-  onSearch?: (search: SearchState | null) => void;
+  /** The complete next search, or null to show the folder again; settles when that navigation commits, fails or is replaced. */
+  onSearch?: (search: SearchState | null) => void | Promise<void>;
   /** A search is loading: the results area waits for it instead of showing the previous page. */
   pendingSearch?: boolean;
   /** Offered when an ordinary search finds nothing: the same words in the history, which knows old names and places. */
@@ -179,7 +181,8 @@ export default function Browser(props: {
     if (!current) return;
     const merged: SearchState = { ...current, ...next };
     if (!merged.q && merged.sort === "relevance") merged.sort = undefined;
-    props.onSearch?.(merged.q || searchFiltered(merged) ? merged : null);
+    const asked = merged.q || searchFiltered(merged) ? merged : null;
+    return { asked, navigation: props.onSearch?.(asked) };
   };
   // View settings belong to one storage base; a cookie remembers the latest bases.
   const [preferences, setPreferences] = createSignal(props.preferences ?? {});
@@ -505,7 +508,7 @@ export default function Browser(props: {
   const download = mutation.create({
     mutation: async (items: readonly FileEntry[], { abortSignal }) => {
       if (items.length === 1 && !items[0]!.directory) {
-        const lease = await contentLease(baseId(), items[0]!.path, abortSignal, t().downloadFailed);
+        const lease = await contentLease(baseId(), items[0]!.path, abortSignal, t().downloadFailed, "download");
         const link = document.createElement("a");
         link.href = lease.url;
         link.download = items[0]!.name;
@@ -1443,13 +1446,44 @@ export default function Browser(props: {
   };
 
   const [searchText, setSearchText] = createSignal(props.directory.query ?? "");
-  createEffect(() => setSearchText(props.directory.query ?? ""));
+  /** A list's address: its storage, its folder and the search fields as the address bar writes them (none for the folder). */
+  const listAddress = (state: SearchState | null) => JSON.stringify([baseId(), folder(), state ? searchEntries(state) : null]);
+  /** The list the field asked for with Enter, while that navigation runs; null when nothing of the field's is on its way. */
+  let sent: { address: string } | null = null;
+  // The field shows the search of the list on screen: each other list (a folder, a filter, Back) brings its own words,
+  // also the same ones, and words not sent go. A refresh or a further page of the same list keeps them. The answer to
+  // the field's own search is no newer intent than the words typed while it was on its way: they stay, and the caret.
+  const shownSearch = createMemo(() => `${directoryContext(props.source ?? "")}\n${props.directory.query ?? ""}`);
+  createEffect(
+    on(
+      shownSearch,
+      () => {
+        const own = sent !== null && listAddress(search()) === sent.address;
+        sent = null;
+        if (!own) setSearchText(props.directory.query ?? "");
+      },
+      { defer: true },
+    ),
+  );
+  /** Remembers the list the field asked for until its navigation ends: committed, failed or replaced by another one. */
+  const sendFromField = (asked: SearchState | null, navigation: void | Promise<void> | undefined) => {
+    const request = { address: listAddress(asked) };
+    sent = request;
+    void Promise.resolve(navigation).finally(() => {
+      if (sent === request) sent = null;
+    });
+  };
   // Enter searches below this folder; an emptied field keeps a search that still has filters.
   const submitSearch = () => {
     const value = searchText().trim();
     if (value === (props.directory.query ?? "") && searching()) return;
-    if (search()) changeSearch({ q: value });
-    else if (value) props.onSearch?.({ q: value, scope: "tree", exact: false, order: "asc" });
+    if (search()) {
+      const changed = changeSearch({ q: value });
+      if (changed) sendFromField(changed.asked, changed.navigation);
+    } else if (value) {
+      const next: SearchState = { q: value, scope: "tree", exact: false, order: "asc" };
+      sendFromField(next, props.onSearch?.(next));
+    }
   };
   const kindLabel = (kind: SearchKind) =>
     ({
@@ -1788,7 +1822,7 @@ export default function Browser(props: {
                 clearLabel={b().clearSearch}
                 onClear={() => {
                   setSearchText("");
-                  if (searching()) props.onSearch?.(null);
+                  if (searching()) sendFromField(null, props.onSearch?.(null));
                 }}
                 class="filesv2-search"
               />

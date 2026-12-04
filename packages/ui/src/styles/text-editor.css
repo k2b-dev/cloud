@@ -6,7 +6,11 @@
 .k2b-ui .k2b-ste-host .cm-line { padding: 0; }
 .k2b-ui .k2b-ste-host .cm-placeholder { color: var(--k2b-text-muted); }
 .k2b-ui .k2b-ste-host .cm-selectionBackground, .k2b-ui .k2b-ste-host .cm-focused .cm-selectionBackground { background: var(--k2b-selected) !important; }
+/* accent-stripes: allow the caret of a text cursor */
 .k2b-ui .k2b-ste-host .cm-cursor { border-left: 2px solid var(--k2b-action); }
+/* CodeMirror restarts its caret blink on every selection change through inline styles, but only a focused editor
+   blinks endlessly: an unfocused one would run a 1.2 s animation of a hidden caret each time. */
+.k2b-ui :is(.k2b-ste-host, .k2b-ste-app-host) .cm-editor:not(.cm-focused) > .cm-scroller > .cm-cursorLayer { animation-name: none !important; }
 
 .k2b-ui .k2b-ste-formatted .k2b-ste-h { font-weight: 650; letter-spacing: -0.01em; }
 .k2b-ui .k2b-ste-formatted .k2b-ste-h1 { font-size: 1.45em; line-height: 1.35; }
@@ -18,7 +22,7 @@
 .k2b-ui .k2b-ste-formatted .k2b-ste-code, .k2b-ui .k2b-ste-cell .k2b-ste-code { font-family: var(--k2b-font-mono); font-size: 0.88em; background: var(--k2b-surface-muted); border-radius: 4px; padding: 0.05em 0.3em; }
 .k2b-ui .k2b-ste-formatted .k2b-ste-link, .k2b-ui .k2b-ste-cell .k2b-ste-link { color: var(--k2b-action); text-decoration: underline; text-underline-offset: 2px; text-decoration-thickness: 1px; }
 .k2b-ui .k2b-ste-formatted .k2b-ste-url { color: var(--k2b-text-muted); }
-.k2b-ui .k2b-ste-formatted .k2b-ste-quote { color: var(--k2b-text-secondary); padding-left: 14px !important; box-shadow: inset 3px 0 0 var(--k2b-border-strong); }
+.k2b-ui .k2b-ste-formatted .k2b-ste-quote { color: var(--k2b-text-secondary); padding-left: 14px !important; box-shadow: inset 2px 0 0 var(--k2b-border-strong); }
 .k2b-ui .k2b-ste-formatted .k2b-ste-listmark { color: var(--k2b-text-muted); }
 .k2b-ui .k2b-ste-bullet { display: inline-block; width: 0.7em; color: var(--k2b-text-muted); }
 .k2b-ui .k2b-ste-host { min-width: 0; min-height: 144px; }
@@ -42,6 +46,7 @@
 .k2b-ui .k2b-ste-table[data-readonly="1"] .k2b-ste-cell:hover { background: transparent; }
 
 /* Remote cursors from y-codemirror.next */
+/* accent-stripes: allow the caret of another person writing along */
 .k2b-ui .k2b-ste-host .cm-ySelectionCaret { position: relative; border-left: 2px solid; margin: 0 -1px; }
 .k2b-ui .k2b-ste-host .cm-ySelectionInfo { position: absolute; top: -1.35em; left: -1px; font: 600 11px/1.5 var(--k2b-font-sans); padding: 0 6px; border-radius: 6px 6px 6px 0; color: #fff; white-space: nowrap; opacity: 1 !important; }
 .k2b-ui .k2b-ste-host .cm-ySelection { background: transparent; }

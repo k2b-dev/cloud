@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
@@ -9,7 +9,14 @@ import { FIXTURE_AT } from "../ai/chat/action-question.fixtures";
 
 // The approval in each of its states and places, painted by a real layout engine at desktop and phone width.
 const ui = resolve(import.meta.dir, "../../../ui");
-const buildHarness = async (entrypoint = resolve(import.meta.dir, "approval-scenes.browser-harness.tsx")): Promise<string> => {
+/**
+ * The harness's files by name: its entry `entry.js` and the chunks it imports. Split like an app's own build, so the code
+ * that loads only on use (diagrams, maps, formulas, PDF) stays out of the page unless a scene uses it: in one file the
+ * page read 9.3 MB of script before its first frame, about two of a test's five seconds in WebKit (#5382).
+ */
+const buildHarness = async (
+  entrypoint = resolve(import.meta.dir, "approval-scenes.browser-harness.tsx"),
+): Promise<Map<string, ArrayBuffer>> => {
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
@@ -21,6 +28,8 @@ const buildHarness = async (entrypoint = resolve(import.meta.dir, "approval-scen
     // Every test opens the page anew through a route: a minified bundle reaches and runs in the page in a fraction of
     // the time, so opening a scene stays well inside a test's five seconds on a busy machine.
     minify: true,
+    splitting: true,
+    naming: { entry: "entry.js" },
     plugins: [
       {
         name: "solid-approval-scenes-test",
@@ -43,12 +52,12 @@ const buildHarness = async (entrypoint = resolve(import.meta.dir, "approval-scen
     ],
   });
   if (!build.success) throw new AggregateError(build.logs, "Approval scenes harness build failed");
-  return build.outputs[0]!.text();
+  return new Map(await Promise.all(build.outputs.map(async (output) => [basename(output.path), await output.arrayBuffer()] as const)));
 };
 
 let browser: Browser;
-let harness = "";
-let adminHarness = "";
+let harness = new Map<string, ArrayBuffer>();
+let adminHarness = new Map<string, ArrayBuffer>();
 let css = "";
 let icons: { css: string; font: string };
 beforeAll(async () => {
@@ -104,13 +113,16 @@ const open = async (scene: string, width: number, theme: "light" | "dark" = "lig
   const origin = "https://cloud.example.test";
   await page.route(`${origin}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
-    if (path === "/harness.js") return route.fulfill({ contentType: "text/javascript", body: harness });
-    if (path === "/admin-harness.js") return route.fulfill({ contentType: "text/javascript", body: adminHarness });
+    // each harness in its own folder, so its chunks never meet the other's
+    const [, folder, file = ""] = path.split("/");
+    const part = folder === "harness" ? harness.get(file) : folder === "admin-harness" ? adminHarness.get(file) : undefined;
+    if (part) return route.fulfill({ contentType: file.endsWith(".js") ? "text/javascript" : undefined, body: Buffer.from(part) });
     if (path === "/tabler.css") return route.fulfill({ contentType: "text/css", body: icons.css });
     if (path === "/tabler.woff2") return route.fulfill({ path: icons.font });
     if (path === "/api/approvals/counts") return route.fulfill({ json: { total: 1, apps: { spaces: 1 } } });
     if (path !== "/") return route.fulfill({ status: 404 });
-    const script = new URL(route.request().url()).searchParams.get("scene") === "review-admin" ? "/admin-harness.js" : "/harness.js";
+    const script =
+      new URL(route.request().url()).searchParams.get("scene") === "review-admin" ? "/admin-harness/entry.js" : "/harness/entry.js";
     return route.fulfill({
       contentType: "text/html",
       body: `<!doctype html><html lang="de" class="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>${SCENE_CSS}</style></head><body class="k2b-ui${theme === "dark" ? " k2b-dark dark" : ""}"><script type="module" src="${script}"></script></body></html>`,
@@ -124,7 +136,7 @@ const open = async (scene: string, width: number, theme: "light" | "dark" = "lig
 
 /**
  * A clipboard the page writes and the test reads. Chromium grants the real one. WebKit's Playwright knows no clipboard
- * permission, so there, as in the help panel and message row tests, a recorder takes the page's writes: `writeText`,
+ * permission, so there, as in the message row tests, a recorder takes the page's writes: `writeText`,
  * and `write` with the text of its item, which Copy writes beside the HTML table.
  */
 const useClipboard = async (page: Page) => {
@@ -165,6 +177,29 @@ const shot = async (page: Page, name: string) => {
 
 const noOverflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
+/** The bytes of script a page reads before it runs: the entry and the chunks it imports, not those it loads on use. */
+const startingScript = (files: Map<string, ArrayBuffer>) => {
+  const seen = new Set<string>();
+  const visit = (name: string) => {
+    const file = files.get(name);
+    if (!file || seen.has(name)) return;
+    seen.add(name);
+    const text = new TextDecoder().decode(file);
+    for (const [, chunk] of text.matchAll(/(?:^|[;\n}])\s*import\s*(?:[^("'`]*?from\s*)?["']\.\/([\w.-]+\.js)["']/g)) visit(chunk!);
+  };
+  visit("entry.js");
+  return [...seen].reduce((sum, name) => sum + files.get(name)!.byteLength, 0);
+};
+
+// One file of 9.3 MB took about two of a test's five seconds in WebKit before the scene's first frame (#5382); 3 MB
+// keeps that under one second. Diagrams, maps, formulas and PDF come only with a scene that uses them.
+test("each scene starts with its harness's own code, at most 3 MB; the rest loads on use", () => {
+  for (const files of [harness, adminHarness]) {
+    expect(files.size).toBeGreaterThan(1);
+    expect(startingScript(files)).toBeLessThan(3_000_000);
+  }
+});
+
 describe("Approval scenes", () => {
   for (const theme of ["light", "dark"] as const)
     for (const width of [1440, 390])
@@ -192,23 +227,16 @@ describe("Approval scenes", () => {
           expect(await noOverflow(page)).toBe(0);
           await shot(page, `review-facts-${theme}-${width}`);
           await page.goto("https://cloud.example.test/?scene=review-admin");
-          // The v2 review decides in Cloud's one approval card, as chat and the side panel do; its head has no decisions.
-          const admin = page.locator(".cloud-approval-frame");
-          expect(await admin.count()).toBe(1);
-          const secondary = admin.getByRole("button", {
-            name: width === 390 ? "Ablehnen / ändern" : "Ablehnen oder ändern …",
-            exact: true,
-          });
+          // Administration's review is a page for administrators (mockup code-admin v13), not an inline approval card:
+          // the question is its head and both decisions stand at its foot. Inline cards in chat, lists and panels keep
+          // Cloud's one ApprovalFrame (approval-parity.browser.test.ts).
+          await page.getByText("Version 5 von Eingänge ordnen freigeben?", { exact: true }).waitFor();
+          expect(await page.locator(".scene--review-admin .cloud-approval-frame").count()).toBe(0);
+          const admin = page.locator(".ca-deck");
+          const secondary = admin.getByRole("button", { name: "Ablehnen oder ändern …", exact: true });
           await secondary.waitFor();
-          if (width === 390) {
-            const singleLine = await secondary.locator(".k2b-button__label").evaluate((label) => ({
-              height: label.getBoundingClientRect().height,
-              line: Number.parseFloat(getComputedStyle(label).lineHeight),
-            }));
-            expect(singleLine.height).toBeLessThanOrEqual(singleLine.line + 1);
-          }
-          const approve = admin.locator("[data-approval-primary]");
-          expect(await approve.isVisible()).toBe(true);
+          const approve = admin.getByRole("button", { name: "Version 5 freigeben", exact: true });
+          await approve.waitFor();
           expect(await page.locator(".scene--review-admin").getByRole("button", { name: "Version 5 freigeben" }).count()).toBe(1);
           expect(await noOverflow(page)).toBe(0);
           await shot(page, `review-admin-${theme}-${width}`);
@@ -339,11 +367,11 @@ describe("Approval scenes", () => {
     });
 
   for (const width of [1440, 390])
-    test(`Gustav's key figures at ${width} px stand flat in one row under one head, his chart as an island`, async () => {
+    test(`Gustav's key figures at ${width} px stand in one framed strip under one head, his chart as an island`, async () => {
       const page = await open("konten", width);
       try {
         expect(await noOverflow(page)).toBe(0);
-        await page.locator(".k2b-stat-cell:not([data-status='loading'])").first().waitFor();
+        await page.locator(".cb-stat").first().waitFor();
         await settled(page);
         const look = await page.evaluate(() => ({
           heads: document.querySelectorAll(".cloud-capability-view__head").length,
@@ -351,20 +379,29 @@ describe("Approval scenes", () => {
             button.getAttribute("aria-label"),
           ),
           stats: document.querySelectorAll('.cloud-blocks__cell[data-kind="Stats"]').length,
-          negative: getComputedStyle(document.querySelectorAll(".k2b-stat-cell__value")[3]!).color,
-          positive: getComputedStyle(document.querySelectorAll(".k2b-stat-cell__value")[0]!).color,
-          cells: [...document.querySelectorAll(".k2b-stat-cell")].map((cell) => [
+          negative: getComputedStyle(document.querySelectorAll(".cb-stat .v")[3]!).color,
+          positive: getComputedStyle(document.querySelectorAll(".cb-stat .v")[0]!).color,
+          strip: ((strip) => [getComputedStyle(strip).borderTopWidth, getComputedStyle(strip).borderTopLeftRadius])(
+            document.querySelector(".cb-stats")!,
+          ),
+          cells: [...document.querySelectorAll(".cb-stat")].map((cell) => [
             cell.textContent?.replace(/\s+/g, " ").trim(),
             getComputedStyle(cell).boxShadow,
-            getComputedStyle(cell).borderTopWidth,
+            getComputedStyle(cell).borderLeftWidth,
           ]),
-          // Every key figure has its small sign before its name (v12, "Kennzahlen flach"): a plain glyph, no chip.
-          signs: [...document.querySelectorAll(".k2b-stat-cell__head")].map((head) => {
-            const sign = head.querySelector<HTMLElement>(":scope > .k2b-stat-cell__icon");
-            const label = head.querySelector(".k2b-stat-cell__label")!.getBoundingClientRect();
+          // Every key figure Gustav sends has its sign before its name, on a chip tinted in its colour (v24).
+          signs: [...document.querySelectorAll(".cb-stat .l")].map((label) => {
+            const sign = label.querySelector<HTMLElement>(":scope > .chip");
             if (!sign) return null;
             const box = sign.getBoundingClientRect();
-            return { before: box.right <= label.left, fill: getComputedStyle(sign).backgroundColor, size: Math.round(box.height) };
+            const words = label.lastChild!;
+            const range = document.createRange();
+            range.selectNodeContents(words);
+            return {
+              before: box.right <= range.getBoundingClientRect().left,
+              fill: getComputedStyle(sign).backgroundColor,
+              size: Math.round(box.height),
+            };
           }),
         }));
         await shot(page, `06-gustav-konten-light-${width}`);
@@ -379,37 +416,40 @@ describe("Approval scenes", () => {
           expect.stringContaining("−312,45 €"),
         ]);
         expect(look.signs).toHaveLength(4);
-        for (const sign of look.signs) expect(sign).toMatchObject({ before: true, fill: "rgba(0, 0, 0, 0)" });
+        for (const sign of look.signs) {
+          expect(sign).toMatchObject({ before: true, size: 20 });
+          expect(sign?.fill).not.toBe("rgba(0, 0, 0, 0)");
+        }
         // A negative figure reads red, given as text with its minus sign.
         expect(look.negative).not.toBe(look.positive);
-        // Flat: no tile shadow and no frame around a key figure.
-        for (const [, shadow, border] of look.cells) {
-          expect(["none", "rgba(0, 0, 0, 0) 0px 0px 0px 0px"]).toContain(shadow ?? "");
-          expect(border).toBe("0px");
-        }
+        // One framed strip (v24, which replaces the flat row of v12): a frame with the card's corners, a hairline between
+        // the figures, no tile shadow.
+        expect(look.strip).toEqual(["1px", "14px"]);
+        expect(look.cells.map(([, , divider]) => divider)).toEqual(["0px", "1px", "1px", "1px"]);
+        for (const [, shadow] of look.cells) expect(["none", "rgba(0, 0, 0, 0) 0px 0px 0px 0px"]).toContain(shadow ?? "");
       } finally {
         await page.close();
       }
     });
 
   for (const width of [1440, 390])
-    test(`key figures Gustav drew as stat charts or as cards stand as one flat row under his head at ${width} px`, async () => {
+    test(`key figures Gustav drew as stat charts or as cards stand as one framed strip under his head at ${width} px`, async () => {
       const page = await open("kennzahlen", width);
       try {
         expect(await noOverflow(page)).toBe(0);
-        await page.locator(".k2b-stat-cell:not([data-status='loading'])").first().waitFor();
+        await page.locator(".cb-stat").first().waitFor();
         await settled(page);
         const look = await page.evaluate(() => ({
           heads: document.querySelectorAll(".cloud-capability-view__head").length,
           rows: document.querySelectorAll('.cloud-blocks__cell[data-kind="Stats"]').length,
           charts: document.querySelectorAll('.cloud-blocks__cell[data-kind="Chart"]').length,
-          cells: document.querySelectorAll(".k2b-stat-cell").length,
-          signs: document.querySelectorAll(".k2b-stat-cell__head > .k2b-stat-cell__icon").length,
-          neutral: document.querySelectorAll(".k2b-stat-cell__head > .k2b-stat-cell__icon .ti-hash").length,
+          cells: document.querySelectorAll(".cb-stat").length,
+          signs: document.querySelectorAll(".cb-stat .l > .chip").length,
+          neutral: document.querySelectorAll(".cb-stat .l > .chip .ti-hash").length,
         }));
         await shot(page, `78-kennzahlen-light-${width}`);
         expect(look.heads).toBe(0);
-        // Both rows carry the sign before each name (v12), the stat charts through their icon like the cards.
+        // Both rows carry the sign before each name, the stat charts through their icon like the cards.
         // A figure that names no icon has the neutral sign: every key figure has one.
         expect(look).toMatchObject({ rows: 2, charts: 0, cells: 6, signs: 6, neutral: 1 });
       } finally {
@@ -420,7 +460,7 @@ describe("Approval scenes", () => {
   // "Open large" shows the same view in the Lightbox from the data the chat holds; closing returns to the button.
   for (const [scene, content] of [
     ["gustav", ".k2b-chart svg path"],
-    ["kennzahlen", ".k2b-stat-cell"],
+    ["kennzahlen", ".cb-stat"],
   ] as const)
     test(`"Open large" shows the ${scene} view itself in the Lightbox, and closing gives the focus back`, async () => {
       const page = await open(scene, 1440);
@@ -770,6 +810,24 @@ describe("Approval scenes", () => {
         const looks = await frames.evaluateAll((nodes) =>
           nodes.map((node) => ({
             height: node.getBoundingClientRect().height,
+            // The space between the text and the highest button.
+            space:
+              Math.min(
+                ...[...node.querySelectorAll(".k2b-notice-card__actions .k2b-button")].map((button) => button.getBoundingClientRect().top),
+              ) - node.querySelector(".k2b-notice-card__description")!.getBoundingClientRect().bottom,
+            // How far the lowest button stands above the card's end, and the lines of the tallest one.
+            inset:
+              node.getBoundingClientRect().bottom -
+              Math.max(
+                ...[...node.querySelectorAll(".k2b-notice-card__actions .k2b-button")].map(
+                  (button) => button.getBoundingClientRect().bottom,
+                ),
+              ),
+            stacked: new Set(
+              [...node.querySelectorAll(".k2b-notice-card__actions .k2b-button")].map((button) =>
+                Math.round(button.getBoundingClientRect().top),
+              ),
+            ).size,
             radius: getComputedStyle(node).borderTopLeftRadius,
             shadow: getComputedStyle(node).boxShadow,
             sentence: getComputedStyle(node.querySelector(".k2b-notice-card__title")!).fontSize,
@@ -778,7 +836,13 @@ describe("Approval scenes", () => {
           })),
         );
         for (const look of looks) {
-          expect(look).toMatchObject({ height: width === 390 ? 156 : 64, radius: "12px", shadow: "none", sentence: "14px", boxes: 0 });
+          expect(look).toMatchObject({ radius: "12px", shadow: "none", sentence: "14px", boxes: 0 });
+          // On the phone the card is as high as its content: the actions stand right below the text and are never cut.
+          if (width === 1440) expect(look.height).toBe(64);
+          else {
+            if (look.actions) expect(look.space).toBeCloseTo(12, 0);
+            if (look.actions) expect(look.inset).toBeCloseTo(11, 0);
+          }
           expect(look.actions).toBeLessThanOrEqual(2);
         }
         expect(await frames.first().getByRole("link", { name: "Alles ansehen" }).getAttribute("href")).toBe("/app/code/info");
@@ -903,6 +967,10 @@ describe("Approval scenes", () => {
         );
         expect(looks.length).toBe(3);
         expect(new Set(looks).size).toBe(1);
+        // every place heads the card with the kind and the app, and says when the request expires at its end
+        const heads = await page.locator(".cloud-approval-frame .k2b-notice-card__eyebrow").allTextContents();
+        expect(heads.length).toBe(3);
+        for (const head of heads) expect(head).toMatch(/^Freigabe · \S.*Läuft ab in 9 Min\.$/);
         expect(await noOverflow(page)).toBe(0);
         await shot(page, `24-freigabe-ueberall-${theme}-${width}`);
       } finally {

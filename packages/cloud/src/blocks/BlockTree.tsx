@@ -8,11 +8,8 @@ import {
   MarkdownView,
   NoticeCard,
   ReferenceChip,
-  StatCell,
-  StatGrid,
   StatusBadge,
   TextInput,
-  useLocale,
 } from "@k2b/ui";
 import {
   type Accessor,
@@ -29,13 +26,16 @@ import {
   sharedConfig,
   useContext,
 } from "solid-js";
-import { CloudChartBlock } from "#chat-charts";
+import { CloudChartBlock, CloudExplorerView } from "#chat-charts";
 import { importOnDemand } from "../browser/reload";
-import { type DescriptionObject, descriptionObject, descriptionTable } from "../descriptions/description-table";
+import { type DescriptionObject, descriptionTable } from "../descriptions/description-table";
 import { formatDescriptionChange, formatDescriptionNumber } from "../descriptions/format";
+import { isV2Block, V2Block } from "./BlockKinds";
+import { DetailPanel, StatsPanel } from "./BlockPanels";
 import { BlockActions, useBlockFrame } from "./block-actions";
 import { blockFileName, figuresCopy, saveBlob, tableCopy, tableCsv, wholeTable } from "./block-copy";
 import { BLOCK_PANEL_HEIGHTS, blockChartHeight, blockDescription, blockJson } from "./description";
+import { externalHost } from "./external";
 import { blockWords } from "./messages";
 import { blockDataAtPath } from "./path";
 import { failedBeforeHydration, retrySource } from "./picture";
@@ -69,7 +69,7 @@ export type BlockDraftState = {
 
 export type BlockTreeProps = {
   blocks: readonly Block[];
-  /** `result` in the conversation, `review` inside an approval, `preview` in search. */
+  /** `result` in the conversation, `review` inside an approval, `preview` in search; a tile uses `WidgetBlockTree`. */
   host: "result" | "review" | "preview";
   locale: string;
   timeZone: string;
@@ -90,7 +90,6 @@ const text = (value: unknown): string =>
         : "";
 const at = (item: unknown, path: readonly string[] | undefined): unknown => (path ? blockDataAtPath(item, path) : undefined);
 const items = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
-const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
 /** A key-figure or table description as the shared description blocks read it. */
 const descriptionSpec = (description: unknown): DescriptionObject => {
   const json = blockJson(description);
@@ -103,7 +102,9 @@ const imageSource = (value: unknown): string | undefined => {
   return source.startsWith("/") && !source.startsWith("//") ? source : undefined;
 };
 
-const external = (href: string) => href.startsWith("https://");
+const external = (href: string) => externalHost(href) !== undefined;
+/** A Cloud path resolves to https: in MarkdownView's check, so this admits Cloud paths and https: addresses only. */
+const MARKDOWN_LINK_PROTOCOLS = ["https:"] as const;
 
 /** Every block of a tree, sections included, to find what a choice's options are drawn as. */
 const flatten = (blocks: readonly Block[]): Block[] =>
@@ -191,11 +192,10 @@ function DetailBlock(props: { block: Leaf<"Detail">; host: Host; locale: string 
       }
     >
       <Match when={props.host === "review"}>{list()}</Match>
-      <Match when={props.host === "preview"}>
-        <section class="cloud-blocks__flat">
-          <h4 class="cloud-blocks__flat-title">{props.block.title}</h4>
-          {list()}
-        </section>
+      <Match when={props.host === "preview" || props.host === "result"}>
+        <div class="k2-ui">
+          <DetailPanel block={props.block} locale={props.locale} host={props.host} />
+        </div>
       </Match>
     </Switch>
   );
@@ -287,7 +287,7 @@ function CardsBlock(props: { block: Leaf<"Cards">; locale: string }) {
                           target={external(link()) ? "_blank" : undefined}
                           rel="noopener noreferrer"
                         >
-                          {external(link()) ? new URL(link()).hostname : title()}
+                          {externalHost(link()) ?? title()}
                           <i class="ti ti-arrow-up-right" aria-hidden="true" />
                         </a>
                       )}
@@ -538,73 +538,29 @@ const onDemand = <T,>(importer: () => Promise<T>) => {
   };
 };
 const useTableCode = onDemand(() => import("../descriptions/description-blocks"));
-const useStatsCode = onDemand(() => import("../descriptions/description-stats"));
-
-/**
- * Key figures stand flat side by side, without tiles (capability views, Gustav v12). Their formatting loads on demand. Until then each tile waits in its own place at its own size, the
- * tile's loading state, so the figures arrive without moving anything.
- */
-function StatsLeaf(props: { spec: DescriptionObject }) {
-  const [code, load] = useStatsCode();
-  const tiles = () => (Array.isArray(props.spec.items) ? props.spec.items : []).filter(descriptionObject);
-  return (
-    <Show
-      when={code()}
-      fallback={
-        <StatGrid columns={Math.min(6, Math.max(1, tiles().length)) as 1 | 2 | 3 | 4 | 5 | 6} surface="flat">
-          <For each={tiles()}>
-            {(item) => (
-              <StatCell
-                label={text(item.label)}
-                icon={typeof item.icon === "string" ? item.icon : undefined}
-                value={text(item.value)}
-                sub={isObject(item.compare) ? undefined : text(item.note) || undefined}
-                delta={isObject(item.delta) && typeof item.delta.value === "number" ? { value: item.delta.value } : undefined}
-                compare={isObject(item.compare) ? { label: text(item.compare.label), value: text(item.compare.value) } : undefined}
-                trend={(Array.isArray(item.trend) ? item.trend : []).filter((value): value is number => typeof value === "number")}
-                status={code() === null ? "error" : "loading"}
-                onRetry={code() === null ? load : undefined}
-              />
-            )}
-          </For>
-        </StatGrid>
-      }
-    >
-      {(loaded) => {
-        const Stats = loaded().StatsBlock;
-        return <Stats spec={props.spec} state="ready" surface="flat" />;
-      }}
-    </Show>
-  );
-}
-
-/**
- * Key figures stay flat, without a frame or a head (v12). In a chat answer Copy and Maximize stand at the end of their
- * row, quiet until pointed at or focused on a computer, always on touch; their room is always kept.
- */
-function FiguresRow(props: { spec: DescriptionObject }) {
+/** Key figures as one framed strip, with Copy beside them in a chat answer as the tiles had. */
+function FiguresPanel(props: { block: Leaf<"Stats">; locale: string }) {
   const frame = useBlockFrame();
-  const locale = useLocale();
-  let row: HTMLDivElement | undefined;
+  let strip: HTMLDivElement | undefined;
   // What the reader sees: each figure's name and its shown value.
   const figures = () =>
-    Array.from(row?.querySelectorAll(".k2b-stat-cell") ?? []).map((cell) => ({
-      label: cell.querySelector(".k2b-stat-cell__label")?.textContent?.trim() ?? "",
-      value: cell.querySelector(".k2b-stat-cell__value")?.textContent?.trim() ?? "",
+    Array.from(strip?.querySelectorAll(".cb-stat") ?? []).map((cell) => ({
+      label: cell.querySelector(".l")?.textContent?.trim() ?? "",
+      value: cell.querySelector(".v")?.textContent?.trim() ?? "",
     }));
   return (
-    <Show when={frame} fallback={<StatsLeaf spec={props.spec} />}>
-      <div ref={row} class="cloud-block-figures">
-        <StatsLeaf spec={props.spec} />
+    <div ref={strip} class="k2-ui cloud-block-figures">
+      <StatsPanel block={props.block} locale={props.locale} />
+      <Show when={frame}>
         <BlockActions
           kind="figures"
           quiet
-          name={blockWords(locale()).kindFigures}
+          name={blockWords(props.locale).kindFigures}
           copy={() => figuresCopy(figures())}
-          content={() => <FiguresRow spec={props.spec} />}
+          content={() => <FiguresPanel {...props} />}
         />
-      </div>
-    </Show>
+      </Show>
+    </div>
   );
 }
 
@@ -685,6 +641,7 @@ function TableLeaf(props: { block: Leaf<"Table">; spec: DescriptionObject; local
               rows={table().rows}
               columns={table().columns}
               renderCell={table().renderCell}
+              footer={table().footer}
             />
           }
         />
@@ -772,9 +729,23 @@ function DraftBlock(props: { block: Leaf<"Draft">; draft?: BlockDraftState }) {
 const WIDTH_SPANS = { third: "2", half: "3", twoThirds: "4", full: "6" } as const;
 const widthOf = (block: Block): string | undefined => ("width" in block && block.width ? WIDTH_SPANS[block.width] : undefined);
 
-function Leaf(props: { block: Block; host: Host; locale: string; timeZone: string; choice?: BlockChoiceState; draft?: BlockDraftState }) {
+export function BlockLeaf(props: {
+  block: Block;
+  host: Host;
+  locale: string;
+  timeZone: string;
+  choice?: BlockChoiceState;
+  draft?: BlockDraftState;
+}) {
   const words = () => blockWords(props.locale);
   const block = props.block;
+  // The v2 kinds stand in a v2 scope of their own: their parts read v2's tokens, which every Cloud page loads.
+  if (isV2Block(block))
+    return (
+      <div class="k2-ui cloud-blocks__v2">
+        <V2Block block={block} locale={props.locale} />
+      </div>
+    );
   switch (block.kind) {
     case "Section":
       return (
@@ -789,20 +760,48 @@ function Leaf(props: { block: Block; host: Host; locale: string; timeZone: strin
       );
     case "Text":
       return block.format === "markdown" ? (
-        <MarkdownView class="cloud-blocks__markdown" markdown={block.text} allowImages={false} headingScale="compact" />
+        // Markdown links follow the Link block's rule: https: addresses and Cloud paths only, never http: or other schemes.
+        <MarkdownView
+          class="cloud-blocks__markdown"
+          markdown={block.text}
+          allowImages={false}
+          linkProtocols={MARKDOWN_LINK_PROTOCOLS}
+          headingScale="compact"
+        />
       ) : (
-        <p class="cloud-blocks__text">{block.text}</p>
+        // Paragraphs part at a blank line and stand a little apart, as in the approved search preview; a single line
+        // break stays in its paragraph.
+        <div class="cloud-blocks__paragraphs">
+          <For each={block.text.split(/\n\s*\n/)}>{(paragraph) => <p class="cloud-blocks__text">{paragraph}</p>}</For>
+        </div>
       );
     case "Heading":
       return <h4 class="cloud-blocks__title">{block.text}</h4>;
     case "Notice":
       return <NoticeCard tone={block.tone} title={block.title} detail={block.text} />;
-    case "Link":
+    case "Link": {
+      // A link that leaves Cloud names its host, on screen and to a screen reader, as a card's link does.
+      const host = externalHost(block.href);
       return (
-        <a class="cloud-blocks__link" href={block.href} target={external(block.href) ? "_blank" : undefined} rel="noopener noreferrer">
+        <a
+          class="cloud-blocks__link"
+          href={block.href}
+          target={host ? "_blank" : undefined}
+          rel="noopener noreferrer"
+          aria-label={host ? `${block.label} (${host})` : undefined}
+        >
           {block.label}
+          <Show when={host}>
+            {(name) => (
+              <span class="cloud-blocks__link-host">
+                {name()}
+                <i class="ti ti-arrow-up-right" aria-hidden="true" />
+              </span>
+            )}
+          </Show>
         </a>
       );
+    }
     case "Detail":
       return <DetailBlock block={block} host={props.host} locale={props.locale} />;
     case "Cards":
@@ -814,9 +813,29 @@ function Leaf(props: { block: Block; host: Host; locale: string; timeZone: strin
     case "Draft":
       return <DraftBlock block={block} draft={props.draft} />;
     case "Stats":
-      return <FiguresRow spec={descriptionSpec(blockDescription(block, words(), props.timeZone))} />;
+      // One framed strip in every place: the conversation and approvals (cloud-dev/v2-assistant-panel-tabs v24, which
+      // replaces the flat row of v12) and the search preview (cloud-dev/v2-global-search v9).
+      return <FiguresPanel block={block} locale={props.locale} />;
     case "Table":
       return <TableLeaf block={block} spec={descriptionSpec(blockDescription(block, words(), props.timeZone))} locale={props.locale} />;
+    case "Explorer":
+      // An explorer draws as Gustav's does: its charts load on demand, and its first frame already holds its size.
+      return (
+        <CloudExplorerView
+          summary={{
+            view: "explorer",
+            title: block.title,
+            ...(block.subtitle ? { subtitle: block.subtitle } : {}),
+            rows: block.rows.length,
+            columns: block.columns.length,
+            views: block.views.map(({ id, label, kind }) => ({ id, label, kind })),
+            step: block.controls?.step !== undefined,
+            filter: block.controls?.filter !== undefined,
+            compare: block.controls?.compare ?? false,
+          }}
+          input={block}
+        />
+      );
     case "Chart":
       // A chart draws as Gustav's charts do: its code loads on demand, and the server's drawing holds its place. Like a
       // table it stands in a frame, so the islands of one view match.
@@ -841,7 +860,7 @@ function Leaf(props: { block: Block; host: Host; locale: string; timeZone: strin
         </Show>
       );
     default:
-      // Forms, buttons and actions belong to Code pages; the contract keeps them out of every other host.
+      // Code controls render on their pages. View forms are a contract until their submission flow is available.
       return null;
   }
 }
@@ -879,7 +898,7 @@ function Blocks(props: {
           >
             <For each={group}>
               {(block) => (
-                <Leaf
+                <BlockLeaf
                   block={block}
                   host={props.host}
                   locale={props.locale}

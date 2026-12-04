@@ -16,7 +16,7 @@ afterAll(() => {
   rmSync(root, { recursive: true, force: true });
 });
 const [{ default: CodeView }, { default: CodeBlock }, { automationTiming }, { LocaleProvider }] = await Promise.all([
-  import("./AssistantCodeView"),
+  import("./v2/AssistantAppsV2"),
   import("./AssistantCodeBlock"),
   import("./automation-timing"),
   import("@k2b/ui"),
@@ -64,7 +64,7 @@ test("the panel names a reviewed automation title, and without one when it runs,
   expect(untitled).not.toContain("lieferungenEintragen");
 });
 
-test("an apps card shows the Code's name and when it runs, never the export name", () => {
+test("a Code's row shows its name and when it runs, never the export name", () => {
   for (const title of ["Lieferungen eintragen", undefined]) {
     const html = render("apps", title);
     expect(html).toContain("Logistik");

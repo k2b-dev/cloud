@@ -16,7 +16,6 @@ type Snapshot = {
   view: string;
   range: { from: string; to: string };
   items: { id: string; activeBlockerCount: number }[];
-  weather: object;
   tray: { overdue: TrayList; undated: TrayList } | null;
 };
 
@@ -53,7 +52,7 @@ suite("Spaces calendar day view", () => {
       const ids = new Map<string, string>();
       const planning = await item(team, "Planning", { startsAt: "2030-03-13T10:00:00Z", endsAt: "2030-03-13T11:30:00Z" });
       const invoice = await item(team, "Check invoice", { deadline: "2030-03-14T15:00:00Z" });
-      await item(team, "Done already", { deadline: "2030-03-14T16:00:00Z", completed: true });
+      const done = await item(team, "Done already", { deadline: "2030-03-14T16:00:00Z", completed: true });
       const retro = await item(team, "Retro", { deadline: "2030-03-25T12:00:00Z" });
       await item(other, "Elsewhere", { startsAt: "2030-03-13T10:00:00Z", endsAt: "2030-03-13T11:00:00Z" });
       // An open task blocks the invoice, so the calendar says it cannot be completed yet.
@@ -110,7 +109,11 @@ suite("Spaces calendar day view", () => {
         range: { from: "2030-03-14T00:00:00.000Z", to: "2030-03-21T00:00:00.000Z" },
         tray: null,
       });
-      expect(await items(week)).toEqual([[invoice, 1]]);
+      // the week also draws what was done in its days, struck through (mockup v7); the day leaves it out
+      expect(await items(week)).toEqual([
+        [invoice, 1],
+        [done, 0],
+      ]);
       // The night after the last day belongs to it: a range holds what lies there until 06:00.
       const night = await item(team, "Night shift", { startsAt: "2030-03-21T03:00:00Z", endsAt: "2030-03-21T04:00:00Z" });
       expect(await items(await block("day", "2030-03-14", "2030-03-21"))).toEqual([

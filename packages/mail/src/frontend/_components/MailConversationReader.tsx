@@ -394,7 +394,7 @@ export default function MailConversationReader(props: {
     if (open && !disposed && generation === readerMailboxGeneration) props.onOpenDeliverySettings();
   };
 
-  // "Use as new" of a message: one draft seed at a time, a failure says why (shared with the v2 pilot).
+  // "Use as new" of a message: one draft seed at a time, a failure says why (shared with the v2).
   const messageDerive = createMailMessageDerive({
     mailboxId: () => props.mailboxId,
     identities: () => props.identities,
@@ -964,6 +964,7 @@ export default function MailConversationReader(props: {
           currentUserEmail={props.currentUserEmail ?? null}
           dateConfig={props.dateConfig}
           canAdmin={props.canAdmin}
+          canCreateMessage={props.mailboxWide}
           mailboxRecipientSuggestions={props.mailboxWide}
           calendarIntegrationAvailable={props.calendarIntegrationAvailable}
           liveDictation={props.liveDictation ?? false}

@@ -1,4 +1,4 @@
-import type { RegistryFormSection } from "../_area/RegistryForm.island";
+import type { RegistryFormSection } from "../_area/RegistryForm";
 import { settingsMessages } from "../settings/_components/messages";
 import { baseText } from "./area";
 
@@ -15,6 +15,7 @@ export const generalSections = (locale: string): RegistryFormSection[] => {
       keys: ["app.contact_email", "app.copyright", "app.documentation_url"],
     },
     { title: t.groupMaintenance, keys: ["app.cleanup_schedule", "outgoing_mail.allowed_targets", "gateway.trusted_proxies"] },
+    { title: t.groupDatabases, keys: ["rsql.url", "rsql.api_token", "rsql.allowed_targets"] },
   ];
 };
 
@@ -29,7 +30,8 @@ export const legalSections = (locale: string): RegistryFormSection[] => {
   ).map(([kind, title, description, href]) => ({
     title,
     description,
-    keys: [`legal.${kind}.mode`, `legal.${kind}.content`, `legal.${kind}.url`],
+    // the terms and the privacy policy are agreed to, so a change asks again and may say what is new
+    keys: [`legal.${kind}.mode`, `legal.${kind}.content`, `legal.${kind}.url`, ...(kind === "imprint" ? [] : [`legal.${kind}.changes`])],
     shownWhen: {
       [`legal.${kind}.content`]: { key: `legal.${kind}.mode`, value: "local" },
       [`legal.${kind}.url`]: { key: `legal.${kind}.mode`, value: "external" },

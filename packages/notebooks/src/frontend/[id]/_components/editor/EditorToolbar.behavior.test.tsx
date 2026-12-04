@@ -13,6 +13,12 @@ const editorFor = (view?: import("@codemirror/view").EditorView) => {
   return editor;
 };
 
+/** The button named `label`: by its `aria-label`, or by its words where a v2 menu says its name in them ("Text style: H2"). */
+const namedButton = (root: ParentNode, label: string) =>
+  Array.from(root.querySelectorAll<HTMLButtonElement>("button")).find(
+    (button) => (button.getAttribute("aria-label") ?? button.textContent?.replace(/\s+/g, " ").trim()) === label,
+  );
+
 const read = (path: string) => Bun.file(new URL(path, import.meta.url)).text();
 
 describe("editor toolbar phone viewport and menus", () => {
@@ -32,7 +38,7 @@ describe("editor toolbar phone viewport and menus", () => {
     let flowBottom = 844;
     const originalRect = HTMLElement.prototype.getBoundingClientRect;
     const rectangles = spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-      if (!this.classList.contains("notebooks-editor-toolbar")) return originalRect.call(this);
+      if (!this.classList.contains("nb-pill")) return originalRect.call(this);
       return new dom.window.DOMRect(0, flowBottom - Number.parseFloat(this.style.marginBottom || "0") - 44, 390, 44);
     });
     const { EditorState } = await import("@codemirror/state");
@@ -66,7 +72,7 @@ describe("editor toolbar phone viewport and menus", () => {
       ),
       dom.root,
     );
-    const toolbar = dom.root.querySelector<HTMLDivElement>(".notebooks-editor-toolbar");
+    const toolbar = dom.root.querySelector<HTMLDivElement>(".nb-pill");
     if (!toolbar) throw new Error("Missing toolbar");
     // Happy DOM has no native popovers. Keep the shim on these menu elements only.
     for (const menu of toolbar.querySelectorAll<HTMLElement>("[popover]")) {
@@ -95,9 +101,11 @@ describe("editor toolbar phone viewport and menus", () => {
         flowBottom = bottom;
         window.dispatchEvent(new Event(event));
       },
-      cleanup() {
+      async cleanup() {
         dispose();
         view.destroy();
+        // a v2 menu that opened leaves its popup's timers; they run out before the page goes
+        await dom.settlePopupTimers();
         rectangles.mockRestore();
         matchMedia.mockRestore();
         dom.cleanup();
@@ -111,7 +119,7 @@ describe("editor toolbar phone viewport and menus", () => {
       expect(app.view.hasFocus).toBe(true);
       expect(app.toolbar.style.marginBottom).toBe("336px");
     } finally {
-      app.cleanup();
+      await app.cleanup();
     }
   });
 
@@ -148,7 +156,7 @@ describe("editor toolbar phone viewport and menus", () => {
       await Promise.resolve();
       expect(app.toolbar.style.marginBottom).toBe("");
     } finally {
-      app.cleanup();
+      await app.cleanup();
     }
   });
 
@@ -168,7 +176,7 @@ describe("editor toolbar phone viewport and menus", () => {
       expect(dispatch).not.toHaveBeenCalled();
     } finally {
       dispatch.mockRestore();
-      app.cleanup();
+      await app.cleanup();
     }
   });
 
@@ -181,7 +189,7 @@ describe("editor toolbar phone viewport and menus", () => {
       try {
         expect(app.toolbar.style.marginBottom).toBe("");
       } finally {
-        app.cleanup();
+        await app.cleanup();
       }
     }
   });
@@ -194,31 +202,43 @@ describe("editor toolbar phone viewport and menus", () => {
       app.windowEvent("scroll", 760);
       expect(app.toolbar.style.marginBottom).toBe("252px");
     } finally {
-      app.cleanup();
+      await app.cleanup();
     }
   });
 
-  test.each([true, false])("menu taps preserve editor focus only on coarse pointers (%s)", async (coarse) => {
+  // the text style (a v2 menu with keepFocus) keeps the focus in the note on every pointer; More (v1) on a coarse one
+  test.each([true, false])("menu taps preserve editor focus: the text style always, More only on coarse pointers (%s)", async (coarse) => {
     const app = await mount(coarse);
     try {
       for (const [label, itemLabel, expectedDoc] of [
         ["Text style: Normal", "Heading 2", "## word here"],
         ["More", "Info", "## word here\n\n:::info\n\n:::\n"],
       ] as const) {
-        const trigger = app.toolbar.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+        const trigger = namedButton(app.toolbar, label);
         if (!trigger) throw new Error(`Missing ${label}`);
+        const keeps = coarse || label !== "More";
+        // a press as a pointer makes it: pointerdown, mousedown, then a click of one press (detail 1, not a key's 0)
+        trigger.dispatchEvent(
+          new app.dom.window.PointerEvent("pointerdown", {
+            bubbles: true,
+            cancelable: true,
+            button: 0,
+            pointerType: coarse ? "touch" : "mouse",
+          }) as unknown as Event,
+        );
         trigger.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
-        trigger.click();
+        trigger.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
         await Promise.resolve();
         const menu = app.dom.document.getElementById(trigger.getAttribute("aria-controls") || "");
-        const item = Array.from(menu?.querySelectorAll<HTMLButtonElement>("button") ?? []).find((button) =>
-          button.textContent?.includes(itemLabel),
+        // a v1 menu's entries are buttons, a v2 menu's are menu items
+        const item = Array.from(menu?.querySelectorAll<HTMLElement>('button, [role^="menuitem"]') ?? []).find((entry) =>
+          entry.textContent?.includes(itemLabel),
         );
         if (!item) throw new Error(`Missing ${itemLabel}`);
-        expect(app.view.hasFocus).toBe(coarse);
+        expect(app.view.hasFocus).toBe(keeps);
         expect(app.view.state.selection.main.anchor).toBe(label === "More" ? 4 : 1);
         expect(app.view.state.selection.main.head).toBe(label === "More" ? 7 : 4);
-        if (!coarse) expect(menu?.contains(app.dom.document.activeElement)).toBe(true);
+        if (!keeps) expect(menu?.contains(app.dom.document.activeElement)).toBe(true);
         item.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
         item.click();
         await Promise.resolve();
@@ -227,7 +247,7 @@ describe("editor toolbar phone viewport and menus", () => {
         expect(app.toolbar.style.marginBottom).toBe(coarse ? "336px" : "");
       }
     } finally {
-      app.cleanup();
+      await app.cleanup();
     }
   });
 });
@@ -297,62 +317,6 @@ describe("editor toolbar pointer and keyboard focus", () => {
   });
 });
 
-describe("editor toolbar navigation toggle", () => {
-  if (isServer) {
-    test.skip("runs with browser export conditions", () => {});
-    return;
-  }
-
-  test("the first toolbar button is the workspace's navigation button and keeps focus in the note", async () => {
-    const dom = createDomTestHarness();
-    const { LocaleProvider } = await import("@k2b/ui");
-    const { default: EditorToolbar } = await import("./EditorToolbar");
-    const dispose = render(
-      () => (
-        <LocaleProvider locale="de">
-          <EditorToolbar
-            connected
-            editor={editorFor()}
-            notebookId="notebook-1"
-            noteId="note-1"
-            format={{
-              bold: false,
-              italic: false,
-              strikethrough: false,
-              highlight: false,
-              list: null,
-              heading: 0,
-              indent: false,
-              outdent: false,
-            }}
-            onUndo={() => {}}
-            onRedo={() => {}}
-          />
-        </LocaleProvider>
-      ),
-      dom.root,
-    );
-
-    try {
-      const buttons = Array.from(dom.document.querySelectorAll<HTMLButtonElement>(".notebooks-editor-toolbar .k2b-icon-button"));
-      const toggle = buttons[0]!;
-      // Navigation stays outside the formatting toolbar. The shared workspace controller shows, hides or opens the
-      // navigation and states it in aria-expanded (packages/ui workspace-app-toggles.browser.test.ts).
-      expect(toggle.getAttribute("aria-label")).toBe("Navigation");
-      expect(toggle.getAttribute("aria-controls")).toBe("notebook-navigation");
-      expect(toggle.hasAttribute("data-app-workspace-sidebar-toggle")).toBe(true);
-      expect(toggle.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }))).toBe(false);
-      // The Details button belongs to the workspace in the same way.
-      const details = buttons.find((button) => button.getAttribute("aria-label") === "Detailbereich")!;
-      expect(details.getAttribute("aria-controls")).toBe("k2b-workspace-detail-notebook-detail");
-      expect(details.hasAttribute("data-app-workspace-detail-toggle")).toBe(true);
-    } finally {
-      dispose();
-      dom.cleanup();
-    }
-  });
-});
-
 describe("editor toolbar formats and shortcuts", () => {
   if (isServer) {
     test.skip("needs browser export conditions", () => {});
@@ -401,7 +365,7 @@ describe("editor toolbar formats and shortcuts", () => {
       dom.root,
     );
     const button = (label: string) => {
-      const found = dom.root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+      const found = namedButton(dom.root, label);
       if (!found) throw new Error(`Missing ${label}`);
       return found;
     };
@@ -412,13 +376,11 @@ describe("editor toolbar formats and shortcuts", () => {
       view.focus();
     };
     try {
+      // the pill's own toggles; strikethrough, highlight and the numbered list stand in its "⋮" on a fine pointer
       for (const [doc, label, head] of [
         ["**b**", "Bold", 3],
         ["*i*", "Italic", 2],
-        ["~~s~~", "Strikethrough", 3],
-        ["==h==", "Highlight", 3],
         ["- item", "Bullet list", 4],
-        ["1. item", "Numbered list", 4],
         ["- [ ] item", "Checklist", 8],
       ] as const) {
         load(doc, head);
@@ -452,12 +414,11 @@ describe("editor toolbar formats and shortcuts", () => {
       view.contentDOM.dispatchEvent(highlight);
       expect(highlight.defaultPrevented).toBe(true);
       expect(view.state.doc.toString()).toBe("==word==");
-      expect(button("Highlight").getAttribute("aria-pressed")).toBe("true");
       expect(button("Bold").getAttribute("aria-keyshortcuts")).toBe("Control+B");
       // The tooltip names the keys with the shared formatter of @k2b/ui.
       const tooltips = Array.from(dom.root.querySelectorAll('[role="tooltip"]'), (surface) => surface.textContent);
       expect(tooltips).toContain("Bold (Ctrl+B)");
-      expect(tooltips).toContain("Highlight (Ctrl+Shift+H)");
+      expect(tooltips).toContain("Checklist (Ctrl+Shift+9)");
       for (const control of dom.root.querySelectorAll(".notebooks-editor-toolbar button, .notebooks-editor-toolbar a")) {
         const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
         control.dispatchEvent(down);

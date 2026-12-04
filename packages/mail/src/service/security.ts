@@ -14,7 +14,10 @@ import type {
 import { isCurrentPlatformAdmin, requireMailboxPermission } from "./access";
 import { normalizeEmailAddress, normalizeEmailDomain } from "./address-normalization";
 import { actorRefFromRequest, auditActorFromRequest, type MailRequestContext, userBackedActor } from "./auth";
+import { countingTimeZone, type DayCount, fillDays, windowStart } from "./per-day";
 import { assessMailSecurityEvidence } from "./security-evidence";
+
+type SqlClient = typeof sql;
 
 type DbPolicy = {
   id: string;
@@ -102,25 +105,27 @@ const mapReport = (row: DbReport): MailSecurityReport => ({
 const requirePlatformAdmin = async (context: MailRequestContext): Promise<Result<void>> =>
   (await isCurrentPlatformAdmin(context)) ? ok() : fail(err.forbidden("Cloud administration access is required"));
 
-const loadConfiguration = async (): Promise<{
+const loadConfiguration = async (
+  db: SqlClient = sql,
+): Promise<{
   policies: MailSecurityPolicy[];
   protectedIdentities: MailProtectedIdentity[];
   trustedAuthservIds: string[];
 }> => {
   const [policies, identities, settings] = await Promise.all([
-    sql<DbPolicy[]>`
+    db<DbPolicy[]>`
       SELECT id, disposition, target, value, note, enabled, created_at, updated_at
       FROM mail.security_policies
       WHERE enabled
       ORDER BY disposition, target, value
     `,
-    sql<DbIdentity[]>`
+    db<DbIdentity[]>`
       SELECT id, name, allowed_domains, note, enabled, created_at, updated_at
       FROM mail.protected_identities
       WHERE enabled
       ORDER BY normalized_name
     `,
-    sql<{ trusted_authserv_ids: string[] }[]>`
+    db<{ trusted_authserv_ids: string[] }[]>`
       SELECT trusted_authserv_ids FROM mail.security_settings WHERE singleton = true
     `,
   ]);
@@ -135,8 +140,8 @@ const loadConfiguration = async (): Promise<{
  * Outgoing means Cloud itself produced the message, not that the From header claims a local identity.
  * A sender identity in From is attacker controlled, so it must never suppress the phishing assessment.
  */
-const loadOutgoingMessageIds = async (mailboxId: string, messageIds: string[]): Promise<Set<string>> => {
-  const rows = await sql<{ id: string }[]>`
+const loadOutgoingMessageIds = async (mailboxId: string, messageIds: string[], db: SqlClient = sql): Promise<Set<string>> => {
+  const rows = await db<{ id: string }[]>`
     SELECT message.id
     FROM mail.message_contents message
     WHERE message.mailbox_id = ${mailboxId}::uuid
@@ -159,10 +164,14 @@ const loadOutgoingMessageIds = async (mailboxId: string, messageIds: string[]): 
   return new Set(rows.map((row) => row.id));
 };
 
-export const assessMessages = async (mailboxId: string, messageIds: string[]): Promise<Result<Map<string, MailSecurityAssessment>>> => {
+export const assessMessages = async (
+  mailboxId: string,
+  messageIds: string[],
+  db: SqlClient = sql,
+): Promise<Result<Map<string, MailSecurityAssessment>>> => {
   if (messageIds.length === 0) return ok(new Map());
   const [messages, configuration, outgoingIds] = await Promise.all([
-    sql<
+    db<
       {
         id: string;
         selected_headers: Record<string, unknown> | string;
@@ -191,8 +200,8 @@ export const assessMessages = async (mailboxId: string, messageIds: string[]): P
     WHERE message.mailbox_id = ${mailboxId}::uuid
       AND message.id = ANY(${toPgUuidArray(messageIds)}::uuid[])
     `,
-    loadConfiguration(),
-    loadOutgoingMessageIds(mailboxId, messageIds),
+    loadConfiguration(db),
+    loadOutgoingMessageIds(mailboxId, messageIds, db),
   ]);
   const evaluatedAt = new Date().toISOString();
   const assessments = new Map<string, MailSecurityAssessment>();
@@ -341,6 +350,26 @@ export const listReports = async (
     LIMIT ${query.limit}
   `;
   return ok(rows.map(mapReport));
+};
+
+/**
+ * Reports received per day over the last `PER_DAY_WINDOW` days, in the request's time zone: the trend of the open
+ * reports. One statement over at most `PER_DAY_WINDOW` groups, counted from when each report came in.
+ */
+export const countReportsPerDay = async (
+  context: MailRequestContext,
+  options: { timeZone?: string; now?: Date } = {},
+): Promise<Result<DayCount[]>> => {
+  const allowed = await requirePlatformAdmin(context);
+  if (!allowed.ok) return allowed;
+  const timeZone = countingTimeZone(options.timeZone);
+  const now = options.now ?? new Date();
+  const rows = await sql<DayCount[]>`
+    SELECT to_char(created_at AT TIME ZONE ${timeZone}, 'YYYY-MM-DD') AS day, count(*)::int AS count
+    FROM mail.security_reports
+    WHERE created_at >= ${windowStart(now, timeZone)} AND created_at <= ${now.toISOString()}::timestamptz
+    GROUP BY 1`;
+  return ok(fillDays(rows, now, timeZone));
 };
 
 export const resolveReport = async (params: {

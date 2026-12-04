@@ -188,7 +188,6 @@ beforeAll(async () => {
     target: "browser",
     format: "iife",
     conditions: ["browser"],
-    define: { "process.env.NODE_ENV": JSON.stringify("production") },
     plugins: [
       {
         name: "assistant-quotes",
@@ -220,7 +219,7 @@ beforeAll(async () => {
     }),
   );
   // Icons and the typeface load from @k2b/ui's build, so rows look and measure as they do in Cloud.
-  const fonts = ["plex.css", "tabler.css"]
+  const fonts = ["onest.css", "tabler.css"]
     .map((file) => readFileSync(resolve(ui, "dist", file), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, "url($1/ui/"))
     .join("\n");
   css = [fonts, "@layer properties, theme, base, components, utilities;", ...outputs].join("\n");

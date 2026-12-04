@@ -239,7 +239,8 @@ suiteFor("gotenberg", "valkey")("note PDF export in Gotenberg", () => {
       });
       const text = await pdfText((await renderHtmlToPdfWithConfig({ html, title: "Brand" }, config)).pdf);
       expect(text).toContain("Farbsystem › Akzentfarbe");
-      expect(text).toMatch(/Affinity Designer ?↗/u);
+      // a web link prints its host before the arrow, as on screen
+      expect(text).toMatch(/Affinity Designer ?affinity\.serif\.com ?↗/u);
       expect(text).toMatch(/Markenrichtlinien-2026\.pdf\s*4,2 MB/u);
     }
   }, 120_000);

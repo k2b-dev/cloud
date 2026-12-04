@@ -24,7 +24,6 @@ beforeAll(async () => {
     splitting: true,
     minify: true,
     conditions: ["browser"],
-    define: { "process.env.NODE_ENV": JSON.stringify("production") },
     plugins: [
       {
         name: "assistant-secret-card",
@@ -52,7 +51,7 @@ beforeAll(async () => {
     if (!output.success) throw new AggregateError(output.logs, `Could not compile ${path}.`);
     outputs.push(await output.outputs[0]!.text());
   }
-  const fonts = ["plex.css", "tabler.css"]
+  const fonts = ["onest.css", "tabler.css"]
     .map((file) => readFileSync(resolve(ui, "dist", file), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, "url($1/ui/"))
     .join("\n");
   const css = [fonts, "@layer properties, theme, base, components, utilities;", ...outputs].join("\n");

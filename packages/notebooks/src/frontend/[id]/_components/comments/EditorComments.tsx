@@ -1,6 +1,7 @@
 import { type ChangeSet, EditorSelection, Prec, Transaction } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { asUndoStep } from "@k2b/editor";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { announce, Button, personColor, SelectionToolbar, Toolbar, useLocale } from "@k2b/ui";
 import { type Accessor, batch, createEffect, createMemo, createSignal, type JSX, on, onCleanup, untrack } from "solid-js";
 import type { AnnotationProjection } from "../../../../lib/annotation-contracts";
@@ -16,6 +17,7 @@ import {
 import { changesBetween } from "../../../lib/yjs/lazy-collab";
 import { insertLink, toggleInlineMark } from "../editor/editor-actions";
 import { CommentMargin } from "./CommentMargin";
+import { useCommentsToast } from "./comment-controls";
 import { createCommentsStore } from "./comments-store";
 import { createCommentsUi, isOpen } from "./comments-ui";
 import { commentMessages } from "./messages";
@@ -68,6 +70,7 @@ export const createEditorComments = (options: {
 
   const ui = createCommentsUi({
     store,
+    toast: useCommentsToast(),
     canWrite: () => options.canWrite,
     me: options.me,
     t,
@@ -222,7 +225,7 @@ export const createEditorComments = (options: {
       },
       keydown: (event) => {
         // ⌥⏎ goes from a passage to its comment.
-        if (event.key !== "Enter" || !event.altKey) return false;
+        if (event.key !== "Enter" || !event.altKey || isComposingKey(event)) return false;
         const view = options.view();
         const pos = view?.state.selection.main.head;
         const mark = pos === undefined ? undefined : annotations.marks(view!.state).find((entry) => entry.from <= pos && pos <= entry.to);
@@ -256,6 +259,8 @@ export const createEditorComments = (options: {
     view.focus();
   };
 
+  // k2b-ui gap: the selection toolbar follows #4256. The floating bubble (Bold, Italic, Link, Comment) and its Comment
+  // button stay v1 until the editor menus move to v2 there; the margin and its cards use v2 controls already.
   const toolbar = (scroller: Accessor<HTMLElement | undefined>): JSX.Element => (
     <SelectionToolbar
       label={t().selection}

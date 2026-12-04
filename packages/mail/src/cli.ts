@@ -2008,15 +2008,21 @@ const everydayCommands = (t: Translate) => {
     command("cat", {
       summary: t({ en: "Print one message with its headers and text", de: "Eine Nachricht mit Kopfzeilen und Text ausgeben" }),
       args: { message: arg.required({ description: t({ en: "Message ID", de: "Nachrichten-ID" }) }) },
-      flags: mailboxOption,
+      flags: {
+        ...mailboxOption,
+        retry: flag.boolean({ description: t({ en: "Retry loading this message's body", de: "Den Nachrichteninhalt erneut laden" }) }),
+      },
       examples: ["cld mail cat Messg1", "cld mail cat Messg1 --json"],
       run: async ({ ctx, args, flags }) => {
         const mailbox = await resolveMailbox(ctx, flags.mailbox, t);
-        const message = await readApi<MessageDetail>(
-          ctx,
-          `/mailboxes/${mailbox.id}/messages/${requireMailResourceId(args.message, "Message id")}`,
-        );
-        if (printStructured(ctx, withMessagePermalink(ctx, message))) return;
+        const path = `/mailboxes/${mailbox.id}/messages/${requireMailResourceId(args.message, "Message id")}`;
+        if (flags.retry) await readApi(ctx, `${path}/body-request`, jsonRequest("POST", { retry: true }));
+        const message = await readApi<MessageDetail>(ctx, path);
+        if (printStructured(ctx, withMessagePermalink(ctx, message)))
+          return (message.hydrationStatus === "failed" || message.hydrationErrorCode === "MIME_TEXT_REPAIR_FAILED") &&
+            !message.plainText?.trim()
+            ? 1
+            : undefined;
         ctx.print(`${t({ en: "Subject", de: "Betreff" })}: ${message.subject}`);
         ctx.print(`${t({ en: "From", de: "Von" })}: ${message.from.map((address) => address.address).join(", ")}`);
         ctx.print(`${t({ en: "To", de: "An" })}: ${message.to.map((address) => address.address).join(", ")}`);
@@ -2025,7 +2031,17 @@ const everydayCommands = (t: Translate) => {
           for (const finding of message.security.findings) ctx.print(`- ${finding.title}: ${finding.explanation}`);
         }
         ctx.print("");
-        ctx.print(message.plainText ?? t({ en: "[Body not loaded yet]", de: "[Text noch nicht geladen]" }));
+        if (message.plainText?.trim()) ctx.print(message.plainText);
+        else if (message.hydrationStatus === "failed" || message.hydrationErrorCode === "MIME_TEXT_REPAIR_FAILED") {
+          ctx.print(t({ en: "[Body could not be loaded]", de: "[Text konnte nicht geladen werden]" }));
+          ctx.print(`${t({ en: "Retry", de: "Erneut versuchen" })}: cld mail cat ${args.message} --mailbox ${mailbox.id} --retry`);
+          return 1;
+        } else
+          ctx.print(
+            ["complete", "body"].includes(message.hydrationStatus)
+              ? t({ en: "[No text body]", de: "[Kein Textinhalt]" })
+              : t({ en: "[Body not loaded yet]", de: "[Text noch nicht geladen]" }),
+          );
       },
     }),
     command("conversation summary write", {
@@ -5008,6 +5024,7 @@ const specialistCommands = {
       args: { messageId: arg.required({ description: "Message content id" }) },
       flags: {
         ...mailboxFlag,
+        space: flag.string({ description: "Destination Space id; defaults to the mailbox calendar setting or linked event" }),
         status: flag.enum(["accepted", "tentative", "declined"], { required: true, description: "Participation decision" }),
         idempotencyKey: flag.string({ name: "idempotency-key", description: "Stable retry key" }),
       },
@@ -5016,7 +5033,11 @@ const specialistCommands = {
         const draft = await readApi<MailDraft>(
           ctx,
           `/mailboxes/${mailbox.id}/messages/${requireMailResourceId(args.messageId, "Message id")}/calendar-invitation/respond`,
-          jsonRequest("POST", { participationStatus: flags.status, idempotencyKey: flags.idempotencyKey ?? crypto.randomUUID() }),
+          jsonRequest("POST", {
+            participationStatus: flags.status,
+            idempotencyKey: flags.idempotencyKey ?? crypto.randomUUID(),
+            spaceId: flags.space,
+          }),
         );
         if (!printStructured(ctx, withCloudResourcePermalink(ctx, "mail.draft", draft)))
           ctx.print(`Created response draft ${draft.id}. ${cloudResourceUrl(ctx, { type: "mail.draft", id: draft.id })}`);
@@ -6986,6 +7007,7 @@ const specialistCommands = {
       },
       flags: {
         ...mailboxFlag,
+        asNew: flag.boolean({ name: "as-new", description: "Open refused device input as a new draft after its source closed" }),
         revision: flag.int({
           required: true,
           min: 1,
@@ -6996,11 +7018,13 @@ const specialistCommands = {
         if (flags.revision === undefined) throw new Error("Missing expected draft revision.");
         const mailbox = await resolveMailbox(ctx, flags.mailbox);
         const draftId = requireMailResourceId(args.draftId, "Draft id");
-        const lease = await readApi<AcquiredDraftLease>(
-          ctx,
-          `/mailboxes/${mailbox.id}/drafts/${draftId}/lease`,
-          jsonRequest("POST", { takeover: false }),
-        );
+        const lease = flags.asNew
+          ? null
+          : await readApi<AcquiredDraftLease>(
+              ctx,
+              `/mailboxes/${mailbox.id}/drafts/${draftId}/lease`,
+              jsonRequest("POST", { takeover: false }),
+            );
         let draft: MailDraft;
         try {
           draft = await readApi<MailDraft>(
@@ -7008,16 +7032,23 @@ const specialistCommands = {
             `/mailboxes/${mailbox.id}/drafts/${draftId}/recovery-copies/${args.recoveryId}/restore`,
             jsonRequest("POST", {
               expectedRevision: flags.revision,
-              leaseToken: lease.token,
+              ...(flags.asNew ? { asNew: true } : { leaseToken: lease?.token }),
             }),
           );
         } finally {
-          await readApi<void>(ctx, `/mailboxes/${mailbox.id}/drafts/${draftId}/lease`, jsonRequest("DELETE", { token: lease.token })).catch(
-            () => undefined,
-          );
+          if (lease)
+            await readApi<void>(
+              ctx,
+              `/mailboxes/${mailbox.id}/drafts/${draftId}/lease`,
+              jsonRequest("DELETE", { token: lease.token }),
+            ).catch(() => undefined);
         }
         if (printStructured(ctx, withCloudResourcePermalink(ctx, "mail.draft", draft))) return;
-        ctx.print(`Restored recovery copy into draft ${draft.id}; revision ${draft.revision}.`);
+        ctx.print(
+          flags.asNew
+            ? `Opened recovery copy as new draft ${draft.id}; revision ${draft.revision}.`
+            : `Restored recovery copy into draft ${draft.id}; revision ${draft.revision}.`,
+        );
       },
     }),
     command("draft attachment add", {

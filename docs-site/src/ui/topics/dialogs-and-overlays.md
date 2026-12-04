@@ -16,6 +16,7 @@ Everything above the page keeps these rules:
 
 - **Focus on open.** A dialog puts the focus on its first field, else on the first action of its foot. On the phone's sheet it skips text fields, so the keyboard does not cover the sheet. `Dialog.confirm` starts on the button that says no.
 - **Escape closes.** Escape closes a dialog, a menu and a popover, always, also a dialog with `dismissible={false}`. In `Dialog.confirm`, Escape answers no.
+- **Destroying says so.** A question before a deed that cannot be taken back, such as "Endgültig löschen", passes `danger: true` to `Dialog.confirm`: its agreeing button is red.
 - **The focus returns.** When it closes, the focus goes back to the button that opened it.
 - **Dismissible.** A press outside and a swipe down on the sheet close a dialog. With `dismissible={false}` they do not, so nothing is lost by a stray touch (a secret shown once); Escape, the close button and the buttons of the foot still close it. `Dialog.confirm` never closes on a press outside.
 - **No stacking surprises.** One dialog at a time, with its own one primary. Toasts stand above any dialog, at the bottom in the middle, at most three, the newest on top, and nothing on the page moves when one comes.
@@ -27,6 +28,7 @@ Everything above the page keeps these rules:
 - A short task that belongs to the page behind it: invite a person, save as a template.
 - A few fields; the page stays where it was when it closes.
 - On the phone the same dialog is a sheet.
+- A dialog about one thing carries that thing's sign and one line of facts in its head (`mark`, `meta`): "Werkstatt exportieren" with the base's sign, "Neue Base aus einer Datei" with the file's name and size.
 
 ### A page of its own
 
@@ -40,7 +42,7 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 ### Dialog
 
-The one dialog: 480 px in the middle of the window, a sheet from the bottom below 768 px, with a grip on its top edge (a swipe down closes it) and its close button in the head. Head, content and foot are parts of one thing; the content scrolls, and a hairline shows where more of it lies.
+The one dialog: 480 px in the middle of the window (720 px with `wide`, for a list, a table or settings in sections; 1120 × 720 px with `stage`, for a whole task in columns such as choosing files, one size that never moves), a sheet from the bottom below 768 px, with a grip on its top edge (a swipe down closes it) and its close button in the head. Head, content and foot are parts of one thing; the content scrolls, and a hairline shows where more of it lies. `status` puts one quiet line before the buttons of the foot, such as how much of a limit a choice takes. A status too long to stand beside the buttons, such as what is left of a payment, takes a line of its own above them and wraps there; the buttons keep their place at the end of the line under it, and a short status brings the foot back to one line. A status that changes while the dialog is open, such as what is left of a payment as a person types, never moves what the person works in: the dialog keeps its top and is not centred again, so the content and its fields stay where they are, and it grows down by the status's lines while it has air under it. Only then does the content give room and scroll, never past the end of the field that has the focus, which stays whole in sight; where even that does not fit, the dialog moves up as far as it must, and only then does the content scroll as little as shows the whole field. A sheet is the one exception to growing: it stands on the window's bottom, so growing would move its top and the field under the finger. Its box stays, and its content gives the room, down to that field, then scrolls as little as shows it; the sheet grows up only where the field itself would not fit. Both protect the field. A short status gives everything back. A window that changes size while the status is long lays the dialog out anew inside it, with the field whole in sight.
 
 <Props of="Dialog" />
 
@@ -50,13 +52,19 @@ The one dialog: 480 px in the middle of the window, a sheet from the bottom belo
 
 <Props of="ConfirmOptions" />
 
+A question opened from a native popover keeps that popover and its draft open; answering or Escape returns focus to the control inside it, and a second Escape closes the popover.
+
 ### Toast
 
-`const toast = useToast()` in the component, then `toast("„Regal Archiv“ gelöscht", { undo })`. One sentence for five seconds; `undo` adds "Rückgängig", `status` adds a sign, and `bad` is announced at once.
+`const toast = useToast()` in the component, then `toast("„Regal Archiv“ gelöscht", { undo })`. One sentence for five seconds; `undo` adds "Rückgängig", `retry` adds "Erneut versuchen" for a deed that failed, `status` adds a sign, and `bad` is announced at once. `action` offers a deed in words of its own (`{ label: "Anzeigen", onClick }`) or a link to what the deed made (`{ label: "Zum Ziel", href }` after a move to another space). The link is a real link, so it opens in a new tab and shows its address. Pressing either closes the toast. A toast has one button: `retry` comes first, then `undo`, then `action`.
+
+A toast floats at the bottom as the floating bars do and has their look: the app's colour with white words, sign and button in light (darkened until white reads on it; yellow, ochre and brown take the neutral dark grey), a light grey in dark. A toast with `status: "bad"` keeps the look it had before, in no app's colour: the strongest ink of the theme as its surface (near-black in light, near-white in dark) with the red sign, so a failure never looks like a success. A toast reached with F6 shows a focus ring that stands off its surface.
 
 News that no element shows as it happens, such as a run that changed its state, is only said: `announce("Lauf 3 ist fertig.")` puts it in the live region that every `Workspace` brings; with several Workspaces the first one shown takes it. The same news twice is said twice, a burst is said as its last news and at least once a second, and said news leaves the region after five seconds. `{ assertive: true }` is for news that cannot wait, such as a run that failed.
 
 <Props of="ToastOptions" />
+
+The call returns an id; `toast.dismiss(id)` closes just that toast without running its action, also before the Workspace's live parts load; gone or unknown ids do nothing.
 
 ### Popover
 
@@ -64,7 +72,7 @@ A panel or a hint behind a button; its parts and props are in [Actions and menus
 
 ## Not in v2 yet
 
-A toast with "Erneut versuchen" for a deed that failed: the option `retry` comes with the filter bar ([#4136](https://github.com/k2b-dev/cloud/pull/4136)). Until then a failed deed says so with `status: "bad"` and the person does it again. A dialog with steps (a wizard) is not there either; write `// k2b-ui gap: dialog steps` at that place.
+A dialog with steps (a wizard) is not there either; write `// k2b-ui gap: dialog steps` at that place.
 
 ## Do and don't
 

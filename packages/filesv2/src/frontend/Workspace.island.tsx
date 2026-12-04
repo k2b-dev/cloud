@@ -47,7 +47,7 @@ import { searchRequest, searchState } from "./search-state";
 import TrashView from "./TrashView";
 import { snapshotTitle } from "./trail";
 import { UploadSurface } from "./UploadPanel";
-import { activityUrl, editorUrl, filesUrl, parseActivityFilters, showsOverview } from "./urls";
+import { activityUrl, editorUrl, filesUrl, leavesWorkspace, parseActivityFilters, showsOverview } from "./urls";
 import { createWorkspaceState, type MovedSnapshot, type WorkspaceSnapshot } from "./workspace-state";
 
 const ancestors = (path: string) => {
@@ -349,7 +349,8 @@ export default function Workspace(props: {
     workspace.cancelNavigationActions();
     if (editorGuard && !(await editorGuard())) return;
     setCursorNotice(false);
-    if (event.url.pathname !== "/app/filesv2") {
+    // "Zuletzt" (the start) is a page of @k2b/ui v2 of its own; this workspace never draws it in place.
+    if (event.url.pathname !== "/app/filesv2" || leavesWorkspace(event.url.searchParams)) {
       event.fallback();
       return;
     }
@@ -365,6 +366,7 @@ export default function Workspace(props: {
     if (!signal) workspace.cancelNavigationActions();
     if (editorGuard && !(await editorGuard())) return;
     if (signal?.aborted) return;
+    if (leavesWorkspace(new URL(target, window.location.origin).searchParams)) return void window.location.assign(target);
     setCursorNotice(false);
     await workspace.navigate(target, () => commitHistory(target, { replace, scroll: "manual" }));
     await resetCursor(target);
@@ -388,19 +390,8 @@ export default function Workspace(props: {
   const activityHref = () => (currentView() === "activity" ? activityUrl(activityFilters()) : activityUrl({ actor: "me" }));
   const navigation = createNavigation({
     items: () => [
-      ...(hasOverview()
-        ? [
-            {
-              id: "all-storage",
-              label: b().allStorage,
-              icon: "ti ti-layout-grid",
-              href: filesUrl(),
-              active: overview(),
-              navigation: "enhanced" as const,
-              scroll: "manual" as const,
-            },
-          ]
-        : []),
+      // "Zuletzt" is a page of @k2b/ui v2 of its own: a plain link, never opened in place here.
+      { id: "recent", label: b().recent, icon: "ti ti-clock", href: filesUrl(), active: false },
       {
         id: "activity",
         label: b().activity,
@@ -409,14 +400,6 @@ export default function Workspace(props: {
         active: currentView() === "activity",
         navigation: "enhanced" as const,
         scroll: "manual" as const,
-      },
-      {
-        id: "favorites",
-        label: b().favorites,
-        icon: "ti ti-star",
-        href: viewUrl(null, "favorites"),
-        active: currentView() === "favorites",
-        navigation: "enhanced" as const,
       },
       {
         id: "shares",
@@ -444,6 +427,8 @@ export default function Workspace(props: {
         workspace.cancelNavigationActions();
         if (url.pathname !== "/app/filesv2") return;
         const target = `${url.pathname}${url.search}`;
+        // Back to "Zuletzt": the page of its own loads again.
+        if (leavesWorkspace(url.searchParams)) return void window.location.assign(target);
         if (target === workspace.committedSource() && !workspace.pending()) return;
         const previous = workspace.committedSource();
         if (editorGuard && !(await editorGuard())) {
@@ -835,12 +820,11 @@ export default function Workspace(props: {
               <AppWorkspace.SidebarBody scrollPreserveKey="filesv2-storage">
                 {/* Places across all storage first, as approved: overview, recent, favorites, links and activity. */}
                 <AppWorkspace.SidebarSection>
-                  <Show when={hasOverview()}>
-                    <AppWorkspace.SidebarItem href={filesUrl()} navigation="enhanced" onNavigate={onNavigate} active={overview()}>
-                      <AppWorkspace.SidebarItemIcon icon="ti ti-layout-grid" />
-                      <AppWorkspace.SidebarItemLabel>{b().allStorage}</AppWorkspace.SidebarItemLabel>
-                    </AppWorkspace.SidebarItem>
-                  </Show>
+                  {/* "Zuletzt" (with the favorites) is a page of @k2b/ui v2 of its own: a plain link. */}
+                  <AppWorkspace.SidebarItem href={filesUrl()}>
+                    <AppWorkspace.SidebarItemIcon icon="ti ti-clock" />
+                    <AppWorkspace.SidebarItemLabel>{b().recent}</AppWorkspace.SidebarItemLabel>
+                  </AppWorkspace.SidebarItem>
                   {/* Activity takes Recent's place: "Me" is what Recent listed, and the files you changed. */}
                   <AppWorkspace.SidebarItem
                     class="filesv2-sidebar-activity"
@@ -852,15 +836,6 @@ export default function Workspace(props: {
                   >
                     <AppWorkspace.SidebarItemIcon icon="ti ti-history" />
                     <AppWorkspace.SidebarItemLabel>{b().activity}</AppWorkspace.SidebarItemLabel>
-                  </AppWorkspace.SidebarItem>
-                  <AppWorkspace.SidebarItem
-                    href={viewUrl(null, "favorites")}
-                    navigation="enhanced"
-                    onNavigate={onNavigate}
-                    active={currentView() === "favorites"}
-                  >
-                    <AppWorkspace.SidebarItemIcon icon="ti ti-star" />
-                    <AppWorkspace.SidebarItemLabel>{b().favorites}</AppWorkspace.SidebarItemLabel>
                   </AppWorkspace.SidebarItem>
                   <AppWorkspace.SidebarItem
                     href={viewUrl(snapshot().selectedId, "shares")}
@@ -1147,9 +1122,7 @@ export default function Workspace(props: {
                             onOpenOverview={hasOverview() ? () => void go(filesUrl()) : undefined}
                             onOpenTrash={() => void go(viewUrl(directory().base.id, "trash"))}
                             pendingSearch={pendingSearch()}
-                            onSearch={(search) =>
-                              void go(filesUrl(directory().base.id, directory().path, null, null, search, currentBrowse()))
-                            }
+                            onSearch={(search) => go(filesUrl(directory().base.id, directory().path, null, null, search, currentBrowse()))}
                             onSearchHistory={(query) => void go(activityUrl({ q: query }))}
                             history={{
                               env: historyEnv(),

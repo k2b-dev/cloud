@@ -117,12 +117,12 @@ const takenPixels = async (markup: string) => {
 test("phone header actions keep every visible pixel and Home is finger-sized when touch hit areas are on", async () => {
   const finger = [true, true, true, true];
   expect(await takenPixels(inCanvas(true))).toEqual({
-    visible: ["Open global search", "Open help", "Open apps"],
+    visible: ["Open global search", "Open apps"],
     taken: {},
     homeReach: [],
   });
   expect(await takenPixels(inCanvas(false))).toEqual({
-    visible: ["Home", "Open help", "Open apps", "Language: English", "Appearance: Light. Switches to Dark.", "Sign in"],
+    visible: ["Home", "Open apps", "Language: English", "Appearance: Light. Switches to Dark.", "Sign in"],
     taken: {},
     homeReach: finger,
   });
@@ -199,7 +199,7 @@ test("the news dot sits on the app menu's corner and on the All apps tab and mov
 }, 30_000);
 
 test("the signed-out header is the same card with the same controls at every width; only the labels shorten (#2921)", async () => {
-  const controls = ["Home", "Open help", "Open apps", "Language: English", "Appearance: Light. Switches to Dark.", "Sign in"];
+  const controls = ["Home", "Open apps", "Language: English", "Appearance: Light. Switches to Dark.", "Sign in"];
   for (const [width, language, title, breadcrumbs] of [
     [360, "EN", false, false],
     [390, "EN", false, false],

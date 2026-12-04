@@ -3,6 +3,7 @@ import { Readable } from "node:stream";
 import { sql } from "@k2b/cloud";
 import { toPgUuidArray } from "@k2b/cloud/services/postgres";
 import type { FetchMessageObject } from "imapflow";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { type ConnectorVerification, unavailableProviderLimitSnapshot } from "../contracts";
 import { newShortId } from "../lib/short-id";
@@ -10,8 +11,10 @@ import type { MailRequestContext } from "./auth";
 import { sha256Json } from "./canonical";
 import { type ConnectorEnvelope, imapSmtpConnector } from "./connectors";
 import { downloadSelectedSources } from "./connectors/imap-smtp";
+import type { HydrationProbe } from "./hydration-candidates";
 import * as hydrationWork from "./hydration-work";
 import { createMailbox } from "./mailboxes";
+import * as hydration from "./message-hydration";
 import { getMailboxOperations } from "./operations";
 import { getOperatorActionEligibility } from "./operator-actions";
 import { createProviderConnection } from "./provider-connections";
@@ -20,7 +23,9 @@ import { mailProviderOperationMutex, type ProviderLeasePriority } from "./provid
 import {
   enqueueMailboxHydration,
   enqueueMessageHydration,
+  hydrateMessageBatch,
   recoverInterruptedHydrations,
+  SYNC_FOLDER_DATA_ERROR_RECHECK_MS,
   startHydrationRuntime,
   stopHydrationRuntime,
   submitDueHydrationWork,
@@ -96,6 +101,8 @@ suite("mail body hydration scheduling", () => {
   const broken = new Set<string>();
   // Accounts whose next source download fails before the first message.
   const unreachable = new Set<string>();
+  // Accounts whose next source batch disconnects after delivering its first message.
+  const disconnectAfterFirst = new Set<string>();
   // Accounts whose provider throttles every source FETCH but still lists the messages.
   const throttled = new Set<string>();
   // Accounts whose source downloads do not answer until the test releases them.
@@ -330,6 +337,9 @@ suite("mail body hydration scheduling", () => {
               })
             : Readable.from([source]);
           if ((await consume({ ...request, expectedSize: Buffer.byteLength(source), stream })) === "stop") break;
+          if (disconnectAfterFirst.delete(config.username)) {
+            throw Object.assign(new Error("Connection lost after the first source"), { code: "NoConnection" });
+          }
         }
       }),
     );
@@ -357,14 +367,14 @@ suite("mail body hydration scheduling", () => {
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const finishing = spyOn(hydrationWork, "finishMailboxHydration").mockImplementation(async (work, more, deliveryId) => {
+    const finishing = spyOn(hydrationWork, "finishMailboxHydration").mockImplementation(async (work, more, deliveryId, continuation) => {
       if (work.mailbox_id === fixture.mailboxId && !reached) {
         reached = true;
         // The provider lease is free and the pending-body query has already returned. The old
         // NATS key is still claimed, exactly where a plain coalesced submission loses the wake.
         await gate;
       }
-      await finish(work, more, deliveryId);
+      await finish(work, more, deliveryId, continuation);
     });
     try {
       await withDownloadsHeld(async () => {
@@ -387,6 +397,493 @@ suite("mail body hydration scheduling", () => {
       release();
       finishing.mockRestore();
     }
+  });
+
+  test.each(["rights", "selection"] as const)(
+    "bounded windows reach older readable bodies behind folders excluded by %s",
+    async (excludedBy) => {
+      const fixture = await createSyncedMailbox(`cursor-${excludedBy}`);
+      await stopHydrationRuntime();
+      let older = "";
+      let hiddenIds: string[] = [];
+      try {
+        await deliver(fixture, 61);
+        const rows = await sql<
+          { id: string }[]
+        >`SELECT id FROM mail.message_contents WHERE mailbox_id = ${fixture.mailboxId}::uuid ORDER BY internal_date DESC`;
+        older = rows.at(-1)!.id;
+        hiddenIds = rows.slice(0, -1).map((row) => row.id);
+        const [hidden] = await sql<
+          { id: string }[]
+        >`INSERT INTO mail.folders (short_id, remote_resource_id, stable_key, name, selected_for_sync)
+        VALUES (${newShortId()}, ${fixture.resourceId}::uuid, 'Hidden:10', 'Hidden', ${excludedBy !== "selection"}) RETURNING id`;
+        await sql`INSERT INTO mail.binding_folder_refs (binding_id, folder_id, remote_path, uid_validity, effective_rights)
+        VALUES (${fixture.bindingId}::uuid, ${hidden!.id}::uuid, 'Hidden', 10, ${excludedBy === "rights" ? [] : ["read"]}::text[])`;
+        await sql`UPDATE mail.remote_message_refs SET folder_id = ${hidden!.id}::uuid
+        WHERE message_id = ANY(${toPgUuidArray(hiddenIds)}::uuid[])`;
+      } finally {
+        await startHydrationRuntime();
+      }
+      await waitFor(async () => (await hydrationState(older))?.hydration_status === "complete");
+      expect(fetched.filter((id) => hiddenIds.includes(id))).toEqual([]);
+      expect((await hydrationState(hiddenIds[0]!))?.hydration_attempt).toBe(0);
+      // Another requirement starts at the top after eligibility changes; no minute tick is running.
+      await sql`UPDATE mail.remote_message_refs SET folder_id = ${fixture.folderId}::uuid
+      WHERE message_id = ANY(${toPgUuidArray(hiddenIds)}::uuid[])`;
+      await enqueueMailboxHydration(fixture.mailboxId);
+      await waitFor(async () => (await unhydrated([fixture])) === 0);
+    },
+  );
+
+  test("unreadable backlog: one delivery bounds SQL per 1,000 rows and the next minute tick stays quiet", async () => {
+    const fixture = await createSyncedMailbox("empty-probe-pass");
+    await stopHydrationRuntime();
+    let disabled: { id: string }[] = [];
+    try {
+      // The scheduler is global; earlier cases retain their own unfinished mailbox fixtures.
+      disabled = await sql<{ id: string }[]>`UPDATE mail.mailboxes SET sync_enabled = false
+        WHERE id = ANY(${toPgUuidArray(mailboxIds)}::uuid[]) AND id <> ${fixture.mailboxId}::uuid AND sync_enabled
+        RETURNING id`;
+      await deliver(fixture, 1);
+      await sql`INSERT INTO mail.message_contents (mailbox_id, short_id, subject, internal_date, size_bytes, content_hash, hydration_status)
+        SELECT ${fixture.mailboxId}::uuid, 'Q' || lpad(item::text, 5, '0'), 'Unselected source',
+          '2026-01-01T00:00:00Z'::timestamptz - item * interval '1 minute', 256,
+          md5(${fixture.mailboxId} || item::text) || md5(item::text), 'envelope' FROM generate_series(1, 999) item`;
+      await sql`INSERT INTO mail.remote_message_refs (folder_id, message_id, uid_validity, uid)
+        SELECT ${fixture.folderId}::uuid, id, 10, row_number() OVER (ORDER BY internal_date DESC) + 1
+        FROM mail.message_contents WHERE mailbox_id = ${fixture.mailboxId}::uuid AND subject = 'Unselected source'`;
+      await sql`UPDATE mail.folders SET selected_for_sync = false WHERE id = ${fixture.folderId}::uuid`;
+      // Exhausted rows in non-failed statuses also belong to the raw indexed prefix.
+      await sql`UPDATE mail.message_contents SET hydration_attempt = 5
+        WHERE mailbox_id = ${fixture.mailboxId}::uuid AND id IN (SELECT message_id FROM mail.remote_message_refs
+          WHERE folder_id = ${fixture.folderId}::uuid AND mod(uid, 4) = 0)`;
+      await hydrationWork.requestMailboxHydration(sql, fixture.mailboxId, { retry: true });
+      const meter = await meterSql();
+      let deliveries = 0;
+      let count = 0;
+      try {
+        for (; deliveries < 120; deliveries++) {
+          const [work] = await sql<hydrationWork.MailboxHydrationWork[]>`SELECT mailbox_id, job_id FROM mail.hydration_work
+            WHERE mailbox_id = ${fixture.mailboxId}::uuid AND job_id IS NOT NULL`;
+          if (!work) break;
+          const statements = await meter.during(async () => {
+            const begun = await hydrationWork.beginMailboxHydration(work, `empty-${deliveries}`);
+            if (!begun) throw new Error("empty pass generation missing");
+            let continuation: { probe?: import("./hydration-candidates").HydrationProbe; retryBodies?: boolean } | undefined;
+            const result = await hydrateMessageBatch({
+              input: { mailboxId: fixture.mailboxId, generation: work.job_id, ...begun },
+              heartbeat: noHeartbeat,
+              resubmit: (options) => {
+                if (options?.input && "mailboxId" in options.input) continuation = options.input;
+              },
+            });
+            await hydrationWork.finishMailboxHydration(work, continuation !== undefined, `empty-${deliveries}`, {
+              ...continuation,
+              quietForMs: result.empty ? SYNC_FOLDER_DATA_ERROR_RECHECK_MS : undefined,
+            });
+          });
+          count += statements.length;
+        }
+      } finally {
+        await meter.close();
+      }
+      console.info("IMAP_UNREADABLE_1000", { rows: 1_000, deliveries, statements: count });
+      expect(deliveries, "scan several bounded windows inside one delivery").toBe(1);
+      expect(count, "one full fresh+retry pass of 1,000 unreadable rows").toBe(14);
+      const quietMeter = await meterSql();
+      try {
+        const statements = await quietMeter.during(async () => {
+          expect(await submitDueHydrationWork(), "next minute: a completed empty pass stays quiet").toBe(0);
+        });
+        expect(statements, "idle tick has no generation writes or publications").toHaveLength(1);
+      } finally {
+        await quietMeter.close();
+      }
+      await sql`UPDATE mail.hydration_work SET probe = jsonb_set(probe, '{quietUntil}', to_jsonb('2026-01-01T00:00:00Z'::text))
+        WHERE mailbox_id = ${fixture.mailboxId}::uuid`;
+      expect(await submitDueHydrationWork(), "bounded expiry: rights changes will be discovered").toBe(1);
+    } finally {
+      await sql`UPDATE mail.mailboxes SET sync_enabled = true WHERE id = ANY(${toPgUuidArray(disabled.map((row) => row.id))}::uuid[])`;
+      await startHydrationRuntime();
+    }
+  });
+
+  test("the worker persists empty-pass quiet and a real request wakes it", async () => {
+    const fixture = await createSyncedMailbox("empty-worker-pass");
+    await stopHydrationRuntime();
+    try {
+      await deliver(fixture, 1);
+      await sql`UPDATE mail.folders SET selected_for_sync = false WHERE id = ${fixture.folderId}::uuid`;
+      await hydrationWork.requestMailboxHydration(sql, fixture.mailboxId, { retry: true });
+    } finally {
+      await startHydrationRuntime();
+    }
+    await waitFor(async () => {
+      const [row] = await sql<{ quiet: boolean }[]>`SELECT job_id IS NULL AND probe->>'quietUntil' IS NOT NULL AS quiet
+        FROM mail.hydration_work WHERE mailbox_id = ${fixture.mailboxId}::uuid`;
+      return row?.quiet === true;
+    });
+    await sql`UPDATE mail.folders SET selected_for_sync = true WHERE id = ${fixture.folderId}::uuid`;
+    await enqueueMailboxHydration(fixture.mailboxId);
+    await waitFor(async () => (await unhydrated([fixture])) === 0);
+  });
+
+  test("continuous arrivals do not rewind a deep scan or starve an older retry body", async () => {
+    const fixture = await createSyncedMailbox("continuous-arrivals");
+    await stopHydrationRuntime();
+    try {
+      await deliver(fixture, 1);
+      const retryId = await newestMessageId(fixture);
+      await sql`UPDATE mail.message_contents SET hydration_status = 'failed', hydration_attempt = 1,
+        internal_date = '2020-01-01T00:00:00Z'::timestamptz WHERE id = ${retryId}::uuid`;
+      // More than one delivery's 5,000-row window, with no readable source for these bodies.
+      await sql`INSERT INTO mail.message_contents (mailbox_id, short_id, subject, internal_date, size_bytes, content_hash, hydration_status)
+        SELECT ${fixture.mailboxId}::uuid, 'R' || lpad(item::text, 5, '0'), 'Unreadable prefix',
+          '2025-12-31T00:00:00Z'::timestamptz - item * interval '1 second', 256,
+          md5(${fixture.mailboxId} || item::text) || md5(item::text), 'envelope' FROM generate_series(1, 6000) item`;
+      await hydrationWork.requestMailboxHydration(sql, fixture.mailboxId, { retry: true });
+      const turn = async (label: string) => {
+        const [work] = await sql<hydrationWork.MailboxHydrationWork[]>`SELECT mailbox_id, job_id FROM mail.hydration_work
+          WHERE mailbox_id = ${fixture.mailboxId}::uuid AND job_id IS NOT NULL`;
+        if (!work) throw new Error("continuous-arrival generation missing");
+        const begun = await hydrationWork.beginMailboxHydration(work, label);
+        if (!begun) throw new Error("continuous-arrival delivery missing");
+        let continuation: { probe?: import("./hydration-candidates").HydrationProbe; retryBodies?: boolean } | undefined;
+        await hydrateMessageBatch({
+          input: { mailboxId: fixture.mailboxId, generation: work.job_id, ...begun },
+          heartbeat: noHeartbeat,
+          resubmit: (options) => {
+            if (options?.input && "mailboxId" in options.input) continuation = options.input;
+          },
+        });
+        await hydrationWork.finishMailboxHydration(work, continuation !== undefined, label, continuation);
+        return continuation;
+      };
+      const first = await turn("initial-deep-scan");
+      expect(first?.probe?.after).toBeDefined();
+      expect(first?.retryBodies).not.toBe(false);
+      const arrivals: string[] = [];
+      // Two passes over 6,001 rows require three deep scan turns, interleaved with
+      // three arrival turns; two extra turns allow their phase/batch boundary.
+      for (let index = 0; index < 8 && (await hydrationState(retryId))?.hydration_status !== "complete"; index++) {
+        await deliver(fixture, 1);
+        arrivals.push(await newestMessageId(fixture));
+        await turn(`arrival-${index}`);
+      }
+      expect(await hydrationState(retryId)).toMatchObject({ hydration_status: "complete", hydration_attempt: 2 });
+      expect(arrivals.length).toBeGreaterThan(0);
+      const [ready] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM mail.message_contents
+        WHERE id = ANY(${toPgUuidArray(arrivals)}::uuid[]) AND hydration_status = 'complete'`;
+      expect(ready?.count).toBeGreaterThan(0);
+    } finally {
+      await startHydrationRuntime();
+    }
+  });
+
+  test("a foreground request waits through the guaranteed deep turn and promotes its arrival batch", async () => {
+    const fixture = await createSyncedMailbox("deep-foreground");
+    await stopHydrationRuntime();
+    const acquire = providerLeases.acquireProviderLease;
+    const priorities: ProviderLeasePriority[] = [];
+    const leases = spyOn(providerLeases, "acquireProviderLease").mockImplementation(async (request) => {
+      const turn = await acquire(request);
+      if (turn.lock && request.resource === fixture.resourceId && request.waiter.startsWith("hydrate:")) priorities.push(request.priority);
+      return turn;
+    });
+    try {
+      await deliver(fixture, 2);
+      const [newest, oldest] = await sql<{ id: string; date: string }[]>`SELECT id, internal_date::text AS date
+        FROM mail.message_contents WHERE mailbox_id = ${fixture.mailboxId}::uuid ORDER BY internal_date DESC`;
+      if (!newest || !oldest) throw new Error("priority fixture bodies missing");
+      const work = await hydrationWork.requestMailboxHydration(sql, fixture.mailboxId);
+      await hydrationWork.beginMailboxHydration(work, "previous-arrival");
+      await hydrationWork.finishMailboxHydration(work, true, "previous-arrival", {
+        probe: { retry: false, after: newest, arrivals: {}, deepNext: true },
+      });
+      await hydrationWork.requestMailboxHydration(sql, fixture.mailboxId, { foreground: true });
+      for (const delivery of ["deep", "arrival"]) {
+        const [next] = await sql<hydrationWork.MailboxHydrationWork[]>`SELECT mailbox_id, job_id FROM mail.hydration_work
+          WHERE mailbox_id = ${fixture.mailboxId}::uuid`;
+        if (!next) throw new Error("priority continuation missing");
+        const begun = await hydrationWork.beginMailboxHydration(next, delivery);
+        if (!begun) throw new Error("priority delivery missing");
+        let continuation: { probe?: HydrationProbe; retryBodies?: boolean; foregroundBodies?: boolean } | undefined;
+        await hydrateMessageBatch({
+          input: { mailboxId: fixture.mailboxId, generation: next.job_id, ...begun },
+          heartbeat: noHeartbeat,
+          resubmit: (options) => {
+            if (options?.input && "mailboxId" in options.input) continuation = options.input;
+          },
+        });
+        await hydrationWork.finishMailboxHydration(next, continuation !== undefined, delivery, continuation);
+        if (delivery === "deep") {
+          expect(await hydrationState(oldest.id)).toMatchObject({ hydration_status: "complete" });
+          expect(await hydrationState(newest.id)).toMatchObject({ hydration_status: "envelope" });
+        }
+      }
+      expect(priorities).toEqual(["background", "sync"]);
+      expect(await hydrationState(newest.id)).toMatchObject({ hydration_status: "complete" });
+    } finally {
+      leases.mockRestore();
+      await startHydrationRuntime();
+    }
+  });
+
+  test.each(["batch", "scan budget"] as const)(
+    "an empty foreground arrival cannot promote a later background request after a deep %s",
+    async (continuationKind) => {
+      const fixture = await createSyncedMailbox(`empty-foreground-${continuationKind}`);
+      await stopHydrationRuntime();
+      const acquire = providerLeases.acquireProviderLease;
+      const priorities: ProviderLeasePriority[] = [];
+      const leases = spyOn(providerLeases, "acquireProviderLease").mockImplementation(async (request) => {
+        const turn = await acquire(request);
+        if (turn.lock && request.resource === fixture.resourceId && request.waiter.startsWith("hydrate:"))
+          priorities.push(request.priority);
+        return turn;
+      });
+      try {
+        await deliver(fixture, 2);
+        const [newest, oldest] = await sql<{ id: string }[]>`SELECT id FROM mail.message_contents
+          WHERE mailbox_id = ${fixture.mailboxId}::uuid ORDER BY internal_date DESC`;
+        if (!newest || !oldest) throw new Error("foreground fixture bodies missing");
+        // A command already loaded the arrival; a later background page exposes it again.
+        await sql`UPDATE mail.message_contents SET hydration_status = 'complete' WHERE id = ${newest.id}::uuid`;
+        if (continuationKind === "scan budget") {
+          await sql`UPDATE mail.message_contents SET hydration_attempt = 1,
+            internal_date = '2020-01-01T00:00:00Z'::timestamptz WHERE id = ${oldest.id}::uuid`;
+          await sql`INSERT INTO mail.message_contents (mailbox_id, short_id, subject, internal_date, size_bytes, content_hash, hydration_status)
+            SELECT ${fixture.mailboxId}::uuid, 'E' || lpad(item::text, 5, '0'), 'Unreadable prefix',
+              '2025-12-31T00:00:00Z'::timestamptz - item * interval '1 second', 256,
+              md5(${fixture.mailboxId} || item::text) || md5(item::text), 'envelope' FROM generate_series(1, 6000) item`;
+        }
+        const work = await hydrationWork.requestMailboxHydration(sql, fixture.mailboxId);
+        await hydrationWork.beginMailboxHydration(work, "previous-arrival");
+        await hydrationWork.finishMailboxHydration(work, true, "previous-arrival", {
+          probe: { retry: continuationKind === "scan budget", arrivals: { after: { date: "2019-01-01T00:00:00Z", id: newest.id } } },
+          retryBodies: true,
+          foregroundBodies: true,
+        });
+        const turn = async (label: string) => {
+          const [next] = await sql<hydrationWork.MailboxHydrationWork[]>`SELECT mailbox_id, job_id FROM mail.hydration_work
+            WHERE mailbox_id = ${fixture.mailboxId}::uuid AND job_id IS NOT NULL`;
+          if (!next) throw new Error("foreground continuation missing");
+          const begun = await hydrationWork.beginMailboxHydration(next, label);
+          if (!begun) throw new Error("foreground delivery missing");
+          let continuation: { probe?: HydrationProbe; retryBodies?: boolean; foregroundBodies?: boolean } | undefined;
+          await hydrateMessageBatch({
+            input: { mailboxId: fixture.mailboxId, generation: next.job_id, ...begun },
+            heartbeat: noHeartbeat,
+            resubmit: (options) => {
+              if (options?.input && "mailboxId" in options.input) continuation = options.input;
+            },
+          });
+          await hydrationWork.finishMailboxHydration(next, continuation !== undefined, label, continuation);
+          return continuation;
+        };
+        expect(await turn("empty-arrival-and-deep")).toBeDefined();
+        // Stand in for a backfill page's committed envelope, without incremental foreground intent.
+        await sql`UPDATE mail.message_contents SET hydration_status = 'envelope' WHERE id = ${newest.id}::uuid`;
+        await hydrationWork.requestMailboxHydration(sql, fixture.mailboxId);
+        await turn("background-request");
+        expect(await hydrationState(newest.id)).toMatchObject({ hydration_status: "complete" });
+        expect(priorities).toEqual(continuationKind === "batch" ? ["background", "background"] : ["background"]);
+      } finally {
+        leases.mockRestore();
+        await startHydrationRuntime();
+      }
+    },
+  );
+
+  test.each([false, true])(
+    "a retry batch with pending arrivals consumes only one attempt per body in its pass (provider interruption: %s)",
+    async (providerThrow) => {
+      const fixture = await createSyncedMailbox(`retry-once-with-arrivals-${providerThrow}`);
+      await stopHydrationRuntime();
+      const failedIds: string[] = [];
+      try {
+        await deliver(fixture, 4);
+        const rows = await sql<{ id: string }[]>`UPDATE mail.message_contents SET hydration_status = 'failed', hydration_attempt = 1
+        WHERE mailbox_id = ${fixture.mailboxId}::uuid RETURNING id`;
+        for (const row of rows) {
+          failedIds.push(row.id);
+          broken.add(row.id);
+        }
+        if (providerThrow) disconnectAfterFirst.add(fixture.account);
+        let continuation: { probe?: HydrationProbe; retryBodies?: boolean; foregroundBodies?: boolean } | undefined = {
+          retryBodies: true,
+          probe: { retry: true, arrivals: {}, deepNext: true },
+        };
+        for (let delivery = 0; continuation && delivery < 4; delivery++) {
+          const input = { mailboxId: fixture.mailboxId, ...continuation };
+          continuation = undefined;
+          let result: Awaited<ReturnType<typeof hydrateMessageBatch>> | undefined;
+          let error: unknown;
+          try {
+            result = await hydrateMessageBatch({
+              input,
+              heartbeat: noHeartbeat,
+              resubmit: (options) => {
+                if (options?.input && "mailboxId" in options.input) continuation = options.input;
+              },
+            });
+          } catch (caught) {
+            error = caught;
+          }
+          if (providerThrow && delivery === 0) {
+            expect(error).toMatchObject({ code: "NoConnection" });
+            expect(continuation).toBeDefined();
+          } else if (error) throw error;
+          expect(result?.empty, "Ending a retry batch does not prove the pending backlog empty").not.toBe(true);
+        }
+        expect(continuation).toBeUndefined();
+        const states = await sql<{ hydration_attempt: number }[]>`SELECT hydration_attempt FROM mail.message_contents
+        WHERE mailbox_id = ${fixture.mailboxId}::uuid ORDER BY id`;
+        expect(states.map((row) => row.hydration_attempt).sort()).toEqual(providerThrow ? [1, 1, 1, 2] : [2, 2, 2, 2]);
+      } finally {
+        disconnectAfterFirst.delete(fixture.account);
+        for (const id of failedIds) broken.delete(id);
+        await startHydrationRuntime();
+      }
+    },
+  );
+
+  test.each(["unclaimed", "provider failure"] as const)(
+    "a deep batch with %s still continues its pending arrival without a tick",
+    async (failure) => {
+      const fixture = await createSyncedMailbox(`deep-empty-${failure}`);
+      await stopHydrationRuntime();
+      try {
+        await deliver(fixture, 2);
+        const [newest] = await sql<{ id: string; date: string }[]>`SELECT id, internal_date::text AS date
+        FROM mail.message_contents WHERE mailbox_id = ${fixture.mailboxId}::uuid ORDER BY internal_date DESC`;
+        if (!newest) throw new Error("arrival body missing");
+        const claiming =
+          failure === "unclaimed"
+            ? spyOn(hydration, "hydrateMessageFromSource").mockRejectedValueOnce(
+                Object.assign(new Error("Claim taken by another worker"), { code: "HYDRATION_NOT_CLAIMED" }),
+              )
+            : null;
+        if (failure === "provider failure") unreachable.add(fixture.account);
+        let continuation: { probe?: HydrationProbe; retryBodies?: boolean; foregroundBodies?: boolean } | undefined;
+        let error: unknown;
+        try {
+          await hydrateMessageBatch({
+            input: {
+              mailboxId: fixture.mailboxId,
+              foregroundBodies: true,
+              probe: { retry: false, after: newest, arrivals: {}, deepNext: true },
+            },
+            heartbeat: noHeartbeat,
+            resubmit: (options) => {
+              if (options?.input && "mailboxId" in options.input) continuation = options.input;
+            },
+          });
+        } catch (caught) {
+          error = caught;
+        } finally {
+          claiming?.mockRestore();
+        }
+        if (failure === "provider failure") expect(error).toMatchObject({ code: "NoConnection" });
+        else expect(error).toBeUndefined();
+        if (!continuation) throw new Error("Pending arrival lost after deep batch");
+        await hydrateMessageBatch({ input: { mailboxId: fixture.mailboxId, ...continuation }, heartbeat: noHeartbeat, resubmit: () => {} });
+        expect(await hydrationState(newest.id)).toMatchObject({ hydration_status: "complete" });
+      } finally {
+        unreachable.delete(fixture.account);
+        await startHydrationRuntime();
+      }
+    },
+  );
+
+  test("an exhausted deep retry pass checks arrivals without scanning retries from the top again", async () => {
+    const fixture = await createSyncedMailbox("retry-scan-once");
+    await stopHydrationRuntime();
+    try {
+      await sql`INSERT INTO mail.message_contents (mailbox_id, short_id, subject, internal_date, size_bytes, content_hash, hydration_status)
+        SELECT ${fixture.mailboxId}::uuid, 'S' || lpad(item::text, 5, '0'), 'Unreadable prefix',
+          '2025-12-31T00:00:00Z'::timestamptz - item * interval '1 second', 256,
+          md5(${fixture.mailboxId} || item::text) || md5(item::text), 'envelope' FROM generate_series(1, 600) item`;
+      const meter = await meterSql();
+      try {
+        const statements = await meter.during(async () => {
+          expect(
+            await hydrateMessageBatch({
+              input: {
+                mailboxId: fixture.mailboxId,
+                retryBodies: true,
+                probe: {
+                  retry: true,
+                  after: { date: "2020-01-01T00:00:00Z", id: fixture.mailboxId },
+                  arrivals: {},
+                  deepNext: true,
+                },
+              },
+              heartbeat: noHeartbeat,
+              resubmit: () => {
+                throw new Error("An exhausted pass needs no continuation");
+              },
+            }),
+          ).toEqual({ hydrated: false, empty: true });
+        });
+        // Deep exhaustion + four fresh arrival windows + one exhausted deep boundary.
+        expect(statements).toHaveLength(6);
+      } finally {
+        await meter.close();
+      }
+    } finally {
+      await startHydrationRuntime();
+    }
+  });
+
+  test("distributed folders: a mailbox turn still fills its twenty-body source batch", async () => {
+    const fixture = await createSyncedMailbox("distributed-probe");
+    await stopHydrationRuntime();
+    try {
+      await deliver(fixture, 80);
+      for (let index = 1; index < 4; index++) {
+        const [folder] = await sql<
+          { id: string }[]
+        >`INSERT INTO mail.folders (short_id, remote_resource_id, stable_key, name, discovery_state)
+          VALUES (${newShortId()}, ${fixture.resourceId}::uuid, ${`Distributed:${index}`}, ${`Distributed ${index}`}, 'active') RETURNING id`;
+        if (!folder) throw new Error("distributed folder missing");
+        await sql`INSERT INTO mail.binding_folder_refs (binding_id, folder_id, remote_path, uid_validity, effective_rights)
+          VALUES (${fixture.bindingId}::uuid, ${folder.id}::uuid, ${`Distributed ${index}`}, 10, ARRAY['read']::text[])`;
+        await sql`UPDATE mail.remote_message_refs SET folder_id = ${folder.id}::uuid
+          WHERE folder_id = ${fixture.folderId}::uuid AND mod(uid, 4) = ${index}`;
+      }
+      const before = fetched.length;
+      await hydrateMessageBatch({ input: { mailboxId: fixture.mailboxId }, heartbeat: noHeartbeat, resubmit: () => undefined });
+      expect(fetched.length - before, "four folders share the newest candidates without shrinking the body batch").toBe(20);
+    } finally {
+      await startHydrationRuntime();
+    }
+    await waitFor(async () => (await unhydrated([fixture])) === 0);
+  });
+
+  test("the minute scheduler preserves an active cursor instead of restarting its unreadable prefix", async () => {
+    const fixture = await createSyncedMailbox("cursor-minute-tick");
+    await stopHydrationRuntime();
+    try {
+      await deliver(fixture, 1);
+      const [work] = await sql<hydrationWork.MailboxHydrationWork[]>`SELECT mailbox_id, job_id FROM mail.hydration_work
+        WHERE mailbox_id = ${fixture.mailboxId}::uuid`;
+      if (!work) throw new Error("missing durable generation");
+      await hydrationWork.beginMailboxHydration(work, "fixture");
+      const probe = { retry: false, after: { date: "2026-01-01 10:00:00+00", id: crypto.randomUUID() } };
+      await hydrationWork.finishMailboxHydration(work, true, "fixture", { probe });
+      const before =
+        await sql`SELECT job_id, probe, requested_again_at FROM mail.hydration_work WHERE mailbox_id = ${fixture.mailboxId}::uuid`;
+      await submitDueHydrationWork();
+      expect(
+        await sql`SELECT job_id, probe, requested_again_at FROM mail.hydration_work WHERE mailbox_id = ${fixture.mailboxId}::uuid`,
+      ).toEqual(before);
+      // Actual new work still starts at the top, unlike the timer.
+      await enqueueMailboxHydration(fixture.mailboxId);
+    } finally {
+      await startHydrationRuntime();
+    }
+    await waitFor(async () => (await unhydrated([fixture])) === 0);
   });
 
   test("four occupied provider workers leave the next mailbox queued, then serve it when one place is free", async () => {

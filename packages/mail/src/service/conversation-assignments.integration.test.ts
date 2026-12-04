@@ -4,7 +4,7 @@ import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { MAIL_CONVERSATION_ASSIGNEE_LIMIT, MAIL_CONVERSATION_BATCH_LIMIT } from "../contracts";
 import { newShortId } from "../lib/short-id";
-import { buildActorAssignmentIndex } from "../migrate";
+import { startMailIndexBuilds } from "../migrate";
 import { grantMailboxAccess, requireMailboxAccess, revokeMailboxAccess, withOneAccessRead } from "./access";
 import type { MailRequestContext } from "./auth";
 import {
@@ -821,7 +821,7 @@ suite("mail conversation assignment", () => {
     // the index node, no sequential scan of the events, and about one window of rows read. A read in id order would
     // have to pass all 5,000 first.
     await insertAssignments(writer.id, zed.id, 5_000);
-    expect(["built", "ready"]).toContain(await buildActorAssignmentIndex());
+    await startMailIndexBuilds();
     await sql`ANALYZE mail.activity_events`;
     const [explained] = await sql<{ "QUERY PLAN": [{ Plan: Plan }] }[]>`
       EXPLAIN (ANALYZE, FORMAT JSON) ${dropAssigneeOrderQuery(sql, { mailboxId: dropMailboxId, actor: { kind: "user", id: owner.id } })}

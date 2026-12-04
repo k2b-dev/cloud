@@ -1,0 +1,202 @@
+/* MOCKUP PORT: "Dokument zu Markdown", ported nearly 1:1 from the approved mockup cloud-dev/u2-tools-mockup v1
+   (screen document-markdown: parts.css `.dhead`, tools.css `.split .col .colhead .scroll .src .prose`, taste.css
+   `.mark.m40`). Values map to @k2b/ui tokens where one exists (the shared v1 tokens an app stylesheet may read);
+   the rest keep the mockup's number. Scope: `.dm`, inside the screen's Canvas; it names no @k2b/ui class. */
+
+.dm {
+  container: dm / inline-size;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  color: var(--k2b-text);
+  font-family: var(--k2b-font-sans);
+}
+
+/* ── the file's tinted head (parts.css .dhead, padding 16px 24px as the screen sets it) ── */
+.dm-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 16px 24px;
+  /* the mockup tints the head with 6 % of the app colour; the shared tint for an app surface is its selected tone */
+  background: var(--ui-app-selected);
+  border-bottom: 1px solid var(--k2b-border);
+  flex: none;
+}
+.dm-mark {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  font-size: 21px;
+  color: color-mix(in srgb, var(--c) 88%, #000);
+  background: color-mix(in srgb, var(--c) 16%, var(--k2b-surface));
+}
+.dm .dm-mark > i {
+  font-size: 21px;
+}
+.dm-title {
+  flex: 1;
+  min-width: 0;
+}
+.dm-title h1 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 600;
+  color: var(--k2b-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dm-meta {
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--k2b-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dm-deeds {
+  display: flex;
+  gap: 8px;
+  flex: none;
+}
+
+/* ── the source beside how it reads (tools.css .split, .col, .colhead, .scroll) ── */
+.dm-split {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.dm-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.dm-col + .dm-col {
+  border-left: 1px solid var(--k2b-border);
+}
+.dm-colhead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--k2b-border);
+  flex: none;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--k2b-text-secondary);
+}
+.dm-colhead b {
+  font-weight: 600;
+  color: var(--k2b-text);
+}
+.dm-scroll {
+  flex: 1;
+  overflow: auto;
+}
+
+/* ── the Markdown as written (tools.css .src) ── */
+.dm-src {
+  margin: 0;
+  padding: 20px 24px;
+  font: 12.5px/20px var(--k2b-font-mono);
+  color: var(--k2b-text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.dm-src :where(.dm-h, .dm-q) {
+  font: inherit;
+}
+.dm-src .dm-h {
+  color: var(--k2b-text);
+  font-weight: 600;
+}
+.dm-src .dm-q {
+  color: var(--k2b-text-subtle);
+}
+
+/* ── how it reads (tools.css .prose; the reading text comes from Prose, its type from here) ── */
+.dm-read {
+  padding: 20px 32px;
+  max-width: 720px;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--k2b-text);
+}
+/* Prose sets the blocks 8 px apart in a column of the reading measure; here the mockup's margins and width hold */
+.dm .dm-read > div {
+  gap: 0;
+  max-width: none;
+}
+.dm .dm-read h1 {
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 600;
+  margin: 0 0 10px;
+}
+.dm .dm-read h2 {
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+  margin: 18px 0 6px;
+}
+.dm .dm-read :where(h3, h4) {
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 600;
+  margin: 14px 0 4px;
+}
+.dm .dm-read p {
+  margin: 0 0 10px;
+}
+/* k2b-ui gap: Prose wraps a table in a box that steps 8 px past the text edge; the mockup's table starts on it */
+.dm .dm-read div:has(> table) {
+  margin-inline: 0;
+}
+.dm .dm-read table {
+  width: auto;
+  border-collapse: collapse;
+  font-size: 13px;
+  margin: 6px 0 12px;
+}
+.dm .dm-read td,
+.dm .dm-read th {
+  border-bottom: 1px solid var(--k2b-border);
+  padding: 5px 14px 5px 0;
+  text-align: left;
+}
+.dm .dm-read th {
+  color: var(--k2b-text-subtle);
+  font-weight: 500;
+  font-size: 12px;
+}
+.dm .dm-read tr:last-child > td {
+  border-bottom: 0;
+}
+
+/* ── the phone (tools.css @media 600px): one column, the source only; the copy gives way to the download ── */
+@container dm (max-width: 599px) {
+  .dm-head,
+  .dm-colhead {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .dm-src {
+    padding: 16px;
+  }
+  .dm-copy {
+    display: none;
+  }
+  .dm-col + .dm-col {
+    display: none;
+  }
+}

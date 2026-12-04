@@ -1,6 +1,6 @@
 import { i18n } from "@k2b/stdlib";
 
-/** The words of Mail's v2 pilot that no v1 catalog already has. Provisional with the pilot. */
+/** The words of Mail's v2 that no v1 catalog already has. */
 export const mailV2Messages = i18n.define({
   baseLocale: "en",
   messages: {
@@ -42,11 +42,45 @@ export const mailV2Messages = i18n.define({
       reopen: "Reopen",
       assignedTo: ({ name }: { name: string }) => `Assigned to ${name}`,
       assign: "Assign",
+      needYouToday: "need you today",
+      waitingCount: ({ count }: { count: number }) => (count === 1 ? "1 waits for an answer" : `${count} wait for an answer`),
+      factState: "State",
+      factAssignee: "Assigned",
+      factLinked: "Linked",
+      factTags: "Tags",
+      factReading: "Reading",
+      since: ({ value }: { value: string }) => `since ${value}`,
       toMe: "to me",
       empty: "No messages here",
+      emptyInboxTitle: "Your inbox is empty",
+      emptyInbox: "New messages appear here as soon as they arrive.",
+      emptyAllTitle: "No messages",
+      emptyAll: "Messages of this mailbox appear here as soon as they arrive.",
+      emptyFolderTitle: "This folder is empty",
+      emptyFolder: ({ role }: { role: string }): string =>
+        role === "sent"
+          ? "Messages you send appear here."
+          : role === "archive"
+            ? "Messages you archive appear here."
+            : role === "trash"
+              ? "Messages you delete appear here."
+              : role === "junk"
+                ? "Messages recognised as spam appear here."
+                : "Messages you move here appear here.",
+      emptyView: "Conversations that fit this view appear here.",
+      noResultsFor: ({ query }: { query: string }) => `Nothing found for “${query}”`,
+      noResults: "Nothing found",
+      noResultsQuery: "Check the spelling or search with other words.",
+      noResultsFilter: "No message matches these filters.",
+      listFailedTitle: "Could not be loaded",
       loadMore: "Load more",
+      editNoteTitle: "Edit note",
       cancelDelivery: "Cancel delivery",
       retry: "Try again",
+      sendingIn: ({ seconds }: { seconds: number }) => `Sending in ${seconds} s`,
+      undo: "Undo",
+      nextAttempt: ({ value }: { value: string }) => `next attempt ${value}`,
+      recipientList: ({ label, recipients }: { label: string; recipients: string }) => `${label}: ${recipients}.`,
       draft: "Draft",
       waiting: "Waiting",
       attachments: "Attachments",
@@ -54,6 +88,7 @@ export const mailV2Messages = i18n.define({
       messageText: "Message",
       bodyLoading: "The message is still being fetched from the mailbox.",
       hidden: ({ count }: { count: number }) => `Hidden (${count})`,
+      codeOf: ({ name }: { name: string }) => `Code · ${name}`,
       to: "To",
       from: ({ name }: { name: string }) => `from ${name}`,
       replyTo: ({ name }: { name: string }) => `Reply to ${name}`,
@@ -76,6 +111,15 @@ export const mailV2Messages = i18n.define({
       laterPick: "Date and time …",
       laterPast: "This time has already passed.",
       laterNotApplied: "Not applied",
+      copyAsText: "Copy as text",
+      copied: "Copied",
+      copyTextFailed: "The text did not reach the clipboard. Please try again.",
+      copyFrom: "From",
+      copyTo: "To",
+      copyCc: "Cc",
+      copyDate: "Date",
+      copySubject: "Subject",
+      copyLinkRemoved: "[link removed]",
     },
     de: {
       mailboxes: "Postfächer",
@@ -115,11 +159,45 @@ export const mailV2Messages = i18n.define({
       reopen: "Wieder öffnen",
       assignedTo: ({ name }: { name: string }) => `Zugewiesen an ${name}`,
       assign: "Zuweisen",
+      needYouToday: "brauchen dich heute",
+      waitingCount: ({ count }: { count: number }) => (count === 1 ? "1 wartet auf Antwort" : `${count} warten auf Antwort`),
+      factState: "Stand",
+      factAssignee: "Zuständig",
+      factLinked: "Verknüpft",
+      factTags: "Tags",
+      factReading: "Liest mit",
+      since: ({ value }: { value: string }) => `seit ${value}`,
       toMe: "an mich",
       empty: "Hier sind keine Nachrichten",
+      emptyInboxTitle: "Dein Posteingang ist leer",
+      emptyInbox: "Neue Nachrichten erscheinen hier, sobald sie ankommen.",
+      emptyAllTitle: "Keine Nachrichten",
+      emptyAll: "Nachrichten dieses Postfachs erscheinen hier, sobald sie ankommen.",
+      emptyFolderTitle: "Dieser Ordner ist leer",
+      emptyFolder: ({ role }: { role: string }): string =>
+        role === "sent"
+          ? "Nachrichten, die du sendest, erscheinen hier."
+          : role === "archive"
+            ? "Nachrichten, die du archivierst, erscheinen hier."
+            : role === "trash"
+              ? "Nachrichten, die du löschst, erscheinen hier."
+              : role === "junk"
+                ? "Nachrichten, die als Spam erkannt werden, erscheinen hier."
+                : "Nachrichten, die du hierher verschiebst, erscheinen hier.",
+      emptyView: "Unterhaltungen, die zu dieser Ansicht passen, erscheinen hier.",
+      noResultsFor: ({ query }: { query: string }) => `Nichts gefunden für „${query}“`,
+      noResults: "Nichts gefunden",
+      noResultsQuery: "Prüf die Schreibweise oder such mit anderen Wörtern.",
+      noResultsFilter: "Keine Nachricht passt zu diesen Filtern.",
+      listFailedTitle: "Konnte nicht geladen werden",
       loadMore: "Weitere laden",
+      editNoteTitle: "Notiz bearbeiten",
       cancelDelivery: "Zustellung abbrechen",
       retry: "Erneut versuchen",
+      sendingIn: ({ seconds }: { seconds: number }) => `Wird in ${seconds} s gesendet`,
+      undo: "Rückgängig",
+      nextAttempt: ({ value }: { value: string }) => `nächster Versuch ${value}`,
+      recipientList: ({ label, recipients }: { label: string; recipients: string }) => `${label}: ${recipients}.`,
       draft: "Entwurf",
       waiting: "Wartet",
       attachments: "Anhänge",
@@ -127,6 +205,7 @@ export const mailV2Messages = i18n.define({
       messageText: "Nachricht",
       bodyLoading: "Die Nachricht wird noch aus dem Postfach geholt.",
       hidden: ({ count }: { count: number }) => `Ausgeblendet (${count})`,
+      codeOf: ({ name }: { name: string }) => `Code · ${name}`,
       to: "An",
       from: ({ name }: { name: string }) => `von ${name}`,
       replyTo: ({ name }: { name: string }) => `Antwort an ${name}`,
@@ -149,6 +228,15 @@ export const mailV2Messages = i18n.define({
       laterPick: "Datum und Uhrzeit …",
       laterPast: "Dieser Zeitpunkt ist schon vorbei.",
       laterNotApplied: "Nicht übernommen",
+      copyAsText: "Als Text kopieren",
+      copied: "Kopiert",
+      copyTextFailed: "Der Text kam nicht in die Zwischenablage. Bitte noch einmal versuchen.",
+      copyFrom: "Von",
+      copyTo: "An",
+      copyCc: "Cc",
+      copyDate: "Datum",
+      copySubject: "Betreff",
+      copyLinkRemoved: "[Link entfernt]",
     },
   },
 });

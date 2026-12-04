@@ -174,9 +174,9 @@ permissions and schedules. The checker compares that graph with the modules
 loaded by the bundler and rejects a mismatch with `code_import_elided`. If this
 occurs, inspect the imports and retry the check. The bundle verifies the registered schedules against the manifest after loading.
 
-Files ending in `.tsx` build [Code pages](/en/docs/platform/code-sdk#return-a-page)
-with the SDK's `jsx` factory and page blocks; a misplaced block part reports
-`code_page_child`. Workerd-compatible web types remain visible, but they grant no outbound
+[Code pages](/en/docs/platform/code-sdk#return-a-page) are HTML made with the
+SDK's `html` tag; a route whose handler returns one is recorded as a page.
+Workerd-compatible web types remain visible, but they grant no outbound
 network access. Use the SDK's authorized bridge operations for external effects.
 
 ## Use the Core runner host

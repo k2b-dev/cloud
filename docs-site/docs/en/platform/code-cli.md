@@ -55,8 +55,9 @@ build output at the project root, and hidden folders. Nested TypeScript
 source directories such as `lib/test/` remain source. The checker accepts
 `.ts` and `.tsx` source files.
 
-`sdk pull` refreshes the generated SDK and TypeScript configuration. Import
-only `@sdk` from Code. The binding check uses current server SDK metadata,
+`sdk pull` refreshes the generated SDK and TypeScript configuration. Code may
+import `@sdk`, its own source files, and the platform's
+[stdlib entries](/en/docs/platform/code-sdk#standard-library). The binding check uses current server SDK metadata,
 even when local generated files are stale.
 
 ## Read the operation list
@@ -202,7 +203,7 @@ a missing default `./code` also returns an empty list.
 Duplicate local Code IDs, linked paths, unavailable Code, and unreadable files
 fail visibly. Status does not update files or advance local bases.
 
-## Inspect runs and pause execution
+## Inspect runs and pause automations
 
 ```sh
 cld code runs ./code/example/box_1234 --limit 20 --json
@@ -222,8 +223,10 @@ from `contents.content.nextOffset` to continue the text. See
 
 Pause and resume require `--yes` and the same execution-editor authority as
 the Code surface. Phone sessions cannot change execution authority. A version
-must already be active; resume rechecks its approval and is refused in CI. Pause stops new admissions;
-missed events are not replayed. Pending newer versions remain pending.
+must already be active; resume rechecks its approval and is refused in CI.
+Manual pause stops automations. Pages and routes remain reachable and may
+read and write under the existing checks. Policy pauses and revoked versions
+still stop pages. Missed events are not replayed. Pending newer versions remain pending.
 
 ## Read and replace policy
 

@@ -203,6 +203,9 @@ suite("large mailbox fixture persistence", () => {
     };
     // warm counts, as a person meets them after the first visit
     expect((await getConversationViewCounts({ context, mailboxId: id, cached: true })).ok).toBe(true);
+    // and the caches the page reads (settings), as every visit after the first finds them; this process's Valkey starts
+    // empty, so the pin no longer leans on what other test files cached (#4629)
+    await page();
     const meter = await meterSql();
     try {
       let shown: Awaited<ReturnType<typeof page>> | undefined;

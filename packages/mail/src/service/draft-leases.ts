@@ -52,6 +52,11 @@ const stateMutex = lazySync((sync) =>
   }),
 );
 
+/** Prepare request locks while startup still owns resource provisioning. */
+export const prepareDraftLeaseLocks = async (): Promise<void> => {
+  await Promise.all([leaseMutex().ready(), stateMutex().ready()]);
+};
+
 const leaseError = (code: DraftLeaseErrorCode, message: string): Result<never> => fail({ code, message, status: 409 });
 
 const withLeaseState = async <T>(draftId: string, operation: () => Promise<Result<T>>): Promise<Result<T>> => {
@@ -269,7 +274,9 @@ export const requireDraftLeaseAvailable = async (params: {
   const [mode] = await sql<{ edit_mode: "lock" | "shared" }[]>`
     SELECT edit_mode FROM mail.drafts WHERE id = ${params.draftId}::uuid AND mailbox_id = ${params.mailboxId}::uuid
   `;
-  if (mode?.edit_mode === "shared") return ok();
+  // a draft that is not in this mailbox is none here: no lease, no holder's name (fails closed)
+  if (!mode) return fail(err.notFound("Draft"));
+  if (mode.edit_mode === "shared") return ok();
   const holder = holderFromContext(params.context);
   try {
     // This gate observes the lease; it does not acquire or change it. Concurrent upload preparations must not

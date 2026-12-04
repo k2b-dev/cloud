@@ -67,6 +67,8 @@ describe("desktop Spotlight placement", () => {
       },
       setDismissHandler: () => {},
       requestDismiss: async () => {},
+      focusReady: () => {},
+      focusPending: () => {},
     };
     const pointer = (type: string, x: number, y: number, pointerType = "mouse") => {
       const event = Object.assign(new MouseEvent(type, { button: 0, clientX: x, clientY: y, bubbles: true }), {

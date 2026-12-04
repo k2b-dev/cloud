@@ -182,7 +182,7 @@ describe("the account list inside the Cloud shell", () => {
         const page = await open(address, width);
         try {
           // the shell frame: the icon rail on a desk, the tinted page behind the workspace
-          if (width > 600) expect(await page.locator(".layout-rail").isVisible()).toBe(true);
+          if (width > 600) await page.locator(".layout-rail").waitFor({ state: "visible" });
           expect(await page.locator("[data-status-row]").first().textContent()).toContain(
             `${fixtureSummary(FIXTURE_ACCOUNTS).signedInToday} Anmeldungen heute`,
           );

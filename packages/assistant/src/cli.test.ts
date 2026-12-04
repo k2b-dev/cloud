@@ -88,6 +88,32 @@ test("CLI reports malformed stream payloads instead of reconnecting forever", as
   ).rejects.toBeInstanceOf(SyntaxError);
 });
 
+for (const failure of [
+  Object.assign(new Error("Maintenance"), { exitCode: 75 }),
+  new DOMException("Refresh timed out", "TimeoutError"),
+  new Error("Legacy host refresh failure"),
+])
+  test(`CLI reconnect retries ${failure.name}: ${failure.message}`, async () => {
+    let connections = 0;
+    const { ctx } = createContext([], async () => {
+      if (++connections === 1) throw failure;
+      return sse({ type: "turn_finished", turnId: "turn-1", status: "completed", error: null });
+    });
+    expect(await streamAssistantTurn({ ctx, conversationId: "chat-1", turnId: "turn-1" })).toMatchObject({ status: "completed" });
+    expect(connections).toBe(2);
+  });
+
+test("CLI reconnect surfaces a typed sign-in failure", async () => {
+  let connections = 0;
+  const failure = Object.assign(new Error("Sign in again"), { code: "cloud_cli_auth_required" });
+  const { ctx } = createContext([], async () => {
+    if (++connections === 1) throw failure;
+    return sse({ type: "turn_finished", turnId: "turn-1", status: "completed", error: null });
+  });
+  await expect(streamAssistantTurn({ ctx, conversationId: "chat-1", turnId: "turn-1" })).rejects.toBe(failure);
+  expect(connections).toBe(1);
+});
+
 test("CLI preserves the latest failed turn status when its completion event was lost", async () => {
   const { ctx } = createContext([], async () => {
     throw new Error("Unexpected reconnect");
@@ -161,6 +187,8 @@ const LOCAL_CLIENT_TOOL_IDS = ["local_bash", ...AI_LOCAL_TOOL_NAMES.filter((name
 const inEmptyFolders = async <T>(run: () => Promise<T>): Promise<T> => {
   const folder = await realpath(await mkdtemp(join(tmpdir(), "assistant-cli-")));
   const cwd = process.cwd();
+  const previousState = process.env.XDG_STATE_HOME;
+  process.env.XDG_STATE_HOME = folder;
   const home = spyOn(os, "homedir").mockReturnValue(folder);
   process.chdir(folder);
   try {
@@ -168,6 +196,8 @@ const inEmptyFolders = async <T>(run: () => Promise<T>): Promise<T> => {
   } finally {
     process.chdir(cwd);
     home.mockRestore();
+    if (previousState === undefined) delete process.env.XDG_STATE_HOME;
+    else process.env.XDG_STATE_HOME = previousState;
     await rm(folder, { recursive: true, force: true });
   }
 };
@@ -578,22 +608,75 @@ describe("assistant CLI", () => {
         memoryEnabled: body && typeof body === "object" && "memoryEnabled" in body ? body.memoryEnabled : true,
         memoryLearningEnabled: body && typeof body === "object" && "memoryLearningEnabled" in body ? body.memoryLearningEnabled : false,
         selection: null,
+        about: { name: "", role: "", answerStyle: null },
       });
     };
 
     const status = createContext(["personalization", "status"], fetcher, "json");
     expect(await assistantCli.run(status.ctx)).toBeUndefined();
-    expect(JSON.parse(status.stdout.join(""))).toEqual({ memoryEnabled: true, memoryLearningEnabled: false });
+    expect(JSON.parse(status.stdout.join(""))).toEqual({
+      memoryEnabled: true,
+      memoryLearningEnabled: false,
+      about: { name: "", role: "", answerStyle: null },
+    });
 
     const configure = createContext(["personalization", "configure"], fetcher, "json");
     configure.ctx.flags.use = "off";
     configure.ctx.flags.learning = "on";
     expect(await assistantCli.run(configure.ctx)).toBeUndefined();
-    expect(JSON.parse(configure.stdout.join(""))).toEqual({ memoryEnabled: false, memoryLearningEnabled: true });
+    expect(JSON.parse(configure.stdout.join(""))).toEqual({
+      memoryEnabled: false,
+      memoryLearningEnabled: true,
+      about: { name: "", role: "", answerStyle: null },
+    });
     expect(requests).toEqual([
       { method: "GET", body: null },
       { method: "PUT", body: { memoryEnabled: false, memoryLearningEnabled: true } },
     ]);
+  });
+
+  test("tells Assistant about the person: sends only the given fields and shows them", async () => {
+    const requests: unknown[] = [];
+    let about = { name: "Mira", role: "Runs the books\nfor two shops", answerStyle: "detailed" as string | null };
+    const fetcher: CloudCliContext["fetch"] = async (_path, init) => {
+      const body = init?.body ? JSON.parse(String(init.body)) : null;
+      requests.push(body);
+      if (body?.about) about = { ...about, ...body.about };
+      return json({
+        userId: "22222222-2222-4222-8222-222222222222",
+        memoryEnabled: true,
+        memoryLearningEnabled: true,
+        selection: null,
+        about,
+      });
+    };
+
+    const status = createContext(["personalization", "status"], fetcher);
+    expect(await assistantCli.run(status.ctx)).toBeUndefined();
+    const shown = status.stdout.join("");
+    expect(shown).toContain("Name\tMira");
+    expect(shown).toContain("Role\tRuns the books for two shops");
+    expect(shown).toContain("Answer style\tdetailed");
+
+    const rename = createContext(["personalization", "configure"], fetcher, "json");
+    rename.ctx.flags.name = "Mira Solberg";
+    rename.ctx.flags["answer-style"] = "none";
+    expect(await assistantCli.run(rename.ctx)).toBeUndefined();
+    expect(JSON.parse(rename.stdout.join("")).about).toEqual({
+      name: "Mira Solberg",
+      role: "Runs the books\nfor two shops",
+      answerStyle: null,
+    });
+
+    const clear = createContext(["personalization", "configure"], fetcher, "json");
+    clear.ctx.flags.role = "";
+    expect(await assistantCli.run(clear.ctx)).toBeUndefined();
+
+    // A field left out is never sent, so the server keeps it; "" and none clear.
+    expect(requests).toEqual([null, { about: { name: "Mira Solberg", answerStyle: null } }, { about: { role: "" } }]);
+
+    const nothing = createContext(["personalization", "configure"], fetcher);
+    await expect(assistantCli.run(nothing.ctx)).rejects.toThrow("Supply --use, --learning, --name, --role, or --answer-style.");
   });
 
   test("creates a chat and writes only streamed assistant text to stdout", async () => {

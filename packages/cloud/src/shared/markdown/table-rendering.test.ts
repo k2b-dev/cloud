@@ -58,33 +58,4 @@ describe("markdown tables", () => {
     expect(cell).toContain("overflow-wrap: break-word");
     expect(cell).not.toContain("overflow-wrap: anywhere");
   });
-
-  test("keeps help table emphasis and paint on structural rows", () => {
-    const styles = readFileSync(resolve(import.meta.dir, "../../styles/effects.css"), "utf8");
-
-    const helpWrap = styles.slice(
-      styles.indexOf(".help-document .md-table-wrap {"),
-      styles.indexOf(".help-document .md-table-wrap > .md-table"),
-    );
-    // The shared `overflow: clip` applies: a scroll box would let scrolling a cell into view shift the table.
-    expect(helpWrap).toContain("margin-block");
-    expect(helpWrap).not.toContain("overflow");
-    expect(styles).toContain(".help-document .md-table-wrap > .md-table");
-    expect(styles).toContain("border-collapse: separate");
-    expect(styles).toContain("border-spacing: 0");
-    expect(styles).toContain(`.help-document .md-table :is(th, td) {
-  min-width: 0;
-  height: auto;
-  padding: 0;
-}`);
-    expect(styles).toContain("overflow-wrap: break-word");
-    expect(styles).toContain("word-break: normal");
-    // The header has no fill; a stronger line under it marks the header.
-    expect(styles).not.toContain(".help-document .md-table thead {");
-    expect(styles).toContain(".help-document .md-table tbody tr:not(.md-table-total-row):hover");
-    expect(styles).toContain(".help-document .md-table tbody tr:not(.md-table-total-row) .md-table-cell :where(strong)");
-    expect(styles).not.toContain(".help-document .md-table thead .md-table-cell {\n  background:");
-    expect(styles).not.toContain(".help-document .md-table tbody tr:nth-child(even)");
-    expect(styles).not.toContain(".help-document .md-table td:first-child .md-table-cell");
-  });
 });

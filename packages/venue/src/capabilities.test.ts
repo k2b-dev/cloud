@@ -108,6 +108,7 @@ describe("Venue capabilities", () => {
       "feedback.summary",
       "shift.list",
       "shift.read",
+      "today",
       "venue.list",
       "venue.read",
       "venue.search",
@@ -154,7 +155,7 @@ describe("Venue capabilities", () => {
       ...(venueCapabilities.queries as unknown as Readonly<Record<string, CapabilityQueryDefinition>>),
       ...(venueCapabilities.actions as unknown as Readonly<Record<string, CapabilityActionDefinition>>),
     };
-    expect([...Object.keys(idInputs), "venue.list", "venue.search"].sort()).toEqual(Object.keys(operations).sort());
+    expect([...Object.keys(idInputs), "today", "venue.list", "venue.search"].sort()).toEqual(Object.keys(operations).sort());
     for (const [localId, input] of Object.entries(idInputs)) {
       const schema = operations[localId]!.input;
       expect({ localId, success: schema.safeParse(input).success }).toEqual({ localId, success: true });
@@ -743,6 +744,7 @@ test("a Code account may read a public Venue but no non-public Venue without its
     activeWindowLabel: null,
     upcomingOpenings: [],
     upcomingExceptions: [],
+    now: { date: "2026-08-11", state: "closed", until: null, today: [], tomorrow: [], next: null, exception: null, regular: [] },
     openingRules: [],
     sections: [],
   });

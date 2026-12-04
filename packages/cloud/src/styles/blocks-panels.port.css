@@ -1,0 +1,176 @@
+/* PORT of two approved mockups: the capability UI catalogue of cloud-dev/v2-assistant-panel-tabs v24 (katalog.html:
+   `.stats`/`.st1` and `.b`/`.dl2`, for a conversation and an approval) and the search preview of
+   cloud-dev/v2-global-search v9 (`.stats`, `.pn`, `dl.det`). Key figures stand in one framed strip everywhere; a
+   `Detail` is a framed panel, lined in the search preview and spaced by its rows in a conversation. Values map to
+   @k2b/ui v2 tokens and the type roles (the card radius, as v24 maps it); the mockups' own numbers stay where v2 has
+   none: 12/14 px cell padding, a 20 px sign chip with 6 px corners, 7/14 px lined rows with a 132 px label column
+   (104 px in a narrow place). Unlike v9, a row's line runs from frame to frame, as v2 lines reach the edges of their
+   column. It only reads tokens and never names a v2 class. Scope: `.cb-panels`. */
+
+.cb-panels {
+  min-width: 0;
+  color: var(--k2-text);
+  font: var(--k2-t-row);
+}
+.cb-panels :where(dl, dd, h4) {
+  margin: 0;
+}
+
+/* Key figures: one frame, a hairline between the figures, as many columns as fit at 140 px each */
+.cb-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  border: var(--k2-hairline);
+  border-radius: var(--k2-r-card);
+  overflow: hidden;
+  background: var(--k2-surface);
+}
+.cb-stat {
+  min-width: 0;
+  padding: 12px 14px;
+  border-left: 1px solid var(--k2-line-subtle);
+}
+.cb-stat:first-child {
+  border-left: 0;
+}
+.cb-stat .l {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+/* a figure's sign on a chip tinted in the colour of its state */
+.cb-stat .chip {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--k2-n500);
+  background: var(--k2-n100);
+}
+.cb-stat .chip[data-tone="blue"] {
+  color: var(--k2-blue-ink);
+  background: var(--k2-blue-tint);
+}
+.cb-stat .chip[data-tone="ok"] {
+  color: var(--k2-ok);
+  background: var(--k2-ok-tint);
+}
+.cb-stat .chip[data-tone="warn"] {
+  color: var(--k2-warn-ink);
+  background: var(--k2-warn-tint);
+}
+.cb-stat .chip[data-tone="bad"] {
+  color: var(--k2-bad);
+  background: var(--k2-bad-tint);
+}
+.cb-stat .v {
+  margin-top: 4px;
+  font: var(--k2-t-lead);
+  overflow-wrap: anywhere;
+}
+.cb-stat .o {
+  margin-top: 1px;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.cb-stat .t {
+  margin-top: 6px;
+}
+.cb-stat [data-state="warn"] {
+  color: var(--k2-warn-ink);
+}
+.cb-stat [data-state="bad"] {
+  color: var(--k2-bad);
+}
+.cb-stat [data-state="ok"] {
+  color: var(--k2-ok);
+}
+
+/* Details: a framed panel with its title, the label column and a hairline between the rows */
+.cb-pn {
+  container-type: inline-size;
+  border: var(--k2-hairline);
+  border-radius: var(--k2-r-card);
+  overflow: hidden;
+  background: var(--k2-surface);
+}
+.cb-pn .ph {
+  padding: 10px 14px 4px;
+  font: var(--k2-t-row);
+  font-weight: 600;
+  color: var(--k2-text-2);
+}
+/* v2 lines reach the edges of their column: the row carries the inset, so its line runs from frame to frame */
+.cb-det {
+  padding-bottom: 6px;
+}
+.cb-det > div {
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1fr);
+  gap: 12px;
+  padding: 7px 14px;
+  border-top: 1px solid var(--k2-line-subtle);
+}
+.cb-det > div:first-child {
+  border-top: 0;
+}
+/* a long label breaks between its syllables in the page's language, never mid-syllable */
+.cb-det dt {
+  color: var(--k2-subtle);
+  hyphens: auto;
+  overflow-wrap: break-word;
+}
+.cb-det dd {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.cb-det dd[data-number] {
+  font-variant-numeric: tabular-nums;
+}
+.cb-det s {
+  margin-right: 6px;
+  color: var(--k2-subtle);
+}
+@container (max-width: 420px) {
+  .cb-det > div {
+    grid-template-columns: 104px minmax(0, 1fr);
+  }
+}
+
+/* The words "before:" for assistive technology only */
+.cb-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A conversation and an approval (v24): the title in the body role, rows spaced by their 32 px height without lines, a
+   label column of 80 to 160 px, and an earlier value named quietly after the new one */
+.cb-pn:not([data-host="preview"]) .ph {
+  font: var(--k2-t-body);
+  font-weight: 600;
+  color: var(--k2-text);
+}
+.cb-pn:not([data-host="preview"]) .cb-det > div {
+  grid-template-columns: minmax(80px, 160px) minmax(0, 1fr);
+  min-height: 32px;
+  padding: 6px 14px;
+  border-top: 0;
+}
+.cb-pn:not([data-host="preview"]) .cb-det dt {
+  padding-top: 2px;
+  font: var(--k2-t-meta);
+}
+.cb-det small {
+  margin-left: 6px;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}

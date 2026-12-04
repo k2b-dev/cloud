@@ -60,7 +60,13 @@ export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
     const existing = new Set(props.existing?.map(principalKey));
     const items: LookupItem[] = [];
     const results = new Map<string, PickedPrincipal>();
-    for (const entry of entries) {
+    // As in the v1 picker: a search lists only what it finds, so "everyone" does not answer a name nobody matched.
+    const typed = query.trim().toLowerCase();
+    const answers = (entry: PrincipalSearchEntry) =>
+      typed.length < 2 ||
+      (entry.principal.type !== "authenticated" && entry.principal.type !== "public") ||
+      entry.label.toLowerCase().includes(typed);
+    for (const entry of entries.filter(answers)) {
       const key = principalKey(entry.principal);
       results.set(key, {
         principal: entry.principal,
@@ -85,7 +91,8 @@ export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
   const remove = (picked: PickedPrincipal) =>
     props.onChange(props.value.filter((other) => principalKey(other.principal) !== principalKey(picked.principal)));
   return (
-    <Inline>
+    // the chips and the add button wrap in a narrow field rather than run past its edge
+    <Inline wrap>
       <For each={props.value}>
         {(picked) => (
           <Show when={!props.disabled} fallback={<Chip>{picked.display.displayName}</Chip>}>
@@ -102,7 +109,17 @@ export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
           icon={props.single && props.value.length > 0 ? "pencil" : "plus"}
           open={open()}
           onOpenChange={setOpen}
-          content={<Lookup label={props.label} value={keys()} onChange={pick} load={load} known={props.value.map(pickedItem)} limit={10} />}
+          content={
+            <Lookup
+              label={props.label}
+              single={props.single}
+              value={keys()}
+              onChange={pick}
+              load={load}
+              known={props.value.map(pickedItem)}
+              limit={10}
+            />
+          }
         >
           {props.single ? (props.value.length > 0 ? t().change : props.label) : t().add}
         </Popover>

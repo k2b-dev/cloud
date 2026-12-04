@@ -240,3 +240,4 @@ they can manage the resource; see
 | `createKey(input)` | Create a key and return its metadata plus the raw token |
 | `revokeKey(id)` | Revoke one key |
 | `title` / `description` | Optional resource-specific copy |
+| `id` | Optional anchor on the section for `#id` links; only in `@k2b/cloud/access/v2` |

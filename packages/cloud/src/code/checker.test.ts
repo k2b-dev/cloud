@@ -17,6 +17,7 @@ import {
 import { readCodeCheckLimits } from "../../../core/src/code/runner-jobs";
 import { CODE_SETTINGS, codeSettings } from "../../../core/src/code/settings";
 import { mailCapabilities } from "../../../mail/src/capabilities";
+import { buildCodeStdlib, codeStdlibDeclarationNames } from "../../scripts/code-check-stdlib";
 import { capabilityHash } from "../_internal/capability-schemas";
 import { compileCapabilityManifest } from "../capabilities/testing";
 import type { CloudCliContext } from "../cli";
@@ -25,7 +26,6 @@ import { type CodeCheckHost, checkCode } from "./checker";
 import { CODE_CHECK_LIMITS, type CodeCheckRequest, CodeVersionManifestSchema } from "./checker-contract";
 import { fileImportManifest } from "./file-ref.test-fixture";
 import { generateCodeSdk } from "./generator";
-import { validateCodePage } from "./page-contract";
 import { sdkFixture } from "./sdk.test-fixture";
 import type { CodeSdkInvocation } from "./types";
 
@@ -52,12 +52,15 @@ beforeAll(async () => {
     ),
     worker: resolve(import.meta.dir, "../../scripts/code-check-worker.ts"),
     bun: process.execPath,
+    stdlib: join(directory, "image/code-stdlib"),
   };
   const image = join(directory, "image");
   await mkdir(join(image, "node_modules/@typescript"), { recursive: true });
+  await buildCodeStdlib(host.stdlib!);
   for (const [entry, outfile] of [
     ["code-check.ts", "checker.js"],
     ["code-check-worker.ts", "check-worker.js"],
+    ["code-check-analysis.ts", "check-analysis.js"],
   ]) {
     const built = await Bun.build({
       entrypoints: [resolve(import.meta.dir, "../../scripts", entry!)],
@@ -99,6 +102,134 @@ const check = (source: string, extra: Partial<CodeCheckRequest> = {}) =>
   checkCode({ ...base, entry: "code.ts", files: { "code.ts": source }, ...extra }, host);
 const schedule = (body: string) =>
   `import { app, owner, work_shop } from "@sdk";\napp.schedule({ cron: "0 8 * * 1", name: "weekly" }, async () => {\n${body}\n});\nexport default app;`;
+
+test("stdlib declaration staging rejects different sources for the same peer name", () => {
+  const files = ["/image/types/index.d.ts", "/image/node_modules/zod/index.d.ts", "/image/node_modules/zod/v4/core.d.ts"];
+  expect([...codeStdlibDeclarationNames(files, "/image/types").values()]).toEqual([
+    "index.d.ts",
+    "peers/zod/index.d.ts",
+    "peers/zod/v4/core.d.ts",
+  ]);
+  expect(() => codeStdlibDeclarationNames([...files, "/other/node_modules/zod/v3/schema.d.ts"], "/image/types")).toThrow(
+    "Conflicting library peer zod",
+  );
+  expect(() =>
+    codeStdlibDeclarationNames(["/one/node_modules/@scope/peer/a.d.ts", "/two/node_modules/@scope/peer/b.d.ts"], "/image/types"),
+  ).toThrow("Conflicting library peer @scope/peer");
+});
+
+test("the platform stdlib root is typed, bundled deterministically and charged to the bundle budget", async () => {
+  const source = `import { app } from "@sdk";
+import { money, decimal, encoding, dates } from "@k2b/stdlib";
+app.get("/", c => c.json({
+  tax: money.taxFromNet(money.fromMinor(10000, "EUR"), { percent: "19", rounding: "half-up" }),
+  exact: decimal.toDecimal(decimal.fromDecimal("1.005"), { scale: 2, rounding: "half-up" }),
+  bytes: encoding.toHex(new Uint8Array([0, 255])),
+  day: dates.formatDate("2030-01-02", { locale: "en", timeZone: "UTC" }),
+}));
+export default app;`;
+  const sdk = generateCodeSdk([], { mode: "personal" });
+  const first = await check(source, { sdk });
+  if (!first.ok) throw new Error(JSON.stringify(first.diagnostics));
+  const second = await check(source, { sdk });
+  if (!second.ok) throw new Error(JSON.stringify(second.diagnostics));
+  expect(second.bundle).toBe(first.bundle);
+  expect(second.manifest.hashes).toEqual(first.manifest.hashes);
+  expect(first.manifest.permissions).toEqual([]);
+  expect(first.bundle).not.toContain('from "@k2b/stdlib"');
+  expect(Buffer.byteLength(first.bundle)).toBeLessThan(CODE_CHECK_LIMITS.bundleBytes);
+  console.log(`Code stdlib root: ${Buffer.byteLength(first.bundle)} bundled bytes`);
+  const checked = await import(`data:text/javascript;base64,${Buffer.from(first.bundle).toString("base64")}`);
+  const response = await checked["route:GET:/"](
+    { codeId: "stdlib-test", method: "GET", path: "/", query: "", params: {}, contentType: "text/plain", body: "", user: null },
+    {
+      call: async () => {
+        throw new Error("Pure stdlib must not call the bridge");
+      },
+    },
+  );
+  expect(JSON.parse(response.body)).toMatchObject({ tax: { tax: { amount: 1900, currency: "EUR" } }, exact: "1.01", bytes: "00ff" });
+  expect(await check(source, { sdk, limits: { ...CODE_CHECK_LIMITS, bundleBytes: Buffer.byteLength(first.bundle) - 1 } })).toMatchObject({
+    ok: false,
+    diagnostics: [{ code: "code_bundle_limit" }],
+  });
+}, 60_000);
+
+test("stdlib finance runs with root money and includes the platform peer versions", async () => {
+  const sdk = generateCodeSdk([], { mode: "personal" });
+  const source = `import { app } from "@sdk";
+import { money } from "@k2b/stdlib";
+import { einvoice } from "@k2b/stdlib/finance";
+app.get("/", c => c.json({
+  tax: money.taxFromNet(money.fromMinor(10000, "EUR"), { percent: "19", rounding: "half-up" }),
+  invoice: einvoice.calculate([{ id: "1", name: "Service", quantity: "1", unitCode: "C62", unitPrice: "100.00", taxRate: "19" }]),
+})); export default app;`;
+  const first = await check(source, { sdk });
+  if (!first.ok) throw new Error(JSON.stringify(first.diagnostics));
+  const second = await check(source, { sdk });
+  if (!second.ok) throw new Error(JSON.stringify(second.diagnostics));
+  expect(second.bundle).toBe(first.bundle);
+  expect(second.manifest.hashes).toEqual(first.manifest.hashes);
+  const checked = await import(`data:text/javascript;base64,${Buffer.from(first.bundle).toString("base64")}`);
+  const response = await checked["route:GET:/"](
+    { codeId: "stdlib-test", method: "GET", path: "/", query: "", params: {}, contentType: "text/plain", body: "", user: null },
+    {
+      call: async () => {
+        throw new Error("No bridge expected");
+      },
+    },
+  );
+  expect(JSON.parse(response.body)).toMatchObject({
+    tax: { tax: { amount: 1900, currency: "EUR" } },
+    invoice: { ok: true, data: { netAmount: "100.00", taxAmount: "19.00", grossAmount: "119.00" } },
+  });
+  console.log(`Code stdlib with finance: ${Buffer.byteLength(first.bundle)} bundled bytes`);
+  // Measured on 2026-12-04. Library/SDK growth must be reviewed against the existing 1 MiB budget.
+  expect(Buffer.byteLength(first.bundle)).toBeLessThanOrEqual(968498);
+  const oversized = await check(source, { sdk, limits: { ...CODE_CHECK_LIMITS, bundleBytes: Buffer.byteLength(first.bundle) - 1 } });
+  expect(oversized.ok).toBe(false);
+  if (oversized.ok) throw new Error("Expected bundle limit refusal");
+  expect(oversized.diagnostics[0]).toMatchObject({ code: "code_bundle_limit" });
+  expect(oversized.diagnostics[0]?.message).toContain(`${Buffer.byteLength(first.bundle)} bytes`);
+  expect(oversized.diagnostics[0]?.message).toContain(`${Buffer.byteLength(first.bundle) - 1} bytes`);
+  expect(oversized.diagnostics[0]?.message).toContain("@k2b/stdlib/finance:");
+  expect(oversized.diagnostics[0]?.message).toContain("Remove unused imports or split");
+  console.log(oversized.diagnostics[0]?.message);
+}, 60_000);
+
+test("stdlib declarations reject wrong argument types and missing exports", async () => {
+  const sdk = generateCodeSdk([], { mode: "personal" });
+  const invalid = await check(
+    'import { app } from "@sdk"; import { money } from "@k2b/stdlib"; app.get("/", c => c.json(money.fromMinor("100", "EUR"))); export default app;',
+    { sdk },
+  );
+  expect(invalid).toMatchObject({ ok: false, diagnostics: expect.arrayContaining([expect.objectContaining({ code: "TS2345" })]) });
+  const missing = await check(
+    'import { app } from "@sdk"; import { einvoice } from "@k2b/stdlib"; app.get("/", c => c.json(einvoice)); export default app;',
+    { sdk },
+  );
+  expect(missing).toMatchObject({ ok: false });
+});
+
+// Every case starts a real isolated checker. Keep each in Bun's ordinary per-test budget.
+test.each(["browser", "solid", "bun", "finance/validate", "qr", "src/index"])(
+  "stdlib subpath @k2b/stdlib/%s remains forbidden",
+  async (suffix) => {
+    const result = await check(
+      `import { app } from "@sdk"; import * as forbidden from "@k2b/stdlib/${suffix}"; app.get("/", c => c.json(forbidden)); export default app;`,
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      diagnostics: expect.arrayContaining([expect.objectContaining({ code: "code_import_forbidden" })]),
+    });
+  },
+);
+
+test("dynamic stdlib imports remain forbidden", async () => {
+  expect(
+    await check('import { app } from "@sdk"; app.get("/", async c => c.json(await import("@k2b/stdlib"))); export default app;'),
+  ).toMatchObject({ ok: false, diagnostics: expect.arrayContaining([expect.objectContaining({ code: "code_import_forbidden" })]) });
+});
 
 test("Mail content names typecheck, retain distinct results and produce matching runtime evidence", async () => {
   const sdk = generateCodeSdk([compileCapabilityManifest("mail", mailCapabilities)], { mode: "personal" });
@@ -166,11 +297,11 @@ test("the unchanged init template passes the real checker with default Core job 
   }
 });
 
-test("cld code init's TSX page passes cld code check and its generated editor tsconfig", async () => {
+test("cld code init's html page passes cld code check and its generated editor tsconfig", async () => {
   const owner = { kind: "resource" as const, ref: { type: "work-shop.workshop", id: "owner-shop" } };
   const template = codeInitialFiles(owner);
   const config = { version: 1, codeId: "c_fixture", title: "Overview", owner, entry: template.entry, baseVersionId: null };
-  const root = join(directory, "init-tsx");
+  const root = join(directory, "init-html");
   const project = join(root, "work-shop", "owner-shop");
   const outputs: unknown[] = [];
   const commands: string[] = [];
@@ -229,7 +360,7 @@ test("cld code init's TSX page passes cld code check and its generated editor ts
       throw new Error("unused");
     },
   };
-  expect(template.entry).toBe("code.tsx");
+  expect(template.entry).toBe("code.ts");
   expect(await codeCli.run(context)).toBe(0);
   context.args = ["sdk", "pull", project];
   context.flags = {};
@@ -507,7 +638,13 @@ test("the built checker role runs with the exact image file layout and an empty 
     stdout: "pipe",
     stderr: "pipe",
   });
-  child.stdin.write(JSON.stringify({ ...base, entry: "code.ts", files: { "code.ts": schedule("await owner.stock.list({});") } }));
+  child.stdin.write(
+    JSON.stringify({
+      ...base,
+      entry: "code.ts",
+      files: { "code.ts": 'import { money } from "@k2b/stdlib";\n' + schedule('money.fromMinor(100, "EUR"); await owner.stock.list({});') },
+    }),
+  );
   child.stdin.end();
   const [exit, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
   expect({ exit, stderr }).toEqual({ exit: 0, stderr: "" });
@@ -955,98 +1092,54 @@ app.post("/save", c => c.redirect("/hello/saved"));`);
   expect(result.bundle).not.toContain("hono");
 }, 30_000);
 
-test("TSX building blocks compose the checked page tree without a framework bundle", async () => {
+test("an html page escapes every value, inserts html parts as they are and needs no framework bundle", async () => {
   const result = await checkCode(
     {
       ...base,
-      entry: "code.tsx",
+      entry: "code.ts",
       limits: { ...CODE_CHECK_LIMITS, checkMs: 30000 },
       files: {
-        "code.tsx": `import { app, jsx, Page, Section, Text, Stats, Stat, Table, Column, Detail, Item, Form, Field, Option, Chart } from "@sdk";
-const statuses = ["open", "done"];
-app.get("/", c => c.page(
-  <Page title="Items">
-    <Stats><Stat label="Open" value={3} delta={{ value: 0.5, better: "down" }} compare={{ label: "Yesterday", value: 2 }} /></Stats>
-    <Section title="Today">
-      <Text>Hello {"there"}</Text>
-      <Chart.Bar width="half" title="Count" data={[{ label: "One", value: 2 }]} />
-      <Chart.Empty width="half" title="Orders" empty="No order yet." />
-      <Table title="Items" rows={[{ name: "One" }]}><Column key="name" label="Name" /></Table>
-      <Detail title="Item"><Item label="Code" value="W-1" /></Detail>
-      <Form title="Find" action="/find" submit="Find">
-        <Field.Scan name="barcode" label="Barcode" required />
-        <Field.Number name="count" label="Count" value={1} />
-        <Field.Select name="status" label="Status" value="open">
-          {statuses.map(status => <Option value={status} label={status} />)}
-        </Field.Select>
-        <Field.Checkbox name="urgent" label="Urgent" />
-      </Form>
-    </Section>
-  </Page>
-));`,
+        "code.ts": `import { app, html, raw, inlineJson } from "@sdk";
+const items = [{ name: "<img src=x onerror=alert(1)>", count: 2 }, { name: "Tom & Jerry's \\"\\x60quote\\x60\\"", count: 0 }];
+app.get("/", () => html\`<title>Items</title><ul>\${items.map(item => html\`<li title="\${item.name}">\${item.name}: \${item.count}</li>\`)}</ul>\${false}\${null}\${undefined}\${items.length > 5 && html\`<p>Many</p>\`}\${raw("<hr>")}<script type="module">const items = \${inlineJson(items)};</script>\`);
+app.get("/object", () => html\`<p>\${{ count: 1 } as never}</p>\`);
+app.get("/string", () => "<p>Not a page</p>" as never);
+app.get("/large", () => html\`\${"x".repeat(200_000)}\`);
+export default app;`,
       },
     },
     host,
   );
   if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
-  const module = await import(`data:text/javascript;base64,${Buffer.from(result.bundle).toString("base64")}`);
-  const response = await module["route:GET:/"](
-    { method: "GET", path: "/", query: "", params: {}, contentType: "text/plain", body: "", user: null },
-    { call: async () => null },
-  );
+  // A bundle binds its bridge once, as one run does: every route runs in a module of its own.
+  const run = async (path: string) => {
+    const module = await import(`data:text/javascript;base64,${Buffer.from(`${result.bundle}\n// ${path}`).toString("base64")}`);
+    return module[`route:GET:${path}`](
+      { method: "GET", path, query: "", params: {}, contentType: "text/plain", body: "", user: null },
+      { call: async () => null },
+    );
+  };
   expect(result.manifest.entrypoints[0]?.route?.page).toBe(true);
-  // Authors compose blocks; the description below is only the transport Core checks and draws.
-  expect(validateCodePage(response.tree, "c_fixture")).toEqual({
-    version: 1,
-    kind: "Page",
-    title: "Items",
-    children: [
-      {
-        kind: "Stats",
-        items: [{ label: "Open", value: 3, delta: { value: 0.5, better: "down" }, compare: { label: "Yesterday", value: 2 } }],
-      },
-      {
-        kind: "Section",
-        title: "Today",
-        children: [
-          { kind: "Text", text: "Hello there" },
-          { kind: "Chart", width: "half", description: { kind: "bar", title: "Count", data: [{ label: "One", value: 2 }] } },
-          { kind: "Chart", width: "half", title: "Orders", empty: "No order yet." },
-          { kind: "Table", title: "Items", rows: [{ name: "One" }], columns: [{ key: "name", label: "Name" }] },
-          { kind: "Detail", title: "Item", items: [{ label: "Code", value: "W-1" }] },
-          {
-            kind: "Form",
-            title: "Find",
-            action: "/find",
-            submit: "Find",
-            fields: [
-              { type: "scan", name: "barcode", label: "Barcode", required: true },
-              { type: "number", name: "count", label: "Count", value: 1 },
-              {
-                type: "select",
-                name: "status",
-                label: "Status",
-                value: "open",
-                options: [
-                  { value: "open", label: "open" },
-                  { value: "done", label: "done" },
-                ],
-              },
-              { type: "checkbox", name: "urgent", label: "Urgent" },
-            ],
-          },
-        ],
-      },
-    ],
+  expect(await run("/")).toEqual({
+    kind: "html",
+    status: 200,
+    body:
+      '<title>Items</title><ul><li title="&lt;img src=x onerror=alert(1)&gt;">&lt;img src=x onerror=alert(1)&gt;: 2</li>' +
+      '<li title="Tom &amp; Jerry&#39;s &quot;&#96;quote&#96;&quot;">Tom &amp; Jerry&#39;s &quot;&#96;quote&#96;&quot;: 0</li></ul><hr>' +
+      '<script type="module">const items = [{"name":"\\u003cimg src=x onerror=alert(1)\\u003e","count":2},{"name":"Tom \\u0026 Jerry\'s \\"`quote`\\"","count":0}];</script>',
   });
+  // A value that is no text is an error, never "[object Object]"; a string is no page; the envelope bounds the page.
+  await expect(run("/object")).rejects.toMatchObject({ code: "code_html_value" });
+  await expect(run("/string")).rejects.toMatchObject({ code: "code_invalid_response" });
+  await expect(run("/large")).rejects.toMatchObject({ code: "code_page_limit" });
   for (const runtime of ["solid-js", "hono", "react/jsx-runtime"]) expect(result.bundle).not.toContain(runtime);
 }, 30000);
-test("the page example in the docs checks and builds a valid page", async () => {
+test("the page example in the docs checks and builds an html page", async () => {
   const docs = await Bun.file(resolve(import.meta.dir, "../../../../docs-site/docs/en/platform/code-sdk.md")).text();
-  const snippet = (text: string) => text.split("<!-- code-page-example -->")[1]!.split("```tsx\n")[1]!.split("```")[0]!.trim();
+  const snippet = (text: string) => text.split("<!-- code-page-example -->")[1]!.split("```ts\n")[1]!.split("```")[0]!.trim();
   const source = snippet(docs);
   const result = await checkCode(
-    { ...base, entry: "code.tsx", limits: { ...CODE_CHECK_LIMITS, checkMs: 30000 }, files: { "code.tsx": source } },
+    { ...base, entry: "code.ts", limits: { ...CODE_CHECK_LIMITS, checkMs: 30000 }, files: { "code.ts": source } },
     host,
   );
   if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
@@ -1055,17 +1148,25 @@ test("the page example in the docs checks and builds a valid page", async () => 
     { method: "GET", path: "/", query: "", params: {}, contentType: "text/plain", body: "", user: null },
     { call: async () => null },
   );
-  expect(validateCodePage(response.tree, "c_fixture").children.map((node) => node.kind)).toEqual(["Stats", "Section"]);
+  expect(response).toMatchObject({ kind: "html", status: 200 });
+  expect(response.body).toContain("<title>");
 }, 30000);
-test("the survey template is identical in skill and Fibel and declares a public page without the Cloud layout", async () => {
+test("the survey template is identical in skill and Fibel and declares a public page in the visitor frame", async () => {
   const sources = await Promise.all(
     ["../../../../docs-site/docs/en/platform/code-sdk.md", "../../../assistant/src/skills/code-authoring/templates/survey.md"].map((path) =>
       Bun.file(resolve(import.meta.dir, path)).text(),
     ),
   );
-  const snippet = (text: string) => text.split("<!-- code-survey-example -->")[1]!.split("```tsx\n")[1]!.split("```")[0]!.trim();
+  const snippet = (text: string) => text.split("<!-- code-survey-example -->")[1]!.split("```ts\n")[1]!.split("```")[0]!.trim();
   expect(snippet(sources[1]!)).toBe(snippet(sources[0]!));
-  expect(snippet(sources[0]!).match(/\{ public: true, layout: "plain" \}|public: true,\n\s+layout: "plain",/g)).toHaveLength(2);
+  expect(snippet(sources[0]!).match(/\{ public: true \}/g)).toHaveLength(2);
+  expect(snippet(sources[0]!)).not.toContain('layout: "plain"');
+  // The page's own look on the visitor card (mockup core-besucherseiten-v2, 30): 24 px inside, the browser's choices in
+  // the accent colour, a text field for a few lines; the frame's browser test pictures this very stylesheet.
+  const style = snippet(sources[0]!).match(/<style>[\s\S]*?<\/style>/)?.[0] ?? "";
+  for (const rule of [".page { padding: 24px 24px 28px; }", "accent-color: var(--k2-primary)", "textarea { min-height: 84px; }"])
+    expect(style).toContain(rule);
+  expect(snippet(sources[0]!)).toContain('type="radio" name="rating"');
 });
 test("the invoice template is identical in skill and Fibel, checks against the live Mail SDK and passes FileRefs", async () => {
   const sources = await Promise.all(
@@ -1166,62 +1267,38 @@ test("the invoice template is identical in skill and Fibel, checks against the l
   expect(failedCalls).toEqual(["mail.message.read"]);
 }, 30_000);
 
-test("each building block types its props: a wrong prop, value or child text is a type error", async () => {
-  // Each block sits in its right place, so only its own props can be wrong.
-  const form = (field: string) => `<Form title="F" action="/x" submit="Go">${field}</Form>`;
+test("html types its values: objects, promises and functions are type errors, and a string is no page", async () => {
   const wrong = [
-    form('<Field.Number name="n" label="N" value="three" />'),
-    form('<Field.Checkbox name="c" label="C" value="yes" />'),
-    form('<Field.Text name="t" label="T">text</Field.Text>'),
-    form('<Field.Select name="s" label="S"><Option value="v" /></Field.Select>'),
-    '<Stats><Stat label="S" value={1} delta={{ value: 1, better: "sideways" }} /></Stats>',
-    "<Stats items={[]} />",
-    '<Table title="T" rows={[]}><Column key="a" /></Table>',
-    '<Detail title="D"><Item label="L" /></Detail>',
-    '<Form title="F" action="/x" submit="Go" fields={[]} />',
-    '<Chart.Bar title="C" data={[{ label: "A", value: 1 }]} description={{ kind: "bar" }} />',
-    '<Chart.Line title="L" series="none" />',
-    '<Chart description={{ kind: "bar", title: "C", data: [] }} />',
-    '<Chart.Empty title="Orders" />',
+    'app.get("/0", () => html`<p>${{ count: 1 }}</p>`);',
+    'app.get("/1", () => html`<p>${Promise.resolve("late")}</p>`);',
+    'app.get("/2", () => html`<p>${() => "fn"}</p>`);',
+    'app.get("/3", () => "<p>Not a page</p>");',
   ];
-  const routes = wrong.map((block, index) => `app.get("/${index}", c => c.page(<Page title="P">${block}</Page>));`);
-  // The description is Cloud's transport, not a way to build pages.
-  wrong.push('c.page({ version: 1, kind: "Page", title: "P", children: [] })');
-  routes.push(`app.get("/object", c => c.page({ version: 1, kind: "Page", title: "P", children: [] }));`);
   const result = await checkCode(
     {
       ...base,
-      entry: "code.tsx",
+      entry: "code.ts",
       limits: { ...CODE_CHECK_LIMITS, checkMs: 30000 },
-      files: {
-        "code.tsx": `import { app, jsx, Page, Stats, Stat, Table, Column, Detail, Item, Option, Form, Field, Chart } from "@sdk";\n${routes.join("\n")}`,
-      },
+      files: { "code.ts": `import { app, html } from "@sdk";\n${wrong.join("\n")}` },
     },
     host,
   );
   expect(result.ok).toBe(false);
   if (result.ok) return;
   const lines = new Set(result.diagnostics.filter((diagnostic) => diagnostic.code.startsWith("TS")).map((diagnostic) => diagnostic.line));
-  // Line 1 is the import; block N sits on line N + 2.
+  // Line 1 is the import; route N sits on line N + 2.
   expect(wrong.filter((_, index) => !lines.has(index + 2))).toEqual([]);
-}, 60000);
-test("TSX refuses intrinsic HTML and handler props", async () => {
-  // A chart is either drawn from a description or empty with a reason; a bare title is neither.
-  for (const child of ["<div>HTML</div>", "<Text onClick={() => {}}>Handler</Text>", '<Chart title="Orders" />']) {
-    const result = await checkCode(
-      {
-        ...base,
-        entry: "code.tsx",
-        limits: { ...CODE_CHECK_LIMITS, checkMs: 30000 },
-        files: {
-          "code.tsx": `import { app, jsx, Page, Text, Chart } from "@sdk"; app.get("/",c=>c.page(<Page title="Bad">${child}</Page>));`,
-        },
-      },
-      host,
-    );
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.diagnostics.some((diagnostic) => diagnostic.code.startsWith("TS"))).toBe(true);
-  }
+  // The block pages' c.page is gone: a call to it is refused before the compiler runs.
+  const removed = await checkCode(
+    {
+      ...base,
+      entry: "code.ts",
+      limits: { ...CODE_CHECK_LIMITS, checkMs: 30000 },
+      files: { "code.ts": 'import { app, html } from "@sdk";\napp.get("/", c => c.page(html`<p>Old</p>`));' },
+    },
+    host,
+  );
+  expect(removed.ok).toBe(false);
 }, 60000);
 
 test("personal scheduled Code generates a summary and posts it into the owner's selected Chat", async () => {

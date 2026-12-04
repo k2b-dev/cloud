@@ -20,13 +20,13 @@ import {
 } from "@k2b/ui/v2";
 import { type Accessor, For, type JSX, Show, untrack } from "solid-js";
 import { chatMessages } from "../../messages";
+import { type ChatHeadButton, HeadButtons } from "./chat-head-buttons";
 import { chatV2Messages } from "./chat-v2-messages";
+
+export type { ChatHeadButton } from "./chat-head-buttons";
 
 /** Chat's own drawing (history and composer, the info) is a column that fills the pane; its history scrolls inside. */
 const drawing = { display: "flex", "flex-direction": "column", "min-height": "0", "min-width": "0" } as const;
-
-/** A deed in the head of the open chat: a button, pressed while it is on, turning while it runs. */
-export type ChatHeadButton = Action & { pressed?: boolean; busy?: boolean; words?: boolean; keep?: boolean };
 
 /** A line about the list that needs the person: something failed, with its way out. */
 export type ChatListNotice = { tone: "bad" | "warn"; text: string; action?: Action };
@@ -44,6 +44,10 @@ export type ChatDetailV2 = {
   wideBack?: boolean;
   /** The part of the chat that shows, as a choice with words (the threads). */
   picker?: { label: string; name: string; items: readonly MenuEntry[] };
+  /** The open part's own deeds (rename, archive a thread), after the picker's choice where the head has no "…". */
+  partDeeds?: readonly MenuEntry[];
+  /** Unread messages in another part of the chat than the one the picker shows. */
+  elsewhereUnread?: boolean;
   buttons?: readonly ChatHeadButton[];
   /** The rest of the deeds behind "…". */
   menu?: readonly MenuEntry[];
@@ -192,7 +196,7 @@ export default function ChatFrameV2(props: ChatFrameV2Props): JSX.Element {
                               </Menu>
                             )}
                           </Show>
-                          <For each={detail().buttons}>{(button) => <HeadButton button={button} />}</For>
+                          <HeadButtons buttons={detail().buttons}>{(button) => <HeadButton button={button()} />}</HeadButtons>
                           <Show when={detail().menu?.length}>
                             <Menu label={v2().chatActions} items={detail().menu ?? []} />
                           </Show>

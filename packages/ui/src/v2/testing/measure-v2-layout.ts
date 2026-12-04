@@ -5,7 +5,11 @@
  * - **edge:** a horizontal hairline or a tinted band reaches both edges of its column (within 1.5 px). A column edge
  *   is a vertical hairline, an element matched by `columns`, or the edge of `root`. One line may start further in: a
  *   row's own line that starts at the row's text (after its symbol or face, as in a nav's list) and reaches the end.
- * - **double:** no two parallel lines lie at most 1 px apart over more than 1 px of length, also across components.
+ * - **double:** no two parallel lines lie at most 1 px apart over more than 1 px of length, also across components. A
+ *   line on the same pixels as another is covered by it and seen as one.
+ * - **near:** no two horizontal dividers lie less than 16 px apart over the same width (at least 60 px, and 90 % of the
+ *   shorter one): they read as one doubled line, such as a Bar's line at the end of a Section above the Section's own.
+ *   Frames and rounded boxes are no dividers.
  * - **type:** every run of text is set in a type role: 12, 13, 14 or 18 px on a 16, 20 or 24 px line, in 400, 500 or
  *   600. Reading text (`prose`) may also use 16 px and a 22 px line.
  * - **grip:** the pill of every grip is centred on its 1 px line within ±0.25 CSS px, measured in the DOM and again
@@ -26,7 +30,7 @@
  * are no dividers), `data-k2-figure` (a drawn mark such as the track of steps; its lines are no dividers), `data-k2-canvas` (free drawing: never measured inside, only the line it draws itself) and
  * `data-k2-avatar` (initials, no type role). The options take other selectors, for the mockup's classes for example.
  *
- * - **inside:** a band or a group is one thing (rule 9): a horizontal hairline inside it separates its parts and is a
+ * - **inside:** a band, a section or a group is one thing (rule 9): a horizontal hairline inside it separates its parts and is a
  *   finding at any distance from other lines. A frame, a control's outline and a figure's track are no such line.
  * - **cut:** a control's label never leaves its box and is never clipped, unless it ends in "…" in its own box (the
  *   way back to a list with a long name); a one-line text (the lines of a row, the
@@ -36,6 +40,16 @@
  * - **out:** a control stays inside every bar and pane around it (`frames`); one that sticks out (the actions of a
  *   head squeezed by a long subject) is a finding. A scroller or a layer of its own (a menu, a popover, a dialog)
  *   between them ends the search.
+ * - **heads:** panes (`.k2-pane`) that stand side by side from the same top draw their first line, under the head or
+ *   under the status row of a pane without a head, at the same height (K1). A head that grew for a title of two lines
+ *   is left out.
+ * - **pixel:** no box is moved by a transform by a fraction of a device pixel, such as a bar or a toast centred with
+ *   `translate: -50%` at a width with a fraction: its frame and its words would smear over two pixels. Layout places
+ *   boxes on fractions too (equal columns, `margin: auto`), but the engines paint those on whole pixels and then add
+ *   the move as it is, so only the move counts, read from the computed `transform` and `translate` (a percentage of
+ *   the box its `transform-box` names). A box that shows no box, outline or picture (itself and all it holds that
+ *   shows: words alone stand on fractions anyway), a turn, a scale and a box that is moving are left out. Nothing is
+ *   written.
  *
  * ```ts
  * import { measureV2Layout } from "@k2b/ui/v2/testing";
@@ -91,12 +105,18 @@ export type V2GripMeasure = {
 export type V2Layout = {
   edge: string[];
   double: string[];
-  /** Lines inside one thing (a band, a group), whatever their distance to other lines. */
+  /** Parallel horizontal dividers less than 16 px apart over the same width: a doubled line. */
+  near: string[];
+  /** Lines inside one thing (a band, a section, a group), whatever their distance to other lines. */
   inside: string[];
   /** Cut control labels and one-line texts that wrap. */
   cut: string[];
   /** Controls that stick out of a bar or pane around them, such as a head's actions squeezed by a long subject. */
   out: string[];
+  /** Panes side by side whose first lines (under the head, or the status row) do not meet across the seam. */
+  heads: string[];
+  /** Boxes a transform moves by a fraction of a device pixel, so their lines and words smear over two pixels. */
+  pixel: string[];
   type: string[];
   grip: string[];
   grips: V2GripMeasure[];
@@ -125,9 +145,12 @@ type Rect = { left: number; top: number; width: number; height: number };
 type DomResult = {
   edge: string[];
   double: string[];
+  near: string[];
   inside: string[];
   cut: string[];
   out: string[];
+  heads: string[];
+  pixel: string[];
   type: string[];
   grip: string[];
   grips: { grip: string; dom: number; rect: Rect; line: { x0: number; x1: number } | null }[];
@@ -140,9 +163,12 @@ function measureInPage(options: InPage): DomResult {
   const empty: DomResult = {
     edge: [],
     double: [],
+    near: [],
     inside: [],
     cut: [],
     out: [],
+    heads: [],
+    pixel: [],
     type: [],
     grip: [],
     grips: [],
@@ -286,6 +312,124 @@ function measureInPage(options: InPage): DomResult {
         return !host?.parentElement?.closest(options.skip) && visible(element);
       },
     );
+    // Whole device pixels: the engines put a box that layout places on a fraction of a pixel on the grid when they paint
+    // it, and then move it by its transform as it is: a move of a fraction (a centring `translate: -50%` of a width that
+    // is odd, or itself a fraction) smears its lines and words over two pixels, also where layout's fraction and the
+    // move's add up to a whole pixel, and a whole move does not, also from a fraction of layout (Chromium at DPR 1 and
+    // 2, checked against the screen's pixels; WebKit puts a move of a half pixel at DPR 1 on whole pixels). So the
+    // move counts, read from the box's computed transform and translate (nothing is written), times the DPR. Only a plain
+    // move counts (a turn or a scale is a drawing of its own), only a box that holds still, and only one that shows a
+    // box, an outline or a picture, itself or what it holds that shows: words stand on fractions of a pixel anyway (a
+    // list's marker moved by its own width). What stands in a box already found is moved with it.
+    const pixel: string[] = [];
+    const moved: Element[] = [];
+    const scale = window.devicePixelRatio;
+    const offGrid = (value: number) => Math.abs(value * scale - Math.round(value * scale)) > 0.02;
+    // Only what shows counts. A part draws nothing when it is not shown (`display: none`, a hidden input, `visibility:
+    // hidden` on it, `opacity: 0` on it or above it), when it has no size, or when the boxes that clip it cut it away
+    // entirely. An outline is a frame too and reaches past the box by its width and offset, also one a pseudo-element
+    // draws alone (a pseudo-element that draws a box has a stand-in, which is a part like any other).
+    const outlined = (style: CSSStyleDeclaration) =>
+      style.outlineStyle !== "none" && Number.parseFloat(style.outlineWidth) > 0 && !clear(style.outlineColor);
+    // a box whose overflow clips what an absolute or fixed part holds: its containing block or one above that
+    const holds = (style: CSSStyleDeclaration) =>
+      style.transform !== "none" ||
+      style.translate !== "none" ||
+      style.filter !== "none" ||
+      /paint|layout|strict|content/.test(style.contain);
+    const uncut = (part: Element, style: CSSStyleDeclaration) => {
+      const box = part.getBoundingClientRect();
+      const grow = outlined(style) ? Math.max(0, Number.parseFloat(style.outlineWidth) + Number.parseFloat(style.outlineOffset || "0")) : 0;
+      let [left, top, right, bottom] = [box.left - grow, box.top - grow, box.right + grow, box.bottom + grow];
+      let position = style.position;
+      for (let at = part.parentElement; at && right > left && bottom > top; at = at.parentElement) {
+        const clip = getComputedStyle(at);
+        const contains = position === "fixed" ? holds(clip) : position === "absolute" ? clip.position !== "static" || holds(clip) : true;
+        if (!contains) continue;
+        position = clip.position;
+        const edge = at.getBoundingClientRect();
+        if (clip.overflowX !== "visible") [left, right] = [Math.max(left, edge.left), Math.min(right, edge.right)];
+        if (clip.overflowY !== "visible") [top, bottom] = [Math.max(top, edge.top), Math.min(bottom, edge.bottom)];
+      }
+      return right > left && bottom > top;
+    };
+    const paints = (element: Element) =>
+      [element, ...Array.from(element.querySelectorAll("*"))].some((part) => {
+        if (!part.checkVisibility({ opacityProperty: true })) return false;
+        const style = getComputedStyle(part);
+        const own =
+          style.visibility === "visible" &&
+          (draws(style) || outlined(style) || /^(img|svg|canvas|video|input|textarea|select)$/.test(part.localName)) &&
+          uncut(part, style);
+        return (
+          own ||
+          (["before", "after"] as const).some((which) => {
+            const pseudo = getComputedStyle(part, `::${which}`);
+            return (
+              pseudo.content !== "none" &&
+              pseudo.content !== "normal" &&
+              pseudo.display !== "none" &&
+              pseudo.visibility === "visible" &&
+              outlined(pseudo)
+            );
+          })
+        );
+      });
+    // `translate` keeps its percentages when computed: a length and percentages of the box's own size, also in `calc()`
+    const length = (value: string, size: number) =>
+      [...value.matchAll(/([+-])?\s*(\d*\.?\d+(?:e[+-]?\d+)?)(px|%)/g)].reduce(
+        (sum, [, sign, amount, unit]) => sum + (sign === "-" ? -1 : 1) * Number(amount) * (unit === "%" ? size / 100 : 1),
+        0,
+      );
+    const parts = (value: string) => {
+      const found: string[] = [];
+      let depth = 0;
+      let part = "";
+      for (const char of value) {
+        depth += char === "(" ? 1 : char === ")" ? -1 : 0;
+        if (char === " " && depth === 0) {
+          if (part) found.push(part);
+          part = "";
+        } else part += char;
+      }
+      return part ? [...found, part] : found;
+    };
+    // every moved box, also one hidden itself: a part with `visibility: visible` inside it shows, moved with it
+    const movable = [root, ...Array.from(root.querySelectorAll("*"))].filter((element) => {
+      const host = element.localName === "k2-stand-in" ? element.parentElement : element;
+      return !host?.parentElement?.closest(options.skip);
+    });
+    for (const element of movable) {
+      if (!(element instanceof HTMLElement) || moved.some((box) => box.contains(element))) continue;
+      const style = getComputedStyle(element);
+      if (style.transform === "none" && style.translate === "none") continue;
+      if (style.rotate !== "none" || style.scale !== "none" || element.getAnimations().length) continue;
+      let dx = 0;
+      let dy = 0;
+      if (style.transform !== "none") {
+        const matrix = new DOMMatrixReadOnly(style.transform);
+        if (!matrix.is2D || matrix.a !== 1 || matrix.b !== 0 || matrix.c !== 0 || matrix.d !== 1) continue;
+        dx += matrix.e;
+        dy += matrix.f;
+      }
+      if (style.translate !== "none") {
+        // without a turn or a scale the box's size is its layout size; percentages count from the box `transform-box`
+        // names: its content box for `content-box` and `fill-box`, its border box otherwise
+        const r = element.getBoundingClientRect();
+        const inner = style.transformBox === "content-box" || style.transformBox === "fill-box";
+        const inside = (...sides: string[]) =>
+          inner ? sides.reduce((sum, side) => sum + Number.parseFloat(style.getPropertyValue(side)), 0) : 0;
+        const [x = "0px", y = "0px"] = parts(style.translate);
+        dx += length(x, r.width - inside("padding-left", "padding-right", "border-left-width", "border-right-width"));
+        dy += length(y, r.height - inside("padding-top", "padding-bottom", "border-top-width", "border-bottom-width"));
+      }
+      if (!offGrid(dx) && !offGrid(dy)) continue;
+      if (!paints(element)) continue;
+      moved.push(element);
+      pixel.push(
+        `${name(element)} is moved by a transform of ${round(dx)}, ${round(dy)} px, a fraction of a device pixel at DPR ${scale}: centre it in layout`,
+      );
+    }
     // A box that cuts its content with a clip path `inset(…)` (as `Inline` does, so the focus rings of its controls stand
     // whole) cuts at its border box moved in by those lengths, out where they are negative; null for no such cut.
     const insetClip = (style: CSSStyleDeclaration, r: DOMRect) => {
@@ -451,13 +595,18 @@ function measureInPage(options: InPage): DomResult {
         same.along1 = Math.max(same.along1, line.along1);
       } else merged.push({ ...line });
     }
+    // The one line of a calculation (`Facts total`) is as wide as its amounts and stands inside the calculation: it is the
+    // sum's rule, the only line inside one thing that the layout allows.
+    // Only its own line above the sum: any other line there is still reported.
+    const sumRule = (line: Line) =>
+      line.how === "border-top" && line.element.matches(".k2-facts[data-total] > .k2-fact-pair[data-total] > :is(dt, dd)");
     // A row may part from the next from its text on (the rows of a nav's list): its line starts at the row's text.
     const fromText = (line: Line) => {
       const text = line.element.closest('[data-k2-part="Row"]')?.querySelector(":scope > .k2-row-l1");
       return !!text && Math.abs(text.getBoundingClientRect().left - line.along0) <= 1.5;
     };
     for (const line of merged) {
-      if (line.along1 - line.along0 < 60) continue;
+      if (line.along1 - line.along0 < 60 || sumRule(line)) continue;
       const gap = gaps(line.along0, line.along1, line.across0);
       if ((gap.left > 1.5 && !fromText(line)) || gap.right > 1.5)
         edge.push(
@@ -507,17 +656,33 @@ function measureInPage(options: InPage): DomResult {
     }
 
     // 4. Double lines: parallel, at most 1 px apart, sharing more than 1 px of length, of different elements.
+    // A floating layer (SelectionBar, UnsavedBar, ProgressTray) stands over the rows on purpose: its lines meet the rows'
+    // lines only by chance of the scroll, so lines are compared within one layer.
+    const layerOf = (element: Element) => element.closest(".k2-selbar, .k2-scroll > .k2-unsaved, .k2-tray");
+    const otherLayer = (a: Element, b: Element) => layerOf(a) !== layerOf(b);
     const collapsedPair = (a: Element, b: Element) => {
       const table = a.closest("table");
       return !!table && table === b.closest("table") && getComputedStyle(table).borderCollapse === "collapse";
     };
+    // Two lines on the same pixels are seen as one: the one painted last covers the other (a group head pulled one
+    // pixel up over the line of the row before it). Lines side by side, even touching, read as a doubled line.
+    // Only the same bounds (up to rounding error) are the same pixels: 0.2 px apart, two lines raster side by side at DPR 2.
+    const samePixels = (a: Line, b: Line) => Math.abs(a.across0 - b.across0) < 0.01 && Math.abs(a.across1 - b.across1) < 0.01;
     const double: string[] = [];
     for (const list of [hairlines(horizontal), hairlines(vertical)]) {
       list.sort((a, b) => a.across0 - b.across0);
       for (const [index, a] of list.entries())
         for (const b of list.slice(index + 1)) {
           if (b.across0 - a.across1 > 1) break;
-          if (a.element === b.element || a.round || b.round || collapsedPair(a.element, b.element)) continue;
+          if (
+            a.element === b.element ||
+            a.round ||
+            b.round ||
+            collapsedPair(a.element, b.element) ||
+            samePixels(a, b) ||
+            otherLayer(a.element, b.element)
+          )
+            continue;
           const shared = Math.min(a.along1, b.along1) - Math.max(a.along0, b.along0);
           if (shared > 1)
             double.push(
@@ -526,12 +691,43 @@ function measureInPage(options: InPage): DomResult {
         }
     }
 
+    // 4a. Near lines: two parallel horizontal dividers less than 16 px apart over the same width read as one doubled
+    // line (a Bar's line at the end of a Section, 8 px above the Section's own). One of the two owns the edge. A frame
+    // (a Group, a field) and a rounded box stand on their own and are not dividers.
+    const near: string[] = [];
+    const nearDividers = hairlines(horizontal)
+      .filter((line) => !line.boxed && !line.round)
+      .sort((a, b) => a.across0 - b.across0);
+    for (const [index, a] of nearDividers.entries())
+      for (const b of nearDividers.slice(index + 1)) {
+        // from line to line; lines at most 1 px apart are the double rule's
+        const apart = b.across0 - a.across0;
+        if (apart >= 16) break;
+        if (
+          b.across0 - a.across1 <= 1 ||
+          a.element === b.element ||
+          collapsedPair(a.element, b.element) ||
+          otherLayer(a.element, b.element)
+        )
+          continue;
+        const shared = Math.min(a.along1, b.along1) - Math.max(a.along0, b.along0);
+        const shorter = Math.min(a.along1 - a.along0, b.along1 - b.along0);
+        if (shared < 60 || shared < 0.9 * shorter) continue;
+        near.push(
+          `near lines: ${name(a.element)} ${a.how} at y ${round(a.across0)} and ${name(b.element)} ${b.how} at y ${round(b.across0)} are ${round(apart)} px apart over ${round(shared)} px; one of them owns the edge`,
+        );
+      }
+
     // 4b. Lines inside one thing: a hairline drawn inside a band or a group, not on its own edge (rule 9).
     const inside: string[] = [];
     for (const line of hairlines(horizontal)) {
-      if (line.boxed || line.round) continue;
+      if (line.boxed || line.round || sumRule(line)) continue;
       const owner = line.element.parentElement?.closest(options.unbroken);
       if (!owner || !root.contains(owner)) continue;
+      // A table in it (and its phone form), cells and a danger zone (a framed list of deeds) keep the lines between their
+      // rows: they are theirs, not lines between the parts of the owner.
+      const table = line.element.closest("table, [data-k2-part='Table'], .k2-table-phone, .k2-cells, [data-k2-part='DangerZone']");
+      if (table && owner.contains(table)) continue;
       // Inside the owner's own border: a line on its edge lies on the owner's line, which the double rule reports.
       const box = owner.getBoundingClientRect();
       const ownerStyle = getComputedStyle(owner);
@@ -611,14 +807,21 @@ function measureInPage(options: InPage): DomResult {
       const box = control.getBoundingClientRect();
       let clipped = false;
       const shortened = [control, ...Array.from(control.querySelectorAll("*"))].filter(endsInEllipsis);
+      const words = textBoxes(control, (node) => shortened.some((part) => part.contains(node)));
+      // A label that has wrapped wholly out of the one line of a control that clips (a button that gave way to its
+      // symbol, such as the quiet "+ Filter" in a head) is out of sight and still the control's name: no finding. A
+      // label of which one line shows and another does not is cut.
+      const clips = getComputedStyle(control).overflowY !== "visible";
+      const out = (r: DOMRect) => clips && (r.top >= box.bottom - 0.5 || r.bottom <= box.top + 0.5);
+      if (words.length > 0 && words.every(out)) continue;
       for (const part of [control, ...Array.from(control.querySelectorAll("*"))]) {
         if (part !== control && hiddenName(part)) continue;
         const style = getComputedStyle(part);
         if (style.overflowX !== "visible" && part.scrollWidth > part.clientWidth + 1 && !endsInEllipsis(part)) clipped = true;
       }
       const clip = hardClipX(control);
-      for (const r of textBoxes(control, (node) => shortened.some((part) => part.contains(node))))
-        if (r.left < Math.max(box.left, clip.left) - 0.5 || r.right > Math.min(box.right, clip.right) + 0.5) clipped = true;
+      for (const r of words)
+        if (r.left < Math.max(box.left, clip.left) - 0.5 || r.right > Math.min(box.right, clip.right) + 0.5 || out(r)) clipped = true;
       // A button the end of a bar cuts before the page is alive folds into its "…" once the bar measures (`Bar`): on the
       // server's page the end cuts what it has no room for, from its start, so the parts at its end stay whole.
       const folds =
@@ -674,6 +877,93 @@ function measureInPage(options: InPage): DomResult {
         if (node === root) break;
       }
     }
+    // 4e. Controls that have no room: shown (not hidden on purpose) but squeezed to no width, or cut away whole by a box
+    // around them that clips; the overflow checks above see nothing of them, since nothing of them is left to stick out
+    // (W3 #4671: a filter bar of 24 px whose count had 0 px). A button a bar's end folds once the page is alive is no
+    // finding before that (as above).
+    for (const control of Array.from(root.querySelectorAll(options.controls))) {
+      if (control.parentElement?.closest(options.skip) || !control.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
+        continue;
+      const style = getComputedStyle(control);
+      if (style.position === "absolute" || style.position === "fixed") continue;
+      const folds =
+        control.closest('.k2-bar:is([data-k2-part="Bar"], [data-status-row]):not([data-k2-fitted]) > .k2-bar-end') !== null &&
+        control.matches(options.folds);
+      if (folds) continue;
+      const box = control.getBoundingClientRect();
+      const clip = hardClipX(control);
+      const seen = Math.min(box.right, clip.right) - Math.max(box.left, clip.left);
+      if (box.width < 1 || seen < 1)
+        sticksOut.push(`control ${name(control)} "${labelOf(control)}" has no room: it shows ${round(Math.max(0, seen))} px of itself`);
+    }
+    // 4f. Two things in sight that lie over each other: a control over another control, or over a part of a filter
+    // bar's end, such as its count (W3 #4671: "Ansicht" over "41 offen", 18 px). One inside the other is no overlap; a
+    // panel that opens over the page, a head's search open over its neighbours and what floats over the page (`fixed`,
+    // the phone's main action, the floating bars of what is chosen or changed) lie over others on purpose. An empty spacer (no words, no control in it) shows nothing a
+    // person could miss, so what lies over it hides nothing (W3 on Spaces: the gap under "Ansicht" over "Urgent").
+    // Each is measured as a person sees it, cut by every box around it that clips: a tab wrapped under the line of the
+    // tabs, or a kind that wrapped under a record's name, stands where nothing shows (#4671 gate: Accounts at 390). A
+    // control in content that rests (`inert`) is none: no one can press it, so what stands over it on purpose hides
+    // nothing a person could reach (an arranged Board's tools over the foot of a tile, #4671 gate).
+    const seenBox = (element: Element) => {
+      const r = element.getBoundingClientRect();
+      const clip = clipOf(element);
+      return {
+        left: Math.max(r.left, clip.left),
+        right: Math.min(r.right, clip.right),
+        top: Math.max(r.top, clip.top),
+        bottom: Math.min(r.bottom, clip.bottom),
+      };
+    };
+    const overlays =
+      "[popover], dialog, [role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox'], .k2-bar-end[data-k2-open-search]";
+    const inSight = Array.from(root.querySelectorAll(`${options.controls}, .k2-fbar-tail > *`)).filter(
+      (element) =>
+        (element.matches(options.controls) ||
+          (element.textContent ?? "").trim() !== "" ||
+          element.querySelector(options.controls) !== null) &&
+        !element.parentElement?.closest(options.skip) &&
+        !element.closest(overlays) &&
+        !element.closest("[inert]") &&
+        !element.matches(".k2-fab") &&
+        getComputedStyle(element).position !== "fixed" &&
+        element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
+        element.getBoundingClientRect().width >= 1,
+    );
+    const seen = new Map(inSight.map((element) => [element, seenBox(element)] as const));
+    // A floating bar (SelectionBar, UnsavedBar) stands over the rows on purpose; what is inside one bar still may not
+    // lie over each other.
+    const floatingBar = (element: Element) => element.closest(".k2-selbar, .k2-scroll > .k2-unsaved, .k2-tray");
+    for (const [index, one] of inSight.entries())
+      for (const other of inSight.slice(index + 1)) {
+        if (one.contains(other) || other.contains(one)) continue;
+        if (floatingBar(one) !== floatingBar(other)) continue;
+        const a = seen.get(one)!;
+        const b = seen.get(other)!;
+        const across = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        const down = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        if (across > 1 && down > 1)
+          sticksOut.push(
+            `${name(one)} "${labelOf(one)}" and ${name(other)} "${labelOf(other)}" lie over each other by ${round(across)} px`,
+          );
+      }
+    // The floating layers stand over the rows, never over each other: a ProgressTray stands above an active
+    // SelectionBar or UnsavedBar and above the floating main action, never on one of them; the floating main action
+    // stands above the UnsavedBar, so its "Speichern" stays in reach.
+    const shown = (element: Element) =>
+      element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && element.getBoundingClientRect().width >= 1;
+    const overlap = (one: Element, other: Element) => {
+      const a = one.getBoundingClientRect();
+      const b = other.getBoundingClientRect();
+      const across = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+      const down = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+      if (across > 1 && down > 1) sticksOut.push(`${name(one)} and ${name(other)} lie over each other by ${round(down)} px`);
+    };
+    const bars = Array.from(root.querySelectorAll(".k2-selbar[data-on], .k2-scroll > .k2-unsaved")).filter(shown);
+    const fabs = Array.from(root.querySelectorAll(".k2-fab")).filter(shown);
+    for (const fab of fabs) for (const bar of bars) overlap(fab, bar);
+    for (const tray of Array.from(root.querySelectorAll(".k2-tray")).filter(shown))
+      for (const layer of [...bars, ...fabs]) overlap(tray, layer);
     // Text that runs out of the box it stands in, where that box does not clip (by its overflow or a clip path), runs
     // under what stands beside it: a person sees it cut mid-word with no "…" (a lead under the chips at the end of its
     // row). It belongs cut with "…" in its own box. A box that is placed on its own (absolute, fixed) may stand outside
@@ -733,8 +1023,40 @@ function measureInPage(options: InPage): DomResult {
       if (lines > 1) cut.push(`${name(element)} "${labelOf(element)}" wraps to ${lines} lines; it stays on one line and ends with "…"`);
     }
 
+    // 4e. Heads beside each other: panes that stand side by side from the same top draw their first line (under the
+    // head, or under the status row of a pane without a head) at the same height, so it reads as one line across the
+    // seam (K1). A head that grew for a title of two lines leaves the row on purpose (K1 holds for one line only).
+    const heads: string[] = [];
+    const firstLine = (pane: Element) => {
+      // the head is a bar or a pane's tabs; a pane without a head starts with its status row
+      const bar = pane.querySelector(':scope > [data-slot="head"] > *') ?? pane.querySelector(':scope > [data-slot="status"] > *');
+      if (!bar || !visible(bar)) return null;
+      // a record's own head (a tinted block with its facts) is no bar: it stands taller than its neighbours on purpose
+      if (bar.matches("[data-k2-part='RecordHead']")) return null;
+      const box = bar.getBoundingClientRect();
+      const least = Number.parseFloat(getComputedStyle(bar).minHeight);
+      return least > 0 && box.height > least + 0.5 ? null : box.bottom;
+    };
+    const panes = Array.from(root.querySelectorAll(".k2-pane")).filter(
+      (pane) => visible(pane) && !pane.parentElement?.closest(options.skip),
+    );
+    const paneName = (pane: Element) => `pane "${pane.getAttribute("aria-label") ?? name(pane)}"`;
+    for (const [index, pane] of panes.entries())
+      for (const other of panes.slice(index + 1)) {
+        const a = pane.getBoundingClientRect();
+        const b = other.getBoundingClientRect();
+        if (Math.abs(a.top - b.top) > 0.5 || (a.right > b.left + 0.5 && b.right > a.left + 0.5)) continue;
+        const lineA = firstLine(pane);
+        const lineB = firstLine(other);
+        if (lineA === null || lineB === null || Math.abs(lineA - lineB) <= 0.5) continue;
+        heads.push(
+          `the first lines of ${paneName(pane)} (y ${round(lineA)}) and ${paneName(other)} (y ${round(lineB)}) side by side are ${round(Math.abs(lineA - lineB))} px apart; they meet across the seam`,
+        );
+      }
+
     // 5. Type roles: every run of text that a person sees.
     const type = new Map<string, number>();
+    const phone = matchMedia("not all and (min-width: 768px)").matches;
     let texts = 0;
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -748,7 +1070,14 @@ function measureInPage(options: InPage): DomResult {
       const lineHeight = Number.parseFloat(style.lineHeight);
       const weight = Number(style.fontWeight);
       const prose = !!parent.closest(options.prose);
-      const sizeOk = options.sizes.includes(size) || (prose && size === 16);
+      // The phone's field values use 16 px to avoid focus zoom. This exception belongs only to those values,
+      // never to labels, field actions or ordinary body text, nor to a wide touch screen.
+      const phoneValue =
+        phone &&
+        !!parent.closest(
+          ".k2-input > textarea, .k2-input[data-select] .k2-input-value, .k2-input[data-tags] > .k2-chip, .k2-code-box, .k2-time-sep",
+        );
+      const sizeOk = options.sizes.includes(size) || ((prose || phoneValue) && size === 16);
       const lineOk = options.lineHeights.includes(lineHeight) || (prose && lineHeight === 22);
       if (sizeOk && lineOk && options.weights.includes(weight)) continue;
       const key = `${style.fontSize}/${style.lineHeight} ${weight} in ${name(parent)}`;
@@ -795,9 +1124,12 @@ function measureInPage(options: InPage): DomResult {
     return {
       edge,
       double,
+      near,
       inside,
       cut,
       out: sticksOut,
+      heads,
+      pixel,
       type: [...type].map(([key, count]) => `text outside the type roles: ${key}${count > 1 ? ` (${count}×)` : ""}`),
       grip,
       grips,
@@ -880,7 +1212,7 @@ export async function measureV2Layout(page: Page, options: V2LayoutOptions = {})
     skip: options.skip ?? "[data-k2-canvas]",
     figure: options.figure ?? "[data-k2-figure]",
     untyped: options.untyped ?? "[data-k2-avatar], [data-k2-glyph]",
-    unbroken: options.unbroken ?? "[data-k2-part='Band'], [data-k2-part='Group']",
+    unbroken: options.unbroken ?? "[data-k2-part='Band'], [data-k2-part='Section'], [data-k2-part='Group']",
     controls: options.controls ?? ".k2-btn, .k2-chip, .k2-tab",
     frames: options.frames ?? ".k2-bar, .k2-pane",
     // A row of three lines cuts each line; in a row of one or two lines the title may wrap (it is what the row is about).
@@ -951,13 +1283,28 @@ export async function measureV2Layout(page: Page, options: V2LayoutOptions = {})
       if (JSON.stringify(now) !== JSON.stringify(then))
         grip.push("the grips moved between the DOM measurement and the screenshots; measure a page that holds still");
     }
-    const problems = [...dom.pseudo, ...dom.edge, ...dom.double, ...dom.inside, ...dom.cut, ...dom.out, ...dom.type, ...grip];
+    const problems = [
+      ...dom.pseudo,
+      ...dom.edge,
+      ...dom.double,
+      ...dom.near,
+      ...dom.inside,
+      ...dom.cut,
+      ...dom.out,
+      ...dom.heads,
+      ...dom.pixel,
+      ...dom.type,
+      ...grip,
+    ];
     return {
       edge: dom.edge,
       double: dom.double,
+      near: dom.near,
       inside: dom.inside,
       cut: dom.cut,
       out: dom.out,
+      heads: dom.heads,
+      pixel: dom.pixel,
       type: dom.type,
       grip,
       grips,

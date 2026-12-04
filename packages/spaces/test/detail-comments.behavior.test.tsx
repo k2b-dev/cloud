@@ -8,7 +8,7 @@ const now = "2026-09-07T10:00:00.000Z";
 const item: SpaceItem = {
   id: "Item01",
   spaceId: "Space1",
-  columnId: null,
+  columnId: "Col001",
   title: "Planning",
   description: null,
   location: null,
@@ -17,6 +17,7 @@ const item: SpaceItem = {
   endsAt: null,
   allDay: false,
   deadline: null,
+  deadlineAllDay: false,
   estimatedDurationMinutes: null,
   activeBlockerCount: 0,
   priority: null,
@@ -83,31 +84,33 @@ describe("Spaces live detail comments", () => {
         },
       },
     }));
-    const { default: ItemDetailPanel } = await import("../src/frontend/[id]/_components/detail/ItemDetailPanel");
+    Object.assign(globalThis, { matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
+    const { DetailPaneFixture } = await import("./detail-pane");
     const { invalidateSpacesData } = await import("../src/frontend/[id]/_components/workspace/workspace-events");
     const dispose = render(
       () =>
-        createComponent(ItemDetailPanel, {
-          item,
-          columns: [],
-          tags: [],
-          wormholes: [],
-          spaceId: item.spaceId,
-          baseUrl: "/app/spaces/Space1",
-          currentUserId: "user",
-          initialCommentsPage: page(1, "Original comment"),
-          commentTarget: { itemId: item.id, recurrenceId: null },
-          recurringContext: null,
+        createComponent(DetailPaneFixture, {
+          detail: () => ({
+            item,
+            comments: page(1, "Original comment"),
+            commentTarget: { itemId: item.id, recurrenceId: null },
+            recurringContext: null,
+            references: [],
+            links: [],
+            attachments: [],
+            checklist: [],
+            blockedBy: [],
+            blocks: [],
+          }),
           canWrite: true,
-          mailIntegrationAvailable: false,
-          scrollPreserveKey: "test-detail",
+          currentUserId: "user",
         }),
       dom.root,
     );
     const composer = dom.root.querySelector<HTMLTextAreaElement>("textarea")!;
     expect(composer).not.toBeNull();
     composer.value = "Unsent draft";
-    composer.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    composer.dispatchEvent(new Event("input", { bubbles: true }));
     composer.focus();
     const earlier = [...dom.root.querySelectorAll("button")].find((button) => button.textContent?.includes("Load earlier comments"))!;
     earlier.click();

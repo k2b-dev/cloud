@@ -17,7 +17,6 @@ registerSsrTestPlugin({ dev: true, rootDir, componentRoots: [] });
 
 const rail = await import("../services/rail-snapshot");
 const settings = await import("../server/middleware/settings");
-const help = await import("./help");
 const consent = await import("./panel-consent");
 const { session } = await import("../services/session");
 const { person } = await import("../_internal/define-app.test-fixture");
@@ -49,21 +48,6 @@ beforeAll(async () => {
     }),
     spyOn(settings, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
     spyOn(consent, "preloadPanelConsent").mockResolvedValue(undefined),
-    spyOn(help, "preloadLayoutHelp").mockResolvedValue(null),
-    spyOn(help, "getLayoutHelp").mockReturnValue({
-      baseLocale: "en",
-      locale: "en",
-      manifestHash: "fixture",
-      pageBase: "/help/apps/fixture",
-      documents: ["A", "B", "order"].map((page) => ({
-        id: `help-${page.toLowerCase()}`,
-        title: `Help ${page}`,
-        description: "Help",
-        order: 0,
-        url: `/help/${page}`,
-        searchUrl: "/help/search",
-      })),
-    }),
     spyOn(session, "getToken").mockImplementation((c) => (c.req.path.endsWith("/protected-login") ? null : "fixture")),
     spyOn(session, "appSessionFallback").mockReturnValue(null),
     spyOn(session, "authenticateRequest").mockResolvedValue({
@@ -77,7 +61,8 @@ beforeAll(async () => {
     cwd: rootDir,
     componentRoots: [resolve(import.meta.dir, "page-swap-fixture"), resolve(rootDir, "src")],
     outdir: output,
-    dev: false,
+    // Solid's development build, which warns about a computation without an owner (the launcher's guard, #5338)
+    dev: true,
     verbose: false,
   });
   const styles = await Bun.build({ entrypoints: [resolve(rootDir, "../../styles.css")], plugins: [tailwind] });
@@ -238,10 +223,7 @@ test("20 regular/fullPage swaps keep the slot, provider, draft, pending work and
       await swapTo(f.page, name);
       await f.page.waitForFunction((name) => {
         const frame = document.querySelector<HTMLIFrameElement>("#cloud-panel iframe");
-        return (
-          JSON.parse(frame?.contentDocument?.getElementById("provider-context")?.textContent ?? "null")?.help?.[0] ===
-          `help-${name.toLowerCase()}`
-        );
+        return JSON.parse(frame?.contentDocument?.getElementById("provider-context")?.textContent ?? "null")?.scope?.id === name;
       }, name);
       const state = await f.page.evaluate(() => {
         const slot = document.getElementById("cloud-panel");
@@ -259,7 +241,6 @@ test("20 regular/fullPage swaps keep the slot, provider, draft, pending work and
       expect(state).toMatchObject({ sameSlot: true, sameDocument: true, frame: "kept", token: initial.token });
       expect(state.context).toMatchObject({
         app: "fixture",
-        help: [`help-${name.toLowerCase()}`],
         scope: { type: "fixture.page", id: name },
         pageId: initial.context.pageId,
       });
@@ -489,7 +470,7 @@ test("a phone sheet opened after a swap closes on cross-page Back", async () => 
   const f = await fixture(390);
   try {
     await swapTo(f.page, "B");
-    await f.page.locator(".layout-header").getByRole("button", { name: "Open help" }).click();
+    await f.page.locator(".layout-header").getByRole("button", { name: "Open panel" }).click();
     await f.page.waitForFunction(() => document.querySelector(".cloud-app-canvas")?.getAttribute("data-panel-sheet") === "open");
     await f.page.goBack();
     await column(f.page, "A");

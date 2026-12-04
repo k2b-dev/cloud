@@ -5,9 +5,9 @@ import {
   Chip,
   confirm,
   Dialog,
+  Empty,
   Facts,
   Failed,
-  Field,
   Input,
   List,
   Loading,
@@ -17,20 +17,25 @@ import {
   Row,
   Section,
   Text,
+  UnsavedBar,
+  usePhone,
 } from "@k2b/ui/v2";
-import { createSignal, For, type JSX, onCleanup, Show } from "solid-js";
-import type { Principal } from "../contracts/shared";
-import type { AccessDialogProps, FoundServiceAccount } from "./AccessDialog";
-import { type AccessMark, createAccessDialogState, isApiKeyAccount, isCodeAccount } from "./access-dialog-state";
+import { createMemo, createSignal, For, type JSX, onCleanup, Show } from "solid-js";
+import { type AccessEntry, CODE_ACCOUNT_HANDLE_PATTERN, type Principal } from "../contracts/shared";
+import type { AccessDialogProps, AccessInheritance } from "./AccessDialog";
+import { type AccessMark, createAccessDialogState, isCodeAccount } from "./access-dialog-state";
 import type { DraftRow } from "./access-draft";
 import { removeRow, restoreRow } from "./access-draft";
 import { levelKey } from "./permission-levels";
 import { principalFace } from "./principal-face";
 import { principalKey } from "./principal-key";
+import { principalLabel } from "./principal-label";
 import { type PrincipalSearchEntry, searchPrincipals } from "./principal-search";
 
 /** How long typing pauses before the directory is asked, as in v1's combobox. */
 const SEARCH_DEBOUNCE_MS = 200;
+/** Rows a section shows before "Show all": a long list stays scannable; staged rows always show. */
+const SECTION_ROWS = 8;
 
 const chip = (mark: AccessMark | null) =>
   mark &&
@@ -44,10 +49,17 @@ const chip = (mark: AccessMark | null) =>
 
 const changeIcon = { add: "plus", remove: "minus", change: "arrows-exchange", neutral: "building", warning: "world" } as const;
 
+/** The audience a row belongs to: each has a section of its own, so a long list reads by kind. */
+type Kind = "persons" | "groups" | "agents";
+const kindOf = (row: DraftRow): Kind =>
+  row.principal.type === "group" ? "groups" : row.principal.type === "service_account" ? "agents" : "persons";
+
 /**
- * The access dialog on v2: who may use one resource as rows, General as switches, service accounts by their handle,
- * and "What changes" before Save. The same draft, rules, questions and saving as the v1 dialog
- * (`createAccessDialogState`); only the look follows the page.
+ * The access editor on v2: who may use one resource, by kind (people, groups, agents, service accounts, API keys,
+ * General, inherited), one field that adds a person, group or agent by name or a service account by its exact
+ * handle with the level chosen beside it, a level menu per row that says what each level allows, and the unsaved
+ * bar in the foot. The same draft, rules, questions and saving as the v1 dialog (`createAccessDialogState`); the
+ * server stays the authority for every change.
  */
 export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boolean) => void }) {
   const locale = useLocale();
@@ -66,10 +78,34 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
   const access = state.access;
   const editable = () => state.canEdit() && !state.saving();
   const [summaryOpen, setSummaryOpen] = createSignal(true);
+  /** The row a search result pointed at: tinted until the next change, so the person finds it in a long list. */
+  const [revealed, setRevealed] = createSignal<string>();
+  const [expanded, setExpanded] = createSignal<ReadonlySet<string>>(new Set());
+  const expand = (section: string, value: boolean) =>
+    setExpanded((current) => {
+      const next = new Set(current);
+      if (value) next.add(section);
+      else next.delete(section);
+      return next;
+    });
+
+  // ── The level a new entry gets ────────────────────────────────────────
+  // Chosen beside the field before adding, as most people add several at the same level. A level the principal may
+  // not have (Manage for Code) falls back to its first one.
+  const someone: Principal = { type: "user", userId: "" };
+  const addLevels = () => state.levels(someone);
+  const [addLevel, setAddLevel] = createSignal<string>();
+  const chosenAddLevel = () => {
+    const chosen = addLevel();
+    if (chosen && addLevels().some((option) => option.key === chosen)) return chosen;
+    const first = state.firstLevel(someone);
+    return levelKey(first.permission, first.scope);
+  };
+  const addLevelLabel = () => addLevels().find((option) => option.key === chosenAddLevel())?.label ?? "";
 
   // ── Search ────────────────────────────────────────────────────────────
-  // k2b-ui gap: v2 has no single-choice lookup (pick one to add). The search is a field with its results as rows below
-  // it; each row adds its principal, and one already listed says its level instead.
+  // While the field holds a search, its results take the place of the list: nothing below moves, and Escape or
+  // adding brings the list back with the new row in it.
   const [query, setQuery] = createSignal("");
   const [results, setResults] = createSignal<PrincipalSearchEntry[]>([]);
   const [searching, setSearching] = createSignal(false);
@@ -80,21 +116,27 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
     clearTimeout(searchTimer);
     searchAbort?.abort();
   });
+  const canFindHandle = () => state.canAddObjectAccounts();
+  // On the v2 phone the field beside the level holds only the short words; a window that crosses the phone's width
+  // while the dialog is open changes them with the dialog's own presentation.
+  const phone = usePhone();
+  const searchable = (value: string) => value.trim().length >= 2 || (canFindHandle() && CODE_ACCOUNT_HANDLE_PATTERN.test(value.trim()));
+  const searchMode = () => searchable(query());
   const listed = () => state.rows().filter((row) => row.next);
   const search = (value: string) => {
     setQuery(value);
     clearTimeout(searchTimer);
     searchAbort?.abort();
     setSearchFailed(false);
-    if (value.trim().length < 2) {
+    if (!searchable(value)) {
       setResults([]);
       setSearching(false);
       return;
     }
+    setSearching(true);
     searchTimer = setTimeout(() => {
       const controller = new AbortController();
       searchAbort = controller;
-      setSearching(true);
       void searchPrincipals(
         value,
         {
@@ -112,7 +154,7 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
               const account = await state.findServiceAccount()!(handle, signal);
               if (account?.description && account.principal.type === "service_account")
                 state.foundDescriptions.set(account.principal.serviceAccountId, account.description);
-              return account && { ...account, description: t().serviceAccountJoins({ kind: account.description ?? t().serviceAccount }) };
+              return account;
             }),
         },
         controller.signal,
@@ -130,60 +172,90 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
     }, SEARCH_DEBOUNCE_MS);
   };
   const listedRow = (principal: Principal) => listed().find((row) => principalKey(row.principal) === principalKey(principal));
-  const add = (entry: PrincipalSearchEntry) => {
-    state.addSelected(entry.principal, {
-      displayName: entry.label,
-      avatarHash: entry.avatarHash,
-      serviceAccountKind: entry.serviceAccountKind,
-    });
+  const sectionOf = (row: DraftRow) => (isCodeAccount(row.display.serviceAccountKind) ? "code" : kindOf(row));
+  const pick = (entry: PrincipalSearchEntry) => {
+    const already = listedRow(entry.principal);
+    if (already) {
+      expand(sectionOf(already), true);
+      setRevealed(already.key);
+    } else {
+      state.addSelected(
+        entry.principal,
+        { displayName: entry.label, avatarHash: entry.avatarHash, serviceAccountKind: entry.serviceAccountKind },
+        chosenAddLevel(),
+      );
+      setRevealed(undefined);
+    }
     search("");
   };
 
+  /** What a plain level allows, where the app gives no words of its own. */
+  const levelMeaning = (level: "read" | "write" | "admin") =>
+    level === "read" ? t().levelReadDescription : level === "write" ? t().levelWriteDescription : t().levelAdminDescription;
+
   // ── Rows ──────────────────────────────────────────────────────────────
-  // k2b-ui gap: a Menu choice option has no description line; a level's meaning shows only as the reason of a lock.
   const levelMenu = (row: DraftRow): MenuEntry[] => {
-    const protectedRow = state.lastManagers().has(row.key);
+    const alone = state.lastManagers().has(row.key);
     const current = row.next ? levelKey(row.next.permission, row.next.scope) : "";
+    const meaning = new Map(state.rowLevels(row).map((option) => [option.key, option.description ?? levelMeaning(option.level)]));
     return [
       {
-        title: t().levelFor({ name: state.nameOf(row) }),
+        title: "",
         choice: current,
-        onChoose: (key: string) => state.chooseLevel(row, key),
+        onChoose: (key: string) => {
+          setRevealed(undefined);
+          state.chooseLevel(row, key);
+        },
         items: state.levelOptions(row).map((option) => ({
           value: option.key,
           label: option.label,
           disabled: option.disabled,
-          meta: option.disabled ? option.description : undefined,
+          // why a level is locked stands once, at Remove; a locked level needs no meaning
+          description: option.disabled ? undefined : meaning.get(option.key),
         })),
       },
       {
         label: t().removeEntry,
         icon: "x",
         danger: true,
-        disabled: protectedRow,
-        onClick: () => state.edit((draft) => removeRow(draft, row)),
+        disabled: alone,
+        description: alone ? t().lastManagerNote({ name: state.nameOf(row), level: state.manageLabel(row.principal) }) : undefined,
+        onClick: () => {
+          setRevealed(undefined);
+          state.edit((draft) => removeRow(draft, row));
+        },
       },
     ];
   };
-  // A code account's level stands in its menu; its line says only what it is.
-  const line = (row: DraftRow) =>
-    isCodeAccount(row.display.serviceAccountKind) && state.canEdit() && row.next
-      ? (row.display.serviceAccountDescription ?? t().serviceAccount)
-      : state.kindLine(row);
-  const AccessRowV2 = (rowProps: { row: DraftRow }): JSX.Element => {
+  /** The second line: an address, what a group holds, or what the server says a row is. Every row has two lines. */
+  const line = (row: DraftRow): string => {
+    if (isCodeAccount(row.display.serviceAccountKind) && state.canEdit() && row.next)
+      return row.display.serviceAccountDescription ?? t().serviceAccount;
+    return state.kindLine(row) || " ";
+  };
+  const AccessRow = (rowProps: { row: DraftRow }): JSX.Element => {
     const row = () => rowProps.row;
+    const alone = () => state.canEdit() && Boolean(row().next) && state.lastManagers().has(row().key);
     return (
       <Row
         {...principalFace(row().principal, state.nameOf(row()), row().display)}
-        lines={[state.nameOf(row()), line(row()) || " "]}
-        meta={
-          [
-            state.isViewer(row()) ? t().you : undefined,
-            state.canEdit() && row().next && state.lastManagers().has(row().key) ? t().managesAlone : undefined,
-          ]
-            .filter(Boolean)
-            .join(" · ") || undefined
-        }
+        // the last manager, who can be neither lowered nor removed: its state as a dot and a word leads the second line,
+        // where it fits at every width (the name line gives its note only half the room); the row keeps two lines
+        lines={[
+          state.nameOf(row()),
+          alone() ? (
+            <>
+              <Chip status="warn" quiet>
+                {t().managesAlone}
+              </Chip>
+              {` · ${line(row())}`}
+            </>
+          ) : (
+            line(row())
+          ),
+        ]}
+        current={revealed() === row().key}
+        meta={state.isViewer(row()) ? t().you : undefined}
         href={row().display.serviceAccountHref}
         end={
           <>
@@ -215,7 +287,7 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
                 when={row().next?.permission !== "none"}
                 fallback={<Text type="meta">{state.levelLabel(row().principal, row().next)}</Text>}
               >
-                <Menu label={state.levelLabel(row().principal, row().next)} variant="ghost" disabled={!editable()} items={levelMenu(row())}>
+                <Menu label={t().levelFor({ name: state.nameOf(row()) })} variant="ghost" disabled={!editable()} items={levelMenu(row())}>
                   {state.levelLabel(row().principal, row().next)}
                 </Menu>
               </Show>
@@ -225,6 +297,37 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
       />
     );
   };
+  /**
+   * Rows keyed by principal, so a staged change keeps the row, its controls and the focus. A long section shows its
+   * first rows and every staged one; "Show all" opens the rest in place.
+   */
+  const Rows = (rowsProps: { id: string; rows: readonly DraftRow[] }) => {
+    const shown = createMemo(() =>
+      expanded().has(rowsProps.id) || rowsProps.rows.length <= SECTION_ROWS + 1
+        ? rowsProps.rows
+        : rowsProps.rows.filter((row, index) => index < SECTION_ROWS || state.mark(row) !== null || revealed() === row.key),
+    );
+    return (
+      <For each={shown().map((row) => row.key)}>
+        {(key) => <Show when={state.rows().find((row) => row.key === key)}>{(row) => <AccessRow row={row()} />}</Show>}
+      </For>
+    );
+  };
+  const more = (id: string, rows: readonly DraftRow[]) =>
+    rows.length <= SECTION_ROWS + 1
+      ? undefined
+      : expanded().has(id)
+        ? { label: t().showFewer, icon: "chevron-up", onClick: () => expand(id, false) }
+        : { label: t().showAll({ count: rows.length }), onClick: () => expand(id, true) };
+
+  const byKind = (kind: Kind) => state.peopleRows().filter((row) => kindOf(row) === kind);
+  const count = (rows: readonly DraftRow[]) => rows.filter((row) => row.next).length;
+  const nothingListed = () =>
+    state.peopleRows().length === 0 &&
+    state.objectAccountRows().length === 0 &&
+    state.apiKeyRows().length === 0 &&
+    !state.generalOn("authenticated") &&
+    !state.generalOn("public");
 
   // ── General ───────────────────────────────────────────────────────────
   const generalRow = (type: "authenticated" | "public") => {
@@ -242,12 +345,7 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
             {chip(state.generalMark(type))}
             <Show when={state.generalOn(type) && type === "authenticated" && state.canEdit() && row()}>
               {(current) => (
-                <Menu
-                  label={state.levelLabel(current().principal, current().next)}
-                  variant="ghost"
-                  disabled={!editable()}
-                  items={levelMenu(current()).slice(0, 1)}
-                >
+                <Menu label={t().levelFor({ name: label })} variant="ghost" disabled={!editable()} items={levelMenu(current()).slice(0, 1)}>
                   {state.levelLabel(current().principal, current().next)}
                 </Menu>
               )}
@@ -268,48 +366,100 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
     );
   };
 
-  // ── Service accounts by handle ────────────────────────────────────
-  const [handleOpen, setHandleOpen] = createSignal(false);
-  const [handle, setHandle] = createSignal("");
-  const [handleState, setHandleState] = createSignal<"idle" | "searching" | "missing" | "failed">("idle");
-  const [found, setFound] = createSignal<FoundServiceAccount | null>(null);
-  let handleAbort: AbortController | undefined;
-  onCleanup(() => handleAbort?.abort());
-  const lookUp = async () => {
-    const find = state.findServiceAccount();
-    const value = handle().trim();
-    if (!find || !value) return;
-    handleAbort?.abort();
-    const controller = new AbortController();
-    handleAbort = controller;
-    setHandleState("searching");
-    setFound(null);
-    try {
-      const account = await find(value, controller.signal);
-      if (controller.signal.aborted) return;
-      setFound(account);
-      setHandleState(account ? "idle" : "missing");
-    } catch {
-      if (!controller.signal.aborted) setHandleState("failed");
-    }
+  // ── Inherited ─────────────────────────────────────────────────────────
+  const InheritedSection = (sectionProps: { source: AccessInheritance }) => {
+    const entries = () => sectionProps.source.entries.filter((entry) => entry.permission !== "none");
+    const label = (entry: AccessEntry) =>
+      principalLabel(
+        { principal: entry.principal, displayName: entry.displayName, serviceAccountKind: entry.serviceAccountKind },
+        locale(),
+      );
+    const inheritedLine = (entry: AccessEntry) =>
+      props.entryDetail?.(entry) ??
+      (entry.principal.type === "user"
+        ? (state.mails().get(entry.principal.userId) ?? t().person)
+        : entry.principal.type === "group"
+          ? t().group
+          : t().agent);
+    return (
+      <Section
+        title={t().inheritedTitle({ from: sectionProps.source.from })}
+        count={entries().length}
+        summary={t().inheritedSummary({ from: sectionProps.source.from })}
+        more={
+          sectionProps.source.href
+            ? { label: t().inheritedOpen({ from: sectionProps.source.from }), href: sectionProps.source.href }
+            : undefined
+        }
+      >
+        <For each={entries()}>
+          {(entry) => (
+            <Row
+              {...principalFace(entry.principal, label(entry), entry)}
+              lines={[label(entry), inheritedLine(entry)]}
+              end={
+                <Text type="meta">
+                  {t().inheritedLevel({
+                    level: state.levelLabel(entry.principal, {
+                      permission: entry.permission,
+                      ...(entry.scope ? { scope: entry.scope } : {}),
+                    }),
+                  })}
+                </Text>
+              }
+            />
+          )}
+        </For>
+      </Section>
+    );
   };
 
+  // ── Foot ──────────────────────────────────────────────────────────────
   const foot = (): JSX.Element => (
-    <Show when={state.canEdit()} fallback={<Button onClick={() => void state.dismiss()}>{t().close}</Button>}>
-      <Button disabled={state.saving()} onClick={() => void state.dismiss()}>
-        {t().cancel}
-      </Button>
-      <Button variant="primary" busy={state.saving()} disabled={state.changes().length === 0} onClick={() => void state.save()}>
-        {state.changes().length > 0 ? `${t().save} · ${t().changeCount({ count: state.changes().length })}` : t().save}
-      </Button>
+    <Show
+      when={state.canEdit() && (state.changes().length > 0 || state.saving())}
+      fallback={<Button onClick={() => void state.dismiss()}>{t().close}</Button>}
+    >
+      <UnsavedBar
+        changes={{
+          count: () => state.changes().length,
+          discard: () => state.discardAll(),
+          save: async () => {
+            await state.save();
+            if (state.failed()) throw new Error(t().saveFailedOpen({ count: state.changes().length }));
+          },
+        }}
+      />
     </Show>
+  );
+
+  const levelChooser = () => (
+    <Menu
+      label={t().newLevel}
+      variant="ghost"
+      disabled={state.saving()}
+      items={[
+        {
+          title: t().newLevel,
+          choice: chosenAddLevel(),
+          onChoose: setAddLevel,
+          items: addLevels().map((option) => ({
+            value: option.key,
+            label: option.label,
+            description: option.description ?? levelMeaning(option.level),
+          })),
+        },
+      ]}
+    >
+      {t().addAs({ level: addLevelLabel() })}
+    </Menu>
   );
 
   return (
     <Dialog
       title={t().title({ name: props.resourceName })}
       open={open()}
-      // Escape, the close button and the foot's Cancel ask before staged changes are dropped.
+      // Escape, the close button and Close ask before staged changes are dropped.
       onOpenChange={(next) => {
         if (!next) void state.dismiss();
       }}
@@ -321,14 +471,14 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
         <Text muted>{state.readOnlyLine()}</Text>
       </Show>
 
-      <Show when={state.canEdit() && !state.loading()}>
+      <Show when={state.canEdit() && state.loadState() !== "failed"}>
         <Input
           type="search"
-          icon="search"
-          label={t().search}
-          placeholder={t().search}
+          icon="user-plus"
+          label={canFindHandle() ? t().searchWithHandle : t().search}
+          placeholder={phone() ? t().addPlaceholderShort : t().search}
           value={query()}
-          disabled={state.saving()}
+          disabled={state.saving() || state.loading()}
           onInput={search}
           onKeyDown={(event) => {
             if (event.key === "Escape" && query()) {
@@ -336,19 +486,25 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
               search("");
             }
           }}
+          // one level offered (such as Use of a template) needs no choice beside the field
+          end={addLevels().length > 1 ? levelChooser() : undefined}
         />
-        <Show when={query().trim().length >= 2}>
+      </Show>
+
+      {/* The results stand above the list while the field holds a search; the list stays below them. */}
+      <Show when={searchMode()}>
+        <Section title={t().resultsFor({ query: query().trim() })}>
           <Show when={!searchFailed()} fallback={<Failed text={access().retry} onRetry={() => search(query())} />}>
-            <Show
-              when={results().length > 0 || searching()}
-              fallback={
-                <Text muted>
-                  {t().nobodyNamed({ query: query().trim() })} {t().searchHint}
-                </Text>
-              }
-            >
-              <Show when={!searching() || results().length > 0} fallback={<Loading rows={3} lines={2} />}>
-                <List label={t().search}>
+            <Show when={!searching()} fallback={<Loading rows={3} lines={2} />}>
+              <Show
+                when={results().length > 0}
+                fallback={
+                  <Text muted>
+                    {t().nobodyNamed({ query: query().trim() })} {canFindHandle() ? t().handleHint : t().searchHint}
+                  </Text>
+                }
+              >
+                <List label={t().resultsFor({ query: query().trim() })}>
                   <For each={results()}>
                     {(entry) => {
                       const already = () => listedRow(entry.principal);
@@ -356,16 +512,10 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
                         <Row
                           {...principalFace(entry.principal, entry.label, entry)}
                           lines={entry.description ? [entry.label, entry.description] : [entry.label]}
-                          meta={
-                            already() ? t().alreadyHas({ level: state.levelLabel(already()!.principal, already()!.next) }) : entry.badge
-                          }
-                          end={
-                            already() ? undefined : (
-                              <Button variant="ghost" label={`${t().add}: ${entry.label}`} onClick={() => add(entry)}>
-                                {t().add}
-                              </Button>
-                            )
-                          }
+                          // the second line says what it is; a listed one says its level, a new one the level it gets
+                          meta={already() ? t().alreadyHas({ level: state.levelLabel(already()!.principal, already()!.next) }) : undefined}
+                          onOpen={() => pick(entry)}
+                          end={already() ? undefined : <Text type="meta">{`+ ${t().addAs({ level: addLevelLabel() })}`}</Text>}
                         />
                       );
                     }}
@@ -374,139 +524,64 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
               </Show>
             </Show>
           </Show>
-        </Show>
-      </Show>
-
-      <Section icon="users" title={t().people} count={state.loading() ? undefined : state.peopleRows().filter((row) => row.next).length}>
-        <Show
-          when={state.loadState() === "ready"}
-          fallback={
-            <Show when={state.loadState() === "failed"} fallback={<Loading rows={4} lines={2} />}>
-              <Failed text={t().loadFailed} onRetry={() => void state.load()} />
-            </Show>
-          }
-        >
-          <Show when={state.peopleRows().length > 0} fallback={<Text muted>{t().nobodyListed}</Text>}>
-            {/* Rows are keyed by principal, so a staged change keeps the row, its controls and the focus. */}
-            <For each={state.peopleRows().map((row) => row.key)}>
-              {(key) => <Show when={state.rows().find((row) => row.key === key)}>{(row) => <AccessRowV2 row={row()} />}</Show>}
-            </For>
-          </Show>
-        </Show>
-      </Section>
-
-      <Show when={state.loadState() !== "failed" && state.showGeneral()}>
-        <Section icon="world" title={t().general}>
-          <Show when={props.allowAuthenticated !== false || state.generalRow("authenticated")}>{generalRow("authenticated")}</Show>
-          <Show when={props.allowPublic === true || state.generalRow("public")}>
-            {generalRow("public")}
-            <Show when={state.generalOn("public")}>
-              <Notice tone="warn">{props.publicWarning ?? t().publicWarningShort}</Notice>
-              <Show when={props.publicLink}>
-                {(link) => <Facts items={[{ label: t().link, value: link(), mono: true, copy: link() }]} />}
-              </Show>
-            </Show>
-          </Show>
         </Section>
       </Show>
-
-      <Show when={!state.loading() && state.showObjectAccounts()}>
-        <Section
-          icon="code"
-          title={t().serviceAccounts}
-          count={state.objectAccountRows().filter((row) => row.next).length || undefined}
-          summary={state.objectAccountRows().length > 0 ? t().serviceAccountNote({ name: props.resourceName }) : undefined}
-          actions={
-            state.canAddObjectAccounts() && !handleOpen()
-              ? [{ label: t().addServiceAccount, icon: "plus", disabled: state.saving(), onClick: () => setHandleOpen(true) }]
-              : undefined
-          }
-        >
-          <Show
-            when={state.objectAccountRows().length > 0}
-            fallback={
-              <Show when={!handleOpen()}>
-                <Text muted>{t().serviceAccountsEmpty}</Text>
+      <Show
+        when={state.loadState() === "ready"}
+        fallback={
+          <Show when={state.loadState() === "failed"} fallback={<Loading rows={4} lines={2} />}>
+            <Failed text={t().loadFailed} onRetry={() => void state.load()} />
+          </Show>
+        }
+      >
+        <Show when={!nothingListed() || (props.inherited?.length ?? 0) > 0}>
+          <For each={["persons", "groups", "agents"] as const}>
+            {(kind) => (
+              <Show when={byKind(kind).length > 0}>
+                <Section
+                  title={kind === "persons" ? t().persons : kind === "groups" ? t().groups : t().agents}
+                  count={count(byKind(kind))}
+                  more={more(kind, byKind(kind))}
+                >
+                  <Rows id={kind} rows={byKind(kind)} />
+                </Section>
               </Show>
-            }
-          >
-            <For each={state.objectAccountRows().map((row) => row.key)}>
-              {(key) => <Show when={state.rows().find((row) => row.key === key)}>{(row) => <AccessRowV2 row={row()} />}</Show>}
-            </For>
-          </Show>
-          <Show when={handleOpen()}>
-            <Field
-              label={t().serviceAccountHandle}
-              name="service-account-handle"
-              hint={
-                handleState() === "searching"
-                  ? t().serviceAccountSearching
-                  : handleState() === "missing"
-                    ? undefined
-                    : t().serviceAccountHandlePlaceholder
-              }
-              error={
-                handleState() === "missing"
-                  ? t().serviceAccountNotFound
-                  : handleState() === "failed"
-                    ? t().serviceAccountLookupFailed
-                    : undefined
-              }
-            >
-              <Input
-                value={handle()}
-                disabled={state.saving()}
-                onInput={(value) => {
-                  setHandle(value);
-                  setHandleState("idle");
-                  setFound(null);
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && !event.isComposing) void lookUp();
-                  if (event.key === "Escape") setHandleOpen(false);
-                }}
-                end={
-                  <Button
-                    variant="ghost"
-                    icon="search"
-                    label={t().serviceAccountHandle}
-                    busy={handleState() === "searching"}
-                    onClick={() => void lookUp()}
-                  />
-                }
-              />
-            </Field>
-            <Show when={found()}>
-              {(account) => (
-                <Row
-                  {...principalFace(account().principal, account().display.displayName, account().display)}
-                  lines={[account().display.displayName, account().description ?? t().serviceAccount]}
-                  end={
-                    <Button
-                      variant="ghost"
-                      icon="plus"
-                      label={t().addServiceAccount}
-                      onClick={() => {
-                        state.addFound(account());
-                        setHandleOpen(false);
-                        setHandle("");
-                        setFound(null);
-                      }}
-                    />
-                  }
-                />
-              )}
-            </Show>
-          </Show>
-        </Section>
-      </Show>
-
-      <Show when={!state.loading() && state.apiKeyRows().length > 0}>
-        <Section icon="key" title={t().apiKeys} count={state.apiKeyRows().filter((row) => row.next).length}>
-          <For each={state.apiKeyRows().map((row) => row.key)}>
-            {(key) => <Show when={state.rows().find((row) => row.key === key)}>{(row) => <AccessRowV2 row={row()} />}</Show>}
+            )}
           </For>
-        </Section>
+          <Show when={state.objectAccountRows().length > 0}>
+            <Section
+              title={t().serviceAccounts}
+              count={count(state.objectAccountRows())}
+              summary={t().serviceAccountNoteShort}
+              more={more("code", state.objectAccountRows())}
+            >
+              <Rows id="code" rows={state.objectAccountRows()} />
+            </Section>
+          </Show>
+          <Show when={state.apiKeyRows().length > 0}>
+            <Section title={t().apiKeys} count={count(state.apiKeyRows())}>
+              <Rows id="keys" rows={state.apiKeyRows()} />
+            </Section>
+          </Show>
+        </Show>
+        <Show when={nothingListed() && !(props.inherited?.length ?? 0)}>
+          <Empty icon="users" text={t().nobodyYet} />
+        </Show>
+        <Show when={state.showGeneral() && (state.canEdit() || state.generalOn("authenticated") || state.generalOn("public"))}>
+          <Section title={t().general}>
+            <Show when={props.allowAuthenticated !== false || state.generalRow("authenticated")}>{generalRow("authenticated")}</Show>
+            <Show when={props.allowPublic === true || state.generalRow("public")}>
+              {generalRow("public")}
+              <Show when={state.generalOn("public")}>
+                <Notice tone="warn">{props.publicWarning ?? t().publicWarningShort}</Notice>
+                <Show when={props.publicLink}>
+                  {(link) => <Facts items={[{ label: t().link, value: link(), mono: true, copy: link() }]} />}
+                </Show>
+              </Show>
+            </Show>
+          </Section>
+        </Show>
+        <For each={props.inherited ?? []}>{(source) => <InheritedSection source={source} />}</For>
       </Show>
 
       {/* The app's further sections, such as its `ResourceApiKeys` from `@k2b/cloud/access/v2`. */}
@@ -514,7 +589,6 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
 
       <Show when={state.changes().length > 0}>
         <Section
-          icon="list-check"
           title={t().whatChanges}
           count={state.changes().length}
           actions={[{ label: summaryOpen() ? t().hideChanges : t().showChanges, onClick: () => setSummaryOpen((value) => !value) }]}
@@ -528,11 +602,6 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
             )}
           </For>
         </Section>
-      </Show>
-      <Show when={state.failed()}>
-        <Notice tone="bad" actions={[{ label: t().retry, onClick: () => void state.save() }]}>
-          {t().saveFailed({ count: state.changes().length })}
-        </Notice>
       </Show>
     </Dialog>
   );

@@ -55,7 +55,7 @@ const withPage = async (width: number, kind: Kind, live: boolean, run: (page: Pa
   const { html, script } = server(kind);
   try {
     await page.setContent(
-      `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${script}<style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${html}</div></body></html>`,
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${script}<style>${css}</style><style>${testCss}</style></head><body class="k2-ui" data-k2-host-navigation><div id="root">${html}</div></body></html>`,
     );
     if (live) {
       await page.addScriptTag({ content: `window.__k2Kind = ${JSON.stringify(kind)};` });
@@ -205,6 +205,31 @@ describe("a context column stands beside its main column only where there is roo
       const sideBox = await boxOf(page, side);
       expect([sideBox?.y, (sideBox?.x ?? 0) >= (mainBox?.x ?? 0) + (mainBox?.width ?? 0)]).toEqual([mainBox?.y, true]);
     });
+  }, 30_000);
+
+  // Chat's head (56 px) stood beside its info's (52 px, the height of a status row beside a list), and their lines
+  // missed each other by 4 px; the chat's head also took 4 px more when its info opened.
+  test("a head beside its context column's head draws its line at the same height, and keeps it when the context closes", async () => {
+    const headLine = (page: Page, pane: string) =>
+      page.evaluate(
+        (selector) => document.querySelector(`${selector} > [data-slot="head"] > .k2-bar`)?.getBoundingClientRect().bottom ?? null,
+        pane,
+      );
+    const main = 'section[aria-label="Quelle 1"]';
+    for (const width of [1440, 1920])
+      for (const live of [false, true]) {
+        const where = `${width} px ${live ? "live" : "server"}`;
+        let open: number | null = null;
+        await withPage(width, "heads", live, async (page) => {
+          const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
+          expect([where, layout.problems]).toEqual([where, []]);
+          open = await headLine(page, main);
+          expect([where, await headLine(page, side)]).toEqual([where, open]);
+        });
+        await withPage(width, "head", live, async (page) => {
+          expect([where, await headLine(page, main)]).toEqual([where, open]);
+        });
+      }
   }, 30_000);
 
   test("a list, its reader and an info column stay as every split: beside each other, no rule of its own", async () => {

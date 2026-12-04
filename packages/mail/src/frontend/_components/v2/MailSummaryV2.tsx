@@ -1,6 +1,5 @@
 import { useLocale } from "@k2b/ui";
-import { type Action, Icon, Notice, Text, type TwoActions } from "@k2b/ui/v2";
-import { createMemo, createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
+import { createMemo, createSignal, Index, type JSX, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import type { ConversationContentSummary } from "../../../service/conversation-summary";
 import type { MailSummaryGenerateMode } from "../MailConversationSummaryCard";
 import { mailSummaryMessages } from "../mail-summary-messages";
@@ -13,9 +12,8 @@ import {
   mailSummaryView,
 } from "../mail-summary-presentation";
 
-/** At most two deeds: the first two that apply. */
-const two = (actions: readonly Action[]): TwoActions | undefined =>
-  actions.length === 0 ? undefined : actions.length === 1 ? [actions[0]!] : [actions[0]!, actions[1]!];
+/** A deed of the summary: its words, what it does, and whether it waits. */
+type Deed = { label: string; onClick: () => void; disabled?: boolean; busy?: boolean };
 
 /**
  * The open conversation's summary on UI v2, in the states of v1's card (`mail-summary-presentation`): its text with
@@ -28,7 +26,8 @@ export default function MailSummaryV2(props: {
   /** The reader's own word for editing, as its other deeds are named ("Bearbeiten"). */
   editLabel: string;
   canEdit: boolean;
-  editing: boolean;
+  /** The edit dialog is on its way (its code still loads): "Bearbeiten" says so, at its width. */
+  opening?: boolean;
   generating: boolean;
   onEdit: () => void;
   onGenerate: (mode: MailSummaryGenerateMode) => void;
@@ -43,18 +42,18 @@ export default function MailSummaryV2(props: {
     onCleanup(() => clearInterval(timer));
   });
   const view = () => mailSummaryView(props.state, props.generating);
-  const textActions = (): Action[] => {
+  const textActions = (): Deed[] => {
     const next = props.state.nextStep;
     const remind = props.onRemind;
     // at most two show: editing first, then the reminder of a next step with a date, then writing it anew
     return [
-      ...(props.canEdit ? [{ label: props.editLabel, disabled: props.editing, onClick: props.onEdit }] : []),
+      ...(props.canEdit ? [{ label: props.editLabel, onClick: props.onEdit, busy: props.opening }] : []),
       ...(next?.due && remind ? [{ label: t().remind, onClick: () => remind(next.due!) }] : []),
       ...(props.state.canGenerate ? [{ label: t().rewrite, disabled: props.generating, onClick: () => props.onGenerate("replace") }] : []),
     ];
   };
   // new messages since the text: continuing it is the one thing to do, and the first other deed stays beside it
-  const update = (): Action | undefined =>
+  const update = (): Deed | undefined =>
     props.state.newMessagesSince > 0 && props.state.canGenerate
       ? { label: t().continue, disabled: props.generating, onClick: () => props.onGenerate("rolling") }
       : undefined;
@@ -71,81 +70,117 @@ export default function MailSummaryV2(props: {
       {props.state.summary}
       <Show when={props.state.nextStep}>
         {(next) => (
-          <>
-            <br />
-            <Text weight="medium">{`${t().nextStep}:`}</Text> {next().text}
-          </>
+          <span class="next">
+            <b>{`${t().nextStep}:`}</b> {next().text}
+          </span>
         )}
       </Show>
       <Show when={props.state.newMessagesSince > 0}>
-        <br />
-        <Text type="meta" muted>
-          <Icon name="arrow-up" /> {t().newSince({ count: props.state.newMessagesSince })}
-        </Text>
+        <span class="sub">
+          <i class="ti ti-arrow-up" aria-hidden="true" /> {t().newSince({ count: props.state.newMessagesSince })}
+        </span>
       </Show>
       <Show when={props.state.status === "failed" || props.state.status === "limited"}>
-        <br />
-        <Text type="meta" tone={props.state.status === "failed" ? "bad" : "warn"}>
+        <span class={props.state.status === "failed" ? "sub bad" : "sub warn"}>
           {props.state.status === "failed" ? t().updateFailed : mailSummaryLimitText(props.state, t())}
-        </Text>
+        </span>
       </Show>
     </>
   );
   return (
     <Switch>
       <Match when={view() === "writing"}>
-        <Notice tone="ai" title={props.title}>
+        <Brief title={props.title} tone="ai" deeds={[]}>
           {t().writing}
-        </Notice>
+        </Brief>
       </Match>
       <Match when={view() === "failed"}>
-        <Notice
-          tone="bad"
+        <Brief
           title={props.title}
+          tone="bad"
           meta={mailSummaryFailureMeta(props.state, t(), locale()) || undefined}
-          actions={props.state.canGenerate ? [{ label: t().tryAgain, onClick: () => props.onGenerate("replace") }] : undefined}
+          deeds={props.state.canGenerate ? [{ label: t().tryAgain, onClick: () => props.onGenerate("replace") }] : []}
         >
           {mailSummaryFailureText(props.state, t())}
-        </Notice>
+        </Brief>
       </Match>
       <Match when={view() === "limited"}>
-        <Notice
-          // the day's limit is something that waits, no note of a person
-          tone="warn"
+        {/* the day's limit is something that waits, no note of a person */}
+        <Brief
           title={props.title}
+          tone="warn"
           meta={allowanceMeta()}
-          actions={props.state.canGenerate ? [{ label: t().summarizeThisOne, onClick: () => props.onGenerate("replace") }] : undefined}
+          deeds={props.state.canGenerate ? [{ label: t().summarizeThisOne, onClick: () => props.onGenerate("replace") }] : []}
         >
           {mailSummaryLimitText(props.state, t())}
-        </Notice>
+        </Brief>
       </Match>
       <Match when={view() === "text"}>
-        <Show
-          when={update()}
-          fallback={
-            <Notice
-              tone={mailSummaryIsAi(props.state) ? "ai" : "note"}
-              title={props.title}
-              meta={mailSummarySource(props.state, t(), clock()) || undefined}
-              actions={two(textActions())}
-            >
-              {body()}
-            </Notice>
-          }
+        {/* new messages since the text: continuing it is the one thing to do, and the first other deed stays beside it */}
+        <Brief
+          title={props.title}
+          tone={mailSummaryIsAi(props.state) ? "ai" : "note"}
+          meta={mailSummarySource(props.state, t(), clock()) || undefined}
+          deeds={update() ? textActions().slice(0, 1) : textActions().slice(0, 2)}
+          primary={update()}
         >
-          {(continueIt) => (
-            <Notice
-              tone={mailSummaryIsAi(props.state) ? "ai" : "note"}
-              title={props.title}
-              meta={mailSummarySource(props.state, t(), clock()) || undefined}
-              actions={textActions().length > 0 ? [textActions()[0]!] : undefined}
-              primary={continueIt()}
-            >
-              {body()}
-            </Notice>
-          )}
-        </Show>
+          {body()}
+        </Brief>
       </Match>
     </Switch>
+  );
+}
+
+/** The mockup's `.brief` (PORT, cloud-dev/m-mail-v2 v2): a sign and the name, where it comes from, its deeds, then its words. */
+function Brief(props: {
+  title: string;
+  tone: "ai" | "note" | "bad" | "warn";
+  meta?: string | undefined;
+  deeds: Deed[];
+  primary?: Deed | undefined;
+  children?: JSX.Element;
+}) {
+  return (
+    <div class={`brief ${props.tone}`} role="note" aria-label={props.title}>
+      <div class="bh">
+        <b>
+          <i
+            class={`ti ti-${props.tone === "bad" ? "alert-circle" : props.tone === "warn" ? "clock-pause" : "sparkles"}`}
+            aria-hidden="true"
+          />
+          {props.title}
+        </b>
+        <Show when={props.meta}>
+          <span class="bm">{props.meta}</span>
+        </Show>
+        <Show when={props.deeds.length > 0 || props.primary}>
+          <span class="deeds">
+            {/* by position: a deed's button keeps its element (and the focus a dialog gives back) when the deeds are
+                built anew */}
+            <Index each={props.deeds}>
+              {(deed) => (
+                <button
+                  type="button"
+                  disabled={deed().disabled}
+                  aria-busy={deed().busy ? "true" : undefined}
+                  aria-disabled={deed().busy ? "true" : undefined}
+                  onClick={() => !deed().busy && deed().onClick()}
+                >
+                  {deed().label}
+                </button>
+              )}
+            </Index>
+            <Show when={props.primary}>
+              {(primary) => (
+                <button type="button" class="primary" disabled={primary().disabled} onClick={() => primary().onClick()}>
+                  {primary().label}
+                </button>
+              )}
+            </Show>
+          </span>
+        </Show>
+      </div>
+      <div class="bt">{props.children}</div>
+    </div>
   );
 }

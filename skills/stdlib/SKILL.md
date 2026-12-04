@@ -10,14 +10,18 @@ description: >
   catalogs, locale resolution, Accept-Language parsing, timing, streaming,
   DATEV CSV, DATEV XML Belegtransfer packages, SEPA XML, camt.052 imports, E-Invoices, money, taxes, allocation, Result errors, caching,
   search params, text formatting, fuzzy matching, syntax highlighting,
-  QR codes, file icons, gradients, SVG avatars, browser file
+  exact decimals, scaled integers, formula arithmetic, QR codes, file icons, gradients, SVG avatars, browser file
   downloads, ZIP archives, file pickers, OPFS, image processing, cookies,
-  clipboard, notifications, browser kvStore, theme toggling, SolidJS
-  mutations, owner-local and infinite queries, hotkeys, drag-and-drop, localStorage sync, click-outside,
+  clipboard, IME-safe Enter keys, notifications, browser kvStore, theme toggling, SolidJS
+  mutations, optimistic updates, owner-local and infinite queries, hotkeys, drag-and-drop, localStorage sync, click-outside,
   dropzones, accessibility helpers, or stdlib release/doc/skill updates.
 ---
 
 # @k2b/stdlib
+
+For DATEV Debitoren/Kreditoren and Kontenbeschriftungen read/write APIs,
+encoding detection and row diagnostics, read `references/finance.md`.
+These APIs are absent from 0.36.1 and older; check the installed finance exports.
 
 DATEV CSV `documentGuid` (Beleglink) and XML `kind: "documentImage"` require
 `@k2b/stdlib >= 0.36.0`. Read `references/finance.md` and `references/datev-xml.md`
@@ -27,6 +31,8 @@ Expanded `ServiceError` HTTP error statuses (including 413, 422, 429, 502,
 503 and 504) and `err.tooManyRequests()`/`err.unavailable()` require
 `@k2b/stdlib >= 0.35.0`. The existing numeric shape check in `isServiceError()`
 and error pass-through in `tryCatch()` are unchanged.
+
+Solid mutation `failure()`, `abortOnCleanup` and `mutation.keyed()` require `@k2b/stdlib >= 0.38.0`.
 
 Solid mutation `status()`, `settledAt()`, `concurrency`, `cancel()` in `onBefore`, and
 `run.retry()` in `onError` require `@k2b/stdlib >= 0.34.0`; since then a second
@@ -72,9 +78,9 @@ file as the router and load detailed references only when the task needs them.
 | `@k2b/stdlib/finance` | Universal, optional peers, pure JS | DATEV CSV/XML and SEPA generation, camt.052 reading, and E-Invoices |
 | `@k2b/stdlib/finance/validate` | Universal with optional WASM peer | Optional SEPA/CAMT/E-Invoice/DATEV XML XSD validation; `createDatevXmlPackage` |
 | `@k2b/stdlib/qr` | Universal with optional `lean-qr` peer | QR payload generation or SVG rendering |
-| `@k2b/stdlib/browser` | Browser DOM APIs | Downloads, ZIP, file pickers, OPFS, image processing, cookies, clipboard, notifications, kvStore, theme |
+| `@k2b/stdlib/browser` | Browser DOM APIs | Downloads, ZIP, file pickers, OPFS, image processing, cookies, clipboard, IME-safe keys, notifications, kvStore, theme |
 | `@k2b/stdlib/bun` | Bun | `loadDatevXmlSchemas(dir)` for DATEV XML validation |
-| `@k2b/stdlib/solid` | SolidJS; reactive owner where noted | Mutations, owner-local queries, timers, hotkeys, drag-and-drop, localStore, detailPanel, clipboard, clickOutside, dropzone, a11y |
+| `@k2b/stdlib/solid` | SolidJS; reactive owner where noted | Mutations, optimistic overlays, owner-local queries, timers, hotkeys, drag-and-drop, localStore, detailPanel, clipboard, clickOutside, dropzone, a11y |
 
 ## Reference Routing
 
@@ -87,8 +93,8 @@ Load exactly the files needed for the task:
 | camt.052 account report reading | `references/camt.md` |
 | DATEV/SEPA header validation, serialization, exact amounts, independent conformance, Grids extraction | `references/finance.md` |
 | DATEV XML-Schnittstelle online (Belegtransfer ZIP): invoices, cash, document images, XSD check | `references/datev-xml.md` |
-| Browser API: files, images, cookies, clipboard, notifications, kvStore, theme | `references/browser.md` |
-| SolidJS API: mutation, query, timed, hotkeys, dnd, detailPanel, localStore, clipboard, clickOutside, dropzone, a11y | `references/solid.md` |
+| Browser API: files, images, cookies, clipboard, keyboard, notifications, kvStore, theme | `references/browser.md` |
+| SolidJS API: mutation, optimistic, query, timed, hotkeys, dnd, detailPanel, localStore, clipboard, clickOutside, dropzone, a11y | `references/solid.md` |
 | Crypto/security usage decisions, ULID caveats, symmetric/asymmetric/TOTP guidance | `references/core-crypto-guide.md` |
 | Cross-module core recipes | `references/core-patterns.md` |
 | Browser image pipeline details | `references/browser-images-guide.md` |
@@ -122,6 +128,7 @@ usage, read the matching detailed reference first.
 | Charts of any kind | Not in stdlib: `Chart` from `@k2b/ui/charts`; pure SVG drawing from `@k2b/ui/charts/core` |
 | In-memory TTL cache with optional lazy `onMiss` | `cache` |
 | Exact money, tax, CSV amounts, credits and allocation | `money` |
+| Exact quantities, scaled integers and formula intermediates; one rounding at the target | `decimal` (root); read `references/core.md` |
 | Typed success/error service results | `result`, `ok`, `fail`, `err`, `unwrap`, `tryCatch` |
 | QR payloads and QR SVG rendering | `qr` from `@k2b/stdlib/qr` |
 | Avatar SVGs and WebP data URL parsing | `svg` |
@@ -146,6 +153,7 @@ usage, read the matching detailed reference first.
 | User needs | Module |
 |---|---|
 | Async mutation controller with loading/error/abort/retry | `mutation` |
+| Optimistic change over server data with rollback, field ownership and per-item order | `optimistic` |
 | Owner-local reads with source changes, refresh, invalidation, last-good data, or infinite pagination | `query` |
 | Lifecycle-aware debounce and interval timers | `timed` |
 | Global keyboard shortcut registry | `hotkeys` |

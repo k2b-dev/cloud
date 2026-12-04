@@ -3,19 +3,26 @@ import { render } from "solid-js/web";
 import * as actions from "../skills/k2b-ui/recipes/actions";
 import * as content from "../skills/k2b-ui/recipes/content";
 import * as conversations from "../skills/k2b-ui/recipes/conversations";
+import * as detailSheet from "../skills/k2b-ui/recipes/detail-sheet";
 import * as dialogs from "../skills/k2b-ui/recipes/dialogs";
+import * as files from "../skills/k2b-ui/recipes/files";
 import * as filteredTable from "../skills/k2b-ui/recipes/filtered-table";
 import * as form from "../skills/k2b-ui/recipes/form";
 import * as formDetail from "../skills/k2b-ui/recipes/form-detail";
+import * as formHeadAction from "../skills/k2b-ui/recipes/form-head-action";
 import * as frame from "../skills/k2b-ui/recipes/frame";
 import * as home from "../skills/k2b-ui/recipes/home";
+import * as illustratedStates from "../skills/k2b-ui/recipes/illustrated-states";
 import * as listDetail from "../skills/k2b-ui/recipes/list-detail";
 import * as mail from "../skills/k2b-ui/recipes/mail";
 import * as overview from "../skills/k2b-ui/recipes/overview";
 import * as publicPage from "../skills/k2b-ui/recipes/public-page";
 import * as record from "../skills/k2b-ui/recipes/record";
 import * as recordGroups from "../skills/k2b-ui/recipes/record-groups";
+import * as recordScroll from "../skills/k2b-ui/recipes/record-scroll";
+import * as rowBox from "../skills/k2b-ui/recipes/row-box";
 import * as settings from "../skills/k2b-ui/recipes/settings";
+import * as settingsPage from "../skills/k2b-ui/recipes/settings-page";
 import * as start from "../skills/k2b-ui/recipes/start";
 import * as states from "../skills/k2b-ui/recipes/states";
 import * as table from "../skills/k2b-ui/recipes/table";
@@ -31,19 +38,26 @@ const recipes: Record<string, Recipe> = {
   "actions.tsx": actions,
   "content.tsx": content,
   "conversations.tsx": conversations,
+  "detail-sheet.tsx": detailSheet,
   "dialogs.tsx": dialogs,
+  "files.tsx": files,
   "filtered-table.tsx": filteredTable,
   "form-detail.tsx": formDetail,
+  "form-head-action.tsx": formHeadAction,
   "form.tsx": form,
   "frame.tsx": frame,
   "home.tsx": home,
+  "illustrated-states.tsx": illustratedStates,
   "list-detail.tsx": listDetail,
   "mail.tsx": mail,
   "public-page.tsx": publicPage,
   "overview.tsx": overview,
   "record-groups.tsx": recordGroups,
+  "record-scroll.tsx": recordScroll,
+  "row-box.tsx": rowBox,
   "settings.tsx": settings,
   "record.tsx": record,
+  "settings-page.tsx": settingsPage,
   "start.tsx": start,
   "states.tsx": states,
   "table.tsx": table,

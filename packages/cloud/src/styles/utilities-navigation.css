@@ -1081,7 +1081,7 @@
   display: inline-flex;
 }
 
-/* The wrapper makes the menu button its first child; its touch area still stops at the help button beside it, as
+/* The wrapper makes the menu button its first child; its touch area still stops at the button beside it, as
    for every button that follows another. */
 .k2b-ui .cloud-launchpad-news:not(:first-child) > .k2b-button::after {
   inset-inline-start: 0;
@@ -1143,7 +1143,7 @@
   background: var(--app-selected-nav-dark);
 }
 
-/* The panel button is neutral like search and help; an open panel keeps a blue fill. */
+/* The panel button is neutral like search; an open panel keeps a blue fill. */
 .rail-item-panel[aria-expanded="true"],
 .rail-item-panel[aria-expanded="true"]:hover {
   color: var(--color-blue-600);
@@ -1333,6 +1333,13 @@
   color: var(--k2b-text-muted);
   font-size: 0.75rem;
   line-height: 1rem;
+}
+
+/* the German links and both settings fit one row of a 430 px phone with 12 px between the two groups */
+@media (width < 30rem) {
+  .minimal-layout-footer {
+    column-gap: 0.75rem;
+  }
 }
 
 .minimal-layout-footer__links,

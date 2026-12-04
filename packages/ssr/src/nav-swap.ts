@@ -1,7 +1,9 @@
-import { disposeIslands, islandsPending, mountIslands, onIslandMount } from "./mount";
+import { disposeIslands, islandsPending, mountedProps, mountIslands, onIslandMount, registered, serverProps } from "./mount";
 import type { ScrollSnapshot } from "./nav";
-import { captureScroll, documentNavigate, restoreScroll, swapKey } from "./nav-history";
-import { allowsLeave } from "./nav-veto";
+import { captureScroll, documentNavigate, type RefreshOutcome, restoreScroll, swapKey } from "./nav-history";
+import { installPrefetch, islandOwnedLinks, type LoadedPage, loadPage, type Prefetcher, readCookie } from "./nav-prefetch";
+import { allowsLeave, guardedIslands, holdsUnsavedInput, unsavedIslands } from "./nav-veto";
+import { composingField, composingIn, typedField } from "./typed-fields";
 
 type SwapState = {
   document: Document;
@@ -34,6 +36,12 @@ type SwapState = {
   fragment?: { event: MouseEvent; href: string };
   /** A vetoed traversal on its way back to the entry of `page`, the page shown at the veto. */
   rollback?: { page: string; position: number; key?: string; restored: () => void };
+  prefetch?: Prefetcher;
+  /** refreshCurrentPath(): shows the current page again from the server in place, or undefined outside the scope. */
+  refresh: () => Promise<RefreshOutcome> | undefined;
+  /** A deferred soft refresh waiting for the person's work to end. */
+  deferred?: { stop: () => void };
+  generationCookie?: string;
 };
 const documentKey = Symbol.for("@k2b/ssr/nav-document");
 const shared: typeof globalThis & {
@@ -166,6 +174,8 @@ const patchHistory = (): HistoryWrites => {
     const state = shared[swapKey];
     if (!state || state.document !== document) return writes.push.call(history, value, ...args);
     state.writes++;
+    // An island moved to another entry: a refresh waiting for unsaved work belongs to the one it left.
+    state.deferred?.stop();
     const departing = currentEntry(state);
     // The island may already show shorter content; a helper's earlier capture is the departing position.
     const snapshot = captureShownScroll(state, state.departure);
@@ -201,6 +211,8 @@ const patchHistory = (): HistoryWrites => {
     // A loading swap also keeps the entry's page so a traversal can commit; unmarked entries stay unmarked.
     // Otherwise the shown page wrote it, also over the marker of a traversal that a newer navigation cancelled.
     const page = live || rolling ? stored?.page : state.currentPage;
+    // A new address is a navigation: a refresh waiting for unsaved work belongs to the one it left.
+    if (moves) state.deferred?.stop();
     if (page === undefined) {
       writes.replace.call(history, value, ...args);
       if (moves) state.moves++;
@@ -289,6 +301,24 @@ const wrappers = (root: HTMLElement): HTMLElement[] => [
   ...(root.matches("solid-island,solid-client") ? [root] : []),
   ...root.querySelectorAll<HTMLElement>("solid-island,solid-client"),
 ];
+const assetPrefix = (doc: Document): string | null | undefined =>
+  doc.querySelector("script[data-ssr-assets]")?.getAttribute("data-ssr-assets");
+/** Lets the browser fetch the shared modules a fetched page's loader lists, before the entries import them. */
+const preloadModules = (fetched: Document): void => {
+  const prefix = assetPrefix(fetched);
+  if (!prefix || prefix !== assetPrefix(document)) return;
+  const names = fetched.querySelector("script[data-ssr-assets]")?.getAttribute("data-ssr-preload")?.split(/\s+/).filter(Boolean) ?? [];
+  const known = new Set([...document.querySelectorAll<HTMLLinkElement>('link[rel~="modulepreload"]')].map((link) => link.href));
+  for (const name of names) {
+    const href = new URL(`${prefix}/${name}`, document.baseURI).href;
+    if (known.has(href)) continue;
+    known.add(href);
+    const link = document.createElement("link");
+    link.rel = "modulepreload";
+    link.href = href;
+    document.head.append(link);
+  }
+};
 
 /**
  * Why a swap gave up and loaded the document instead. Stable codes for diagnostics:
@@ -305,6 +335,7 @@ const wrappers = (root: HTMLElement): HTMLElement[] => [
  * - `history`: history moved under the swap or its rollback, so only a document load matches the URL;
  * - `history-limit`: the browser refused or dropped the swap's history write, because the page wrote history too
  *   often (WebKit allows 100 writes per 10 seconds);
+ * - `session`: the fetched page names another session generation than the browser's generation cookie now holds;
  * - `error`: any other unexpected failure.
  */
 export type SwapFallbackReason =
@@ -320,6 +351,7 @@ export type SwapFallbackReason =
   | "commit"
   | "history"
   | "history-limit"
+  | "session"
   | "error";
 /** `detail` of the `ssr:nav-fallback` window event. `url` is the requested URL: hosts must strip it before reporting. */
 export type SwapFallbackDetail = { reason: SwapFallbackReason; url: string; status?: number };
@@ -336,6 +368,19 @@ export type PageSwapOptions = {
    * instead, so a hanging request never leaves the old page pending. Unset: no limit.
    */
   timeout?: number;
+  /**
+   * The cookie that holds the browser's session generation. The server gives it a new value with every session
+   * change and names the generation each page was rendered under in its `Nav-Generation` header. Every swap then
+   * commits only while both are equal (both missing counts as equal: no session changed); otherwise it loads the
+   * document once.
+   */
+  generationCookie?: string;
+  /**
+   * Starts a swappable link's request when it is pressed (mouse, pen or touch), so the click does not wait the press
+   * duration for the server. Only the click of that press uses the answer, and only while the generation cookie holds
+   * the generation the answer names. Needs `generationCookie`; off by default.
+   */
+  prefetch?: boolean;
 };
 
 /**
@@ -401,6 +446,22 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
     moves: 0,
     writes: 0,
     decide: (event) => decide(event),
+    refresh: () => {
+      const context = shellContext(document);
+      if (!context || !inScope(new URL(window.location.href), context.scope)) return;
+      // The page changed on the server: what was prefetched before may show the old state.
+      state.prefetch?.invalidate();
+      state.deferred?.stop();
+      let outcome: RefreshOutcome = "loaded";
+      return runSwap(window.location.href, {
+        replace: true,
+        scroll: "preserve",
+        refresh: true,
+        settled: (result) => {
+          outcome = result;
+        },
+      }).then(() => outcome);
+    },
     // The navigation entry keeps the URL the document loaded from, also across a reinstall after a swap.
     headBase: timing?.name || window.location.href,
     uninstall: () => {
@@ -414,6 +475,8 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
       window.removeEventListener("pageshow", pageshow);
       window.removeEventListener("pagehide", pagehide);
       navigation?.removeEventListener("navigate", onNavigate);
+      state.prefetch?.uninstall();
+      state.deferred?.stop();
       window.history.scrollRestoration = scrollRestoration;
       announcer.remove();
       abort(state);
@@ -473,8 +536,9 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
       return;
     }
     if (hashJump(url)) {
-      // A native jump on this page is still a newer navigation than a pending swap.
+      // A native jump on this page is still a newer navigation than a pending swap or a waiting refresh.
       abort(state);
+      state.deferred?.stop();
       return;
     }
     const context = shellContext(document);
@@ -482,7 +546,8 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
       (!target || target === "_self") && !/(^|\s)external(\s|$)/i.test(anchor.rel) && !anchor.hasAttribute("data-nav-document");
     if (eligible && context && inScope(url, context.scope)) {
       event.preventDefault();
-      void swapPage(url.href, { replace: url.href === window.location.href });
+      // The activation of the pressed link may take the request its press started.
+      void runSwap(url.href, { replace: url.href === window.location.href, activation: anchor });
     } else {
       // A native same-tab navigation must not race a late swap commit.
       abort(state);
@@ -626,6 +691,8 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
         : undefined;
     state.fragment = undefined;
     if (fragmentMode) {
+      // A hash navigation, also one without a click, is a navigation: a waiting refresh ends with it.
+      state.deferred?.stop();
       // A fragment entry belongs to the page of the entry it came from, which a pending traversal has not shown yet.
       const page = pending ? from.entry.page : state.currentPage;
       const entry = { page, position: from.entry.position + (fragmentMode === "push" ? 1 : 0) };
@@ -641,6 +708,8 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
     }
     const entry = marker(event.state);
     if (entry?.page === state.currentPage) {
+      // Back or Forward within this page moves the person on: a waiting refresh ends. A vetoed traversal never gets here.
+      state.deferred?.stop();
       state.currentEntry = entry;
       state.shown = entry;
       const snapshot = savedScroll(state, entry);
@@ -750,6 +819,28 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
       // Disabled or full storage must never prevent navigation.
     }
   };
+  // The same links a click would swap, minus the ones marked for no prefetch and the page already shown.
+  const prefetchTarget = (anchor: HTMLAnchorElement) => {
+    if (shared[swapKey] !== state || anchor.hasAttribute("download") || anchor.hasAttribute("data-nav-document")) return;
+    if (/(^|\s)external(\s|$)/i.test(anchor.rel) || anchor.closest('[data-nav-prefetch="off"]') || islandOwnedLinks().has(anchor)) return;
+    const target = (
+      anchor.hasAttribute("target") ? anchor.getAttribute("target") : document.querySelector("base[target]")?.getAttribute("target")
+    )
+      ?.trim()
+      .toLowerCase();
+    if (target && target !== "_self") return;
+    let url: URL;
+    try {
+      url = new URL(anchor.href);
+    } catch {
+      return;
+    }
+    const context = shellContext(document);
+    if (!context || !inScope(url, context.scope) || hashJump(url) || url.href.split("#")[0] === window.location.href.split("#")[0]) return;
+    return { url, scope: context.scope };
+  };
+  if (options.generationCookie !== undefined) state.generationCookie = options.generationCookie;
+  if (options.prefetch && options.generationCookie) state.prefetch = installPrefetch(prefetchTarget, inScope, options.generationCookie);
   shared[swapKey] = state;
   window.addEventListener("popstate", popstate, { capture: true });
   window.addEventListener("pageshow", pageshow);
@@ -767,6 +858,17 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
  * showing the current page again after a change; by default a swap opens the page at the top or its hash.
  */
 export type SwapPageOptions = { replace?: boolean; scroll?: "top" | "preserve" };
+/**
+ * `refresh`: update the shown column in place. `asked`: the leave checks already allowed this navigation.
+ * `activation`: the pressed link whose click this is; only it may take the request its press started.
+ */
+type RunOptions = SwapPageOptions & {
+  refresh?: boolean;
+  /** A soft refresh's commit tells how it ended. */
+  settled?: (outcome: "refreshed" | "deferred") => void;
+  asked?: boolean;
+  activation?: HTMLAnchorElement;
+};
 
 /** Fetch and swap a declared content column, or fall back to one document load. Never rejects. */
 export async function swapPage(href: string, options: SwapPageOptions = {}): Promise<void> {
@@ -781,14 +883,15 @@ const parseUrl = (href: string): URL | undefined => {
   }
 };
 
-async function runSwap(href: string, options: SwapPageOptions, traversal?: Traversal): Promise<void> {
+async function runSwap(href: string, options: RunOptions, traversal?: Traversal): Promise<void> {
   if (typeof window === "undefined") return;
   const state = shared[swapKey];
   const requested = parseUrl(href);
   const context = shellContext(document);
   const swaps = requested !== undefined && state?.document === document && context !== undefined && inScope(requested, context.scope);
   // A vetoed swap changes nothing, not even an older pending swap; document loads are left to beforeunload.
-  if (swaps && !traversal) {
+  // A soft refresh stays on the page and keeps unsaved input, and a swap that starts over was allowed already.
+  if (swaps && !traversal && !options.refresh && !options.asked) {
     const restored = allowsLeave(context.root, requested);
     if (restored) {
       restored();
@@ -799,6 +902,8 @@ async function runSwap(href: string, options: SwapPageOptions, traversal?: Trave
     state.stopRestore();
     abort(state);
     state.started++;
+    // A newer navigation ends a refresh that waits for unsaved work; a refresh replaces it with its own.
+    state.deferred?.stop();
   }
   if (!requested) {
     loadDocument(href, options);
@@ -848,53 +953,49 @@ async function runSwap(href: string, options: SwapPageOptions, traversal?: Trave
   let fetched: Document;
   let next: NonNullable<ReturnType<typeof shellContext>>;
   let finalUrl: URL;
+  const prefetched = options.activation && state.prefetch?.take(options.activation, requested.href, context.scope);
+  if (prefetched) controller.signal.addEventListener("abort", prefetched.abort, { once: true });
+  // A write, form submission or session change after the press may not be in the early answer: fetch it again now.
+  const restart = (): Promise<void> => runSwap(requested.href, { ...options, asked: true, activation: undefined });
   try {
-    let response: Response;
+    let page: LoadedPage;
     try {
-      response = await fetch(requested.href, {
-        signal: controller.signal,
-        credentials: "same-origin",
-        headers: { Accept: "text/html" },
-      });
+      page = await (prefetched?.page ??
+        loadPage(
+          requested.href,
+          controller.signal,
+          // A swap that is no longer the newest never reads its body.
+          (url) => active() && inScope(url, context.scope) && (!traversal || url.href.split("#")[0] === requested.href.split("#")[0]),
+        ));
     } catch (error) {
       fail("network", error);
       return;
     }
     if (!active()) return;
-    finalUrl = new URL(response.url || requested.href);
+    finalUrl = new URL(page.url);
     const rejected: SwapFallbackReason | undefined =
-      response.status !== 200
+      page.status !== 200
         ? "status"
-        : response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== "text/html"
+        : page.type !== "text/html"
           ? "content-type"
           : !inScope(finalUrl, context.scope) || (traversal && finalUrl.href.split("#")[0] !== requested.href.split("#")[0])
             ? "redirect"
             : undefined;
-    if (rejected) {
-      // A rejected body is never read; stop its download before the document load requests the URL again.
-      response.body?.cancel().catch(() => undefined);
-      fail(rejected, undefined, rejected === "status" ? response.status : undefined);
+    if (rejected || page.text === undefined) {
+      fail(rejected ?? "redirect", undefined, rejected === "status" ? page.status : undefined);
       return;
     }
-    let text: string;
-    try {
-      text = await response.text();
-    } catch (error) {
-      fail("network", error);
-      return;
-    }
-    if (!active()) return;
-    fetched = new DOMParser().parseFromString(text, "text/html");
+    // An answer that is no page loads as a document anyway; one that is, but may be stale, is fetched again.
+    if (prefetched?.stale(page)) return restart();
+    fetched = new DOMParser().parseFromString(page.text, "text/html");
     const parsed = shellContext(fetched);
-    const loader = fetched.querySelector("script[data-ssr-assets]");
-    const prefix = loader?.getAttribute("data-ssr-assets");
+    const prefix = assetPrefix(fetched);
     const mismatch: SwapFallbackReason | undefined =
       !parsed ||
       parsed.shell.getAttribute("data-nav-shell") !== context.shell.getAttribute("data-nav-shell") ||
       parsed.scope !== context.scope
         ? "shell"
-        : prefix !== document.querySelector("script[data-ssr-assets]")?.getAttribute("data-ssr-assets") ||
-            (!prefix && wrappers(parsed.root).length > 0)
+        : prefix !== assetPrefix(document) || (!prefix && wrappers(parsed.root).length > 0)
           ? "assets"
           : !compatibleBase(fetched, finalUrl) ||
               stylesheets(document, document.querySelector("base[href]") ? document.baseURI : state.headBase) !==
@@ -909,23 +1010,32 @@ async function runSwap(href: string, options: SwapPageOptions, traversal?: Trave
       return;
     }
     next = parsed;
-    for (const name of loader?.getAttribute("data-ssr-preload")?.split(/\s+/).filter(Boolean) ?? []) {
-      const href = new URL(`${prefix}/${name}`, document.baseURI).href;
-      if ([...document.querySelectorAll<HTMLLinkElement>('link[rel~="modulepreload"]')].some((link) => link.href === href)) continue;
-      const link = document.createElement("link");
-      link.rel = "modulepreload";
-      link.href = href;
-      document.head.append(link);
-    }
+    preloadModules(fetched);
     // Evaluation cannot be cancelled: an entry registers its component (and mounts wrappers already waiting for it),
-    // but only an active swap inserts its column.
-    try {
-      await Promise.all([...new Set(wrappers(next.root).map((element) => element.dataset.id))].map((id) => import(`${prefix}/${id}.js`)));
-    } catch (error) {
-      fail("module", error);
+    // but only an active swap inserts its column. Registered components need no import: even a loaded module's
+    // import() settles a task later, often after the next frame, which would delay a prefetched swap by that frame.
+    const missing = [
+      ...new Set(
+        wrappers(next.root)
+          .filter((element) => !registered(element))
+          .map((element) => element.dataset.id),
+      ),
+    ];
+    if (missing.length > 0) {
+      try {
+        await Promise.all(missing.map((id) => import(`${prefix}/${id}.js`)));
+      } catch (error) {
+        fail("module", error);
+        return;
+      }
+      if (!active()) return;
+    }
+    if (prefetched?.stale(page)) return restart();
+    // Every swap, first try or retry, early or not: a page of another session generation never commits.
+    if (state.generationCookie !== undefined && page.generation !== readCookie(state.generationCookie)) {
+      fail("session");
       return;
     }
-    if (!active()) return;
     clearTimeout(deadline);
     commit(state, context, next, fetched, finalUrl, requested, options, traversal);
   } catch (error) {
@@ -936,6 +1046,237 @@ async function runSwap(href: string, options: SwapPageOptions, traversal?: Trave
     if (!state.active) context.shell.removeAttribute("data-nav-pending");
   }
 }
+
+const WRAPPER = "solid-island,solid-client";
+const isWrapper = (node: Node): node is HTMLElement => node instanceof HTMLElement && node.matches(WRAPPER);
+/** Attributes the person changes in the browser: the server never knows them. */
+const personal = (element: Element, name: string): boolean =>
+  name === "open" && (element.localName === "details" || element.localName === "dialog");
+const syncAttributes = (shown: Element, next: Element): void => {
+  for (const { name } of [...shown.attributes]) if (!next.hasAttribute(name) && !personal(shown, name)) shown.removeAttribute(name);
+  for (const { name, value } of [...next.attributes])
+    if (shown.getAttribute(name) !== value && !personal(shown, name)) shown.setAttribute(name, value);
+};
+/** Focuses the element at a place of the markup; -1 or a missing place focuses nothing. */
+const focusAt = (elements: HTMLCollectionOf<Element>, index: number): void => {
+  const element = index >= 0 ? elements[index] : undefined;
+  if (element instanceof HTMLElement || element instanceof SVGElement) element.focus({ preventScroll: true });
+};
+/** A record's identity: `data-key` on the element that shows one record (a row, a card). */
+const keyOf = (node: Node): string | undefined => (node instanceof Element ? (node.getAttribute("data-key") ?? undefined) : undefined);
+/** Islands in `node` leave without ssr:island-dispose: the page stays, so what other islands opened stays open. */
+const removeNode = (node: Node): void => {
+  if (node instanceof Element) disposeIslands(node, false);
+  node.parentNode?.removeChild(node);
+};
+/** Moves a node that stays, keeping its state where the browser can (`moveBefore`); inserts a new one. */
+const place = (parent: Node, node: Node, before: Node | null): void => {
+  const move: unknown = Reflect.get(parent, "moveBefore");
+  if (node.parentNode === parent && typeof move === "function") {
+    try {
+      Reflect.apply(move, parent, [node, before]);
+      return;
+    } catch {
+      // A node the browser cannot move atomically is moved the classic way.
+    }
+  }
+  parent.insertBefore(node, before);
+};
+/** What the person would lose with this node: text typed and not saved, a guarded draft, an unfinished character. */
+const holdsWork = (node: Node): boolean =>
+  node instanceof Element && (typedFields(node).length > 0 || holdsUnsavedInput(node) || composingIn(node));
+/**
+ * Text fields in `node` (itself included) with text the person typed that differs from the server's. Fields inside an
+ * island with protectUnsavedInput() are left to its `dirty()`: a saved draft that stays in its field is no work.
+ */
+const typedFields = (node: Element): Element[] => {
+  const guarded = guardedIslands();
+  return [...(node.matches("input,textarea") ? [node] : []), ...node.querySelectorAll("input,textarea")].filter(
+    (field) => typedField(field) && !guarded.some((island) => island.contains(field)),
+  );
+};
+/**
+ * Work in `node` that no keyed record inside it owns: only its place tells which record it belongs to, so moving it or
+ * changing the server text around it could hand it to another record.
+ */
+const holdsLooseWork = (node: Node): boolean => {
+  if (!(node instanceof Element)) return false;
+  const loose = (element: Element) => {
+    const record = element.closest("[data-key]");
+    return node.contains(element) && (!record || !node.contains(record));
+  };
+  const composing = composingField();
+  return typedFields(node).some(loose) || unsavedIslands().some(loose) || (!!composing && loose(composing));
+};
+/** Siblings that share a key cannot be told apart: such a parent matches by place only. */
+const duplicateKeys = (parent: Node): boolean => {
+  const keys = [...parent.childNodes].map(keyOf).filter((key) => key !== undefined);
+  return new Set(keys).size !== keys.length;
+};
+const sameKind = (shown: Node, next: Node): boolean =>
+  shown.nodeType === next.nodeType &&
+  (!(shown instanceof Element) ||
+    (next instanceof Element &&
+      shown.localName === next.localName &&
+      keyOf(shown) === keyOf(next) &&
+      (!isWrapper(shown) || shown.getAttribute("data-id") === next.getAttribute("data-id"))));
+/** The shown children paired with the fetched ones: keyed by `data-key`, the rest by position among unkeyed ones. */
+const pairChildren = (shown: Node, next: Node) => {
+  const ambiguous = duplicateKeys(shown) || duplicateKeys(next);
+  const keyed = new Map<string, Node>();
+  const unkeyed: Node[] = [];
+  for (const node of shown.childNodes) {
+    const key = ambiguous ? undefined : keyOf(node);
+    if (key !== undefined) keyed.set(key, node);
+    else unkeyed.push(node);
+  }
+  let cursor = 0;
+  const pairs: { before?: Node; after: Node }[] = [];
+  const taken = new Set<Node>();
+  for (const after of next.childNodes) {
+    const key = ambiguous ? undefined : keyOf(after);
+    const candidate = key !== undefined ? keyed.get(key) : unkeyed[cursor++];
+    const before = candidate && !taken.has(candidate) && sameKind(candidate, after) ? candidate : undefined;
+    if (before) taken.add(before);
+    pairs.push(before ? { before, after } : { after });
+  }
+  const leaving = [...shown.childNodes].filter((node) => !taken.has(node));
+  return { pairs, leaving, ambiguous };
+};
+/**
+ * One island of a soft refresh. Same props: it stays as it is. An island that holds work (typed text, a guarded draft,
+ * an unfinished character) is never rendered again, since its new markup may drop, rename or disable the field: in a
+ * keyed record (`inRecord`) it keeps its older data, elsewhere the refresh waits (false in the check). Otherwise it
+ * renders the new props in the same wrapper, and the focus moves to the same place.
+ */
+const refreshIsland = (shown: HTMLElement, next: HTMLElement, inRecord: boolean, held?: HTMLElement[]): boolean => {
+  if (serverProps(next) === mountedProps(shown)) return true;
+  if (holdsWork(shown)) {
+    held?.push(shown);
+    return inRecord;
+  }
+  if (!held) return true;
+  const focused = [...shown.getElementsByTagName("*")].indexOf(document.activeElement!);
+  disposeIslands(shown, false);
+  syncAttributes(shown, next);
+  shown.replaceChildren(...next.childNodes);
+  mountIslands(shown);
+  // Focus carries no data: it goes to the same place rather than to the body.
+  focusAt(shown.getElementsByTagName("*"), focused);
+  return true;
+};
+/**
+ * Brings the shown children to the fetched ones. Records with `data-key` move with their nodes; unkeyed nodes match by
+ * position. Without `held` it only checks that no unsaved work would be lost or could end up in another record; with
+ * it, it applies the page and collects the islands that keep their older data for the person's work.
+ */
+const refreshChildren = (shown: Node, next: Node, inRecord: boolean, held?: HTMLElement[]): boolean => {
+  const { pairs, leaving, ambiguous } = pairChildren(shown, next);
+  if (!held) {
+    if (leaving.some(holdsWork)) return false;
+    // Keys shared by siblings say nothing about which record holds the work, wherever it sits.
+    if (ambiguous && holdsWork(shown)) return false;
+    const kept: Node[] = [...shown.childNodes];
+    return pairs.every(({ before, after }, index) => {
+      if (!before) return true;
+      const record = inRecord || keyOf(before) !== undefined;
+      // Unkeyed work stays only where nothing around it says it now shows another record.
+      if (!record && holdsLooseWork(before)) {
+        if (kept.indexOf(before) !== index) return false;
+        if (!isWrapper(before) && before.textContent !== after.textContent) return false;
+      }
+      if (isWrapper(before)) return refreshIsland(before, after as HTMLElement, record);
+      return !(before instanceof Element) || refreshChildren(before, after, record);
+    });
+  }
+  for (const node of leaving) removeNode(node);
+  let at: Node | null = shown.firstChild;
+  for (const { before, after } of pairs) {
+    const node = before ?? document.adoptNode(after);
+    if (node !== at) place(shown, node, at);
+    at = node.nextSibling;
+    if (!before) continue;
+    const record = inRecord || keyOf(before) !== undefined;
+    if (isWrapper(before)) refreshIsland(before, after as HTMLElement, record, held);
+    else if (before instanceof Element) {
+      syncAttributes(before, after as Element);
+      refreshChildren(before, after, record, held);
+    } else if (before.nodeValue !== after.nodeValue) before.nodeValue = after.nodeValue;
+  }
+  return true;
+};
+/** How often a deferred refresh checks again whether the person's work still stands in the way, in ms. */
+const DEFERRED_CHECK_MS = 1_000;
+/**
+ * Waits until the work that deferred a soft refresh is saved or discarded, then refreshes again with fresh data: work
+ * that blocked the whole page (`ready` checks the fetched page again, without a request), or islands that kept their
+ * older data. It checks once a second and right after the person leaves a field, changes a value or finishes a
+ * composition. Any other navigation or refresh ends the wait.
+ */
+const deferRefresh = (state: SwapState, context: NonNullable<ReturnType<typeof shellContext>>, ready: () => boolean): void => {
+  state.deferred?.stop();
+  const triggers = ["focusout", "change", "compositionend"];
+  let soon: ReturnType<typeof setTimeout> | undefined;
+  const check = (): void => {
+    if (shared[swapKey] !== state || !context.root.isConnected) return stop();
+    // A pending swap is newer than this refresh: wait, never abort it.
+    if (state.active || !ready()) return;
+    stop();
+    void state.refresh();
+  };
+  // After the event's own handlers: a focusout runs before the island saved or cleared its draft.
+  const later = (): void => {
+    clearTimeout(soon);
+    soon = setTimeout(check, 0);
+  };
+  const interval = setInterval(check, DEFERRED_CHECK_MS);
+  for (const type of triggers) window.addEventListener(type, later, true);
+  const deferred = {
+    stop: () => {
+      clearInterval(interval);
+      clearTimeout(soon);
+      for (const type of triggers) window.removeEventListener(type, later, true);
+      if (state.deferred === deferred) state.deferred = undefined;
+    },
+  };
+  const stop = deferred.stop;
+  state.deferred = deferred;
+};
+
+/**
+ * A soft refresh's commit: the shown column takes the fetched page's markup in place. Nodes that stay keep their
+ * focus, scroll position, typed text and open state; new islands mount. Title, description and shell attributes follow.
+ * Returns undefined, changing nothing, when unsaved work would be lost or end up in another record; otherwise the
+ * islands that kept their older data for the person's work.
+ */
+const refreshColumn = (
+  context: NonNullable<ReturnType<typeof shellContext>>,
+  next: NonNullable<ReturnType<typeof shellContext>>,
+  fetched: Document,
+): HTMLElement[] | undefined => {
+  if (!refreshChildren(context.root, next.root, false)) return undefined;
+  const held: HTMLElement[] = [];
+  const focused = document.activeElement;
+  const record = focused instanceof Element ? focused.closest("[data-key]") : null;
+  const placeInRecord = record && context.root.contains(record) ? [...record.getElementsByTagName("*")].indexOf(focused!) : -1;
+  syncAttributes(context.root, next.root);
+  refreshChildren(context.root, next.root, false, held);
+  mountIslands(context.root);
+  if (focused instanceof HTMLElement && focused.isConnected && document.activeElement !== focused)
+    // A record moved without `moveBefore` lost the focus of an element that is still there.
+    focused.focus({ preventScroll: true });
+  else if (record?.isConnected && !context.root.contains(document.activeElement))
+    // The focused element left its record: the element at its place in the same record takes the focus.
+    focusAt(record.getElementsByTagName("*"), placeInRecord);
+  document.title = fetched.title;
+  syncDescription(fetched);
+  for (const name of context.shell.getAttribute("data-nav-attributes")?.split(/\s+/).filter(Boolean) ?? []) {
+    const value = next.shell.getAttribute(name);
+    if (value === null) context.shell.removeAttribute(name);
+    else context.shell.setAttribute(name, value);
+  }
+  return held;
+};
 
 /**
  * Applies a validated page without an await. Disposal runs application cleanups, which may navigate, uninstall, or
@@ -948,7 +1289,7 @@ const commit = (
   fetched: Document,
   finalUrl: URL,
   requested: URL,
-  options: SwapPageOptions,
+  options: RunOptions,
   traversal?: Traversal,
 ): void => {
   // The commit owns the page from here: a navigation that cleanups or new islands start cannot stop it halfway.
@@ -972,6 +1313,29 @@ const commit = (
   try {
     const target = new URL(finalUrl.href);
     target.hash = requested.hash;
+    // Still the same page (no redirect): update the shown column in place, without history, scroll or focus moves.
+    if (options.refresh && target.href === window.location.href) {
+      committed = true;
+      const held = refreshColumn(context, next, fetched);
+      if (!held) {
+        // Unsaved work would be lost or move into another record: the column stays, and the host says so.
+        deferRefresh(state, context, () => refreshChildren(context.root, next.root, false));
+        options.settled?.("deferred");
+        window.dispatchEvent(new CustomEvent("ssr:nav-refresh-deferred", { detail: { root: context.root } }));
+        return;
+      }
+      swappedRoot = context.root;
+      window.dispatchEvent(new CustomEvent("ssr:nav-swapped", { detail: { root: swappedRoot } }));
+      if (held.length === 0) {
+        options.settled?.("refreshed");
+        return;
+      }
+      // Keyed islands kept their older data for the person's work: show it again once that work ends.
+      deferRefresh(state, context, () => held.every((island) => !island.isConnected || !holdsWork(island)));
+      options.settled?.("deferred");
+      window.dispatchEvent(new CustomEvent("ssr:nav-refresh-deferred", { detail: { root: context.root } }));
+      return;
+    }
     let hashId = requested.hash.slice(1);
     try {
       hashId = decodeURIComponent(hashId);
@@ -1021,6 +1385,8 @@ const commit = (
       if (window.location.href !== target.href) throw new HistoryLimitError();
     }
     committed = true;
+    // Another page shows now: a deferred refresh of the old one has nothing left to do.
+    state.deferred?.stop();
     state.currentPage = entry.page;
     state.currentEntry = entry;
     state.shown = entry;

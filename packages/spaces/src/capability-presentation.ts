@@ -17,6 +17,7 @@ export const spacesCapabilityPresentation: CapabilityPresentationCatalog = {
     "item.search": "Searched Space items",
     "item.link-candidate.search": "Searched writable Space items",
     "task.focus": "Found actionable tasks",
+    today: "Read today's events and to-dos",
     "calendar.list": "Listed calendars",
     "calendar.events": "Read calendar items",
     "event.agenda": "Read calendar occurrences",
@@ -227,6 +228,13 @@ export const spacesCapabilityPresentation: CapabilityPresentationCatalog = {
             id: "Öffentliche Ressourcen-ID.",
           },
         },
+        today: {
+          title: "Heute",
+          doneTitle: "Termine und To-dos von heute gelesen",
+          description: "Termine und fällige To-dos von heute aus allen deinen Spaces.",
+          input: { space: "Anzuzeigender Space; ohne Angabe alle lesbaren Spaces." },
+          widget: { settings: { space: { label: "Space" } } },
+        },
         "task.focus": {
           title: "Offene Aufgaben finden",
           doneTitle: "Offene Aufgaben gefunden",
@@ -410,6 +418,9 @@ export const spacesCapabilityPresentation: CapabilityPresentationCatalog = {
             "scope.id": "Stabile Ressourcen-ID des Suchkontexts.",
             query: "Vom Benutzer eingegebener Suchtext. Leerer Text ist zulässig, wenn eine Facette die Abfrage einschränkt.",
             tags: "Von dieser Abfrage unterstützte kanonische Suchfacetten.",
+            refs: "Nur bei einer Abfrage mit lookup: bis zu 20 Ressourcen dieser App, die statt einer Suche beschrieben werden; gelöschte oder nicht lesbare fallen weg.",
+            "refs[].type": "Qualifizierter Ressourcentyp.",
+            "refs[].id": "Stabile Ressourcen-ID.",
             limit: "Maximale Anzahl der zurückzugebenden Ergebnisse.",
           },
           searchTags: {
@@ -474,6 +485,9 @@ export const spacesCapabilityPresentation: CapabilityPresentationCatalog = {
             "scope.id": "Stabile Ressourcen-ID des Suchkontexts.",
             query: "Vom Benutzer eingegebener Suchtext. Leerer Text ist zulässig, wenn eine Facette die Abfrage einschränkt.",
             tags: "Von dieser Abfrage unterstützte kanonische Suchfacetten.",
+            refs: "Nur bei einer Abfrage mit lookup: bis zu 20 Ressourcen dieser App, die statt einer Suche beschrieben werden; gelöschte oder nicht lesbare fallen weg.",
+            "refs[].type": "Qualifizierter Ressourcentyp.",
+            "refs[].id": "Stabile Ressourcen-ID.",
             limit: "Maximale Anzahl der zurückzugebenden Ergebnisse.",
           },
           searchTags: {

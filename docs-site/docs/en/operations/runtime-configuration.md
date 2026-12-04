@@ -19,6 +19,58 @@ For the services and optional integrations needed by each app, start with
 Cloud validates settings when it reads them. Values stored in Postgres are
 encrypted with `APP_SECRET`.
 
+## Shared application databases
+
+Applications and Code now use one installation-wide RSQL connection:
+`rsql.url`, secret `rsql.api_token` and `rsql.allowed_targets` (default
+`["rsql"]`). Configure it in **Administration → Base settings → General →
+Application database connection**. The same fields are also available under
+**Code → Limits**, or with `cld admin settings set`. For the token, use
+`--from <file|->`; never put credentials in command arguments. No Cloud
+environment variable is introduced. **RSQL 1.3.0 is a hard minimum: upgrade
+the RSQL server before upgrading Cloud.** The image and platform client use
+1.3.0. Protected database creation refuses servers that do not confirm FTS
+overwriting; it does not continue with unprotected content.
+Applications can also enable FTS overwriting when creating their databases
+and finish committed erasures through the app-bound `purge()` operation.
+See [application databases](/en/docs/platform/application-databases) for
+completion errors and the requirement to enable FTS protection before writing
+protected contents. Existing bases created without protection can retain older
+FTS residue. Upgrading the server or enabling protection later does not erase
+that residue; storage completion can remain refused until the authorized
+erasure path rebuilds the affected search indexes.
+
+Upgrade all Core replicas and the platform together before deploying apps that
+consume the [application database API](/en/docs/platform/application-databases).
+The migration retires the old setting names; older Core replicas cannot read
+the migrated connection.
+Core automatically moves the three `core.code.rsql_*` settings, including
+encrypted tokens, to `rsql.*`. Existing Code database names, server placement,
+queued deletions, data, per-Code/owner quotas and `code_db_*` errors remain
+unchanged. Versions of one Code still share its database. No export, import or
+operator action is needed for a normal upgrade.
+
+Take matching Postgres and RSQL backups before upgrading. Rolling back only the
+image is unsupported: the old setting names have been deleted, and databases
+provisioned after the upgrade use hashed physical names that the older image
+does not resolve. To roll back, restore both pre-upgrade backups together;
+writes since those backups are lost. If those writes must be retained, keep the
+new image and use a forward fix or a separately planned data migration.
+
+An unreadable old value stays unreadable after migration; restore the correct
+`APP_SECRET` or explicitly replace it. If any `rsql.*` setting already exists,
+the migration preserves that connection and does not combine it with old
+credentials or targets. Complete that connection manually and retain the old
+rows until the conflict is resolved. An intentional later reset never restores
+the old values on restart.
+
+Keep RSQL private and retain its token and original server while databases
+exist. Changing the URL does not move databases: the platform refuses an
+existing placement on another URL. Keep the platform's `rsql` schema alongside
+Core's Code mapping tables in Postgres backups, and back up the RSQL data or
+namespace exports as well. Apps that never use a database continue without
+RSQL; an unavailable database does not prevent Code's usage page from opening.
+
 ## AI conversation read responses
 
 Conversation read APIs and SSE updates now return empty thinking text. Thinking

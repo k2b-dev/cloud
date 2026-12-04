@@ -50,6 +50,7 @@ export type MailComposeWindowsProps = {
   identities: SenderIdentity[];
   dateConfig: DateContext;
   canAdmin: boolean;
+  canCreateMessage?: boolean;
   mailboxRecipientSuggestions: boolean;
   calendarIntegrationAvailable: boolean;
   liveDictation: boolean;
@@ -142,10 +143,12 @@ export default function MailComposeWindows(props: MailComposeWindowsProps) {
 
   /**
    * Making a large window smaller: a draft the reply box handed over goes back into that box, with its caret; any
-   * other window, or one whose box is gone, becomes a normal window.
+   * other window, one whose box is gone, or one whose composer never loaded (the box could not recall it) does not.
    */
-  const shrink = (entry: ComposeWindow): boolean =>
-    entry.origin === "reply-box" && returnDraftToReplyBox(entry.draftId, controls.get(entry.key)?.selection());
+  const shrink = (entry: ComposeWindow): boolean => {
+    const own = controls.get(entry.key);
+    return entry.origin === "reply-box" && own !== undefined && returnDraftToReplyBox(entry.draftId, own.selection());
+  };
   const changeState = (entry: ComposeWindow, next: FloatingWindowState) => {
     if (entry.state() === "maximized" && next === "normal" && shrink(entry)) return;
     entry.setState(next);
@@ -188,8 +191,13 @@ export default function MailComposeWindows(props: MailComposeWindowsProps) {
     },
   });
 
-  /** Close: the composer saves and releases the draft; a window that never loaded has nothing to keep. */
+  /**
+   * Close: the composer saves and releases the draft; a window that never loaded has nothing to keep. On a phone's
+   * sheet, a draft the reply box handed over goes back into that box instead.
+   */
   const close = (entry: ComposeWindow) => {
+    // A phone's sheet has no "Verkleinern": its close is the way back, so a reply written large returns to its box.
+    if (sheet() && shrink(entry)) return;
     const own = controls.get(entry.key);
     if (own) void own.collapse();
     else remove(entry, { returnFocus: true });
@@ -279,6 +287,7 @@ export default function MailComposeWindows(props: MailComposeWindowsProps) {
                 identities={props.identities}
                 dateConfig={props.dateConfig}
                 canAdmin={props.canAdmin}
+                canCreateMessage={props.canCreateMessage}
                 mailboxRecipientSuggestions={props.mailboxRecipientSuggestions}
                 calendarIntegrationAvailable={props.calendarIntegrationAvailable}
                 liveDictation={props.liveDictation}

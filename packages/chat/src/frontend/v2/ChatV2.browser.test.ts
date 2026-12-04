@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
-import { browserName, hoverInPlace, launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
+import { browserName, hoverInPlace, launchBrowser, pageErrors, settled, waitInPage } from "../../../../ui/test/browser";
 import { nora, pinPageClock, startChatHarness, tobias, viewer } from "../ChatWorkspace.browser-fixture";
 import { chatShellPage } from "../ChatWorkspace.shell-fixture";
 
@@ -97,17 +97,28 @@ const load = async (path: string, width: number, height: number) => {
   const page = await context.newPage();
   page.setDefaultTimeout(8_000);
   const errors = pageErrors(page);
-  await page.goto(new URL(path, harness.url).href);
-  await settled(page);
-  await page.evaluate(
-    ({ props }) => {
-      document.getElementById("root")!.replaceChildren();
-      return window.mountChat(props, "en", "v2");
-    },
-    { props: propsFor(path) },
-  );
-  await settled(page);
-  return { page, errors, close: () => context.close() };
+  try {
+    await page.goto(new URL(path, harness.url).href);
+    await settled(page);
+    await waitInPage(
+      page,
+      "the Chat harness module defines window.mountChat",
+      () => typeof window.mountChat === "function",
+      () => errors,
+    );
+    await page.evaluate(
+      ({ props }) => {
+        document.getElementById("root")!.replaceChildren();
+        return window.mountChat(props, "en", "v2");
+      },
+      { props: propsFor(path) },
+    );
+    await settled(page);
+    return { page, errors, close: () => context.close() };
+  } catch (error) {
+    await context.close();
+    throw error;
+  }
 };
 
 const shoot = async (page: Page, name: string) => {
@@ -309,6 +320,27 @@ test("on the phone a chat with threads opens its threads first, and a thread ope
   }
 }, 60_000);
 
+// The thread picker and a place's menu are choices: their entries are options, which follow no link of their own, so
+// choosing one opens it through the choice itself; before, choosing did nothing.
+test("choosing a thread in the head's picker opens it, from the keyboard as with a pointer", async () => {
+  const { page, errors, close } = await load(`/app/chat/c/${open}/t/general`, 1440, 900);
+  try {
+    const head = page.locator('[data-k2-part="Pane"][data-detail] [data-slot="head"]');
+    await head.getByRole("button", { name: "General", exact: true }).click();
+    await settled(page);
+    await page.getByRole("menuitemradio", { name: /^Rechnung 4471/ }).press("Enter");
+    await page.waitForURL(new RegExp(`/app/chat/c/${open}/t/${invoice}$`));
+    await head.getByRole("button", { name: "Rechnung 4471", exact: true }).waitFor();
+    await head.getByRole("button", { name: "Rechnung 4471", exact: true }).click();
+    await settled(page);
+    await page.getByRole("menuitemradio", { name: /^General/ }).click();
+    await page.waitForURL(new RegExp(`/app/chat/c/${open}/t/general$`));
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
 // The info is the chat's context column: beside the chat wherever the split holds the chat (400 px) and the info (its
 // default 400 px), and under it only where it does not (Valentin's 1440 px picture had it under the chat: the chat's
 // 560 px and the info's 520 px did not fit the 1,033 px split).
@@ -403,6 +435,26 @@ const placeWithDiscussions = (name: string) => {
   return { place, threads };
 };
 
+test("choosing a discussion in a place's menu opens it and puts the focus on its way back", async () => {
+  const { place, threads } = placeWithDiscussions("Ausstellung Menü");
+  const { page, errors, close } = await load(`/app/chat/c/${place}/t/general`, 1440, 900);
+  try {
+    const head = page.locator('[data-k2-part="Pane"][data-detail] [data-slot="head"]');
+    await head.getByRole("button", { name: "General", exact: true }).click();
+    await settled(page);
+    await page.getByRole("menuitemradio", { name: /^Besichtigung/ }).press("Enter");
+    await page.waitForURL(new RegExp(`/app/chat/c/${place}/t/${threads[1]}$`));
+    // The menu went with the stream it stood in; the focus is on the discussion's way back, not on the page.
+    await page.waitForFunction(() => {
+      const active = document.activeElement;
+      return active !== document.body && active?.closest('[data-k2-part="Pane"][data-detail]') !== null;
+    });
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
 // B (study v2-chat-threads-study, Valentin's v8 comment on the discussions column): a place has no column of its own.
 // Its "General" stream holds its discussions as cards at their last activity; a card opens the discussion as a page
 // of its own in the stream's place, on every screen, whose way back leads to the place.
@@ -472,6 +524,9 @@ for (const [width, height] of [
       // reload keeps the discussion that the address names
       await page.goBack();
       await page.waitForURL(new RegExp(`/c/${place}/t/${threads[1]}`));
+      // the way back has drawn its discussion before the reload: in WebKit the history step can still be loading when
+      // the address has changed, and a reload then interrupts it ("Frame load interrupted")
+      await detail.locator('[data-k2-part="RecordHead"]', { hasText: "Besichtigung" }).waitFor();
       await page.reload();
       await detail.locator('[data-k2-part="RecordHead"]', { hasText: "Besichtigung" }).waitFor();
       expect(errors).toEqual([]);
@@ -600,3 +655,170 @@ test("the list keeps its shape with the worst names and counts", async () => {
     }
   }
 }, 120_000);
+
+// A chat's preview is what the reader sees of its last message: plain text, never Markdown's marks, also for a message
+// that arrives live (the list computes it from the message as the server does).
+test("a chat's preview shows a message's words without Markdown marks, also when it arrives live", async () => {
+  const { page, errors, close } = await load("/app/chat", 1440, 900);
+  try {
+    const row = page.locator('[data-k2-part="Row"]', { hasText: "Lieferung KW 49" }).first();
+    await row.waitFor();
+    harness.receive(open, tobias, "Bitte **heute** prüfen: `A-12` und [die Liste](https://example.org/liste)");
+    await row.getByText("Bitte heute prüfen: A-12 und die Liste", { exact: false }).waitFor();
+    expect(await row.textContent()).not.toMatch(/\*\*|`|\]\(/);
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
+// Every unbounded list is virtual: the chats are a `VirtualList` of two-line rows, so the page draws only the rows in
+// sight, and the list's end loads the next page by itself (the server sends 50 at a time).
+test("the chat list draws only the rows in sight and loads the next page at its end", async () => {
+  const end = harness.now();
+  for (let index = 0; index < 120; index++)
+    harness.addChat({
+      members: [nora],
+      name: `Bulk ${String(index).padStart(3, "0")}`,
+      count: 1,
+      end: new Date(end.getTime() - (200 + index) * 60_000),
+    });
+  const { page, errors, close } = await load("/app/chat", 1440, 900);
+  try {
+    const list = page.locator('[data-k2-part="VirtualList"]');
+    await list.waitFor();
+    const drawn = () => page.locator('[data-k2-part="VirtualList"] [data-k2-part="Row"]').count();
+    expect(await drawn()).toBeLessThan(40);
+    // Scroll to the end until the oldest chat arrives: the next pages load at the end, without a button.
+    const oldest = page.locator('[data-k2-part="Row"]', { hasText: "Bulk 119" });
+    for (let round = 0; round < 20 && (await oldest.count()) === 0; round++) {
+      await list.evaluate((element) => {
+        let scroller = element.parentElement;
+        while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+        scroller?.scrollTo({ top: scroller.scrollHeight });
+      });
+      await settled(page);
+    }
+    await oldest.waitFor();
+    expect(await drawn()).toBeLessThan(40);
+    // every row keeps the list's 52 px (and its line): a long preview never makes it taller
+    const heights = await page
+      .locator('[data-k2-part="VirtualList"] > .k2-virtual-item:not([data-group])')
+      .evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().height)));
+    expect(new Set(heights)).toEqual(new Set([53]));
+    // rows part with a subtle line from their text on (mockup v7), the last one with none
+    const lines = await page.locator('[data-k2-part="VirtualList"] > .k2-virtual-item:not([data-group])').evaluateAll((items) =>
+      items.map((item) => {
+        const row = item.querySelector<HTMLElement>(".k2-row")!;
+        const line = getComputedStyle(row, "::after");
+        return {
+          last: item.hasAttribute("data-last"),
+          row: getComputedStyle(row).borderBottomWidth,
+          line: line.content === "none" || line.display === "none" ? "none" : line.borderBottomWidth,
+        };
+      }),
+    );
+    expect(lines.filter((entry) => !entry.last).every((entry) => entry.row === "0px" && entry.line === "1px")).toBe(true);
+    expect(lines.filter((entry) => entry.last).every((entry) => entry.line === "none")).toBe(true);
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 120_000);
+
+// Last in this file: it starts from an empty harness. A list without chats still has the discussions about places to
+// read, so it keeps its end until they answered; "None yet" shows only when every source is read to its end. When the
+// discussions fail, the list's end says so and loads them again only when asked.
+test("a list without chats keeps its end until the discussions answered, says when they failed and loads them only on retry", async () => {
+  harness.reset();
+  const place = harness.addChat({ members: [nora, tobias], name: "Lager Süd", count: 1, end: harness.now() });
+  harness.setSystem(place, { type: "spaces.space", id: "Space-Lager-Sued" });
+  harness.failSystemChats(1);
+  const { page, errors, close } = await load("/app/chat", 1440, 900);
+  try {
+    const list = page.locator('[data-k2-part="VirtualList"]');
+    const retry = list.locator('.k2-virtual-end [data-k2-part="Failed"] button');
+    await retry.waitFor();
+    const asked = () => harness.systemRequests.filter((request) => request.path === "/api/chat/system-chats").length;
+    expect(asked()).toBe(1);
+    expect(await page.getByText("None yet", { exact: true }).count()).toBe(0);
+    // nothing loads by itself while the failure stands
+    for (let frame = 0; frame < 3; frame++) await settled(page);
+    expect(asked()).toBe(1);
+    await retry.click();
+    await list.locator('[data-k2-part="Row"]', { hasText: "Lager Süd" }).waitFor();
+    expect(asked()).toBe(2);
+    await list.locator('[data-k2-part="Failed"]').waitFor({ state: "detached" });
+    expect(await page.getByText("None yet", { exact: true }).count()).toBe(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
+/** Scrolls the chat list to its end, as far as it reaches now. */
+const toListEnd = (page: Page) =>
+  page.locator('[data-k2-part="VirtualList"]').evaluate((element) => {
+    let scroller = element.parentElement;
+    while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+    scroller?.scrollTo({ top: scroller.scrollHeight });
+  });
+
+// The retry at the list's end asks again what failed: with more pages of chats still to come, a failure of the
+// discussions is retried as such, not answered with the chats' next page while the failure stays.
+test("the list's retry asks the discussions again when they failed, also while more chats are to come", async () => {
+  harness.reset();
+  const end = harness.now();
+  for (let index = 0; index < 60; index++)
+    harness.addChat({
+      members: [nora],
+      name: `Bulk ${String(index).padStart(2, "0")}`,
+      count: 1,
+      end: new Date(end.getTime() - (10 + index) * 60_000),
+    });
+  const place = harness.addChat({ members: [nora, tobias], name: "Lager Süd", count: 1, end });
+  harness.setSystem(place, { type: "spaces.space", id: "Space-Lager-Sued" });
+  harness.failSystemChats(1);
+  const { page, errors, close } = await load("/app/chat", 1440, 900);
+  try {
+    const list = page.locator('[data-k2-part="VirtualList"]');
+    const asked = () => harness.systemRequests.filter((request) => request.path === "/api/chat/system-chats").length;
+    const retry = list.locator('.k2-virtual-end [data-k2-part="Failed"] button');
+    await toListEnd(page);
+    await retry.waitFor();
+    expect(asked()).toBe(1);
+    await retry.click();
+    // the discussions come, and with the failure gone the chats' next page comes too, before them: the end holds both
+    const discussion = list.locator('[data-k2-part="Row"]', { hasText: "Lager Süd" });
+    const lastChat = list.getByText("Bulk 59", { exact: true });
+    for (let round = 0; round < 20; round++) {
+      // the list's height reads after the retry's rows are in
+      await settled(page);
+      await toListEnd(page);
+      await settled(page);
+      if ((await discussion.count()) > 0 && (await lastChat.count()) > 0) break;
+    }
+    await discussion.waitFor({ state: "attached" });
+    await lastChat.waitFor({ state: "attached" });
+    expect(asked()).toBe(2);
+    await list.locator('[data-k2-part="Failed"]').waitFor({ state: "detached" });
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
+// The discussions load in the browser: until they answered, the list says nothing about being empty, and then it does.
+test("a list without chats says there are none only once the discussions answered without any", async () => {
+  harness.reset();
+  const { page, errors, close } = await load("/app/chat", 1440, 900);
+  try {
+    const asked = () => harness.systemRequests.filter((request) => request.path === "/api/chat/system-chats").length;
+    await page.getByText("None yet", { exact: true }).waitFor();
+    expect(asked()).toBe(1);
+    expect(await page.locator('[data-k2-part="Loading"]').count()).toBe(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 60_000);

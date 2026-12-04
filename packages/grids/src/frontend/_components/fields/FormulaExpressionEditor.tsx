@@ -21,17 +21,6 @@ const previewValue = (value: unknown, empty: string): string => {
   return JSON.stringify(value);
 };
 
-const formulaReferenceHref = (args: { baseId?: string; tableId?: string; currentFieldId?: string }) => {
-  if (!args.baseId || !args.tableId) return null;
-  const params = args.currentFieldId ? `?field=${encodeURIComponent(args.currentFieldId)}` : "";
-  return `/app/grids/help/grids-formulas${params}`;
-};
-
-const openReferenceWindow = (href: string | null) => {
-  if (!href || typeof window === "undefined") return;
-  window.open(href, "grids-formula-reference", "popup,width=1120,height=820,resizable=yes,scrollbars=yes");
-};
-
 function FormulaPreview(props: { preview: FormulaPreviewResponse | null; loading: boolean }) {
   const locale = useLocale();
   const t = () => gridsFieldMessages.resolve([locale()]).t;
@@ -140,13 +129,6 @@ export function FormulaExpressionEditor(props: {
   const t = () => gridsFieldMessages.resolve([locale()]).t;
   const refs = () => formulaFieldRefs(props.fields, props.currentFieldId);
   const completions = () => buildFormulaCompletions(refs());
-  const referenceHref = () =>
-    formulaReferenceHref({
-      baseId: props.baseId,
-      tableId: props.tableId,
-      currentFieldId: props.currentFieldId,
-    });
-
   const numericRefs = () => refs().filter((field) => ["number", "percent", "duration", "rollup", "formula"].includes(field.type));
   const textRefs = () => refs().filter((field) => ["text", "longtext", "select", "id", "lookup", "formula"].includes(field.type));
   const dateRefs = () => refs().filter((field) => ["date", "created_at", "updated_at", "formula"].includes(field.type));
@@ -253,11 +235,6 @@ export function FormulaExpressionEditor(props: {
 
       <div class="flex flex-col gap-2">
         <FormulaPreview preview={preview()} loading={previewLoading()} />
-        <Show when={referenceHref()}>
-          <Button variant="secondary" size="sm" type="button" class="w-fit" onClick={() => openReferenceWindow(referenceHref())}>
-            <i class="ti ti-external-link" /> {t().openReference}
-          </Button>
-        </Show>
       </div>
     </div>
   );

@@ -9,6 +9,7 @@ import { createOverlays } from "@ui-sdk/core/overlays";
 import { createToaster, toastRegion } from "@ui-sdk/core/toast";
 import { createContext, createUniqueId, For, type JSX, mergeProps, splitProps, useContext } from "solid-js";
 import { type PartProps, type Props, part, usePrimitive } from "./adapter";
+import { useCoreBehaviorMessages } from "./core-messages";
 import { useBehaviorMessages } from "./messages";
 
 export type ToastKind = "default" | "success" | "error" | "info" | "warning" | "loading";
@@ -23,8 +24,8 @@ export type ToastInput = {
   /** How long it shows, in ms; `Infinity` until dismissed. */
   duration?: number;
   priority?: "polite" | "assertive";
-  /** A button that does something, like Undo. */
-  action?: { label: string; onAction?: () => unknown; dismiss?: boolean };
+  /** A button that does something, like Undo, or with `href` a link that leads somewhere (the region renders it). */
+  action?: { label: string; onAction?: () => unknown; dismiss?: boolean; href?: string };
   /** A button that dismisses it, like Cancel. */
   cancel?: { label: string; onCancel?: () => void };
   dismissible?: boolean;
@@ -38,6 +39,8 @@ export type ToastView = {
   title?: string;
   description?: string;
   actionLabel?: string;
+  /** The address of an action that is a link. */
+  actionHref?: string;
   cancelLabel?: string;
   /** Its place from the front, 0 for the newest. */
   index: number;
@@ -87,6 +90,9 @@ const text = (value: unknown): string | undefined => (typeof value === "string" 
 const labelOf = (value: unknown): string | undefined =>
   typeof value === "object" && value !== null && "label" in value ? text(value.label) : undefined;
 
+const hrefOf = (value: unknown): string | undefined =>
+  typeof value === "object" && value !== null && "href" in value ? text(value.href) : undefined;
+
 /** The region's items (core's `{ toast, index }`) as views, by id. */
 const viewsOf = (items: unknown): ToastView[] => {
   if (!Array.isArray(items)) return [];
@@ -102,6 +108,7 @@ const viewsOf = (items: unknown): ToastView[] => {
         title: text("title" in toast ? toast.title : undefined),
         description: text("description" in toast ? toast.description : undefined),
         actionLabel: labelOf("action" in toast ? toast.action : undefined),
+        actionHref: hrefOf("action" in toast ? toast.action : undefined),
         cancelLabel: labelOf("cancel" in toast ? toast.cancel : undefined),
         index,
       },
@@ -112,6 +119,7 @@ const viewsOf = (items: unknown): ToastView[] => {
 /** A toaster and its region for one owner (a Workspace), with German and English region texts. */
 export function useToaster(options: { duration?: number } = {}): ToasterParts {
   const t = useBehaviorMessages();
+  const shared = useCoreBehaviorMessages();
   // The toaster keeps its own overlay registry, so nothing it shows outlives its owner (or reaches another request).
   const core = createToaster<string>({ duration: options.duration, overlays: createOverlays() });
   const toaster: Toaster = {
@@ -125,7 +133,13 @@ export function useToaster(options: { duration?: number } = {}): ToasterParts {
     dismiss: (id) => core.dismiss(id),
   };
   const useRegion = (props: () => Props) =>
-    usePrimitive(toastRegion, () => ({ ...props(), toaster: core, placed: true, label: t().toasts, pendingAnnouncement: t().loading }));
+    usePrimitive(toastRegion, () => ({
+      ...props(),
+      toaster: core,
+      placed: true,
+      label: t().toasts,
+      pendingAnnouncement: shared().loading,
+    }));
   const RegionContext = createContext<ReturnType<typeof useRegion>>();
   const handle = () => {
     const region = useContext(RegionContext);

@@ -1,6 +1,7 @@
 # syntax=ghcr.io/k2b-dev/mirror/docker/dockerfile:1.7-labs@sha256:b99fecfe00268a8b556fad7d9c37ee25d716ae08a5d7320e6d51c4dd83246894
 # workerd requires glibc; use the mirrored Debian Bun image, not Alpine.
 FROM ghcr.io/k2b-dev/mirror/oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d AS build
+ARG INSTALL_LIMIT_SECONDS
 USER root
 WORKDIR /app
 RUN apt-get update && apt-get install --no-install-recommends -y gcc libc6-dev
@@ -11,8 +12,9 @@ RUN cc -O2 -Wall -Wextra -Werror /app/native/isolate.c -o /app/runner-isolate \
     && cc -O2 -Wall -Wextra -Werror /app/native/checker-isolate.c -o /app/checker-isolate
 COPY package.json bun.lock bunfig.toml ./
 COPY patches/ patches/
+COPY scripts/ci-install.ts scripts/
 COPY --parents packages/*/package.json pwas/*/package.json fixtures/*/package.json docs-site/package.json ./
-RUN bun install --frozen-lockfile --ignore-scripts
+RUN bun scripts/ci-install.ts --image --ignore-scripts
 # The checker consumes the editor chart schema and its public, browser-free UI core.
 # Build the same public package exports as the application images.
 COPY tsconfig.base.json ./
@@ -23,6 +25,7 @@ RUN bun run --cwd packages/ui build
 COPY packages/cloud/src packages/cloud/src
 COPY packages/editor/src/chart-schema.ts packages/editor/src/chart-locale.ts packages/editor/src/charts.ts packages/editor/src/
 COPY packages/cloud/scripts/code-check*.ts packages/cloud/scripts/
+RUN bun packages/cloud/scripts/code-check-stdlib.ts /app/code-stdlib
 COPY packages/runner/src packages/runner/src
 COPY packages/runner/scripts packages/runner/scripts
 # workerd's JS launcher needs Node. Copy the pinned native binary directly instead.
@@ -32,6 +35,7 @@ RUN bun build packages/runner/src/index.ts --target=bun --outfile=/app/runner.js
     && bun build packages/runner/scripts/code-test.ts --target=bun --outfile=/app/code-test.js \
     && bun build packages/cloud/scripts/code-check.ts --target=bun --outfile=/app/checker.js \
     && bun build packages/cloud/scripts/code-check-worker.ts --target=bun --external=@typescript/typescript6 --outfile=/app/check-worker.js \
+    && bun build packages/cloud/scripts/code-check-analysis.ts --target=bun --external=@typescript/typescript6 --outfile=/app/check-analysis.js \
     && mkdir -p /runner-libs/node_modules/@typescript \
     && cp -RL packages/cloud/node_modules/@typescript/typescript6 /runner-libs/node_modules/@typescript/typescript6 \
     && bun -e 'import {cp} from "node:fs/promises"; import {dirname} from "node:path"; const shim = dirname(Bun.resolveSync("@typescript/typescript6/package.json", "/app/packages/cloud")); await cp(dirname(Bun.resolveSync("@typescript/old/package.json", shim)), "/runner-libs/node_modules/@typescript/old", {recursive:true});' \
@@ -44,6 +48,8 @@ COPY --from=build /app/runner.js /app/runner.js
 COPY --from=build /app/code-test.js /app/code-test.js
 COPY --from=build /app/checker.js /app/checker.js
 COPY --from=build /app/check-worker.js /app/check-worker.js
+COPY --from=build /app/check-analysis.js /app/check-analysis.js
+COPY --from=build /app/code-stdlib /app/code-stdlib
 COPY --from=build /app/compiler /app/compiler
 COPY --from=build /runner-libs/node_modules/@typescript /app/node_modules/@typescript
 COPY --from=build /app/job-isolate /app/job-isolate

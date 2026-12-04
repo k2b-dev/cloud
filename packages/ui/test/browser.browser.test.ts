@@ -1,13 +1,14 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Browser, errors } from "playwright";
+import { type Browser, type BrowserContext, errors } from "playwright";
 import {
   browserName,
   hoverInPlace,
   killProcessGroup,
   launchBrowser,
+  launchBudgetMs,
   pageErrors,
   processGroupAlive,
   recordTestServer,
@@ -18,6 +19,8 @@ import {
 
 if (process.env.UI_BROWSER_RECOVERY_CHILD === "1") {
   await import("./browser-recovery.browser-suite");
+} else if (process.env.UI_BROWSER_RECOVERY_CHILD === "replacement") {
+  await import("./browser-replacement-recovery.browser-suite");
 } else {
   let browser: Browser;
   let server: ReturnType<typeof Bun.serve>;
@@ -32,6 +35,12 @@ if (process.env.UI_BROWSER_RECOVERY_CHILD === "1") {
         if (path === "/hang" || path === "/never") return new Promise<Response>(() => {});
         // The next document takes a moment, so the page that a navigation leaves keeps waiting for it.
         if (path === "/next") await Bun.sleep(500);
+        // A module script whose import never arrives: the page parses, and DOMContentLoaded waits for the module.
+        if (path === "/module")
+          return new Response('<!doctype html><script type="module" src="/entry.js"></script>', {
+            headers: { "Content-Type": "text/html; charset=utf-8" },
+          });
+        if (path === "/entry.js") return new Response('import "/never";', { headers: { "Content-Type": "text/javascript" } });
         return new Response(path === "/stalled" ? '<!doctype html><img src="/never">' : "<!doctype html><p>Start</p>", {
           headers: { "Content-Type": "text/html; charset=utf-8" },
         });
@@ -710,6 +719,26 @@ if (process.env.UI_BROWSER_RECOVERY_CHILD === "1") {
     }
   }, 20_000);
 
+  // #4707: DOMContentLoaded never fired, nothing was open, and the main thread answered. Only the page's own record
+  // tells whether it ever asked for the module's import, which the network events alone cannot show.
+  test("a module script that holds DOMContentLoaded shows what the page itself fetched and which scripts it holds", async () => {
+    const context = await browser.newContext();
+    try {
+      const page = await context.newPage();
+      const stalled = new URL("/module", server.url).href;
+      const entry = new URL("/entry.js", server.url).href;
+      const error = await page.goto(stalled, { timeout: 1500 }).catch((error: unknown) => error);
+      if (!(error instanceof errors.TimeoutError)) throw new Error("Expected a navigation timeout");
+      expect(error.message).toContain("DOMContentLoaded: did not fire");
+      expect(error.message).toContain(`GET ${new URL("/never", server.url).href}`);
+      expect(error.message).toContain("readyState interactive");
+      expect(error.message).toMatch(new RegExp(`Page resources \\(its own timing\\):\\n${entry.replaceAll(".", "\\.")} \\d+ ms`));
+      expect(error.message).toContain(`Page scripts: ${entry} (module)`);
+    } finally {
+      await context.close();
+    }
+  }, 20_000);
+
   test("a failed navigation names each failed request with its error", async () => {
     const context = await browser.newContext();
     try {
@@ -873,6 +902,92 @@ if (process.env.UI_BROWSER_RECOVERY_CHILD === "1") {
     20_000,
   );
 
+  test("an unresponsive browser opening keeps one reason and never starts another opening", async () => {
+    const subject = await launchBrowser();
+    const context = await subject.newContext();
+    const raw = context.browser();
+    if (!raw) throw new Error("Expected a browser context");
+    let attempts = 0;
+    raw.newContext = () => {
+      attempts++;
+      return new Promise<BrowserContext>(() => {});
+    };
+    const schedule = globalThis.setTimeout;
+    // Fire only the opening deadline immediately, without spending 20 s or racing real browser startup.
+    const immediateOpening = Object.assign((...args: Parameters<typeof setTimeout>) => {
+      const [callback, ms, ...parameters] = args;
+      return schedule(callback, ms === launchBudgetMs ? 0 : ms, ...parameters);
+    }, schedule);
+    const timer = spyOn(globalThis, "setTimeout").mockImplementation(immediateOpening);
+    try {
+      const error = await subject.newContext().catch((reason: unknown) => reason);
+      expect(error).toBeInstanceOf(Error);
+      if (!(error instanceof Error)) throw new Error("Expected the named opening failure");
+      expect(error.message).toContain(`browser.newContext did not answer within ${launchBudgetMs} ms`);
+      expect(await subject.newContext().catch((reason: unknown) => reason)).toBe(error);
+      expect(await subject.newPage().catch((reason: unknown) => reason)).toBe(error);
+      expect(attempts).toBe(1);
+    } finally {
+      timer.mockRestore();
+      await subject.close();
+    }
+  }, 30_000);
+
+  test("a crashed page keeps its reason for later tests instead of opening another page", async () => {
+    const subject = await launchBrowser();
+    try {
+      const page = await subject.newPage();
+      // Exercise Playwright's crash event without deliberately crashing a native process on the shared VM.
+      const emit: unknown = Reflect.get(page, "emit");
+      if (typeof emit !== "function") throw new Error("Playwright no longer exposes the page event emitter");
+      emit.call(page, "crash", page);
+      const error = await subject.newContext().catch((reason: unknown) => reason);
+      if (!(error instanceof Error)) throw new Error("Expected the page crash failure");
+      expect(error.message).toContain("page crashed at about:blank");
+      expect(await subject.newPage().catch((reason: unknown) => reason)).toBe(error);
+    } finally {
+      await subject.close();
+    }
+  }, 30_000);
+
+  test("a failed browser replacement is tried once and keeps its original connection failure", async () => {
+    const subject = await launchBrowser();
+    const endpoint = process.env.TEST_BROWSER_ENDPOINT;
+    let requests = 0;
+    const refuses = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch() {
+        requests++;
+        return new Response("replacement unavailable", { status: 503 });
+      },
+    });
+    try {
+      const context = await subject.newContext();
+      const raw = context.browser();
+      if (!raw) throw new Error("Expected a browser context");
+      await raw.close();
+      process.env.TEST_BROWSER_ENDPOINT = `ws://127.0.0.1:${refuses.port}`;
+      const error = await subject.newContext().catch((reason: unknown) => reason);
+      if (!(error instanceof Error)) throw new Error("Expected the replacement failure");
+      expect(error.message).toContain("replacement launch failed");
+      expect(error.cause).toBeInstanceOf(Error);
+      expect(String(error.cause)).toContain("503");
+      expect(requests).toBe(1);
+      expect(await subject.newContext().catch((reason: unknown) => reason)).toBe(error);
+      expect(await subject.newPage().catch((reason: unknown) => reason)).toBe(error);
+      expect(requests).toBe(1);
+    } finally {
+      if (endpoint === undefined) delete process.env.TEST_BROWSER_ENDPOINT;
+      else process.env.TEST_BROWSER_ENDPOINT = endpoint;
+      try {
+        await subject.close();
+      } finally {
+        await refuses.stop(true);
+      }
+    }
+  }, 30_000);
+
   test(`the shared ${browserName} browser recovers after a test times out`, async () => {
     const child = Bun.spawn([process.execPath, "test", import.meta.path], {
       env: { ...process.env, UI_BROWSER_RECOVERY_CHILD: "1" },
@@ -905,4 +1020,30 @@ if (process.env.UI_BROWSER_RECOVERY_CHILD === "1") {
       expect(output).not.toContain("close: Target page, context or browser has been closed");
     }
   }, 60_000);
+
+  test.skipIf(Boolean(process.env.TEST_BROWSER_ENDPOINT?.trim()))(
+    `the shared ${browserName} browser recovers when a test timeout kills its replacement launch`,
+    async () => {
+      const child = Bun.spawn([process.execPath, "test", import.meta.path], {
+        env: { ...process.env, UI_BROWSER_RECOVERY_CHILD: "replacement" },
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      const [stdout, stderr, code] = await Promise.all([
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+        child.exited,
+      ]);
+      const output = `${stdout}\n${stderr}`;
+      const failed = Array.from(output.matchAll(/^\(fail\) (.*?) \[[^\]\r\n]*\]\r?$/gm), (match) => match[1]);
+      const passed = Number(/^ (\d+) pass\r?$/m.exec(output)?.[1] ?? 0);
+      expect({ code, failed, passed }, output).toEqual({
+        code: 1,
+        failed: ["a test that times out during its replacement launch"],
+        passed: 1,
+      });
+      expect(output).toMatch(/killed \d+ dangling process/);
+    },
+    60_000,
+  );
 }

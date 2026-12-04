@@ -5,6 +5,8 @@ import { buildConcurrentIndexesInBackground } from "../services/concurrent-index
 import { logger } from "../services/logging";
 import { addColumns, createIndexes, replaceTrigger, withTableLock } from "../services/migration-ddl";
 import { migrateAiCapabilityTargets } from "./capability-targets-migrate";
+import { AI_ACCOUNT_CONVERSATION_SIDEBAR_INDEX, AI_CONVERSATION_SIDEBAR_INDEX } from "./conversation-indexes";
+import { migrateAiConversationOwners } from "./conversation-owners-migrate";
 import { migrateAiMaps } from "./map-store";
 import { migrateAiMessageQueue } from "./message-queue";
 import { migrateAiModelAccess } from "./model-access-migrate";
@@ -81,6 +83,7 @@ export const migrateCloudAi = async (): Promise<void> => {
       PRIMARY KEY (owner_user_id, request_id)
     )
   `.simple();
+  await migrateAiConversationOwners(sql);
 
   // AI chat ownership was unreleased and only backed local test data. Make the
   // product-model cut once, then keep only the global conversation contract.
@@ -977,6 +980,12 @@ export const migrateCloudAi = async (): Promise<void> => {
 
   // Last model the user actually ran a turn with — preselected for new chats.
   await sql`ALTER TABLE ai.user_prefs ADD COLUMN IF NOT EXISTS model_choice JSONB`.simple();
+  // "Über dich": what the person tells Gustav about themselves (how to address them, what they do, how to answer).
+  await addColumns(sql, "ai.user_prefs", {
+    about_name: "TEXT NOT NULL DEFAULT ''",
+    about_role: "TEXT NOT NULL DEFAULT ''",
+    answer_style: "TEXT",
+  });
 
   await sql`
     CREATE TABLE IF NOT EXISTS ai.memories (
@@ -1048,7 +1057,7 @@ export const migrateCloudAi = async (): Promise<void> => {
     ON ai.memories USING GIN(search_document)
   `.simple();
   // Prompt relevance matches word stems. A memory's language is unknown, so it holds English and German
-  // stems (Cloud's UI languages, as in help search); search_document stays for explicit memory search.
+  // stems (Cloud's UI languages); search_document stays for explicit memory search.
   // No GIN index: relevance is ranked within one user's memories, which idx_ai_memories_user_active
   // bounds, while a global index would scan every user's matches for common words.
   await sql`
@@ -2082,15 +2091,15 @@ export const migrateCloudAi = async (): Promise<void> => {
             WHERE project_access.project_id = p_project_id
               AND access.permission <> 'none'
           ),
-          root_groups(group_id, group_ids) AS (
-            SELECT group_id, ARRAY[group_id]::uuid[]
+          root_groups(group_id) AS (
+            SELECT group_id
             FROM access_rows
             WHERE group_id IS NOT NULL
-            UNION ALL
-            SELECT nested.child_group_id, root.group_ids || nested.child_group_id
+            -- Reachability needs each group once, including when paths overlap or cycle.
+            UNION
+            SELECT nested.child_group_id
             FROM auth.group_groups_v2 nested
             JOIN root_groups root ON root.group_id = nested.parent_group_id
-            WHERE NOT nested.child_group_id = ANY(root.group_ids)
           ),
           recipients(user_id) AS (
             SELECT user_id FROM access_rows WHERE user_id IS NOT NULL
@@ -2133,6 +2142,7 @@ export const migrateCloudAi = async (): Promise<void> => {
       IF TG_OP = 'DELETE' OR (TG_OP = 'UPDATE' AND (
         OLD.archived_at IS DISTINCT FROM NEW.archived_at
         OR OLD.created_by_user_id IS DISTINCT FROM NEW.created_by_user_id
+        OR OLD.created_by_service_account_id IS DISTINCT FROM NEW.created_by_service_account_id
       )) THEN
         PERFORM events.enqueue(
           gen_random_uuid(), 'core', 'live', 'ai.conversation:' || row_data.id::text,
@@ -2329,13 +2339,13 @@ export const migrateCloudAi = async (): Promise<void> => {
         changed_group := CASE WHEN TG_OP = 'DELETE' THEN OLD.parent_group_id ELSE NEW.parent_group_id END;
       END IF;
       FOR project IN
-        WITH RECURSIVE ancestors(group_id, seen) AS (
-          SELECT changed_group, ARRAY[changed_group]::uuid[]
-          UNION ALL
-          SELECT relation.parent_group_id, ancestors.seen || relation.parent_group_id
+        WITH RECURSIVE ancestors(group_id) AS (
+          SELECT changed_group
+          -- Project lookup needs group identities, not every path to those groups.
+          UNION
+          SELECT relation.parent_group_id
           FROM auth.group_groups_v2 relation
           JOIN ancestors ON relation.child_group_id = ancestors.group_id
-          WHERE NOT relation.parent_group_id = ANY(ancestors.seen)
         )
         SELECT DISTINCT project_access.project_id
         FROM ancestors
@@ -2515,7 +2525,10 @@ export const migrateCloudAi = async (): Promise<void> => {
   console.log("  ✓ ai conversation tables");
   await migrateAiNextMessages();
   // Built next to live writes after the migration; startup never waits for them, and queries run without them meanwhile.
-  void buildConcurrentIndexesInBackground([AI_INFERENCE_TURN_INDEX], { log: logger("ai:migrate"), purpose: "AI" });
+  void buildConcurrentIndexesInBackground([AI_INFERENCE_TURN_INDEX, AI_CONVERSATION_SIDEBAR_INDEX, AI_ACCOUNT_CONVERSATION_SIDEBAR_INDEX], {
+    log: logger("ai:migrate"),
+    purpose: "AI",
+  });
 };
 
 const backfillApprovalRequests = async (): Promise<void> => {

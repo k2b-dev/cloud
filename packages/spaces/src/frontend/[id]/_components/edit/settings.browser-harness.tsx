@@ -1,0 +1,69 @@
+import { LocaleProvider } from "@k2b/ui";
+import { render } from "solid-js/web";
+import type { SpaceSettingsContext } from "@/settings-context";
+import SettingsScreen from "./SettingsScreen.island";
+import { settingsTabOf } from "./settings-tabs";
+
+/** A Space's settings for a browser test, as the page renders them for the address; invented data, an admin reading. */
+const host = document.getElementById("root");
+if (!host) throw new Error("Missing harness root");
+const worst = document.documentElement.dataset.state === "worst";
+const name = worst ? "Customer service north and the regional partner network" : "Planning";
+const settings: SpaceSettingsContext = {
+  space: {
+    id: "Space1",
+    name,
+    description: worst ? "Everything the regional teams plan, track and hand over, including partner escalations." : "Team work",
+    color: "#22c55e",
+    icalToken: "calendar0token",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    columns: [],
+    virtualColumns: [],
+    tags: [],
+    templates: [],
+  },
+  settings: { view: "list", hideSettings: false },
+  permission: "admin",
+  accessEntries: [],
+  apiKeys: [],
+  wormholes: [],
+  wormholeDestinations:
+    document.documentElement.dataset.state === "deferred-destinations"
+      ? undefined
+      : document.documentElement.dataset.state === "wormholes"
+        ? [
+            {
+              spaceId: "Space2",
+              spaceName: "Support",
+              spaceColor: "#22c55e",
+              columns: [{ id: "Col002", spaceId: "Space2", name: "Open", color: null, rank: "1024", isDone: false }],
+            },
+          ]
+        : [],
+  githubTokenConfigured: document.documentElement.dataset.state === "github-token",
+  // what deleting takes away: the mockup's Space, and a Space of many years in the worst case
+  deletion: worst ? { open: 12480, done: 98120, tags: 30, templates: 40 } : { open: 41, done: 318, tags: 12, templates: 2 },
+};
+const locale = document.documentElement.lang;
+render(
+  () => (
+    <LocaleProvider locale={locale}>
+      <SettingsScreen
+        sidebar={{
+          spaces: [{ id: "Space1", name, color: "#22c55e", openItemCount: 12 }],
+          pinnedSpaceIds: [],
+          recentSpaceIds: [],
+          unlistedSpaceCount: 0,
+          myWorkCount: 3,
+        }}
+        settings={settings}
+        tab={settingsTabOf(new URL(location.href).searchParams.get("tab")) ?? "general"}
+        baseUrl="https://cloud.example.test"
+        dateConfig={{ locale, timeZone: "Europe/Berlin" }}
+      />
+    </LocaleProvider>
+  ),
+  host,
+);
+document.body.dataset.ready = "true";

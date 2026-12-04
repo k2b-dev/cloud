@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import {
   batch,
   children,
@@ -1257,6 +1258,22 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
   const dictationField = createMemo(() => `${Boolean(props.dictation)}:${editBlocked()}`);
   createEffect(on([dictationField, draftKey], () => liveDictation.end(), { defer: true }));
   const hasDraft = () => Boolean(props.value.trim() || (!running() && attachments().length > 0));
+  /**
+   * The conversation's one key at the field's end: dictation while the field is empty (or while it listens), else Send.
+   * Stop of a running answer comes first: an empty field then shows Stop.
+   */
+  const dictationKey = () =>
+    Boolean(props.dictation) && (liveDictation.active() || (!hasDraft() && !submitting() && !(running() && props.onStop)));
+  // Where Send took the key's place, the dictation's way back (after its end) leads to Send, so the focus stays there.
+  createEffect(() => {
+    // Send and Stop swap with the draft and the answer's state; the key's place then holds the other one.
+    void [running(), hasDraft()];
+    if (!conversation() || !props.dictation || dictationKey()) return;
+    liveDictation.bind(
+      "microphone",
+      fieldToolsRef?.querySelector<HTMLElement>(".k2b-chat-composer__send, .k2b-chat-composer__stop") ?? undefined,
+    );
+  });
   /** The draft may go out now, apart from a submission that is already on its way. */
   const submittable = createMemo(
     () =>
@@ -1291,6 +1308,29 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
         disabled: !canSelectFiles(),
         action: () => chooseFiles(),
       });
+    }
+    // In the conversation variant emoji and formatting are rare: they wait behind "+", the field keeps one key.
+    if (conversation()) {
+      const emoji = props.emoji;
+      if (emoji)
+        items.push({
+          icon: "ti ti-mood-smile",
+          label: chatMessages().insertEmoji,
+          disabled: editBlocked(),
+          action: () => {
+            const anchor = shellRef?.querySelector<HTMLElement>("[data-chat-composer-add]") ?? textareaRef;
+            if (anchor) reportChatFailure(() => emoji.onOpen({ anchor, insert: insertText }), props.onError);
+          },
+        });
+      if (props.formatting)
+        items.push({
+          icon: "ti ti-letter-case",
+          label: chatMessages().composerFormatting,
+          action: () => {
+            setFormattingOpen((open) => !open);
+            queueMicrotask(focus);
+          },
+        });
     }
     for (const action of props.menuActions ?? []) {
       items.push({
@@ -1895,7 +1935,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
 
   const onAddSearchKeyDown = (event: KeyboardEvent) => {
     // Nothing chooses while an input method composes, as in the field.
-    if (event.isComposing || event.keyCode === 229 || addComposing) return;
+    if (isComposingKey(event) || addComposing) return;
     if (event.key === "Escape" && openingRun) {
       event.preventDefault();
       openingRun.controller.abort();
@@ -1913,7 +1953,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
 
   const onKeyDown = (event: KeyboardEvent) => {
     // WebKit ends the composition before the keydown of the Enter that confirms it; that keydown keeps keyCode 229.
-    if (event.isComposing || event.keyCode === 229 || composing()) return;
+    if (isComposingKey(event) || composing()) return;
     // Escape cancels a running `open` row, also once its list is gone because the draft moved to a new chat.
     if (event.key === "Escape" && openingRun) {
       event.preventDefault();
@@ -1978,7 +2018,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
       return;
     }
     const send = props.sendKey === "mod-enter" ? event.ctrlKey || event.metaKey : !event.shiftKey;
-    if (send && !event.isComposing) {
+    if (send && !isComposingKey(event)) {
       event.preventDefault();
       void submit();
     }
@@ -2090,7 +2130,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
   );
   const attachChoice = () => (
     <Show
-      when={props.menuActions?.length}
+      when={props.menuActions?.length || (conversation() && (props.emoji || props.formatting))}
       fallback={
         <Show when={props.fileSelection}>
           {(selection) => (
@@ -3066,16 +3106,14 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
             {fileInput()}
             <div class="k2b-chat-composer__field" data-lines={fieldLines()}>
               {field()}
+              {/* One key at the field's end: dictation while the field is empty (or while it listens), Send with text. */}
               <div ref={fieldToolsRef} class="k2b-chat-composer__field-tools">
-                {formatToggle()}
-                {emojiButton()}
-                <Show when={props.dictation}>
+                {microphoneControl()}
+                <Show when={dictationKey()} fallback={sendControl()}>
                   <DictationButton dictation={liveDictation} class="k2b-chat-composer__icon-action" cardAnchor={() => shellRef} />
                 </Show>
-                {microphoneControl()}
               </div>
             </div>
-            {sendControl()}
           </div>
         </Show>
         {/* Files dropped anywhere in the surrounding workspace area attach to the message. */}

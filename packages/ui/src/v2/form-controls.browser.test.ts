@@ -25,14 +25,20 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (run: (page: Page) => Promise<void>, width = 1440) => {
-  const page = await browser.newPage({ viewport: { width, height: 900 } });
+const withPage = async (
+  run: (page: Page) => Promise<void>,
+  width = 1440,
+  options: { touch?: boolean; beforeMount?: (page: Page) => Promise<void> } = {},
+) => {
+  const touch = options.touch ?? width < 768;
+  const page = await browser.newPage({ viewport: { width, height: 900 }, isMobile: touch, hasTouch: touch });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
   try {
     await page.setContent(
       `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${markup}</div></body></html>`,
     );
+    await options.beforeMount?.(page);
     await page.addScriptTag({ content: bundle });
     await page.waitForFunction(() => window.__mounted === true);
     await settled(page);
@@ -44,6 +50,213 @@ const withPage = async (run: (page: Page) => Promise<void>, width = 1440) => {
 };
 const deeds = (page: Page) => page.evaluate(() => window.__deeds ?? []);
 const field = (page: Page, label: string) => page.locator(".k2-field", { has: page.locator(".k2-field-label", { hasText: label }) });
+
+for (const { width, touch } of [
+  { width: 390, touch: true },
+  { width: 390, touch: false },
+  { width: 1440, touch: false },
+  { width: 1440, touch: true },
+])
+  test(`fields at ${width} px (${touch ? "touch" : "pointer"}): server, mount, focus and typing keep their size`, async () => {
+    const height = width < 768 ? 44 : 36;
+    const font = width < 768 ? "16px" : "13px";
+    const snapshot = (page: Page) =>
+      page.locator(".k2-input, .k2-code-box").evaluateAll((controls) =>
+        controls.map((control) => ({
+          height: control.getBoundingClientRect().height,
+          font: getComputedStyle(control.querySelector("input:not([type=hidden]), textarea") ?? control).fontSize,
+        })),
+      );
+    let server: Awaited<ReturnType<typeof snapshot>> = [];
+    await withPage(
+      async (page) => {
+        expect(await snapshot(page)).toEqual(server);
+        for (const [label, value] of [
+          ["Name", "Verbindung"],
+          ["Passwort", "anderes-passwort"],
+          ["Datum", "15.12.2026"],
+          ["Uhrzeit", "10:45"],
+          ["Akzentfarbe", "#2563eb"],
+          ["Kopie", "anna@firma.example"],
+        ] as const) {
+          const control = field(page, label).locator(".k2-input").first();
+          const input = control.locator("input:not([type=hidden])").first();
+          const measure = () => control.evaluate((element) => element.getBoundingClientRect().height);
+          expect(await measure()).toBe(height);
+          expect(await input.evaluate((element) => getComputedStyle(element).fontSize)).toBe(font);
+          await input.focus();
+          await settled(page);
+          expect(await measure()).toBe(height);
+          await input.fill(value);
+          await settled(page);
+          expect(await measure()).toBe(height);
+        }
+        const select = field(page, "Sitzungsdauer").getByRole("combobox");
+        const selectSize = () =>
+          select.evaluate((element) => ({ height: element.getBoundingClientRect().height, font: getComputedStyle(element).fontSize }));
+        expect(await selectSize()).toEqual({ height, font });
+        await select.focus();
+        await select.press("ArrowDown");
+        await page.getByRole("option").first().waitFor();
+        await page.keyboard.press("Escape");
+        await settled(page);
+        expect(await selectSize()).toEqual({ height, font });
+        const textarea = field(page, "Beschreibung").locator("textarea");
+        const textareaHeight = await textarea.evaluate((element) => element.getBoundingClientRect().height);
+        expect(textareaHeight).toBe(60);
+        expect(await textarea.evaluate((element) => getComputedStyle(element).fontSize)).toBe(font);
+        await textarea.fill("Drei Zeilen bleiben frei.");
+        await settled(page);
+        expect(await textarea.evaluate((element) => element.getBoundingClientRect().height)).toBe(textareaHeight);
+        const moment = field(page, "Zeitpunkt").locator(".k2-input");
+        expect(await moment.evaluateAll((elements) => elements.map((element) => element.getBoundingClientRect().height))).toEqual([
+          height,
+          height,
+        ]);
+        for (const [input, desktopHeight] of [
+          [page.getByRole("searchbox", { name: "Verbindungen suchen" }), 28],
+          [field(page, "Person").getByRole("searchbox"), 32],
+        ] as const) {
+          const measure = () =>
+            input.evaluate((element) => ({
+              height: element.parentElement!.getBoundingClientRect().height,
+              font: getComputedStyle(element).fontSize,
+            }));
+          const expected = { height: width < 768 ? 44 : desktopHeight, font };
+          expect(await measure()).toEqual(expected);
+          await input.focus();
+          await settled(page);
+          expect(await measure()).toEqual(expected);
+          await input.fill("Anna");
+          await settled(page);
+          expect(await measure()).toEqual(expected);
+        }
+        const searchBar = page.getByRole("button", { name: "Suchen", exact: true });
+        expect(await searchBar.evaluate((element) => element.getBoundingClientRect().height)).toBe(28);
+        expect(await searchBar.evaluate((element) => element.closest(".k2-bar")!.getBoundingClientRect().height)).toBe(
+          width < 768 ? 52 : 40,
+        );
+        const code = field(page, "Code vom anderen Gerät");
+        expect(
+          await code
+            .locator(".k2-code-box")
+            .first()
+            .evaluate((element) => element.getBoundingClientRect().height),
+        ).toBe(height);
+        if (width < 768) {
+          expect(await code.locator("input").evaluate((element) => getComputedStyle(element).fontSize)).toBe("16px");
+          expect(
+            await code
+              .locator(".k2-code-box")
+              .first()
+              .evaluate((element) => getComputedStyle(element).fontSize),
+          ).toBe("16px");
+        }
+        await code.locator("input").fill("123456");
+        await settled(page);
+        expect(
+          await code
+            .locator(".k2-code-box")
+            .first()
+            .evaluate((element) => element.getBoundingClientRect().height),
+        ).toBe(height);
+        // A disabled select and an invalid password reserve the same field height; buttons keep their own scale.
+        expect(
+          await field(page, "Verfahren")
+            .locator(".k2-input")
+            .evaluate((element) => element.getBoundingClientRect().height),
+        ).toBe(height);
+        expect(
+          await page
+            .getByRole("button", { name: "Auf Standard zurücksetzen" })
+            .evaluate((element) => element.getBoundingClientRect().height),
+        ).toBe(20);
+        expect(
+          await page
+            .locator(".k2-image-end .k2-btn")
+            .first()
+            .evaluate((element) => element.getBoundingClientRect().height),
+        ).toBe(36);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      },
+      width,
+      {
+        touch,
+        beforeMount: async (page) => {
+          server = await snapshot(page);
+        },
+      },
+    );
+  });
+
+for (const touch of [false, true])
+  test(`a Check with a hidden label keeps its name, box width, first render and hit area (${touch ? "touch" : "mouse"})`, async () => {
+    let serverBox: { x: number; y: number; width: number; height: number } | null = null;
+    await withPage(
+      async (page) => {
+        const input = page.getByRole("checkbox", { name: "Karte auswählen", exact: true });
+        const check = page.locator('[data-k2-part="Check"][data-label-hidden]');
+        const box = await check.boundingBox();
+        const mark = await check.locator(".k2-check").boundingBox();
+        expect(box).not.toBeNull();
+        expect(mark).not.toBeNull();
+        expect(Math.abs(box!.width - mark!.width)).toBeLessThanOrEqual(0.5);
+        expect(box).toEqual(serverBox);
+        expect(await input.isChecked()).toBe(false);
+        const hit = await input.boundingBox();
+        const plainHit = await page.getByRole("checkbox", { name: "Benachrichtigen", exact: true }).boundingBox();
+        expect(hit?.width).toBe(plainHit?.width);
+        expect(hit?.height).toBe(plainHit?.height);
+        if (touch) {
+          expect(await page.evaluate(() => matchMedia("(any-pointer: coarse)").matches)).toBe(true);
+          await input.tap();
+        } else await input.click();
+        expect(await input.isChecked()).toBe(true);
+        await settled(page);
+        expect(await check.boundingBox()).toEqual(box);
+      },
+      touch ? 390 : 1440,
+      {
+        touch,
+        beforeMount: async (page) => {
+          await settled(page);
+          serverBox = await page.locator('[data-k2-part="Check"][data-label-hidden]').boundingBox();
+        },
+      },
+    );
+  });
+
+test("a held switch: a press asks its holder and the box stays as the holder keeps it", async () => {
+  await withPage(async (page) => {
+    const toggle = page.getByRole("switch", { name: "Erst fragen", exact: true });
+    await page.locator("label").filter({ has: toggle }).click();
+    expect(await deeds(page)).toEqual(["asked true"]);
+    expect(await toggle.isChecked()).toBe(false);
+    expect(await page.locator('[data-k2-part="Check"]', { has: toggle }).locator(".k2-switch").getAttribute("data-checked")).toBeNull();
+    // the next press asks the same again, not the opposite of a box the holder never set
+    await page.locator("label").filter({ has: toggle }).click();
+    expect(await deeds(page)).toEqual(["asked true", "asked true"]);
+  });
+});
+
+test("a held mixed box: a press by pointer or by Space asks its holder and the box stays mixed", async () => {
+  await withPage(async (page) => {
+    const box = page.getByRole("checkbox", { name: "Einige gewählt", exact: true });
+    const mixedNow = () => box.evaluate((input) => (input as HTMLInputElement).indeterminate);
+    const setNow = () => box.evaluate((input) => (input as HTMLInputElement).checked);
+    expect(await mixedNow()).toBe(true);
+    await page.locator("label").filter({ has: box }).click();
+    expect(await mixedNow()).toBe(true);
+    expect(await setNow()).toBe(false);
+    await box.focus();
+    await page.keyboard.press("Space");
+    expect(await mixedNow()).toBe(true);
+    expect(await setNow()).toBe(false);
+    // the drawn minus and the box tell the same
+    expect(await page.locator('[data-k2-part="Check"]', { has: box }).locator(".k2-check").getAttribute("data-checked")).toBe("");
+    expect(await deeds(page)).toEqual(["mixed asked true", "mixed asked true"]);
+  });
+});
 
 test("server markup: the code is one named input under drawn boxes, the folded group's content is not sent", () => {
   expect(markup).toContain('autocomplete="one-time-code"');
@@ -74,42 +287,90 @@ test("field action: in the 20 px label line, the field keeps its height, a press
   });
 });
 
-test("select: a long sender address keeps its start and its domain readable, the whole address as a hint, also in the list", async () => {
-  const full = "Annabelle Wohlgemuth-Lindqvist <annabelle.wohlgemuth-lindqvist@tischlerei-wohlgemuth-lindqvist.example>";
+test("field action with an address reads as a link in the link colour; an error carries its sign before its words", async () => {
   await withPage(async (page) => {
-    // what a box shows of a value: its words, whether its start and its domain stand whole in it, and its hint
-    const shown = (selector: string) =>
-      page
-        .locator(selector)
-        .first()
-        .evaluate((box) => {
-          const inner = box.getBoundingClientRect();
-          const clipped = (element: Element | null) => !element || element.scrollWidth > element.clientWidth + 1;
-          const domain = box.querySelector("[data-end]");
-          const end = domain?.getBoundingClientRect();
-          return {
-            text: box.querySelector(".k2-hidden-text")?.textContent ?? box.textContent,
-            title: box.querySelector("[title]")?.getAttribute("title") ?? box.getAttribute("title"),
-            start: (box.querySelector("[data-start]")?.textContent ?? "").slice(0, 9),
-            domain: domain?.textContent ?? "",
-            domainWhole: !clipped(domain) && !!end && end.right <= inner.right + 1,
-          };
-        });
-    const trigger = field(page, "Absender").locator(".k2-input-value");
-    expect(await shown(".k2-field:has(.k2-field-label:text-is('Absender')) .k2-input-value")).toEqual({
-      text: full,
-      title: full,
-      start: "Annabelle",
-      domain: "@tischlerei-wohlgemuth-lindqvist.example>",
-      domainWhole: true,
+    const password = field(page, "Passwort");
+    const link = password.getByRole("link", { name: "Passwort vergessen?" });
+    const deed = page.getByRole("button", { name: "Auf Standard zurücksetzen" });
+    const colour = (locator: typeof link) => locator.evaluate((element) => getComputedStyle(element).color);
+    const blueInk = await page.evaluate(() => {
+      const probe = document.createElement("span");
+      probe.style.color = "var(--k2-blue-ink)";
+      document.querySelector(".k2-ui")!.append(probe);
+      const value = getComputedStyle(probe).color;
+      probe.remove();
+      return value;
     });
-    await trigger.click();
-    await page.locator('[role="option"]').first().waitFor();
-    // assistive technology hears each address whole, as written
-    expect(await page.getByRole("listbox", { name: "Absender" }).ariaSnapshot()).toContain(`- option "${full}" [selected]`);
-    expect(await shown('[role="option"]')).toMatchObject({ title: full, start: "Annabelle", domainWhole: true });
-  }, 390);
+    // a way elsewhere is a link in the link colour; a deed of the field keeps the quiet text colour
+    expect(await link.getAttribute("href")).toBe("#forgot");
+    expect(await colour(link)).toBe(blueInk);
+    expect(await colour(deed)).not.toBe(blueInk);
+    // the error: its sign first, on the line of its words, which stay the message's whole text
+    const message = password.locator(".k2-field-message[data-error]");
+    expect(await message.textContent()).toBe("Benutzername oder Passwort stimmt nicht.");
+    const [sign, words] = await message.evaluate((element) => {
+      const icon = element.firstElementChild!;
+      const range = document.createRange();
+      range.selectNodeContents(element.lastChild!);
+      return [icon.getBoundingClientRect(), range.getBoundingClientRect()].map((box) => ({
+        left: box.left,
+        right: box.right,
+        top: box.top,
+      }));
+    });
+    expect(await message.locator(":scope > [data-k2-part=Icon]").getAttribute("data-name")).toBe("alert-circle");
+    expect(sign!.right).toBeLessThanOrEqual(words!.left);
+    expect(Math.abs(sign!.top - words!.top)).toBeLessThanOrEqual(3);
+  });
 });
+
+for (const width of [1440, 390])
+  test(`select at ${width} px: a long address keeps its ends in the field and the whole address as a hint and accessible name`, async () => {
+    const full = "Annabelle Wohlgemuth-Lindqvist <annabelle.wohlgemuth-lindqvist@tischlerei-wohlgemuth-lindqvist.example>";
+    await withPage(async (page) => {
+      // what a box shows of a value: its words, whether its start and its domain stand whole in it, and its hint
+      const shown = (selector: string) =>
+        page
+          .locator(selector)
+          .first()
+          .evaluate((box) => {
+            const inner = box.getBoundingClientRect();
+            const clipped = (element: Element | null) => !element || element.scrollWidth > element.clientWidth + 1;
+            const domain = box.querySelector("[data-end]");
+            const end = domain?.getBoundingClientRect();
+            const style = domain && getComputedStyle(domain);
+            return {
+              text: box.querySelector(".k2-hidden-text")?.textContent ?? box.textContent,
+              title: box.querySelector("[title]")?.getAttribute("title") ?? box.getAttribute("title"),
+              start: (box.querySelector("[data-start]")?.textContent ?? "").slice(0, 9),
+              domain: domain?.textContent ?? "",
+              domainWhole: !clipped(domain) && !!end && end.right <= inner.right + 1,
+              domainSafe:
+                !!end &&
+                end.width > 0 &&
+                end.right <= inner.right + 1 &&
+                (!clipped(domain) || (style?.overflow === "hidden" && style.textOverflow === "ellipsis")),
+            };
+          });
+      const trigger = field(page, "Absender").locator(".k2-input-value");
+      const value = await shown(".k2-field:has(.k2-field-name:text-is('Absender')) .k2-input-value");
+      expect(value).toMatchObject({
+        text: full,
+        title: full,
+        start: "Annabelle",
+        domain: "@tischlerei-wohlgemuth-lindqvist.example>",
+        domainSafe: true,
+      });
+      // At 16 px the domain may need ellipsis, depending on the engine's font metrics; never require clipping.
+      if (width >= 768) expect(value.domainWhole).toBe(true);
+      expect(await trigger.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+      await trigger.click();
+      await page.locator('[role="option"]').first().waitFor();
+      // assistive technology hears each address whole, as written
+      expect(await page.getByRole("listbox", { name: "Absender" }).ariaSnapshot()).toContain(`- option "${full}" [selected]`);
+      expect(await shown('[role="option"]')).toMatchObject({ title: full, start: "Annabelle", domainWhole: true });
+    }, width);
+  });
 
 for (const width of [1440, 390])
   test(`choice with faces at ${width} px: each option leads with its person, named by its words alone; one or several, by keys, sent with the form`, async () => {
@@ -257,6 +518,57 @@ test("select: a locked select takes no focus and opens nothing; a dimmed option 
     expect(await deeds(page)).toEqual(["plan:pro"]);
   });
 });
+
+for (const width of [390, 1440])
+  test(`tags at ${width} px: long values wrap inside their chip and keep the remove button contained`, async () => {
+    await withPage(async (page) => {
+      const tags = field(page, "Erlaubte Domains").locator("[data-tags]");
+      const input = tags.locator("input:not([type=hidden])").first();
+      const value = `Bestand · 李明 🚲 ${"ErsatzteilversorgungBodensee".repeat(4)}`;
+      await input.fill(value);
+      await input.press("Enter");
+      const chip = tags.locator(":scope > .k2-chip", { hasText: value });
+      await chip.waitFor();
+      const geometry = await chip.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        const field = element.parentElement!.getBoundingClientRect();
+        const remove = element.querySelector("button")!.getBoundingClientRect();
+        const inside = (rect: DOMRect, bounds: DOMRect) =>
+          rect.left >= bounds.left - 0.5 &&
+          rect.right <= bounds.right + 0.5 &&
+          rect.top >= bounds.top - 0.5 &&
+          rect.bottom <= bounds.bottom + 0.5;
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+        const words: DOMRect[] = [];
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if (!node.textContent?.trim()) continue;
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          words.push(...range.getClientRects());
+        }
+        return {
+          contained: inside(box, field),
+          wordsContained: words.every((rect) => inside(rect, box) && rect.right <= remove.left),
+          removeContained: inside(remove, box),
+          removeWidth: remove.width,
+          wraps: box.height > 24,
+          font: getComputedStyle(element).fontSize,
+        };
+      });
+      expect(geometry).toEqual({
+        contained: true,
+        wordsContained: true,
+        removeContained: true,
+        removeWidth: 20,
+        wraps: true,
+        font: width < 768 ? "16px" : "13px",
+      });
+      expect(await chip.textContent()).toBe(value);
+      await chip.getByRole("button").click();
+      await chip.waitFor({ state: "detached" });
+      expect((await deeds(page)).at(-1)).toBe("tags:werkstatt.example");
+    }, width);
+  });
 
 test("tags: Enter adds the typed text as a chip, Backspace in the empty field takes it back, a chip's x removes it", async () => {
   await withPage(async (page) => {

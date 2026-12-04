@@ -87,11 +87,9 @@ test("a group opened from a paged, filtered list carries the list state only as 
     const response = await app.request("/app/accounts/groups?q=fin&page=2&scope=managed", { headers: { "Accept-Language": "en" } });
     const html = await response.text();
     expect(response.status).toBe(200);
-    // The Relations tab is a view of all groups, not a group detail.
-    const detailHrefs = [...html.matchAll(/href="(\/app\/accounts\/groups\/(?!relations)[^"]+)"/g)].map((match) =>
-      match[1]!.replaceAll("&amp;", "&"),
-    );
-    expect(html).toContain('href="/app/accounts/groups/relations"');
+    // The relations are a view inside each group's record; the list no longer links a relations page.
+    expect(html).not.toContain('href="/app/accounts/groups/relations"');
+    const detailHrefs = [...html.matchAll(/href="(\/app\/accounts\/groups\/[^"]+)"/g)].map((match) => match[1]!.replaceAll("&amp;", "&"));
     expect(detailHrefs.length).toBeGreaterThan(0);
     for (const href of detailHrefs) {
       const params = new URL(href, "https://local.invalid").searchParams;
@@ -146,6 +144,6 @@ test("the head search is a GET form also without JavaScript: Enter sends q with 
 test("the requests badge shows the counted open requests", async () => {
   await withGroups(1, async (app) => {
     const html = await (await app.request("/app/accounts/groups", { headers: { "Accept-Language": "en" } })).text();
-    expect(html).toMatch(/href="\/app\/accounts\/requests"[\s\S]{0,400}?<span class="k2-ni-count">3<\/span>/);
+    expect(html).toMatch(/href="\/app\/accounts\/requests"[\s\S]{0,400}?<span class="k2-ni-count"[^>]*>3<\/span>/);
   });
 });

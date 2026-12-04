@@ -8,7 +8,7 @@ import type {} from "../../test/discussion-thread.browser-harness";
 
 const ui = resolve(import.meta.dir, "../..");
 const assets = "http://k2b-ui.test/";
-const fonts = readFileSync(resolve(ui, "dist/plex.css"), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, `url($1${assets}`);
+const fonts = readFileSync(resolve(ui, "dist/onest.css"), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, `url($1${assets}`);
 const icons = readFileSync(resolve(ui, "dist/tabler.css"), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, `url($1${assets}`);
 
 setDefaultTimeout(30_000);
@@ -119,7 +119,7 @@ for (const width of [1440, 390]) {
       }
     });
 
-    test("focus opens the writing field in place: the line turns 2 px in the focus colour and no text moves", async () => {
+    test("focus opens the writing field in place: the line stays 1 px and takes the focus colour, and no text moves", async () => {
       const page = await open(width);
       try {
         const entryText = await box(page, "#one .k2b-discussion__content");
@@ -134,7 +134,7 @@ for (const width of [1440, 390]) {
           await page
             .locator("#one .k2b-discussion-thread")
             .evaluate((node) => [getComputedStyle(node).borderLeftWidth, getComputedStyle(node).borderLeftColor]),
-        ).toEqual(["2px", "rgb(29, 78, 216)"]);
+        ).toEqual(["1px", "rgb(29, 78, 216)"]);
         // An empty comment cannot be posted.
         expect(await page.locator("#one .k2b-discussion-thread__actions button[type=submit]").isDisabled()).toBe(true);
         expect(await page.locator("#one .k2b-discussion-thread__status > :not([role=alert])").textContent()).toBe(

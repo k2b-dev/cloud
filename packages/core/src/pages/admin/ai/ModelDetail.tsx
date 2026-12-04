@@ -1,4 +1,4 @@
-import { PrincipalPicker, principalLabel } from "@k2b/cloud/access/ui";
+import { PrincipalPicker } from "@k2b/cloud/access/v2";
 import type { AccessEntry, Principal } from "@k2b/cloud/contracts";
 import { AccessEntrySchema } from "@k2b/cloud/contracts";
 import {
@@ -11,7 +11,9 @@ import {
   type AiModelVariant,
   type AiProvider,
   AiVariantSchema,
+  principalLabel,
 } from "@k2b/cloud/shared";
+import { mutation } from "@k2b/stdlib/solid";
 import { EmojiPicker } from "@k2b/ui";
 import {
   Bar,
@@ -180,8 +182,8 @@ export default function ModelDetail(props: {
   const toast = useToast();
   const [base, setBase] = createSignal(props.model);
   const [draft, setDraft] = createSignal(toDraft(props.model));
-  const [saving, setSaving] = createSignal(false);
-  const [testing, setTesting] = createSignal(false);
+  const saving = () => saveMutation.loading();
+  const testing = () => testMutation.loading();
   const [error, setError] = createSignal("");
   const [jsonError, setJsonError] = createSignal("");
   const [conflict, setConflict] = createSignal<AiAdminConflict<AiModelDetailData> | null>(null);
@@ -253,41 +255,58 @@ export default function ModelDetail(props: {
     };
   };
 
-  const save = async (value = draft(), current = base()) => {
-    setError("");
-    setJsonError("");
-    let patch: ReturnType<typeof patchFrom>;
-    try {
-      patch = patchFrom(value);
-    } catch {
-      setJsonError(t().extraParamsInvalid);
-      return;
-    }
-    setSaving(true);
-    try {
-      const access = accessDraft(value, current);
-      await readAiAdmin<AiModel>(
-        await aiAdminApi.models[":id"].$patch({
-          param: { id: current.id },
-          json: { revision: current.revision, ...patch, ...(access ? { access } : {}) },
-        }),
-        t().saveFailed,
-      );
-      toast(t().saved, { status: "ok" });
-      reloadAiArea();
-    } catch (failure) {
-      const found = asAiConflict(failure, DetailSchema);
-      if (found) setConflict(found);
-      else setError(failure instanceof Error ? failure.message : t().saveFailed);
-      setSaving(false);
-    }
-  };
+  const saveMutation = mutation.create({
+    mutation: async ([value, current]: [value: ReturnType<typeof draft>, current: ReturnType<typeof base>], { abortSignal }) => {
+      setError("");
+      setJsonError("");
+      let patch: ReturnType<typeof patchFrom>;
+      try {
+        patch = patchFrom(value);
+      } catch {
+        setJsonError(t().extraParamsInvalid);
+        return;
+      }
 
-  const test = async () => {
-    setTesting(true);
-    await aiAdminApi.providers[":id"].test.$post({ param: { id: props.provider.id } }).catch(() => null);
-    reloadAiArea();
-  };
+      try {
+        const access = accessDraft(value, current);
+        await readAiAdmin<AiModel>(
+          await aiAdminApi.models[":id"].$patch(
+            {
+              param: { id: current.id },
+              json: { revision: current.revision, ...patch, ...(access ? { access } : {}) },
+            },
+            { init: { signal: abortSignal } },
+          ),
+          t().saveFailed,
+        );
+        toast(t().saved, { status: "ok" });
+        return reloadAiArea();
+      } catch (failure) {
+        if (abortSignal.aborted) throw failure;
+        const found = asAiConflict(failure, DetailSchema);
+        if (found) setConflict(found);
+        else setError(failure instanceof Error ? failure.message : t().saveFailed);
+        throw failure;
+      }
+    },
+  });
+  const save = async (value = draft(), current = base()) => saveMutation.mutate([value, current]);
+
+  const testMutation = mutation.create({
+    mutation: async (_: void, { abortSignal }) => {
+      try {
+        await readAiAdmin(
+          await aiAdminApi.providers[":id"].test.$post({ param: { id: props.provider.id } }, { init: { signal: abortSignal } }),
+          t().loadFailed,
+        );
+        return reloadAiArea();
+      } catch (failure) {
+        if (!abortSignal.aborted) setError(failure instanceof Error ? failure.message : t().loadFailed);
+        throw failure;
+      }
+    },
+  });
+  const test = async () => testMutation.mutate();
 
   const variantSlots = (variantId: string) =>
     (Object.keys(props.assignments) as AiModelSlot[]).filter((slot) => props.assignments[slot] === variantId);
@@ -352,9 +371,10 @@ export default function ModelDetail(props: {
                 variant="primary"
                 icon="check"
                 keep
-                busy={saving()}
                 disabled={!dirty() || Boolean(conflict())}
-                onClick={() => void save()}
+                mutation={saveMutation}
+                failed={false}
+                action={() => void save()}
               >
                 {t().save}
               </Button>
@@ -699,17 +719,24 @@ export default function ModelDetail(props: {
                 />
               )}
             </For>
-            {/* k2b-ui gap: no person and group picker in v2; the v1 picker stands in */}
-            <Field label={t().addPrincipalLabel}>
-              <PrincipalPicker
-                existing={draft().grants.map((grant) => grant.principal)}
-                placeholder={t().addPrincipal}
-                allowServiceAccounts
-                onSelect={(principal, display) =>
-                  update({ grants: [...draft().grants, { principal, displayName: display.displayName, avatarHash: display.avatarHash }] })
-                }
-              />
-            </Field>
+            {/* one pick adds one row above; the picker holds nothing itself */}
+            <PrincipalPicker
+              label={t().addPrincipalLabel}
+              single
+              value={[]}
+              existing={draft().grants.map((grant) => grant.principal)}
+              allowServiceAccounts
+              disabled={saving()}
+              onChange={([picked]) => {
+                if (picked)
+                  update({
+                    grants: [
+                      ...draft().grants,
+                      { principal: picked.principal, displayName: picked.display.displayName, avatarHash: picked.display.avatarHash },
+                    ],
+                  });
+              }}
+            />
           </Show>
         </Show>
       </Section>

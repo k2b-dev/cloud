@@ -132,8 +132,8 @@ otherwise `project` is `null` even for the chat owner.
 Only the personal owner has `canChange: true`; shared editors and Cloud
 administrators receive no ownership through their grants.
 `used` is `true` when the running version, or the newest version before one
-runs, writes to the bound chat with `chat.send`. A list such as “My apps &
-automations” names the chat, or says that it is missing, only then.
+runs, writes to the bound chat with `chat.send`. A list such as Gustav’s “Code”
+names the chat, or says that it is missing, only then.
 
 The resource Action `core.code.chat_binding.set` targets
 `{ type: "core.code", id: codeId }` and accepts `{ chatId, revision }`, plus the
@@ -176,11 +176,13 @@ check current permissions in Core's Code service.
 | --- | --- | --- |
 | `core.code.list` | Optional `owner`, `cursor`, `limit` (1–20) | Visible Code items with `permission` and `nextCursor` |
 | `core.code.read` | `codeId` | `code` (including database bytes, limit and availability) and `permission` |
+| `core.code.owner.pages` | `owner: { type, id }` resource ref | At most 50 member pages from the active checked version, with current Code and owner access, plus `hasMore`; see [owner-page navigation](/en/docs/platform/code-page#list-a-resources-code-pages) |
 | `core.code.version.read` | `codeId`, `versionId`, optional `content`, `offset`, `length` | Version metadata and optional text chunk |
 | `core.code.run.list` | `codeId`, optional `cursor`, `limit` (1–50) | Run metadata and `nextCursor` |
 | `core.code.run.read` | `codeId`, `runId`, optional numeric `cursor`, `content`, `offset`, `length` | Run metadata; editor-only `contents` |
 | `core.code.automation.list` | `codeId` | The running version's automations with `kind`, `cron`, optional one-time `at` and `timeZone`, `nextRunAt`, newest `lastRun` and `missingTargets`, plus every `removedTargets` entry |
 | `core.code.run.count` | `since`, at most 7 days ago | `runs` and `failed` of the caller's own personal Code since then |
+| `core.code.run.days` | `codeId`, `timeZone`, optional `days` (1 to 30, default 30) | One entry per local day up to today, oldest first, with `succeeded` and `failed` (cancelled runs count as failed); the run chart of a Code page |
 | `core.code.summary` | Exact `owner` | For each readable Code: `automations` of the running or newest version, and an empty `access` array; Core does not inventory target rights. For settings and delete dialogs |
 | `core.code.attention` | Exact `owner` | Visible Code items with `reasons`: `run_failed`, `access_missing`, `approval_pending`, `chat_missing` |
 | `core.code.attention.list` | Optional `cursor` | Across owners: resource or application Code the caller may edit that needs them, plus own personal Code with a missing bound chat, with `lastRunAt` and the same `reasons` plus `paused`; checks 50 candidates per page and returns `nextCursor`, also on empty pages |
@@ -247,13 +249,14 @@ application ID stays `assistant`, its addresses stay under `/app/assistant`,
 and chats, settings, files, Projects, memories, Skills and saved "always
 allow" answers are untouched.
 
-- **My apps & automations** (`/app/assistant?code=1`) lists the person's own
-  Code with its state, schedule, next run, newest run and today's run count. A
-  Code with several automations names their number and the earliest next run. The sidebar shows
-  the entry only when `core.code.list` with the person as owner returns an
-  item; when Core cannot answer, the entry stays so the list can show its
-  error with a retry. Each Code opens on the shared Code page at
-  `/app/assistant/code/<codeId>`.
+- **Code** (`/app/assistant?code=1`) lists the person's own
+  Code projects: one row per Code with its schedule, state, last run and pages.
+  The sidebar shows the entry only when `core.code.list` with the person as
+  owner returns an item; when Core cannot answer, the entry stays so the list
+  can show its error with a retry. Without Code, two example sentences start a
+  chat with Gustav. Each Code opens as a project at
+  `/app/assistant/code/<codeId>` with the tabs Overview, Runs and Files
+  (`CodeProject` from `@k2b/cloud/ssr/code-project`).
 - **Code of …** sits at the top of the Gustav panel when the page's place
   owns Code the person may read. It has one row per automation with its status,
   including **Access missing** and which target removed it. Only the automation

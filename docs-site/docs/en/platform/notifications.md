@@ -100,6 +100,7 @@ data at runtime.
 | `label` | Yes | Non-empty name used by preference and operations surfaces |
 | `description` | Yes | Non-empty explanation of when the application emits the event |
 | `presentation` | No | Localized overlays for `label`, `description`, and `excludedReason` |
+| `formerly` | No | Earlier ids of this kind, such as `accounts.loginLink` for a kind another app used to send. When this kind is registered for the first time, the choices people made for them are copied to it. Later registrations copy nothing, so a choice made on this kind, a reset to the default included, stays |
 | `excludedReason` | When channels are excluded | Trimmed, non-empty explanation shown beside excluded channels |
 | `data` | Yes | Zod schema used for type inference and runtime parsing |
 | `delivery.recommended` | No | Ordered, preference-aware channels; defaults to `[]` |

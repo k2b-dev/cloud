@@ -1,12 +1,47 @@
-import { createUniqueId, type JSX, children as resolveChildren, Show } from "solid-js";
+import type { MutationResult } from "@k2b/stdlib/solid";
+import {
+  createMemo,
+  createSignal,
+  createUniqueId,
+  getOwner,
+  type JSX,
+  onCleanup,
+  onMount,
+  children as resolveChildren,
+  runWithOwner,
+  Show,
+} from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
 import { linkOr } from "./link";
-import { Face, Icon } from "./marks";
+import { Icon } from "./marks";
 import { ActionMenu } from "./menu";
-import type { Action, OnNavigate, Person } from "./types";
+import { noMemo } from "./no-memo";
+import type { Action, OnNavigate } from "./types";
+
+/**
+ * What a Button reads of a mutation. `failure` is optional for an adapter over another mutation: without it the toast of
+ * a failure offers no Retry.
+ */
+export type ButtonMutation = Pick<MutationResult<unknown, never>, "status" | "settledAt" | "error"> &
+  Partial<Pick<MutationResult<unknown, never>, "failure">>;
 
 type ButtonBase = {
+  /**
+   * The mutation this button reflects, including calls from a form or hotkey. Several buttons may share one, such as a
+   * reorder: only the pressed one turns busy and reports. Cancel calls its abort() itself.
+   */
+  mutation?: ButtonMutation;
+  /**
+   * The press, usually () => save.mutate(vars). Runs alongside onClick unless disabled or busy. Pass what the deed is
+   * about as `vars`: the toast's Retry repeats the failed call with them and does not run `action` again.
+   */
+  action?: () => unknown;
+  /**
+   * The final failure sentence, or one made from the error (`(error) => error.message` for the server's words); false
+   * leaves reporting to an error at its place.
+   */
+  failed?: string | false | ((error: Error) => string);
   /**
    * The weight of the action: `primary` filled blue (one per page), `secondary` framed (default), `ghost` without a
    * frame, `text` a quiet text button in a head or at the end of a row. The height comes from the place.
@@ -14,8 +49,11 @@ type ButtonBase = {
   variant?: "primary" | "secondary" | "ghost" | "text";
   /** A Tabler icon name before the label. */
   icon?: string;
-  /** A person instead of an icon, such as the one a thread is assigned to. */
-  avatar?: Person;
+  /**
+   * A person instead of an icon, such as the one a thread is assigned to: `avatar={<Avatar {...person} decorative />}`
+   * (the label names the button). A part of its own, so a page whose buttons show no person loads no face.
+   */
+  avatar?: JSX.Element;
   /** A link that looks like a button. */
   href?: string;
   /** With `href`: opens the page in place on a plain click (see `OnNavigate`); a disabled link never calls it. */
@@ -48,6 +86,14 @@ type ButtonBase = {
   /** `submit` sends the form the button stands in; `button` by default. */
   type?: "button" | "submit";
   /**
+   * With `submit`: the `id` of the form it sends, when the button does not stand inside it, such as a form of the server
+   * whose fields are hidden.
+   */
+  form?: string;
+  /** With `submit`: the name and value the form sends for this button, so two buttons send two answers (Deny, Allow). */
+  name?: string;
+  value?: string;
+  /**
    * @deprecated Every control of a head stays on the phone now; only `floats` leaves it. `keep` changes nothing and
    * goes with the next breaking release.
    */
@@ -58,6 +104,11 @@ type ButtonBase = {
    * then gives way to the host's bar; any other control keeps the head.
    */
   floats?: boolean;
+  /**
+   * A deed for a wide screen only, such as setting up a table, which is done on a computer: on the phone the button
+   * is not there. Server and phone draw the same; the stylesheet chooses, so nothing moves when the page comes alive.
+   */
+  wideOnly?: boolean;
   /**
    * The close x of a detail's head. On the phone the detail is a page with its way back (`Pane back`) above it, which
    * stands for the x there, so the head lets it go: the detail has one way back.
@@ -98,11 +149,69 @@ export type ButtonProps = ButtonBase &
 export const Button = (props: ButtonProps) => {
   // the label is made once and read from here (reading `children` again would make its JSX again)
   const label = resolveChildren(() => props.children);
+  // made once and read from here: reading `avatar` again would make its JSX again
+  const avatar = resolveChildren(() => props.avatar);
   const iconOnly = () => label() === undefined;
   // A busy button takes no second press, as a disabled one, but keeps its look under the turning sign and keeps the
   // focus a press gave it (a native `disabled` would drop it): it says "disabled" and refuses the click, which also
   // stops a form being sent twice.
-  const off = () => props.disabled || props.busy;
+  // A bound button is busy while its mutation runs, unless another button bound to it started the call (its watcher
+  // says so once loaded; until then every bound button is busy).
+  const [elsewhere, setElsewhere] = createSignal(false);
+  // What a press reads, read here in the button's own scope: a click and the link read them outside any owner, where an
+  // app's condition (`disabled={mode() ? busy() : locked()}`) would make a memo on every read that is never disposed.
+  const disabled = createMemo(() => props.disabled);
+  const busyProp = createMemo(() => props.busy);
+  const href = createMemo(() => props.href);
+  const download = createMemo(() => props.download);
+  const onNavigate = createMemo(() => props.onNavigate);
+  const action = createMemo(() => props.action);
+  const onClick = createMemo(() => props.onClick);
+  const mutation = createMemo(() => props.mutation);
+  const failed = createMemo(() => props.failed);
+  // what the failure watcher reads, from its press and its reports too
+  const watched = {
+    get mutation() {
+      return mutation();
+    },
+    get failed() {
+      return failed();
+    },
+  };
+  const busy = () => busyProp() || (["pending", "loading"].includes(mutation()?.status() ?? "") && !elsewhere());
+  // while another bound button's call runs, this one takes no press (the mutation would drop it) and shows so
+  const off = () => disabled() || busy() || elsewhere();
+  // Link reads this during a click; keep its condition out of JSX's lazily created memos.
+  const navigation = () => (off() || href() === undefined || download() ? undefined : onNavigate());
+  // A bound button reports the failures of its mutation; the watcher loads after mount, so an island pays for it only
+  // in the browser. It starts from the settle seen at mount and reports a failure that came while it loaded.
+  let press: (() => void) | undefined;
+  let element: HTMLElement | undefined;
+  // a press before the watcher has loaded (a quick first click): the settle it came after, handed over when it loads
+  let early: [since: number | null] | undefined;
+  if (props.mutation) {
+    const owner = getOwner();
+    let active = true;
+    onCleanup(() => {
+      active = false;
+    });
+    onMount(() => {
+      const seen = mutation()?.settledAt() ?? null;
+      void import("./button-failure").then(({ watchButtonFailures }) => {
+        if (active)
+          press = runWithOwner(owner, () =>
+            watchButtonFailures(
+              watched,
+              seen,
+              () => active,
+              () => (off() ? undefined : element),
+              setElsewhere,
+              early,
+            ),
+          );
+      });
+    });
+  }
   // with `about`, the name is the button's own (its words, or its label for a symbol) and then what it is about
   // (made only then, so the ids of every other button and of the page around it stay as they were)
   const self = props.about ? createUniqueId() : "";
@@ -110,13 +219,16 @@ export const Button = (props: ButtonProps) => {
     // a disabled link is an anchor without an address: it leads nowhere and takes no `onNavigate`
     <Dynamic
       component={off() && props.href !== undefined ? "a" : linkOr(props.href, "button")}
-      href={off() ? undefined : props.href}
-      onNavigate={off() || props.href === undefined || props.download ? undefined : props.onNavigate}
+      href={noMemo(() => (off() ? undefined : href()))}
+      onNavigate={navigation()}
       download={off() || props.href === undefined || !props.download ? undefined : props.download === true ? "" : props.download}
       type={props.href ? undefined : (props.type ?? "button")}
-      disabled={props.href ? undefined : props.disabled}
-      aria-disabled={(props.href && props.disabled) || props.busy ? "true" : undefined}
-      aria-busy={props.busy ? "true" : undefined}
+      form={props.href ? undefined : props.form}
+      name={props.href ? undefined : props.name}
+      value={noMemo(() => (props.href ? undefined : props.value))}
+      disabled={noMemo(() => (href() ? undefined : disabled()))}
+      aria-disabled={(props.href && props.disabled) || busy() || elsewhere() ? "true" : undefined}
+      aria-busy={busy() ? "true" : undefined}
       aria-pressed={props.href === undefined && props.pressed !== undefined ? (props.pressed ? "true" : "false") : undefined}
       aria-label={props.label}
       id={props.about ? self : undefined}
@@ -125,21 +237,33 @@ export const Button = (props: ButtonProps) => {
       aria-haspopup={props.menu ? "menu" : undefined}
       onClick={(event: MouseEvent & { currentTarget: HTMLElement; target: Element }) => {
         if (off()) event.preventDefault();
-        else props.onClick?.(event);
+        else {
+          if (press) press();
+          else {
+            const bound = mutation();
+            if (bound) early = [bound.settledAt()];
+          }
+          action()?.();
+          onClick()?.(event);
+        }
+      }}
+      ref={(button: HTMLElement) => {
+        element = button;
       }}
       class="k2-btn"
       data-k2-part="Button"
-      data-busy={props.busy ? "" : undefined}
+      data-busy={busy() ? "" : undefined}
       data-variant={props.variant && props.variant !== "secondary" ? props.variant : undefined}
       data-icon-only={iconOnly() ? "" : undefined}
       data-menu={props.menu ? "" : undefined}
       data-keep={props.keep ? "" : undefined}
       data-floats={props.floats ? "" : undefined}
+      data-wide-only={props.wideOnly ? "" : undefined}
       data-closes={props.closes ? "" : undefined}
     >
       <>
-        <Show when={props.avatar} fallback={<Show when={props.icon}>{(name) => <Icon name={name()} />}</Show>}>
-          {(person) => <Face {...person()} decorative />}
+        <Show when={avatar()} fallback={<Show when={props.icon}>{(name) => <Icon name={name()} />}</Show>}>
+          {avatar()}
         </Show>
         <Show when={!iconOnly()}>
           <span class="k2-btn-label">{label()}</span>
@@ -151,7 +275,7 @@ export const Button = (props: ButtonProps) => {
           <Icon name="chevron-right" />
         </Show>
         {/* the sign turns over the label, which keeps its place (and the button its width) unseen */}
-        <Show when={props.busy}>
+        <Show when={busy()}>
           <span class="k2-btn-busy" aria-hidden="true">
             <Icon name="loader-2" />
           </span>
@@ -168,6 +292,8 @@ export const ActionButton = (props: {
   iconOnly?: boolean;
   titled?: boolean;
   about?: string;
+  /** As `Button floats`: the page's main action that the floating button repeats on the phone. */
+  floats?: boolean;
 }) => (
   <Show
     when={!props.action.items}
@@ -179,6 +305,7 @@ export const ActionButton = (props: {
         label={props.action.label}
         disabled={props.action.disabled}
         items={props.action.items ?? []}
+        title={props.titled && !(props.iconOnly && props.action.icon) ? props.action.label : undefined}
       >
         {props.iconOnly && props.action.icon ? undefined : props.action.label}
       </ActionMenu>
@@ -197,6 +324,8 @@ export const ActionButton = (props: {
           onNavigate={props.action.onNavigate}
           onClick={() => props.action.onClick?.()}
           disabled={props.action.disabled}
+          busy={props.action.busy}
+          floats={props.floats}
         >
           {props.action.label}
         </Button>
@@ -212,6 +341,7 @@ export const ActionButton = (props: {
           onNavigate={props.action.onNavigate}
           onClick={() => props.action.onClick?.()}
           disabled={props.action.disabled}
+          busy={props.action.busy}
         />
       )}
     </Show>

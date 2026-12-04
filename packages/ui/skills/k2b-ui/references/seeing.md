@@ -7,31 +7,10 @@ and fix what the cheaper one finds before you pay for the next.
 | Step | Cost | Finds |
 | --- | --- | --- |
 | types | free with the build | wrong or missing props, an icon button without a name, two `Chip` kinds |
-| rule `v2-app-layout-css` | ~1 s | `class`, `style`, spreads, `innerHTML`, stylesheets outside `Canvas`; a `Canvas` in the wrong place |
+| the layout rule (Cloud's repository checks it; elsewhere the diff) | ~1 s | `class`, `style`, spreads, `innerHTML`, stylesheets outside `Canvas`; a `Canvas` in the wrong place; a `*.port.tsx` component outside a `Canvas`, its root without `data-port`, `style` in it |
 | outline (`describeV2`) | ~30 lines of text | the structure, every text, counts, hidden parts, `Problems` |
-| layout (`measureV2Layout`) | a browser | lines short of the edge, double lines, a line inside one band or group, cut control labels, controls that stick out of their bar or pane, wrapped one-line texts, text off the four type roles, grips off their line |
+| layout (`measureV2Layout`) | a browser | lines short of the edge, double lines, a line inside one band or group, cut control labels, controls that stick out of their bar or pane, wrapped one-line texts, text off the four type roles, grips off their line, a box moved by a transform onto a fraction of a device pixel (`pixel`: centre it in layout, never with `translate: -50%`) |
 | screenshot | an image per width | everything else; only when in doubt |
-
-## In the Cloud monorepo
-
-`packages/ui/scripts/v2-preview.ts` runs all steps on one screen file
-whose default export is a component without props:
-
-```bash
-bun packages/ui/scripts/v2-preview.ts packages/my-app/src/screens/sources.tsx --text
-bun packages/ui/scripts/v2-preview.ts packages/my-app/src/screens/sources.tsx --png .local/shots
-```
-
-- `--text`: types, rule and outline from the server markup, no browser.
-  Use it after every edit.
-- without `--text`: Chromium at 1440 and 390 px (`--width` to change),
-  outline with layout (hidden parts, dropped columns) and the measurement.
-- `--png <dir>`: also a light screenshot per width.
-- Exit code 0 means every step is clean.
-- On a shared machine, run the browser variant through its load wrapper.
-
-`bun run check` runs the rule on every app; `bun run --cwd packages/<app>
-typecheck` runs the types.
 
 ## The outline
 
@@ -64,10 +43,10 @@ required part there (the error state, the empty state, the main action, the
 phone)? At 390 px the outline says which parts are hidden and which table
 columns dropped.
 
-## Outside the monorepo
+## In your app's tests
 
-`@k2b/ui/v2/testing` brings the same checks to a Playwright test of your
-app (Playwright is an optional peer dependency of `@k2b/ui`):
+`@k2b/ui/v2/testing` brings the checks to a Playwright test of your app (port
+phase: `@k2b/ui` 0.67.0 or later) (Playwright is an optional peer dependency of `@k2b/ui`):
 
 ```ts
 import { expect, test } from "@playwright/test";
@@ -81,6 +60,16 @@ for (const width of [1440, 390])
     expect((await measureV2Layout(page)).problems).toEqual([]);
   });
 ```
+
+Count and read what a person sees with `visibleCount(locator)` and
+`visibleTexts(locator)`: a Table keeps its phone rows beside its table and a
+month keeps rows for other heights, so a raw `count()` counts parts that are
+not drawn.
+
+An app's own floating toolbar with `k2-floatbar` checks its look with
+`readFloatingBars(page, parts)`: name its bars, controls, words, symbols and
+filled action, then expect `top` equal to `right`, `radius` the corner
+control's plus that room, words at 4.5:1 and symbols at 3:1.
 
 Print the outline (`console.log(await describeV2Page(page))`) when you
 need to see the screen. With server markup and no browser (happy-dom,

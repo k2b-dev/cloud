@@ -3,13 +3,15 @@ import { coreUserEventPublisher } from "../../../events/core-user-created";
 import { sql } from "../../../runtime/clients";
 import { isAccountCategoryAllowed } from "../../account-category-policy";
 import { writeDeletedAccountAudit } from "../../account-lifecycle/audit";
+import { adminMutation } from "../../accounts/admin-guard";
+import { setAccountAdmin } from "../../accounts/admins";
 import { emailAlreadyUsed, findAccountsByEmail, lockAccountEmail, normalizeAccountEmail } from "../../accounts/email-write";
 import { type EmergencyIdentityRow, hasReservedEmergencyUid, ordinaryAccountIdentity } from "../../accounts/identity";
 import { resolveStoredAdminState } from "../../accounts/model";
 import { writeLocalAccount } from "../../accounts/posix";
 import type { AuditActor } from "../../audit";
 import { generateUniqueAbbreviation } from "../../ipa/users";
-import { isUniqueViolation } from "../../postgres";
+import { isUniqueViolation, toPgUuidArray } from "../../postgres";
 import * as settings from "../../settings";
 
 export { EMERGENCY_ADMIN_UID } from "./constants";
@@ -50,8 +52,11 @@ export const create = async (params: {
   profile: UserProfile;
   accountExpires: Date | null;
   admin?: boolean;
+  /** Core groups the account stands in from the start, in the same transaction. */
+  groupIds?: readonly string[];
   actor?: AuditActor;
 }): Promise<MutationResult<{ id: string }>> => {
+  const groupIds = [...new Set(params.groupIds ?? [])];
   const email = normalizeAccountEmail(params.data.email ?? "") || null;
   if (!email) {
     const missing = await missingEmailError(params.profile);
@@ -72,21 +77,29 @@ export const create = async (params: {
         await lockAccountEmail(tx, email);
         if ((await findAccountsByEmail(tx, email)).length > 0) return emailAlreadyUsed();
       }
+      if (groupIds.length > 0) {
+        // before anything is written: every group is a Core group that may hold people
+        const [known] = await tx<{ count: number }[]>`
+          SELECT COUNT(*)::int AS count FROM auth.groups g
+          WHERE g.id = ANY(${toPgUuidArray(groupIds)}::uuid[]) AND g.source = 'core'
+            AND NOT EXISTS (SELECT 1 FROM auth.personal_groups p WHERE p.group_id = g.id)`;
+        if (known?.count !== groupIds.length) return { ok: false, error: "Only existing Core groups can be chosen.", status: 400 };
+      }
       const rows = await tx<{ id: string }[]>`
       INSERT INTO auth.users (
         uid,
-        provider,
+        source,
         profile,
         mail,
         given_name,
         sn,
         display_name,
-        admin,
+        is_admin,
         account_expires
       )
       VALUES (
         ${uid},
-        'local',
+        'core',
         ${params.profile},
         ${email},
         ${params.data.givenname ?? ""},
@@ -97,6 +110,9 @@ export const create = async (params: {
       )
       RETURNING id
     `;
+      if (groupIds.length > 0)
+        await tx`INSERT INTO auth.user_groups_v2 (user_id, group_id)
+          SELECT ${rows[0]!.id}::uuid, g FROM unnest(${toPgUuidArray(groupIds)}::uuid[]) g`;
       await coreUserEventPublisher().publish(tx, "user.created", {
         subject: rows[0]!.id,
         data: { userId: rows[0]!.id, provider: "local" },
@@ -144,6 +160,7 @@ export const createGuest = async (params: {
 };
 
 export const update = async (params: {
+  actor?: AuditActor;
   id: string;
   data: {
     givenname?: string;
@@ -153,7 +170,7 @@ export const update = async (params: {
     mail?: string | null;
   };
 }): Promise<MutationResult<void>> => {
-  return sql.begin(async (tx) => {
+  return adminMutation({ action: "accounts.user.update", actor: params.actor, target: { type: "user", id: params.id } }, async (tx) => {
     const email = params.data.mail === undefined ? undefined : normalizeAccountEmail(params.data.mail ?? "");
     if (email) await lockAccountEmail(tx, email);
     else await tx`LOCK TABLE auth.users IN ROW EXCLUSIVE MODE`;
@@ -185,91 +202,63 @@ export const setProfile = async (params: {
   accountExpires: Date | null;
   actor?: AuditActor;
 }): Promise<MutationResult<void>> => {
-  const result = await writeLocalAccount(async (tx) => {
-    const rows = await tx<{ provider: string; profile: UserProfile; admin: boolean; mail: string | null }[]>`
-    SELECT provider, profile, admin, mail
+  const result = await writeLocalAccount(
+    async (tx) => {
+      const rows = await tx<{ uid: string; provider: "local" | "ipa"; profile: UserProfile; is_admin: boolean; mail: string | null }[]>`
+    SELECT uid, provider, profile, is_admin, mail
     FROM auth.users
     WHERE id = ${params.id}::uuid
   `;
-    if (rows.length === 0) return { ok: false, error: "User not found", status: 404 };
-    if (rows[0]!.provider !== "local") {
-      return { ok: false, error: "Only local accounts can change profile locally", status: 400 };
-    }
-    if (params.profile === "guest" && !rows[0]!.mail?.trim())
-      return { ok: false, error: "Guest accounts need an email address.", status: 400 };
-    if (rows[0]!.profile !== params.profile && !(await isAccountCategoryAllowed({ provider: "local", profile: params.profile }, tx)))
-      return { ok: false, error: "This account category is disabled. Contact an administrator.", status: 403 };
+      if (rows.length === 0) return { ok: false, error: "User not found", status: 404 };
+      if (rows[0]!.provider !== "local") {
+        return { ok: false, error: "Only local accounts can change profile locally", status: 400 };
+      }
+      if (params.profile === "guest" && !rows[0]!.mail?.trim())
+        return { ok: false, error: "Guest accounts need an email address.", status: 400 };
+      if (rows[0]!.profile !== params.profile && !(await isAccountCategoryAllowed({ provider: "local", profile: params.profile }, tx)))
+        return { ok: false, error: "This account category is disabled. Contact an administrator.", status: 403 };
 
-    const admin = resolveStoredAdminState({
-      provider: "local",
-      profile: params.profile,
-      currentAdmin: Boolean(rows[0]!.admin),
-    });
+      const admin = resolveStoredAdminState({
+        provider: "local",
+        profile: params.profile,
+        currentAdmin: Boolean(rows[0]!.is_admin),
+      });
 
-    await tx`
+      await tx`
     UPDATE auth.users
-    SET ${ordinaryAccountIdentity({ provider: "local", profile: params.profile })},
-        admin = ${admin},
-        account_expires = ${params.accountExpires}
+    SET ${ordinaryAccountIdentity({ source: "core", profile: params.profile })},
+        is_admin = ${admin},
+        account_expires = ${hasReservedEmergencyUid(rows[0]!) ? null : params.accountExpires}
     WHERE id = ${params.id}::uuid
   `;
 
-    return { ok: true, data: { id: params.id, assignIdentity: rows[0]!.profile === "guest" && params.profile === "user" } };
-  }, params.actor);
+      return { ok: true, data: { id: params.id, assignIdentity: rows[0]!.profile === "guest" && params.profile === "user" } };
+    },
+    params.actor,
+    { action: "accounts.user.set_profile", actor: params.actor, target: { type: "user", id: params.id } },
+  );
   return result.ok ? { ok: true, data: undefined } : result;
 };
 
 export const setExpiry = async (params: {
+  actor?: AuditActor;
   id: string;
   profile: UserProfile;
   accountExpires: Date | null;
 }): Promise<MutationResult<void>> => {
-  const rows = await sql<DbRow[]>`
-    SELECT provider
-    FROM auth.users
-    WHERE id = ${params.id}::uuid
-  `;
-  if (rows.length === 0) return { ok: false, error: "User not found", status: 404 };
-  if ((rows[0]!.provider as string) !== "local") {
-    return { ok: false, error: "Only local accounts support local expiry changes", status: 400 };
-  }
-
-  await sql`
-    UPDATE auth.users
-    SET account_expires = ${params.accountExpires}
-    WHERE id = ${params.id}::uuid
-  `;
-
-  return { ok: true, data: undefined };
+  return adminMutation({ action: "accounts.user.set_expiry", actor: params.actor, target: { type: "user", id: params.id } }, async (tx) => {
+    const [row] = await tx<{ uid: string; provider: "local" | "ipa" }[]>`
+      SELECT uid,provider FROM auth.users WHERE id=${params.id}::uuid FOR UPDATE`;
+    if (!row) return { ok: false, error: "User not found", status: 404 };
+    if (row.provider !== "local") return { ok: false, error: "Only local accounts support local expiry changes", status: 400 };
+    if (params.accountExpires !== null && hasReservedEmergencyUid(row))
+      return { ok: false, error: "The emergency admin account cannot have an expiration date.", status: 400 };
+    await tx`UPDATE auth.users SET account_expires=${params.accountExpires} WHERE id=${params.id}::uuid`;
+    return { ok: true, data: undefined };
+  });
 };
 
-export const setAdmin = async (params: { id: string; admin: boolean }): Promise<MutationResult<void>> => {
-  const rows = await sql<DbRow[]>`
-    SELECT provider, profile, admin
-    FROM auth.users
-    WHERE id = ${params.id}::uuid
-  `;
-  if (rows.length === 0) return { ok: false, error: "User not found", status: 404 };
-  const row = rows[0]!;
-  if ((row.provider as string) !== "local") {
-    return { ok: false, error: "Only local full accounts can be granted admin access", status: 400 };
-  }
-  if ((row.profile as string) !== "user") {
-    return { ok: false, error: "Guest accounts cannot be granted admin access", status: 400 };
-  }
-  const currentAdmin = Boolean(row.admin);
-  if (currentAdmin === params.admin) {
-    return { ok: false, error: params.admin ? "Account is already an admin" : "Account is not an admin", status: 409 };
-  }
-
-  await sql`
-    UPDATE auth.users
-    SET admin = ${params.admin}
-    WHERE id = ${params.id}::uuid
-  `;
-
-  return { ok: true, data: undefined };
-};
+export const setAdmin = setAccountAdmin;
 
 export const remove = async (params: { id: string; actor: { userId: string; uid: string } }): Promise<MutationResult<void>> => {
   const rows = await sql<DbRow[]>`
@@ -282,7 +271,9 @@ export const remove = async (params: { id: string; actor: { userId: string; uid:
 
   const row = rows[0]!;
   const uid = row.uid as string;
-  await sql.begin(async (tx) => {
+  return adminMutation({ action: "accounts.user.remove", actor: params.actor, target: { type: "user", id: params.id } }, async (tx) => {
+    const [current] = await tx`SELECT source FROM auth.users WHERE id=${params.id}::uuid FOR UPDATE`;
+    if (current?.source !== "core") return { ok: false, error: "Local user not found", status: 404 };
     await writeDeletedAccountAudit({
       db: tx,
       userId: params.id,
@@ -300,9 +291,6 @@ export const remove = async (params: { id: string; actor: { userId: string; uid:
       },
     });
     await tx`DELETE FROM auth.users WHERE id = ${params.id}::uuid`;
+    return { ok: true, data: undefined };
   });
-  // Deleting the row invalidates every session: session lookups find no user.
-  // A separate epoch bump would fail because the row is gone.
-
-  return { ok: true, data: undefined };
 };

@@ -12,10 +12,11 @@ import { describeRequest } from "../../server/request-context";
 import { isAccountCategoryAllowed } from "../account-category-policy";
 import { isAccountLocked } from "../account-lock";
 import { isAccountExpired } from "../account-model";
+import { withAccountAdminTransaction } from "../accounts/admin-guard";
+import { hasReservedEmergencyUid } from "../accounts/identity";
 import { audit } from "../audit";
 import { IDENTITY_CLOCK_TOLERANCE_SECONDS, IDENTITY_ROLLOUT_MARGIN_MS } from "../identity/constants";
 import { invalidateIdentitySignerCache, type PreparedIdentitySigner, prepareIdentitySigner } from "../identity/key-ring";
-import { getIdentityRuntimeConfig } from "../identity/runtime-config";
 import { type CloudSessionClaims, isSessionJwtCandidate, signSessionToken, verifySessionToken } from "../identity/session-token";
 import {
   announceNewBrowser,
@@ -28,8 +29,10 @@ import {
   type SignInMethod,
   setBrowserCookie,
 } from "../known-browsers";
+import { legalDocuments } from "../legal-documents";
 import { logger } from "../logging";
 import * as settings from "../settings";
+import { nextGeneration } from "./generation";
 import { forgetSignInMemory, isSharedWorkstation, setSharedWorkstationCookie, sharedWorkstationIdleSeconds } from "./shared-workstation";
 import { loadJwtSession, loadJwtSessionIdentity, type SessionIdle } from "./user";
 
@@ -119,12 +122,10 @@ const endSessions = async (db: SQL, userId: string): Promise<number> => {
 };
 
 const authenticateVerified = async (credential: CloudSessionClaims): Promise<AuthenticatedSession | null> => {
-  const { groupsAdmin } = await getIdentityRuntimeConfig();
   const loaded = await loadJwtSession({
     userId: credential.sub,
     sid: credential.sid,
     authEpoch: credential.auth_epoch,
-    groupsAdmin,
   });
   if (!loaded) return null;
   const { user, pwaDeviceId, idle } = loaded;
@@ -228,12 +229,27 @@ const insertFamily = async (
   const sid = options.sid ?? crypto.randomUUID();
   const requestId = c.req.header("x-request-id")?.slice(0, 64) ?? null;
   const userAgent = c.req.header("user-agent")?.slice(0, 256) ?? null;
+  // A browser sign-in waits until the person agreed to the current terms and privacy policy. An app device's
+  // renewal cannot show them; the device was paired after a first acceptance and keeps working.
+  const legalVersion = options.pwaDeviceId ? null : (await legalDocuments()).version;
   const [user] = await tx<
-    Array<{ given_name: string | null; auth_epoch: string | number | bigint; provider: "local" | "ipa"; profile: "guest" | "user" }>
+    Array<{
+      uid: string;
+      given_name: string | null;
+      auth_epoch: string | number | bigint;
+      provider: "local" | "ipa";
+      profile: "guest" | "user";
+    }>
   >`
-    SELECT given_name, auth_epoch, provider, profile FROM auth.users WHERE id = ${userId}::uuid FOR NO KEY UPDATE
+    SELECT uid, given_name, auth_epoch, provider, profile FROM auth.users WHERE id = ${userId}::uuid FOR NO KEY UPDATE
   `;
   if (!user) throw new Error("Cannot create a session for an unknown user");
+  // Verification and issuance are separate transactions; identity may have changed between them.
+  if (hasReservedEmergencyUid(user)) {
+    if (options.appDeviceId || options.knownBrowser?.method === "cloud_login") throw new SessionAppDeviceInactiveError();
+    if (options.pwaDeviceId || options.knownBrowser?.method !== "admin_token")
+      throw new HTTPException(401, { message: "Sign-in could not be completed." });
+  }
   const issuedAt = new Date();
   const expiresAt = new Date(issuedAt.getTime() + options.ttlSeconds * 1_000);
   if (!(await isAccountCategoryAllowed(user, tx)))
@@ -266,11 +282,13 @@ const insertFamily = async (
   if (!activeKey) throw new Error(SIGNER_INACTIVE);
   await tx`
     INSERT INTO auth.session_families (
-      sid, user_id, auth_epoch, signing_kid, issued_at, expires_at, created_request_id, created_user_agent, legal_pending, pwa_device_id, app_device_id,
-      last_input_at
+      sid, user_id, auth_epoch, signing_kid, issued_at, expires_at, created_request_id, created_user_agent, legal_pending, legal_version,
+      pwa_device_id, app_device_id, last_input_at, sign_in_method
     ) VALUES (${sid}, ${userId}, ${epoch}, ${signer.kid}, ${issuedAt}, ${expiresAt}, ${requestId}, ${userAgent},
-      NOT EXISTS (SELECT 1 FROM auth.legal_acceptances WHERE user_id = ${userId}::uuid), ${options.pwaDeviceId ?? null}, ${options.appDeviceId ?? null},
-      ${options.sharedWorkstation && !options.pwaDeviceId ? issuedAt : null})
+      NOT EXISTS (SELECT 1 FROM auth.legal_acceptances WHERE user_id = ${userId}::uuid
+        AND (${legalVersion}::text IS NULL OR document_version = ${legalVersion})), ${legalVersion},
+      ${options.pwaDeviceId ?? null}, ${options.appDeviceId ?? null},
+      ${options.sharedWorkstation && !options.pwaDeviceId ? issuedAt : null}, ${options.knownBrowser?.method ?? null})
   `;
   if (options.sharedWorkstation && !options.pwaDeviceId)
     await scheduleSessionIdleAccessChanged(tx, sid, await sharedWorkstationIdleSeconds(tx));
@@ -404,10 +422,10 @@ const copyFamily = async (tx: SQL, from: string, to: { sid: string; authEpoch: n
   const [copied] = await tx<{ last_input_at: Date | null }[]>`
     INSERT INTO auth.session_families (
       sid, user_id, auth_epoch, signing_kid, issued_at, expires_at, created_request_id, created_user_agent, legal_pending,
-      pwa_device_id, app_device_id, last_input_at
+      legal_version, pwa_device_id, app_device_id, last_input_at, sign_in_method
     )
     SELECT ${to.sid}::uuid, user_id, ${to.authEpoch}, ${to.kid}, issued_at, expires_at,
-      created_request_id, created_user_agent, legal_pending, pwa_device_id, app_device_id, last_input_at
+      created_request_id, created_user_agent, legal_pending, legal_version, pwa_device_id, app_device_id, last_input_at, sign_in_method
     FROM auth.session_families WHERE sid = ${from}::uuid
     RETURNING last_input_at
   `;
@@ -488,6 +506,12 @@ const setSharedWorkstation = async (
   return { sharedWorkstation: shared, idle: shared ? { remainingSeconds: timeoutSeconds, timeoutSeconds } : null };
 };
 
+/** Clears this browser's session cookie and starts a new session generation. */
+const clearWebCookie = (c: Context): void => {
+  deleteCookie(c, "session_token", { path: "/" });
+  nextGeneration(c);
+};
+
 /** On a shared workstation the cookie has no max age, so the session also ends when the browser closes. */
 const writeWebCookie = (c: Context, token: string, expiresAt: Date, sharedWorkstation: boolean): void => {
   setCookie(c, "session_token", token, {
@@ -497,6 +521,8 @@ const writeWebCookie = (c: Context, token: string, expiresAt: Date, sharedWorkst
     ...(sharedWorkstation ? {} : { maxAge: Math.max(0, Math.floor((expiresAt.getTime() - Date.now()) / 1_000)) }),
     path: "/",
   });
+  // After the session cookie, so its Set-Cookie header stays the first one.
+  nextGeneration(c);
 };
 
 /** Ends other sign-ins and moves the chosen browser to a new session id with its sign-in time and expiry.
@@ -749,6 +775,9 @@ export const session = {
    * cookie has no max age and ends with the browser. */
   setWebCookie: (c: Context, token: string, expiresAt: Date): void => writeWebCookie(c, token, expiresAt, isSharedWorkstation(c)),
 
+  /** Clears this browser's session cookie; every change of the session cookie goes through here or `setWebCookie`. */
+  clearWebCookie,
+
   endOtherSignIns,
 
   recordInput,
@@ -779,7 +808,9 @@ export const session = {
     if (token) await revokeToken(token, c.req.header("x-request-id"));
     // Bound browser logout revokes the captured family without mutating the
     // shared cookie: its response may arrive after another tab signs in.
-    if (expectedUserId === undefined) deleteCookie(c, "session_token", { path: "/" });
+    if (expectedUserId === undefined) clearWebCookie(c);
+    // Pages fetched before the sign-out are not shown afterwards; a newer sign-in only loads its next page anew.
+    else nextGeneration(c);
     return true;
   },
 
@@ -787,7 +818,12 @@ export const session = {
 
   /** Signs the account out everywhere: every session, every paired sign-in device and every paired phone, audited per device.
    * Returns the new authentication epoch so a following sign-in can stay bound to this sign-out. */
-  revokeAllForUser: (userId: string): Promise<number> => sql.begin((tx) => session.revokeAllForUserInTransaction(tx, userId)),
+  revokeAllForUser: (userId: string): Promise<number> =>
+    withAccountAdminTransaction(
+      userId,
+      { action: "auth.session.sign_out_everywhere", target: { type: "user", id: userId }, forced: true },
+      (tx) => session.revokeAllForUserInTransaction(tx, userId),
+    ),
 
   /** `revokeAllForUser` inside the caller's transaction, so the sign-out commits together with the change that needs it. */
   revokeAllForUserInTransaction: async (tx: SQL, userId: string): Promise<number> => {

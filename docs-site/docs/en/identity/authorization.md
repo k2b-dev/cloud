@@ -642,6 +642,11 @@ permission, and a limit from `1` to `500`. It does not expand `public` or
 `authenticated` into every account.
 Search results list exact login-name matches first, then exact display-name
 matches, so a limit never hides them.
+Search also matches the sorted, space-separated list of distinct granting group
+names, preserving word order within each name. Each name occurs once even when
+several grants target the same root, a person belongs to several of its
+subgroups, multiple inheritance paths reach that person, or different roots
+share the same name. A search phrase can span two different names in this list.
 
 For a bounded machine-recipient query, use
 `recursiveServiceAccountGroupIdsSubquery(serviceAccountId)` from
@@ -760,6 +765,25 @@ shows the members as one stack of faces with "+n" and the same line as v1. In
 the v2 dialog and summary, people and agents show their avatar; groups, Code's
 accounts, API keys and the audiences show a mark in their kind's colour.
 
+The v2 dialog lists access by kind: **People**, **Groups**, **Agents**,
+**Service accounts**, **API keys**, **General**, and inherited access. One add
+field (a person with a plus, "Add a person, group or agent", "Add …" on the
+phone) adds a person, group or agent by name or a service account by its exact
+handle; the level for new entries stands beside the field as "as View" and is
+chosen there before adding, and a level the principal may not have (Manage for
+Code) falls back to its first level. Results stand above the list while the
+field holds a search, each new one saying the level it gets ("+ as View"); a result already
+listed says its level and, when chosen, highlights its row instead of adding it
+again. A section shows eight rows and every staged one, with **Show all** for the
+rest. Staged changes stand in the v2 unsaved bar in the dialog's foot ("3
+changes not saved · Discard · Save"); a failed save keeps the open changes there
+with **Try again**. Without changes the foot offers **Close** at the same height.
+
+Pass `inherited: [{ from, href, entries }]` for access that applies because it is
+given on a container, such as the base of a Grids app. The dialog shows it
+read-only under "Inherited from …" with a link to `href`, where it is changed.
+It is display only: the server stays the authority for what applies.
+
 The last entry that manages the resource keeps Manage: its lower levels and its
 removal are disabled, counted on the result after saving (`effectiveEntries`
 applies as in the editor). "All signed-in people" and "Public with link" are
@@ -799,8 +823,10 @@ second line is the entry's `serviceAccountDescription` with its level, such as
 "Service account of a mailbox · may edit"; read-only, it says only "May edit",
 and the row has no controls. When the entry carries `serviceAccountHref`, the
 name links there in a new tab, so an unsaved draft stays. Read-only, the
-section appears only when accounts are listed.
-**Add service account** sits beside the section's title with its full label at
+section appears only when accounts are listed. The v2 dialog has no separate
+**Add service account**: its one field takes the exact handle, and the section
+appears once an account is listed.
+In the v1 dialog, **Add service account** sits beside the section's title with its full label at
 every width and opens a field with
 **Cancel**; the sheet scrolls it into view. A complete handle is looked up
 as it is typed, and its hit appears below the field with the "Service account"

@@ -11,11 +11,18 @@ import { transform } from "../../../ssr/src/transform";
 // (entry 486,732). Keep a small margin, plus a separate static-import guard.
 const ENTRY_BUDGET = 500 * 1024;
 const STATIC_BUDGET = 1280 * 1024;
-// The full page's v2 island: v1's closure without v1's frame, plus @k2b/ui v2 and its behaviour layer (measured
-// 1,621,741 bytes on 27.11.2026 with Info, Shared and the discussions on demand; a small margin as above).
-const V2_STATIC_BUDGET = 1600 * 1024;
+// The v2 islands of the full page and of the side panel, each with its own frame: v1's closure without v1's frame,
+// plus @k2b/ui v2 and its behaviour layer (measured 1,621,741 bytes on 27.11.2026 with Info, Shared and the discussions
+// on demand). Since 03.12.2026 each draws the chats as a `VirtualList` and loads only its own frame: on the same base,
+// where the one v2 island measured 1,644,789 bytes, the page measured 1,657,439 (+12,650) and the panel 1,654,101
+// (+9,312); the virtual list, its paging and its states make that. A small margin as above; each island stays within
+// it on its own. On 04.12.2026 (#5538, Bun 1.4.4) a list hands the focus of a removed row to its neighbour, in
+// `List` and `VirtualList`, which Chat draws: on the same main (30116f1730) the page measured 1,670,090 bytes and
+// 1,674,402 with it (+4,312), the panel 1,666,366 and 1,670,678 (+4,312). Per module, measured on main a71877fc34:
+// row-focus.js 3,453, virtual-list.js 635, content.js 225, and 71 for its words, which now live in row-focus.ts.
+const V2_STATIC_BUDGET = 1640 * 1024;
 
-for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx"])
+for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx", "ChatPanelV2.island.tsx"])
   test(`Chat keeps dialogs, subpages, YAML and dictation outside the initial JS of ${island}`, async () => {
     const directory = await mkdtemp(join(tmpdir(), "chat-bundle-budget-"));
     const entry = resolve(import.meta.dir, island);
@@ -106,12 +113,14 @@ test("the production Chat island entry and its preload closure stay within their
     };
     const v1 = sizes("ChatWorkspace.island.tsx");
     const v2 = sizes("ChatWorkspaceV2.island.tsx");
+    const panel = sizes("ChatPanelV2.island.tsx");
     console.info(
-      `Chat production budget (Bun ${Bun.version}): v1 entry ${v1.entry}/${ENTRY_BUDGET}, static ${v1.static}/${STATIC_BUDGET} bytes; v2 static ${v2.static}/${V2_STATIC_BUDGET} bytes`,
+      `Chat production budget (Bun ${Bun.version}): v1 entry ${v1.entry}/${ENTRY_BUDGET}, static ${v1.static}/${STATIC_BUDGET} bytes; v2 static ${v2.static}/${V2_STATIC_BUDGET}, panel static ${panel.static}/${V2_STATIC_BUDGET} bytes`,
     );
     expect(v1.entry).toBeLessThanOrEqual(ENTRY_BUDGET);
     expect(v1.static).toBeLessThanOrEqual(STATIC_BUDGET);
     expect(v2.static).toBeLessThanOrEqual(V2_STATIC_BUDGET);
+    expect(panel.static).toBeLessThanOrEqual(V2_STATIC_BUDGET);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

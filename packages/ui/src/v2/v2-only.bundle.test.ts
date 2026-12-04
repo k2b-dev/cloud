@@ -21,6 +21,7 @@ const allowed: Record<string, number> = {
   "content/markdown-reference-messages.ts": 700,
   "inputs/date-input.ts": 6_600, // formatDateInput, parseDateInput
   "inputs/date-picker.ts": 450, // dateKey, isCalendarDay, isDateKey
+  "inputs/emoji/emoji-index.ts": 2_600, // every-export island imports standalone `EmojiPicker` directly; Reactions loads it lazily; the data loads on first open (2,050 B, 01.12.2026)
   "surfaces/notice-card-classes.ts": 370, // the notice classes of Markdown's info blocks
   "surfaces/person-color.ts": 270, // personColor for `Avatar`
 };
@@ -101,7 +102,21 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // The head block (look rule 30) is always on in every pane with a head and a toolbar, so its measured bytes count
 // exactly, without a reserve of their own: 294 in `Pane`/`Bar` and 11 in `status-toolbar` (#4537). The head search
 // adds nothing here: it comes with `HeadSearch` (see below).
-const leanBudget = Math.ceil(64_453 * 1.1) + 305; /* head block, measured 28.11.2026 on 1574c0a269 */
+// Menu columns (look A, which Valentin approved as Cloud's pattern for a wide menu of a record's deeds) live in every
+// `Menu`, not in a chunk of their own, so a menu in columns never shows first as one list: measured 03.12.2026 on main
+// 9334f06b3d, main 70 574 bytes (69 810 on 03.12. morning; it grew with #5398 and the head and filter fixes), with
+// columns 72 805; the budget takes that and keeps a reserve of 500.
+// A menu named by a value keeps the width of the longest value it can show, and `name` stands before its words: that
+// lives in every `Menu` too, so its button never changes width on the first choice. Measured 03.12.2026 on main
+// 88b9a7690f: 72 805 bytes, with it 73 488 (683 more); the reserve of 500 stays.
+// On the phone a head that scrolls away goes whole and its way back carries its deeds (#5418): the watch of such a head
+// (`pane-head-scroll.ts`, loaded with the page's head) keeps the deeds within reach and the focus on a deed while the
+// window turns, and a `Menu wideOnly` closes when the window turns to the phone. Measured 04.12.2026 on main
+// b9c439f4cb merged into #5418: 73 888 bytes, with it 74 345 (457 more: 319 the watch, 138 the menu); the reserve stays.
+// A foot for the phone only (`Pane footPhoneOnly`) is one attribute every `Pane` writes, read once as the pane is made
+// (as a reactive attribute it cost 132). Measured 04.12.2026 on main 36d124deaf: 74 399 bytes, with it 74 455 (56
+// more); the reserve stays.
+const leanBudget = Math.ceil(64_453 * 1.1) + 305 /* head block, measured 28.11.2026 on 1574c0a269 */ + 1_601 + 683 + 457 + 56 + 500;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);
@@ -109,7 +124,22 @@ test("an island with a Workspace, a Nav and a Menu loads no tree and no menu pan
   console.info(`Workspace, Nav and Menu: ${total} bytes of packages/ui/src (budget ${leanBudget})`);
   expect(
     Object.keys(modules).filter((module) =>
-      ["v2/nav-tree.tsx", "v2/menu-panel.tsx", "v2/head-search.tsx", "v2/nav-drop.ts", "v2/row-drag.ts", "v2/accent.ts"].includes(module),
+      [
+        "v2/nav-tree.tsx",
+        "v2/menu-panel.tsx",
+        // the other behaviours' words (sorting, moving, lists, trees); this island says only `core-messages.ts`
+        "v2/behavior/messages.ts",
+        "v2/head-search.tsx",
+        "v2/nav-drop.ts",
+        "v2/row-drag.ts",
+        "v2/accent.ts",
+        "surfaces/person-color.ts",
+        "v2/board.tsx",
+        "v2/behavior/board.tsx",
+        "v2/behavior/virtual.ts",
+        "v2/virtual-list.tsx",
+        "v2/virtual-messages.ts",
+      ].includes(module),
     ),
   ).toEqual([]);
   expect(total).toBeLessThanOrEqual(leanBudget);
@@ -125,6 +155,18 @@ test("pageAccent brings the page accent along", async () => {
   expect(modules["v2/accent.ts"]).toBeGreaterThan(800);
 }, 60_000);
 
+// A person on a button (`Button avatar`) is an `Avatar` the page passes in, so the face (its initials, its picture, the
+// colour of the person) comes with `Avatar`: a button that drew the face itself cost every island 1 KB (28.11.2026).
+test("Avatar brings the face along, and a button without a person loads none of it", async () => {
+  const [lean, face] = await Promise.all([
+    islandModules(`import { Button, Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Button, Menu, Nav, Workspace);\n`),
+    islandModules(`import { Avatar, Button, Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Avatar, Button, Menu, Nav, Workspace);\n`),
+  ]);
+  expect(lean["surfaces/person-color.ts"]).toBeUndefined();
+  expect(face["surfaces/person-color.ts"]).toBeGreaterThan(0);
+  expect(face["v2/marks.tsx"]! - (lean["v2/marks.tsx"] ?? 0)).toBeGreaterThan(400);
+}, 60_000);
+
 // A head's search (`HeadSearch`: its symbol, its overlay, "/", its words and its held menu) comes with the part that
 // places it, as the tree and the panel do: an island whose head has no search loads none of it.
 test("HeadSearch brings the head search along", async () => {
@@ -132,6 +174,32 @@ test("HeadSearch brings the head search along", async () => {
     `import { HeadSearch, Menu, Nav, Workspace } from ${v2Index};\nconsole.log(HeadSearch, Menu, Nav, Workspace);\n`,
   );
   expect(modules["v2/head-search.tsx"]).toBeGreaterThan(0);
+}, 60_000);
+
+test("Cells brings its cells along, and an island without Cells loads none of them", async () => {
+  const [light, cells] = await Promise.all([
+    islandModules(lean),
+    islandModules(`import { Cells, Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Cells, Menu, Nav, Workspace);\n`),
+  ]);
+  expect(cells["v2/layout.tsx"]! - (light["v2/layout.tsx"] ?? 0)).toBeGreaterThan(0);
+}, 60_000);
+
+// A field (its frame: label line, deed, message) and a setting ("geändert · vorher …", its catalog) come with `Field`
+// and `Setting`, never with the `Input` a nav's search uses: `Field.Row` is attached with a pure `Object.assign`, as
+// `Avatar.Stack` is, since a top-level `Field.Row = …` kept the whole frame in every island (#4223, 2.3 KB). The
+// quota of a nav comes with `NavQuota`.
+test("Field, Setting and NavQuota bring their parts along, and a nav with its search loads none of them", async () => {
+  const [lean, parts] = await Promise.all([
+    islandModules(`import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu, Nav, Workspace);\n`),
+    islandModules(
+      `import { Field, Menu, Nav, NavQuota, Setting, Workspace } from ${v2Index};\nconsole.log(Field, Menu, Nav, NavQuota, Setting, Workspace);\n`,
+    ),
+  ]);
+  expect(lean["v2/setting-messages.ts"]).toBeUndefined();
+  expect(parts["v2/setting-messages.ts"]).toBeGreaterThan(0);
+  // the frame of a field is more than 1.5 KB of `controls.tsx`, and the quota more than 300 B of `components.tsx`
+  expect(parts["v2/controls.tsx"]! - (lean["v2/controls.tsx"] ?? 0)).toBeGreaterThan(1500);
+  expect(parts["v2/components.tsx"]! - (lean["v2/components.tsx"] ?? 0)).toBeGreaterThan(300);
 }, 60_000);
 
 test("navTree and menuPanel bring the tree and the panel along", async () => {
@@ -155,6 +223,40 @@ test("navDrop brings the drop of a sidebar place along", async () => {
 
 test("a List of Rows that can be dragged loads no drop of a sidebar place", async () => {
   const modules = await islandModules(`import { List, Row } from ${v2Index};\nconsole.log(List, Row);\n`);
+  const total = Object.values(modules).reduce((sum, bytes) => sum + bytes, 0);
+  console.info(`List and Row: ${total} bytes of packages/ui/src`);
+  expect(modules["v2/behavior/virtual.ts"]).toBeUndefined();
+  expect(modules["v2/virtual-list.tsx"]).toBeUndefined();
+  expect(modules["v2/virtual-messages.ts"]).toBeUndefined();
   expect(modules["v2/nav-drop.ts"]).toBeUndefined();
   expect(modules["v2/row-drag.ts"]).toBeGreaterThan(0);
 }, 60_000);
+
+// A board (its grid, its drag and drop, its sizes and its words) comes with `Board`: a page without one loads none of it.
+test("Board brings the board along, and only it", async () => {
+  const modules = await islandModules(`import { Board } from ${v2Index};\nconsole.log(Board);\n`);
+  expect(modules["v2/board.tsx"]).toBeGreaterThan(0);
+  expect(modules["v2/behavior/board.tsx"]).toBeGreaterThan(0);
+  expect(modules["v2/nav-tree.tsx"]).toBeUndefined();
+}, 60_000);
+
+// A bound Button adds only its busy reading, a press taken before its watcher loads and a hook that loads its failure
+// watcher after mount; the watcher, the page lookup, failure copy and toast rendering never ship in the island itself.
+// Measured 02.12.2026 (Bun 1.4.4, minified, with the shared-row disable): 4,010 B of this package with the Button, plus a tenth for
+// growing, as the lean budget above (before the binding, on a0f0b611f8: 3,629 B).
+const buttonBudget = Math.ceil(4_010 * 1.1);
+for (const bound of [false, true])
+  test(`a Button ${bound ? "bound to a mutation" : "alone"} keeps failure reporting lazy and within its measure`, async () => {
+    const source = bound
+      ? `import { Button } from ${v2Index};\nconsole.log(() => Button({ children: "Save", mutation: { status: () => "idle", settledAt: () => null, retry: async () => "dropped" }, action: () => {} }));\n`
+      : `import { Button } from ${v2Index};\nconsole.log(Button);\n`;
+    const modules = await islandModules(source);
+    const total = Object.values(modules).reduce((sum, bytes) => sum + bytes, 0);
+    console.info(
+      `Button ${bound ? "bound" : "alone"}: ${total} bytes of packages/ui/src (budget ${buttonBudget})`,
+      modules["v2/button.tsx"],
+    );
+    expect(total).toBeLessThanOrEqual(buttonBudget);
+    for (const module of ["v2/toast.tsx", "v2/toast-host.ts", "v2/behavior/toast.tsx", "v2/button-failure.ts", "v2/overlay-messages.ts"])
+      expect(modules[module], module).toBeUndefined();
+  }, 60_000);

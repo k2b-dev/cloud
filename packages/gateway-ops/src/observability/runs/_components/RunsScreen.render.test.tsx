@@ -54,7 +54,7 @@ describe("the runs list on the server", () => {
     expect(one.text).not.toContain("Alle 48 Jobs zeigen");
     const failed = render("kind=job&status=failed");
     expect(failed.text).toContain("7 von 7 Läufen");
-    const statuses = [...failed.body.querySelectorAll('[data-k2-part="Table"] tbody tr')].map((row) => row.textContent ?? "");
+    const statuses = [...failed.body.querySelectorAll(".gw-rn-tbl tbody tr:not(.gw-rn-grp)")].map((row) => row.textContent ?? "");
     expect(statuses.length).toBe(7);
     expect(statuses.every((row) => row.includes("Fehlgeschlagen"))).toBe(true);
   });
@@ -81,29 +81,38 @@ describe("the runs list on the server", () => {
     expect(text).not.toContain(`ist ${id}`);
   });
 
-  test("the first row says what matters in the window: jobs and deliveries beside each other, four figures for one kind", () => {
+  test("the hero says what failed in the window, the figures beside it, the exceptions in one line", () => {
     const mixed = render("").text;
-    expect(mixed).toContain("Erfolgreiche Jobs 1.284");
-    expect(mixed).toContain("Fehlgeschlagene Jobs 7 1 nie beendet");
-    expect(mixed).toContain("Zugestellt 97,7 % von 1.502 Zustellungen");
-    expect(mixed).toContain("Fehlgeschlagene Zustellungen 3 2 offen");
-    expect(mixed).not.toContain("Zeitleiste");
+    // the failed jobs and deliveries are the hero; the figures a person reads them against stand beside it
+    expect(mixed).toContain("10 Läufe fehlgeschlagen in 24 Std");
+    expect(mixed).toContain("Laufen gerade 1");
+    expect(mixed).toMatch(/Erfolgreich 1\.284\s?p95 12,4 Sek\./);
+    expect(mixed).toMatch(/Zugestellt 97,7 %\s?von 1\.502 Zustellungen/);
+    // each exception names its count and the runs it means, and leads to them
+    expect(mixed).toContain("7 fehlgeschlagen · Nachtabgleich Kalender");
+    expect(mixed).toContain("3 fehlgeschlagen");
+    expect(mixed).toContain("1 hängt");
+    // beside the other kinds the lanes draw the newest job runs the list already holds, and say how many
+    expect(mixed).toContain("Verlauf");
+    expect(mixed).toContain("neueste 20 von 48 Jobs je Quelle");
+    expect(mixed).toContain("Läufe53+");
     const jobs = render("kind=job").text;
-    expect(jobs).toContain("Laufende Jobs 1");
-    expect(jobs).toContain("Dauer (P95) 12,4 Sek.");
-    expect(jobs).not.toContain("Zustellungen");
+    expect(jobs).toContain("7 Läufe fehlgeschlagen in 24 Std");
+    expect(jobs).not.toContain("Zugestellt");
     const deliveries = render("kind=delivery").text;
-    expect(deliveries).toContain("Offene Zustellungen 2");
+    expect(deliveries).toMatch(/Offene Zustellungen 2/);
     expect(deliveries).toContain("Unterdrückt 29");
-    expect(deliveries).not.toContain("Erfolgreiche Jobs");
+    expect(deliveries).not.toContain("Laufen gerade");
   });
 
   test("only jobs: their lanes stand above the list, a mark opens its run; an open run takes the room", () => {
     const { body, text } = render("kind=job");
-    expect(text).toContain("Zeitleiste");
-    expect(body.querySelector('[data-k2-part="Canvas"]')).not.toBeNull();
+    expect(text).toContain("Verlauf");
+    // a lane per source; a slice with a run links to it
+    expect(body.querySelectorAll(".gw-rn-lanes > a.gw-rn-ln").length).toBe(4);
+    expect(body.querySelector('.gw-rn-tk a[href*="run=job"]')).not.toBeNull();
     const open = render(`kind=job&run=job:${"0".repeat(32)}:${"3".repeat(16)}`).text;
-    expect(open).not.toContain("Zeitleiste");
+    expect(open).not.toContain("Verlauf");
   });
 
   test("per minute: the successful runs the list cannot show one by one, counted per minute and job", () => {
@@ -126,16 +135,21 @@ describe("the runs list on the server", () => {
     expect(render("window=2d").text).toContain("window=2d");
   });
 
-  test("a kind whose store does not answer is named in red, and the other kinds still show their runs", () => {
+  test("a kind whose store does not answer offers Retry, and the other kinds still show their runs", () => {
     const html = renderToString(() => createComponent(RunsScreenFixture, { search: "", data: "storefailed" })).replace(
       /<svg[\s\S]*?<\/svg>/g,
       "",
     );
     const body = parser.parseFromString(html, "text/html").body;
-    const notice = [...body.querySelectorAll('[data-k2-part="Notice"]')].find((element) =>
+    const notice = [...body.querySelectorAll('[data-k2-part="Notice"][data-tone="bad"]')].find((element) =>
       element.textContent?.includes("Zustellungen waren nicht lesbar"),
     );
-    expect(notice?.getAttribute("data-tone")).toBe("bad");
+    expect(notice?.getAttribute("role")).toBe("alert");
+    expect(notice?.textContent).toContain("Erneut versuchen");
+    expect(notice?.textContent).toContain("Die anderen Arten zeigen, was sie haben.");
+    const onlyKind = renderToString(() => createComponent(RunsScreenFixture, { search: "kind=delivery", data: "storefailed" }));
+    expect(onlyKind).toContain("Zustellungen waren nicht lesbar.");
+    expect(onlyKind).not.toContain("Die anderen Arten zeigen, was sie haben.");
     for (const element of body.querySelectorAll("*")) element.after(" ");
     const text = body.textContent?.replace(/\s+/g, " ") ?? "";
     expect(text).toContain("Jobs");
@@ -176,6 +190,7 @@ describe("a delivery's record", () => {
             timeZone: "Europe/Berlin",
             closeHref: "/admin/observability/runs",
             kindLabel: "Zustellung",
+            app: { label: "Mail", icon: "mail", color: "#2563eb" },
           });
         },
       }),

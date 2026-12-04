@@ -16,7 +16,8 @@ import { TELEMETRY_RANGES } from "./observability/telemetry/contracts";
 import { getTelemetryAppTotals, getTelemetryPrefixTotals } from "./observability/telemetry/service";
 import { listRegisteredApps, removeOfflineRegisteredApp } from "./registered-apps";
 
-const denied = (context: CapabilityExecutionContext, write = false) => {
+/** Refuses everyone but an administrator acting as themselves; `write` also asks an OAuth credential for write scope. */
+export const denied = (context: CapabilityExecutionContext, write = false) => {
   const authority = context.authority;
   const user = authority?.actor.kind === "user" ? authority.actor.user : authority?.actor.delegatedUser;
   if (!authority || !user?.roles.includes("admin") || authority.accessSubject.type !== "user" || authority.accessSubject.userId !== user.id)

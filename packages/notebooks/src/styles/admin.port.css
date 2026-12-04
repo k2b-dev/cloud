@@ -1,0 +1,444 @@
+/* Ported from cloud-dev/notebooks-v2-mockup v1, screen 5 (Administration › Notizbücher), under the MOCKUP-PORT standard
+   (29.11.): the mockup's markup and CSS (taste.css, parts.css, notebooks.css; the parts this screen uses) nearly 1:1.
+   Values map to @k2b/ui v2 tokens where one exists. Mockup numbers without a token: the marks 28/32/22 px with radii 8/9/6 px and tints 13/16 %, the header row 34 px, the row
+   44 px (phone 58 px), the column widths 148 / 88 / 132 / 140 px, the list beside an open notebook 760 px (the 30-day changes drop below 700 px, the notes below 640 px, the phone form below 520 px), the open notebook's head padding 14/16/14/20 px and
+   its tint (app colour 6 % on the surface), the facts' label column 130 px, the section padding 16/14 px, the list
+   rows 36 px, the timeline rail at 13.5 px. Scope: `.nb-admin`, inside the screen's Canvas; it reads tokens and never
+   names a v2 class. */
+
+.nb-admin {
+  container: nb-admin / inline-size;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+.nb-admin :where(h2, h3, p, ul, ol, dl, dd) {
+  margin: 0;
+  padding: 0;
+}
+.nb-admin :where(ul, ol) {
+  list-style: none;
+}
+.nb-admin :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* ── marks: every notebook carries its sign, tinted in the Notebooks colour (13 %, the 32 px one 16 %) ── */
+.nb-ad-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  font-size: 16px;
+  color: color-mix(in srgb, var(--nb-c) 88%, var(--k2-n950));
+  background: color-mix(in srgb, var(--nb-c) 13%, var(--k2-surface));
+}
+.nb-ad-m32 {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  font-size: 18px;
+  background: color-mix(in srgb, var(--nb-c) 16%, var(--k2-surface));
+}
+.nb-ad-m22 {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: color-mix(in srgb, var(--k2-ok) 88%, var(--k2-n950));
+  background: color-mix(in srgb, var(--k2-ok) 13%, var(--k2-surface));
+}
+
+/* ── the table: one row per notebook ── */
+.nb-ad-th,
+.nb-ad-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 148px 88px 132px 140px;
+  align-items: center;
+  column-gap: 0;
+}
+.nb-ad-th > *,
+.nb-ad-row > * {
+  padding: 0 12px;
+  min-width: 0;
+}
+.nb-ad-th > :first-child,
+.nb-ad-row > :first-child {
+  padding-left: var(--k2-edge);
+}
+.nb-ad-th > :last-child,
+.nb-ad-row > :last-child {
+  padding-right: var(--k2-edge);
+}
+.nb-ad-th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 34px;
+  background: var(--k2-n50);
+  border-bottom: 1px solid var(--k2-line);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--k2-n500);
+  white-space: nowrap;
+}
+.nb-ad-row {
+  position: relative;
+  min-height: 44px;
+  border-bottom: 1px solid var(--k2-line-subtle);
+}
+.nb-ad-row:last-child {
+  border-bottom: 0;
+}
+.nb-ad-row:hover {
+  background: var(--k2-n50);
+}
+.nb-ad-row.nb-ad-sel {
+  background: var(--k2-blue-tint);
+}
+/* the column lines of the mockup's table: barely there */
+.nb-ad-row > * + *,
+.nb-ad-th > * + * {
+  box-shadow: inset 1px 0 0 var(--k2-line-subtle);
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+}
+.nb-ad-num {
+  justify-content: flex-end;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.nb-ad-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.nb-ad-open {
+  font-weight: 500;
+  color: var(--k2-n950);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+/* the name opens the notebook; its press area is the whole row */
+.nb-ad-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.nb-ad-open:focus-visible {
+  outline: 0;
+}
+.nb-ad-open:focus-visible::after {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+.nb-ad-access {
+  gap: 6px;
+}
+/* the stack of faces, overlapping by 3 px with a 2 px ring in the row's ground (mockup taste.css .stack; the face keeps
+   v2's own size in this place) */
+.nb-ad-stack {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+.nb-ad-stack > * {
+  box-shadow: 0 0 0 2px var(--k2-surface, #fff);
+  border-radius: 50%;
+}
+.nb-ad-stack > * + * {
+  margin-left: -3px;
+}
+.nb-ad-more {
+  font-size: 12px;
+  color: var(--k2-n500);
+  font-variant-numeric: tabular-nums;
+}
+.nb-ad-nobody {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 500;
+  color: var(--k2-bad);
+}
+.nb-ad-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--k2-r-round);
+  background: var(--k2-bad-dot);
+}
+.nb-ad-when {
+  white-space: nowrap;
+}
+.nb-ad-pmeta {
+  display: none;
+}
+.nb-ad-bad {
+  color: var(--k2-bad);
+  font-weight: 500;
+}
+
+/* ── pages, empty ── */
+.nb-ad-pager {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px var(--k2-edge);
+  border-top: 1px solid var(--k2-line);
+  font-size: 12px;
+  color: var(--k2-n500);
+}
+.nb-ad-pager > span {
+  margin-right: auto;
+}
+.nb-ad-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 56px var(--k2-edge) 64px;
+  text-align: center;
+  color: var(--k2-n600);
+}
+.nb-ad-empty p {
+  max-width: 360px;
+}
+
+/* ── the open notebook ── */
+.nb-ad-detail {
+  display: flex;
+  flex-direction: column;
+}
+.nb-ad-phead {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px 14px 20px;
+  background: color-mix(in srgb, var(--k2-app) 6%, var(--k2-surface));
+  border-bottom: 1px solid var(--k2-line);
+}
+.nb-ad-ptitle {
+  min-width: 0;
+  flex: 1;
+}
+.nb-ad-ptitle h2 {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+  color: var(--k2-n950);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nb-ad-ptitle p {
+  margin-top: 1px;
+  font-size: 12px;
+  color: var(--k2-n600);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nb-ad-pacts {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+.nb-ad-pbody {
+  padding: 0 20px;
+}
+.nb-ad-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 12px 14px;
+  border-radius: var(--k2-r-control);
+  background: var(--k2-bad-tint);
+  color: var(--k2-bad);
+}
+.nb-ad-alert p {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--k2-n600);
+}
+.nb-ad-alert > :last-child {
+  margin-left: auto;
+  flex: none;
+}
+.nb-ad-sec {
+  padding: 16px 0 14px;
+  border-top: 1px solid var(--k2-line);
+}
+.nb-ad-sec:first-child,
+.nb-ad-alert + .nb-ad-sec {
+  border-top: 0;
+}
+.nb-ad-sec h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+  color: var(--k2-n950);
+}
+.nb-ad-sec h3 em {
+  font-style: normal;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--k2-n500);
+}
+.nb-ad-hact {
+  margin-left: auto;
+}
+.nb-ad-fl {
+  display: grid;
+  grid-template-columns: 130px minmax(0, 1fr);
+}
+.nb-ad-fl dt {
+  padding: 7px 0;
+  color: var(--k2-n500);
+}
+.nb-ad-fl dd {
+  padding: 7px 0;
+  color: var(--k2-n950);
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+.nb-ad-lrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  border-top: 1px solid var(--k2-line-subtle);
+  min-width: 0;
+}
+.nb-ad-rows > .nb-ad-lrow:first-child {
+  border-top: 0;
+}
+.nb-ad-lname {
+  color: var(--k2-n950);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.nb-ad-lmeta {
+  margin-left: auto;
+  flex: none;
+  font-size: 12px;
+  color: var(--k2-n500);
+  white-space: nowrap;
+}
+.nb-ad-quiet {
+  color: var(--k2-n500);
+}
+.nb-ad-tl {
+  display: flex;
+  flex-direction: column;
+}
+.nb-ad-tli {
+  display: grid;
+  grid-template-columns: 28px 1fr;
+  gap: 10px;
+  padding: 8px 0;
+  position: relative;
+}
+.nb-ad-tli:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: 13.5px;
+  top: 36px;
+  bottom: -6px;
+  width: 1px;
+  background: var(--k2-line);
+}
+.nb-ad-tli p {
+  color: var(--k2-n800);
+}
+.nb-ad-tli b {
+  font-weight: 600;
+  color: var(--k2-n950);
+}
+.nb-ad-tli small {
+  display: block;
+  margin-top: 1px;
+  font-size: 12px;
+  color: var(--k2-n500);
+}
+
+/* ── a narrower list (beside an open notebook at 1024 px): columns drop from the right of the facts, the name keeps
+   its room; the 30-day changes first, then the notes ── */
+@container nb-admin (max-width: 700px) {
+  .nb-ad-th,
+  .nb-ad-row {
+    grid-template-columns: minmax(0, 1fr) 148px 88px 140px;
+  }
+  .nb-ad-th > :nth-child(4),
+  .nb-ad-row > :nth-child(4) {
+    display: none;
+  }
+}
+@container nb-admin (max-width: 640px) {
+  .nb-ad-th,
+  .nb-ad-row {
+    grid-template-columns: minmax(0, 1fr) 132px 124px;
+  }
+  .nb-ad-th > :nth-child(3),
+  .nb-ad-row > :nth-child(3) {
+    display: none;
+  }
+}
+
+/* ── the phone: two lines per notebook, the head of the table goes; the open notebook is a page of its own ── */
+@container nb-admin (max-width: 520px) {
+  .nb-ad-th {
+    display: none;
+  }
+  .nb-ad-row {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 58px;
+    padding: 9px 0;
+  }
+  .nb-ad-row > :not(.nb-ad-name) {
+    display: none;
+  }
+  .nb-ad-name {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    column-gap: 12px;
+    row-gap: 1px;
+  }
+  .nb-ad-name > :first-child {
+    grid-row: 1 / span 2;
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    font-size: 18px;
+  }
+  .nb-ad-pmeta {
+    display: block;
+    font-size: 12px;
+    color: var(--k2-n500);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .nb-ad-phead {
+    padding: 14px 16px;
+  }
+  .nb-ad-pbody {
+    padding: 0 16px;
+  }
+}

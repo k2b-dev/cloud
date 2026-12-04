@@ -1,4 +1,5 @@
 import { fuzzy } from "@k2b/stdlib";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { Button, IconButton, prompts } from "@k2b/ui";
 import { createMemo, createResource, createSignal, For, type JSX, onMount, Show } from "solid-js";
 import * as Y from "yjs";
@@ -155,7 +156,7 @@ function PaletteBody(props: { close: () => void; initialTag?: (tag: string) => v
     } else if (event.key === "ArrowUp" && count) {
       event.preventDefault();
       setActive((active() - 1 + count) % count);
-    } else if (event.key === "Enter") {
+    } else if (event.key === "Enter" && !isComposingKey(event)) {
       event.preventDefault();
       rows()[active()]?.run();
     }

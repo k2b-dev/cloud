@@ -510,13 +510,6 @@ const smokeTableWorkbench = async (page: Page, fixture: Fixture) => {
   ok("table query panel initializes from active table");
   await page.getByRole("button", { name: "Done" }).click();
   await expectNoVisibleText(page, "Full workspace", "table query panel closes");
-  await page.goto(`/app/grids/${fixture.base.id}/table/${fixture.table.id}/formula-reference`, {
-    waitUntil: "domcontentloaded",
-  });
-  await expectVisibleText(page, "Formula reference", "formula reference route renders");
-  await expectVisibleText(page, "Fields", "formula reference fields section renders");
-  await expectVisibleText(page, "Functions", "formula reference functions section renders");
-  await expectVisibleText(page, "Amount", "formula reference lists fields");
   await page.goto(`/app/grids/${fixture.base.id}/table/${fixture.table.id}`, { waitUntil: "domcontentloaded" });
 };
 

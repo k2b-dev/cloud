@@ -22,6 +22,7 @@ export {
 } from "./account-action-notice";
 export * from "./account-display";
 export * from "./account-session";
+export { adminAuthorityErrorMessage } from "./admin-authority-messages";
 export * from "./ai-costs";
 export * from "./ai-models";
 export * from "./ai-models";
@@ -53,7 +54,6 @@ export { codePersonName, type SecretPerson, secretSetter } from "./code-people";
 export { workflowEffectKey } from "./effect-key";
 export * from "./email-html";
 export * from "./format";
-export * from "./help";
 export type * from "./icons";
 export { icons } from "./icons";
 export * from "./locale";

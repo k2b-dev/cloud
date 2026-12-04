@@ -86,7 +86,7 @@ const page = (failed: boolean, sample: Sample = "demo") =>
   `<!doctype html><html lang="de" class="light" data-failed="${failed}" data-sample="${sample}"><head><meta charset="utf-8">` +
   `<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="${origin}/tabler-icons.css">` +
   `<style>${css}</style><style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
-  `<body class="k2b-ui k2-ui"><div id="root"></div><script src="/harness.js"></script></body></html>`;
+  `<body class="k2b-ui k2-ui" data-k2-host-navigation><div id="root"></div><script src="/harness.js"></script></body></html>`;
 
 type Seen = { pages: string[]; api: string[]; created: unknown[] };
 
@@ -532,3 +532,17 @@ describe("the account list on v2", () => {
     }
   }, 60_000);
 });
+
+test("the search of Accounts stands beside the main action at the top of the sidebar", async () => {
+  const { context, tab, errors } = await open(wide, "/app/accounts/users");
+  try {
+    await settled(tab);
+    // #5191: the search is a symbol beside the main action at the top of the sidebar, not an entry of its list
+    const nav = tab.locator('[data-k2-part="Nav"]');
+    expect(await nav.locator(".k2-nav-title").getByRole("button", { name: "Zugänge durchsuchen", exact: true }).count()).toBe(1);
+    expect(await nav.getByText("Zugänge durchsuchen", { exact: true }).count()).toBe(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);

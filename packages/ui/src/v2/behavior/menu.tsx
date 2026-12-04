@@ -9,11 +9,11 @@ import { Link } from "@k2b/ssr/nav";
 import type { SlotName } from "@ui-sdk/core";
 import { menu as menuPrimitive } from "@ui-sdk/core/menu";
 import { menuCheckable, menuContextTrigger } from "@ui-sdk/core/renderer";
-import { splitProps } from "solid-js";
+import { onCleanup, splitProps } from "solid-js";
 import { type Handle, keyed, type Props, part, popupComponent, type SlotComponent, slotComponent, usePrimitive } from "./adapter";
 import { bindSlot } from "./bind";
-import { useBehaviorMessages } from "./messages";
-import type { OverlayOptions } from "./overlays";
+import { useCoreBehaviorMessages } from "./core-messages";
+import { holdSheetOpen, type OverlayOptions } from "./overlays";
 
 export type MenuLevelParts = {
   /** Opens the menu. In a submenu it is an item of the parent menu. */
@@ -57,6 +57,12 @@ export type MenuLevelParts = {
   onChoice: (group: string, choose: (value: string) => void) => () => void;
   /** Closes the whole menu, as choosing an entry does; for a panel that picks something. */
   close: () => void;
+  /**
+   * Opens or closes the menu from a press of its button without moving the focus: the entries stay where the focus
+   * is not, for a menu that leaves the focus in an editor (`Menu keepFocus`). Core's own press opens with the focus on
+   * the first entry.
+   */
+  toggleQuietly: (event: Event) => void;
 };
 
 /** The receivers of a menu's choices, by the name of their radio group; one for a menu and its submenus. */
@@ -81,11 +87,55 @@ const featurePart =
 
 let contextAreas = 0;
 
+/**
+ * Core lets a mouse drag a sheet from anything but its controls, and an entry of a menu (a `div` with a menu role) is no
+ * control to it: a press on an entry started a drag. Caught while the sheet fades in (reduced motion), that drag put
+ * the sheet halfway down, the release landed beside it, and the click closed the menu without choosing (#5312). A
+ * mouse's press on an entry so drags nothing; a touch still swipes the sheet away from anywhere (core's touch path).
+ */
+const entriesHoldStill = (element: HTMLElement) => {
+  const doc = element.ownerDocument;
+  // the press ends where its release lands, also beside the sheet, or where the browser takes it away
+  const ends = ["pointerup", "pointercancel", "lostpointercapture"] as const;
+  const free = () => {
+    element.removeAttribute("data-drawer-no-drag");
+    for (const type of ends) doc.removeEventListener(type, free, true);
+  };
+  const press = (event: PointerEvent) => {
+    free();
+    const entry = event.pointerType !== "touch" && event.target instanceof Element && event.target.closest('[role^="menuitem"]');
+    if (!entry) return;
+    element.setAttribute("data-drawer-no-drag", "");
+    for (const type of ends) doc.addEventListener(type, free, true);
+  };
+  element.addEventListener("pointerdown", press, { capture: true });
+  // a menu that closes while pressed (a key, a deed elsewhere) holds nothing
+  const closing = new MutationObserver(() => {
+    if (element.hasAttribute("data-closed") || element.hidden) free();
+  });
+  closing.observe(element, { attributes: true, attributeFilter: ["data-closed", "hidden"] });
+  onCleanup(() => {
+    element.removeEventListener("pointerdown", press, { capture: true });
+    closing.disconnect();
+    free();
+  });
+};
+
 const levelParts = (handle: MenuHandle, choices: Choices): MenuLevelParts => {
   handle.instance.use(menuCheckable);
+  const Content = popupComponent(handle, "content");
   return {
     Trigger: slotComponent(handle, "trigger", "button"),
-    Popup: popupComponent(handle, "content"),
+    Popup: (props) => (
+      <Content
+        {...props}
+        ref={(element: HTMLElement) => {
+          holdSheetOpen(element);
+          entriesHoldStill(element);
+          props.ref?.(element);
+        }}
+      />
+    ),
     Item: slotComponent(handle, "item", "div"),
     LinkItem: slotComponent(handle, "item", "a"),
     NavLinkItem: slotComponent(handle, "item", Link),
@@ -120,6 +170,11 @@ const levelParts = (handle: MenuHandle, choices: Choices): MenuLevelParts => {
       };
     },
     close: () => handle.api.action(undefined),
+    toggleQuietly: (event) => {
+      if (handle.api.isOpen()) handle.api.hide({ reason: "trigger-press", event, focus: false });
+      // opened as by hovering: core's popup then places no focus of its own either (a touch would focus the menu)
+      else handle.api.show({ focus: "none", event, by: "hover", reason: "trigger-press" });
+    },
   };
 };
 
@@ -128,10 +183,12 @@ export function useMenuLevels(
   options: () => OverlayOptions & {
     /** `sheet`: from the bottom of the screen, a submenu shows in its parent's place; `popover` by default. */
     presentation?: "popover" | "sheet";
+    /** `false`: a press beside the menu reaches what it hits (and closes the menu); core's `"pointer"` by default. */
+    modal?: boolean;
   } = () => ({}),
 ): MenuLevelParts {
   // A pending item announces that it is waiting; core's own text is English only.
-  const t = useBehaviorMessages();
+  const t = useCoreBehaviorMessages();
   const choices: Choices = new Map();
   // every choice of the menu and its submenus, with the name of its group (core's details carry it)
   const onValueChange = (value: string, details: { group?: unknown }) => {

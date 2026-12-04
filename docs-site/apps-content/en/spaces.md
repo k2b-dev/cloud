@@ -5,7 +5,7 @@ section: Work
 order: 130
 description: Shared boards for tasks, events, comments, views, and calendar planning.
 tags: [spaces, tasks, calendar]
-updated: 2026-11-05
+updated: 2026-12-01
 ---
 
 # Spaces
@@ -53,11 +53,23 @@ and the **…** menu for **Space settings**, **Copy iCal URL** when enabled, and
 **+** button. If you can edit the Space, the header previews people with access
 beside the menu or inside it when space is limited.
 
+**For me** lists the open tasks assigned to you, **Today** every task and event
+of today, and **Upcoming** the open work that does not start today and is not
+past: overdue tasks and events that ended before today are left out. Each count
+is the number of rows its list holds. A list shows its first rows, and **Load
+more** under it adds the next ones until every counted row is shown.
+
 The selected work view and its counters arrive with the page. Switching work
-views loads the selected list on demand; Back and Forward restore the view
-from the URL. A failed load shows a retry action instead of an empty list.
+views shows loading rows while the selected list loads. Back and Forward
+restore the view from the URL. A failed load shows a retry action instead of an
+empty list.
+If an update fails after data loaded, the rows stay visible with a compact
+notice and **Retry**. The notice stays in place during the retry; only loading
+another page adds loading rows beside the existing rows.
 The app's `/api/spaces/overview/work?view=mine|today|upcoming` endpoint uses the
 same permission-filtered reads as SSR and requires an unbound user-backed actor.
+Its answer names `nextOffset` while more rows follow; pass it as `offset` for the
+next page.
 
 Activity is recorded by the Spaces service, so authorized changes made through
 the web interface, CLI, or capabilities appear consistently. Repeated edits
@@ -65,6 +77,18 @@ to the same item are grouped to keep the feed useful.
 
 Use one Space for work that shares a team and access boundary. Create another
 when the audience or lifecycle is different.
+
+## React to an item
+
+Open a task or event to see its reactions below **Properties**. Each emoji
+shows how many people reacted; hover it to see their names. If you can edit
+the item, you can also focus a chip to see names. Press an emoji to add or
+remove your reaction, or choose **Add reaction** to search for another emoji
+in English or German.
+
+An item can have up to 20 different emoji. At that limit, choose an emoji
+already on the item. If saving fails, the reaction returns to its previous
+state and **Try again** repeats the failed change.
 
 ## Check off tasks in the Cloud app
 
@@ -111,7 +135,7 @@ returns to the list by replacing its entry, so Back does not reopen the task.
   read. A line under the field says how many tasks match.
 - The selected list is part of the address, so a reload keeps it.
 - Each list shows a bounded number of items, the same as the start page on the
-  web: up to 100 for **For me**, 5 for **Today**, and 30 for **Upcoming**. When
+  web: up to 100 for **For me** and 30 for **Today** and **Upcoming**. When
   the count is higher, a line under the list says how many more are in Spaces
   on the web.
 
@@ -268,16 +292,16 @@ inactive marker. An item holds at most 20 different emoji, ordered by the first
 remaining reaction. Counts do not change this order. A reaction on a series belongs
 to the series item. Generated occurrences have none; saved overrides have their own.
 
-Kanban card footers show up to three reaction chips and "+n" for further emoji.
-Select a chip to add or remove your reaction. With a mouse, the card's add button
-shows on hover or focus; on touch screens the card has none, so open the item.
+Kanban cards show no reactions; open the item to see, add, or remove them.
 The item shows all reactions above the comments, with an add button that is
 always visible for people who can edit the item.
-Readers see read-only chips. Generated occurrences show no reactions. Recent
-emoji are stored per browser under `spaces:recent-emoji`. If saving fails, a
+Readers see read-only chips. Generated occurrences show no reactions. If saving fails, a
 toast offers **Try again** to repeat the failed action. When the item already has
 20 different emoji, a new one is not sent; the toast says to react with one that is
 already there and offers no **Try again**.
+
+For a claimed task, **Claimed** shows the claimant's avatar and name, followed by
+**since** and the claim time in your time zone, or the date for an earlier day.
 
 Item reads include `reactions`: each summary has an `emoji`, `count`, `own`, and
 up to three other `people` in reaction order. Responses to other item changes
@@ -314,6 +338,13 @@ play and seek, and ignores any other `Range` header by answering the whole
 file. It streams the content from the database in slices, so a player that
 stops after the first frame does not make Spaces read the rest. Images and
 playable videos are served inline; every other file type downloads.
+If some attachments fail to upload, the successful ones stay attached.
+**Try again** sends only the files that failed.
+
+Task, event, template, and status dialogs keep entered values while saving.
+A failed save keeps the dialog open so you can correct the input or try again.
+Automatic board columns change as soon as you switch them; a failed change
+restores the saved state and offers **Try again**.
 
 In list and table views, search updates results without reloading the page or
 moving focus out of the search field. The URL follows the displayed results,
@@ -333,8 +364,10 @@ selection.
 The calendar offers day, week, month, and year views. Below the day view, a
 row shows up to five overdue open tasks of the Space and up to five open tasks
 without a deadline assigned to you, each with **Show all** for the list view
-with the same query. Spaces no longer has a timeline view; an old link with
-`cv=timeline` opens the month view of its day.
+with the same query. The week and the month also show what was completed in
+their days: a done task keeps its place, struck through, with a check in its
+ring. Spaces no longer has a timeline view; an old link with `cv=timeline`
+opens the month view of its day.
 
 The month scrolls up and down through week rows, with the weekday names
 kept on top. The title follows the month in the center; other months' days
@@ -386,7 +419,22 @@ Task checklist entries are deliberately small: one completion state and one
 label, without separate assignees, dates, or detail pages. Checklist changes
 also count as task activity.
 
-A Kanban column loads 30 cards at a time. A dropped card lands directly below
+A Kanban card shows its title, urgency, the day a task is due (without its time;
+an event keeps its time), and a tag. Long labels wrap so you can read them in full.
+The people stay at the right end of the first facts line, each in their full colour.
+Long labels wrap below the date; an unassigned card shows an empty circle in place
+of its people. The grip that drags a
+card shows under the pointer or while the card has the focus; on a touch screen,
+hold the card itself to drag it. The
+automatic **Overdue** column lists the most urgent tasks first, then the earliest
+due; **Blocked** keeps the order of the statuses. API clients get the same order
+from `POST /api/spaces/:id/items/filter` with `sort: "urgency"`: priority from
+urgent to none, then the due date (an event by its start), then the manual order;
+`sortDesc: true` reverses it. Lists and tables do not offer this order, and an
+address that names it shows their default order.
+
+A Kanban column shows its first 5 cards; **Show n more** loads the next ones in
+place. A dropped card lands directly below
 the card it was dropped under, or at the top when dropped above the first card,
 and keeps that position after a reload, even when the column holds more cards
 than the board has loaded. The board names that neighboring card, and Spaces
@@ -407,7 +455,7 @@ neighbor.
 
 Spaces keeps common actions keyboard-first. Outside form fields and dialogs,
 **C** creates an item and **Cmd/Ctrl+Shift+K** opens scoped search. These actions
-also appear in Cloud search and Layout Help. A focused Kanban card supports
+also appear in Cloud search. A focused Kanban card supports
 arrow-key navigation, **Enter** to open, **M** to assign it to yourself, and
 **D** to complete it. An open item also exposes editing, assignment, deadline,
 and completion or reopening actions in the palette.
@@ -473,14 +521,12 @@ atomic create. The Space detail includes `templates`.
 
 Spaces owns its items, views, calendar behavior, comments, and recurrence.
 Cloud supplies identity, resource access, resource-bound API keys, live
-application discovery, dashboard widgets, capability registration, and shared
-Help. Mail passes authorized invitation context to Spaces; Spaces remains the
+application discovery, dashboard widgets, and capability registration. Mail passes authorized invitation context to Spaces; Spaces remains the
 owner of the resulting event.
 
-## Find detailed product help
+## Related developer documentation
 
-Open **Help** inside Spaces for first use, views, daily workflow, sharing,
-calendar integration, and troubleshooting. Developers can read
+Developers can read
 [Resource authorization](/en/docs/identity/authorization),
 [URL state and navigation](/en/docs/frontend/url-state-and-navigation), and
 [App capabilities](/en/docs/platform/capabilities) for the shared contracts
@@ -602,6 +648,16 @@ relation snapshots with explicit truncation flags, preserving their page model.
 `calendar-destination.list` lists writable Mail invitation destinations in pages
 of up to 100. Follow the returned cursor to retrieve every destination.
 
+Calendar invitation preview, import, and responses accept IANA time zones and
+Windows time zone IDs, including Exchange and Teams invitations. Windows IDs
+use CLDR's global IANA mapping. An unknown ID uses its matching embedded
+`VTIMEZONE`; vendor `X-` properties do not become event fields. Time zone rules
+accept only yearly observances with `BYMONTH`, `BYDAY`, `BYMONTHDAY`, `UNTIL`,
+`COUNT`, `INTERVAL`, and `WKST`. Custom time zone recurrences share the
+10,000-occurrence lookup budget used by Spaces calendar lookups. Unsupported
+zones and invalid or excessive zone definitions return a 400 error that
+identifies the time zone problem.
+
 `task.list` and `event.list` return at most three assignees and tags per item.
 `assigneeCount` includes assignees omitted from the preview. When it is larger
 than the number of `assignees`, state the total (for example, “3 of 11”) or use
@@ -664,8 +720,9 @@ tasks you claimed. **Assigned** and **Unassigned** count both people and
 service accounts; filtering by an assignee ID can select either kind. The
 Kanban column stays the only status. People claim from the board card or the task details with **I'm on it** and release with a second
 click, optionally leaving a handoff note that is saved as progress. Board cards,
-list rows, and table cells put the working person first in the avatar stack,
-with a green ring. They appear once and never in the `+N` overflow.
+list rows, and table cells put the working person first in the avatar stack, and
+the stack's name says who is working on it. They appear once and never in the
+`+N` overflow.
 
 In the task details, **Assigned** is one list. The working person's row comes
 first with the green ring, **working on it**, and the time they started working.

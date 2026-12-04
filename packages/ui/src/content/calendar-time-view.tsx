@@ -7,10 +7,8 @@ import {
   addDayKeys,
   buildDays,
   type CalendarDayHours,
-  capBands,
   clockAt,
   DAY_MINUTES,
-  type DayEntry,
   type DayGap,
   type DayGeometry,
   type DayLane,
@@ -29,15 +27,18 @@ import {
   instantInDay,
   instantsInDay,
   minuteInDay,
-  readDayGeometry,
+  planDayBands,
   resizedInDay,
   snapMinutes,
   subtractTerms,
+  TERM_SIZES,
   termsCss,
   wakeMinutes,
 } from "./calendar-days";
+import { timeEntries } from "./calendar-events";
 import { useCalendarMessages } from "./calendar-messages";
-import { afterPointerRelease, startCalendarPointerSession } from "./calendar-pointer";
+import { CalendarOverflow } from "./calendar-overflow";
+import { afterPointerRelease, CALENDAR_SNAP_MINUTES, startCalendarPointerSession } from "./calendar-pointer";
 import {
   type CalendarOwner,
   type CalendarStop,
@@ -49,6 +50,29 @@ import {
   placeCalendarPopover,
   validDate,
 } from "./calendar-shared";
+
+/** The pixel sizes of the terms where an element draws its timeline, for pointer positions. */
+export const readDayGeometry = (element: Element, wake: number, expanded: boolean): DayGeometry => {
+  const style = getComputedStyle(element);
+  const rootSize = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  // Custom properties keep the units they were written in, such as "3.5rem".
+  const size = (name: string, fallback: number) => {
+    const value = style.getPropertyValue(name).trim();
+    const number = Number.parseFloat(value);
+    if (!Number.isFinite(number)) return fallback;
+    if (value.endsWith("rem")) return number * rootSize;
+    if (value.endsWith("em")) return number * (Number.parseFloat(style.fontSize) || rootSize);
+    return number;
+  };
+  return {
+    hour: size(TERM_SIZES[0], 56),
+    nightHour: size(TERM_SIZES[1], 28),
+    nightBar: size(TERM_SIZES[2], 32),
+    fold: size(TERM_SIZES[3], 40),
+    wake,
+    expanded,
+  };
+};
 
 /**
  * Shared state and parts of the day and week views with `dayHours`: the time model of the loaded days, the selection,
@@ -68,7 +92,7 @@ export type TimeViewHandle = {
   /** Shows today and now when they are loaded. */
   today: () => boolean;
   todayDirection: () => TodayDirection;
-  controller: CalendarController;
+  controller: Pick<CalendarController, "quickCreate" | "createTarget" | "dragIn">;
 };
 
 export type TimeViewProps = {
@@ -121,9 +145,6 @@ export const eventAccent = (event: Pick<CalendarEvent, "color" | "colorHex">): s
 
 /** A colour as `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`; anything else would leave a band without fill and edge. */
 const HEX_COLOR = /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i;
-
-/** Minimum minutes an overlap counts for a band, about the height of its title. */
-const LANE_MINUTES = 20;
 
 /** Swallows the click a browser sends right after a gesture ends, never the next one. */
 export const swallowNextClick = () => {
@@ -244,23 +265,7 @@ export const createTimeView = (props: TimeViewProps) => {
     });
   };
 
-  const entries = createMemo((): DayEntry<CalendarEvent>[] => {
-    const context = dateConfig();
-    return props.events.flatMap((event) => {
-      const start = parseDate(event.start, context);
-      if (!validDate(start)) return [];
-      const marker = event.display === "marker";
-      const parsedEnd = event.end ? parseDate(event.end, context) : null;
-      let end = parsedEnd && validDate(parsedEnd) && parsedEnd > start ? parsedEnd : null;
-      if (!end)
-        end = event.allDay
-          ? calendar.addDays(calendar.startOfDay(start, context), 1, context)
-          : marker
-            ? start
-            : new Date(start.getTime() + 3_600_000);
-      return [{ item: event, start, end, allDay: Boolean(event.allDay), marker }];
-    });
-  });
+  const entries = createMemo(() => timeEntries(props.events, dateConfig()));
   const days = createMemo(() => buildDays(range().first, range().last, entries(), props.hours, dateConfig()));
   const emptyModel = (key: string): DayModel<CalendarEvent> => ({ key, bands: [], markers: [], spans: [], night: false, empty: true });
   const dayOf = (key: string) => days().get(key) ?? emptyModel(key);
@@ -274,6 +279,15 @@ export const createTimeView = (props: TimeViewProps) => {
   const calendarToday = createMemo(() => keyOf(props.now));
   const clock = (minute: number) => clockAt(minute, props.hours);
   const duration = (minutes: number) => messages().calendarDuration({ minutes: Math.max(1, Math.round(minutes)) });
+  /** A day as a person names it, such as "Tuesday, October 6", with its year when that is not this year. */
+  const dayName = (key: string) =>
+    parseKey(key).toLocaleDateString(dateConfig().locale ?? "en", {
+      weekday: "long",
+      month: "long",
+      day: "numeric",
+      ...(key.slice(0, 4) !== calendarToday().slice(0, 4) ? { year: "numeric" } : {}),
+      timeZone: dateConfig().timeZone,
+    });
   const instant = (key: string, minute: number) => instantInDay(key, minute, props.hours, dateConfig());
   const slot = (key: string, start: number, end: number) => instantsInDay(key, start, end, props.hours, dateConfig());
   const dayStartMinute = (hour: number) => Math.max(0, (hour - props.hours[0]) * 60);
@@ -527,9 +541,22 @@ export const createTimeView = (props: TimeViewProps) => {
     });
   };
 
-  /** Drawing on free time: a new event with its live length, on a 15-minute grid, with Shift on 5 minutes. */
+  /** The ghost of a new entry being drawn, with its live length. */
+  const drawGhost = (key: string, start: number, end: number) =>
+    setGhost({
+      key,
+      start,
+      end,
+      title: messages().calendarNewEvent,
+      time: `${clock(start)}–${clock(end)} · ${duration(end - start)}`,
+    });
+
+  /**
+   * Drawing on free time: a new event with its live length, on a 15-minute grid, with Shift on 5 minutes. A mouse draws
+   * at once; a finger or a pen first holds still, so a swipe keeps scrolling the days.
+   */
   const startDraw = (pointerEvent: PointerEvent, key: string, scroller?: HTMLElement) => {
-    if (!canCreate() || pointerEvent.pointerType !== "mouse") return;
+    if (!canCreate() || pointerEvent.button !== 0 || !pointerEvent.isPrimary) return;
     const body = bodies.get(key);
     if (!body) return;
     const minuteAt = (clientY: number) => {
@@ -538,42 +565,108 @@ export const createTimeView = (props: TimeViewProps) => {
       return Math.max(0, Math.min(limitOf(key), dayMinuteAt(geometry, clientY - rect.top)));
     };
     const origin = minuteAt(pointerEvent.clientY);
+    const rangeTo = (minute: number) => {
+      const size = step({ shiftKey: shiftHeld.current });
+      const from = Math.floor(Math.min(origin, minute) / size) * size;
+      let to = Math.ceil(Math.max(origin, minute) / size) * size;
+      if (to - from < size) to = from + size;
+      return { start: from, end: Math.min(to, limitOf(key)) };
+    };
+    const begin = (threshold?: number, onEnd?: (committed: boolean) => void) => {
+      let committed = false;
+      cancelGesture = startCalendarPointerSession({
+        event: pointerEvent,
+        scrollContainer: scroller,
+        threshold,
+        resolve: (_clientX, clientY) => rangeTo(minuteAt(clientY)),
+        onActivate: () => {
+          setDragging("draw");
+          setSelection(null);
+          setTouchDraft(null);
+          endKeyDraw();
+        },
+        onPreview: (next) => drawGhost(key, next.start, next.end),
+        onCommit: (next) => {
+          committed = true;
+          const anchor = document.querySelector<HTMLElement>(".k2b-calendar-ghost[data-live]")?.getBoundingClientRect() ?? body.element;
+          swallowNextClick();
+          // The ghost stays until the quick create replaces it, so the slot never blinks.
+          afterPointerRelease(() => {
+            endGesture();
+            openQuickCreate(key, next.start, next.end, anchor);
+          });
+        },
+        onCancel: endGesture,
+        onEnd: () => onEnd?.(committed),
+      });
+    };
     cancelGesture?.();
-    cancelGesture = startCalendarPointerSession({
-      event: pointerEvent,
-      scrollContainer: scroller,
-      resolve: (_clientX, clientY) => {
-        const size = step({ shiftKey: shiftHeld.current });
-        const minute = minuteAt(clientY);
-        const from = Math.floor(Math.min(origin, minute) / size) * size;
-        let to = Math.ceil(Math.max(origin, minute) / size) * size;
-        if (to - from < size) to = from + size;
-        return { start: from, end: Math.min(to, limitOf(key)) };
-      },
-      onActivate: () => {
-        setDragging("draw");
-        setSelection(null);
-        setTouchDraft(null);
-      },
-      onPreview: (next) =>
-        setGhost({
-          key,
-          start: next.start,
-          end: next.end,
-          title: messages().calendarNewEvent,
-          time: `${clock(next.start)}–${clock(next.end)} · ${duration(next.end - next.start)}`,
-        }),
-      onCommit: (next) => {
-        const anchor = document.querySelector<HTMLElement>(".k2b-calendar-ghost[data-live]")?.getBoundingClientRect() ?? body.element;
-        swallowNextClick();
-        // The ghost stays until the quick create replaces it, so the slot never blinks.
-        afterPointerRelease(() => {
+    if (pointerEvent.pointerType === "mouse") {
+      begin();
+      return;
+    }
+    // A finger holds still before it draws; one that moves first scrolls, as always.
+    const press = { x: pointerEvent.clientX, y: pointerEvent.clientY };
+    const preventContextMenu = (event: Event) => event.preventDefault();
+    const preventScroll = (event: TouchEvent) => event.preventDefault();
+    const abort = () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("pointermove", watch);
+      window.removeEventListener("pointerup", abort);
+      window.removeEventListener("pointercancel", abort);
+      window.removeEventListener("contextmenu", preventContextMenu, true);
+      if (cancelGesture === abort) cancelGesture = undefined;
+    };
+    const watch = (event: PointerEvent) => {
+      if (event.pointerId === pointerEvent.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 10) abort();
+    };
+    const timer = window.setTimeout(() => {
+      abort();
+      navigator.vibrate?.(8);
+      // From now on the finger draws instead of scrolling.
+      document.addEventListener("touchmove", preventScroll, { passive: false });
+      window.addEventListener("contextmenu", preventContextMenu, true);
+      setDragging("draw");
+      setSelection(null);
+      setTouchDraft(null);
+      endKeyDraw();
+      const first = rangeTo(origin);
+      drawGhost(key, first.start, first.end);
+      begin(1, (committed) => {
+        document.removeEventListener("touchmove", preventScroll);
+        window.removeEventListener("contextmenu", preventContextMenu, true);
+        // A hold that lets go without drawing creates nothing, and its tap does not count either.
+        if (!committed) {
           endGesture();
-          openQuickCreate(key, next.start, next.end, anchor);
-        });
-      },
-      onCancel: endGesture,
-    });
+          swallowNextClick();
+        }
+      });
+    }, 420);
+    window.addEventListener("pointermove", watch);
+    window.addEventListener("pointerup", abort);
+    window.addEventListener("pointercancel", abort);
+    window.addEventListener("contextmenu", preventContextMenu, true);
+    cancelGesture = abort;
+  };
+
+  /**
+   * The keyboard's draw on free time: Shift+Down and Shift+Up move the end of the time the free time proposes by one
+   * step, the ghost shows it, and a screen reader hears it; activating the free time then creates that range.
+   */
+  const [keyDraw, setKeyDraw] = createSignal<{ key: string; start: number; end: number } | null>(null);
+  const extendDraw = (key: string, proposal: readonly [number, number], direction: -1 | 1) => {
+    const current = untrack(keyDraw);
+    const from = current && current.key === key && current.start === proposal[0] ? current : { key, start: proposal[0], end: proposal[1] };
+    const size = CALENDAR_SNAP_MINUTES;
+    const end = Math.max(from.start + size, Math.min(limitOf(key), from.end + direction * size));
+    setKeyDraw({ key, start: from.start, end });
+    drawGhost(key, from.start, end);
+    announce(`${dayName(key)}, ${clock(from.start)}–${clock(end)}`);
+  };
+  const endKeyDraw = () => {
+    if (!untrack(keyDraw)) return;
+    setKeyDraw(null);
+    setGhost(null);
   };
 
   /** Follows a pointer that pressed an entry outside the calendar into its free time. */
@@ -727,6 +820,7 @@ export const createTimeView = (props: TimeViewProps) => {
     calendarToday,
     clock,
     duration,
+    dayName,
     instant,
     normalized,
     checkedOf,
@@ -758,6 +852,9 @@ export const createTimeView = (props: TimeViewProps) => {
     startMove,
     startResize,
     startDraw,
+    keyDraw,
+    extendDraw,
+    endKeyDraw,
     dragIn,
     dayStartMinute,
   };
@@ -789,14 +886,7 @@ export const shortDay = (view: TimeView, key: string, withMonth = false) =>
   );
 
 /** A long day such as "Friday, October 9", with the year when it is not this year's. */
-export const longDay = (view: TimeView, key: string) =>
-  view.parseKey(key).toLocaleDateString(view.dateConfig().locale ?? "en", {
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-    ...(key.slice(0, 4) !== view.calendarToday().slice(0, 4) ? { year: "numeric" } : {}),
-    timeZone: view.dateConfig().timeZone,
-  });
+export const longDay = (view: TimeView, key: string) => view.dayName(key);
 
 const CHECK_PATH = "M5.4 8.2l1.8 1.8 3.5-3.8";
 
@@ -869,7 +959,6 @@ export const TimeBand = (props: {
   const now = () => view.nowIn(props.dayKey);
   const running = () => now() >= props.band.start && now() < props.band.end && Number.isFinite(now());
   const past = () => now() >= props.band.end;
-  const length = () => props.band.end - props.band.start;
   /** The drawn height from the band's start to `end` with `hourPx` to the hour; the open night is half as tall. */
   const pixelsTo = (end: number, hourPx: number) =>
     ((drawnMinute(end, wake(), props.expanded) - drawnMinute(visibleStart(), wake(), props.expanded)) / 60) * hourPx - 2;
@@ -921,14 +1010,10 @@ export const TimeBand = (props: {
         "--k2b-calendar-accent": eventAccent(event()),
         "--k2b-calendar-lane": String(props.band.lane),
         "--k2b-calendar-lanes": String(props.band.lanes),
-        "--k2b-calendar-progress": running() ? `${(((now() - props.band.start) / length()) * 100).toFixed(1)}%` : undefined,
         top: `calc(${termsCss(top())} + 1px)`,
         height: `max(var(--k2b-calendar-band-min), calc(${termsCss(subtractTerms(bottom(), top()))} - 2px))`,
       }}
     >
-      <Show when={running()}>
-        <span class="k2b-calendar-band__fill" aria-hidden="true" />
-      </Show>
       <Show when={checked() !== undefined}>
         <TimeCheck view={view} event={event()} tabIndex={props.tabIndex === undefined ? undefined : -1} />
       </Show>
@@ -993,99 +1078,38 @@ export const TimeMore = (props: {
   stop?: CalendarStop;
 }) => {
   const view = props.view;
-  const messages = useCalendarMessages();
-  let button: HTMLButtonElement | undefined;
-  let list: HTMLDivElement | undefined;
-  const [open, setOpen] = createSignal(false);
-  const label = () => messages().calendarMoreEventsAt({ count: props.more.bands.length, time: view.clock(props.more.minute) });
   const top = () => dayTopTerms(view.wake(), props.expanded, props.more.minute);
-  // Pressing the "+n" of an open list closes it as a press outside before the click arrives: that click leaves it
-  // closed. A click with no press before it (a screen reader's, or after Escape closed the list) opens it.
-  let pressedOpen = false;
-  const toggle = () => {
-    const pressed = pressedOpen;
-    pressedOpen = false;
-    if (!list || !button) return;
-    if (list.matches(":popover-open")) {
-      list.hidePopover();
-      return;
-    }
-    // the press closed it on its way down: this click leaves it closed
-    if (pressed) return;
-    list.showPopover();
-    // the "+n" stands at the column's end: the list opens from there towards the days, never past the calendar's edge
-    const rect = button.getBoundingClientRect();
-    const width = list.offsetWidth;
-    const end = getComputedStyle(button).direction === "rtl" ? rect.left : rect.right - width;
-    placeCalendarPopover(new DOMRect(end, rect.top, width, rect.height), list);
-    list.querySelector<HTMLElement>("a,button,[tabindex]:not([tabindex='-1'])")?.focus();
-  };
   return (
-    <>
-      <button
-        ref={button}
-        type="button"
-        class="k2b-calendar-more"
-        style={{ top: `calc(${termsCss(top())} + 1px)` }}
-        // its name starts with what it shows (WCAG 2.5.3); the list it opens is named without the "+"
-        aria-label={`+${label()}`}
-        aria-haspopup="dialog"
-        aria-expanded={open() ? "true" : "false"}
-        tabIndex={props.tabIndex}
-        data-stop={props.stop?.id}
-        data-col={props.stop?.column}
-        data-minute={props.stop?.minute}
-        onPointerDown={(event) => {
-          event.stopPropagation();
-          pressedOpen = list?.matches(":popover-open") ?? false;
-        }}
-        // a press that a gesture took over never becomes a click: the next click starts afresh
-        onPointerCancel={() => {
-          pressedOpen = false;
-        }}
-        onClick={toggle}
-      >
-        {/* "+2" also in a right-to-left page, never "2+" */}
-        <bdi dir="ltr">+{props.more.bands.length}</bdi>
-      </button>
-      <div
-        ref={(element) => {
-          list = element;
-        }}
-        class="k2b-calendar-popover"
-        popover="auto"
-        role="dialog"
-        aria-label={label()}
-        data-kind="more"
-        onToggle={(event) => {
-          const opened = event.newState === "open";
-          setOpen(opened);
-          if (!opened && list?.contains(document.activeElement)) button?.focus({ preventScroll: true });
-        }}
-      >
-        {/* the month view's list of a day, for the entries the "+n" stands for */}
-        <div class="k2b-calendar-day-list">
-          <div class="k2b-calendar-day-list__title">{label()}</div>
-          <ul class="k2b-calendar-day-list__events">
-            <For each={props.more.bands}>
-              {(band) => (
-                <li>
-                  <EventChip
-                    event={view.normalized(band.item, props.dayKey)}
-                    owner={view.props.owner}
-                    href={eventHref(view.props.owner, band.item)}
-                    compact
-                    leadingTime={view.clock(band.start)}
-                    faces={1}
-                    linkCount
-                  />
-                </li>
-              )}
-            </For>
-          </ul>
-        </div>
-      </div>
-    </>
+    <CalendarOverflow
+      owner={view.props.owner}
+      dayKey={props.dayKey}
+      count={props.more.bands.length}
+      label={view.messages().calendarMoreEventsAt({ count: props.more.bands.length, time: view.clock(props.more.minute) })}
+      accessibleName={view
+        .messages()
+        .calendarMoreEventsAtAccessibleName({ count: props.more.bands.length, time: view.clock(props.more.minute) })}
+      style={{ top: `calc(${termsCss(top())} + 1px)` }}
+      tabIndex={props.tabIndex}
+      stop={props.stop}
+    >
+      <ul class="k2b-calendar-day-list__events">
+        <For each={props.more.bands}>
+          {(band) => (
+            <li>
+              <EventChip
+                event={view.normalized(band.item, props.dayKey)}
+                owner={view.props.owner}
+                href={eventHref(view.props.owner, band.item)}
+                compact
+                leadingTime={view.clock(band.start)}
+                faces={1}
+                linkCount
+              />
+            </li>
+          )}
+        </For>
+      </ul>
+    </CalendarOverflow>
   );
 };
 
@@ -1182,6 +1206,11 @@ export const TimeGap = (props: {
    */
   const labelled = () => length() >= GAP_LABEL_MINUTES;
   const stop = () => (labelled() && !props.gap.past ? props.stop : undefined);
+  /** The range Shift and the arrows drew from this free time's proposal. */
+  const drawn = () => {
+    const current = view.keyDraw();
+    return current && current.key === props.dayKey && current.start === proposal()[0] ? current : null;
+  };
   return (
     <div
       class="k2b-calendar-gap"
@@ -1209,12 +1238,30 @@ export const TimeGap = (props: {
             end: view.clock(proposal()[1]),
           })}
           title={view.messages().calendarCreateAt({ start: view.clock(proposal()[0]), end: view.clock(proposal()[1]) })}
+          aria-keyshortcuts="Shift+ArrowDown Shift+ArrowUp"
+          onKeyDown={(event) => {
+            if (event.altKey || event.ctrlKey || event.metaKey) return;
+            if (event.shiftKey && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+              // The arrows with Shift change the length here instead of moving to the next stop.
+              event.preventDefault();
+              event.stopPropagation();
+              view.extendDraw(props.dayKey, proposal(), event.key === "ArrowDown" ? 1 : -1);
+            } else if (event.key === "Escape" && drawn()) {
+              event.preventDefault();
+              event.stopPropagation();
+              view.endKeyDraw();
+            }
+          }}
+          onBlur={() => view.endKeyDraw()}
           onClick={(event) => {
             event.stopPropagation();
-            view.openQuickCreate(props.dayKey, proposal()[0], proposal()[1], event.currentTarget);
+            const range = drawn();
+            const anchor = document.querySelector<HTMLElement>(".k2b-calendar-ghost[data-live]")?.getBoundingClientRect();
+            if (range) view.openQuickCreate(props.dayKey, range.start, range.end, anchor ?? event.currentTarget);
+            else view.openQuickCreate(props.dayKey, proposal()[0], proposal()[1], event.currentTarget);
+            view.endKeyDraw();
           }}
         >
-          <i class="ti ti-plus" aria-hidden="true" />
           <span class="k2b-calendar-gap__text">{hit() ? hit()!.text : label()}</span>
         </button>
       </Show>
@@ -1330,35 +1377,15 @@ const startDraftResize = (view: TimeView, pointerEvent: PointerEvent, edge: "sta
 /** Free time of a day with the gap of now trimmed, as both views draw it. */
 export const dayGaps = (view: TimeView, key: string) => freeGaps(view.dayOf(key).bands, view.wake(), view.nowIn(key));
 
-/** How many entries stand side by side in a day's timeline; from the third overlapping one on, they collapse into "+n". */
-export const MAX_LANES = 2;
+export { CALENDAR_TIME_MAX_LANES, DAY_PHONE_HOUR_PX, WEEK_PHONE_HOUR_PX } from "./calendar-days";
 
 /** The height of an hour in the week and in the day view: on a wide screen, and the smallest, on a phone (see their CSS). */
 export const WEEK_HOUR_PX = 48;
 export const DAY_HOUR_PX = 56;
-export const WEEK_PHONE_HOUR_PX = 44;
-export const DAY_PHONE_HOUR_PX = 48;
 
-/**
- * The bands of a day with their lanes, cut to what its timeline draws; what finds no place among the first two gives a
- * "+n". The same on every screen, so the server's first picture stays; a narrow column only draws the lanes otherwise.
- * A "+n" is 22 px tall with 2 px to the next one; a band's first title line takes 20 px with its padding, and 22 px
- * from the band's top to the top of a band below it: the minutes they cover where an hour is smallest
- * (`phoneHourPx`), in the drawn height of the open night.
- */
-export const dayBands = (view: TimeView, key: string, expanded: boolean, phoneHourPx: number) => {
-  const limit = expanded ? DAY_MINUTES : view.wake();
-  const visible = view.dayOf(key).bands.filter((band) => Math.min(limit, band.end) > Math.max(0, band.start));
-  const minutes = (pixels: number) => Math.ceil((pixels / phoneHourPx) * 60);
-  const wake = view.wake();
-  return capBands(visible, {
-    minimum: LANE_MINUTES,
-    max: MAX_LANES,
-    chip: minutes(24),
-    title: minutes(22),
-    drawn: (minute) => drawnMinute(minute, wake, expanded),
-  });
-};
+/** The pure band plan shared by both timelines and the public snapshot planner. */
+export const dayBands = (view: TimeView, key: string, expanded: boolean, phoneHourPx: number) =>
+  planDayBands(view.dayOf(key), view.props.hours, expanded, phoneHourPx);
 
 /** Entries the folded night hides, as chips with their time. */
 export const foldedEntries = (view: TimeView, key: string) => {
@@ -1515,22 +1542,6 @@ export const soonNote = (view: TimeView, key: string) => {
     .bands.filter((band) => band.start > now && band.start - now <= 60 && !view.checkedOf(band.item))
     .sort((left, right) => left.start - right.start)[0];
   return next ? view.messages().calendarSoon({ title: next.item.title, duration: view.duration(next.start - now) }) : "";
-};
-
-/** The busy minutes of a day's waking hours, merged, with the color of the first entry, for the thin load line. */
-export const dayLoad = (view: TimeView, key: string) => {
-  const pieces = view
-    .dayOf(key)
-    .bands.map((band) => ({ start: Math.max(0, band.start), end: Math.min(view.wake(), band.end), color: eventAccent(band.item) }))
-    .filter((piece) => piece.end > piece.start)
-    .sort((left, right) => left.start - right.start);
-  const merged: typeof pieces = [];
-  for (const piece of pieces) {
-    const last = merged[merged.length - 1];
-    if (last && piece.start <= last.end) last.end = Math.max(last.end, piece.end);
-    else merged.push({ ...piece });
-  }
-  return merged;
 };
 
 /** Day keys of the week that holds a day, from its first day. */

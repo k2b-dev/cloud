@@ -2,6 +2,10 @@ import { randomUUID } from "node:crypto";
 import { sql } from "@k2b/cloud";
 import { logger } from "@k2b/cloud/services";
 
+import type { HydrationProbe } from "./hydration-candidates";
+
+type StoredProbe = HydrationProbe & { jobId: string; quietUntil?: string };
+
 const log = logger("mail:hydration");
 
 /** One current generation and one merged trailing request per mailbox, including across restarts. */
@@ -10,7 +14,7 @@ export type MailboxHydrationWork = { mailbox_id: string; job_id: string };
 export const requestMailboxHydration = async (
   db: typeof sql,
   mailboxId: string,
-  options: { retry?: boolean; foreground?: boolean } = {},
+  options: { retry?: boolean; foreground?: boolean; resume?: boolean } = {},
 ): Promise<MailboxHydrationWork> => {
   const [work] = await db<MailboxHydrationWork[]>`
     INSERT INTO mail.hydration_work (mailbox_id, job_id, queued_at, retry_requested, foreground_requested)
@@ -19,9 +23,11 @@ export const requestMailboxHydration = async (
       job_id = COALESCE(hydration_work.job_id, EXCLUDED.job_id),
       queued_at = COALESCE(hydration_work.queued_at, EXCLUDED.queued_at),
       published_at = NULL,
-      retry_requested = hydration_work.retry_requested OR EXCLUDED.retry_requested,
+      probe = CASE WHEN hydration_work.job_id IS NOT NULL THEN hydration_work.probe ELSE NULL END,
+      retry_requested = hydration_work.retry_requested OR (EXCLUDED.retry_requested AND (NOT ${options.resume === true} OR hydration_work.job_id IS NULL)),
       foreground_requested = hydration_work.foreground_requested OR EXCLUDED.foreground_requested,
       requested_again_at = CASE WHEN hydration_work.job_id IS NULL THEN NULL
+        WHEN ${options.resume === true} THEN hydration_work.requested_again_at
         ELSE COALESCE(hydration_work.requested_again_at, EXCLUDED.queued_at) END
     RETURNING mailbox_id, job_id
   `;
@@ -33,33 +39,68 @@ export const requestMailboxHydration = async (
 export const beginMailboxHydration = async (
   work: MailboxHydrationWork,
   deliveryId: string,
-): Promise<{ retryBodies: boolean; foregroundBodies: boolean } | null> => {
-  const [row] = await sql<{ retry_bodies: boolean; foreground_bodies: boolean }[]>`
+): Promise<{ retryBodies: boolean; foregroundBodies: boolean; probe?: HydrationProbe } | null> => {
+  const [row] = await sql<{ retry_bodies: boolean; foreground_bodies: boolean; probe: StoredProbe | null }[]>`
     UPDATE mail.hydration_work SET
       delivery_id = ${deliveryId},
       started_at = COALESCE(started_at, clock_timestamp()),
+      probe = CASE WHEN requested_again_at IS NOT NULL AND probe->>'jobId' = ${work.job_id}::text
+        THEN probe || '{"arrivals": {}}'::jsonb ELSE probe END,
       retry_bodies = retry_bodies OR retry_requested,
       foreground_bodies = foreground_bodies OR foreground_requested,
       retry_requested = false,
       foreground_requested = false,
       requested_again_at = NULL
     WHERE mailbox_id = ${work.mailbox_id}::uuid AND job_id = ${work.job_id}::uuid
-    RETURNING retry_bodies, foreground_bodies
+    RETURNING retry_bodies, foreground_bodies, probe
   `;
-  return row ? { retryBodies: row.retry_bodies, foregroundBodies: row.foreground_bodies } : null;
+  return row
+    ? {
+        retryBodies: row.retry_bodies,
+        foregroundBodies: row.foreground_bodies,
+        ...(row.probe?.jobId === work.job_id
+          ? {
+              probe: {
+                retry: row.probe.retry,
+                ...(row.probe.after ? { after: row.probe.after } : {}),
+                ...(row.probe.arrivals ? { arrivals: row.probe.arrivals } : {}),
+                ...(row.probe.deepNext ? { deepNext: true as const } : {}),
+              },
+            }
+          : {}),
+      }
+    : null;
 };
 
 /**
  * A producer and completion serialize on this row. A request before completion makes a new
  * generation; one after completion starts its own. Neither can join the retiring NATS key.
  */
-export const finishMailboxHydration = async (work: MailboxHydrationWork, more: boolean, deliveryId: string): Promise<void> => {
+export const finishMailboxHydration = async (
+  work: MailboxHydrationWork,
+  more: boolean,
+  deliveryId: string,
+  continuation?: { probe?: HydrationProbe; retryBodies?: boolean; foregroundBodies?: boolean; quietForMs?: number },
+): Promise<void> => {
+  const nextJobId = randomUUID();
+  const storedProbe = continuation?.probe ? { ...continuation.probe, jobId: nextJobId } : null;
+  // An arrival batch or an empty arrival pass consumes foreground intent. Deep
+  // continuations retain only unconsumed intent, including across coalesced requests.
   await sql`
     UPDATE mail.hydration_work SET
-      job_id = CASE WHEN requested_again_at IS NOT NULL OR ${more} THEN ${randomUUID()}::uuid ELSE NULL END,
+      job_id = CASE WHEN requested_again_at IS NOT NULL OR ${more} THEN ${nextJobId}::uuid ELSE NULL END,
       queued_at = CASE WHEN requested_again_at IS NOT NULL OR ${more} THEN COALESCE(requested_again_at, clock_timestamp()) ELSE NULL END,
+      probe = CASE WHEN ${more} THEN ${storedProbe}::jsonb ||
+          CASE WHEN requested_again_at IS NOT NULL THEN '{"arrivals": {}}'::jsonb ELSE '{}'::jsonb END
+        WHEN requested_again_at IS NOT NULL THEN NULL
+        WHEN ${continuation?.quietForMs ?? 0} > 0 THEN jsonb_build_object(
+          'retry', false, 'jobId', ${work.job_id}::text,
+          'quietUntil', clock_timestamp() + make_interval(secs => ${continuation?.quietForMs ?? 0}::double precision / 1000)
+        ) ELSE NULL END,
       requested_again_at = NULL,
+      retry_requested = retry_requested OR (${more} AND ${continuation?.retryBodies === true}),
       retry_bodies = false,
+      foreground_requested = foreground_requested OR (${more} AND ${continuation?.foregroundBodies === true}),
       foreground_bodies = false,
       delivery_id = NULL,
       started_at = NULL,

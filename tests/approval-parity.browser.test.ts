@@ -1,41 +1,10 @@
 import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type { Browser, Page } from "playwright";
-import { type FixtureReviewVariant, fixtureApprovalDetail } from "../packages/core/src/pages/admin/code/CodeArea.fixture-data";
+import type { Browser } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../packages/ui/test/browser";
 
 const root = resolve(import.meta.dir, "..");
-const adminStates = ["normal", "own", "sole", "approved", "rejected", "changes", "withdrawn", "followup"] satisfies FixtureReviewVariant[];
-
-/**
- * The v2 admin review of one state: the pane named after the version holds Cloud's one approval card, the same as
- * chat and the side panel draw, and the card holds every decision: two while the version is open, the way on once it
- * is closed. The head of the pane decides nothing, so no approval stands twice on the page.
- */
-const expectAdminReview = async (page: Page, variant: FixtureReviewVariant, width: number) => {
-  const detail = fixtureApprovalDetail(variant);
-  const n = detail.version.number;
-  const pane = page.getByRole("region", { name: `${detail.code.title} · Version ${n}`, exact: true });
-  const card = pane.getByRole("region", { name: "Code", exact: true }).locator(".cloud-approval-frame");
-  expect(await card.count()).toBe(1);
-  expect(await card.isVisible()).toBe(true);
-  const head = pane.locator('[data-slot="head"]').first();
-  expect(await head.getByRole("button", { includeHidden: true }).count()).toBe(0);
-  const approve = page.getByRole("button", { name: `Version ${n} freigeben`, exact: true, includeHidden: true });
-  if (detail.status === "pending") {
-    expect(
-      await card.getByRole("button", { name: width === 390 ? "Ablehnen / ändern" : "Ablehnen oder ändern …", exact: true }).isVisible(),
-    ).toBe(true);
-    expect(await approve.count()).toBe(1);
-    expect(await card.getByRole("button", { name: `Version ${n} freigeben`, exact: true }).count()).toBe(1);
-    expect(await approve.isVisible()).toBe(true);
-    expect(await approve.isDisabled()).toBe(!detail.canApprove);
-  } else {
-    expect(await approve.count()).toBe(0);
-    expect(await card.getByRole("link", { name: "Zurück zur Liste", exact: true }).isVisible()).toBe(true);
-  }
-};
 const shots = process.env.CAPBLOCKS_SHOTS;
 let browser: Browser;
 let assets: ReturnType<typeof Bun.serve>;
@@ -82,10 +51,9 @@ beforeAll(async () => {
     if (!output.success) throw new AggregateError(output.logs, `Could not compile ${path}`);
     styles.push(await output.outputs[0]!.text());
   }
-  const fonts = ["plex.css", "tabler.css"]
+  const fonts = ["onest.css", "tabler.css"]
     .map((file) => readFileSync(resolve(ui, "dist", file), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, "url($1/ui/"))
     .join("\n");
-  const adminFixtures = Object.fromEntries(adminStates.map((s) => [s, fixtureApprovalDetail(s)]));
   const css = [fonts, "@layer properties, theme, base, components, utilities;", ...styles].join("\n");
   assets = Bun.serve({
     hostname: "127.0.0.1",
@@ -97,7 +65,7 @@ beforeAll(async () => {
       if (url.pathname.startsWith("/ui/")) return new Response(Bun.file(resolve(ui, "dist", url.pathname.slice(4))));
       if (url.pathname !== "/") return Response.json({ data: null });
       return new Response(
-        `<!doctype html><html lang="de" class="${url.searchParams.get("theme")}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"></head><body class="k2b-ui" style="margin:0"><div id="root"></div><script>window.approvalAdminFixtures=${JSON.stringify(adminFixtures).replace(/</g, "\\u003c")}</script><script type="module" src="/harness.js"></script></body></html>`,
+        `<!doctype html><html lang="de" class="${url.searchParams.get("theme")}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"></head><body class="k2b-ui" style="margin:0"><div id="root"></div><script type="module" src="/harness.js"></script></body></html>`,
         { headers: { "content-type": "text/html" } },
       );
     },
@@ -110,6 +78,11 @@ afterAll(async () => {
   setSystemTime();
 });
 
+/**
+ * The inline approval surfaces that must look the same everywhere: chat, lists, panels and the Code page's cards all draw
+ * Cloud's one ApprovalFrame. Administration › Code › Freigaben is not one of them: it is an administrator's review page
+ * (mockup code-admin v13) with the question as its head and the decisions at its foot, tested in CodeArea.browser.test.ts.
+ */
 const families = {
   capability: ["open", "sending", "done", "declined", "expired", "failed", "unknown"],
   code: [
@@ -127,7 +100,6 @@ const families = {
     "replaced",
   ],
   page: ["new-version", "approval", "changes-requested", "versions-rejected"],
-  admin: adminStates,
   mixed: ["open"],
 };
 for (const theme of ["light", "dark"])
@@ -153,8 +125,6 @@ for (const theme of ["light", "dark"])
             expect(errors).toEqual([]);
             const frames = page.locator(".cloud-approval-frame");
             expect(await frames.count()).toBeGreaterThan(0);
-            // The v2 admin review shows the same card in its pane; the card geometry below holds for it as for every family.
-            if (family === "admin") await expectAdminReview(page, adminStates.find((s) => s === state) ?? "normal", width);
             for (const frame of await frames.all()) {
               const geometry = await frame.evaluate((node) => {
                 const title = node.querySelector(".k2b-notice-card__title")!;
@@ -163,8 +133,14 @@ for (const theme of ["light", "dark"])
                 return {
                   height: node.getBoundingClientRect().height,
                   reserve: node.hasAttribute("data-reserve"),
+                  // A Code card keeps room for two lines of each text while it can change live.
+                  lines: node.getAttribute("data-reserve") === "lines",
+                  tail: node.getBoundingClientRect().bottom - detail.getBoundingClientRect().bottom,
+                  space: actions.length ? actions[0]!.getBoundingClientRect().top - detail.getBoundingClientRect().bottom : 12,
                   gap: detail.getBoundingClientRect().top - title.getBoundingClientRect().bottom,
                   icons: node.querySelectorAll(".k2b-notice-card__icon").length,
+                  // Cloud's ApprovalCard heads itself with "Freigabe · App"; a Code version keeps the pause row's form
+                  head: node.querySelector(".k2b-notice-card__eyebrow") ? 18 : 0,
                   actions: actions.map((action) => ({
                     width: action.getBoundingClientRect().width,
                     top: action.getBoundingClientRect().top,
@@ -177,11 +153,24 @@ for (const theme of ["light", "dark"])
               expect(geometry.gap).toBeGreaterThanOrEqual(0);
               expect(geometry.gap).toBeLessThanOrEqual(4);
               expect(geometry.actions.length).toBeLessThanOrEqual(2);
-              expect(geometry.height).toBe(width === 1440 ? 64 : geometry.reserve ? 156 : geometry.height);
-              if (width === 390) for (const action of geometry.actions) expect(action.inset).toBeCloseTo(11, 0);
-              if (width === 390 && geometry.actions.length === 2) {
-                expect(Math.abs(geometry.actions[0]!.width - geometry.actions[1]!.width)).toBeLessThan(1);
-                expect(geometry.actions[0]!.top).toBe(geometry.actions[1]!.top);
+              if (family === "capability") expect(geometry.head).toBe(18);
+              // Two actions share the phone's row in equal halves (approved, gustav-pause-freigabe v10). Only a label that does
+              // not fit its half stacks them, in their order, and the card grows by that.
+              const [first, main] = geometry.actions;
+              const stacked = width === 390 && Boolean(first && main && main.top > first.top);
+              if (width === 1440) expect(geometry.height).toBe(64 + geometry.head);
+              // On the phone an approval is as high as its content: no empty band between its text and its actions.
+              else if (geometry.lines) {
+                if (stacked) expect(geometry.height).toBeGreaterThanOrEqual(156 + geometry.head);
+                else expect(geometry.height).toBe(156 + geometry.head);
+              } else if (geometry.reserve) expect(geometry.space).toBeCloseTo(12, 0);
+              // A receipt without actions ends right below its text.
+              else if (!geometry.actions.length) expect(geometry.tail).toBeCloseTo(11, 0);
+              if (width === 390) expect(geometry.actions.at(-1)?.inset ?? 11).toBeCloseTo(11, 0);
+              if (width === 390 && !stacked) for (const action of geometry.actions) expect(action.inset).toBeCloseTo(11, 0);
+              if (width === 390 && first && main) {
+                expect(Math.abs(first.width - main.width)).toBeLessThan(1);
+                expect(main.top - (stacked ? first.bottom + 8 : first.top)).toBeCloseTo(0, 0);
               }
             }
             if (family === "mixed") {
@@ -197,8 +186,7 @@ for (const theme of ["light", "dark"])
               if (
                 (family === "capability" && state === "open") ||
                 (family === "code" && state === "ready") ||
-                (family === "page" && state === "new-version") ||
-                (family === "admin" && state === "normal")
+                (family === "page" && state === "new-version")
               ) {
                 const primary = frames.first().locator("[data-approval-primary], [data-code-version-primary]").first();
                 if (await primary.count()) {
@@ -216,7 +204,7 @@ for (const theme of ["light", "dark"])
 
 for (const theme of ["light", "dark"])
   for (const width of [1440, 390]) {
-    test(`a real capability answer keeps the card and following content at ${width}px in ${theme}`, async () => {
+    test(`a real capability answer keeps the card while it runs, and its receipt is compact at once at ${width}px in ${theme}`, async () => {
       const page = await browser.newPage({ viewport: { width, height: width === 390 ? 780 : 900 }, reducedMotion: "reduce" });
       try {
         await page.goto(`${assets.url.origin}/?${new URLSearchParams({ family: "capability", state: "open", theme })}`);
@@ -240,7 +228,16 @@ for (const theme of ["light", "dark"])
         expect(await boxes()).toEqual(before);
         await page.evaluate(() => (window as unknown as { approvalParity: { show(state: string): void } }).approvalParity.show("done"));
         await settled(page);
-        expect(await boxes()).toEqual(before);
+        // The person's own answer is final: the phone's card takes its content's height, and the next section moves up by it.
+        const [card, following] = await boxes();
+        const given = before[0]!.height - card!.height;
+        if (width === 1440) expect(given).toBe(0);
+        else expect(given).toBeGreaterThan(40);
+        expect({ ...card!, height: 0 }).toEqual({ ...before[0]!, height: 0 });
+        expect({ ...following!, y: 0 }).toEqual({ ...before[1]!, y: 0 });
+        expect(before[1]!.y - following!.y).toBeCloseTo(given, 1);
+        // The focus stays on the receipt, never on the page.
+        expect(await frame.evaluate((node) => node.contains(document.activeElement))).toBe(true);
         if (shots) await page.screenshot({ path: resolve(shots, `transition-after-${theme}-${width}.png`) });
       } finally {
         await page.close();

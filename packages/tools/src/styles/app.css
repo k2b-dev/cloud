@@ -1,20 +1,12 @@
 /* Scoped scan: only this app's own .ts/.tsx. Cloud-lib classes (UI components,
    layout primitives, etc.) come in via global.css. Apps must NEVER scan each
    other's source. */
-@import "./speedtest.css";
+@import "./document-markdown.port.css";
+@import "./webhook-tester.port.css";
+@import "@k2b/speedtest/pane.css";
 @import "tailwindcss/utilities.css" layer(utilities);
 @source "../**/*.{ts,tsx}";
 @custom-variant dark (&:where(.dark, .dark *));
-
-.tools-tool-header {
-  padding-block: 0.125rem;
-}
-
-/* The box; the chip and the app ink come from `k2b-icon-tile` and `app-accent-text` on the same element. */
-.tools-tool-icon {
-  width: 2rem;
-  height: 2rem;
-}
 
 .tools-image-converter-export .k2b-split-button {
   width: 100%;
@@ -92,3 +84,10 @@
 }
 
 /* Speedtest: reserved measurement, feedback and terminal slots in every state. */
+
+/* Buttons a Tools drawing makes itself (picture tiles, swatches) inside a v2 Canvas: the keyboard sees where it is,
+   in v2's focus colour. k2b-ui gap: no v2 picture tile or swatch yet. */
+[data-k2-canvas] [data-tools-tile]:focus-visible {
+  outline: 2px solid var(--k2b-focus-ring, var(--k2b-action));
+  outline-offset: 2px;
+}

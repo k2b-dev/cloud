@@ -18,6 +18,7 @@ import { ConflictError, RetentionGapError } from "@k2b/sync";
 import type { TransactionSQL } from "bun";
 import * as Y from "yjs";
 import { markNoteUpdated, publishNoteCreated } from "../app-events";
+import { coverOf, type NoteCover } from "../lib/note-appearance";
 import { mayDeleteOrLockNotes, NOTE_DELETE_ADMIN_ONLY, NOTE_DELETE_PERMISSIONS, NOTE_LOCK_ADMIN_ONLY } from "../lib/note-delete-permission";
 import {
   applyNoteEdits,
@@ -75,6 +76,10 @@ export type Note = {
   createdAt: string;
   updatedAt: string;
   lockedAt: string | null;
+  /** The note's symbol (`emoji:…` or `ti:…`, lib/note-appearance.ts), or none. */
+  icon?: string | null;
+  /** The note's cover; an image whose attachment is gone reads as none. */
+  cover?: NoteCover | null;
 };
 
 export type NoteWithContent = Note & {
@@ -150,6 +155,9 @@ type DbNote = {
   updated_at: Date;
   has_children?: boolean;
   locked_at: Date | null;
+  icon?: string | null;
+  cover_kind?: string | null;
+  cover_value?: string | null;
 };
 
 type DbYjsState = {
@@ -214,7 +222,19 @@ const mapToNote = (row: DbNote): Note => ({
   createdAt: row.created_at.toISOString(),
   updatedAt: row.updated_at.toISOString(),
   lockedAt: row.locked_at?.toISOString() ?? null,
+  icon: row.icon ?? null,
+  cover: coverOf(row.cover_kind, row.cover_value),
 });
+
+/**
+ * The note's look beside its other columns (alias `n`), in the statement that reads the note anyway: a cover image whose
+ * attachment is gone reads as no cover, so a deleted attachment never leaves a broken band.
+ */
+export const noteLook = () => sql`n.icon,
+  CASE WHEN n.cover_kind = 'image' AND NOT EXISTS (
+    SELECT 1 FROM notebooks.attachments cover WHERE cover.notebook_id = n.notebook_id AND cover.short_id = n.cover_value
+  ) THEN NULL ELSE n.cover_kind END AS cover_kind,
+  n.cover_value`;
 
 /**
  * Extends `mapToNote` by serializing the optional Yjs snapshot buffer as base64.
@@ -427,7 +447,7 @@ export const lock = async (params: {
       AND nb.id = n.notebook_id
       AND nb.note_delete_permission = ANY(${toPgTextArray(allowedRules)}::text[])
     RETURNING n.id, n.short_id, n.notebook_id, n.parent_id, n.title, n.position,
-              n.yjs_history_incomplete, n.yjs_snapshot_at, n.content_md, n.created_by, n.created_at, n.updated_at, n.locked_at
+              n.yjs_history_incomplete, n.yjs_snapshot_at, n.content_md, n.created_by, n.created_at, n.updated_at, n.locked_at, n.icon, n.cover_kind, n.cover_value
   `;
     if (row) {
       await markNoteUpdated(tx, row.id);
@@ -448,6 +468,46 @@ export const lock = async (params: {
     ok: true,
     data: note,
   };
+};
+
+/** A change of a note's look: an absent field stays, `null` clears it. */
+export type NoteAppearanceChange = { icon?: string | null; cover?: NoteCover | null };
+
+/**
+ * Set a note's symbol and cover. A locked note keeps its look, as it keeps its text. A cover image must be an image
+ * attachment of the note's notebook; the check runs in the same statement as the write. Open pages learn the change
+ * through the note's workspace event, which names it (`appearance`), so they read the note again only then.
+ */
+export const setAppearance = async (params: { id: string; change: NoteAppearanceChange }): Promise<MutationResult<Note>> => {
+  const { icon, cover } = params.change;
+  const setsIcon = icon !== undefined;
+  const setsCover = cover !== undefined;
+  const coverImage = cover?.kind === "image" ? cover.value : null;
+  const row = await workspaceTransaction(async (tx) => {
+    const [updated] = await tx<DbNote[]>`
+      UPDATE notebooks.notes n
+      SET icon = CASE WHEN ${setsIcon} THEN ${icon ?? null}::text ELSE n.icon END,
+          cover_kind = CASE WHEN ${setsCover} THEN ${cover?.kind ?? null}::text ELSE n.cover_kind END,
+          cover_value = CASE WHEN ${setsCover} THEN ${cover?.value ?? null}::text ELSE n.cover_value END
+      WHERE n.id = ${params.id}::uuid
+        AND n.locked_at IS NULL
+        AND (${coverImage}::text IS NULL OR EXISTS (
+          SELECT 1 FROM notebooks.attachments a
+          WHERE a.notebook_id = n.notebook_id AND a.short_id = ${coverImage}::text AND a.kind = 'image'
+        ))
+      RETURNING n.id, n.short_id, n.notebook_id, n.parent_id, n.title, n.position,
+                n.yjs_history_incomplete, n.yjs_snapshot_at, n.content_md, n.created_by, n.created_at, n.updated_at, n.locked_at,
+                n.icon, n.cover_kind, n.cover_value,
+                EXISTS(SELECT 1 FROM notebooks.notes c WHERE c.parent_id = n.id) AS has_children
+    `;
+    if (updated) await noteUpdated({ ...mapToNote(updated), appearance: true }, tx);
+    return updated;
+  });
+  if (row) return { ok: true, data: mapToNote(row) };
+  const current = await get({ id: params.id });
+  if (!current) return { ok: false, error: "Note not found", status: 404 };
+  if (current.lockedAt) return { ok: false, error: "Cannot modify locked note", status: 403 };
+  return { ok: false, error: "Cover image not found", status: 400 };
 };
 
 // ==========================
@@ -526,7 +586,7 @@ export const list = async (params: { notebookId: string }): Promise<Note[]> => {
   const rows = await sql<DbNote[]>`
     SELECT
       n.id, n.short_id, n.notebook_id, n.parent_id, n.title, n.position,
-      n.yjs_history_incomplete, n.yjs_snapshot_at, n.content_md, n.created_by, n.created_at, n.updated_at, n.locked_at,
+      n.yjs_history_incomplete, n.yjs_snapshot_at, n.content_md, n.created_by, n.created_at, n.updated_at, n.locked_at, ${noteLook()},
       EXISTS(SELECT 1 FROM notebooks.notes c WHERE c.parent_id = n.id) as has_children
     FROM notebooks.notes n
     WHERE n.notebook_id = ${params.notebookId}::uuid
@@ -542,7 +602,7 @@ export const readBatchQuery = (params: { notebookId: string; after?: string; inc
       SELECT n.id, n.short_id, n.notebook_id, n.parent_id, n.title, n.position,
         n.yjs_history_incomplete, n.yjs_snapshot_at,
         ${params.includeContent === false ? sql`NULL::text` : sql`n.content_md`} AS content_md,
-        n.created_by, n.created_at, n.updated_at, n.locked_at
+        n.created_by, n.created_at, n.updated_at, n.locked_at, ${noteLook()}
       FROM notebooks.notes n
       WHERE n.notebook_id = ${params.notebookId}::uuid
         AND ${params.after ? sql`n.id > ${params.after}::uuid` : sql`true`}
@@ -588,7 +648,7 @@ export const listPageQuery = (params: NoteListParams) => {
   return sql<DbNote[]>`
     WITH page AS MATERIALIZED (
       SELECT n.id, n.short_id, n.notebook_id, n.parent_id, n.title, n.position,
-        n.yjs_history_incomplete, n.yjs_snapshot_at, n.content_md, n.created_by, n.created_at, n.updated_at, n.locked_at,
+        n.yjs_history_incomplete, n.yjs_snapshot_at, n.content_md, n.created_by, n.created_at, n.updated_at, n.locked_at, ${noteLook()},
         ${query ? sql`CASE WHEN n.title ILIKE ${`%${query}%`} THEN 0 ELSE 1 END` : sql`0`} AS title_rank
       FROM notebooks.notes n WHERE ${listCondition(params)}
       ORDER BY title_rank, n.position ASC, n.updated_at DESC, n.id DESC
@@ -690,7 +750,7 @@ export const get = async (params: { id: string }): Promise<Note | null> => {
   const [row] = await sql<DbNote[]>`
     SELECT
       n.id, n.short_id, n.notebook_id, n.parent_id, n.title, n.position,
-      n.yjs_history_incomplete, n.yjs_snapshot_at, n.content_md, n.created_by, n.created_at, n.updated_at, n.locked_at,
+      n.yjs_history_incomplete, n.yjs_snapshot_at, n.content_md, n.created_by, n.created_at, n.updated_at, n.locked_at, ${noteLook()},
       EXISTS(SELECT 1 FROM notebooks.notes c WHERE c.parent_id = n.id) as has_children
     FROM notebooks.notes n
     WHERE n.id = ${params.id}::uuid
@@ -704,7 +764,7 @@ export const getByShortId = async (params: { shortId: string }): Promise<Note | 
   const [row] = await sql<DbNote[]>`
     SELECT
       n.id, n.short_id, n.notebook_id, n.parent_id, n.title, n.position,
-      n.yjs_history_incomplete, n.yjs_snapshot_at, n.content_md, n.created_by, n.created_at, n.updated_at, n.locked_at,
+      n.yjs_history_incomplete, n.yjs_snapshot_at, n.content_md, n.created_by, n.created_at, n.updated_at, n.locked_at, ${noteLook()},
       EXISTS(SELECT 1 FROM notebooks.notes c WHERE c.parent_id = n.id) as has_children
     FROM notebooks.notes n
     WHERE n.short_id = ${params.shortId}
@@ -777,7 +837,7 @@ const getWithContentRow = async (id: string): Promise<(DbNote & { yjs_restore_re
     SELECT
       n.id, n.short_id, n.notebook_id, n.parent_id, n.title, n.position,
       n.yjs_snapshot, n.yjs_restore_revision::text, n.yjs_stream_cursor, n.yjs_history_incomplete, n.yjs_snapshot_at,
-      n.content_md, n.created_by, n.created_at, n.updated_at, n.locked_at,
+      n.content_md, n.created_by, n.created_at, n.updated_at, n.locked_at, ${noteLook()},
       EXISTS(SELECT 1 FROM notebooks.notes c WHERE c.parent_id = n.id) as has_children
     FROM notebooks.notes n
     WHERE n.id = ${id}::uuid
@@ -868,7 +928,7 @@ export const getWithContentByShortId = async (params: { shortId: string }): Prom
   const [row] = await sql<(DbNote & { yjs_restore_revision: string })[]>`
     SELECT
       n.id, n.short_id, n.notebook_id, n.parent_id, n.title, n.position,
-      n.yjs_snapshot, n.yjs_restore_revision::text, n.yjs_history_incomplete, n.yjs_snapshot_at, n.content_md, n.created_by, n.created_at, n.updated_at, n.locked_at,
+      n.yjs_snapshot, n.yjs_restore_revision::text, n.yjs_history_incomplete, n.yjs_snapshot_at, n.content_md, n.created_by, n.created_at, n.updated_at, n.locked_at, ${noteLook()},
       EXISTS(SELECT 1 FROM notebooks.notes c WHERE c.parent_id = n.id) as has_children
     FROM notebooks.notes n
     WHERE n.short_id = ${params.shortId}
@@ -937,7 +997,7 @@ export const create = async (params: {
         ${creatorId}::uuid
       )
       RETURNING id, short_id, notebook_id, parent_id, title, position,
-                yjs_history_incomplete, yjs_snapshot_at, content_md, created_by, created_at, updated_at, locked_at
+                yjs_history_incomplete, yjs_snapshot_at, content_md, created_by, created_at, updated_at, locked_at, icon, cover_kind, cover_value
     `;
 
       if (row && placement) {
@@ -2325,6 +2385,30 @@ const versionMarkdown = (version: { contentMd: string | null; yjsSnapshot: Uint8
   }
 };
 
+/**
+ * The text of the newest saved version of a note from before `before`, or null when the note has none that old. The
+ * details compare it with the current text heading by heading ("changed since yesterday"), once when they open. One
+ * statement on `idx_note_versions_note (note_id, created_at DESC)`; the snapshot comes along only for a version saved
+ * without its Markdown.
+ */
+export const getLatestVersionBefore = async (params: {
+  noteId: string;
+  before: Date;
+}): Promise<{ createdAt: string; contentMd: string } | null> => {
+  const [row] = await sql<{ created_at: Date; content_md: string | null; yjs_snapshot: Buffer | null }[]>`
+    SELECT created_at, content_md, CASE WHEN content_md IS NULL THEN yjs_snapshot END AS yjs_snapshot
+    FROM notebooks.note_versions
+    WHERE note_id = ${params.noteId}::uuid AND created_at < ${params.before.toISOString()}::timestamptz
+    ORDER BY created_at DESC, id DESC
+    LIMIT 1
+  `;
+  if (!row) return null;
+  return {
+    createdAt: row.created_at.toISOString(),
+    contentMd: versionMarkdown({ contentMd: row.content_md, yjsSnapshot: new Uint8Array(row.yjs_snapshot ?? []) }),
+  };
+};
+
 const restoreInPlaceLocked = async (params: {
   noteId: string;
   versionId: string;
@@ -2417,6 +2501,11 @@ const restoreInPlaceLocked = async (params: {
  * The lock lives in Sync, not in Postgres, so a waiting restore holds no database connection.
  */
 const noteRestoreLocks = lazySync((sync) => sync.mutex({ id: "notebooks:note-restore", ttlMs: 60_000 }));
+
+/** Prepare the restore lock before the application accepts its first restore. */
+export const prepareNoteRestoreLocks = async (): Promise<void> => {
+  await noteRestoreLocks().ready();
+};
 
 export const restoreInPlace = async (params: {
   noteId: string;

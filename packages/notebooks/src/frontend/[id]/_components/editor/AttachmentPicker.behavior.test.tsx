@@ -29,7 +29,7 @@ const waitFor = async (condition: () => boolean, label: string) => {
   throw new Error(`Timed out waiting for ${label}`);
 };
 
-domTest("the attach dialog's dropzone chooses through the shared chooser and uploads what was chosen", async () => {
+domTest("the attach dialog's place to drop files chooses through the shared chooser and uploads what was chosen", async () => {
   const dom = createDomTestHarness();
   const uploads: string[] = [];
   const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
@@ -59,8 +59,9 @@ domTest("the attach dialog's dropzone chooses through the shared chooser and upl
   const { openAttachmentPicker } = await import("./AttachmentPicker");
   try {
     const closed = openAttachmentPicker("Book01", "en");
-    await waitFor(() => Boolean(dom.document.querySelector(".k2b-dropzone")), "the attach dialog");
-    const zone = () => dom.document.querySelector<HTMLButtonElement>(".k2b-dropzone")!;
+    await waitFor(() => Boolean(dom.document.querySelector(".k2-file-drop")), "the attach dialog");
+    // its one button: "Choose files", which asks the shared chooser in place of the device's dialog
+    const zone = () => dom.document.querySelector<HTMLButtonElement>(".k2-file-drop .k2-btn")!;
 
     // Cancelling the chooser keeps the dialog open and uploads nothing.
     nextChoice = [];
@@ -78,6 +79,8 @@ domTest("the attach dialog's dropzone chooses through the shared chooser and upl
   } finally {
     window.removeEventListener(EDITOR_INSERT_ATTACHMENT_EVENT, onInsert);
     fetchSpy.mockRestore();
+    // the v2 dialog leaves with its closing timers
+    await dom.settlePopupTimers();
     dom.cleanup();
   }
 });

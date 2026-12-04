@@ -670,12 +670,15 @@ describe("Files history in the workspace", () => {
     pending("restore").resolve(Response.json({ code: "forbidden", message: "You may not write to Kunden." }, { status: 403 }));
     await flush();
     expect(main().querySelector('[role="alert"]')?.textContent).toContain("You may not write to Kunden.");
-    // The trash of the storage the server named stays one step away.
-    button(main(), "Show in trash")!.click();
-    await flush();
-    pending("bases").resolve(Response.json(bases));
-    await flush();
-    expect(dom.window.location.search).toBe(`?base=${encodeURIComponent(home.id)}&view=trash`);
+    // The trash of the storage the server named stays one step away: its page of its own on UI v2.
+    const assign = spyOn(dom.window.location, "assign").mockImplementation(() => {});
+    try {
+      button(main(), "Show in trash")!.click();
+      await flush();
+      expect(assign).toHaveBeenCalledWith(`/app/filesv2?base=${encodeURIComponent(home.id)}&view=trash`);
+    } finally {
+      assign.mockRestore();
+    }
   });
 
   test("an overwrite that produced the current revision restores the newest retained version with the existing endpoint", async () => {

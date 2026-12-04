@@ -18,6 +18,7 @@ import {
   slotComponent,
   usePrimitive,
 } from "./adapter";
+import { type CoreBehaviorMessages, useCoreBehaviorMessages } from "./core-messages";
 import { type BehaviorMessages, useBehaviorMessages } from "./messages";
 
 /** What core announces about a list: results after a search, or a value taken out (a chip). */
@@ -25,12 +26,12 @@ type ListChange = { type: "results"; count: number; loading: boolean } | { type:
 
 /** Core's own list announcements are English only ("3 results"); these come from the render locale. */
 const listAnnouncement =
-  (t: () => BehaviorMessages) =>
+  (t: () => BehaviorMessages, core: () => CoreBehaviorMessages) =>
   (change: ListChange): string =>
     change.type === "removed"
       ? t().listRemoved({ label: change.label })
       : change.loading
-        ? t().loading
+        ? core().loading
         : change.count
           ? t().listResults({ count: change.count })
           : t().listEmpty;
@@ -42,7 +43,8 @@ type ChoiceOptions<Value> = {
   items: ChoiceItem[];
   value?: Value;
   defaultValue?: Value;
-  onValueChange?: (value: Value) => void;
+  /** `details.reason` says why: `item-press` is a press or Enter on an option. */
+  onValueChange?: (value: Value, details?: { reason: string }) => void;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   disabled?: boolean;
@@ -145,7 +147,7 @@ const valueComponent =
 
 /** A select: one value, or several with `multiple`. */
 export function useSelect(options: () => SelectOptions | MultiSelectOptions): SelectParts {
-  const announcement = listAnnouncement(useBehaviorMessages());
+  const announcement = listAnnouncement(useBehaviorMessages(), useCoreBehaviorMessages());
   const handle = usePrimitive(selectPrimitive, () => ({ ...options(), announcement }));
   prepareLabels(handle);
   return {
@@ -173,14 +175,19 @@ export type ComboboxParts = SelectParts & {
 /** A combobox: a search field that filters its list. Several values show as chips. */
 export function useCombobox(
   options: () => (SelectOptions | MultiSelectOptions) & {
-    onQueryChange?: (query: string) => void;
+    /** The typed text wants to change; `reason` says why: typing (`input-change`), a choice, or a closing list. */
+    onQueryChange?: (query: string, details: { reason: string }) => void;
     /** Text that matches no item becomes a value on Enter (with `multiple`, a new chip): the value is the text. */
     allowCustomValue?: boolean;
     /** Core never empties the typed text by itself (leaving the field, a press outside): its owner does. */
     keepQuery?: boolean;
+    /** `false`: the items are the matches already (an app's search), core keeps every one. */
+    filter?: false;
+    /** Matches on their way or failed: the list is `aria-busy` while loading, and the announcement says so. */
+    status?: "idle" | "loading" | "error";
   },
 ): ComboboxParts {
-  const announcement = listAnnouncement(useBehaviorMessages());
+  const announcement = listAnnouncement(useBehaviorMessages(), useCoreBehaviorMessages());
   const handle = usePrimitive(comboboxPrimitive, () => ({ ...options(), announcement }));
   prepareLabels(handle);
   // Chips are a feature core adds to an instance on demand, as `@ui-sdk/solid` does when it renders them.

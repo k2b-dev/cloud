@@ -42,7 +42,6 @@ import { createMailEventsFeed, MailEventsFeed } from "./_components/MailEventsFe
 import { MAIL_LIST_MIN, MAIL_READER_MIN, MailListHandle, MailListShareStyle, mailListPercent } from "./_components/MailListHandle";
 import MailScheduledView from "./_components/MailScheduledView";
 import { observeMailUserPreferences, readMailUserPreferences, writeMailUserPreferences } from "./_components/MailSettingsStore";
-import type { MailSidebarMailbox, MailSidebarOpenMailbox } from "./_components/MailSidebar";
 import { MailboxViewTabs, MailSearchFilter } from "./_components/MailWorkspaceHead";
 import { MailSearchInput } from "./_components/MailWorkspaceSearch";
 import { createMailActionOutcomes, type MailActionCommand, type MailActionFailureReport } from "./_components/mail-action-outcomes";
@@ -143,7 +142,9 @@ import {
   requireMailWorkspaceRefresh,
 } from "./_components/mail-workspace-refresh";
 import { createMailboxSearch } from "./_components/mailbox-search";
+import type { MailDraftReaderData } from "./_components/v2/MailDraftReaderV2";
 import { automationLogHref } from "./automation-log-href";
+import type { MailSidebarMailbox, MailSidebarOpenMailbox } from "./mail-sidebar-types";
 import { mailWorkspaceMessages } from "./mail-workspace-messages";
 import { assertCursorProgress } from "./pagination";
 
@@ -204,6 +205,8 @@ export type MailWorkspaceProps = {
   };
   /** UI v2: New message's dialog over the mailbox, which `?compose=1` asks for, with what it starts from. */
   compose?: MailComposeIntentProps;
+  /** UI v2: the draft the address's `draftView` reads in the reader place, read on the server. */
+  openDraft?: MailDraftReaderData;
 };
 
 export type MailboxSession = Pick<MailWorkspaceProps, "data" | "requestPath" | "initialPreferences" | "initialUserPreferences">;
@@ -228,7 +231,7 @@ export type MailboxControllerProps = MailWorkspaceProps & {
 };
 
 /**
- * The parts of the presentation the controller reaches for focus and keys. v1 and the v2 pilot draw different
+ * The parts of the presentation the controller reaches for focus and keys. v1 and the v2 draw different
  * markup around the same controller, so each brings its own.
  */
 export type MailWorkspaceDom = {
@@ -3379,6 +3382,7 @@ export function MailboxComposeWindows(props: MailboxWorkspaceProps & { controlle
             identities={mailbox.data.identities}
             dateConfig={props.dateConfig}
             canAdmin={mailbox.canAdmin()}
+            canCreateMessage={!mailbox.assignedOnly()}
             mailboxRecipientSuggestions={!mailbox.assignedOnly()}
             calendarIntegrationAvailable={props.calendarIntegrationAvailable}
             liveDictation={props.liveDictation ?? false}
@@ -3899,7 +3903,7 @@ export function MailboxWorkspace(props: MailboxWorkspaceProps) {
 
 /**
  * The mailboxes of one page: the committed session, the controls of its controller, and the switch to another
- * mailbox in place. Mail's v1 island and the v2 pilot's island share it; only their drawing differs.
+ * mailbox in place. Mail's v1 island and the v2's island share it; only their drawing differs.
  */
 export function createMailboxSessions(props: MailWorkspaceProps) {
   const locale = useLocale();

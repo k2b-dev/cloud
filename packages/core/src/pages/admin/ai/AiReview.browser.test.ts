@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import { measureV2Layout } from "@k2b/ui/v2/testing";
+import { measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
 import type { Browser, Locator, Page, Route } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../../../ui/test/browser";
 import { aiAreaBrowserFixture } from "./AiArea.browser-fixture";
@@ -72,6 +72,20 @@ beforeEach(async () => {
 afterAll(async () => {
   await browser?.close();
   fixture?.close();
+});
+
+test("a refused model test preserves the draft and reports the failure in the detail", async () => {
+  await page.route("**/api/admin/core/ai/providers/cortecs/test", (route) =>
+    json(route, { message: "The provider test is unavailable." }, 503),
+  );
+  await goto("sec=providers&p=cortecs&m=gpt-oss-120b");
+  const name = page.getByRole("textbox", { name: /^Display name/ });
+  await name.fill("Keep my draft");
+  await moreActions("Test");
+  await main().locator('[data-k2-part="Notice"]').getByText("The provider test is unavailable.", { exact: true }).waitFor();
+  expect(await name.inputValue()).toBe("Keep my draft");
+  expect(new URL(page.url()).searchParams.get("m")).toBe("gpt-oss-120b");
+  expect(errors).toEqual([]);
 });
 
 test("classes, providers and budgets keep the v2 rules at every width, with no loader in the first picture", async () => {
@@ -765,6 +779,95 @@ test("budgets lead with the cost of 30 days, and the switch in the head turns ev
   expect((await write).postDataJSON()).toEqual(expect.objectContaining({ enabled: false, revision: 4 }));
 });
 
+for (const state of ["normal", "brake-unavailable"]) {
+  test(`the brake retries a failed read without losing ${state === "normal" ? "its retained facts and strip" : "its loading facts shape"}`, async () => {
+    let reads = 0;
+    let release = async () => {};
+    let started = () => {};
+    const requested = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    await page.route("**/api/admin/core/ai-quotas/background", (route) => {
+      reads += 1;
+      if (reads === 1) return json(route, { message: "unavailable" }, 503);
+      release = () => json(route, { used: 12.4, reserved: 0, unknown: 0, stoppedAt: null });
+      started();
+    });
+    try {
+      await goto(`sec=budgets&rule=brake&state=${state}`);
+      const section = main()
+        .locator('[data-k2-part="Section"]')
+        .filter({ has: page.getByText("Last 24 hours", { exact: true }) });
+      const facts = section.locator('[data-k2-part="Facts"]');
+      const text = state === "normal" ? await facts.innerText() : "";
+      if (state === "normal") await section.getByRole("button", { name: "Refresh", exact: true }).click();
+      else await section.locator('[data-k2-part="Failed"]').getByRole("button").click();
+      const error = section.locator(state === "normal" ? '[data-k2-part="Notice"]' : '[data-k2-part="Failed"]');
+      await error.waitFor();
+      const retained = await error.elementHandle();
+      await settled(page);
+      const height = (await error.boundingBox())!.height;
+      const retry = error.getByRole("button");
+      await retry.focus();
+      await retry.press("Enter");
+      await requested;
+      if (state === "normal") {
+        await retry.press("Enter");
+        await settled(page);
+        expect(await retry.isEnabled()).toBe(true);
+        expect(await retry.evaluate((element) => element === document.activeElement)).toBe(true);
+        expect(reads).toBe(2);
+        expect((await error.boundingBox())!.height).toBe(height);
+        expect(await retained!.evaluate((element) => element.isConnected)).toBe(true);
+        expect(await facts.innerText()).toBe(text);
+      } else {
+        await section.locator('[data-k2-part="Facts"][aria-busy="true"]').waitFor();
+        expect(await facts.locator("dt").count()).toBe(3);
+      }
+      await release();
+      release = async () => {};
+      await section.locator('[data-k2-part="Facts"]:not([aria-busy])').waitFor();
+      expect(reads).toBe(2);
+    } finally {
+      await release();
+      await page.unroute("**/api/admin/core/ai-quotas/background");
+    }
+  });
+}
+
+test("the brake keeps SSR success and failure until requested, then loads in its three Facts rows", async () => {
+  for (const width of [1440, 390])
+    for (const state of ["normal", "brake-unavailable"]) {
+      let reads = 0;
+      let release = async () => {};
+      await page.route("**/api/admin/core/ai-quotas/background", (route) => {
+        reads += 1;
+        release = () => json(route, { used: 12.4, reserved: 0, unknown: 0, stoppedAt: null });
+      });
+      try {
+        await goto(`sec=budgets&rule=brake&state=${state}`, width);
+        await settled(page);
+        expect(reads).toBe(0);
+        const section = main()
+          .locator('[data-k2-part="Section"]')
+          .filter({ has: page.getByText("Last 24 hours", { exact: true }) });
+        const facts = section.locator('[data-k2-part="Facts"]');
+        const before = state === "normal" ? (await facts.boundingBox())!.height : undefined;
+        if (state === "normal") await section.getByRole("button", { name: "Refresh", exact: true }).click();
+        else await section.locator('[data-k2-part="Failed"]').getByRole("button").click();
+        await section.locator('[data-k2-part="Facts"][aria-busy="true"]').waitFor();
+        expect(reads).toBe(1);
+        expect(await facts.locator("dt").count()).toBe(3);
+        if (before !== undefined) expect(Math.abs((await facts.boundingBox())!.height - before)).toBeLessThanOrEqual(1);
+        await release();
+        await section.locator('[data-k2-part="Facts"]:not([aria-busy])').waitFor();
+      } finally {
+        await page.unroute("**/api/admin/core/ai-quotas/background");
+      }
+    }
+  expect(errors).toEqual([]);
+});
+
 for (const status of [403, 409, 500])
   test(`releasing the background brake names why HTTP ${status} refused it`, async () => {
     await page.route("**/api/admin/core/ai-quotas/background/release", (route) => json(route, { message: "test" }, status));
@@ -788,5 +891,85 @@ test("a new rule offers only priced active chat models, and a rule whose model l
   expect(await main().getByRole("combobox").first().innerText()).toContain("removed-model");
   await main().getByRole("spinbutton").first().fill("12");
   expect(await button("Save").first().isDisabled()).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+for (const area of ["budget", "model"] as const)
+  test(`the person picker of a ${area} adds what was picked, and a name nobody has never offers everyone instead`, async () => {
+    const ada = "77777777-7777-4777-8777-777777777772";
+    await page.route("**/api/accounts/entities?**", (route) =>
+      json(route, {
+        items:
+          new URL(route.request().url()).searchParams.get("search") === "Ada"
+            ? [{ kind: "user", user: { id: ada, uid: "ada", displayName: "Ada Renz", mail: "ada.renz@example.org", avatarHash: null } }]
+            : [],
+      }),
+    );
+    const model = catalog.models.find((entry) => entry.id === "mistral-small")!;
+    await goto(area === "budget" ? "sec=budgets&rule=claude" : `sec=providers&p=cortecs&m=${model.id}&state=modeldraft`);
+    await button("Add person or group").last().click();
+    const search = page.getByRole("searchbox", { name: "Search Add person or group", exact: true });
+    // "Everyone signed in" is on offer while nothing is typed, so the empty result below is the search's answer.
+    await page.getByRole("option").first().waitFor();
+    await search.fill("zzz");
+    await page.getByRole("option").first().waitFor({ state: "hidden" });
+    await search.fill("Ada");
+    await page.getByRole("option", { name: /Ada Renz/ }).waitFor();
+    expect(await visibleCount(page.getByRole("option"))).toBe(1);
+    await page.getByRole("option", { name: /Ada Renz/ }).click();
+    await search.waitFor({ state: "hidden" });
+    await main().getByText("Ada Renz", { exact: true }).first().waitFor();
+    const write = page.waitForRequest(
+      (request) =>
+        request.method() !== "GET" &&
+        request.url().includes(area === "budget" ? "/api/admin/core/ai-quotas" : `/api/admin/core/ai/models/${model.id}`),
+    );
+    await save();
+    const body = JSON.stringify((await write).postDataJSON());
+    expect(body).toContain(ada);
+    if (area === "budget") expect(body).toContain('"limit":10');
+    expect(errors).toEqual([]);
+  });
+
+test("the person picker is a single choice: moving or extending the highlight adds nobody, Enter adds the highlighted one", async () => {
+  const person = (id: string, uid: string, displayName: string) => ({
+    kind: "user",
+    user: { id, uid, displayName, mail: `${uid}@example.org`, avatarHash: null },
+  });
+  await page.route("**/api/accounts/entities?**", (route) =>
+    json(route, {
+      items: [
+        person("77777777-7777-4777-8777-777777777772", "ada", "Ada Renz"),
+        person("77777777-7777-4777-8777-777777777773", "adam", "Adam Berg"),
+      ],
+    }),
+  );
+  await goto("sec=budgets&rule=claude");
+  await button("Add person or group").last().click();
+  const search = page.getByRole("searchbox", { name: "Search Add person or group", exact: true });
+  await search.fill("Ad");
+  await page.getByRole("option", { name: /Adam Berg/ }).waitFor();
+  const list = page.getByRole("listbox", { name: "Add person or group" });
+  expect(await list.getAttribute("aria-multiselectable")).not.toBe("true");
+  // no box to tick before a value: one value is chosen, not several
+  expect(await list.locator(".k2-check").count()).toBe(0);
+  await search.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Shift+ArrowDown");
+  await page.keyboard.press("Shift+ArrowUp");
+  // the search stays open and the rule holds only its group: nothing was added by moving
+  await search.waitFor({ state: "visible" });
+  expect(await main().getByText("Ada Renz", { exact: true }).count()).toBe(0);
+  expect(await main().getByText("Adam Berg", { exact: true }).count()).toBe(0);
+  const highlighted = await page.evaluate(() => document.activeElement?.textContent ?? "");
+  await page.keyboard.press("Enter");
+  await search.waitFor({ state: "hidden" });
+  const added = highlighted.includes("Adam Berg") ? "Adam Berg" : "Ada Renz";
+  await main().getByText(added, { exact: true }).first().waitFor();
+  expect(
+    await main()
+      .getByText(added === "Ada Renz" ? "Adam Berg" : "Ada Renz", { exact: true })
+      .count(),
+  ).toBe(0);
   expect(errors).toEqual([]);
 });
