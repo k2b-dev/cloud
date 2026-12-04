@@ -19,45 +19,69 @@ const isVendorAny = (node: Node): node is Pseudo => selectorParser.isPseudo(node
 const isSelectorList = (node: Node): node is Pseudo =>
   selectorParser.isPseudo(node) && /^:(?:is|where|-webkit-any|-moz-any)$/i.test(node.value);
 // Pseudo-classes without arguments that Safari 16.4, Chrome 111 and Firefox 128 all read, checked against MDN's browser
-// compatibility data. A vendor copy goes only where its `any()` holds nothing else (see `simple`).
-const SIMPLE_PSEUDO_CLASSES = new Set(
-  "hover focus focus-visible focus-within active visited link disabled enabled checked indeterminate required optional invalid valid placeholder-shown read-only read-write first-child last-child only-child first-of-type last-of-type only-of-type empty root target"
-    .split(" ")
-    .map((name) => `:${name}`),
-);
+// compatibility data.
+const SIMPLE_PSEUDO_CLASSES =
+  "hover focus focus-visible focus-within active visited link disabled enabled checked indeterminate required optional invalid valid placeholder-shown read-only read-write first-child last-child only-child first-of-type last-of-type only-of-type empty root target";
 
 const isNot = (node: Node): node is Pseudo => selectorParser.isPseudo(node) && /^:not$/i.test(node.value);
-// An attribute selector as written, in full: an identifier, optionally a CSS 3 match against an identifier or a string
-// without backslash, and optionally the modifier ` i`. No namespace, escape, comment or other modifier.
-// an ASCII identifier as CSS Syntax 3 reads one: `-1` or `1` unquoted is a number, so the browser drops the selector
-const NAME = "(?:--|-?[a-zA-Z_])[a-zA-Z0-9_-]*";
-const PLAIN_ATTRIBUTE = new RegExp(`^\\[${NAME}(?:[~|^$*]?=(?:${NAME}|"[^"\\\\]*"|'[^'\\\\]*')(?: i)?)?\\]$`);
 
-/** Whether a part of a vendor `any()` is surely read the same by every supported browser and by Blink's `:-webkit-any()`,
- * which takes compound selectors only: a type, class, ID or `*` without namespace, an attribute written as
- * {@link PLAIN_ATTRIBUTE} allows, the pseudo-classes above, `:lang()` of one plain language
- * code, and `:is()`, `:where()` or `:not()` of compound selectors of the same. Anything else (a combinator, `:has()`,
- * `:nth-child()`, `:dir()`, `:open`, a namespace, an empty argument, a pseudo-element, the unknown) keeps the vendor copy:
- * `:is()` forgives an argument a browser cannot read and drops it, so it could weigh less or match otherwise. */
-const simple = (node: Node): boolean => {
-  if (node.type === "pseudo") {
-    const name = node.value.toLowerCase();
-    if (/^:(?:is|where|not|-webkit-any|-moz-any)$/.test(name))
-      return node.nodes.length > 0 && node.nodes.every((argument) => argument.type === "selector" && compound(argument));
-    if (name === ":lang") return node.nodes.length === 1 && /^[a-z]{2,3}$/i.test(String(node.nodes[0]).trim());
-    return SIMPLE_PSEUDO_CLASSES.has(name) && node.nodes.length === 0;
+// The written form a vendor copy may go for, read on the selector's text and not on the parser's tree, so nothing the
+// parser keeps silently (an escape, a comment, a modifier) passes: a list of compound selectors, each an optional type
+// or `*` and then classes, IDs, attributes, the pseudo-classes above, `:lang()` of one language code, and `:is()`,
+// `:where()` or `:not()` of such a list. Identifiers are ASCII as CSS Syntax 3 reads them (`1a` or `-1` is none);
+// whitespace stands only around a comma. Blink reads only compound selectors inside `:-webkit-any()`, and a browser
+// drops an argument of the forgiving `:is()` it cannot read, so anything else keeps the vendor copy.
+const IDENT = "(?:--|-?[a-zA-Z_])[a-zA-Z0-9_-]*";
+const HEAD = /^(?:-?[a-zA-Z_][a-zA-Z0-9_-]*|\*)/;
+const PART = new RegExp(
+  [
+    `\\.${IDENT}`,
+    `#${IDENT}`,
+    `\\[${IDENT}(?:[~|^$*]?=(?:${IDENT}|"[^"\\\\]*"|'[^'\\\\]*')(?: i)?)?\\]`,
+    `:(?:${SIMPLE_PSEUDO_CLASSES.split(" ").join("|")})(?![a-zA-Z0-9_(-])`,
+    ":lang\\([a-zA-Z]{2,3}\\)",
+  ]
+    .map((part) => `^${part}`)
+    .join("|"),
+);
+const LIST_PSEUDO = /^:(?:is|where|not)\(/;
+
+/** The end of the compound selector that starts at `start`, or -1 where none does. */
+const compoundEnd = (text: string, start: number): number => {
+  let at = start;
+  const head = HEAD.exec(text.slice(at));
+  if (head) at += head[0].length;
+  let parts = 0;
+  for (;;) {
+    const rest = text.slice(at);
+    const part = PART.exec(rest);
+    const list = part ? undefined : LIST_PSEUDO.exec(rest);
+    if (part) at += part[0].length;
+    else if (list) {
+      const end = listEnd(text, at + list[0].length);
+      if (end < 0 || text[end] !== ")") return -1;
+      at = end + 1;
+    } else break;
+    parts += 1;
   }
-  if (node.type === "class" || node.type === "id") return true;
-  // a namespace prefix (`ns|a`, `*|*`) is written with `|`; the type definitions leave it out for `*`
-  if (node.type === "tag" || node.type === "universal") return !String(node).includes("|");
-  if (node.type === "attribute") return PLAIN_ATTRIBUTE.test(String(node).trim());
-  return false;
+  return head || parts > 0 ? at : -1;
 };
 
-/** Whether a selector is one compound selector of {@link simple} parts. */
-const compound = (selector: Selector): boolean => selector.nodes.length > 0 && selector.nodes.every(simple);
+/** The end of the list of compound selectors that starts at `start`, or -1 where none does. */
+const listEnd = (text: string, start: number): number => {
+  let at = compoundEnd(text, start);
+  while (at >= 0) {
+    const comma = /^\s*,\s*/.exec(text.slice(at));
+    if (!comma) return at;
+    at = compoundEnd(text, at + comma[0].length);
+  }
+  return -1;
+};
 
-/** The specificity of a {@link simple} selector in its `:is()` form, where a vendor `any()` counts like `:is()`. */
+/** Whether the arguments of an `:is()` are written as a list that every supported browser reads in full. */
+const plainList = (text: string): boolean => listEnd(text, 0) === text.length;
+
+/** The specificity of a {@link plainList} selector in its `:is()` form, where a vendor `any()` counts like `:is()`. */
 const specificity = (selector: Selector): Specificity =>
   selector.nodes.reduce<Specificity>((total, node) => {
     if (node.type === "id") return add(total, [1, 0, 0]);
@@ -73,7 +97,7 @@ const specificity = (selector: Selector): Specificity =>
  * pseudo-classes are rewritten, never text in an attribute value or an escape; without one, or for a selector that
  * does not parse, there is no copy and the rule stays as written.
  * WebKit, Blink and Gecko count a vendor `any()` as one pseudo-class, `:is()` as its most specific argument. The
- * `:is()` copy is at least as specific as the vendor copy when every outermost vendor `any()` is {@link simple} and has
+ * `:is()` copy is at least as specific as the vendor copy when every outermost vendor `any()` is a {@link plainList} with
  * an argument as specific as a class. `:is(h2, h3)` has none: its vendor copy wins where a class rule competes. */
 const isCopy = (selector: string): { twin: string; redundant: boolean } | undefined => {
   let root: ReturnType<ReturnType<typeof selectorParser>["astSync"]>;
@@ -90,10 +114,11 @@ const isCopy = (selector: string): { twin: string; redundant: boolean } | undefi
   };
   root.each(visit);
   if (outermost.length === 0) return undefined;
-  for (const any of outermost) if (!simple(any) || compare(max(any.nodes.map(specificity)), PSEUDO_CLASS) < 0) redundant = false;
   root.walkPseudos((pseudo) => {
     if (isVendorAny(pseudo)) pseudo.value = ":is";
   });
+  for (const any of outermost)
+    if (!plainList(any.nodes.map(String).join(",")) || compare(max(any.nodes.map(specificity)), PSEUDO_CLASS) < 0) redundant = false;
   return { twin: root.toString(), redundant };
 };
 
