@@ -540,13 +540,20 @@ export const RowOpen = (props: {
     <Show
       when={props.href !== undefined}
       fallback={
-        <button type="button" class="k2-row-open" tabindex={props.rowFocus ? -1 : undefined} onClick={() => props.onOpen?.()}>
+        <button
+          type="button"
+          class="k2-row-open"
+          data-k2-slot="open"
+          tabindex={props.rowFocus ? -1 : undefined}
+          onClick={() => props.onOpen?.()}
+        >
           {props.children}
         </button>
       }
     >
       <Link
         class="k2-row-open"
+        data-k2-slot="open"
         href={props.href ?? ""}
         tabindex={props.rowFocus ? -1 : undefined}
         onNavigate={props.onNavigate}
@@ -691,6 +698,7 @@ export const Row = (incoming: RowProps) => {
             <button
               type="button"
               class="k2-row-open"
+              data-k2-slot="open"
               aria-labelledby={title}
               aria-describedby={whyNot()}
               draggable={props.drag ? false : undefined}
@@ -702,6 +710,7 @@ export const Row = (incoming: RowProps) => {
               inside this one. */}
           <Link
             class="k2-row-open"
+            data-k2-slot="open"
             draggable={props.drag ? false : undefined}
             href={props.href ?? ""}
             aria-labelledby={title}
@@ -714,6 +723,8 @@ export const Row = (incoming: RowProps) => {
       {/* biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: the click only notes Shift for the box inside, whose own keys arrive here as a click too */}
       <span
         class="k2-row-lead"
+        // the row's selection box stands here; row-focus.ts hands the focus on by this place (a tick names its own)
+        data-k2-slot="select"
         data-color={props.icon && props.iconColor ? "" : undefined}
         style={props.icon ? custom({ "--k2-c": props.iconColor }) : undefined}
         onClick={(event) => {
@@ -759,7 +770,7 @@ export const Row = (incoming: RowProps) => {
           {(tick) => (
             // the native box lies over the round face: Space, forms and assistive technology work as usual; the face
             // keeps its check, so ticking it off only fills it
-            <span class="k2-tick">
+            <span class="k2-tick" data-k2-slot="tick">
               <input
                 class="k2-mark-input"
                 type="checkbox"
@@ -1915,7 +1926,9 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   onMount(() => {
     const scope = (frame ?? emptied)?.parentElement;
     if (!scope) return;
-    const keyOf = (item: TableItem<T> | undefined) => (item && "row" in item ? key(item.row, item.index) : undefined);
+    // a row is its key, or without `rowKey` its object: a place would name another row once one before it went
+    const keyOf = (item: TableItem<T> | undefined): unknown =>
+      item && "row" in item ? (props.rowKey ? key(item.row, item.index) : item.row) : undefined;
     onCleanup(
       keepRowFocus<RowMark>(scope, {
         rows: () => [
@@ -1933,14 +1946,15 @@ export const Table = <T,>(incoming: TableProps<T>) => {
             return Number.isInteger(index) ? { phone, order: phone ? phoneItems() : items(), index } : undefined;
           },
           neighbour: ({ phone, order, index }) => {
-            const now = new Map<string, number>();
+            const now = new Map<unknown, number>();
             (phone ? phoneItems() : items()).forEach((item, at) => {
               const each = keyOf(item);
               if (each !== undefined) now.set(each, at);
             });
             const find = (from: number, step: 1 | -1) => {
               for (let place = from; place >= 0 && place < order.length; place += step) {
-                const found = now.get(keyOf(order[place]) ?? "");
+                const each = keyOf(order[place]);
+                const found = each === undefined ? undefined : now.get(each);
                 if (found !== undefined) return found;
               }
             };
@@ -2218,7 +2232,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                               style={inTree ? custom({ "--k2-tree-level": String(at()?.level ?? 1) }) : undefined}
                             >
                               <Show when={selection()}>
-                                <td data-select="" data-sticky={props.sticky ? "" : undefined}>
+                                <td data-select="" data-k2-slot="select" data-sticky={props.sticky ? "" : undefined}>
                                   <MarkCheck
                                     label={selectLabel() ?? ""}
                                     checked={selected(current(), item.index)}

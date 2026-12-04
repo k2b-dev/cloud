@@ -6,9 +6,13 @@ declare global {
   interface Window {
     __k2Mounted?: boolean;
     /** Which page the test opens: the small lists and tables, a virtual list, a virtual table, or a phone table. */
-    __rowFocusScene?: "main" | "virtual" | "table-virtual" | "phone-virtual" | "phone-paging";
+    __rowFocusScene?: "main" | "virtual" | "table-virtual" | "phone-virtual" | "phone-paging" | "unkeyed-virtual" | "unkeyed-paging";
     /** Takes rows away at once, as a delete, a filter or a live update does. */
     __rowFocus?: (list: Lists, keys: string[]) => void;
+    /** Switches the words the app draws in its rows ("Löschen" or "Delete"). */
+    __rowFocusLanguage?: (language: "de" | "en") => void;
+    /** How many pages the paging table loaded. */
+    __rowFocusPages?: number;
   }
 }
 
@@ -23,11 +27,34 @@ const signals = {
   letters: createSignal(["A", "B", "C", "D", "E"]),
   emptied: createSignal(["Letzter"]),
   stock: createSignal(many("Artikel")),
+  receipts: createSignal(["Angebot", "Löschen", "Mahnung"]),
+  orders: createSignal(["Angebot", "Rechnung"]),
+  plain: createSignal(["A", "B", "C", "D"]),
+  // the first of two pages; the second comes when the list reaches its end
+  paged: createSignal(many("Artikel").slice(0, 60)),
 };
 type Lists = keyof typeof signals;
 const rows = (list: Lists) => signals[list][0]();
 const remove = (list: Lists, keys: string[]) => signals[list][1]((now) => now.filter((row) => !keys.includes(row)));
 window.__rowFocus = remove;
+const [language, setLanguage] = createSignal<"de" | "en">("de");
+window.__rowFocusLanguage = setLanguage;
+const [more, setMore] = createSignal(true);
+const [loadingMore, setLoadingMore] = createSignal(false);
+window.__rowFocusPages = 1;
+const paging = {
+  hasMore: more,
+  loadingMore,
+  error: () => null,
+  loadMore: async () => {
+    setLoadingMore(true);
+    await new Promise((done) => setTimeout(done, 50));
+    signals.paged[1]((now) => [...now, ...many("Artikel").slice(60)]);
+    setMore(false);
+    setLoadingMore(false);
+    window.__rowFocusPages = 2;
+  },
+};
 const deed = (list: Lists, row: string) => ({ label: "Löschen", onClick: () => remove(list, [row]) });
 const button = (list: Lists, row: string, label = "Löschen") => (
   <button type="button" onClick={() => remove(list, [row])}>
@@ -48,18 +75,35 @@ const furniture = (list: Lists, extra: { empty?: EmptyProps; virtual?: { restore
     virtual={extra.virtual}
   />
 );
-const phoneTable = (paging: boolean) => (
+const phoneTable = (paged: boolean) => (
   <Table
     label="Lager"
-    rows={rows("stock")}
+    rows={rows(paged ? "paged" : "stock")}
     rowKey={(row) => row}
     open={(row) => ({ href: `#${row}` })}
     phone={(row) => ({ lines: [row, "Lager Nord"] })}
-    virtual={paging ? undefined : { restoreKey: "row-focus-phone" }}
-    paging={paging ? { hasMore: () => false, loadingMore: () => false, error: () => null, loadMore: async () => {} } : undefined}
+    virtual={paged ? undefined : { restoreKey: "row-focus-phone" }}
+    paging={paged ? paging : undefined}
     columns={[{ title: "Name", cell: (row) => row }]}
   />
 );
+// without `rowKey`: a row is known by its place only
+const unkeyed = (windowed: "virtual" | "paging") => (
+  <Table
+    label="Ohne Schlüssel"
+    rows={rows("plain")}
+    open={(row) => ({ href: `#${row}` })}
+    virtual={windowed === "virtual" ? { restoreKey: "row-focus-unkeyed" } : undefined}
+    paging={
+      windowed === "paging" ? { hasMore: () => false, loadingMore: () => false, error: () => null, loadMore: async () => {} } : undefined
+    }
+    columns={[
+      { title: "Name", cell: (row) => row },
+      { title: "Tat", cell: (row) => button("plain", row) },
+    ]}
+  />
+);
+const words = { de: { delete: "Löschen", edit: "Bearbeiten" }, en: { delete: "Delete", edit: "Edit" } };
 const scenes: Record<NonNullable<Window["__rowFocusScene"]>, () => JSX.Element> = {
   main: () => (
     <>
@@ -83,8 +127,35 @@ const scenes: Record<NonNullable<Window["__rowFocusScene"]>, () => JSX.Element> 
         <For each={rows("letters")}>{(name) => <Row lines={[name]} href={`#${name}`} action={deed("letters", name)} />}</For>
       </List>
       {furniture("emptied", { empty: { icon: "inbox", text: "Die Ablage ist leer." } })}
+      {/* the row "Löschen" opens with a button named by its first cell, "Löschen", like the deed beside it */}
+      <Table
+        label="Belege"
+        rows={rows("receipts")}
+        rowKey={(row) => row}
+        open={() => ({ onOpen: () => {} })}
+        columns={[
+          { title: "Name", cell: (row) => row },
+          { title: "Tat", cell: (row) => button("receipts", row) },
+        ]}
+      />
+      {/* words the app draws, in the page's language: "Rechnung" has "Bearbeiten" where "Angebot" has "Löschen" */}
+      <List label="Aufträge">
+        <For each={rows("orders")}>
+          {(name) => {
+            const del = (
+              <button type="button" onClick={() => remove("orders", [name])}>
+                {words[language()].delete}
+              </button>
+            );
+            const edit = <button type="button">{words[language()].edit}</button>;
+            return <Row lines={[name]} href={`#${name}`} end={name === "Angebot" ? del : [edit, del]} />;
+          }}
+        </For>
+      </List>
     </>
   ),
+  "unkeyed-virtual": () => unkeyed("virtual"),
+  "unkeyed-paging": () => unkeyed("paging"),
   virtual: () => (
     <VirtualList
       label="Einträge"

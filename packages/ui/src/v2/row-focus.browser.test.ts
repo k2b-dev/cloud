@@ -50,7 +50,7 @@ const focus = (page: Page) =>
       return `${active.getAttribute("aria-label") ?? active.textContent?.trim()} (tabindex ${active.getAttribute("tabindex")})`;
     const row = active.closest(".k2-row, tr");
     const name = row?.querySelector(".k2-row-title, td:not([data-select])")?.textContent?.trim();
-    return `${name} · ${active.tagName === "A" ? "link" : active.textContent?.trim()}`;
+    return `${name} · ${active.tagName === "A" ? "link" : active.matches(".k2-row-open") ? "open" : active.textContent?.trim()}`;
   });
 const said = (page: Page, news: string) =>
   page.waitForFunction((text) => document.querySelector('[data-k2-news="polite"]')?.textContent === text, news, { timeout: 2000 });
@@ -175,20 +175,54 @@ test("virtual table: a focused row far above the window hands on to its neighbou
   });
 });
 
+test("table: an app's deed goes to the same deed, not to the row's open button that bears the same words", async () => {
+  await withPage("main", async (page) => {
+    // the row "Löschen" opens with a button that its first cell names "Löschen"
+    await deed(page, "Belege", "Angebot").focus();
+    await page.keyboard.press("Enter");
+    expect(await focus(page)).toBe("Löschen · Löschen");
+  });
+});
+
+test("list: the app's words changed their language before the row went; the same deed still takes the focus", async () => {
+  await withPage("main", async (page) => {
+    // "Angebot" has [link, Löschen]; "Rechnung" has [link, Bearbeiten, Löschen]
+    await deed(page, "Aufträge", "Angebot").focus();
+    await page.evaluate(() => window.__rowFocusLanguage?.("en"));
+    await remove(page, "orders", ["Angebot"]);
+    expect(await focus(page)).toBe("Rechnung · Delete");
+  });
+});
+
+for (const scene of ["unkeyed-virtual", "unkeyed-paging"] as const)
+  test(`${scene}: a table without rowKey hands B's deed to C, not to the row that took C's place`, async () => {
+    await withPage(scene, async (page) => {
+      await deed(page, "Ohne Schlüssel", "B").focus();
+      await page.keyboard.press("Enter");
+      expect(await focus(page)).toBe("C · Löschen");
+    });
+  });
+
 for (const scene of ["phone-virtual", "phone-paging"] as const)
   test(`${scene}: a phone row hands its link on to the next row, also from far above the window, and the last one to the list`, async () => {
+    const list = scene === "phone-paging" ? "paged" : "stock";
     await withPage(
       scene,
       async (page) => {
         await deed(page, "Lager", "Artikel 2", "link").focus();
-        await remove(page, "stock", ["Artikel 2"]);
+        await remove(page, list, ["Artikel 2"]);
         expect(await focus(page)).toBe("Artikel 3 · link");
         await scrollFar(page, ".k2-pane > .k2-scroll");
-        await remove(page, "stock", ["Artikel 3"]);
+        // the paging table reached its end and loaded its second page meanwhile
+        if (scene === "phone-paging") {
+          await page.waitForFunction(() => window.__rowFocusPages === 2);
+          await settled(page);
+        }
+        await remove(page, list, ["Artikel 3"]);
         expect(await focus(page)).toBe("Artikel 4 · link");
         await remove(
           page,
-          "stock",
+          list,
           Array.from({ length: 300 }, (_, at) => `Artikel ${at + 1}`),
         );
         expect(await focus(page)).toBe("Lager (tabindex -1)");
