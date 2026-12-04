@@ -442,14 +442,18 @@ A swap fetches the page, then loads its island modules, and only then disposes
 the old islands. It pushes history, replaces the column, sets the title and
 the declared attributes, mounts the new islands, scrolls to the top or to
 the hash, focuses the first rendered heading of the column, and announces the title in
-a polite live region. A swap started while a single-line text field of the
-column has focus (Enter in a search, say) keeps that field for the person when
-it still has focus at the commit: the only field of the new page with the
+a polite live region. A `swapPage()` called while a single-line text field of
+the column has focus (Enter in a search, say) keeps that field for the person
+when it still has focus at the commit: the only field of the new page with the
 same `type` and `name` takes its text, selection and the focus instead of the
 heading, so words typed while the page loaded stay. Its place never decides:
 without exactly one such field on each page, and for fields without a `name`,
 passwords, and fields with `autocomplete="off"`, nothing is carried and the
-heading takes the focus. A newer navigation aborts a pending swap: another swap,
+heading takes the focus. A link, Back and Forward, and a refresh never carry a
+field. While the field builds a character with an input method, the commit
+waits for `compositionend`. The island hears an `input` event only when the
+person typed since the swap started; the page's own words written differently
+(a trimmed query) start no new search. A newer navigation aborts a pending swap: another swap,
 Back or Forward, a native link or form submission, an enhanced `Link` click,
 or a call to `navigate()` or `documentNavigate()`. A swap that starts while
 a `Link` handler still loads wins as well: that handler's `push`,
