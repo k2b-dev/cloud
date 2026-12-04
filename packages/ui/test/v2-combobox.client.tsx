@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js";
+import { createResource, createSignal, Suspense } from "solid-js";
 import { render } from "solid-js/web";
 import { Combobox, Field, Pane, Text, Workspace } from "../src/v2";
 import type { LookupItem } from "../src/v2/list-query";
@@ -8,7 +8,10 @@ import type { LookupItem } from "../src/v2/list-query";
 // `onChange` as "text|item value"; `__k2Loads` every search the app was asked for; `__k2LoadFails` makes the next
 // loads fail and `__k2LoadMs` sets how long a load takes; `__k2Aborted` holds every search whose signal aborted.
 // `__k2SetSupplier` sets the supplier as the app would, such as after it loaded a record; with `__k2UpperSupplier` the app
-// answers each change of the supplier with its text in capitals, as an app that normalises what it is given.
+// answers each change of the supplier with its text in capitals, as an app that normalises what it is given. A carrier
+// ("Spediteur", `allowCustom={false}`) stands under Suspense until its record loads; the app answers each change at once
+// with the text (in capitals with `__k2UpperCarrier`) and, with `__k2LateUpper`, 40 ms later again in capitals, as a
+// server check would; `__k2SetCarrier` sets it as the app would.
 
 declare global {
   interface Window {
@@ -20,6 +23,9 @@ declare global {
     __k2Aborted?: string[];
     __k2SetSupplier?: (text: string) => void;
     __k2UpperSupplier?: boolean;
+    __k2UpperCarrier?: boolean;
+    __k2LateUpper?: boolean;
+    __k2SetCarrier?: (text: string) => void;
   }
 }
 
@@ -56,6 +62,9 @@ const load =
 const [brand, setBrand] = createSignal("");
 const [supplier, setSupplier] = createSignal("Spedition Kraus");
 window.__k2SetSupplier = setSupplier;
+const [carrier, setCarrier] = createSignal<string>();
+window.__k2SetCarrier = setCarrier;
+const [record] = createResource(() => new Promise<string>((done) => setTimeout(() => done("Spedition Kraus"), 30)));
 
 const root = document.getElementById("root");
 if (!root) throw new Error("combobox: #root is missing");
@@ -85,6 +94,22 @@ render(
             load={load(suppliers)}
           />
         </Field>
+        <Suspense fallback={<Text>Lädt den Spediteur</Text>}>
+          <Field name="carrier" label="Spediteur">
+            <Combobox
+              value={carrier() ?? record() ?? ""}
+              allowCustom={false}
+              onChange={(text, item) => {
+                window.__k2ComboChanges!.push(`${text}|${item?.value ?? ""}`);
+                setCarrier(window.__k2UpperCarrier ? text.toUpperCase() : text);
+                setTimeout(() => {
+                  if (window.__k2LateUpper) setCarrier(text.toUpperCase());
+                }, 40);
+              }}
+              load={load(suppliers)}
+            />
+          </Field>
+        </Suspense>
         <Text>Die Marke steht im Etikett und in der Suche.</Text>
       </Pane>
     </Workspace>

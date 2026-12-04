@@ -14,7 +14,12 @@ import { Empty, Failed } from "./states";
 import type { Person } from "./types";
 
 export type ComboboxProps = {
-  /** The text in the field. With `allowCustom` it is any text a person typed; otherwise a suggestion's `label`. */
+  /**
+   * The text in the field. With `allowCustom` it is any text a person typed; otherwise a suggestion's `label`. While a
+   * person edits (from the first key until a choice, a closing list, "Leeren" or the focus leaving the field) a value
+   * the app sets only changes the text, also one it normalised, at once or later; set outside of editing it is the value
+   * the field holds, which a text no one chose goes back to.
+   */
   value: string;
   /**
    * Called with the text on every change: on typing (no `item`), on a chosen suggestion (its `label`, and the `item`),
@@ -64,27 +69,28 @@ export const Combobox = (incoming: ComboboxProps) => {
   // goes back to without `allowCustom`
   const [chosen, setChosen] = createSignal<LookupItem>();
   let taken: { text: string; item?: LookupItem } = { text: props.value };
-  // true while the app answers this field's own report: a value it sets in that same turn (the text, or one it
-  // normalised such as "HAAS" for "haas") is the report's echo; any value it sets later is a value it holds, such as one
-  // it loaded (also one a person once typed), so a text no one chose goes back to that one
-  let answering = false;
-  const report = (text: string, item?: LookupItem) => {
-    answering = true;
-    // the answer's effects run before this, also when they wait for the end of a batch
-    queueMicrotask(() => {
-      answering = false;
-    });
-    props.onChange(text, item);
+  // A person edits from the first key they type until the text is taken: a chosen suggestion, the way back without
+  // `allowCustom`, a closing list, "Leeren", or the focus leaving the field. While they edit, a value the app sets (its
+  // answer to the typing, also one it normalised, such as "HAAS" for "haas", at once or later) only changes the text.
+  // Outside of editing a value the app sets is one it holds, such as one it loaded (also one a person once typed), and
+  // a text no one chose goes back to it. No timing decides this, so an effect that runs late (under Suspense) counts
+  // the same.
+  let editing = false;
+  // the edit ends with the text as it stands: with `allowCustom` that text is taken
+  const commit = () => {
+    editing = false;
+    if (custom()) taken = { text: props.value, item: chosen() };
   };
   createEffect(
     on(
       () => props.value,
       (value) => {
-        if (answering || value === taken.text) return;
+        if (editing || value === taken.text) return;
         taken = { text: value };
         setChosen(undefined);
       },
-      { defer: true },
+      // not deferred: under Suspense the effect first runs only once the data is there, and that first value (a record
+      // loaded while the field was created) must count as well
     ),
   );
   const [open, setOpen] = createSignal(false);
@@ -98,9 +104,10 @@ export const Combobox = (incoming: ComboboxProps) => {
       ? []
       : found.items().map((item) => ({ value: item.value, label: item.label, disabled: item.unavailable !== undefined }));
   const take = (text: string, item?: LookupItem) => {
+    editing = false;
     taken = { text, item };
     setChosen(item);
-    report(text, item);
+    props.onChange(text, item);
   };
   const clear = () => {
     found.reset();
@@ -130,18 +137,23 @@ export const Combobox = (incoming: ComboboxProps) => {
     onQueryChange: (next: string, details: { reason: string }) => {
       if (details.reason === "input-change") {
         if (next !== chosen()?.label) setChosen(undefined);
-        report(next);
+        editing = true;
+        props.onChange(next);
         found.search(next);
         return;
       }
       // a choice says itself through the value
       if (details.reason === "item-press") return;
       // a closing list keeps the typed text, unless only a suggestion counts
-      if (custom()) return;
+      if (custom()) {
+        commit();
+        return;
+      }
       found.stop();
+      editing = false;
       if (props.value !== taken.text || chosen() !== taken.item) {
         setChosen(taken.item);
-        report(taken.text, taken.item);
+        props.onChange(taken.text, taken.item);
       }
     },
     onValueChange: (value: string | null, details?: { reason: string }) => {
@@ -164,7 +176,15 @@ export const Combobox = (incoming: ComboboxProps) => {
             if (isComposingKey(event) && event.target === input) event.stopPropagation();
           };
           box.addEventListener("keydown", composing, true);
-          onCleanup(() => box.removeEventListener("keydown", composing, true));
+          // the focus leaving the field ends an edit ("Leeren" is part of the field)
+          const left = (event: FocusEvent) => {
+            if (editing && !(event.relatedTarget instanceof Node && box.contains(event.relatedTarget))) commit();
+          };
+          box.addEventListener("focusout", left);
+          onCleanup(() => {
+            box.removeEventListener("keydown", composing, true);
+            box.removeEventListener("focusout", left);
+          });
         }}
         class="k2-input"
         data-k2-part="Combobox"

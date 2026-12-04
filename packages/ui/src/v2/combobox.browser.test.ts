@@ -234,17 +234,20 @@ test("without allowCustom a value the app sets later counts, also one a person o
   });
 }, 20_000);
 
-test("without allowCustom an app's answer to the field's own change is no value it holds, whatever it answers", async () => {
+test("without allowCustom what the app answers while a person edits only changes the text, whatever it answers", async () => {
   await withPage(1440, async (page) => {
     const field = page.getByRole("combobox", { name: "Lieferant" });
     await field.focus();
-    // the app answers a pasted "haas" with "HAAS": that answer is the change's echo, not a value of its own
+    // the app answers a pasted "haas" with "HAAS" during the edit: that changes the text, not the value it holds
     await page.evaluate(() => (window.__k2UpperSupplier = true));
     await field.fill("haas");
     await settled(page);
     expect(await field.inputValue()).toBe("HAAS");
     await page.evaluate(() => (window.__k2UpperSupplier = false));
-    // later the app sets exactly "haas" itself, such as a record it loaded: that is its value now
+    await page.keyboard.press("Escape");
+    await settled(page);
+    expect(await field.inputValue()).toBe("Spedition Kraus");
+    // after the edit the app sets exactly "haas" itself, such as a record it loaded: that is its value now
     await page.evaluate(() => window.__k2SetSupplier!("haas"));
     await settled(page);
     expect(await field.inputValue()).toBe("haas");
@@ -256,6 +259,55 @@ test("without allowCustom an app's answer to the field's own change is no value 
     await settled(page);
     expect(await field.inputValue()).toBe("haas");
     expect((await changes(page)).at(-1)).toBe("haas|");
+  });
+}, 20_000);
+
+test("under Suspense, answers while a person edits, at once or later, change only the text; values outside of editing count", async () => {
+  await withPage(1440, async (page) => {
+    const field = page.getByRole("combobox", { name: "Spediteur" });
+    // the record loads under Suspense (the supplier beside it holds the same name)
+    await page.waitForFunction(
+      () =>
+        [...document.querySelectorAll<HTMLInputElement>("input[role='combobox']")].filter((input) => input.value === "Spedition Kraus")
+          .length === 2,
+    );
+    await settled(page);
+    expect(await field.inputValue()).toBe("Spedition Kraus");
+    await field.focus();
+    // at once: the app answers "haas" with "HAAS" in the same turn
+    await page.evaluate(() => (window.__k2UpperCarrier = true));
+    await field.fill("haas");
+    await settled(page);
+    expect(await field.inputValue()).toBe("HAAS");
+    await page.evaluate(() => (window.__k2UpperCarrier = false));
+    await page.keyboard.press("Escape");
+    await settled(page);
+    expect(await field.inputValue()).toBe("Spedition Kraus");
+    // later: the app answers "haas" again 40 ms after, in capitals, while the person still edits
+    await page.evaluate(() => (window.__k2LateUpper = true));
+    await field.fill("haas");
+    await page.waitForFunction(() => (document.activeElement as HTMLInputElement | null)?.value === "HAAS");
+    await page.evaluate(() => (window.__k2LateUpper = false));
+    await page.keyboard.press("Escape");
+    await settled(page);
+    expect(await field.inputValue()).toBe("Spedition Kraus");
+    // outside of editing, at once and later: the app's value is the one to go back to
+    await page.evaluate(() => window.__k2SetCarrier!("Spedition Haas"));
+    await settled(page);
+    await field.fill("Ham");
+    await page.waitForFunction(() => window.__k2Loads!.includes("Ham"));
+    await page.keyboard.press("Escape");
+    await settled(page);
+    expect(await field.inputValue()).toBe("Spedition Haas");
+    await field.blur();
+    await page.evaluate(() => setTimeout(() => window.__k2SetCarrier!("Spedition Kraus"), 40));
+    const input = await field.elementHandle();
+    await page.waitForFunction((element) => (element as HTMLInputElement).value === "Spedition Kraus", input);
+    await field.fill("Ham");
+    await page.waitForFunction(() => window.__k2Loads!.filter((query) => query === "Ham").length === 2);
+    await page.keyboard.press("Escape");
+    await settled(page);
+    expect(await field.inputValue()).toBe("Spedition Kraus");
   });
 }, 20_000);
 
