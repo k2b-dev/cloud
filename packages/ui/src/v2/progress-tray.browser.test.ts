@@ -32,9 +32,14 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (width: number, run: (page: Page) => Promise<void>, search = "", before?: (page: Page) => Promise<void>) => {
-  const phone = width < 768;
-  const page = await browser.newPage({ viewport: { width, height: phone ? 844 : 900 } });
+const withPage = async (
+  width: number,
+  run: (page: Page) => Promise<void>,
+  search = "",
+  before?: (page: Page) => Promise<void>,
+  height = width < 768 ? 844 : 900,
+) => {
+  const page = await browser.newPage({ viewport: { width, height } });
   page.setDefaultTimeout(3000);
   const errors = pageErrors(page);
   await page.route("http://tray.test/**", (route) => {
@@ -152,6 +157,82 @@ test("390: the floating layers stand on one stack: the UnsavedBar, the action, t
     expect(toast.bottom).toBeLessThanOrEqual(tray.top - 8);
     expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
   });
+});
+
+/** The visible part of the window as a phone's keyboard of `covered` px leaves it, before the tray comes. */
+const keyboard = (height: number, covered: number) => (page: Page) =>
+  page.evaluate(
+    ([height, covered]) => {
+      const visible = Object.assign(new EventTarget(), { height: height - covered, offsetTop: 0, width: 390, offsetLeft: 0, scale: 1 });
+      Object.defineProperty(window, "visualViewport", { value: visible, configurable: true });
+    },
+    [height, covered] as const,
+  );
+
+test("390 × 667: with the keyboard open, the UnsavedBar, the action and many files, the tray's head and a toast stay in sight", async () => {
+  await withPage(
+    390,
+    async (page) => {
+      // an open keyboard: core writes its height on the toasts' region (as menus.browser.test.ts does)
+      await page.locator(".k2-toasts").evaluate((region: HTMLElement) => region.style.setProperty("--keyboard-inset", "300px"));
+      await page.evaluate(() => window.__tray.toast());
+      await page.locator(".k2-toast").waitFor();
+      await settled(page);
+      await shoot(page, "tray-stack-keyboard");
+      const pane = await box(page, ".k2-pane");
+      const head = await box(page, ".k2-tray-head");
+      const tray = await box(page, ".k2-tray");
+      const toast = await box(page, ".k2-toast");
+      // the tray stands above the keyboard, its head whole within the pane, the toast above it and within the window
+      expect(tray.bottom).toBeLessThanOrEqual(667 - 300 - 16);
+      expect(head.top).toBeGreaterThanOrEqual(pane.top);
+      expect(toast.bottom).toBeLessThanOrEqual(tray.top - 8);
+      expect(toast.top).toBeGreaterThanOrEqual(0);
+    },
+    "?unsaved&many",
+    keyboard(667, 300),
+    667,
+  );
+});
+
+test("390: a second tray that hides or leaves takes back only its own room, never the first one's", async () => {
+  await withPage(390, async (page) => {
+    await page.evaluate(() => window.__tray.toast());
+    await page.locator(".k2-toast").waitFor();
+    const above = async () => {
+      await settled(page);
+      expect((await box(page, ".k2-toast")).bottom).toBeLessThanOrEqual((await box(page, ".k2-tray")).top - 8);
+    };
+    await above();
+    // a hidden tray measures nothing: its room is none, the first one's stays
+    await page.evaluate(() => window.__tray.other(true));
+    await above();
+    await page.evaluate(() => window.__tray.other(false));
+    await above();
+    // the first one leaving takes its room with it
+    await page.evaluate(() => window.__tray.shown(false));
+    await settled(page);
+    expect(await page.locator(".k2-ws").evaluate((workspace: HTMLElement) => workspace.style.getPropertyValue("--k2-stack-tray"))).toBe("");
+  });
+});
+
+test("390: a tray in the server's markup, outside an island, takes its place on the stack once the page attaches it", async () => {
+  await withPage(
+    390,
+    async (page) => {
+      await page.waitForFunction(
+        () => (document.querySelector<HTMLElement>(".k2-ws")?.style.getPropertyValue("--k2-stack-tray") ?? "") !== "",
+      );
+      const tray = await box(page, ".k2-tray");
+      const room = await page.locator(".k2-ws").evaluate((workspace: HTMLElement) => workspace.style.getPropertyValue("--k2-stack-tray"));
+      expect(room).toBe(`${Math.ceil(tray.bottom - tray.top) + 8}px`);
+      // and above the keyboard as well: the visible part of the window places it
+      expect(tray.bottom).toBeLessThanOrEqual(844 - 300 - 16);
+      expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+    },
+    "?static&unsaved",
+    keyboard(844, 300),
+  );
 });
 
 test("390: an open on-screen keyboard lifts the tray above it, within what stays in sight", async () => {

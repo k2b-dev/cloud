@@ -2,6 +2,7 @@ import { createMemo, For, onCleanup, onMount, Show } from "solid-js";
 import { ActionButton, Button } from "./button";
 import { custom, Icon, Mark, type MarkProps } from "./marks";
 import { useProgressMessages } from "./progress-messages";
+import { placeTray } from "./tray-stack";
 import type { Action } from "./types";
 
 /** One piece of the tray's work, such as one file of an upload. */
@@ -65,42 +66,9 @@ export const ProgressTray = (props: ProgressTrayProps) => {
   const percent = createMemo(() => Math.round(Math.min(1, Math.max(0, props.progress)) * 100));
   const failed = () => props.rows.some((row) => row.state === "failed");
   let tray: HTMLElement | undefined;
-  // An on-screen keyboard shrinks only the visible part of the window: the tray stands above it (`--keyboard-inset`, the
-  // height it covers, as the behaviour layer writes it on a popup), so the work stays in sight while a field is typed in.
-  // The tray is a layer of the floating stack (v2.css, `--k2-stack-bar`): what stands on it, a toast, stands above
-  // its height and the 8 px between them, which the tray writes on its workspace while it is there.
+  // on the phone the tray stands on its workspace's floating stack and above an open keyboard (tray-stack.ts)
   onMount(() => {
-    const stack = tray?.closest<HTMLElement>(".k2-ws");
-    if (!tray || !stack || typeof ResizeObserver === "undefined") return;
-    const own = tray;
-    const measure = new ResizeObserver(() => {
-      const height = own.getBoundingClientRect().height;
-      if (height > 0) stack.style.setProperty("--k2-stack-tray", `${Math.ceil(height) + 8}px`);
-      else stack.style.removeProperty("--k2-stack-tray");
-    });
-    measure.observe(own);
-    onCleanup(() => {
-      measure.disconnect();
-      stack.style.removeProperty("--k2-stack-tray");
-    });
-  });
-  onMount(() => {
-    const view = tray?.ownerDocument.defaultView;
-    const visible = view?.visualViewport;
-    if (!view || !visible || !tray) return;
-    const own = tray;
-    const place = () => {
-      const covered = Math.max(0, Math.round(view.innerHeight - (visible.offsetTop + visible.height)));
-      if (covered > 0) own.style.setProperty("--keyboard-inset", `${covered}px`);
-      else own.style.removeProperty("--keyboard-inset");
-    };
-    place();
-    visible.addEventListener("resize", place);
-    visible.addEventListener("scroll", place);
-    onCleanup(() => {
-      visible.removeEventListener("resize", place);
-      visible.removeEventListener("scroll", place);
-    });
+    if (tray) onCleanup(placeTray(tray));
   });
   return (
     <section

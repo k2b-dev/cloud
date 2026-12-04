@@ -10859,15 +10859,17 @@
 @media not all and (min-width: 768px) {
   /* across the pane, 12 px from its edges, on the stack of the floating layers (the bar, the floating main action; see
      `--k2-stack-bar`), so it stands above both, never on one; and above an open on-screen keyboard (`--keyboard-inset`,
-     which the tray writes from the visible part of the window), its height within what stays in sight */
+     which the tray writes from the visible part of the window). Its height is what the pane leaves above that stack,
+     less 72 px for a toast above it (8 + 48 + 16 px), so its head and the toast stay in sight however high the stack */
   .k2-ui .k2-tray {
+    --k2-tray-bottom: calc(
+      16px + var(--k2-stack-bar, 0px) + var(--k2-stack-fab, 0px) + env(safe-area-inset-bottom, 0px) + var(--keyboard-inset, 0px)
+    );
     left: 12px;
     right: 12px;
     width: auto;
-    bottom: calc(
-      16px + var(--k2-stack-bar, 0px) + var(--k2-stack-fab, 0px) + env(safe-area-inset-bottom, 0px) + var(--keyboard-inset, 0px)
-    );
-    max-height: min(360px, calc(100% - 96px - var(--keyboard-inset, 0px)));
+    bottom: var(--k2-tray-bottom);
+    max-height: min(360px, calc(100% - var(--k2-tray-bottom) - 72px));
   }
 }
 

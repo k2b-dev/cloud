@@ -1,7 +1,17 @@
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import { LocaleProvider } from "../src/intl/locale";
-import { Pane, ProgressTray, type ProgressTrayRow, SelectionBar, Table, UnsavedBar, useToast, Workspace } from "../src/v2";
+import {
+  attachWorkspaces,
+  Pane,
+  ProgressTray,
+  type ProgressTrayRow,
+  SelectionBar,
+  Table,
+  UnsavedBar,
+  useToast,
+  Workspace,
+} from "../src/v2";
 
 /** Hands the page's toast to the test. */
 const ToastHook = () => {
@@ -12,7 +22,8 @@ const ToastHook = () => {
 
 // A folder that uploads into itself while the person goes on (approved mockup cloud-dev/files-v2-mockup v4, image 06):
 // a list, a floating main action on the phone, the SelectionBar while rows are chosen, and the ProgressTray with the
-// files worth a look. Hooks on `window` put it into each state.
+// files worth a look. Hooks on `window` put it into each state. With `?static` the page is the markup alone, as a
+// server sends a Workspace outside an island, and `attachWorkspaces` brings it alive; `?unsaved` starts with a change.
 
 declare global {
   interface Window {
@@ -22,6 +33,8 @@ declare global {
       open: (on: boolean) => void;
       shown: (on: boolean) => void;
       unsaved: (on: boolean) => void;
+      /** A second tray of the workspace, hidden: it takes no room, and takes none from the first. */
+      other: (on: boolean) => void;
       /** Shows a toast, as a page does after a deed. */
       toast: () => void;
       many: (on: boolean) => void;
@@ -65,18 +78,21 @@ const pieces = (many: boolean): ProgressTrayRow[] => {
 
 const root = document.getElementById("root");
 if (!root) throw new Error("progress-tray: #root is missing");
-render(() => {
+const params = new URLSearchParams(location.search);
+const app = () => {
   const [chosen, setChosen] = createSignal<readonly string[]>([]);
   const [open, setOpen] = createSignal(true);
   const [shown, setShown] = createSignal(true);
-  const [unsaved, setUnsaved] = createSignal(false);
-  const [many, setMany] = createSignal(new URLSearchParams(location.search).has("many"));
+  const [unsaved, setUnsaved] = createSignal(params.has("unsaved"));
+  const [other, setOther] = createSignal(false);
+  const [many, setMany] = createSignal(params.has("many"));
   const retried: string[] = [];
   window.__tray = {
     choose: (count) => setChosen(files.slice(0, count).map((file) => file.id)),
     open: setOpen,
     shown: setShown,
     unsaved: setUnsaved,
+    other: setOther,
     toast: () => undefined,
     many: setMany,
     retried,
@@ -123,9 +139,32 @@ render(() => {
               announce={many() ? "14 von 2.300 Dateien hochgeladen, 4 Fehler" : "14 von 23 Dateien hochgeladen, 1 Fehler"}
             />
           )}
+          {other() && (
+            <div hidden>
+              <ProgressTray
+                title="Hochladen nach „Angebote“"
+                icon="upload"
+                summary="1 von 2 Dateien · 50 %"
+                progress={0.5}
+                rows={[]}
+                open={false}
+                onOpenChange={() => undefined}
+                announce=""
+              />
+            </div>
+          )}
         </Pane>
       </Workspace>
     </LocaleProvider>
   );
-}, root);
+};
+if (params.has("static")) {
+  // the server's markup: drawn once, then only the markup stays, and the page's frame attaches it
+  const drawn = document.createElement("div");
+  const stop = render(app, drawn);
+  const markup = drawn.innerHTML;
+  stop();
+  root.innerHTML = markup;
+  attachWorkspaces();
+} else render(app, root);
 window.__k2Mounted = true;
