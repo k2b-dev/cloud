@@ -8,8 +8,8 @@ import { applyChange, dryRun, GridsBase, importBase, rebuildImport } from "./bas
 import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
 import type { BaseSchema } from "./model";
 import { tablePage } from "./page";
-import { recordRestore } from "./schema-change";
 import { TABLE_FIELDS_MAX } from "./schema";
+import { recordRestore } from "./schema-change";
 import { type BaseStore, GridsDbError, type Host } from "./store";
 
 const code = async (p: Promise<unknown>) =>
