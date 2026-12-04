@@ -45,7 +45,9 @@ export const preloadMailComposerWhenIdle = (timeout = 2000): (() => void) => {
   };
   const drawn = () => {
     if (cancelled) return;
-    void document.fonts.ready.then(() => {
+    // a document without a font set (a DOM without layout, as in tests) has no fonts to wait for
+    const fonts = "fonts" in document ? document.fonts.ready : Promise.resolve();
+    void fonts.then(() => {
       if (cancelled) return;
       const frame = requestAnimationFrame(() => {
         const next = requestAnimationFrame(idle);

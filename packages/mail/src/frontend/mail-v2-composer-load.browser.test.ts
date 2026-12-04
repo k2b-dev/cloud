@@ -98,6 +98,7 @@ describe("Mail v2: the composer loads after the mailbox stands", () => {
       await page.route(
         (url) => url.pathname.startsWith("/_ssr/") && composerChunk(url.href),
         async (route) => {
+          // fixed wait: the slow answer is the point; a request that started early must count before it ends
           await Bun.sleep(2000);
           await route.fallback();
         },
