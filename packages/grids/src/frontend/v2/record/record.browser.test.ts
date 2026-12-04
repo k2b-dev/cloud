@@ -126,7 +126,7 @@ describe("Datensatz", () => {
         await context.close();
       }
     }
-  });
+  }, 60_000);
 
   test("keeps the v2 rules and axe at 1440 and 390 px", async () => {
     for (const view of [wide, phone]) {

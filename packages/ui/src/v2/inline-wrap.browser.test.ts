@@ -37,7 +37,8 @@ test("an Inline with wrap wraps in a narrow box that is no column; one that fits
         const outer = document.getElementById(box)!.getBoundingClientRect();
         const things = [...document.querySelectorAll(`#${box} .thing`)].map((thing) => thing.getBoundingClientRect());
         return {
-          rows: new Set(things.map((thing) => Math.round(thing.top))).size,
+          // things of one line stand centred on it, so a line is told by its middle
+          rows: new Set(things.map((thing) => Math.round(thing.top + thing.height / 2))).size,
           inside: things.every((thing) => thing.right <= outer.right + 0.5),
           gap: things.length === 2 ? Math.round(things[1]!.top - things[0]!.bottom) : 0,
         };
