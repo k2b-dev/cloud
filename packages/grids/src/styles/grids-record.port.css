@@ -145,6 +145,31 @@
   color: var(--k2-blue-ink);
   font-weight: 500;
 }
+/* a referenced record: its face and its pencil stay on the first line of a long name, the name wraps between them.
+   Each part stands centred in the first row, which is as tall as its tallest part: the pencil while the field can
+   change, else the face */
+.gv-fl dd.gv-refv {
+  --gv-refv-row: var(--k2-h-control);
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+.gv-fl dd.gv-refv[data-fixed] {
+  --gv-refv-row: 24px;
+}
+.gv-refv-face,
+.gv-refv-edit {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: var(--gv-refv-row);
+}
+/* a long word breaks where the page's language splits it (hyphens), anywhere only where its dictionary cannot */
+.gv-fl dd.gv-refv > .gv-ref {
+  min-width: 0;
+  hyphens: auto;
+  overflow-wrap: anywhere;
+  padding-block: calc((var(--gv-refv-row) - 1lh) / 2);
+}
 /* a scalar field edits in place: no box until the pointer or the focus reaches it */
 .gv-fin {
   font: inherit;
