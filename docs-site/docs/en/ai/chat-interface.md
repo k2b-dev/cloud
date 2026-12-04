@@ -749,6 +749,9 @@ missing or stale resources.
 Assistant renders a resource result as a provider summary and opens it in a tab.
 SSR and context snapshots use the label saved when `present` delivered the
 reference; they do not wait for provider discovery or resource reads. A card
+in the context box keeps its saved title after deletion or loss of access without
+refreshing it; opening the result rechecks access and shows an unavailable state
+if the resource can no longer be read. A card
 without that label reserves the same height with a generic loading label. The
 first client render matches SSR, then the mounted card reads the current
 presentation. Each restored tab and reload resolves the reader again. Only identity is
