@@ -26,38 +26,34 @@ const SIMPLE_PSEUDO_CLASSES = new Set(
     .map((name) => `:${name}`),
 );
 
-const isNotOrHas = (node: Node): node is Pseudo => selectorParser.isPseudo(node) && /^:(?:not|has)$/i.test(node.value);
+const isNot = (node: Node): node is Pseudo => selectorParser.isPseudo(node) && /^:not$/i.test(node.value);
+const ATTRIBUTE_OPERATORS = new Set([undefined, "=", "~=", "|=", "^=", "$=", "*="]);
 
-/** Whether a part of a vendor `any()` is surely read the same by every supported browser: types, classes, IDs, `*`,
- * attributes, combinators, the pseudo-classes above, `:lang()` of one plain language code, and `:is()`, `:where()`,
- * `:not()` or `:has()` of the same (MDN: `:not()` of a list since Safari 9, Chrome 88, Firefox 84; `:has()` since
- * Safari 15.4, Chrome 105, Firefox 121). Anything else (`:nth-child()`, `:dir()`, `:open`, `:has()` in `:has()`, an
- * empty argument, a pseudo-element, the unknown) keeps the vendor copy: `:is()` forgives an argument a browser cannot
- * read and drops it, so it could weigh less than reckoned. */
-const simple = (node: Node, inHas = false): boolean => {
+/** Whether a part of a vendor `any()` is surely read the same by every supported browser and by Blink's `:-webkit-any()`,
+ * which takes compound selectors only: a type, class, ID or `*` without namespace, an attribute without namespace
+ * whose match is one of CSS 3's (`i` as the only modifier), the pseudo-classes above, `:lang()` of one plain language
+ * code, and `:is()`, `:where()` or `:not()` of compound selectors of the same. Anything else (a combinator, `:has()`,
+ * `:nth-child()`, `:dir()`, `:open`, a namespace, an empty argument, a pseudo-element, the unknown) keeps the vendor copy:
+ * `:is()` forgives an argument a browser cannot read and drops it, so it could weigh less or match otherwise. */
+const simple = (node: Node): boolean => {
   if (node.type === "pseudo") {
     const name = node.value.toLowerCase();
-    if (/^:(?:is|where|not|has|-webkit-any|-moz-any)$/.test(name)) {
-      const has = name === ":has";
-      if (has && inHas) return false;
-      return (
-        node.nodes.length > 0 && node.nodes.every((argument) => argument.type === "selector" && simpleSelector(argument, has, inHas || has))
-      );
-    }
+    if (/^:(?:is|where|not|-webkit-any|-moz-any)$/.test(name))
+      return node.nodes.length > 0 && node.nodes.every((argument) => argument.type === "selector" && compound(argument));
     if (name === ":lang") return node.nodes.length === 1 && /^[a-z]{2,3}$/i.test(String(node.nodes[0]).trim());
     return SIMPLE_PSEUDO_CLASSES.has(name) && node.nodes.length === 0;
   }
-  return ["tag", "class", "id", "universal", "attribute", "combinator"].includes(node.type);
+  if (node.type === "class" || node.type === "id") return true;
+  if (node.type === "tag" || node.type === "universal") return node.namespace === undefined;
+  if (node.type === "attribute") {
+    const flag = node.raws.insensitiveFlag;
+    return node.namespace === undefined && ATTRIBUTE_OPERATORS.has(node.operator) && (flag === undefined || /^i$/i.test(flag));
+  }
+  return false;
 };
 
-/** Whether a selector is made of {@link simple} parts and names at least one; only an argument of `:has()` may start with
- * a combinator (`:has(> .a)`). */
-const simpleSelector = (selector: Selector, relative = false, inHas = false): boolean => {
-  const parts = selector.nodes.filter((node) => !(node.type === "combinator" && node.value.trim() === ""));
-  if (parts.length === 0 || parts.every((node) => node.type === "combinator")) return false;
-  if (!relative && parts[0]?.type === "combinator") return false;
-  return selector.nodes.every((node) => simple(node, inHas));
-};
+/** Whether a selector is one compound selector of {@link simple} parts. */
+const compound = (selector: Selector): boolean => selector.nodes.length > 0 && selector.nodes.every(simple);
 
 /** The specificity of a {@link simple} selector in its `:is()` form, where a vendor `any()` counts like `:is()`. */
 const specificity = (selector: Selector): Specificity =>
@@ -67,7 +63,7 @@ const specificity = (selector: Selector): Specificity =>
     if (node.type === "tag") return add(total, [0, 0, 1]);
     if (node.type !== "pseudo") return total;
     if (/^:where$/i.test(node.value)) return total;
-    if (isSelectorList(node) || isNotOrHas(node)) return add(total, max(node.nodes.map(specificity)));
+    if (isSelectorList(node) || isNot(node)) return add(total, max(node.nodes.map(specificity)));
     return add(total, PSEUDO_CLASS);
   }, NONE);
 

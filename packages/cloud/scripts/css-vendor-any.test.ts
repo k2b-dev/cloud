@@ -11,14 +11,13 @@ describe("dropVendorAnyCopies", () => {
   test("keeps only the :is() copy of a rule whose arguments are as specific as a class", () => {
     expect(dropVendorAnyCopies(triple(".a,.b"))).toBe(".x:is(.a,.b){color:red}");
     expect(dropVendorAnyCopies(triple("[open],:focus-visible"))).toBe(".x:is([open],:focus-visible){color:red}");
-    expect(dropVendorAnyCopies(triple("#a>.b,*:hover"))).toBe(".x:is(#a>.b,*:hover){color:red}");
-    for (const args of [":not(.a)", ":has(> .a)", ":has(+.a,~#b)", ":lang(ar),.b", ":is(th,:has(#a)),td", ":not(:hover,.a)"])
+    for (const args of ["#a,*:hover", ":not(.a)", ":not(.a.b)", "[data-x=y i]", '[a|="v" I],.b', ":lang(ar),.b", ":not(:hover,.a)"])
       expect(dropVendorAnyCopies(triple(args))).toBe(`.x:is(${args}){color:red}`);
     expect(dropVendorAnyCopies(triple("h2,.b"))).toBe(".x:is(h2,.b){color:red}");
     const nested = [":-webkit-any", ":-moz-any", ":is"]
-      .map((any) => `.x${any}(${any}(:first-child,:where(.a)),[dir=rtl] *){color:red}`)
+      .map((any) => `.x${any}(${any}(:first-child,:where(.a)),[dir=rtl]){color:red}`)
       .join("");
-    expect(dropVendorAnyCopies(nested)).toBe(".x:is(:is(:first-child,:where(.a)),[dir=rtl] *){color:red}");
+    expect(dropVendorAnyCopies(nested)).toBe(".x:is(:is(:first-child,:where(.a)),[dir=rtl]){color:red}");
   });
 
   test("keeps every copy where the vendor copy is more specific than :is()", () => {
@@ -27,6 +26,20 @@ describe("dropVendorAnyCopies", () => {
       expect(dropVendorAnyCopies(triple(args))).toBe(triple(args));
     const mixed = ".a:-webkit-any(.b,.c) :-webkit-any(th,td){color:red}.a:is(.b,.c) :is(th,td){color:red}";
     expect(dropVendorAnyCopies(mixed)).toBe(mixed);
+  });
+
+  test("keeps every copy with an argument that is not one compound selector, which Blink's :-webkit-any() reads otherwise", () => {
+    for (const args of [
+      "#a>.b,.c",
+      ".a .b,.c",
+      ".a||.b,.c",
+      ":is(.a .b),.c",
+      ":not(:is(.a .b)),.c",
+      ":has(.a),.c",
+      ":has(> .a),.c",
+      ":is(th,:has(#a)),td",
+    ])
+      expect(dropVendorAnyCopies(triple(args))).toBe(triple(args));
   });
 
   test("keeps every copy where a browser might read an argument of :is() differently or drop it", () => {
@@ -52,6 +65,10 @@ describe("dropVendorAnyCopies", () => {
       ':lang("ar"),.b',
       ":lang(zh-Hant),.b",
       ":lang(ar,he),.b",
+      "[data-x=y s],.b",
+      "ns|a,.b",
+      "*|a,.b",
+      "[ns|a],.b",
     ])
       expect(dropVendorAnyCopies(triple(args))).toBe(triple(args));
   });
@@ -121,8 +138,9 @@ test.each([
     const css = await build.outputs[0]!.text();
     const vendor = (text: string) => text.match(/[^{}]*:-(?:webkit|moz)-any\([^{]*\{/g) ?? [];
     const shipped = dropVendorAnyCopies(css);
-    // without vendor copies from Bun none may stay; with them at most a quarter
-    expect(4 * vendor(shipped).length).toBeLessThanOrEqual(vendor(css).length);
+    // without vendor copies from Bun none may stay; with them at most a third. On 2026-12-04 the production sheets went
+    // from 4132 to 1092 (global) and from 1886 to 346 (v2): copies with a combinator, `:has()` or a tag-only group stay.
+    expect(3 * vendor(shipped).length).toBeLessThanOrEqual(vendor(css).length);
     expect(vendor(shipped).filter((rule) => vendorCopyMayGo(rule.slice(0, -1)))).toEqual([]);
   },
   60_000,

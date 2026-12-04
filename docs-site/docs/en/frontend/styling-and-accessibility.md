@@ -262,12 +262,13 @@ matching. A copy stays in two cases:
 - All arguments of `:is()` are tags, such as `:is(th, td)`. Browsers count
   the vendor copy as specific as a class, but `:is(th, td)` only as a tag, so
   removing the copy could change which rule wins.
-- An argument uses a selector that a supported browser might not read, such as
-  `:nth-child()`, `:dir()`, `:open` or a pseudo-element. `:is()` drops such an
-  argument, so it could count less than the vendor copy. Only types, classes,
-  IDs, attributes, combinators, common state pseudo-classes, `:lang()` with
-  one language code, and `:is()`, `:where()`, `:not()` or `:has()` of these
-  let the copy go.
+- An argument is not one compound selector that every supported browser
+  reads. Blink reads only compound selectors inside `:-webkit-any()`, and
+  `:is()` drops an argument a browser cannot read, so the copies could match
+  or count differently. Only types, classes, IDs, attributes, common state
+  pseudo-classes, `:lang()` with one language code, and `:is()`, `:where()`
+  or `:not()` of these let the copy go. A combinator, `:has()`,
+  `:nth-child()`, `:dir()` or a pseudo-element keeps it.
 
 ### Render Mermaid diagrams with Cloud colors
 
