@@ -5,6 +5,7 @@ import { basename, join, resolve } from "node:path";
 import type { Browser, Page, Route } from "playwright";
 import { transform } from "../../../ssr/src/transform";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { resolveSolidDev } from "../../test/solid-test-plugin";
 import type {} from "../../test/v2-select-lazy.client";
 
 // A Select draws its trigger at once and loads the list's behaviour apart from the page (#4783: the list cost the
@@ -34,10 +35,7 @@ beforeAll(async () => {
       {
         name: "select-lazy-solid",
         setup(builder) {
-          builder.onResolve({ filter: /^solid-js(?:\/(?:web|store))?$/ }, (args) => {
-            const module = args.path === "solid-js" ? "solid" : args.path.slice("solid-js/".length);
-            return { path: Bun.resolveSync(`${args.path}/dist/${module}.js`, import.meta.dir) };
-          });
+          resolveSolidDev(builder);
           builder.onLoad({ filter: /\.(tsx|jsx)$/ }, async ({ path }) => ({
             contents: await transform(await Bun.file(path).text(), path, "dom"),
             loader: "js",
