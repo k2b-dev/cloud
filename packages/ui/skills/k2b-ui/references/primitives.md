@@ -858,6 +858,13 @@ the status row (K1 holds for a one-line title).
 In a column it is a block with the text edge; in a bar or row it runs
 inline. Emphasis is a weight, never a size.
 
+`Hit` marks a search's hit inside words, such as the matching letters of
+a row's title and line: `<Row lines={[<>Holz<Hit>werk</Hit> Brandt</>,
+…]} />`. A quiet tint of the app's colour behind it; ink, weight and place
+stay, so rows with their hits marked stand exactly as without. The app
+knows where its hits are and wraps each one (recipe `conversations`,
+state `searched`). Never use it for emphasis or a state.
+
 ### Prose
 
 Reading text (14/22, measure 720): `markdown` (rendered safely: no images,
@@ -1104,7 +1111,9 @@ screens. Compact buttons keep 28 px.
   (a field changed while the save ran keeps its change). `UnsavedBar draft
   onSave`, last in the form's `Pane`, shows "• **1 Änderung** nicht gespeichert ·
   Verwerfen · Speichern" on a floating bar at the bottom of the pane (across it on the phone)
-  only while something changed. While it shows, the pane keeps a room of its
+  only while something changed. Below 380 px of its pane it breaks into two
+  lines, the count whole across it and the buttons under it at its end, so
+  nothing is cut. While it shows, the pane keeps a room of its
   own at its bottom and the column ends above it, so it covers no field,
   scrolled or not, also over a form a `Canvas` draws; it moves nothing.
   `onSave(value)` stores and resolves with what is stored now, or nothing;
@@ -1128,6 +1137,9 @@ screens. Compact buttons keep 28 px.
   icon button, such as the filter of a search), `disabled` (a grey well
   that takes no input; the browser leaves it out of a sent form).
   `align="end"` puts an amount at the end with tabular figures; `end="€"` adds a quiet unit without changing ordinary inputs.
+  `amount` is the one amount of a dialog (a payment's sum): 24 px figures
+  at the end of a field of 48 px at every width, the unit (`end="€"`)
+  quiet in 18 px; once per dialog, other amounts keep `align="end"`.
   A search the server answers takes `name` and `send={{ action, params,
   onSearch }}`: the field is its own GET form, so Enter loads `action`
   with the text and `params` (the rest of the address) also without
@@ -1458,7 +1470,9 @@ screens. Compact buttons keep 28 px.
   also read by assistive technology. Its mark is an amber warning, never a
   completion tick; only `now` has `aria-current="step"`.
   Measures and picture: [Steps in the look](look.md#steps-a-things-way).
-- `Notice`: `tone` `note`, `ai`, `bad`, `warn`; `title`, `meta`, `icon`,
+- `Notice`: `tone` `note`, `neutral`, `ai`, `bad`, `warn` (`note` is
+  yellow and asks for care; `neutral` is grey with a quiet sign, for words
+  that are no warning, such as an internal note); `title`, `meta`, `icon`,
   `actions` (≤ 2 text buttons; `disabled` on one that cannot be taken
   now, and the sentence says why), `primary` (the one thing to do, such as
   "Neu laden": a framed button after one quiet text button at most; it is
@@ -1555,8 +1569,9 @@ screens. Compact buttons keep 28 px.
 - `RecordHead` as a pane's `head` is the record's own head (the default for a
   record's page): on the app's tint, the sign of 40 px, `name` in 18/600 and
   `meta` (one quiet line), `actions` at the end, `facts: { label, value,
-  hint?, status?, wideOnly? }[]` (at most four, label over value, 36 px apart, no box;
-  two by two on the phone; `wideOnly` leaves a fact out on the phone, where the app keeps it elsewhere), `problem` (one line in the waiting tone), `note: { tone, icon, title, text?, action? }`
+  hint?, status?, wideOnly? }[]` (usually up to four; every fact given shows, folding to a second line where the room ends;
+  label over value, 36 px apart, no box; each value on the face line of 24 px, a word, a face and a control centred
+  on it; two by two on the phone; `wideOnly` leaves a fact out on the phone, where the app keeps it elsewhere), `problem` (one line in the waiting tone), `note: { tone, icon, title, text?, action? }`
   (a problem or a fact to know first: what it is over what follows from it, its one deed at the end, under the words on
   the phone; `RecordNote`) and
   `tabs` (a `Tabs`, or a `Bar` of tabs and an end) as the head's last line

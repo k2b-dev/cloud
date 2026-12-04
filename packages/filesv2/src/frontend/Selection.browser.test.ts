@@ -21,7 +21,6 @@ const buildHarness = async (): Promise<Map<string, [string, Buffer]>> => {
     splitting: true,
     naming: { entry: "harness.js", chunk: "chunk-[hash].js", asset: "[name]-[hash].[ext]" },
     conditions: ["browser"],
-    define: { "process.env.NODE_ENV": '"production"' },
     plugins: [
       {
         name: "solid-selection-test",
