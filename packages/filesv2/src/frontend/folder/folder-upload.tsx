@@ -86,8 +86,8 @@ export function createFolderUpload(place: () => UploadPlace, onSettled: () => vo
         });
         if (!response.ok && (response.status as number) !== 409) await apiFailure(response, t().unavailable);
       }
-    } catch (error) {
-      toast(error instanceof Error ? error.message : t().unavailable, { status: "bad" });
+    } catch {
+      toast(f().foldersFailed, { status: "bad", retry: () => createFolders(folders) });
     }
     onSettled();
   };
@@ -97,7 +97,7 @@ export function createFolderUpload(place: () => UploadPlace, onSettled: () => vo
     let directories = dropped?.folders ?? [];
     const unreadable = dropped?.unreadable.length ?? 0;
     if (!files.length && !directories.length) {
-      if (unreadable) toast(b().hiddenLeftOut(unreadable));
+      if (unreadable) toast(f().hiddenSkipped(unreadable));
       return;
     }
     const target = place();
@@ -133,7 +133,7 @@ export function createFolderUpload(place: () => UploadPlace, onSettled: () => vo
       const parts = uploadRelativePath(file).split("/").slice(0, -1);
       for (let index = 1; index <= parts.length; index++) folders.add(parts.slice(0, index).join("/"));
     }
-    if (unreadable) toast(b().hiddenLeftOut(unreadable));
+    if (unreadable) toast(f().hiddenSkipped(unreadable));
     if (!files.length) {
       if (folders.size) await createFolders([...folders]);
       return;

@@ -69,6 +69,8 @@ export const folderMessages = i18n.define({
       templateSearch: "Search templates",
       uploadFiles: "Upload files",
       waiting: (n: number) => `${n} waiting`,
+      hiddenSkipped: (n: number) => (n === 1 ? "The browser left out 1 hidden file" : `The browser left out ${n} hidden files`),
+      foldersFailed: "The folders could not be created",
       activity: "Activity",
       newsFailed: "What changed here could not be loaded.",
       noNews: "Nothing changed here since yesterday.",
@@ -148,6 +150,9 @@ export const folderMessages = i18n.define({
       templateSearch: "Vorlagen durchsuchen",
       uploadFiles: "Dateien hochladen",
       waiting: (n: number) => (n === 1 ? "1 wartet" : `${n} warten`),
+      hiddenSkipped: (n: number) =>
+        n === 1 ? "Der Browser hat 1 versteckte Datei ausgelassen" : `Der Browser hat ${n} versteckte Dateien ausgelassen`,
+      foldersFailed: "Die Ordner ließen sich nicht anlegen",
       activity: "Aktivität",
       newsFailed: "Was sich hier geändert hat, ließ sich nicht laden.",
       noNews: "Seit gestern hat sich hier nichts geändert.",
