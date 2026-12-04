@@ -579,7 +579,7 @@
      drawer's button, and with a main action that one beside it (2 px apart, as in the sidebar's name row) */
   --k2-ws-lead: calc(var(--k2-h-control) + 8px - 10px);
 }
-.k2-ui .k2-ws-main[data-primary] {
+.k2-ui .k2-ws-main:has(> [data-slot="head"] > .k2-ws-primary) {
   --k2-ws-lead: calc(2 * var(--k2-h-control) + 2px + 8px - 10px);
 }
 .k2-ui .k2-ws-main > * {
@@ -11972,7 +11972,7 @@
   .k2-ui .k2-ws-primary {
     display: none;
   }
-  .k2-ui .k2-ws-main[data-primary] {
+  .k2-ui .k2-ws-main:has(> [data-slot="head"] > .k2-ws-primary) {
     --k2-ws-lead: calc(var(--k2-h-control) + 8px - 10px);
   }
   .k2-ui .k2-ws[data-k2-room]:not(:is([data-k2-host-navigation], [data-k2-host-search], [data-k2-host-menu]) .k2-ws) > .k2-ws-main > [data-slot="head"]:not(:has(> .k2-bar > .k2-bar-start > .k2-record-name)) {
