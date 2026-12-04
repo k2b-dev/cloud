@@ -64,18 +64,23 @@ export const Combobox = (incoming: ComboboxProps) => {
   // goes back to without `allowCustom`
   const [chosen, setChosen] = createSignal<LookupItem>();
   let taken: { text: string; item?: LookupItem } = { text: props.value };
-  // the text this field last reported while typing, until the app answers with it; any other value the app sets is a
-  // value it holds, such as one it loaded (also one a person once typed), so a text no one chose goes back to that one
-  let typed: string | undefined;
+  // true while the app answers this field's own report: a value it sets in that same turn (the text, or one it
+  // normalised such as "HAAS" for "haas") is the report's echo; any value it sets later is a value it holds, such as one
+  // it loaded (also one a person once typed), so a text no one chose goes back to that one
+  let answering = false;
+  const report = (text: string, item?: LookupItem) => {
+    answering = true;
+    // the answer's effects run before this, also when they wait for the end of a batch
+    queueMicrotask(() => {
+      answering = false;
+    });
+    props.onChange(text, item);
+  };
   createEffect(
     on(
       () => props.value,
       (value) => {
-        if (value === typed) {
-          typed = undefined;
-          return;
-        }
-        if (value === taken.text) return;
+        if (answering || value === taken.text) return;
         taken = { text: value };
         setChosen(undefined);
       },
@@ -94,9 +99,8 @@ export const Combobox = (incoming: ComboboxProps) => {
       : found.items().map((item) => ({ value: item.value, label: item.label, disabled: item.unavailable !== undefined }));
   const take = (text: string, item?: LookupItem) => {
     taken = { text, item };
-    typed = undefined;
     setChosen(item);
-    props.onChange(text, item);
+    report(text, item);
   };
   const clear = () => {
     found.reset();
@@ -126,8 +130,7 @@ export const Combobox = (incoming: ComboboxProps) => {
     onQueryChange: (next: string, details: { reason: string }) => {
       if (details.reason === "input-change") {
         if (next !== chosen()?.label) setChosen(undefined);
-        typed = next;
-        props.onChange(next);
+        report(next);
         found.search(next);
         return;
       }
@@ -136,10 +139,9 @@ export const Combobox = (incoming: ComboboxProps) => {
       // a closing list keeps the typed text, unless only a suggestion counts
       if (custom()) return;
       found.stop();
-      typed = undefined;
       if (props.value !== taken.text || chosen() !== taken.item) {
         setChosen(taken.item);
-        props.onChange(taken.text, taken.item);
+        report(taken.text, taken.item);
       }
     },
     onValueChange: (value: string | null, details?: { reason: string }) => {

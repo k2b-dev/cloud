@@ -7,7 +7,8 @@ import type { LookupItem } from "../src/v2/list-query";
 // any text is a value. A supplier beside it takes only a suggestion (`allowCustom={false}`). `__k2ComboChanges` holds every
 // `onChange` as "text|item value"; `__k2Loads` every search the app was asked for; `__k2LoadFails` makes the next
 // loads fail and `__k2LoadMs` sets how long a load takes; `__k2Aborted` holds every search whose signal aborted.
-// `__k2SetSupplier` sets the supplier as the app would, such as after it loaded a record.
+// `__k2SetSupplier` sets the supplier as the app would, such as after it loaded a record; with `__k2UpperSupplier` the app
+// answers each change of the supplier with its text in capitals, as an app that normalises what it is given.
 
 declare global {
   interface Window {
@@ -18,6 +19,7 @@ declare global {
     __k2LoadMs?: number;
     __k2Aborted?: string[];
     __k2SetSupplier?: (text: string) => void;
+    __k2UpperSupplier?: boolean;
   }
 }
 
@@ -78,7 +80,7 @@ render(
             allowCustom={false}
             onChange={(text, item) => {
               window.__k2ComboChanges!.push(`${text}|${item?.value ?? ""}`);
-              setSupplier(text);
+              setSupplier(window.__k2UpperSupplier ? text.toUpperCase() : text);
             }}
             load={load(suppliers)}
           />

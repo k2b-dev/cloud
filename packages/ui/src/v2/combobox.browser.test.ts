@@ -234,6 +234,31 @@ test("without allowCustom a value the app sets later counts, also one a person o
   });
 }, 20_000);
 
+test("without allowCustom an app's answer to the field's own change is no value it holds, whatever it answers", async () => {
+  await withPage(1440, async (page) => {
+    const field = page.getByRole("combobox", { name: "Lieferant" });
+    await field.focus();
+    // the app answers a pasted "haas" with "HAAS": that answer is the change's echo, not a value of its own
+    await page.evaluate(() => (window.__k2UpperSupplier = true));
+    await field.fill("haas");
+    await settled(page);
+    expect(await field.inputValue()).toBe("HAAS");
+    await page.evaluate(() => (window.__k2UpperSupplier = false));
+    // later the app sets exactly "haas" itself, such as a record it loaded: that is its value now
+    await page.evaluate(() => window.__k2SetSupplier!("haas"));
+    await settled(page);
+    expect(await field.inputValue()).toBe("haas");
+    await field.fill("");
+    await field.pressSequentially("Hamburg");
+    await page.waitForFunction(() => window.__k2Loads!.includes("Hamburg"));
+    await settled(page);
+    await page.keyboard.press("Escape");
+    await settled(page);
+    expect(await field.inputValue()).toBe("haas");
+    expect((await changes(page)).at(-1)).toBe("haas|");
+  });
+}, 20_000);
+
 test("Enter with nothing marked keeps the typed text; ↓ opens a closed list on its first suggestion, ↑ on its last", async () => {
   await withPage(1440, async (page) => {
     const field = brand(page);
