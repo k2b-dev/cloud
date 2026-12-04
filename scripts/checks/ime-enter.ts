@@ -1,0 +1,123 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import ts from "@typescript/typescript6";
+import { isTestFile, listFiles, parseSource } from "./files";
+import type { Finding, Rule } from "./rule";
+
+/**
+ * Enter that confirms an input method's characters (Japanese, Chinese, Korean and others) never submits, sends or
+ * commits. A handler asks `isComposingKey(event)` from `@k2b/stdlib/browser`, which also knows Safari's Enter that ends
+ * a composition with `isComposing` false and `keyCode` 229:
+ *
+ * - a function that compares a key with "Enter" reads no `isComposing` itself, because that alone misses Safari;
+ * - a key handler on a text field (`input`, `textarea` or a v1/v2 text control) that compares a key with "Enter" calls
+ *   `isComposingKey`. The handler is the attribute's own function or a function of the same file it names, and a
+ *   function of the same file the handler calls.
+ *
+ * A handler elsewhere (a button, a row, a separator) never sees a composition, so it needs no check. A listener on an
+ * element around the field, such as a form or a dialog, is not followed: guard it the same way.
+ */
+const TEXT_TAGS = new Set(["input", "textarea", "Input", "TextInput", "TextArea", "Textarea", "NumberInput", "TagsInput", "SearchInput"]);
+const NO_TEXT_TYPES = new Set(["checkbox", "radio", "button", "submit", "reset", "hidden", "file", "range", "color", "image"]);
+const KEY_ATTRIBUTES = new Set(["onKeyDown", "onkeydown", "on:keydown", "onKeyPress", "onkeypress"]);
+const SKIP = /harness|fixture|browser-suite|\/test\/|\.client\.tsx$/;
+const HELPER = "packages/stdlib/src/browser/keyboard.ts";
+
+/** The function a node stands in, or undefined at the top of the file. */
+const ownerFunction = (node: ts.Node): ts.Node | undefined => {
+  for (let current = node.parent; current; current = current.parent) if (ts.isFunctionLike(current)) return current;
+  return undefined;
+};
+
+/** Whether a function itself (not a function inside it) compares a key with "Enter". */
+const comparesEnter = (fn: ts.Node): boolean => {
+  let found = false;
+  const visit = (node: ts.Node): void => {
+    if (found) return;
+    if (ts.isStringLiteralLike(node) && node.text === "Enter" && ownerFunction(node) === fn) found = true;
+    ts.forEachChild(node, visit);
+  };
+  ts.forEachChild(fn, visit);
+  return found;
+};
+
+const callsHelper = (fn: ts.Node, sourceFile: ts.SourceFile) => /\bisComposingKey\s*\(/.test(fn.getText(sourceFile));
+
+/** The function an attribute's value names: its own arrow or function, or a function of the file by name. */
+const handlerOf = (value: ts.Expression, functions: ReadonlyMap<string, ts.Node>): ts.Node | undefined => {
+  if (ts.isArrowFunction(value) || ts.isFunctionExpression(value)) return value;
+  if (ts.isIdentifier(value)) return functions.get(value.text);
+  return undefined;
+};
+
+export const checkSource = (file: string, source: string): Finding[] => {
+  if (isTestFile(file) || SKIP.test(file) || file.endsWith(HELPER) || !source.includes("Enter")) return [];
+  const { sourceFile, findings } = parseSource(file, source);
+  const line = (node: ts.Node) => sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+  const functions = new Map<string, ts.Node>();
+  const collect = (node: ts.Node): void => {
+    if (ts.isFunctionDeclaration(node) && node.name) functions.set(node.name.text, node);
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer)
+      if (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer))
+        functions.set(node.name.text, node.initializer);
+    ts.forEachChild(node, collect);
+  };
+  collect(sourceFile);
+  const visit = (node: ts.Node): void => {
+    if (ts.isPropertyAccessExpression(node) && node.name.text === "isComposing" && ts.isIdentifier(node.expression)) {
+      const fn = ownerFunction(node);
+      if (fn && comparesEnter(fn))
+        findings.push({
+          file,
+          line: line(node),
+          message: `An Enter handler reads ${node.expression.text}.isComposing, which misses Safari's Enter that ends a composition (keyCode 229); use isComposingKey(${node.expression.text}) from @k2b/stdlib/browser.`,
+        });
+    }
+    const element = ts.isJsxElement(node) ? node.openingElement : ts.isJsxSelfClosingElement(node) ? node : undefined;
+    if (element && TEXT_TAGS.has(element.tagName.getText(sourceFile))) {
+      const attributes = element.attributes.properties.filter(ts.isJsxAttribute);
+      const type = attributes.find((attribute) => attribute.name.getText(sourceFile) === "type")?.initializer;
+      const textField = !(type && ts.isStringLiteral(type) && NO_TEXT_TYPES.has(type.text));
+      for (const attribute of attributes) {
+        if (!textField || !KEY_ATTRIBUTES.has(attribute.name.getText(sourceFile))) continue;
+        const value = attribute.initializer && ts.isJsxExpression(attribute.initializer) ? attribute.initializer.expression : undefined;
+        const handler = value && handlerOf(value, functions);
+        if (!handler || callsHelper(handler, sourceFile)) continue;
+        // the handler, and a function of the file it calls (`onKeyDown={(event) => { keys(event); … }}`)
+        const called: ts.Node[] = [];
+        const calls = (node: ts.Node): void => {
+          if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+            const target = functions.get(node.expression.text);
+            if (target) called.push(target);
+          }
+          ts.forEachChild(node, calls);
+        };
+        calls(handler);
+        // a function that reads `isComposing` itself is reported above
+        const unguarded = [handler, ...called].find(
+          (fn) => comparesEnter(fn) && !callsHelper(fn, sourceFile) && !/\.isComposing\b/.test(fn.getText(sourceFile)),
+        );
+        if (unguarded)
+          findings.push({
+            file,
+            line: line(attribute),
+            message:
+              "An Enter handler on a text field must ignore the Enter that confirms an input method's characters: return early on isComposingKey(event) from @k2b/stdlib/browser.",
+          });
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return findings;
+};
+
+export const rule: Rule = {
+  name: "ime-enter",
+  description: "Enter handlers on text fields ignore an input method's composition through isComposingKey",
+  run: async ({ workspaceRoot }) =>
+    ["packages", "pwas", "docs-site/src"]
+      .flatMap((root) => listFiles(join(workspaceRoot, root), /\.tsx?$/))
+      .sort()
+      .flatMap((file) => checkSource(file, readFileSync(file, "utf8"))),
+};

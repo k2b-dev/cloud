@@ -447,6 +447,33 @@ test("views: “Als neue Ansicht speichern” waits for a change and saves the w
   });
 });
 
+test("views: Enter saves the named view, but not the Enter that confirms an input method's characters", async () => {
+  await withPage(`${articles}&group=location`, async (page) => {
+    await page.getByRole("button", { name: "Ansicht" }).click();
+    await page.getByRole("menuitem", { name: /Als neue Ansicht speichern/ }).click();
+    const dialog = page.getByRole("dialog", { name: "Ansicht speichern" });
+    await dialog.waitFor();
+    const name = dialog.getByRole("textbox");
+    await name.fill("家具");
+    // an Enter while the input method composes, and Safari's Enter that ends it (`isComposing` false, keyCode 229)
+    for (const safari of [false, true])
+      await name.evaluate((input, safari) => {
+        const event = new KeyboardEvent("keydown", { key: "Enter", code: "Enter", isComposing: !safari, bubbles: true, cancelable: true });
+        if (safari) Object.defineProperty(event, "keyCode", { get: () => 229 });
+        input.dispatchEvent(event);
+      }, safari);
+    await page.waitForTimeout(100);
+    expect(await dialog.isVisible()).toBe(true);
+    expect(await page.evaluate(() => (window.__changes ?? []).filter((change) => change.startsWith("saved")))).toEqual([]);
+    // the Enter after the composition saves
+    await name.press("Enter");
+    await dialog.waitFor({ state: "detached" });
+    expect(await page.evaluate(() => window.__changes?.filter((change) => change.startsWith("saved")))).toEqual([
+      `saved person 家具 ${articles}&group=location`,
+    ]);
+  });
+});
+
 // ── Review findings of #4136: each test failed before its fix ──────────────────────────────────────────────────
 
 test("a lookup code nobody can name is asked for once, and stays a code with a warning", async () => {

@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import {
   createContext,
   createEffect,
@@ -343,8 +344,8 @@ type InputBase = {
   onInput?: (value: string) => void;
   /**
    * A key in the field, such as Enter to search or Escape to clear; the handler may call `preventDefault`. While
-   * `event.isComposing` is true the key belongs to an input method (Japanese, Chinese, …): Enter then confirms the
-   * characters and must not search.
+   * `isComposingKey(event)` (`@k2b/stdlib/browser`) is true the key belongs to an input method (Japanese, Chinese, …):
+   * Enter then confirms the characters and must not search.
    */
   onKeyDown?: (event: KeyboardEvent) => void;
   /**
@@ -1570,7 +1571,7 @@ export const DateInput = (incoming: DateInputProps) => {
         onInput={(event) => setText(event.currentTarget.value)}
         onChange={(event) => commit(event.currentTarget.value)}
         onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.isComposing) commit(event.currentTarget.value);
+          if (event.key === "Enter" && !isComposingKey(event)) commit(event.currentTarget.value);
           if (event.key === "ArrowDown" && event.altKey) {
             event.preventDefault();
             setOpen(true);
@@ -1735,7 +1736,7 @@ export const TimeInput = (incoming: TimeInputProps) => {
         onInput={(event) => setText(event.currentTarget.value)}
         onChange={(event) => commit(event.currentTarget.value)}
         onKeyDown={(event) => {
-          if (event.isComposing) return;
+          if (isComposingKey(event)) return;
           if (event.key === "Enter") commit(event.currentTarget.value);
           if ((event.key === "ArrowUp" || event.key === "ArrowDown") && !event.altKey && !props.disabled) {
             event.preventDefault();
