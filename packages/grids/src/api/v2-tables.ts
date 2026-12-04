@@ -133,6 +133,8 @@ const PreviewSchema = z.object({
       destructive: z.boolean(),
       blocked: z.array(z.object({ table: z.string(), field: z.string().optional(), finalised: z.number() })),
       trashed: z.array(z.object({ table: z.string(), records: z.number() })),
+      trashReferences: z.array(z.object({ table: z.string(), field: z.string(), records: z.number() })),
+      references: z.array(z.object({ table: z.string(), field: z.string(), target: z.string(), missing: z.number() })),
       conversions: z.array(
         z.object({
           table: z.string(),

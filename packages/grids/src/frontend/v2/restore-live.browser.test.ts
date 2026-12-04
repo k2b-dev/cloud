@@ -152,6 +152,8 @@ describe("Grids v2 restore live data", () => {
       destructive: false,
       blocked: [],
       trashed: [],
+      trashReferences: [],
+      references: [],
       conversions: [],
       violations: [],
       duplicates: [],

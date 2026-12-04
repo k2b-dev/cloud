@@ -42,6 +42,8 @@ const preview = (over: Partial<SchemaPreview>): SchemaPreview => ({
   destructive: true,
   blocked: [],
   trashed: [],
+  trashReferences: [],
+  references: [],
   conversions: [],
   violations: [],
   duplicates: [],

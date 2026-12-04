@@ -102,7 +102,11 @@ ID would otherwise identify a different record. The change keeps existing
 IDs and empty values, and replaces the foreign key in the same schema
 transaction. If an ID is absent from the new table, the whole change is
 refused with `SCHEMA_REFERENCE` (409); references are never cleared by
-`clearFailing`. Finalised reference values refuse retargeting too.
+`clearFailing`. Finalised reference values refuse retargeting too. Non-empty
+references in the source table’s trash block retargeting with `TRASH_SCHEMA`
+(409) until those records are restored or removed. The preview reports their
+count, missing target IDs and duplicates in a new self-reference. Retargeting
+writes no record audit rows or events; history resolves old IDs against the new target.
 
 The schema binding is separate from the overall purge guard because the
 complete base and backup destruction fences are not installed yet. Backup

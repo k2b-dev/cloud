@@ -70,7 +70,10 @@ export function schemaChangeSuite(host: Host) {
         { name: "customer_id", type: "reference", table: "supplier", required: true },
         orders.fields[1]!,
       ]);
+      const [indexBefore] = await base.store.query("SELECT rowid FROM sqlite_schema WHERE name = ?", ["grids_orders_updated_at"]);
       const result = await apply(base, withTables(1, customers, suppliers, nextOrders, shipments));
+      const [indexAfter] = await base.store.query("SELECT rowid FROM sqlite_schema WHERE name = ?", ["grids_orders_updated_at"]);
+      expect(indexAfter).toEqual(indexBefore);
       expect(result.preview.destructive).toBe(true);
       expect(result.backup).not.toBeNull();
       const [ddl] = await base.store.query("SELECT sql FROM sqlite_schema WHERE name = 'orders'");
@@ -134,6 +137,56 @@ export function schemaChangeSuite(host: Host) {
         await verify(base);
       });
     }
+
+    test("reference retarget preview reports missing IDs and self-reference duplicates", async () => {
+      const { base } = await seeded();
+      const supplier: Table = { ...customers, name: "supplier" };
+      await apply(base, withTables(1, customers, supplier, orders));
+      const external = withFields(orders, [{ name: "customer_id", type: "reference", table: "supplier" }, orders.fields[1]!]);
+      expect((await previewSchema(base, withTables(1, customers, supplier, external))).references).toEqual([
+        { table: "orders", field: "customer_id", target: "supplier", missing: 1 },
+      ]);
+      await base.insert(anna, "orders", { customer_id: 1 });
+      const self = withFields(orders, [{ name: "customer_id", type: "reference", table: "orders" }, orders.fields[1]!]);
+      expect((await previewSchema(base, withTables(1, customers, supplier, self))).duplicates).toEqual([
+        { table: "orders", field: "customer_id", values: 1 },
+      ]);
+      const copy = spyOn(base.store, "duplicate");
+      try {
+        expect(await code(apply(base, withTables(1, customers, supplier, self)))).toBe("unique");
+        expect(copy).not.toHaveBeenCalled();
+      } finally {
+        copy.mockRestore();
+      }
+    });
+
+    for (const late of [false, true])
+      test(`reference retargeting refuses a value in trash${late ? " written after preview" : ""}`, async () => {
+        const { base } = await seeded();
+        const supplier: Table = { ...customers, name: "supplier" };
+        await apply(base, withTables(1, customers, supplier, orders));
+        await base.insert(anna, "supplier", { name: "Same ID, different record" });
+        const nextOrders = withFields(orders, [
+          { name: "customer_id", type: "reference", table: "supplier", required: true },
+          orders.fields[1]!,
+        ]);
+        const next = withTables(1, customers, supplier, nextOrders);
+        const schema = base.schema;
+        if (!late) await base.delete(anna, "orders", 1);
+        const preview = await previewSchema(base, next);
+        expect(preview.trashReferences).toEqual(late ? [] : [{ table: "orders", field: "customer_id", records: 1 }]);
+        if (late) await base.delete(ben, "orders", 1);
+        expect(await code(applySchema(base, anna, next, { expectVersion: schema.version, backupName: "retarget_trash", preview }))).toBe(
+          "trash_schema",
+        );
+        expect(base.schema).toEqual(schema);
+        expect((await base.getTrashed("orders", 1))?.record.customer_id).toBe(1);
+        const [ddl] = await base.store.query("SELECT sql FROM sqlite_schema WHERE name = ?", ["orders"]);
+        expect(ddl?.sql).toContain('REFERENCES "customer"');
+        const row = (await base.getTrashed("orders", 1))!;
+        await base.restore(anna, "orders", 1, { expectRevision: Number(row.record.revision) });
+        expect((await base.get("orders", 1))?.customer_id).toBe(1);
+      });
 
     test("reference retargeting cannot change the meaning of a finalised reference", async () => {
       const supplier: Table = { ...customers, name: "supplier" };
