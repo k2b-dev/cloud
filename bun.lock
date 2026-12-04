@@ -187,6 +187,7 @@
         "nodemailer": "10.4.0",
         "pdfjs-dist": "6.5.438",
         "postcss": "8.5.32",
+        "postcss-selector-parser": "7.1.7",
         "reflect-metadata": "0.2.2",
         "sanitize-html": "2.18.1",
         "seroval": "1.6.12",
