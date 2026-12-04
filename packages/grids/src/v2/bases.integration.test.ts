@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { type ServiceAccount, ServiceAccountSchema, type User } from "@k2b/cloud/contracts";
 import type { LiveViewer } from "@k2b/cloud/events";
@@ -881,8 +881,20 @@ describe("Grids v2 base directory", () => {
       throw new GridsDbError("probe", "unavailable");
     };
     // The next generation is built, then the restore fails: nobody sees it, and the cleanup removes it.
-    const built = await restoreBackup(id, { version, before: version }, anna.caller, { built: fail });
-    expect(built.ok ? 200 : built.error.status).toBe(503);
+    const warning = spyOn(console, "warn");
+    try {
+      const built = await restoreBackup(id, { version, before: version }, anna.caller, { built: fail });
+      expect(built.ok ? 200 : built.error.status).toBe(503);
+      expect(warning).toHaveBeenCalledWith("[grids:v2-restore]", "Backup restore failed", {
+        baseId: id,
+        before: version,
+        version,
+        code: "unavailable",
+        error: "probe",
+      });
+    } finally {
+      warning.mockRestore();
+    }
     // It fails after fencing the current generation: that one takes writes again, the directory never moved.
     const fenced = await restoreBackup(id, { version, before: version }, anna.caller, { fenced: fail });
     expect(fenced.ok ? 200 : fenced.error.status).toBe(503);

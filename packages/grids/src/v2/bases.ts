@@ -784,7 +784,16 @@ export const restoreBackup = async (
     return restored;
   } catch (error) {
     if (attempt) await letGo(id, attempt, token);
-    if (error instanceof GridsDbError) return fail(err.unavailable("The backup could not be brought back. Try again."));
+    if (error instanceof GridsDbError) {
+      log.warn("Backup restore failed", {
+        baseId: id,
+        before: input.before,
+        version: input.version,
+        code: error.code,
+        error: error.message,
+      });
+      return fail(err.unavailable("The backup could not be brought back. Try again."));
+    }
     throw error;
   } finally {
     // The next generation a stopped restore built, and the backup a finished one replaced, go best effort.
