@@ -13,7 +13,15 @@ export type ContentObject = {
 };
 export type ContentObjectPage = { entries: ContentObject[]; next: string | null };
 
+export type SchemaContentTarget = {
+  kind: "schema";
+  baseId: string;
+  version: number;
+  tables: { table: string; tableId: string; fields: string[] | null }[];
+};
+
 export type TrashTarget =
+  | SchemaContentTarget
   | {
       kind: "base";
       baseId: string;

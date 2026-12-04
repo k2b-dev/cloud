@@ -3,8 +3,9 @@ import { hasPermission, lockAccessMutationAuthority } from "@k2b/cloud/server";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { GridsBase } from "../engine/base";
 import type { BaseSchema, Table, TableRules } from "../engine/model";
-import { applySchema, previewSchema, type SchemaPreview, type SchemaStep, schemaVersions } from "../engine/schema-change";
+import { applySchema, planSchemaChange, previewSchema, type SchemaPreview, type SchemaStep, schemaVersions } from "../engine/schema-change";
 import { GridsDbError } from "../engine/store";
+import { activeTableIdentities } from "../engine/table-lifetimes";
 import type { Field as UiField } from "../frontend/v2/model";
 import { gridsLive, gridsLiveKey } from "../service/live";
 import { type BaseCaller, basePermission } from "./access";
@@ -13,6 +14,7 @@ import { notifyChanges } from "./changes";
 import { actorIdOf, people, type V2Person } from "./people";
 import { baseBytes } from "./platform-store";
 import { fieldsOfTable, identifierOf, type MapIssue, withTableFields } from "./schema-map";
+import { checkPurge, type SchemaContentTarget } from "./trash-contracts";
 
 /** A table's settings for the configuration screens: its fields as the screens edit them, and its versions. */
 export type V2TableConfig = {
@@ -217,6 +219,28 @@ async function change(
       if (base.schema.version !== version) return refused(new GridsDbError("changed", "changed"));
       const schema = next(base.schema);
       if (!schema.ok) return schema;
+      const plan = planSchemaChange(base.schema, schema.data);
+      if (plan.destructive) {
+        const affected = new Map<string, string[] | null>();
+        for (const touch of plan.touches) {
+          if (!touch.field) affected.set(touch.table, null);
+          else if (tableOf(base, touch.table)?.fields.some((field) => field.name === touch.field)) {
+            if (affected.get(touch.table) === null) continue;
+            const fields = affected.get(touch.table) ?? [];
+            if (!fields.includes(touch.field)) fields.push(touch.field);
+            affected.set(touch.table, fields);
+          }
+        }
+        const identities = await activeTableIdentities(base.store, [...affected.keys()]);
+        const target: SchemaContentTarget = {
+          kind: "schema",
+          baseId,
+          version,
+          tables: [...affected].map(([table, fields]) => ({ table, tableId: identities.get(table)!, fields })),
+        };
+        const allowed = await checkPurge(target, tx, caller);
+        if (!allowed.ok) return allowed;
+      }
       attempted = true;
       await applySchema(base, engineActor(caller), schema.data, {
         expectVersion: version,

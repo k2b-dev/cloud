@@ -67,3 +67,10 @@ removal from trash remains refused. An installed guard that cannot answer
 preserves the backups. Trash lifecycle markers contain only
 record identity, revision and deletion stamps; historical record images have
 their separate retention contract.
+
+Install the schema Hold guard together with the schema-content contract.
+Without an effective guard, removing tables, fields or list columns and
+converting stored values returns `PURGE_GUARD_UNAVAILABLE` (503). Additions and
+label edits remain available. A refused change leaves data and backups intact.
+The guard checks base and affected table Holds under the same base lock as
+the change; it uses the supplied transaction rather than another connection.
