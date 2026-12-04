@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, spyOn } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { type ServiceAccount, ServiceAccountSchema, type User } from "@k2b/cloud/contracts";
 import type { LiveViewer } from "@k2b/cloud/events";
@@ -6,6 +6,7 @@ import { createAppEventTestHarness, createLiveEngine, createMemoryLiveTopic } fr
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { connectRsql } from "@k2b/cloud/services/rsql";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
+import { fail, ok } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
@@ -19,7 +20,9 @@ import { anna as engineAnna, frozenClock } from "../engine/engine.test-fixture";
 import type { BaseSchema, Field } from "../engine/model";
 import { applySchema, currentBackup, retire } from "../engine/schema-change";
 import { GridsDbError } from "../engine/store";
+import { activeTableIdentity } from "../engine/table-lifetimes";
 import { TABLE_CONFIGS } from "../frontend/v2/_fixtures/werkstatt";
+import type { Field as UiField } from "../frontend/v2/model";
 import { testUuid } from "../integration-test-utils";
 import { gridsLiveKey } from "../service/live";
 import { type BaseCaller, grantBaseAccess, listBaseAccess, listV2BaseManagers, revokeBaseAccess, updateBaseAccess } from "./access";
@@ -30,7 +33,7 @@ import { people } from "./people";
 import { attemptObject, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 import { createRecord, deleteRecord, getRecord, recordPage, recordTitles, updateRecord } from "./records";
 import { addTable, changeFields, previewFields, removeTable, renameTable, setGroups, tableConfig } from "./tables";
-import { installPurgeGuard } from "./trash-contracts";
+import { installSchemaHoldGuard, type SchemaContentTarget } from "./trash-contracts";
 
 const baseTest = testFor("database", "valkey", "rsql");
 /** A base that never restored lives in generation 0, in the object named by its id. */
@@ -66,10 +69,15 @@ describe("Grids v2 base directory", () => {
   const ben = person(testUuid(), "Ben");
   let database: Awaited<ReturnType<typeof useMigratedDatabase>> | undefined;
 
+  // These existing schema cases model an available schema Hold guard.
+  // The missing-guard case below explicitly unbinds it before destructive work.
+  beforeEach(() => installSchemaHoldGuard(async () => ok()));
+  afterEach(() => installSchemaHoldGuard());
+
   beforeAll(async () => {
     if (!testInfra.database || !testInfra.rsql) return;
     database = await useMigratedDatabase("grids_v2_bases");
-    installPurgeGuard();
+    installSchemaHoldGuard();
     clearProcessApplicationId();
     bindProcessApplicationId("grids");
     createAppEventTestHarness("grids", gridsCapabilities);
@@ -618,6 +626,166 @@ describe("Grids v2 base directory", () => {
     return { id, must, host, fields, version, generation, object, current, engine, names, actor: { id: `account:${anna.user.id}` } };
   };
   const codeOf = (error: unknown) => (error instanceof GridsDbError ? error.code : String(error));
+
+  baseTest("schema content loss checks the locked incarnation and Holds before data or backups change", async () => {
+    const { id, must, version, fields, host, engine, actor } = await restorable("Held schema");
+    const added = must(await changeFields(id, "kunden", { version, fields: [fields.name, fields.note] }, anna.caller));
+    const current = await engine();
+    await current.update(actor, "kunden", 1, { notiz: "Held contents" });
+    const tableId = await activeTableIdentity(current.store, "kunden");
+    const copies = await host.copies(id);
+    const delegated: BaseCaller = { ...anna.caller, actor: ben.caller.actor };
+    const targets: SchemaContentTarget[] = [];
+    let held = true;
+    installSchemaHoldGuard();
+    const input = { version: added.schemaVersion, fields: [fields.name] };
+    const unbound = await changeFields(id, "kunden", input, delegated);
+    expect(!unbound.ok && unbound.error.code).toBe("PURGE_GUARD_UNAVAILABLE");
+    expect((await current.get("kunden", 1))?.notiz).toBe("Held contents");
+    expect(await host.copies(id)).toEqual(copies);
+    installSchemaHoldGuard(async (target, context) => {
+      expect(context.caller).toBe(delegated);
+      expect((await context.tx`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid FOR UPDATE NOWAIT`)[0]?.id).toBe(id);
+      targets.push(target);
+      return held ? fail({ code: "PURGE_HELD", message: "A Hold protects this table.", status: 409 }) : ok();
+    });
+    try {
+      expect((await changeFields(id, "kunden", input, ben.caller)).ok).toBe(false);
+      expect((await changeFields(id, "kunden", { ...input, version: version - 1 }, delegated)).ok).toBe(false);
+      expect(targets).toEqual([]);
+      const refused = await changeFields(id, "kunden", input, delegated);
+      expect(!refused.ok && refused.error.code).toBe("PURGE_HELD");
+      expect(targets).toEqual([
+        { kind: "schema", baseId: id, version: added.schemaVersion, tables: [{ table: "kunden", tableId, fields: ["notiz"] }] },
+      ]);
+      expect((await engine()).schema.version).toBe(added.schemaVersion);
+      expect((await current.get("kunden", 1))?.notiz).toBe("Held contents");
+      expect(await host.copies(id)).toEqual(copies);
+      installSchemaHoldGuard(async () => {
+        throw new Error("Hold service unavailable");
+      });
+      const unavailable = await changeFields(id, "kunden", input, delegated);
+      expect(!unavailable.ok && unavailable.error.status).toBe(503);
+      expect((await current.get("kunden", 1))?.notiz).toBe("Held contents");
+      installSchemaHoldGuard(async (target) => {
+        targets.push(target);
+        return held ? fail({ code: "PURGE_HELD", message: "A Hold protects this table.", status: 409 }) : ok();
+      });
+      held = false;
+      const removed = must(await changeFields(id, "kunden", input, delegated));
+      const [migration] = await current.store.query("SELECT actor FROM grids_migrations WHERE version = ?", [removed.schemaVersion]);
+      expect(migration?.actor).toBe(`account:${ben.user.id}`);
+      held = true;
+      installSchemaHoldGuard();
+      const unboundTable = await removeTable(id, "kunden", { version: removed.schemaVersion }, delegated);
+      expect(!unboundTable.ok && [unboundTable.error.status, unboundTable.error.code]).toEqual([503, "PURGE_GUARD_UNAVAILABLE"]);
+      installSchemaHoldGuard(async (target) => {
+        targets.push(target);
+        return fail({ code: "PURGE_HELD", message: "A Hold protects this table.", status: 409 });
+      });
+      const refusedTable = await removeTable(id, "kunden", { version: removed.schemaVersion }, delegated);
+      expect(!refusedTable.ok && refusedTable.error.code).toBe("PURGE_HELD");
+      expect(targets.at(-1)).toEqual({
+        kind: "schema",
+        baseId: id,
+        version: removed.schemaVersion,
+        tables: [{ table: "kunden", tableId, fields: null }],
+      });
+      expect((await engine()).schema.tables.map((table) => table.name)).toEqual(["kunden"]);
+      const checked = targets.length;
+      const renamed = must(await renameTable(id, "kunden", { version: removed.schemaVersion, name: "Customer label" }, delegated));
+      expect(renamed.name).toBe("Customer label");
+      expect(targets).toHaveLength(checked);
+    } finally {
+      installSchemaHoldGuard();
+    }
+  });
+
+  baseTest("schema Holds cover converted values and removed list columns, while unguarded additions and labels work", async () => {
+    const { id, must, version, fields, host, engine, actor } = await restorable("Held field contents");
+    const lines: Extract<UiField, { type: "list" }> = {
+      id: "lines",
+      name: "Lines",
+      type: "list",
+      maxItems: 10,
+      columns: [
+        { id: "text", name: "Text", type: "text" },
+        { id: "amount", name: "Amount", type: "integer" },
+      ],
+    };
+    installSchemaHoldGuard();
+    const added = must(await changeFields(id, "kunden", { version, fields: [fields.name, fields.note, lines] }, anna.caller));
+    const renamed = must(await renameTable(id, "kunden", { version: added.schemaVersion, name: "Customers" }, anna.caller));
+    const current = await engine();
+    await current.update(actor, "kunden", 1, { notiz: "42", lines: [{ text: "Retained", amount: 12 }] });
+    const record = await current.get("kunden", 1);
+    const backups = await host.copies(id);
+    const migrations = await current.store.query("SELECT * FROM grids_migrations");
+    const tableId = await activeTableIdentity(current.store, "kunden");
+    const targets: SchemaContentTarget[] = [];
+    installSchemaHoldGuard(async (target) => {
+      targets.push(target);
+      return fail({ code: "PURGE_HELD", message: "A Hold protects these values.", status: 409 });
+    });
+    for (const [next, field] of [
+      [[fields.name, { ...fields.note, type: "integer" }, lines], "notiz"],
+      [[fields.name, fields.note, { ...lines, columns: lines.columns.slice(0, 1) }], "lines"],
+    ] satisfies [UiField[], string][]) {
+      installSchemaHoldGuard();
+      const unbound = await changeFields(id, "kunden", { version: renamed.schemaVersion, fields: next }, anna.caller);
+      expect(!unbound.ok && [unbound.error.status, unbound.error.code]).toEqual([503, "PURGE_GUARD_UNAVAILABLE"]);
+      installSchemaHoldGuard(async (target) => {
+        targets.push(target);
+        return fail({ code: "PURGE_HELD", message: "A Hold protects these values.", status: 409 });
+      });
+      const result = await changeFields(id, "kunden", { version: renamed.schemaVersion, fields: next }, anna.caller);
+      expect(!result.ok && result.error.code).toBe("PURGE_HELD");
+      expect(targets.at(-1)).toEqual({
+        kind: "schema",
+        baseId: id,
+        version: renamed.schemaVersion,
+        tables: [{ table: "kunden", tableId, fields: [field] }],
+      });
+      expect(await current.get("kunden", 1)).toEqual(record);
+      expect(await host.copies(id)).toEqual(backups);
+      expect(await current.store.query("SELECT * FROM grids_migrations")).toEqual(migrations);
+    }
+  });
+
+  baseTest("schema refusals precede Holds and adding a computed field stays unguarded", async () => {
+    const { id, must, version, fields, engine, actor, host } = await restorable("Schema refusal order");
+    installSchemaHoldGuard();
+    const amount: UiField = { id: "amount", name: "Amount", type: "integer" };
+    const added = must(await changeFields(id, "kunden", { version, fields: [fields.name, fields.note, amount] }, anna.caller));
+    const current = await engine();
+    await current.update(actor, "kunden", 1, { notiz: "not a number", amount: 7 });
+    const backups = await host.copies(id);
+    const invalid = await changeFields(
+      id,
+      "kunden",
+      { version: added.schemaVersion, fields: [fields.name, { ...fields.note, type: "integer" }, amount] },
+      anna.caller,
+    );
+    expect(!invalid.ok && [invalid.error.status, invalid.error.code]).toEqual([409, "SCHEMA_CONVERSION"]);
+    const computed: UiField = {
+      id: "double",
+      name: "Double",
+      type: "formula",
+      expression: "Amount * 2",
+      result: { type: "decimal", scale: 0 },
+      rounding: "half-up",
+    };
+    const changed = must(
+      await changeFields(id, "kunden", { version: added.schemaVersion, fields: [fields.name, fields.note, amount, computed] }, anna.caller),
+    );
+    expect((await (await engine()).get("kunden", 1))?.double).toBe(14);
+    expect(await host.copies(id)).toEqual(backups);
+    await (await engine()).delete(actor, "kunden", 1);
+    const trashed = await removeTable(id, "kunden", { version: changed.schemaVersion }, anna.caller);
+    expect(!trashed.ok && [trashed.error.status, trashed.error.code]).toEqual([409, "SCHEMA_TRASH_SCHEMA"]);
+    expect((await engine()).schema.version).toBe(changed.schemaVersion);
+    expect(await host.copies(id)).toEqual(backups);
+  });
 
   const restoreEvents = async (id: string) =>
     await sql<{ id: string; payload: { type: string; data: Record<string, unknown> } }[]>`

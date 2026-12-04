@@ -122,6 +122,17 @@
   /* a data colour turns into ink by mixing towards this: black on light, white on dark */
   --k2-ink-mix: #000000;
 
+  /* the named data palette (palette.ts): a base, a choice, a card by name; dark turns each to its light step */
+  --k2-data-blue: #2563eb;
+  --k2-data-emerald: #047857;
+  --k2-data-violet: #7c3aed;
+  --k2-data-orange: #c2410c;
+  --k2-data-red: #dc2626;
+  --k2-data-amber: #b45309;
+  --k2-data-zinc: #52525b;
+  --k2-data-cyan: #0e7490;
+  --k2-data-rose: #e11d48;
+
   /* the four type roles and three weights */
   --k2-font: "Onest", "Onest Fallback", system-ui, sans-serif;
   --k2-font-emoji: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
@@ -195,6 +206,16 @@
     --k2-sticky-edge: rgb(0 0 0 / 0.45);
     --k2-card-edge: rgb(255 255 255 / 0.08);
     --k2-ink-mix: #ffffff;
+
+    --k2-data-blue: #60a5fa;
+    --k2-data-emerald: #34d399;
+    --k2-data-violet: #a78bfa;
+    --k2-data-orange: #fb923c;
+    --k2-data-red: #f87171;
+    --k2-data-amber: #fbbf24;
+    --k2-data-zinc: #a1a1aa;
+    --k2-data-cyan: #22d3ee;
+    --k2-data-rose: #fb7185;
 
     --k2-float: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px -12px rgb(0 0 0 / 0.7);
     --k2-float-large: 0 2px 4px rgb(0 0 0 / 0.4), 0 24px 64px -16px rgb(0 0 0 / 0.75);
@@ -6137,9 +6158,12 @@
 .k2-ui .k2-frow > .k2-field > :is(.k2-field-label, .k2-field-action) {
   align-self: end;
 }
+/* its parts stand at its top: a grid that stretches the field (a neighbour with a hint is taller) never moves its
+   control down */
 .k2-ui .k2-field {
   display: grid;
   grid-template-rows: minmax(20px, auto) auto auto;
+  align-content: start;
   row-gap: 4px;
   min-width: 0;
 }
@@ -6802,6 +6826,34 @@
   border-radius: 50%;
   border: var(--k2-hairline);
   background: var(--color-picker-color);
+}
+/* a tone of the data palette is drawn as its token, so a dark page shows the light step its chips show */
+.k2-ui .k2-color-preset[data-k2-data="blue"] {
+  background: var(--k2-data-blue);
+}
+.k2-ui .k2-color-preset[data-k2-data="emerald"] {
+  background: var(--k2-data-emerald);
+}
+.k2-ui .k2-color-preset[data-k2-data="violet"] {
+  background: var(--k2-data-violet);
+}
+.k2-ui .k2-color-preset[data-k2-data="orange"] {
+  background: var(--k2-data-orange);
+}
+.k2-ui .k2-color-preset[data-k2-data="red"] {
+  background: var(--k2-data-red);
+}
+.k2-ui .k2-color-preset[data-k2-data="amber"] {
+  background: var(--k2-data-amber);
+}
+.k2-ui .k2-color-preset[data-k2-data="zinc"] {
+  background: var(--k2-data-zinc);
+}
+.k2-ui .k2-color-preset[data-k2-data="cyan"] {
+  background: var(--k2-data-cyan);
+}
+.k2-ui .k2-color-preset[data-k2-data="rose"] {
+  background: var(--k2-data-rose);
 }
 .k2-ui .k2-color-preset[data-selected] {
   box-shadow: 0 0 0 2px var(--k2-surface), 0 0 0 4px var(--k2-blue);
@@ -8514,6 +8566,16 @@
 .k2-ui .k2-ohead-top[data-k2-measuring] > .k2-ohead-name > .k2-ohead-meta {
   display: none;
 }
+/* a name of two lines (the phone) is measured as lines of whole words, not cut: bar-fold.ts tries the width that a
+   fold leaves it, and a word is broken only where no deed is left to fold */
+.k2-ui .k2-ohead-top[data-k2-measuring] > .k2-ohead-name > .k2-record-title {
+  /* one line more than the phone's two, so a try never lays out a long name whole */
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow-wrap: normal;
+  /* not the height it keeps from its first drawing (bar-fold.ts sets it on the element) */
+  min-height: 0 !important;
+}
 /* the deeds stand right after what they need beside them, so the room before them is what it takes: no free room
    before the block's deeds, and the line's facts at their least */
 .k2-ui .k2-ohead-top[data-k2-measuring] > .k2-ohead-end {
@@ -8664,6 +8726,17 @@
   }
   .k2-ui .k2-ohead-fact > dd {
     white-space: normal;
+  }
+  /* a long name takes a second line before it ends in "…", as a deed's words do; its title says it whole. Its deeds
+     fold into "…" before it is cut (bar-fold.ts, which reads the lines here) */
+  .k2-ui .k2-ohead-name > .k2-record-title {
+    --k2-name-lines: 2;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: break-word;
   }
   .k2-ui .k2-ohead-tabs {
     margin: 12px 0 -15px;
