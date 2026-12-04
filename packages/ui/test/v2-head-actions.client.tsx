@@ -13,6 +13,7 @@ declare global {
     __k2Mounted?: boolean;
     __k2Deeds?: string[];
     __k2Busy?: (busy: boolean) => void;
+    __k2Notes?: (state: "two" | "second" | "renamed") => void;
   }
 }
 
@@ -22,6 +23,19 @@ const deed = (words: string) => () => {
 
 const [busy, setBusy] = createSignal(false);
 window.__k2Busy = setBusy;
+
+// Two deeds with the same words in the head of "Notizen": `__k2Notes("second")` removes the first (the second stays the
+// same object), `__k2Notes("renamed")` rebuilds the second with new words, as an app's state does.
+const first = { label: "Bearbeiten", icon: "pencil", onClick: deed("Bearbeiten 1") };
+const second = { label: "Bearbeiten", icon: "pencil", onClick: deed("Bearbeiten 2") };
+const [notes, setNotes] = createSignal<"two" | "second" | "renamed">("two");
+window.__k2Notes = setNotes;
+const noteActions = () => {
+  const state = notes();
+  if (state === "two") return [first, second] as const;
+  if (state === "second") return [second] as const;
+  return [{ ...second, label: "Speichern" }] as const;
+};
 
 const root = document.getElementById("root");
 if (!root) throw new Error("head actions: #root is missing");
@@ -59,6 +73,9 @@ render(
             >
               <Row lines={["Kommode, Eiche"]} />
             </Group>
+          </Section>
+          <Section title="Notizen" actions={noteActions()}>
+            <Row lines={["Kante links bestoßen"]} />
           </Section>
         </Pane>
       </Workspace>

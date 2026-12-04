@@ -64,7 +64,9 @@ for (const width of [1440, 390])
       await choose(page, "Mehr zur Lieferung", "Teilen");
       expect(await deeds(page)).toEqual(["Notiz", "Fehlt", "Teilen"]);
 
-      // a deed with a symbol: its words are its hint, also where the phone shows the symbol alone
+      // a deed with a symbol: its words are its hint, also where the phone shows the symbol alone (also a menu's)
+      expect(await page.getByRole("button", { name: "Hinzufügen", exact: true }).getAttribute("title")).toBe("Hinzufügen");
+      expect(await page.getByRole("button", { name: "Status", exact: true }).getAttribute("title")).toBeNull();
       const check = page.getByRole("button", { name: "Prüfen", exact: true });
       expect(await check.getAttribute("title")).toBe("Prüfen");
       expect(await check.getAttribute("aria-busy")).toBeNull();
@@ -82,3 +84,40 @@ for (const width of [1440, 390])
       expect(await check.evaluate((element) => element === document.activeElement)).toBe(true);
     });
   }, 30_000);
+
+test("of two deeds with the same words, removing the first keeps the focused second; new words keep its button", async () => {
+  await withPage(1440, async (page) => {
+    const notes = page.locator('[data-k2-part="Section"]', { hasText: "Notizen" }).locator(".k2-sh-end .k2-btn");
+    expect(await notes.count()).toBe(2);
+    // the button that has the focus carries a mark of its own, so a new button in its place is told apart
+    await notes.nth(1).evaluate((element: HTMLElement) => {
+      element.dataset.probe = "kept";
+      element.focus();
+    });
+    const kept = () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.probe ?? null);
+    await page.evaluate(() => window.__k2Notes?.("second"));
+    await settled(page);
+    expect(await notes.count()).toBe(1);
+    expect(await kept()).toBe("kept");
+    await page.evaluate(() => window.__k2Notes?.("renamed"));
+    await settled(page);
+    expect(await kept()).toBe("kept");
+    expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Speichern");
+    await page.keyboard.press("Enter");
+    expect(await deeds(page)).toEqual(["Bearbeiten 2"]);
+  });
+}, 30_000);
+
+test("the keyboard opens a head's menu with Enter, and Escape gives the focus back to its button", async () => {
+  await withPage(1440, async (page) => {
+    const add = page.getByRole("button", { name: "Hinzufügen", exact: true });
+    await add.focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("menuitem", { name: "Position", exact: true }).waitFor({ state: "visible" });
+    expect(await add.getAttribute("aria-expanded")).toBe("true");
+    await page.keyboard.press("Escape");
+    await page.getByRole("menuitem", { name: "Position", exact: true }).waitFor({ state: "hidden" });
+    await settled(page);
+    expect(await add.evaluate((element) => element === document.activeElement)).toBe(true);
+  });
+}, 30_000);

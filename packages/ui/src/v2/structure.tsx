@@ -10,20 +10,44 @@ import { SectionLevel } from "./section-level";
 import type { Action, TwoActions } from "./types";
 
 // An action of a head is the same `Action` as anywhere: `ActionButton` gives it its menu (`items`), its progress
-// (`busy`) and, with a symbol, its words as the hint. Keyed by its words, as
-// `Notice`'s deeds: rebuilt action data (busy, then done) keeps the button and its focus.
-const HeadActions = (props: { actions?: TwoActions }) => (
-  <For each={(props.actions ?? []).map((action) => action.label)}>
-    {(_, index) => {
-      const action = createMemo<Action>(
-        (previous) => props.actions?.[index()] ?? previous,
-        untrack(() => props.actions![index()]!),
-      );
-      // on the phone the head keeps only the symbol: the words stay the button's name and hint
-      return <ActionButton action={action()} variant="text" titled={!!action().icon} />;
-    }}
-  </For>
-);
+// (`busy`) and, with a symbol, its words as the hint. Each button keeps its action while the app rebuilds them (busy,
+// then done; new words), so it keeps its focus: an action is the same one as before when it is the same object, else
+// when it has the same words, else when it stands in the same place. So removing one of two "Bearbeiten" disposes the
+// removed one's button, and new words keep the button.
+const HeadActions = (props: { actions?: TwoActions }) => {
+  let next = 0;
+  let slots: { key: number; action: Action }[] = [];
+  const keyed = createMemo(() => {
+    const actions = props.actions ?? [];
+    const free = [...slots];
+    const take = (found: (slot: { key: number; action: Action }) => boolean) => {
+      const at = free.findIndex(found);
+      return at < 0 ? undefined : free.splice(at, 1)[0]!.key;
+    };
+    const keys: (number | undefined)[] = actions.map((action) => take((slot) => slot.action === action));
+    actions.forEach((action, index) => {
+      keys[index] ??= take((slot) => slot.action.label === action.label);
+    });
+    actions.forEach((_, index) => {
+      const place = slots[index];
+      keys[index] ??= (place && take((slot) => slot === place)) ?? next++;
+    });
+    slots = actions.map((action, index) => ({ key: keys[index]!, action }));
+    return slots;
+  });
+  return (
+    <For each={keyed().map((slot) => slot.key)}>
+      {(key) => {
+        const action = createMemo<Action>(
+          (previous) => keyed().find((slot) => slot.key === key)?.action ?? previous,
+          untrack(() => keyed().find((slot) => slot.key === key)!.action),
+        );
+        // on the phone the head keeps only the symbol: the words stay the button's name and hint
+        return <ActionButton action={action()} variant="text" titled={!!action().icon} />;
+      }}
+    </For>
+  );
+};
 
 export type SectionProps = {
   /** The symbol of the section. With `color` it stands on a tinted tile, otherwise plain. */
