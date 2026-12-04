@@ -1138,8 +1138,8 @@ screens. Compact buttons keep 28 px.
   `rows` lines at least, 3 by default, or the lines of its value from the
   server's page on, and grows with its words up to ten lines, then scrolls), `min`, `max`, `onInput`; `label` when it stands without a `Field` (a search).
   `onKeyDown` (Enter to search, Escape to clear; while
-  `event.isComposing`, Enter belongs to the input method and must not
-  search), `ref` (the text field, to focus it), `end` (a symbol or a ghost
+  `isComposingKey(event)` from `@k2b/stdlib/browser` is true, Enter
+  belongs to the input method and must not search), `ref` (the text field, to focus it), `end` (a symbol or a ghost
   icon button, such as the filter of a search), `disabled` (a grey well
   that takes no input; the browser leaves it out of a sent form).
   `align="end"` puts an amount at the end with tabular figures; `end="€"` adds a quiet unit without changing ordinary inputs.

@@ -1,5 +1,5 @@
 import { protectUnsavedInput } from "@k2b/ssr/nav";
-import { files as fileTools, images as imageTools } from "@k2b/stdlib/browser";
+import { files as fileTools, images as imageTools, isComposingKey } from "@k2b/stdlib/browser";
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import { ColorInput, suppressTextSelection, useLocale } from "@k2b/ui";
 import {
@@ -1920,7 +1920,7 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
             value={textDraft()?.text ?? ""}
             onInput={(text) => setTextDraft((draft) => draft && { ...draft, text })}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.isComposing) addMarkupText();
+              if (event.key === "Enter" && !isComposingKey(event)) addMarkupText();
             }}
           />
         </Field>
