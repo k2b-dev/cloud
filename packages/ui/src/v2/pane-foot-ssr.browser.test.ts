@@ -9,11 +9,11 @@ import { launchBrowser, launchHookMs, settled } from "../../test/browser";
 import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
 import type { FootServerLayout } from "../../test/v2-pane-foot-ssr.fixture";
 
-// The phone's fixed foot (`Pane foot`) in the server's markup, with the stylesheet and no script, in Chromium and WebKit:
-// v2.css alone chooses the last foot that shows, so the first picture is the live one and nothing changes when the
-// page comes alive (pane-foot.browser.test.ts checks the live page). A foot of a column that gives way to an open detail
-// takes nothing from the page, of two forms one under the other only the last stands fixed, and a sheet's foot stands
-// over the page's.
+// The phone's fixed foot (`Pane footFixed`) in the server's markup, with the stylesheet and no script, in Chromium and
+// WebKit: the marked foot stands fixed from the first picture, so nothing changes when the page comes alive
+// (pane-foot.browser.test.ts checks the live page). A marked foot in a pane the phone does not show (under a hidden
+// element, beside an open detail, a task for a wide screen) takes nothing from the page; an unmarked foot stays a bar.
+// Every layout the reviews of #5518 raised is a case here (v2-pane-foot-ssr.fixture.tsx).
 
 const ssrRoot = mkdtempSync(resolve(tmpdir(), "k2-v2-pane-foot-ssr-"));
 registerSsrTestPlugin({ dev: true, rootDir: ssrRoot });
@@ -92,8 +92,9 @@ test("the server's page has no script", async () => {
   });
 });
 
-test("on the phone a foot in a column that gives way to an open detail takes nothing from the server's page", async () => {
-  for (const layout of ["hidden", "nested"] as const)
+test("on the phone a marked foot in a pane the phone does not show takes nothing from the server's page", async () => {
+  // beside an open detail without a foot (round 1: also a form in a list beside it), and a task for a wide screen
+  for (const layout of ["hidden", "nested", "wide"] as const)
     await open(390, layout, async (page) => {
       const { feet, workspace } = await read(page);
       expect(feet).toEqual([expect.objectContaining({ main: "Speichern", shown: false, position: "static" })]);
@@ -102,20 +103,22 @@ test("on the phone a foot in a column that gives way to an open detail takes not
     });
 });
 
-test("on the phone of two forms on the server's page only the last foot is fixed", async () => {
-  await open(390, "two", async (page) => {
-    const { feet, workspace } = await read(page);
-    expect(feet).toEqual([
-      expect.objectContaining({ main: "Speichern", shown: true, position: "static" }),
-      expect.objectContaining({ main: "Kontakt speichern", shown: true, position: "fixed", onBottom: true }),
-    ]);
-    expect(workspace.fab).toBe(false);
-    expect(workspace.room).not.toBe("");
-    expect(workspace.bar).not.toBe("");
-  });
+test("on the phone of two forms on the server's page only the marked foot is fixed", async () => {
+  // one under the other in a split (round 1), and in two splits one under the other in a pane without a foot (round 3)
+  for (const layout of ["two", "twoSplits"] as const)
+    await open(390, layout, async (page) => {
+      const { feet, workspace } = await read(page);
+      expect(feet).toEqual([
+        expect.objectContaining({ main: "Speichern", shown: true, position: "static" }),
+        expect.objectContaining({ main: "Kontakt speichern", shown: true, position: "fixed", onBottom: true }),
+      ]);
+      expect(workspace.fab).toBe(false);
+      expect(workspace.room).not.toBe("");
+      expect(workspace.bar).not.toBe("");
+    });
 });
 
-test("on the phone a sheet's foot stands fixed over the page's on the server's page", async () => {
+test("on the phone a sheet's marked foot stands fixed over the page on the server's page", async () => {
   await open(390, "sheet", async (page) => {
     const { feet, workspace } = await read(page);
     expect(feet).toEqual([
@@ -124,7 +127,7 @@ test("on the phone a sheet's foot stands fixed over the page's on the server's p
     ]);
     expect(workspace.fab).toBe(false);
   });
-  // a sheet stands over everything beneath it, also over a later pane with a foot, and its end keeps the room above
+  // also before a later pane with a foot (round 2), and its end keeps the room above the foot
   await open(390, "sheetBeside", async (page) => {
     const { feet, workspace } = await read(page);
     expect(feet).toEqual([
@@ -139,7 +142,8 @@ test("on the phone a sheet's foot stands fixed over the page's on the server's p
   });
 });
 
-test("on the phone a form's foot stands fixed before a pane whose foot gives way to its open detail on the server's page", async () => {
+test("on the phone a marked foot beside an open detail gives way to the detail's on the server's page", async () => {
+  // round 2: a form's foot stands fixed before a pane whose list foot gives way to its open detail without one
   await open(390, "wrapped", async (page) => {
     const { feet, workspace } = await read(page);
     expect(feet).toEqual([
@@ -148,6 +152,23 @@ test("on the phone a form's foot stands fixed before a pane whose foot gives way
     ]);
     expect(workspace.fab).toBe(false);
     expect(workspace.room).not.toBe("");
+  });
+  // round 3: a sheet in a list the phone hides beside an open detail, and a side column beside it: the detail's foot
+  await open(390, "hiddenSheet", async (page) => {
+    const { feet } = await read(page);
+    expect(feet).toEqual([
+      expect.objectContaining({ main: "Speichern", shown: false, position: "static" }),
+      expect.objectContaining({ main: "Notiz speichern", shown: true, position: "fixed", onBottom: true }),
+    ]);
+  });
+  await open(390, "side", async (page) => {
+    const { feet, workspace } = await read(page);
+    expect(feet).toEqual([
+      expect.objectContaining({ main: "Liste speichern", shown: false, position: "static" }),
+      expect.objectContaining({ main: "Notiz speichern", shown: true, position: "fixed", onBottom: true }),
+      expect.objectContaining({ main: "Verlauf speichern", shown: false, position: "static" }),
+    ]);
+    expect(workspace.fab).toBe(false);
   });
 });
 
@@ -167,10 +188,11 @@ test("on the phone an UnsavedBar of the fixed foot's pane stands 8 px above it o
 });
 
 test("on a wide screen no foot of the server's page stands fixed, and nothing is kept for one", async () => {
-  for (const layout of ["hidden", "two", "sheet", "sheetBeside", "wrapped"] as const)
+  for (const layout of ["hidden", "two", "sheet", "sheetBeside", "wrapped", "hiddenSheet", "twoSplits", "side", "unsaved"] as const)
     await open(1440, layout, async (page) => {
       const { feet, workspace } = await read(page);
       expect(feet.map((foot) => foot.position)).toEqual(feet.map(() => "static"));
       expect(workspace).toEqual(expect.objectContaining({ room: "", bar: "" }));
     });
-});
+  // nine pages, each in a context of its own
+}, 30_000);

@@ -259,25 +259,31 @@ A column that scrolls, with no padding: everything in it reaches both edges.
 - `foot`: the buttons that end a form with a page of its own, the main
   one last ("Abbrechen", "Speichern"), as in a dialog's foot. On a wide
   screen a bar at the end of the content, its buttons at the end of the
-  form's 600 px column. On the phone (under 768 px) it stands fixed at the
-  bottom of the window across its whole width, above the safe area,
-  whatever scrolls (the column or a split's page): its buttons 48 px high,
-  the main one taking the room the others leave. The page keeps 24 px and
-  the bar free under its end, and a field that takes the focus scrolls
-  above the bar, so the bar covers nothing; a toast or a `ProgressTray`
-  stands 8 px above it. An on-screen keyboard covers the bar. Where the
-  phone shows several feet (panes one under the other, a pane inside a
-  pane), only the last one stands fixed, and one in an open sheet before
-  those of the page behind it; the others stay bars at the end of their
-  panes. The foot of a column that gives way to an open detail
-  does not count. The stylesheet chooses from the server's markup on, so
-  nothing moves when the page comes alive. The fixed foot's main action is
-  the page's one: while it
-  shows, `Workspace primary` does not float. The author decides: a form whose main action must stay in reach
-  takes a `foot`; there is no rule that counts fields. A form whose foot
-  saves needs no `UnsavedBar`. Where a pane has both, the bar stands 8 px
-  above the foot on the phone, and in the pane's room under the column on a
-  wide screen. Recipes: `form.tsx`, `form-detail.tsx`.
+  form's 600 px column. With `footFixed` it stands fixed on the phone
+  (under 768 px) at the bottom of the window across its whole width, above
+  the safe area, whatever scrolls (the column, a split's page, a sheet):
+  its buttons 48 px high, the main one taking the room the others leave.
+  The page keeps 24 px and the bar free under its end, and a field that
+  takes the focus scrolls above the bar, so the bar covers nothing; a
+  toast or a `ProgressTray` stands 8 px above it. An on-screen keyboard
+  covers the bar. A foot without the mark stays a bar at the end of its
+  pane on the phone too. The author decides: a form whose main action must
+  stay in reach takes a `foot`; there is no rule that counts fields. A
+  form whose foot saves needs no `UnsavedBar`. Where a pane has both, the
+  bar stands 8 px above the fixed foot on the phone, and in the pane's
+  room under the column on a wide screen. Recipes: `form.tsx`,
+  `form-detail.tsx`.
+- `footFixed`: marks the one foot that stands fixed on the phone, the one
+  with the page's main action; while it shows, `Workspace primary` does
+  not float. At most one marked foot shows at a time; in development the
+  console warns once per workspace about a second one, and nothing
+  chooses between them. A marked foot counts only while its pane shows:
+  not under an element with `hidden`, not in a column beside an open
+  detail of its split (the phone shows the detail alone, or a sheet over
+  the page) and not in a `wideOnly` pane. So a list and its detail may
+  both mark their foot: while the detail is open, its foot stands fixed.
+  The mark is in the server's markup, so nothing moves when the page
+  comes alive.
 - children: bands, sections, groups, lists, tables, notices, `Text`.
 
 ### Pane.Split

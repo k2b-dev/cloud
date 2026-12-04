@@ -37,6 +37,7 @@ export default function SourceForm(props: Props) {
     <Workspace head={<Bar start={<Text type="body">Neue Quelle</Text>} />}>
       <Pane
         label="Neue Quelle"
+        footFixed
         foot={
           <>
             <Button href="#">Abbrechen</Button>

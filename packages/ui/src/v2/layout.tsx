@@ -6,6 +6,7 @@ import {
   createRenderEffect,
   createSignal,
   createUniqueId,
+  DEV,
   For,
   type JSX,
   Match,
@@ -630,29 +631,14 @@ const SplitContext = createContext<(entry: SplitEntry) => void>();
 /** Whether the split is a main column with one context column after it: then the context gives way where there is no room. */
 const ContextualContext = createContext<Accessor<boolean>>();
 /**
- * Inside a pane that has a foot of its own, or gives way on the phone (`wideOnly`): a foot in here is never the one
- * that stands fixed. The pane around it has the later foot, or takes this one with it.
+ * A foot marked `footFixed` that the page shows: not under a hidden element, not in a column beside an open detail of
+ * its split (the phone shows the detail alone, or as a sheet over the page) and not in a task for a wide screen. The
+ * stylesheet's phone rules read the same (v2.css); here only for the warning in development.
  */
-const FootInsideContext = createContext<"foot" | "wide" | false>(false);
-/**
- * What a pane, or a split of panes, tells the pane or split around it for the phone's fixed foot: whether a foot that
- * may stand fixed survives in it, and whether it is an open detail, which the phone shows alone beside the panes of its
- * split. A sheet tells nothing: it stands over the page in a layer of its own.
- */
-type FootReport = { holds: Accessor<boolean>; detail: boolean };
-const FootHoldContext = createContext<(report: FootReport) => void>();
-/** Whether a foot survives among panes side by side: in one that holds it and shows, beside an open detail only in that. */
-const survives = (reports: readonly FootReport[]) =>
-  reports.some((report) => report.holds() && (report.detail || !reports.some((other) => other.detail)));
-/** The reports of the panes inside, while they live: each pane reports once, as it is made, also on the server. */
-const createFootReports = () => {
-  const [reports, setReports] = createSignal<readonly FootReport[]>([]);
-  const add = (report: FootReport) => {
-    setReports((list) => [...list, report]);
-    onCleanup(() => setReports((list) => list.filter((other) => other !== report)));
-  };
-  return { holds: () => survives(reports()), add };
-};
+const SHOWN_FIXED_FOOT =
+  "[data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *)";
+/** The workspaces already warned about a second fixed foot: once each. */
+const warnedFixedFeet = new WeakSet<Element>();
 
 export type PaneProps = {
   /** The head of this column: a `Bar` (56 px; 52 px for a reader beside a list) or `Tabs`. */
@@ -781,16 +767,21 @@ export type PaneProps = {
    * column, the page of a split, a sheet), its buttons 48 px high and the main one taking the room the others leave. The
    * page keeps 24 px and the bar free under its end and a field that takes the focus scrolls above the bar, so the bar
    * covers nothing; toasts and a `ProgressTray` stand above it. An on-screen keyboard covers the bar, which stays on the
-   * window's bottom. Where a page shows several feet (panes one under the other, a pane inside a pane), only the last
-   * one stands fixed, and one in an open sheet before those of the page behind it; the others stay bars at the end of
-   * their panes. A foot of a column that gives way on the phone (to an open detail, as a task for a wide screen) does
-   * not count. The stylesheet chooses, from the server's markup on, so nothing moves when the page comes alive. The
-   * fixed foot's main action is the page's one: the `Workspace primary` does not float on the phone
-   * while it shows. The author decides: a form whose main action must
-   * stay in reach takes a foot; a short one may end in a plain `Bar`. A form whose foot saves needs no `UnsavedBar`;
-   * where a pane has both, the bar stands 8 px above the fixed foot on the phone.
+   * window's bottom. The fixed bar is the one marked `footFixed`; every other foot stays a bar at the end of its pane.
+   * A form whose main action must stay in reach takes a foot; a short one may end in a plain `Bar`. A form whose foot
+   * saves needs no `UnsavedBar`; where a pane has both, the bar stands 8 px above the fixed foot on the phone.
    */
   foot?: JSX.Element;
+  /**
+   * On the phone (under 768 px) this pane's `foot` stands fixed at the bottom of the window, as described there. Mark
+   * the one foot that holds the page's main action: at most one marked foot shows at a time (in development a second
+   * one is warned about in the console). A marked foot counts only while its pane shows: not under a hidden element,
+   * not in a column beside an open detail of its split (the phone shows the detail alone, or a sheet over the page)
+   * and not in a pane that is `wideOnly`. So a list and its detail may both mark their foot, and the detail's stands
+   * fixed while it is open. The mark is in the server's markup, so nothing moves when the page comes alive. While the
+   * marked foot shows, the `Workspace primary` does not float on the phone: the foot holds the page's main action.
+   */
+  footFixed?: boolean;
   /** Bands, rows, sections; the pane pads nothing. */
   children?: JSX.Element;
 };
@@ -855,33 +846,15 @@ export const Pane = (incoming: PaneProps) => {
   // the pane's floating bars, never two at once (pane-float.ts): its head, status and content share them
   const float = createPaneFloat();
   const foot = resolveChildren(() => props.foot);
-  // On the phone the last foot that shows stands fixed at the bottom of the window, or an open sheet's over the page.
-  // v2.css alone chooses it, from marks that the server's markup already carries, so the first picture is the live one
-  // and nothing moves when the page comes alive. A foot that may stand fixed carries `data-fixable`: not one inside a
-  // pane with a foot of its own (that pane ends the page) unless a sheet stands between them, and none in a task for a
-  // wide screen (it takes the foot with it). A pane carries `data-foot` when such a foot survives in it, its own or one
-  // in the panes inside it (the choice there leaves one), and so does an open detail (below).
-  const opensSheet = props.detail === true && props.phone === "sheet" && props.back !== undefined;
-  const around = useContext(FootInsideContext);
-  const inside = around === "wide" || (around === "foot" && !opensSheet);
-  const fixable = () => Boolean(foot()) && !props.wideOnly && !inside;
-  // what the panes inside this one report, directly or as a split
-  const held = createFootReports();
-  // A sheet's foot stands in a layer of its own; for the page, this pane holds a foot when its own may stand fixed or
-  // one survives in the panes inside it.
-  const holdsFoot = () => !opensSheet && (fixable() || held.holds());
-  useContext(FootHoldContext)?.({ holds: holdsFoot, detail: props.detail === true && !opensSheet });
-  // The content is made next, also on the server: its floating bars tell the pane which of them shows before the
-  // status row (which may take what is chosen) is made, so the server's picture is the live one; its panes report to
-  // `held` before this pane's marks are written.
+  // the foot that stands fixed on the phone (`footFixed`): `unsaved` while an UnsavedBar of this pane shows and stands
+  // on it; the bar holds the pane's float while it is made, before this foot, so the server writes the same
+  const fixed = () => (props.footFixed && foot() ? (float.unsaved() ? "unsaved" : "") : undefined);
+  // The content is made first, also on the server: its floating bars tell the pane which of them shows before the
+  // status row (which may take what is chosen) is made, so the server's picture is the live one.
   const content = resolveChildren(() => (
     <ColumnsContext.Provider value={undefined}>
       <PaneFloatContext.Provider value={float}>
-        <FootInsideContext.Provider value={props.wideOnly || around === "wide" ? "wide" : inside || foot() ? "foot" : false}>
-          <FootHoldContext.Provider value={held.add}>
-            <InnerContext.Provider value={registerInner}>{props.children}</InnerContext.Provider>
-          </FootHoldContext.Provider>
-        </FootInsideContext.Provider>
+        <InnerContext.Provider value={registerInner}>{props.children}</InnerContext.Provider>
       </PaneFloatContext.Provider>
     </ColumnsContext.Provider>
   ));
@@ -968,6 +941,19 @@ export const Pane = (incoming: PaneProps) => {
       stop?.();
     });
   });
+  // In development: a second marked foot that the page shows stands fixed on the same place; say so once per workspace.
+  if (DEV)
+    createEffect(() => {
+      if (fixed() === undefined || !section) return;
+      const workspace = section.closest("[data-k2-workspace]");
+      // after the split's marks follow what opened or closed with this pane
+      queueMicrotask(() => {
+        if (!workspace || warnedFixedFeet.has(workspace)) return;
+        if (workspace.querySelectorAll(SHOWN_FIXED_FOOT).length < 2) return;
+        warnedFixedFeet.add(workspace);
+        console.warn("Pane: the page shows two feet marked `footFixed`; mark at most one, the foot with the page's main action.");
+      });
+    });
   // A detail appears because something opened it, which then has the focus (the row). When the detail goes while the
   // focus is in it (its way back, its close button), the focus returns there instead of falling to the page.
   onMount(() => {
@@ -999,9 +985,6 @@ export const Pane = (incoming: PaneProps) => {
       data-k2-width-max={entry.persistence?.["data-k2-width-max"]}
       data-k2-width-default={draggable(props.width) ? props.width.default : undefined}
       data-detail={props.detail ? "" : undefined}
-      // takes part in the choice of the phone's fixed foot (v2.css): a pane that holds a foot that may stand fixed, and
-      // an open detail beside a list, which the phone shows alone; of panes side by side, the last marked shows last
-      data-foot={holdsFoot() || (props.detail && !opensSheet) ? "" : undefined}
       data-phone={sheet() ? "sheet" : undefined}
       data-sheet-head={sheet() && head() ? "" : undefined}
       data-side={props.side ? "" : undefined}
@@ -1043,11 +1026,10 @@ export const Pane = (incoming: PaneProps) => {
         {/* a head that scrolls away stands first in the column, its status after it (`headScrolls`) */}
         <Show when={rolls()}>{slots()}</Show>
         {content()}
-        {/* the form's buttons, in the column after its content: on the phone the last that shows stands on the
-            window's bottom (`foot`, v2.css); `unsaved` while an UnsavedBar of this pane shows and stands on it (the
-            bar holds the pane's float while it is made, before this foot: the same on the server) */}
+        {/* the form's buttons, in the column after its content; on the phone the marked one stands on the window's
+            bottom (`footFixed`, v2.css) */}
         <Show when={foot()}>
-          <div class="k2-slot" data-slot="foot" data-fixable={fixable() ? (float.unsaved() ? "unsaved" : "") : undefined}>
+          <div class="k2-slot" data-slot="foot" data-foot-fixed={fixed()}>
             <div class="k2-bar">
               <div class="k2-bar-end">{foot()}</div>
             </div>
@@ -1114,17 +1096,12 @@ Pane.Split = (props: {
       const beside = entries().filter((entry) => !entry.detail);
       return beside.reduce((sum, entry) => sum + entry.need, 0) + Math.max(0, beside.length - 1);
     });
-  // the phone's fixed foot: the split tells the pane around it whether one survives among its panes (`Pane foot`)
-  const feet = createFootReports();
-  useContext(FootHoldContext)?.({ holds: feet.holds, detail: false });
   return (
     <SplitContext.Provider value={register}>
       <ContextualContext.Provider value={contextual}>
-        <FootHoldContext.Provider value={feet.add}>
-          <SplitBody entries={entries()} empty={columns?.empty()} contextual={contextual()}>
-            {props.children}
-          </SplitBody>
-        </FootHoldContext.Provider>
+        <SplitBody entries={entries()} empty={columns?.empty()} contextual={contextual()}>
+          {props.children}
+        </SplitBody>
       </ContextualContext.Provider>
     </SplitContext.Provider>
   );
@@ -1278,6 +1255,9 @@ const SplitBody = (props: {
         data-k2-part="Pane.Split"
         data-k2-split={rule() === undefined ? undefined : id}
         data-context={room() === undefined ? undefined : ""}
+        // a detail is open: on the phone it stands alone or as a sheet over the page, so a fixed foot beside it does
+        // not count (`Pane footFixed`, v2.css); the panes registered while they rendered above, also on the server
+        data-detail-open={props.entries.some((entry) => entry.detail) ? "" : undefined}
       >
         <For each={panes()}>
           {(pane, index) => (

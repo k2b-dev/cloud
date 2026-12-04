@@ -190,8 +190,9 @@ in its words. Its `foot` saves with the page's one primary, "Termin anlegen".
 
 - One primary per page: the `Nav primary` "+" is a quiet symbol, and while
   the list is the page on the phone it floats as `Workspace primary`. The
-  open form's `foot` holds the page's primary; on the phone it stands fixed
-  at the bottom and the floating "Neuer Termin" gives way to it.
+  open form's `foot` holds the page's primary; marked `footFixed`, it
+  stands fixed at the bottom on the phone and the floating "Neuer Termin"
+  gives way to it.
 - On the phone the form is the page; `back` leads to the list.
 - States: `errors`, `saving`.
 
