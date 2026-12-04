@@ -18,7 +18,7 @@ afterAll(async () => browser?.close());
 
 type Config = Partial<typeof window.__expandTableConfig>;
 const withPage = async (width: number, config: Config, run: (page: Page) => Promise<void>) => {
-  const grows = !config.paging && !config.plain;
+  const grows = !config.paging && !config.plain && config.rows === undefined;
   const page = await browser.newPage({ viewport: { width, height: 800 } });
   page.setDefaultTimeout(3000);
   const errors = pageErrors(page);
@@ -349,6 +349,25 @@ for (const width of [1440, 390]) {
     });
   });
 
+  // A short table does not overflow its pane when the details open; they grow, the pane begins to scroll, and they
+  // shrink again at its end.
+  test(`expandable Table at ${width}: in a short table, details that grow and shrink at the end leave every row where it was`, async () => {
+    await withPage(width, { rows: 3 }, async (page) => {
+      const rows = ["a0", "a1", "a2"];
+      await chevron(page, "a2").click();
+      await settled(page);
+      await page.evaluate(() => window.__expandTable.places("a2", 200));
+      await settled(page);
+      await scrollTo(page, 10_000_000);
+      expect(await page.locator(scroller).evaluate((element) => element.scrollTop)).toBeGreaterThan(1000);
+      const before = await tops(page, rows);
+      await page.evaluate(() => window.__expandTable.places("a2", 2));
+      await settled(page);
+      expect(await tops(page, rows)).toEqual(before);
+      expect(await detail(page)).toMatchObject({ count: 1, key: "a2", underRow: true });
+    });
+  });
+
   test(`expandable Table at ${width}: a chevron and its details are named by the row's rendered name, also when it is markup`, async () => {
     await withPage(width, { jsx: true }, async (page) => {
       const button = page.getByRole("button", { name: "Details of Article 5", exact: true });
@@ -396,6 +415,49 @@ for (const width of [1440, 390]) {
           return { onRow: active === row || active?.matches(".k2-row-open"), name: row?.textContent?.includes("Article 6") };
         }, root),
       ).toEqual({ onRow: true, name: true });
+    });
+  });
+
+  test(`expandable Table at ${width}: when the table loses expand, the focus in the details goes to their row`, async () => {
+    await withPage(width, {}, async (page) => {
+      await chevron(page, "a6").click();
+      await settled(page);
+      await page.locator(`${root} .k2-row-detail button`).focus();
+      await page.evaluate(() => window.__expandTable.unexpand());
+      await settled(page);
+      expect(await detail(page)).toEqual({ count: 0 });
+      expect(await page.locator(`${root} .k2-row-expand`).count()).toBe(0);
+      expect(
+        await page.evaluate((root) => {
+          const active = document.activeElement;
+          const row = active?.closest(`${root} tr, ${root} .k2-row`);
+          return { onRow: active === row || active?.matches(".k2-row-open"), name: row?.textContent?.includes("Article 6") };
+        }, root),
+      ).toEqual({ onRow: true, name: true });
+    });
+  });
+
+  // A new object for the open row makes its details again; the focus in them finds the same control in the new ones.
+  test(`expandable Table at ${width}: a refetch of the open row keeps the focus on the same control in its details`, async () => {
+    await withPage(width, {}, async (page) => {
+      await chevron(page, "a5").click();
+      await settled(page);
+      const button = page.locator(`${root} .k2-row-detail button`);
+      await button.focus();
+      await button.evaluate((element) => element.setAttribute("data-old", ""));
+      const active = () =>
+        page.evaluate(() => {
+          const active = document.activeElement;
+          return { text: active?.textContent, old: active?.hasAttribute("data-old"), inDetail: active?.closest(".k2-row-detail") !== null };
+        });
+      await page.evaluate(() => window.__expandTable.refetch());
+      await settled(page);
+      expect(await detail(page)).toMatchObject({ count: 1, key: "a5" });
+      expect(await active()).toEqual({ text: "Reorder Article 5", old: false, inDetail: true });
+      // a control with a new name is found at its place among the details' controls
+      await page.evaluate(() => window.__expandTable.rename("a5", "Lamp"));
+      await settled(page);
+      expect(await active()).toEqual({ text: "Reorder Lamp", old: false, inDetail: true });
     });
   });
 

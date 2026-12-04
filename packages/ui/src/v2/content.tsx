@@ -1126,6 +1126,31 @@ type TreePlace = { level: number; parent: string | null; position: number; size:
 
 /** The details of the open row (`Table expand`), right after it. */
 type DetailItem = { detail: { key: string } };
+// A control in a row's details, told by what it is, what it is called, and where it stands among their controls.
+type ControlPlace = { role: string; name: string; index: number };
+const controlsIn = (region: Element) => [
+  ...region.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea, summary, [tabindex], [contenteditable]"),
+];
+const roleOf = (control: Element) => control.getAttribute("role") ?? `${control.localName}:${control.getAttribute("type") ?? ""}`;
+const nameOf = (control: Element) =>
+  (
+    control.getAttribute("aria-label") ??
+    (control instanceof HTMLInputElement || control instanceof HTMLTextAreaElement || control instanceof HTMLSelectElement
+      ? control.labels?.[0]?.textContent
+      : control.textContent) ??
+    ""
+  ).trim();
+const controlPlace = (region: Element, focused: Element): ControlPlace => ({
+  role: roleOf(focused),
+  name: nameOf(focused),
+  index: controlsIn(region).findIndex((control) => control === focused),
+});
+const controlAt = (region: Element, place: ControlPlace) => {
+  const controls = controlsIn(region);
+  const same = controls.find((control) => roleOf(control) === place.role && nameOf(control) === place.name);
+  const there = controls[place.index];
+  return same ?? (there && roleOf(there) === place.role ? there : undefined);
+};
 
 type TableItem<T> = { group: TableGroup } | { row: T; index: number; tree?: TreePlace } | { more: MoreRow } | DetailItem;
 
@@ -1409,6 +1434,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   onCleanup(() => {
     if (roomScroller) scrollsOf(roomScroller).removeEventListener("scroll", trimRoom);
   });
+  // The box that scrolls the element now: a box that may scroll but does not overflow (a table that only scrolls
+  // sideways, a pane that is still short) leaves the scroll to the boxes around it.
   const scrollerOf = (element: Element) => {
     for (let parent = element.parentElement; parent; parent = parent.parentElement)
       if (/^(auto|scroll)$/.test(getComputedStyle(parent).overflowY) && parent.scrollHeight > parent.clientHeight) return parent;
@@ -1423,25 +1450,35 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     // Details that shrink at the end of the scroll let the browser pull its offset back. The scroll that pull makes
     // comes before the observer in the same frame, so both look: when the details are lower than they were and the
     // offset went back, the room takes the lost height and the offset goes back to where it was, before the paint.
+    // The box that scrolls them can change while they grow or shrink (a short pane begins to overflow), so the
+    // observer asks again each time, after it looked with the box it had.
     let scroller: Element | undefined;
     let lastTop = 0;
     let lastHeight: number | undefined;
     const look = () => {
       if (!scroller || element.getClientRects().length === 0) return;
       const seen = element.getBoundingClientRect().height;
-      if (lastHeight !== undefined && seen < lastHeight - 0.5 && scroller.scrollTop < lastTop - 0.5) {
-        keepRoom(scroller, lastTop - scroller.scrollTop);
-        scroller.scrollTop = lastTop;
-      }
+      // A list that became shorter than its view lets the offset fall further than the room first makes up (the
+      // scroll height never goes below the view), so the room takes what is still missing in a second step.
+      if (lastHeight !== undefined && seen < lastHeight - 0.5)
+        for (let step = 0; step < 2 && scroller.scrollTop < lastTop - 0.5; step++) {
+          keepRoom(scroller, lastTop - scroller.scrollTop);
+          scroller.scrollTop = lastTop;
+        }
       lastHeight = seen;
       lastTop = scroller.scrollTop;
     };
     const observer = new ResizeObserver(() => {
-      if (!scroller && element.getClientRects().length > 0) {
-        scroller = scrollerOf(element);
-        if (scroller) scrollsOf(scroller).addEventListener("scroll", look, { passive: true });
-      }
       look();
+      const owner = element.getClientRects().length > 0 ? scrollerOf(element) : scroller;
+      if (owner !== scroller) {
+        if (scroller) scrollsOf(scroller).removeEventListener("scroll", look);
+        scroller = owner;
+        if (scroller) {
+          scrollsOf(scroller).addEventListener("scroll", look, { passive: true });
+          lastTop = scroller.scrollTop;
+        }
+      }
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         if (element.getClientRects().length === 0) return;
@@ -1460,11 +1497,11 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   const phoneForm = () => (phoneBody?.getClientRects().length ?? 0) > 0;
   /**
    * Gives the focus to a row's chevron, after bringing the row into the window when it was out of it. Whether the
-   * row has one: a row that went, or that has no details now, has none.
+   * row has one: a row that went, that has no details now, or a table without `expand` has none.
    */
   const focusChevron = (rowKey: string, phone: boolean) => {
     const row = rowsByKey().get(rowKey);
-    if (row === undefined || !expandable(row)) return false;
+    if (!expandConfig() || row === undefined || !expandable(row)) return false;
     const find = () => (phone ? phoneBody : body)?.querySelector<HTMLElement>(`.k2-row-expand[data-expand-key="${CSS.escape(rowKey)}"]`);
     const found = find();
     if (found) {
@@ -1496,21 +1533,54 @@ export const Table = <T,>(incoming: TableProps<T>) => {
         const scroller = scrollerOf(item);
         if (scroller) keepRoom(scroller, item.getBoundingClientRect().height);
         if (!item.contains(document.activeElement) || !rowsByKey().has(before)) return;
-        // the details follow their row directly
-        const holder = item.previousElementSibling;
-        const row = phone && !holder?.matches(".k2-row") ? holder?.querySelector<HTMLElement>(".k2-row") : holder;
+        const row = rowOfDetail(item, phone);
         queueMicrotask(() => {
-          if (document.activeElement && document.activeElement !== document.body) return;
-          if (focusChevron(before, phone) || !(row instanceof HTMLElement) || !row.isConnected) return;
-          const opens = row.querySelector<HTMLElement>(".k2-row-open");
-          if (opens) return opens.focus({ preventScroll: true });
-          row.tabIndex = -1;
-          row.focus({ preventScroll: true });
+          if (!document.activeElement || document.activeElement === document.body) focusStayingRow(before, phone, row);
         });
       },
       { defer: true },
     ),
   );
+  // the row the details follow directly; on the phone it stands in its own item
+  const rowOfDetail = (item: Element, phone: boolean) => {
+    const holder = item.previousElementSibling;
+    return phone && !holder?.matches(".k2-row") ? holder?.querySelector<HTMLElement>(".k2-row") : holder;
+  };
+  // A row that stays takes the focus on its chevron while it unfolds, else on its own link or button, else itself.
+  const focusStayingRow = (rowKey: string, phone: boolean, row: Element | null | undefined) => {
+    if (focusChevron(rowKey, phone) || !(row instanceof HTMLElement) || !row.isConnected) return;
+    const opens = row.querySelector<HTMLElement>(".k2-row-open");
+    if (opens) return opens.focus({ preventScroll: true });
+    if (!row.hasAttribute("tabindex")) row.tabIndex = -1;
+    row.focus({ preventScroll: true });
+  };
+  /**
+   * The open row's details. A new object for the row (a refetch) makes them again, as it makes its cells, and so ends
+   * their own state; a focus in them comes back to the control with the same role and name in the new details, else to
+   * the one at the same place among their controls, else to the row. Read before the new details replace the old.
+   */
+  const detailContent = (rowKey: string, phone: boolean, row: () => T | undefined) => {
+    let made = false;
+    return (
+      <Show when={row()} keyed>
+        {(open) => {
+          const region = made ? document.getElementById(phone ? phoneDetailId : detailId) : null;
+          const focused = region ? document.activeElement : null;
+          const was = region && focused && region.contains(focused) ? controlPlace(region, focused) : undefined;
+          made = true;
+          if (was && region)
+            queueMicrotask(() => {
+              if (document.activeElement && document.activeElement !== document.body) return;
+              const control = region.isConnected ? controlAt(region, was) : undefined;
+              if (control) return control.focus({ preventScroll: true });
+              const item = region.closest("tr, .k2-row-detail-item");
+              focusStayingRow(rowKey, phone, item && rowOfDetail(item, phone));
+            });
+          return expandConfig()?.content(open);
+        }}
+      </Show>
+    );
+  };
   let lastDetail: DetailItem | undefined;
   const toggleDetail = (rowKey: string) => setOpenKey(openKey() === rowKey ? undefined : rowKey);
   /**
@@ -2407,9 +2477,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                                 role="region"
                                 aria-labelledby={`${detailId}-chevron ${detailId}-name`}
                               >
-                                <Show when={row()} keyed>
-                                  {(open) => expandConfig()?.content(open)}
-                                </Show>
+                                {detailContent(item.detail.key, false, row)}
                               </div>
                             </td>
                           </tr>
@@ -2680,9 +2748,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                                     role="region"
                                     aria-labelledby={`${phoneDetailId}-chevron ${phoneDetailId}-name`}
                                   >
-                                    <Show when={row()} keyed>
-                                      {(open) => expandConfig()?.content(open)}
-                                    </Show>
+                                    {detailContent(item.detail.key, true, row)}
                                   </div>
                                 </div>
                               );
