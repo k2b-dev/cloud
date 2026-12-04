@@ -13,6 +13,8 @@ import {
 } from "playwright";
 import { settled } from "../src/v2/testing/settled";
 import { launchBudgetMs, launchHookMs } from "./browser-budget";
+import { ownerlessError, ownerlessGuard, ownerlessMarker } from "./ownerless-guard";
+import { ownerlessRatchet } from "./ownerless-known";
 
 /**
  * The engine that Playwright tests run in, chosen with `TEST_BROWSER`:
@@ -59,6 +61,8 @@ type StartedBrowser = {
   browser: Browser;
   process?: BrowserProcess;
   closing?: Promise<void>;
+  /** Closed by the launcher itself (a replacement, or its own close), not by the test. */
+  retired?: boolean;
 };
 
 const field = (value: unknown, key: string): unknown =>
@@ -567,6 +571,14 @@ const wrapContext = async (
 ): Promise<BrowserContext> => {
   tolerateKilledBrowserOnClose(context);
   if (!servesShellCatalog) await context.addInitScript(answerShellCatalog);
+  // before the page's own scripts: Solid's warning about a computation without an owner becomes a page error
+  await context.addInitScript(ownerlessGuard);
+  // every memo outside an owner counts for the ratchet, whoever collects the page's errors, also one a popup's first
+  // script makes before its page is announced (`ownerless-known.ts`)
+  context.on("console", (message) => {
+    const text = message.text();
+    if (text.startsWith(ownerlessMarker)) ownerlessRatchet.found(text.slice(ownerlessMarker.length).trim());
+  });
   const watch = (page: Page) => {
     page.once("crash", () => crashed(page));
     explainNavigations(page);
@@ -603,7 +615,18 @@ export const launchBrowser = async ({
   /** The test serves Cloud's capability catalog, or fails it on purpose, instead of every page answering it empty. */
   serveShellCatalog?: boolean;
 } = {}): Promise<Browser> => {
-  let current = await start(options);
+  // At the close, however the test closes its browser (this proxy or `page.context().browser()`): a file off the list
+  // fails on its memos outside an owner, a listed file without any leaves the list (`ownerless-known.ts`). A browser
+  // retired for a replacement is no close of the file.
+  const checkAtClose = (started: StartedBrowser): StartedBrowser => {
+    const own = started.browser.close.bind(started.browser);
+    started.browser.close = async (closeOptions) => {
+      await own(closeOptions);
+      if (!started.retired) ownerlessRatchet.check();
+    };
+    return started;
+  };
+  let current = checkAtClose(await start(options));
   let closed = false;
   let replacement: Promise<StartedBrowser> | undefined;
   let unavailable: Error | undefined;
@@ -612,6 +635,7 @@ export const launchBrowser = async ({
   // From close() on, waiting for a replacement and every graceful close share one budget.
   let gracefulDeadline: number | undefined;
   const retire = (started: StartedBrowser, closeOptions?: Parameters<Browser["close"]>[0]): void => {
+    started.retired = true;
     const gracefulMs = gracefulDeadline === undefined ? gracefulCloseMs : Math.max(0, gracefulDeadline - Date.now());
     const closing = closeStarted(started, closeOptions, gracefulMs);
     if (closes.has(closing)) return;
@@ -644,6 +668,7 @@ export const launchBrowser = async ({
   const replace = (old: StartedBrowser): Promise<StartedBrowser> => {
     if (closed || old !== current) return Promise.resolve(current);
     replacement ??= start(options)
+      .then(checkAtClose)
       .then((started) => {
         current = started;
         // The next page never waits for the old browser's teardown.
@@ -698,6 +723,7 @@ export const launchBrowser = async ({
       await contextReady(started, page.context());
       // The first document exists before the init script, so it gets the answer directly.
       if (!serveShellCatalog) await page.evaluate(answerShellCatalog);
+      await page.addScriptTag({ content: ownerlessGuard });
       return explainNavigations(page);
     });
   };
@@ -711,6 +737,7 @@ export const launchBrowser = async ({
     if (replacement) await within(replacement, gracefulDeadline - Date.now()).catch(() => false);
     retire(current, closeOptions);
     await Promise.all(closes);
+    ownerlessRatchet.check();
   };
 
   return new Proxy(current.browser, {
@@ -973,6 +1000,10 @@ export const pageErrors = (page: Page): string[] => {
   if (!navigations) throw new Error("pageErrors: open the page with launchBrowser(), whose goto, reload, goBack, and goForward it tracks.");
   const errors: string[] = [];
   errorsOf.set(page, errors);
+  // a memo outside an owner fails the test that made it, unless its file is on the list (`ownerless-known.ts`)
+  page.on("console", (message) => {
+    if (message.text().startsWith(ownerlessMarker) && !ownerlessRatchet.known()) errors.push(ownerlessError);
+  });
   page.on("pageerror", (error) => {
     // The split leaves the scheme in the name and drops one slash of the URL; joined again, it is WebKit's text.
     const joined = `${error.name}:/${error.message}`;

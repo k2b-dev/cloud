@@ -1,5 +1,6 @@
 import { connectRsql, RsqlCapabilityError, RsqlTransportError } from "@k2b/cloud/services/rsql";
 import { searchDdl, searchExpr, searchTriggers } from "../engine/ddl";
+import { PAGE_MAX } from "../engine/page";
 import { unwrap } from "../engine/rsql-store";
 import { parseSchema } from "../engine/schema";
 import { currentBackup } from "../engine/schema-change";
@@ -172,7 +173,7 @@ export class PlatformHost implements Host {
               UNION ALL
               SELECT r.id, b.bytes + length(CAST(${expression("r")} AS BLOB)) FROM batch b
               JOIN ${q(table.name)} r ON r.id = (SELECT min(id) FROM ${q(table.name)} WHERE id > b.id)
-              WHERE b.bytes < ? LIMIT 1000
+              WHERE b.bytes < ? LIMIT ${PAGE_MAX}
             ) SELECT max(id) AS last FROM batch`,
             [after, GRIDS_QUERY_BYTES],
           );

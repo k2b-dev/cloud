@@ -17,20 +17,23 @@ export type BaseLive = { cursor: string; schemaChanges?: boolean; records?: stri
 export function followBase(id: () => string, live: () => BaseLive | undefined) {
   const [failed, setFailed] = createSignal(false);
   let retry = () => {};
+  // read in this scope, not after an await in a live message: a page that writes `live` as a condition makes a memo
+  // per read
+  const current = createMemo(live);
   // what makes the subscription another one, compared as text: a screen that sets new objects with the same base,
   // cursor and kind (its data after a refresh) keeps its subscription; the options' functions are read when they run
   const key = createMemo(() => {
-    const options = live();
+    const options = current();
     return options ? `${id()}|${options.cursor}|${options.records ?? ""}|${options.schemaChanges ? 1 : 0}` : undefined;
   });
   createEffect(
-    on(key, (current) => {
-      const options = live();
-      if (!current || !options) return;
+    on(key, (subscribed) => {
+      const options = current();
+      if (!subscribed || !options) return;
       const controller = new AbortController();
       let subscription: LiveSubscription | undefined;
       const refresh = async () => {
-        await (live() ?? options).refresh(controller.signal);
+        await (current() ?? options).refresh(controller.signal);
         if (!controller.signal.aborted) setFailed(false);
       };
       const start = () => {

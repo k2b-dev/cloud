@@ -518,6 +518,7 @@ describe("Grids v2 transfers", () => {
     const imported = await beginImport(await source.base.store.exportFile());
     const open = PlatformHost.prototype.open;
     let refills = 0;
+    let abandoned: string | null = null;
     const observe = spyOn(PlatformHost.prototype, "open").mockImplementation(async function (this: PlatformHost, name, signal) {
       const store = await open.call(this, name, signal);
       const transaction = store.transaction.bind(store);
@@ -537,6 +538,8 @@ describe("Grids v2 transfers", () => {
       expect(completion).not.toHaveBeenCalled();
       const row = await loadTransfer(imported.id);
       expect(row).toMatchObject({ status: "failed", error: "import", stage: "install" });
+      abandoned = row!.candidate;
+      expect(abandoned?.startsWith(`${row!.target_base_id}:g0.`)).toBe(true);
       expect(await sql`SELECT id FROM grids.v2_bases WHERE id = ${row!.target_base_id}::uuid`).toHaveLength(0);
       expect((await retryTransfer(imported.id, caller)).ok).toBe(true);
     } finally {
@@ -548,6 +551,9 @@ describe("Grids v2 transfers", () => {
     if (!ready.ok || !ready.data.baseId) throw new Error(JSON.stringify(ready));
     created.push(ready.data.baseId);
     expect(ready.data.status).toBe("ready");
+    const copies = await connectRsql(GRIDS_RSQL_BUDGETS).objects(`${ready.data.baseId}:g0.`);
+    expect(copies).toHaveLength(1);
+    expect(copies).not.toContain(abandoned);
     const copy = await openBase(ready.data.baseId, caller, "read");
     if (!copy.ok) throw new Error(copy.error.message);
     expect(await copy.data.store.query("SELECT rowid FROM sale_search WHERE sale_search MATCH 'token' ORDER BY rowid")).toEqual(

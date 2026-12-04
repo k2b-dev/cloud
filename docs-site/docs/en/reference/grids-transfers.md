@@ -92,6 +92,9 @@ On RSQL 1.3.0, five measured imports with one varied-text search table at
 transaction's p50/p95/max was 1.71/1.74/1.74 seconds. The 30-second limit is
 17.25 times the measured maximum, with 28.26 seconds unused. Reproduce this
 case with `packages/grids/scripts/measure-import-search.ts --single-table`.
+The rebuild is sized for the default 1 GiB quota; larger bases with dense
+search indexes can reach the timeout. The single-call timings above measure
+write transactions; boundary queries and namespace cleanup are outside that metric.
 
 Unreadable metadata and malformed schema JSON report `import`; they never
 create a destination base. A readable schema that fails Grids schema validation
