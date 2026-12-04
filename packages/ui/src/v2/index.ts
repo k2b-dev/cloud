@@ -63,6 +63,7 @@ export {
   type StatusFact,
   StatusRow,
   type StatusRowProps,
+  type StatusShortcut,
   type Step,
   Steps,
   type StepsProps,

@@ -172,7 +172,7 @@ place: [primitives](references/primitives.md).
 | a search in a head | `HeadSearch` with `label`, `value`, `onInput` (its symbol, "/" and its words come with it); with `end` for a filter | – |
 | a search in a status row | `Input type="search"` with `icon`, `onKeyDown`, `ref`, `end` | – |
 | a link that opens in place | `href` plus `onNavigate` on rows, tabs, nav entries, actions, buttons, chips | – |
-| more deeds behind "…", or a choice of deeds behind a button; a shortcut (⌘ K, Strg + K) | `Menu` with `items` (submenus, ticks, `danger`, `keys: menuKeys("mod+d")`); elsewhere `Kbd keys="mod+k"`; the page's head runs `keyboardPlatformScript` (Cloud does) so a Mac shows ⌘ from the first paint | `actions.tsx` |
+| more deeds behind "…", or a choice of deeds behind a button; a shortcut (⌘ K, Strg + K) | `Menu` with `items` (submenus, ticks, `danger`, `keys: menuKeys("mod+d")`); a column's keys ("↑ ↓ Wählen") `StatusRow shortcuts` (not on touch); elsewhere `Kbd keys="mod+k"`; the page's head runs `keyboardPlatformScript` (Cloud does) so a Mac shows ⌘ from the first paint | `actions.tsx`, `list-keys.tsx` |
 | the same deeds on a right-click or a long press on a row | `Menu.Context` around the `Row`, plus a `Menu` in its `end` | `actions.tsx` |
 | a small panel behind a button (a preview, details) | `Popover` with `title` and `content` | `actions.tsx` |
 | a short hint on a button | `Popover tip` around the `Button` | `actions.tsx` |

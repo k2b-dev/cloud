@@ -59,6 +59,33 @@ describe("describeV2", () => {
     expect(renderToString(() => createComponent(StatusRow, { lead: "12 Quellen" }))).not.toContain("k2-status-sign");
   });
 
+  test("a status row's shortcuts stand in the server's markup with every keyboard's caps, and the outline names their deeds", async () => {
+    const { StatusRow, menuKeys } = await import("./index");
+    const html = renderToString(() =>
+      createComponent(StatusRow, {
+        lead: "15 Kategorien",
+        shortcuts: [
+          { keys: [menuKeys("arrowup"), menuKeys("arrowdown")], label: "Wählen" },
+          { keys: menuKeys("mod+enter"), label: "Übernehmen" },
+        ],
+      }),
+    );
+    // the start ends in the group of shortcuts; the server sends what a touch screen hides too (the stylesheet hides it)
+    const window = new Window();
+    windows.push(window);
+    window.document.body.innerHTML = html;
+    const keys = window.document.querySelector(".k2-bar-start > .k2-status-keys:last-child");
+    expect(
+      [...(keys?.querySelectorAll(":scope > .k2-status-key") ?? [])].map((key) => key.querySelectorAll(":scope > .k2-kbd").length),
+    ).toEqual([2, 1]);
+    // one keyboard's caps for the arrows, both for ⌘ ↵ and Strg + ↵
+    expect(keys?.querySelectorAll(".k2-kbd-variant[data-k2-kbd-apple]").length).toBe(1);
+    expect(keys?.querySelectorAll(".k2-kbd-variant[data-k2-kbd-other]").length).toBe(1);
+    expect(outline(html)).toContain('StatusRow "15 Kategorien" · keys "Wählen", "Übernehmen"');
+    // without shortcuts no group
+    expect(renderToString(() => createComponent(StatusRow, { lead: "15 Kategorien", shortcuts: [] }))).not.toContain("k2-status-keys");
+  });
+
   test("a status row draws no chip group and no end for marks and filters that hold nothing", async () => {
     const { StatusRow } = await import("./index");
     for (const empty of [false, null, [false, null], undefined]) {

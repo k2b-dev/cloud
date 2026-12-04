@@ -1568,6 +1568,12 @@ screens. Compact buttons keep 28 px.
   they keep only their symbols, the words stay their names; on the phone
   they stay in the row, and what has no room folds into one "+n" menu; a
   `Spark` there gives way before a word of the lead is cut for it),
+  `shortcuts: { keys, label }[]` (the column's keys at the end of the
+  statement, before the filters: `keys` is `menuKeys("enter")` or several,
+  `[menuKeys("arrowup"), menuKeys("arrowdown")]`, then a quiet `label`;
+  they take only what the lead and the figures leave, the later ones give
+  way whole, and a touch screen does not show them; name only keys the
+  column really has),
   `selection: { count, actions, clear }` (while rows are selected the row
   becomes the bar of what can be done with them; the count stands in 14 px
   600 and is never cut, and actions without room go whole into a "…" menu
