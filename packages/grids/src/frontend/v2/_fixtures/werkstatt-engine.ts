@@ -271,6 +271,7 @@ export async function rulesProps(engine: GridsBase, path: string) {
     rules: t.rules.checks?.length ?? 0,
     fields: fieldsOfTable(engine.schema, t.name),
     versions: [],
+    examples: {},
   };
   return { config, rules: t.rules, nextNumber: t.rules.finalise ? await engine.nextNumber(t.name) : null };
 }

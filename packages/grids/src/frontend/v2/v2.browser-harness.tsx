@@ -4,7 +4,7 @@ import { render } from "solid-js/web";
 import { EMPTY_BASE, FIXTURE_NOW, FIXTURE_TIME_ZONE, SWITCHER, WERKSTATT_ACCESS, WERKSTATT_BASE } from "./_fixtures/bases";
 import { fixtureFieldsStore } from "./_fixtures/fields-store";
 import { largeTrashFixture, TRASH_TABLE, trashFixture } from "./_fixtures/trash";
-import { FORMULA_EXAMPLES, PEOPLE, TABLE_CONFIGS, WERKSTATT } from "./_fixtures/werkstatt";
+import { PEOPLE, TABLE_CONFIGS, WERKSTATT } from "./_fixtures/werkstatt";
 import BaseHome from "./bases/BaseHome";
 import BaseSettings from "./bases/BaseSettings";
 import FirstStart from "./bases/FirstStart";
@@ -115,7 +115,6 @@ render(
                   () => "de",
                 )
           }
-          examples={FORMULA_EXAMPLES}
         />
       ) : (
         <p>unknown harness address</p>
