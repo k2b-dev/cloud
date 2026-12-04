@@ -1822,7 +1822,7 @@ export default function Browser(props: {
                 clearLabel={b().clearSearch}
                 onClear={() => {
                   setSearchText("");
-                  if (searching()) props.onSearch?.(null);
+                  if (searching()) sendFromField(null, props.onSearch?.(null));
                 }}
                 class="filesv2-search"
               />

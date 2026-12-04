@@ -51,41 +51,46 @@ const typeKeys = async (page: Page, typed: Typed, text: string, pause: number) =
   }
 };
 
+/** Opens the list with its filter focused; every list answer takes 400 ms, longer than the pause that sends a search. */
+const openFilter = async (width: number) => {
+  const page = await browser.newPage({
+    viewport: { width, height: 844 },
+    timezoneId: "Europe/Berlin",
+    ...(width < 768 ? { isMobile: true, hasTouch: true } : {}),
+  });
+  page.setDefaultTimeout(5_000);
+  const asked: string[] = [];
+  await page.route(/\/api\/contacts\/books\/team\/contacts\?/, async (route) => {
+    asked.push(new URL(route.request().url()).searchParams.get("q") ?? "");
+    const response = await route.fetch().catch(() => null);
+    if (!response) return;
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await route.fulfill({ response }).catch(() => undefined);
+  });
+  const errors = pageErrors(page);
+  await page.goto(harness.url("contacts-search", { view: "workspace", contact: jana(), contacts: [jana()] }));
+  // from the open contact back to the list, as a phone shows it
+  // the page sets clientHeight once its islands run
+  await page.waitForFunction(() => "clientHeight" in window);
+  await page.evaluate(() => {
+    const url = new URL(location.href);
+    for (const key of ["contact", "contactBook"]) url.searchParams.delete(key);
+    history.pushState(null, "", url);
+    dispatchEvent(new PopStateEvent("popstate"));
+  });
+  // a narrow list folds the filter behind its search button
+  const fold = page.locator(".contacts-results__compact-search > summary");
+  await page.locator(`${FIELD}, .contacts-results__compact-search > summary`).locator("visible=true").first().waitFor();
+  if (await fold.isVisible()) await (width < 768 ? fold.tap() : fold.click());
+  const field = page.locator(FIELD).locator("visible=true").first();
+  await (width < 768 ? field.tap() : field.click());
+  await page.evaluate(() => Object.assign(window, { searchProbe: { input: document.activeElement } }));
+  return { page, asked, errors };
+};
+
 for (const width of [390, 1440]) {
   test(`${width} px: a pause after a space keeps it, and words typed while the search answers late stay`, async () => {
-    const page = await browser.newPage({
-      viewport: { width, height: 844 },
-      timezoneId: "Europe/Berlin",
-      ...(width < 768 ? { isMobile: true, hasTouch: true } : {}),
-    });
-    page.setDefaultTimeout(5_000);
-    const asked: string[] = [];
-    // every list answer takes 400 ms, longer than the pause that sends a search
-    await page.route(/\/api\/contacts\/books\/team\/contacts\?/, async (route) => {
-      asked.push(new URL(route.request().url()).searchParams.get("q") ?? "");
-      const response = await route.fetch().catch(() => null);
-      if (!response) return;
-      await new Promise((resolve) => setTimeout(resolve, 400));
-      await route.fulfill({ response }).catch(() => undefined);
-    });
-    const errors = pageErrors(page);
-    await page.goto(harness.url("contacts-search", { view: "workspace", contact: jana(), contacts: [jana()] }));
-    // from the open contact back to the list, as a phone shows it
-    // the page sets clientHeight once its islands run
-    await page.waitForFunction(() => "clientHeight" in window);
-    await page.evaluate(() => {
-      const url = new URL(location.href);
-      for (const key of ["contact", "contactBook"]) url.searchParams.delete(key);
-      history.pushState(null, "", url);
-      dispatchEvent(new PopStateEvent("popstate"));
-    });
-    // a narrow list folds the filter behind its search button
-    const fold = page.locator(".contacts-results__compact-search > summary");
-    await page.locator(`${FIELD}, .contacts-results__compact-search > summary`).locator("visible=true").first().waitFor();
-    if (await fold.isVisible()) await (width < 768 ? fold.tap() : fold.click());
-    const field = page.locator(FIELD).locator("visible=true").first();
-    await (width < 768 ? field.tap() : field.click());
-    await page.evaluate(() => Object.assign(window, { searchProbe: { input: document.activeElement } }));
+    const { page, asked, errors } = await openFilter(width);
     const typed: Typed = { value: "", caret: 0 };
     await typeKeys(page, typed, "Jana", 40);
     // a pause after the space: the search for "Jana" goes out and answers while the person thinks of the next word
@@ -100,6 +105,26 @@ for (const width of [390, 1440]) {
     await typeKeys(page, typed, "n", 900);
     await expectTyped(page, typed, "after every answer");
     expect(asked).toContain("Jana");
+    expect(errors).toEqual([]);
+  });
+
+  test(`${width} px: words typed right after Clear stay when the emptied list answers`, async () => {
+    const { page, asked, errors } = await openFilter(width);
+    const typed: Typed = { value: "", caret: 0 };
+    await typeKeys(page, typed, "Jana", 40);
+    await page.waitForTimeout(900);
+    const clear = page.getByRole("button", { name: "Suche zurücksetzen" }).locator("visible=true").first();
+    await (width < 768 ? clear.tap() : clear.click());
+    // the emptied list is on its way: the person types the next words at once
+    const field = page.locator(FIELD).locator("visible=true").first();
+    await field.focus();
+    await page.evaluate(() => Object.assign(window, { searchProbe: { input: document.activeElement } }));
+    Object.assign(typed, { value: "", caret: 0 });
+    await expectTyped(page, typed, "after Clear");
+    await typeKeys(page, typed, "plan", 40);
+    await page.waitForTimeout(1_300);
+    await expectTyped(page, typed, "after every answer");
+    expect(asked).toContain("");
     expect(errors).toEqual([]);
   });
 }

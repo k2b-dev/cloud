@@ -129,6 +129,29 @@ for (const [device, options] of devices) {
     }
   }, 30000);
 
+  test(`${device}: words typed after Clear stay when the folder arrives`, async () => {
+    const { context, tab, errors, answers } = await open(options);
+    try {
+      await search(tab, "rechnung");
+      answers.hold();
+      const clear = tab.getByRole("button", { name: "Suche zurücksetzen" });
+      await (options.hasTouch ? clear.tap() : clear.click());
+      await answers.arrived();
+      await tab.locator(FIELD).focus();
+      await tab.evaluate((selector) => Object.assign(window, { searchProbe: { input: document.querySelector(selector) } }), FIELD);
+      const typed: Typed = { value: "", caret: 0 };
+      await expectTyped(tab, typed, "after Clear");
+      await typeKeys(tab, typed, "plan");
+      answers.release();
+      await tab.waitForFunction(() => !new URL(location.href).searchParams.has("q"));
+      await tab.waitForFunction(() => document.querySelectorAll(".filesv2-list__row:not(.filesv2-list__row--virtual)").length === 3);
+      await expectTyped(tab, typed, "after the folder arrived");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30000);
+
   test(`${device}: Back while a sent search is on its way shows Back's own words`, async () => {
     const { context, tab, errors, answers } = await open(options);
     try {
