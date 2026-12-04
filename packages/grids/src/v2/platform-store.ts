@@ -146,26 +146,48 @@ export class PlatformHost implements Host {
         throw new GridsDbError("the imported schema is unreadable", "import");
       }
       const schema = parseSchema(metadata);
-      const groups: Statement[][] = schema.tables.flatMap((table) => {
+      for (const table of schema.tables) {
         const ddl = searchDdl(table);
         const expression = searchExpr(table);
-        if (!ddl || !expression) return [];
+        if (!ddl || !expression) continue;
         const index = q(`${table.name}_search`);
         const triggers = searchTriggers(table);
         // rsql validates the schema after every DDL statement, including DROP TABLE. Remove dependent triggers
         // first, then restore them in the same transaction so every intermediate schema is valid.
-        return [
-          [
-            ...triggers.map((trigger) => ({ sql: `DROP TRIGGER ${q(trigger.name)}` })),
-            { sql: `DROP TABLE ${index}` },
-            { sql: ddl },
-            ...triggers.map(({ sql }) => ({ sql })),
-            { sql: `INSERT INTO ${index}(rowid, body) SELECT r.id, ${expression("r")} FROM ${q(table.name)} r` },
-          ],
-        ];
-      });
-      // One full-table refill per 30-second transaction, as in schema changes.
-      for (const group of groups) await store.transaction(group);
+        await store.transaction([
+          ...triggers.map((trigger) => ({ sql: `DROP TRIGGER ${q(trigger.name)}` })),
+          { sql: `DROP TABLE ${index}` },
+          { sql: ddl },
+          ...triggers.map(({ sql }) => ({ sql })),
+        ]);
+        // Walk primary keys, including gaps, without returning user text. Stop at the existing 1 MiB
+        // query budget (plus its crossing row), or the engine's 1000-row page ceiling for empty text.
+        // The copy stays private throughout: an interrupted install retries from the retained input.
+        let after = 0;
+        for (;;) {
+          const [range] = await store.query(
+            `WITH RECURSIVE batch(id, bytes) AS (
+              SELECT r.id, length(CAST(${expression("r")} AS BLOB)) FROM ${q(table.name)} r
+              WHERE r.id = (SELECT min(id) FROM ${q(table.name)} WHERE id > ?)
+              UNION ALL
+              SELECT r.id, b.bytes + length(CAST(${expression("r")} AS BLOB)) FROM batch b
+              JOIN ${q(table.name)} r ON r.id = (SELECT min(id) FROM ${q(table.name)} WHERE id > b.id)
+              WHERE b.bytes < ? LIMIT 1000
+            ) SELECT max(id) AS last FROM batch`,
+            [after, GRIDS_QUERY_BYTES],
+          );
+          if (range?.last === null) break;
+          if (typeof range?.last !== "number" || !Number.isSafeInteger(range.last) || range.last <= after)
+            throw new GridsDbError("the imported search range is invalid", "import");
+          await store.transaction([
+            {
+              sql: `INSERT INTO ${index}(rowid, body) SELECT r.id, ${expression("r")} FROM ${q(table.name)} r WHERE r.id > ? AND r.id <= ?`,
+              params: [after, range.last],
+            },
+          ]);
+          after = range.last;
+        }
+      }
       await store.transaction([
         {
           sql: "INSERT INTO grids_meta (key, value) VALUES ('snapshot_at', ?), ('snapshot_of', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",

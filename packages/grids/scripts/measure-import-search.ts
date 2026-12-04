@@ -20,12 +20,13 @@ const { values } = parseArgs({
   options: {
     samples: { type: "string", default: "5" },
     ratio: { type: "string", default: "0.94" },
+    "single-table": { type: "boolean" },
     help: { type: "boolean" },
   },
 });
 if (values.help) {
   console.log(
-    "Usage: CLOUD_TEST_*=… bun --no-env-file packages/grids/scripts/measure-import-search.ts [--samples 5] [--ratio 0.94]\nMeasures the real protected import/verify install and its search rebuild/completion on four text-heavy tables. Default fixture uses at least 94% of the default 1 GiB quota. Use multiple bounded runs for 20 p50/p95 samples. Removes only its own disposable namespaces and files.",
+    "Usage: CLOUD_TEST_*=… bun --no-env-file packages/grids/scripts/measure-import-search.ts [--samples 5] [--ratio 0.94] [--single-table]\nMeasures the real protected import/verify install, search rebuild/completion and longest transaction. Default: four tables with repeated terms; --single-table: one table with varied terms from a deterministic 131,072-word vocabulary. Fixture uses at least 94% of the default 1 GiB quota. Removes only its own disposable namespaces and files.",
   );
   process.exit(0);
 }
@@ -37,7 +38,7 @@ const quota = 1_073_741_824; // Default grids.v2_base_bytes.
 const id = crypto.randomUUID();
 const schema: BaseSchema = {
   version: 1,
-  tables: Array.from({ length: 4 }, (_, n) => ({
+  tables: Array.from({ length: values["single-table"] ? 1 : 4 }, (_, n) => ({
     name: `notes${n}`,
     label: `Notes ${n}`,
     fields: [{ name: "text", type: "text" }],
@@ -78,9 +79,16 @@ try {
           for (let n = 0; n < 128; n++) {
             const record = counts[table]! + 1;
             counts[table] = record;
+            let seed = (record ^ Math.imul(table + 1, 0x9e3779b9)) >>> 0;
+            const text = values["single-table"]
+              ? `term0001 ${Array.from({ length: 1023 }, () => {
+                  seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+                  return `word${(seed >>> 15).toString(16).padStart(5, "0")}`;
+                }).join(" ")}`
+              : vocabulary;
             insert.run(
               record,
-              `${name} record${record} ${vocabulary}`,
+              `${name} record${record} ${text}`,
               frozenClock()(),
               "account:measurement",
               frozenClock()(),
@@ -103,18 +111,22 @@ try {
         bytes: Bun.file(input).size,
         ratio: bytes / quota,
         tables: counts,
+        text: values["single-table"] ? "varied" : "repeated",
         tokensPerRow: 1024,
         installBudgetMs: IMPORT_INSTALL_MS,
         searchBudgetMs: GRIDS_RSQL_BUDGETS.exportMs,
       }),
     );
     const totals: number[] = [],
-      rebuilds: number[] = [];
+      rebuilds: number[] = [],
+      longest: number[] = [];
     for (let sample = 0; sample < samples; sample++) {
       const object = `${id}:g0.measure${sample}`;
       let rebuildStart: number | undefined;
       let rebuildMs: number | undefined;
       const turns: number[] = [];
+      let refills = 0;
+      let longestTransactionMs = 0;
       class MeasurementHost extends PlatformHost {
         override async open(name: string, signal?: AbortSignal): Promise<BaseStore> {
           if (signal && rebuildStart === undefined) rebuildStart = performance.now();
@@ -122,7 +134,18 @@ try {
           const transaction = store.transaction.bind(store);
           store.transaction = async (statements) => {
             if (statements.some((s) => s.sql.startsWith("DROP TRIGGER"))) turns.push(statements.length);
-            return transaction(statements);
+            if (statements.some((s) => s.sql.startsWith('INSERT INTO "notes') && s.sql.includes("(rowid, body) SELECT"))) {
+              if (statements.length !== 1) throw new Error("A refill must have its own transaction.");
+              refills++;
+            }
+            const started = performance.now();
+            try {
+              return await transaction(statements);
+            } finally {
+              const ms = performance.now() - started;
+              longestTransactionMs = Math.max(longestTransactionMs, ms);
+              if (ms > 1000) console.log(JSON.stringify({ kind: "transaction", sample, statements: statements.length, ms }));
+            }
           };
           return store;
         }
@@ -144,8 +167,8 @@ try {
           },
         ]);
         const installMs = performance.now() - start;
-        if (rebuildMs === undefined || turns.length !== schema.tables.length || turns.some((n) => n !== 9))
-          throw new Error("Expected one nine-statement transaction for each index.");
+        if (rebuildMs === undefined || turns.length !== schema.tables.length || turns.some((n) => n !== 8))
+          throw new Error("Expected one eight-statement DDL transaction for each index, followed by bounded refills.");
         const db = await connectRsql(GRIDS_RSQL_BUDGETS).database(object);
         const overview = unwrap(await db.overview.get(), "unavailable");
         const configuration = unwrap(await client.namespaces.get(db.name), "unavailable");
@@ -158,7 +181,19 @@ try {
         }
         totals.push(installMs);
         rebuilds.push(rebuildMs);
-        console.log(JSON.stringify({ kind: "sample", sample, installMs, rebuildMs, turns, destinationBytes: overview.storage.used_bytes }));
+        longest.push(longestTransactionMs);
+        console.log(
+          JSON.stringify({
+            kind: "sample",
+            sample,
+            installMs,
+            rebuildMs,
+            longestTransactionMs,
+            turns,
+            refills,
+            destinationBytes: overview.storage.used_bytes,
+          }),
+        );
       } finally {
         await host.remove(object, { backup: false });
       }
@@ -166,6 +201,7 @@ try {
     for (const [phase, times] of [
       ["install", totals],
       ["rebuildAndCompletion", rebuilds],
+      ["longestTransaction", longest],
     ] as const)
       console.log(
         JSON.stringify({

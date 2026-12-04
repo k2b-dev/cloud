@@ -72,16 +72,26 @@ preserved. A refused cleanup leaves the import private and offers retry; it
 does not publish a partially installed base. Resuming publication checks the
 storage cleanup again.
 
-Each index and its three search triggers are recreated and refilled atomically.
-Each transaction refills one index in nine statements, within RSQL's
-100-statement transaction limit and 30-second transaction deadline. Refills
-run inside SQLite without loading records into the application. The protected
+Each index and its three search triggers are recreated atomically in eight
+statements. Separate single-statement transactions refill consecutive primary-key
+ranges, including gaps. Each range stops after reaching the existing 1 MiB
+query budget of searchable text (including the row that crosses it), or 1,000
+records, the engine's page ceiling. Refills run inside SQLite without loading
+records into the application. An interrupted install retries from the retained
+input; it never publishes an incomplete index. The protected
 index rebuild and storage cleanup have a combined 120-second deadline within
 the existing 210-second installation deadline, which also covers namespace
 creation, streaming import, configuration and verification. Resumed publication
 gives cleanup a 120-second deadline too. All requests retain the import job's
 cancellation signal. This step adds index-writing work to import. It does not erase retained
 audit images or authorize retention destruction.
+
+On RSQL 1.3.0, five measured imports with one varied-text search table at
+94.31% of the default 1 GiB quota had p95/max rebuild-and-completion times of
+96.04 seconds and full installation times of 106.97 seconds. The longest
+transaction's p50/p95/max was 1.71/1.74/1.74 seconds. The 30-second limit is
+17.25 times the measured maximum, with 28.26 seconds unused. Reproduce this
+case with `packages/grids/scripts/measure-import-search.ts --single-table`.
 
 Unreadable metadata and malformed schema JSON report `import`; they never
 create a destination base. A readable schema that fails Grids schema validation

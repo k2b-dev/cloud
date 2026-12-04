@@ -295,7 +295,7 @@ describe("Grids v2 base directory", () => {
   });
 
   baseTest(
-    "imported search rebuilds use one atomic index per turn and complete without search tables too",
+    "imported search rebuilds separate atomic DDL from bounded refills and complete without search tables too",
     async () => {
       const id = testUuid();
       const imported = `${id}:g0.import`;
@@ -329,14 +329,17 @@ describe("Grids v2 base directory", () => {
       try {
         const base = await GridsBase.create(host, id, schema, frozenClock());
         for (const table of ["search0", "search11", "plain"]) await base.insert(engineAnna, table, { text: "preserved" });
+        const gap = await base.insert(engineAnna, "search0", { text: "" });
+        await base.delete(engineAnna, "search0", gap);
+        await base.insert(engineAnna, "search0", { text: "preserved" });
         const store = await host.importFile(imported, await base.store.exportFile());
-        expect(turns).toEqual([...Array(12).fill(9), 1]); // One index per turn: 3 trigger drops, DROP/CREATE, 3 trigger creates, refill; then the stamp.
+        expect(turns).toEqual([8, 1, ...Array(10).fill(8), 8, 1, 1]); // Eight-statement DDL per index, single-statement refills, then stamp.
         expect(completion).toHaveBeenCalledTimes(1);
         const copy = await GridsBase.open(store, frozenClock());
         for (const table of ["search0", "search11"]) {
-          expect(await store.query(`SELECT rowid FROM "${table}_search" WHERE "${table}_search" MATCH ?`, ["preserved"])).toEqual([
-            { rowid: 1 },
-          ]);
+          expect(
+            await store.query(`SELECT rowid FROM "${table}_search" WHERE "${table}_search" MATCH ? ORDER BY rowid`, ["preserved"]),
+          ).toEqual((table === "search0" ? [1, 3] : [1]).map((rowid) => ({ rowid })));
           expect(await copy.get(table, 1)).toEqual(await base.get(table, 1));
         }
         expect(await copy.get("plain", 1)).toEqual(await base.get("plain", 1));
