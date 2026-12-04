@@ -103,18 +103,16 @@ export default function MailDraftRecoveryNotice(props: {
   return (
     <Show when={openedSource() !== props.draftId && (props.available !== false || inProgress() || error())}>
       <Notice tone={error() ? "bad" : "note"} icon="history">
-        <span class="flex flex-wrap items-center justify-between gap-3">
-          <span role={error() ? "alert" : "status"}>{error() || t().closedRecoveryAvailable}</span>
-          <Button
-            mutation={open}
-            failed={false}
-            action={() =>
-              open.failure()?.retry() ?? open.mutate({ mailboxId: props.mailboxId, draftId: props.draftId, revision: props.revision })
-            }
-          >
-            {t().openRecoveryAsNew}
-          </Button>
-        </span>
+        <span role={error() ? "alert" : "status"}>{error() || t().closedRecoveryAvailable}</span>{" "}
+        <Button
+          mutation={open}
+          failed={false}
+          action={() =>
+            open.failure()?.retry() ?? open.mutate({ mailboxId: props.mailboxId, draftId: props.draftId, revision: props.revision })
+          }
+        >
+          {t().openRecoveryAsNew}
+        </Button>
       </Notice>
     </Show>
   );
