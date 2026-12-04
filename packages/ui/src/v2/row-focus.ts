@@ -14,8 +14,35 @@ const slotOf = (control: HTMLElement, row: HTMLElement) => {
   const deed = control.closest(".k2-row[data-action] > .k2-row-end > :first-child");
   return deed && row.contains(deed) ? "action" : undefined;
 };
-const nameOf = (element: HTMLElement) =>
-  `${element.tagName}:${element.getAttribute("role") ?? ""}:${(element.getAttribute("aria-label") ?? element.getAttribute("title") ?? element.textContent ?? "").trim()}`;
+/** An element by its id, also in a row that has left the page (the label of a control that went with it). */
+const byId = (element: HTMLElement, id: string) => {
+  const root = element.getRootNode();
+  const found =
+    root instanceof Document || root instanceof DocumentFragment
+      ? root.getElementById(id)
+      : root instanceof Element
+        ? root.querySelector(`#${CSS.escape(id)}`)
+        : null;
+  return found ?? element.ownerDocument.getElementById(id);
+};
+/**
+ * A control's element, role and accessible name, in the order assistive technology reads the name: the elements
+ * `aria-labelledby` names, `aria-label`, the words, `title`. A control without a name, or with a label that cannot be
+ * found, has none and matches nothing.
+ */
+const nameOf = (element: HTMLElement) => {
+  const by = element.getAttribute("aria-labelledby")?.trim();
+  let name: string | undefined;
+  if (by) {
+    const labels = by.split(/\s+/).map((id) => byId(element, id));
+    name = labels.every((label) => label !== null) ? labels.map((label) => label.textContent).join(" ") : undefined;
+  } else {
+    name =
+      [element.getAttribute("aria-label"), element.textContent, element.getAttribute("title")].find((each) => each?.trim()) ?? undefined;
+  }
+  name = name?.trim();
+  return name ? `${element.tagName}:${element.getAttribute("role") ?? ""}:${name}` : undefined;
+};
 const controlsOf = (row: HTMLElement) => [...row.querySelectorAll<HTMLElement>(controls)];
 const takes = (element: HTMLElement) =>
   !element.matches(":disabled, [inert], [inert] *") && element.checkVisibility({ visibilityProperty: true });
@@ -37,11 +64,13 @@ export type RowFocusOptions<Mark> = {
 /**
  * The focus in a row that goes away (deleted, moved to the trash, filtered out, taken by a live update) does not fall
  * to the page. It goes to the same control of the row after it, else of the row before it, both as they stood before
- * the change. Else it goes to the list itself, which then says that no entry is left. The same control is the one in
+ * the change. When none of those is left but rows are (the list drew its rows again as new objects), it goes to the
+ * row at the same place, and nothing is said. Else it goes to the list itself, which then says that no entry is left. The same control is the one in
  * the same slot (see `slotOf`), whatever its words say now; for a control the app drew, the one control of the same
- * element, role and name (`aria-label`, `title` or words), when the neighbour has exactly one. Else the focus goes to
- * the row itself: the row where it takes the focus, else the link or button that opens it. Nothing happens when the focus was elsewhere, or when it has already moved on (the app or an overlay put
- * it somewhere). The focus moves without scrolling: the neighbour stands where the row stood, and a list that holds or
+ * element, role and accessible name (see `nameOf`), when the neighbour has exactly one. Else the focus goes to the row
+ * itself: the row where it takes the focus, else the link or button that opens it, else the row, which takes the
+ * focus for as long as it holds it. Nothing happens when the focus was elsewhere, or when it has moved on by the end of
+ * the task that took the row (the app or an overlay put it somewhere, also in the app's own update after the change). The focus moves without scrolling: the neighbour stands where the row stood, and a list that holds or
  * brings back its place keeps it; a windowed list mounts the neighbour of its data first.
  *
  * `scope` is an element that outlives the rows (and, for a table that turns into its empty state, the table). Returns
@@ -50,9 +79,11 @@ export type RowFocusOptions<Mark> = {
 export const keepRowFocus = <Mark = never>(scope: HTMLElement, options: RowFocusOptions<Mark>) => {
   if (typeof MutationObserver === "undefined") return () => {};
   // the control itself: it leaves with its row and still says its slot and its last words then
-  type Held = { row: HTMLElement; parent: HTMLElement | null; control?: HTMLElement; order: HTMLElement[]; mark?: Mark };
+  // `place`: where the row stood among the rows of its element
+  type Held = { row: HTMLElement; parent: HTMLElement | null; place: number; control?: HTMLElement; order: HTMLElement[]; mark?: Mark };
   let held: Held | undefined;
   const rows = () => [...options.rows()];
+  const placeOf = (row: HTMLElement, order: HTMLElement[]) => order.filter((each) => each.parentElement === row.parentElement).indexOf(row);
   const arrived = (event: FocusEvent) => {
     const target = event.target instanceof HTMLElement ? event.target : null;
     const order = target ? rows() : [];
@@ -62,6 +93,7 @@ export const keepRowFocus = <Mark = never>(scope: HTMLElement, options: RowFocus
         ? {
             row,
             parent: row.parentElement,
+            place: placeOf(row, order),
             control: target === row ? undefined : target,
             order,
             mark: options.data?.mark(row),
@@ -79,41 +111,40 @@ export const keepRowFocus = <Mark = never>(scope: HTMLElement, options: RowFocus
   /** The control of `row` that stands for the one that had the focus. */
   const same = (row: HTMLElement, control: HTMLElement | undefined, was: HTMLElement) => {
     const ready = controlsOf(row).filter(takes);
-    const itself = (row.hasAttribute("tabindex") && takes(row) ? row : undefined) ?? ready.find((each) => slotOf(each, row) === "open");
-    if (!control) return itself;
+    const itself = () => {
+      if (row.hasAttribute("tabindex")) return takes(row) ? row : undefined;
+      const open = ready.find((each) => slotOf(each, row) === "open");
+      if (open || !takes(row)) return open;
+      // a row with no link to open (a plain Row, a table row without `open`) takes the focus itself, for as long as it
+      // holds it; v2.css draws its ring inside, so nothing moves
+      row.tabIndex = -1;
+      row.addEventListener("blur", () => row.removeAttribute("tabindex"), { once: true });
+      return row;
+    };
+    if (!control) return itself();
     const slot = slotOf(control, was);
-    if (slot) return ready.find((each) => slotOf(each, row) === slot) ?? itself;
+    if (slot) return ready.find((each) => slotOf(each, row) === slot) ?? itself();
     const name = nameOf(control);
-    const named = ready.filter((each) => !slotOf(each, row) && nameOf(each) === name);
-    return (named.length === 1 ? named[0] : undefined) ?? itself;
+    const named = name === undefined ? [] : ready.filter((each) => !slotOf(each, row) && nameOf(each) === name);
+    return (named.length === 1 ? named[0] : undefined) ?? itself();
   };
-  const changed = () => {
-    const was = held;
-    if (!was) return;
-    // while the row stays, its neighbours and its place in the data are read again, so a later change finds them as
-    // they stood right before it
-    if (was.row.isConnected) {
-      // a control drawn again inside the row (new words, another language) is the one that holds the focus now
-      const active = document.activeElement;
-      const control = active instanceof HTMLElement && active !== was.row && was.row.contains(active) ? active : was.control;
-      held = { ...was, control, order: rows(), mark: options.data?.mark(was.row) };
-      return;
-    }
-    held = undefined;
+  let stopped = false;
+  const handOn = (was: Held) => {
     const active = document.activeElement;
-    if (active && active !== document.body && active.isConnected) return;
+    if (stopped || (active && active !== document.body && active.isConnected)) return;
     // null: no row is left
     let row = options.data && was.mark !== undefined ? options.data.neighbour(was.mark) : undefined;
     if (row === undefined) {
       // a neighbour stands in the same element (a table's body, or its phone list beside it)
-      const now = new Set([...rows()].filter((each) => each.parentElement === was.parent));
+      const now = [...rows()].filter((each) => each.parentElement === was.parent);
       const at = was.order.indexOf(was.row);
-      const after = was.order.slice(at + 1).find((each) => now.has(each));
+      const after = was.order.slice(at + 1).find((each) => now.includes(each));
       const before = was.order
         .slice(0, Math.max(0, at))
         .reverse()
-        .find((each) => now.has(each));
-      row = after ?? before ?? (now.size > 0 ? undefined : null);
+        .find((each) => now.includes(each));
+      // no row of before is left, yet rows are (drawn again as new objects): the row at the same place
+      row = after ?? before ?? now[Math.max(0, Math.min(was.place, now.length - 1))] ?? null;
     }
     const target = row && same(row, was.control, was.row);
     if (target) {
@@ -126,11 +157,30 @@ export const keepRowFocus = <Mark = never>(scope: HTMLElement, options: RowFocus
     place.focus({ preventScroll: true });
     if (row === null) announce(options.left());
   };
+  const changed = () => {
+    const was = held;
+    if (!was) return;
+    // while the row stays, its neighbours and its place in the data are read again, so a later change finds them as
+    // they stood right before it
+    if (was.row.isConnected) {
+      // a control drawn again inside the row (new words, another language) is the one that holds the focus now
+      const active = document.activeElement;
+      const control = active instanceof HTMLElement && active !== was.row && was.row.contains(active) ? active : was.control;
+      const order = rows();
+      held = { ...was, control, order, place: placeOf(was.row, order), mark: options.data?.mark(was.row) };
+      return;
+    }
+    held = undefined;
+    // The app may still put the focus back in its own update, as a list that draws its rows anew after a move does:
+    // the focus is handed on once this task is over, and only when it still lies on the page.
+    setTimeout(() => handOn(was));
+  };
   const watch = new MutationObserver(changed);
   watch.observe(scope, { childList: true, subtree: true });
   scope.addEventListener("focusin", arrived);
   scope.addEventListener("focusout", departed);
   return () => {
+    stopped = true;
     watch.disconnect();
     scope.removeEventListener("focusin", arrived);
     scope.removeEventListener("focusout", departed);

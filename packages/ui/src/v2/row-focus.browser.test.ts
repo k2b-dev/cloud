@@ -43,14 +43,41 @@ const withPage = async (scene: Scene, run: (page: Page) => Promise<void>, width 
 
 /** Where the focus stands: the row it is in (its first words) and the control, or the list, table or empty state. */
 const focus = (page: Page) =>
-  page.evaluate(() => {
+  page.evaluate(async () => {
+    // the focus is handed on once the task that took the row is over
+    await new Promise((done) => setTimeout(done));
     const active = document.activeElement;
     if (!(active instanceof HTMLElement) || active === document.body) return "body";
     if (active.matches('.k2-list, table, [data-k2-part="Empty"]'))
       return `${active.getAttribute("aria-label") ?? active.textContent?.trim()} (tabindex ${active.getAttribute("tabindex")})`;
     const row = active.closest(".k2-row, tr");
     const name = row?.querySelector(".k2-row-title, td:not([data-select])")?.textContent?.trim();
-    return `${name} · ${active.tagName === "A" ? "link" : active.matches(".k2-row-open") ? "open" : active.textContent?.trim()}`;
+    // a symbol has no words; its name stands beside it
+    const label = active.textContent?.trim() ? null : active.getAttribute("aria-labelledby");
+    const control =
+      active === row
+        ? "row"
+        : active.tagName === "A"
+          ? "link"
+          : active.matches(".k2-row-open")
+            ? "open"
+            : label
+              ? `${document.getElementById(label)?.textContent} (symbol)`
+              : active.textContent?.trim();
+    return `${name} · ${control}`;
+  });
+/** What the polite region said, once its burst of 250 ms has passed. */
+const saidNothing = async (page: Page) => {
+  await page.waitForTimeout(400);
+  expect(await page.evaluate(() => document.querySelector('[data-k2-news="polite"]')?.textContent ?? "")).toBe("");
+};
+/** The focused row shows the ring inside its edge, where it took no room before. */
+const ringed = (page: Page) =>
+  page.evaluate(() => {
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement)) return "none";
+    const painted = active.matches("tr") ? active.querySelector("td") : active;
+    return `${active.matches(":focus-visible")} ${painted ? getComputedStyle(painted).boxShadow.includes("inset") : false}`;
   });
 const said = (page: Page, news: string) =>
   page.waitForFunction((text) => document.querySelector('[data-k2-news="polite"]')?.textContent === text, news, { timeout: 2000 });
@@ -200,6 +227,64 @@ for (const scene of ["unkeyed-virtual", "unkeyed-paging"] as const)
       await deed(page, "Ohne Schlüssel", "B").focus();
       await page.keyboard.press("Enter");
       expect(await focus(page)).toBe("C · Löschen");
+    });
+  });
+
+test("rows that open nothing: with no deed of the same name left, the neighbour row takes the focus itself, ringed, until the focus moves on", async () => {
+  await withPage("main", async (page) => {
+    // each row of "Notizen" has two deeds called "Löschen": neither is the one
+    await deed(page, "Notizen", "Eins").first().focus();
+    await page.keyboard.press("Enter");
+    expect(await focus(page)).toBe("Zwei · row");
+    await settled(page);
+    expect(await ringed(page)).toBe("true true");
+    const box = await page.locator('[aria-label="Notizen"] .k2-row').first().boundingBox();
+    // the focus moves on: the row gives its stop back
+    await page.keyboard.press("Tab");
+    await settled(page);
+    // all-forms: no row keeps a stop, whether it shows or not
+    expect(await page.locator('[aria-label="Notizen"] .k2-row[tabindex]').count()).toBe(0);
+    expect(await page.locator('[aria-label="Notizen"] .k2-row').first().boundingBox()).toEqual(box);
+    // a table row whose deed bears its own name: the next row has no "Eiche entfernen"
+    await deed(page, "Hölzer", "Eiche", "Eiche entfernen").focus();
+    await page.keyboard.press("Enter");
+    expect(await focus(page)).toBe("Buche · row");
+    await settled(page);
+    expect(await ringed(page)).toBe("true true");
+  });
+});
+
+test("symbol deeds named by aria-labelledby: the deed of the same name, and no deed when the neighbour has none of that name", async () => {
+  await withPage("main", async (page) => {
+    // "Foto" [Löschen] → "Video" [Bearbeiten, Löschen]
+    await deed(page, "Medien", "Foto").focus();
+    await page.keyboard.press("Enter");
+    expect(await focus(page)).toBe("Video · Löschen (symbol)");
+    // "Video" → "Ton" [Bearbeiten]: not the other symbol, the row's link
+    await page.keyboard.press("Enter");
+    expect(await focus(page)).toBe("Ton · link");
+  });
+});
+
+test("a list that draws its rows anew and puts the focus back itself, after the change, keeps the app's choice", async () => {
+  await withPage("moves", async (page) => {
+    await deed(page, "Abschnitte", "Anfang", "Nach unten: Anfang").focus();
+    await page.keyboard.press("Enter");
+    expect(await focus(page)).toBe("Anfang · Nach unten");
+    await saidNothing(page);
+  });
+});
+
+for (const scene of ["copies", "copies-virtual", "copies-paging"] as const)
+  test(`${scene}: a table without rowKey loaded again as equal objects keeps the focus at the row's place and says nothing`, async () => {
+    await withPage(scene, async (page) => {
+      await deed(page, "Gefäße", "Korb").focus();
+      await page.evaluate(() => window.__rowFocusCopies?.());
+      expect(await focus(page)).toBe("Korb · Löschen");
+      // a delete whose refresh brings the rest as new objects: the row now at its place
+      await page.evaluate(() => window.__rowFocusCopies?.("Korb"));
+      expect(await focus(page)).toBe("Kanne · Löschen");
+      await saidNothing(page);
     });
   });
 

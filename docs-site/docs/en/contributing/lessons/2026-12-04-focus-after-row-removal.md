@@ -21,6 +21,11 @@
     - Words in another language matched nothing, and the place then chose the wrong deed.
     - An unkeyed table took a row's place for its identity.
     - The slot and the row's object are right by construction, so the name decides only for the app's own controls, and only when it is unique.
+  - **A third review found the fallbacks too narrow:**
+    - A row with nothing to open had no control to take the focus, so the list took it although a neighbour remained. Such a row now takes the focus itself, with an inset ring, until the focus moves on.
+    - A table without `rowKey` that loaded equal copies of its objects lost every identity and announced "No entries left." The table now tells missing identity apart from empty data. The row at the same place takes the focus, and only a table with no row announces anything.
+    - The name ignored `aria-labelledby`, so every symbol button had the same empty name. The name now follows the accessible-name order, and an empty name matches nothing.
+  - **The gate found a race with an app's own focus:** Venue draws its sections anew after a move and puts the focus back on the moved section's button in a microtask, only where the focus fell to the page. The observer ran first and took the focus to the list, so Venue left it there. The focus is now handed on once the task that took the row is over, and only when it still lies on the page. A fixture with the same pattern fails with the version before.
   - **Tests:** `row-focus.browser.test.ts` covers each of these cases, plus the deletion of a middle, last and only row, a live removal elsewhere, and a paging table that loads its second page. It runs in Chromium and WebKit.
     - With the version before each fix, its new cases fail.
     - A WebKit run of the `restoreKey` test caught a version that scrolled.

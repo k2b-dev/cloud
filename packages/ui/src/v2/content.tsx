@@ -1946,11 +1946,14 @@ export const Table = <T,>(incoming: TableProps<T>) => {
             return Number.isInteger(index) ? { phone, order: phone ? phoneItems() : items(), index } : undefined;
           },
           neighbour: ({ phone, order, index }) => {
+            const current = phone ? phoneItems() : items();
             const now = new Map<unknown, number>();
-            (phone ? phoneItems() : items()).forEach((item, at) => {
+            current.forEach((item, at) => {
               const each = keyOf(item);
               if (each !== undefined) now.set(each, at);
             });
+            // the data holds no row: the table says so
+            if (now.size === 0) return null;
             const find = (from: number, step: 1 | -1) => {
               for (let place = from; place >= 0 && place < order.length; place += step) {
                 const each = keyOf(order[place]);
@@ -1958,7 +1961,16 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                 if (found !== undefined) return found;
               }
             };
-            const next = find(index + 1, 1) ?? find(index - 1, -1);
+            // No row of before is left: the data came again as new objects (a refresh of a table without `rowKey`).
+            // The row at the same place takes the focus, and nothing is said, since rows remain.
+            const near = (from: number, step: 1 | -1) => {
+              for (let place = from; place >= 0 && place < current.length; place += step) {
+                const item = current[place];
+                if (item && "row" in item) return place;
+              }
+            };
+            const same = Math.min(index, current.length - 1);
+            const next = find(index + 1, 1) ?? find(index - 1, -1) ?? near(same, 1) ?? near(same, -1);
             if (next === undefined) return null;
             (phone ? phoneWindow : windowed).scrollToIndex(next);
             return (phone ? phoneBody : body)?.querySelector<HTMLElement>(`[data-virtual-index="${next}"]`) ?? undefined;
