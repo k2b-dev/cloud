@@ -43,8 +43,12 @@ export const defineV2Schema = async (sql: SQL): Promise<void> => {
     deleted_by: "text",
     purge_started_at: "timestamp with time zone",
     purge_started_by: "text",
+    initializing_at: "timestamp with time zone",
   });
   await createIndexes(sql, "grids.v2_bases", [{ name: "v2_bases_trash", definition: "(id) WHERE deleted_at IS NOT NULL" }]);
+  await createIndexes(sql, "grids.v2_bases", [
+    { name: "v2_bases_initializing", definition: "(initializing_at, id) WHERE initializing_at IS NOT NULL" },
+  ]);
   // A committed record-purge intent survives either database failing after the other committed.
   await sql`CREATE TABLE IF NOT EXISTS grids.v2_record_purges (
     base_id uuid NOT NULL REFERENCES grids.v2_bases(id) ON DELETE CASCADE,

@@ -22,7 +22,7 @@ edits and fixtures with `code_write({codeId, path, content})`.
 | Code | Cause | Fix |
 | --- | --- | --- |
 | `TS2322` and other `TS…` codes | A wrong prop, input field or type | Read the operation or block type in `sdk.d.ts` and match it exactly |
-| `code_import_forbidden` | Import of a package, `bun`, `@k2b/cloud`, an absolute path or a dynamic import | Import only `@sdk` and relative project files |
+| `code_import_forbidden` | Import of an unsupported package, `bun`, `@k2b/cloud`, an absolute path or a dynamic import | Import only `@sdk`, `@k2b/stdlib`, `@k2b/stdlib/finance` and relative project files; one-off chat runs support only `@sdk` and relative project files |
 | `code_reserved_sdk` | `import * as sdk`, re-exporting the SDK or using `__codeSdk` | Import named exports from `@sdk` |
 | `code_unresolved_call` | The checker cannot see which operation a call reaches; an unknown method is named with a real path when available | Read the suggested method's declarations through `code_sdk`, including its input. For `space.task.list`, use `spaces.task.list({ spaceId, limit: 50, cursor })`, not the Space handle |
 | `code_detached_sdk_method` | A method taken off its handle, or `.call`/`.apply`/`.bind` | Call it on the handle |

@@ -9,7 +9,16 @@ import { useLocale } from "../intl/locale";
 const stepsMessages = i18n.define({
   baseLocale: "en",
   messages: {
-    en: { done: "Done", now: "Running", next: "To come", partial: "Partly done", late: "Late", ended: "Ended" },
+    en: {
+      done: "Done",
+      now: "Running",
+      next: "To come",
+      partial: "Partly done",
+      late: "Late",
+      ended: "Ended",
+      failed: "Failed",
+      skipped: "Skipped",
+    },
     de: {
       done: "Erledigt",
       now: "Läuft",
@@ -17,6 +26,8 @@ const stepsMessages = i18n.define({
       partial: "Teilweise erledigt",
       late: "Verspätet",
       ended: "Beendet",
+      failed: "Fehlgeschlagen",
+      skipped: "Übersprungen",
     },
   },
 });

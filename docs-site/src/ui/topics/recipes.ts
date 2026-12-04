@@ -25,6 +25,7 @@ import * as settingsPage from "../../../../packages/ui/skills/k2b-ui/recipes/set
 import * as start from "../../../../packages/ui/skills/k2b-ui/recipes/start";
 import * as states from "../../../../packages/ui/skills/k2b-ui/recipes/states";
 import * as table from "../../../../packages/ui/skills/k2b-ui/recipes/table";
+import * as tableExpand from "../../../../packages/ui/skills/k2b-ui/recipes/table-expand";
 import * as tree from "../../../../packages/ui/skills/k2b-ui/recipes/tree";
 
 /**
@@ -81,6 +82,7 @@ export const recipes = {
   start,
   states,
   table,
+  "table-expand": tableExpand,
   tree,
 } satisfies Record<string, RecipeModule>;
 

@@ -47,6 +47,7 @@ const controlMessages = i18n.define({
       imageChosen: "Image chosen",
       stars: ({ value, max }: { value: string; max: number }) => `${value} of ${max} stars`,
       listFailed: "The list could not be loaded. Press again to try once more.",
+      clearText: "Clear",
     },
     de: {
       amountIncoming: "eingehend",
@@ -89,6 +90,7 @@ const controlMessages = i18n.define({
       imageChosen: "Bild gewählt",
       stars: ({ value, max }: { value: string; max: number }) => `${value} von ${max} Sternen`,
       listFailed: "Die Liste konnte nicht geladen werden. Drück noch einmal, um es erneut zu versuchen.",
+      clearText: "Leeren",
     },
   },
 });
