@@ -2,6 +2,7 @@ import { openGlobalSearch } from "@k2b/cloud/browser/search";
 import { V2WorkspaceNavigation } from "@k2b/cloud/ssr/islands";
 import { type Action, Button, Canvas, Icon, Menu, type MenuEntry, Nav, type NavGroup, Notice, useLocale, Workspace } from "@k2b/ui/v2";
 import { createSignal, type JSX, Show } from "solid-js";
+import { templateSummaries } from "../../../v2/templates/summaries";
 import type { BaseLink } from "../bases/api";
 import CreateBaseDialog from "../bases/CreateBaseDialog";
 import { baseColor } from "../bases/identity";
@@ -168,7 +169,7 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
         </Show>
         {props.children}
       </Workspace>
-      <CreateBaseDialog open={creating()} onOpenChange={setCreating} templates={[]} />
+      <CreateBaseDialog open={creating()} onOpenChange={setCreating} templates={templateSummaries(locale())} />
     </>
   );
 }

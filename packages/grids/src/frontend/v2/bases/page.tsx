@@ -5,6 +5,7 @@ import { ssr } from "../../../config";
 import { gridsLive } from "../../../service/live";
 import { type BaseCaller, listBaseAccess } from "../../../v2/access";
 import { getBase, listBases } from "../../../v2/bases";
+import { templateSummaries } from "../../../v2/templates/summaries";
 import { BASE_SETTINGS_TABS, v2Paths } from "../paths";
 import BaseHome from "./BaseHome.island";
 import BaseSettings from "./BaseSettings.island";
@@ -36,7 +37,7 @@ export const entryPage = ssr<AuthContext>(async (c) => {
   if (last) return c.redirect(v2Paths.base(last.id), 302);
   return () => (
     <Layout c={c} fullWidth ui="v2" title="Grids">
-      <FirstStart templates={[]} />
+      <FirstStart templates={templateSummaries(getLocale(c))} />
     </Layout>
   );
 });

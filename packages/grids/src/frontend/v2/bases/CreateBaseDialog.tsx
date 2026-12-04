@@ -1,10 +1,10 @@
 import { Button, Check, Choice, Dialog, Facts, Field, Icon, Input, useLocale, usePhone } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, on, Show } from "solid-js";
+import type { TemplateSummary } from "../../../v2/templates/summaries";
 import { v2Paths } from "../paths";
 import { basesApi } from "./api";
 import { baseColor } from "./identity";
 import { basesMessages } from "./messages";
-import type { TemplateChoice } from "./templates";
 
 /** The choice of the empty base beside the templates. */
 const BLANK = "";
@@ -18,7 +18,7 @@ const VIEW_ICONS = { table: "table", tiles: "layout-grid", calendar: "calendar" 
 export default function CreateBaseDialog(props: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  templates: readonly TemplateChoice[];
+  templates: readonly TemplateSummary[];
   template?: string;
 }) {
   const locale = useLocale();
@@ -43,7 +43,7 @@ export default function CreateBaseDialog(props: {
     const picked = template();
     return picked ? { icon: picked.sign.icon, color: baseColor(picked.sign.color) } : { icon: "database" };
   };
-  const counted = (entry: TemplateChoice) =>
+  const counted = (entry: TemplateSummary) =>
     new Intl.ListFormat(locale(), { type: "conjunction" }).format(entry.examples.map(({ table, count }) => `${count} ${table}`));
   const create = async () => {
     if (saving()) return;
@@ -129,7 +129,7 @@ export default function CreateBaseDialog(props: {
                         ]
                       : []),
                     ...(picked().rules.length
-                      ? [{ label: t().rules, value: <Made items={picked().rules.map((name) => ({ name }))} /> }]
+                      ? [{ label: t().rules, value: <Made lines items={picked().rules.map((name) => ({ name }))} /> }]
                       : []),
                   ]}
                 />
@@ -151,9 +151,12 @@ export default function CreateBaseDialog(props: {
   );
 }
 
-/** What a template makes, one after another in a line that wraps; a table or view leads with its kind's icon. */
-const Made = (props: { items: readonly { name: string; icon?: string }[] }) => (
-  <span class="gv-made">
+/**
+ * What a template makes, one after another in a line that wraps; a table or view leads with its kind's icon. `lines`
+ * sets each on a line of its own, for rules, which are sentences.
+ */
+const Made = (props: { items: readonly { name: string; icon?: string }[]; lines?: boolean }) => (
+  <span class="gv-made" data-lines={props.lines ? "" : undefined}>
     <For each={props.items}>
       {(made) => (
         <span>

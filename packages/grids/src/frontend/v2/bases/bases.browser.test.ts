@@ -342,6 +342,10 @@ describe("Grids v2 › bases", () => {
         // the empty base makes nothing, so it asks nothing
         await choice.getByRole("radio", { name: /^Leere Base/ }).check();
         expect(await examples.count()).toBe(0);
+        // the invoices as the server describes them: their tables, views, rules and examples
+        await choice.getByRole("radio", { name: /^Rechnungen/ }).check();
+        expect(await dialog.innerText()).toContain("3 Kunden, 4 Rechnungen und 2 Zahlungen");
+        await shoot(tab, `bases-new-invoices-light-${view.name}`);
         await choice.getByRole("radio", { name: /^Inventar/ }).check();
         await dialog.getByText("Mit Beispieldaten").click();
         expect(await examples.isChecked()).toBe(false);

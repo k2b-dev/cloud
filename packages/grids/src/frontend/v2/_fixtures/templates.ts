@@ -1,23 +1,12 @@
-import type { TemplateChoice } from "../bases/templates";
+import { type TemplateSummary, templateSummaries } from "../../../v2/templates/summaries";
 
-/** The six templates as the mockup cloud-dev/grids-v2-templates-board v5 names them, for render and browser tests. */
-export const templatesFixture: readonly TemplateChoice[] = [
-  {
-    id: "rechnungen",
-    title: "Rechnungen",
-    sign: { icon: "file-invoice", color: "blue" },
-    tables: ["Kunden", "Rechnungen", "Zahlungen"],
-    views: [
-      { name: "Offen", kind: "table" },
-      { name: "Fällig", kind: "calendar" },
-    ],
-    rules: ["Eine finalisierte Rechnung ändert sich nicht", "Rechnungsnummern ohne Lücke"],
-    examples: [
-      { table: "Kunden", count: 12 },
-      { table: "Rechnungen", count: 30 },
-      { table: "Zahlungen", count: 18 },
-    ],
-  },
+/**
+ * The six templates of the mockup cloud-dev/grids-v2-templates-board v5, for render and browser tests: the invoices as
+ * the server has them, the other five as the mockup names them until they exist.
+ */
+export const templatesFixture: readonly TemplateSummary[] = [
+  // the template that exists, as the server offers it in German
+  ...templateSummaries("de"),
   {
     id: "inventar",
     title: "Inventar",

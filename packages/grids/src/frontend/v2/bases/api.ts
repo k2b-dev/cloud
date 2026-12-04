@@ -2,6 +2,7 @@ import type { Principal } from "@k2b/cloud/contracts";
 import { hc } from "hono/client";
 import type v2BasesApi from "../../../api/v2-bases";
 import type { BaseColor, V2Base } from "../../../v2/bases";
+import type { TemplateId } from "../../../v2/templates/summaries";
 
 /** A base as its pages show it: what `GET /api/grids/v2/bases/:id` answers. */
 export type BaseView = V2Base;
@@ -28,7 +29,7 @@ export const basesApi = {
     return response.json();
   },
   /** Makes a base, empty or from a template with or without its examples; the caller manages it. */
-  create: async (name: string, words: FailureWords, from?: { template: string; examples: boolean }) => {
+  create: async (name: string, words: FailureWords, from?: { template: TemplateId; examples: boolean }) => {
     const response = await client.index.$post({ json: { name, ...from } });
     if (!response.ok) throw failure(response, words);
     return response.json();

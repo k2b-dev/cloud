@@ -1,11 +1,11 @@
 import { Button, Inline, Pane, Text, Tiles, useLocale, Workspace } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
+import type { TemplateSummary } from "../../../v2/templates/summaries";
 import { v2Paths } from "../paths";
 import { trashMessages } from "../trash/messages";
 import CreateBaseDialog from "./CreateBaseDialog";
 import { baseColor } from "./identity";
 import { basesMessages } from "./messages";
-import type { TemplateChoice } from "./templates";
 
 /**
  * Grids v2 for a person without a base, after the recipe `start.tsx` (state `grids`) and mockup
@@ -14,7 +14,7 @@ import type { TemplateChoice } from "./templates";
  * dialog that makes the base, with its template chosen. There is no overview of bases (decided 29.11.): with a base,
  * `/app/grids/v2` opens it.
  */
-export default function FirstStart(props: { templates: readonly TemplateChoice[] }) {
+export default function FirstStart(props: { templates: readonly TemplateSummary[] }) {
   const locale = useLocale();
   const t = () => basesMessages.resolve([locale()]).t;
   const [creating, setCreating] = createSignal(false);

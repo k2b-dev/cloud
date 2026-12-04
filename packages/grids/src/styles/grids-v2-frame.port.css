@@ -95,6 +95,13 @@
   align-items: center;
   gap: 6px;
 }
+/* rules are sentences: each on a line of its own */
+.gv-made[data-lines] {
+  flex-direction: column;
+}
+.gv-made[data-lines] > span {
+  display: block;
+}
 .gv-made-i {
   display: inline-flex;
   font-size: 14px;
