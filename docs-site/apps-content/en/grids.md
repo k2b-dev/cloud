@@ -436,6 +436,7 @@ same rule. The record API returns `OVERLAP` (400) with the configured message
 and the rule's three field identifiers in `details`. Trashing a record releases its interval.
 Restoring it into an occupied interval is refused and preserves the trash
 entry. Export and import preserve the rule.
+Disable an overlap rule before converting one of its condition fields.
 
 A record write refused by a table rule returns HTTP 400 with `code: "CHECK"`,
 the rule's configured `message`, and, for example,

@@ -259,6 +259,70 @@ export function noOverlapSuite(host: Host) {
       await base.update(anna, "bookings", first, { cancelled: "2026-12-01" });
       await base.update(anna, "bookings", second, { cancelled: null });
       expect(noOverlapTriggers(base.table("bookings"))[1]!.sql).toContain('UPDATE OF "resource", "start", "end", "cancelled"');
+      await base.insert(anna, "bookings", { resource, start: at(9) });
+      const [plan] = await base.store.transaction([
+        {
+          sql: `EXPLAIN QUERY PLAN SELECT r.id FROM bookings r WHERE ${overlapViolation(base.table("bookings"), source.tables[1]!.rules.noOverlap![0]!, "r")}`,
+          mode: "query",
+        },
+      ]);
+      const details = plan!.data!.map((row) => row.detail).join(" ");
+      expect(details).toMatch(/SEARCH o USING (?:COVERING )?INDEX grids_overlap_index_bookings_resource_time/);
+      expect(details).not.toContain("USE TEMP B-TREE");
+      const [index] = await base.store.query("SELECT sql FROM sqlite_schema WHERE name='grids_overlap_index_bookings_resource_time'");
+      expect(index!.sql).toContain('WHERE "start" IS NOT NULL AND "end" IS NOT NULL AND');
+    });
+
+    test("condition-field conversion is refused before backup until the overlap rule is disabled", async () => {
+      const source = schema({ noOverlap: [{ ...rules.noOverlap![0]!, when: { op: "empty", ref: "cancelled" } }] });
+      source.tables[1]!.fields.push({ name: "cancelled", type: "text" });
+      const base = await GridsBase.create(host, `overlap_convert${n++}`, source, frozenClock());
+      const next = {
+        ...source,
+        tables: source.tables.map((t) =>
+          t.name === "bookings"
+            ? { ...t, fields: t.fields.map((f) => (f.name === "cancelled" ? { name: "cancelled", type: "integer" as const } : f)) }
+            : t,
+        ),
+      };
+      const backup = spyOn(base.store, "duplicate");
+      try {
+        await expect(applySchema(base, anna, next, { expectVersion: 1, backupName: "condition_conversion" })).rejects.toMatchObject({
+          code: "schema",
+          message: "cancelled is used by an overlap condition; disable the rule before changing its type",
+        });
+        expect(backup).not.toHaveBeenCalled();
+      } finally {
+        backup.mockRestore();
+      }
+      await applySchema(
+        base,
+        anna,
+        { ...source, tables: source.tables.map((t) => ({ ...t, rules: {} })) },
+        { expectVersion: 1, backupName: "disable_overlap" },
+      );
+      await applySchema(
+        base,
+        anna,
+        { ...next, tables: next.tables.map((t) => ({ ...t, rules: {} })) },
+        { expectVersion: 2, backupName: "convert_condition" },
+      );
+      expect(base.table("bookings").fields.find((field) => field.name === "cancelled")?.type).toBe("integer");
+    });
+
+    test("invalid durations are reported without blaming their valid neighbours", async () => {
+      for (const time of [false, true]) {
+        const source = schema({});
+        source.tables[1]!.fields = source.tables[1]!.fields.map((field) => (field.type === "date" ? { ...field, time } : field));
+        const base = await GridsBase.create(host, `overlap_invalid${n++}`, source, frozenClock());
+        const resource = await base.insert(anna, "resources", { name: "Room" });
+        const interval = (day: number) => (time ? at(day) : `2026-12-${String(day).padStart(2, "0")}`);
+        await base.insert(anna, "bookings", { resource, start: interval(8), end: interval(10) });
+        const invalid = await base.insert(anna, "bookings", { resource, start: interval(9), end: interval(8) });
+        await base.insert(anna, "bookings", { resource, start: interval(time ? 10 : 11), end: interval(12) });
+        const next = { ...source, tables: source.tables.map((table) => (table.name === "bookings" ? { ...table, rules } : table)) };
+        expect((await previewSchema(base, next)).violations).toEqual([{ table: "bookings", rows: 1, ids: [invalid] }]);
+      }
     });
 
     test("import rejects existing and nested overlaps with an ordered window check", async () => {

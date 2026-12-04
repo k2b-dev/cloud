@@ -16,7 +16,7 @@ export const noOverlapCode = (rule: NoOverlapRule) =>
 /** Existing matching intervals cannot overlap: the latest preceding start is the only possible conflict. */
 export function overlapViolation(table: Table, rule: NoOverlapRule, row: string): string {
   const time = timed(table, rule);
-  const previous = `SELECT o.${q(rule.end)} FROM ${q(table.name)} o WHERE ${applies(table, rule, "o")} AND o.${q(rule.reference)} = ${col(row, rule.reference)} AND o.${q(rule.start)} ${time ? "<" : "<="} ${col(row, rule.end)} AND o.${q(rule.end)} IS NOT NULL AND o.id IS NOT ${row}.id ORDER BY o.${q(rule.start)} DESC, o.${q(rule.end)} DESC LIMIT 1`;
+  const previous = `SELECT o.${q(rule.end)} FROM ${q(table.name)} o WHERE o.${q(rule.start)} IS NOT NULL AND o.${q(rule.end)} IS NOT NULL AND ${applies(table, rule, "o")} AND o.${q(rule.reference)} = ${col(row, rule.reference)} AND o.${q(rule.start)} ${time ? "<" : "<="} ${col(row, rule.end)} AND o.id IS NOT ${row}.id ORDER BY o.${q(rule.start)} DESC, o.${q(rule.end)} DESC LIMIT 1`;
   return `${applies(table, rule, row)} AND (${col(row, rule.start)} ${time ? ">=" : ">"} ${col(row, rule.end)} OR (${previous}) ${time ? ">" : ">="} ${col(row, rule.start)})`;
 }
 
@@ -24,13 +24,13 @@ export function overlapViolation(table: Table, rule: NoOverlapRule, row: string)
 export function overlapInvalidIds(table: Table, rule: NoOverlapRule): string {
   const time = timed(table, rule);
   const order = `PARTITION BY ${q(rule.reference)} ORDER BY ${q(rule.start)}, ${q(rule.end)}, id`;
-  return `SELECT id FROM (SELECT id, ${q(rule.reference)} AS resource, ${q(rule.start)} AS start, ${q(rule.end)} AS finish, max(${q(rule.end)}) OVER (${order} ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS previous_end, lead(${q(rule.start)}) OVER (${order}) AS next_start FROM ${q(table.name)} WHERE ${applies(table, rule, "")} AND ${q(rule.start)} IS NOT NULL AND ${q(rule.end)} IS NOT NULL) WHERE start ${time ? ">=" : ">"} finish OR (resource IS NOT NULL AND (previous_end ${time ? ">" : ">="} start OR next_start ${time ? "<" : "<="} finish))`;
+  return `SELECT id FROM (SELECT id, ${q(rule.reference)} AS resource, ${q(rule.start)} AS start, ${q(rule.end)} AS finish, max(${q(rule.end)}) OVER (${order} ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS previous_end, lead(${q(rule.start)}) OVER (${order}) AS next_start FROM ${q(table.name)} WHERE ${applies(table, rule, "")} AND ${q(rule.start)} IS NOT NULL AND ${q(rule.end)} IS NOT NULL AND ${q(rule.start)} ${time ? "<" : "<="} ${q(rule.end)}) WHERE resource IS NOT NULL AND (previous_end ${time ? ">" : ">="} start OR next_start ${time ? "<" : "<="} finish) UNION ALL SELECT id FROM ${q(table.name)} WHERE ${applies(table, rule, "")} AND ${q(rule.start)} ${time ? ">=" : ">"} ${q(rule.end)}`;
 }
 
 export const noOverlapIndexes = (table: Table): string[] =>
   (table.rules.noOverlap ?? []).map(
     (rule) =>
-      `CREATE INDEX ${q(`grids_overlap_index_${table.name}_${rule.name}`)} ON ${q(table.name)} (${q(rule.reference)}, ${q(rule.start)}, ${q(rule.end)})${rule.when ? ` WHERE ${applies(table, rule, "")}` : ""}`,
+      `CREATE INDEX ${q(`grids_overlap_index_${table.name}_${rule.name}`)} ON ${q(table.name)} (${q(rule.reference)}, ${q(rule.start)}, ${q(rule.end)}) WHERE ${q(rule.start)} IS NOT NULL AND ${q(rule.end)} IS NOT NULL${rule.when ? ` AND ${applies(table, rule, "")}` : ""}`,
   );
 
 /** Flat trigger bodies bound schema-change statements and expression depth independently of the rule count. */

@@ -203,6 +203,8 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
         if (prev.type !== "text" || (f.type !== "integer" && f.type !== "decimal"))
           throw new GridsDbError(`changing ${fname} from ${prev.type} to ${f.type} is not available yet`, "schema");
         if (prev.unique) throw new GridsDbError(`${fname} is unique; it cannot change its type`, "schema");
+        if (old.rules.noOverlap?.some((rule) => rule.when && conditionRefs(rule.when).includes(fname)))
+          throw new GridsDbError(`${fname} is used by an overlap condition; disable the rule before changing its type`, "schema");
         steps.push({ kind: "change_type", table: name, field: fname });
         structural.add(name);
         touches.push({ table: name, field: fname });
@@ -390,7 +392,7 @@ const violationSql = (t: Table, draft = false) => {
   const checkable = draft ? { ...t, rules: { ...t.rules, finalise: undefined } } : t;
   const bad = rowRules(checkable, "r", draft ? "draft" : undefined).map((rule) => rule.bad);
   const overlaps = (t.rules.noOverlap ?? []).map((rule) => overlapInvalidIds(t, rule));
-  if (overlaps.length) bad.push(`r.id IN (${overlaps.join(" UNION ")})`);
+  for (const sql of overlaps) bad.push(`r.id IN (${sql})`);
   if (draft && t.rules.finalise) bad.push(`r.${q(t.rules.finalise.sequenceField)} IS NOT NULL`);
   const required = draft ? [] : (t.rules.finalise?.requires ?? []);
   if (required.length) bad.push(`r.state = 'final' AND (${required.map((name) => `r.${q(name)} IS NULL`).join(" OR ")})`);
