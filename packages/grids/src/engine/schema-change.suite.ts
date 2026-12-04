@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { applyChange, GridsBase, importBase, verify } from "./base";
 import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
-import type { BaseSchema, Field, Table } from "./model";
+import { type BaseSchema, type Field, stored, type Table } from "./model";
+import { tablePage } from "./page";
 import { applySchema, continueAuditAfter, previewSchema, RESTORE_HEAD_SQL, retire, schemaVersions, unretire } from "./schema-change";
 import { type BaseStore, GridsDbError, type Host } from "./store";
 
@@ -115,6 +116,52 @@ export function schemaChangeSuite(host: Host) {
         await verify(base);
       });
     }
+
+    test("a formula listed before its new refsum reads the filled side column in the same change", async () => {
+      const child: Table = {
+        name: "payments",
+        label: "Payments",
+        fields: [
+          { name: "customer_id", type: "reference", table: "customer" },
+          { name: "amount", type: "money", currency: "EUR" },
+        ],
+        rules: {},
+      };
+      const base = await GridsBase.create(host, `sc${n++}`, withTables(1, customers, child), frozenClock());
+      const mia = await base.insert(anna, "customer", { name: "Mia" });
+      const payment = await base.insert(anna, "payments", { customer_id: mia, amount: 10000 });
+      const before = await base.get("customer", mia);
+      const history = await base.audit("customer", mia);
+      const gross: Field = {
+        name: "gross",
+        type: "money",
+        currency: "EUR",
+        formula: { op: "mul", args: [{ ref: "total" }, { const: "1.19" }] },
+      };
+      const parent: Table = {
+        ...customers,
+        fields: [
+          ...customers.fields,
+          gross,
+          { name: "total", type: "refsum", table: "payments", ref: "customer_id", of: "amount", currency: "EUR" },
+        ],
+      };
+      const next = withTables(base.schema.version, parent, child);
+      expect((await previewSchema(base, next)).violations).toEqual([]);
+      await apply(base, next);
+      // Formulas over refsums are read-time fields, never stored formulas or backfills.
+      expect(stored(parent, gross)).toBe(false);
+      const [physical] = await base.store.query("SELECT * FROM customer WHERE id = ?", [mia]);
+      expect(physical).not.toHaveProperty("gross");
+      expect(physical).not.toHaveProperty("total");
+      expect(await base.get("customer", mia)).toMatchObject({ ...before, total: 10000, gross: 11900 });
+      expect((await tablePage(base, "customer", {})).rows[0]).toMatchObject({ id: mia, total: 10000, gross: 11900 });
+      expect(await base.audit("customer", mia)).toEqual(history);
+      await base.update(ben, "payments", payment, { amount: 20000 });
+      expect(await base.get("customer", mia)).toMatchObject({ total: 20000, gross: 23800 });
+      expect((await tablePage(base, "customer", {})).rows[0]).toMatchObject({ total: 20000, gross: 23800 });
+      await verify(base);
+    });
 
     test("own metadata writes use one guarded actor turn without record audit", async () => {
       const base = await empty();

@@ -116,6 +116,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
   const recheck: Table[] = [];
   const structural = new Set<string>();
   const ddl: Statement[] = [];
+  const refsumFills: Statement[] = [];
   const backfill: Statement[] = [];
   let destructive = false;
 
@@ -177,7 +178,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
         if (f.type === "refsum") {
           const side = addSideColumn(old, t, f);
           ddl.push(...side.ddl);
-          backfill.push(side.fill);
+          refsumFills.push(side.fill);
         } else if (stored(t, f)) {
           ddl.push({ sql: `ALTER TABLE ${T} ADD COLUMN ${columnDef(f, t)}` });
           if (computed(t, f)) {
@@ -275,7 +276,8 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
       }
     }
   }
-  const statements = [...drops, ...ddl, ...backfill, ...searches, ...indexes, ...triggers];
+  // Keep refsum fills ahead of other backfills, as when they ran within the DDL phase.
+  const statements = [...drops, ...ddl, ...refsumFills, ...backfill, ...searches, ...indexes, ...triggers];
   if (statements.length > MAX_STATEMENTS) throw new GridsDbError("too many changes for one step; save them in parts", "schema");
   return { next, steps, destructive, touches, retypes, recheck, statements };
 }
