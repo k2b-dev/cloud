@@ -31,7 +31,7 @@ const withScene = async (
   width: number,
   scene: Scene,
   run: (page: Page) => Promise<void>,
-  options: { dark?: boolean; inset?: number } = {},
+  options: { dark?: boolean; inset?: number; rtl?: boolean } = {},
 ) => {
   const phone = width < 768;
   const context = await browser.newContext({ viewport: { width, height: 900 }, isMobile: phone, hasTouch: phone });
@@ -41,7 +41,7 @@ const withScene = async (
   try {
     if (options.dark) await page.emulateMedia({ colorScheme: "dark" });
     await page.setContent(
-      `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss(options.inset ?? 0)}</style></head><body class="k2-ui"${options.dark ? ' data-theme="dark"' : ""}><div id="root"></div></body></html>`,
+      `<!doctype html><html lang="${options.rtl ? "ar" : "de"}"${options.rtl ? ' dir="rtl"' : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss(options.inset ?? 0)}</style></head><body class="k2-ui"${options.dark ? ' data-theme="dark"' : ""}><div id="root"></div></body></html>`,
     );
     await page.evaluate((name) => (window.__k2RowScene = name), scene);
     await page.addScriptTag({ content: client });
@@ -54,95 +54,109 @@ const withScene = async (
   }
 };
 
-/** The fingers' areas of the symbols at each row's end: their box (the insets count from inside the frame) and hits. */
+/**
+ * The fingers' areas of the symbols at each row's end, along the line as it reads: from the row's start towards its
+ * end, mirrored for a row read from right to left. Their box (the insets count from inside the frame) and what a finger
+ * hits along the line.
+ */
 const areas = (page: Page) =>
   page.evaluate(() =>
     [...document.querySelectorAll(".k2-row-end:has(> .k2-btn[data-icon-only])")].map((end) => {
-      const row = end.closest(".k2-row")!.getBoundingClientRect();
+      const rtl = getComputedStyle(end).direction === "rtl";
+      const width = document.documentElement.clientWidth;
+      // a place along the line as it reads, and back to the window
+      const along = (x: number) => (rtl ? width - x : x);
       const round = (value: number) => Math.round(value * 100) / 100;
+      const span = (r: { left: number; right: number }) =>
+        rtl ? { start: round(width - r.right), end: round(width - r.left) } : { start: round(r.left), end: round(r.right) };
+      const row = span(end.closest(".k2-row")!.getBoundingClientRect());
       const buttons = [...end.querySelectorAll(":scope > .k2-btn[data-icon-only]")];
+      const middle = buttons[0]!.getBoundingClientRect().top + buttons[0]!.getBoundingClientRect().height / 2;
+      // what a finger hits at a place along the line: one of these buttons, or nothing of the row's end
+      const hit = (x: number) => {
+        const at = document.elementFromPoint(along(x), middle);
+        const index = buttons.findIndex((other) => other.contains(at));
+        return index === -1 ? "none" : index;
+      };
+      const frames = buttons.map((button) => span(button.getBoundingClientRect()));
       return {
-        row: round(row.right),
-        buttons: buttons.map((button) => {
+        row: row.end,
+        buttons: buttons.map((button, index) => {
           const r = button.getBoundingClientRect();
           const s = getComputedStyle(button);
           const after = getComputedStyle(button, "::after");
-          const left = r.left + parseFloat(s.borderLeftWidth) + parseFloat(after.left);
-          const right = r.right - parseFloat(s.borderRightWidth) - parseFloat(after.right);
+          const area = span({
+            left: r.left + parseFloat(s.borderLeftWidth) + parseFloat(after.left),
+            right: r.right - parseFloat(s.borderRightWidth) - parseFloat(after.right),
+          });
           const top = r.top + parseFloat(s.borderTopWidth) + parseFloat(after.top);
           const bottom = r.bottom - parseFloat(s.borderBottomWidth) - parseFloat(after.bottom);
-          const middle = r.top + r.height / 2;
-          // what a finger hits at x: this button, another one, or nothing of the row's end
-          const hit = (x: number) => {
-            const at = document.elementFromPoint(x, middle);
-            const index = buttons.findIndex((other) => other.contains(at));
-            return index === -1 ? "none" : index;
-          };
+          const frame = frames[index]!;
+          const next = frames[index + 1];
+          const gap = next && (frame.end + next.start) / 2;
           return {
             content: after.content,
-            frame: { left: round(r.left), right: round(r.right) },
-            area: { left: round(left), right: round(right) },
+            frame,
+            area,
             height: round(bottom - top),
-            // a finger on the frame's first and last pixel, 9.5 px left of it, and on the row's last pixel and just past
-            // it (Chromium finds nothing at a fraction of the last pixel, so the checks read whole pixels)
-            hits: [hit(r.left + 1), hit(r.right - 1), hit(r.left - 9.5), hit(row.right - 1), hit(row.right + 1)],
+            width: round(area.end - area.start),
+            // a finger on the frame's first and last pixel (Chromium finds nothing at a fraction of the window's last
+            // pixel, so the checks read whole pixels)
+            own: [hit(frame.start + 1), hit(frame.end - 1)],
+            // the middle of the gap to the next one, and a finger 1 px either side of it
+            gap: gap === undefined ? undefined : { middle: gap, hits: [hit(gap - 1), hit(gap + 1)] },
+            // 9.5 px before the frame, and the row's last pixel and the one past it
+            before: hit(frame.start - 9.5),
+            edge: [hit(row.end - 1), hit(row.end + 1)],
           };
         }),
       };
     }),
   );
 
-for (const inset of [0, 24])
-  test(`390 px, touch${inset ? ", a pane in a frame with an inner edge" : ""}: the finger's area of a row's "…" is 44 px high, ends at the row's edge and meets its neighbour's in the middle`, async () => {
-    await withScene(
-      390,
-      "record",
-      async (page) => {
-        const ends = await areas(page);
-        expect(ends.map((end) => end.buttons.length)).toEqual([1, 1, 1, 2]);
-        for (const end of ends) {
-          // the row ends at the window's edge, or at the frame's inner edge
-          expect(end.row).toBe(390 - inset);
-          const last = end.buttons.at(-1)!;
-          expect(last.area.right).toBe(end.row);
-          for (const button of end.buttons) expect([button.content, button.height]).toEqual(['""', 44]);
-          if (end.buttons.length === 1) {
-            expect(last.area.right - last.area.left).toBe(44);
-            expect(last.hits).toEqual([0, 0, 0, 0, "none"]);
-          } else {
-            // the 8 px between them split in half: 44 px for the first, 38 px for the last, no area over the other's frame
-            const [first] = end.buttons;
-            const middle = (first!.frame.right + last.frame.left) / 2;
-            expect([first!.area.right, last.area.left]).toEqual([middle, middle]);
-            expect([first!.area.right - first!.area.left, last.area.right - last.area.left]).toEqual([44, 38]);
-            expect(first!.hits.slice(0, 3)).toEqual([0, 0, 0]);
-            expect(last.hits).toEqual([1, 1, 0, 1, "none"]);
-            const sides = await page.evaluate((x) => {
-              const end = [...document.querySelectorAll(".k2-row-end")].filter(
-                (end) => end.querySelectorAll(":scope > .k2-btn").length === 2,
-              )[0]!;
-              const [a, b] = [...end.querySelectorAll(":scope > .k2-btn")];
-              const y = a!.getBoundingClientRect().top + a!.getBoundingClientRect().height / 2;
-              const at = (px: number) => {
-                const hit = document.elementFromPoint(px, y);
-                return a!.contains(hit) ? 0 : b!.contains(hit) ? 1 : "none";
-              };
-              return [at(x - 1), at(x + 1)];
-            }, middle);
-            expect(sides).toEqual([0, 1]);
+for (const rtl of [false, true])
+  for (const inset of [0, 24])
+    test(`390 px, touch${rtl ? ", right to left" : ""}${inset ? ", a pane in a frame with an inner edge" : ""}: the finger's area of a row's "…" is 44 px high, ends at the row's edge and meets its neighbours' in the middle`, async () => {
+      await withScene(
+        390,
+        "record",
+        async (page) => {
+          const ends = await areas(page);
+          expect(ends.map((end) => end.buttons.length)).toEqual([1, 1, 1, 2, 3]);
+          for (const end of ends) {
+            // the row ends at the window's edge, or at the frame's inner edge
+            expect(end.row).toBe(390 - inset);
+            const count = end.buttons.length;
+            const last = end.buttons.at(-1)!;
+            expect(last.area.end).toBe(end.row);
+            expect(last.edge).toEqual([count - 1, "none"]);
+            // alone 44 px; of several, the first 44, one between two 36 and the last 38
+            expect(end.buttons.map((button) => button.width)).toEqual(
+              count === 1 ? [44] : end.buttons.map((_, index) => (index === 0 ? 44 : index === count - 1 ? 38 : 36)),
+            );
+            end.buttons.forEach((button, index) => {
+              expect([button.content, button.height]).toEqual(['""', 44]);
+              expect(button.own).toEqual([index, index]);
+              if (index === 0) expect(button.before).toBe(0);
+              // the gap of 8 px is split in its middle: no area over the other's frame
+              const next = end.buttons[index + 1];
+              if (next) {
+                expect([button.area.end, next.area.start]).toEqual([button.gap!.middle, button.gap!.middle]);
+                expect(button.gap!.hits).toEqual([index, index + 1]);
+              }
+            });
           }
-        }
-      },
-      { inset },
-    );
-  });
+        },
+        { inset, rtl },
+      );
+    });
 
 test('1440 px, a mouse: a row\'s "…" keeps its own size', async () => {
   await withScene(1440, "record", async (page) => {
     const contents = await page.evaluate(() =>
       [...document.querySelectorAll(".k2-row-end > .k2-btn[data-icon-only]")].map((button) => getComputedStyle(button, "::after").content),
     );
-    expect(contents).toEqual(["none", "none", "none", "none", "none"]);
+    expect(contents).toEqual(Array(8).fill("none"));
   });
 });
 
@@ -179,13 +193,20 @@ const cut = (link: Locator) =>
 
 for (const width of [1440, 390])
   for (const dark of [false, true])
-    test(`${width} px${dark ? ", dark" : ""}: a link in a row's title keeps its whole focus ring, in rows of one, two and three lines and longer than its line, and nothing moves`, async () => {
+    test(`${width} px${dark ? ", dark" : ""}: a link in a row's title keeps its whole focus ring, in rows of one, two and three lines, longer than its line, after words and beside a second link, and nothing moves`, async () => {
       await withScene(
         width,
         "record",
         async (page) => {
-          for (const name of ["Beleg 2026-119", "Beleg 2026-121", "Beleg 2026-120", "Beleg 2026-122"]) {
+          // the long ones: alone in the line, after "Von ", and two in one line ("Beleg A und Beleg B")
+          const longOnes = ["Beleg 2026-122", "Kunde", "Beleg A", "Beleg B"];
+          // in the order of the page, as the focus moves through them with Tab
+          const names = ["Beleg 2026-119", "Beleg 2026-120", "Beleg 2026-121", ...longOnes, "Beleg 2026-124", "Herrn Ott"];
+          for (const name of names) {
             const link = page.getByRole("link", { name: new RegExp(`^${name}`) });
+            // the later rows lie below the pane's fold: bring the row to the middle first, so the focus scrolls nothing
+            // and the window's edge cuts no ring
+            await link.evaluate((element) => element.scrollIntoView({ block: "center" }));
             const place = () =>
               link.evaluate((element) => {
                 const row = element.closest(".k2-row")!.getBoundingClientRect();
@@ -193,8 +214,8 @@ for (const width of [1440, 390])
                 return [row.top, row.height, title.left, title.top, title.width];
               });
             const before = await place();
-            // the long one is longer than its line and cut with "…", before and during the focus
-            const long = name === "Beleg 2026-122";
+            // a long one is longer than what is left of its line and cut with "…", before and during the focus
+            const long = longOnes.includes(name);
             if (long) expect(await cut(link)).toBe(true);
             const ring = await focusRing(page, link);
             expect(await place()).toEqual(before);
@@ -227,10 +248,10 @@ for (const width of [1440, 390])
         expect([slot, row]).toEqual([height, height]);
         if (index > 0) expect(top).toBe(before[index - 1]![0]! + height);
       }
-      // row v1 is the first long one: its title and its second line
-      for (const name of [/^Beleg v0$/, /^Beleg v1 /, /^Kasse v1 /]) {
+      // row v1 is the first long one: its title, and its second line, where the link follows "Von "
+      for (const name of [/^Beleg v0$/, /^Kasse v0$/, /^Beleg v1 /, /^Kasse v1 /]) {
         const link = page.getByRole("link", { name });
-        const long = name.source !== "^Beleg v0$";
+        const long = name.source.endsWith(" ");
         expect(await cut(link)).toBe(long);
         const ring = await focusRing(page, link);
         expect(await cut(link)).toBe(long);
@@ -242,7 +263,7 @@ for (const width of [1440, 390])
   });
 
 for (const width of [1440, 390])
-  test(`${width} px: title and time share a baseline, and a record's head, its steps and its rows start at one edge`, async () => {
+  test(`${width} px: title, the words of each link in it (whatever their type role) and time share a baseline, the space before a link stays, and a record's head, its steps and its rows start at one edge`, async () => {
     await withScene(width, "record", async (page) => {
       const measured = await page.evaluate(() => {
         const base = (element: Element) => {
@@ -253,18 +274,33 @@ for (const width of [1440, 390])
           probe.remove();
           return y;
         };
-        const off = [...document.querySelectorAll(".k2-row")]
-          .filter((row) => row.querySelector(".k2-row-time"))
-          .map((row) => base(row.querySelector(".k2-row-title")!) - base(row.querySelector(".k2-row-time")!));
+        const rows = [...document.querySelectorAll(".k2-row")].filter((row) => row.querySelector(".k2-row-time"));
+        const off = rows.flatMap((row) => {
+          const time = base(row.querySelector(".k2-row-time")!);
+          const title = row.querySelector(".k2-row-title")!;
+          return [title, ...title.querySelectorAll("a")].map((part) => ({
+            part: part.textContent?.slice(0, 16),
+            off: Math.round((base(part) - time) * 100) / 100,
+          }));
+        });
+        // "Von " before its link: the space between the word and the link is still there
+        const von = document.querySelector('a[href="#von"]')!;
+        const word = document.createRange();
+        word.setStart(von.previousSibling!, 0);
+        word.setEnd(von.previousSibling!, "Von".length);
         const left = (selector: string) => document.querySelector(selector)!.getBoundingClientRect().left;
         return {
-          rows: off.length,
-          off: off.filter((value) => Math.abs(value) > 0.01),
+          rows: rows.length,
+          links: off.length - rows.length,
+          off: off.filter((entry) => Math.abs(entry.off) > 0.01),
+          space: von.getBoundingClientRect().left - word.getBoundingClientRect().right,
           edges: [left('[data-k2-part="RecordHead"] .k2-mk'), left(".k2-step > :first-child"), left(".k2-row-lead > *")],
         };
       });
-      expect(measured.rows).toBe(11);
+      expect(measured.rows).toBe(16);
+      expect(measured.links).toBe(9);
       expect(measured.off).toEqual([]);
+      expect(measured.space).toBeGreaterThan(2);
       const edge = width < 768 ? 16 : 21;
       expect(measured.edges).toEqual([edge, edge, edge]);
     });

@@ -85,6 +85,65 @@ const Rows = () => (
         </>
       }
     />
+    <Row
+      icon="cash"
+      lines={["Barverkauf Lampe"]}
+      time="13:20"
+      end={
+        <>
+          <Button icon="pin" label="Lampe anheften" variant="ghost" />
+          <Button icon="share" label="Lampe teilen" variant="ghost" />
+          {more()}
+        </>
+      }
+    />
+    <Row
+      icon="receipt"
+      lines={[
+        <>
+          Von <Text href="#von">{`Kunde ${LONG}`}</Text>
+        </>,
+        "Kasse 3",
+        "Anzahlung",
+      ]}
+      time="Gestern"
+    />
+    <Row
+      icon="receipt"
+      lines={[
+        <>
+          <Text href="#erst">{`Beleg A ${SENTENCE}`}</Text> und <Text href="#zweit">{`Beleg B ${SENTENCE}`}</Text>
+        </>,
+        "Kasse 3",
+        "Sammelbeleg",
+      ]}
+      time="Gestern"
+    />
+    <Row
+      icon="receipt"
+      lines={[
+        <Text href="#meta" type="meta">
+          Beleg 2026-124
+        </Text>,
+        "Kasse 2",
+        "Gutschrift",
+      ]}
+      time="Gestern"
+    />
+    <Row
+      icon="receipt"
+      lines={[
+        <>
+          Gutschrift an{" "}
+          <Text href="#ott" type="meta" weight="strong">
+            Herrn Ott
+          </Text>
+        </>,
+        "Kasse 2",
+        "Rückgabe",
+      ]}
+      time="Gestern"
+    />
   </List>
 );
 
@@ -98,7 +157,9 @@ const Virtual = () => (
           icon="receipt"
           lines={[
             <Text href={`#${receipt.id}`}>{`Beleg ${receipt.id}${receipt.long ? ` ${LONG}` : ""}`}</Text>,
-            <Text href={`#${receipt.id}-kasse`}>{`Kasse ${receipt.id}${receipt.long ? ` ${LONG}` : ""}`}</Text>,
+            <>
+              Von <Text href={`#${receipt.id}-kasse`}>{`Kasse ${receipt.id}${receipt.long ? ` ${LONG}` : ""}`}</Text>
+            </>,
           ]}
           time="Gestern"
           end={more()}

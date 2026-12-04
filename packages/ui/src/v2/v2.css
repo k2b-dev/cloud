@@ -2916,13 +2916,13 @@
 .k2-ui .k2-row-time,
 .k2-ui .k2-row-end,
 .k2-ui .k2-row-marks {
-  padding-left: 4px;
+  padding-inline-start: 4px;
 }
 .k2-ui .k2-row-time {
   grid-area: time;
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
-  text-align: right;
+  text-align: end;
   white-space: nowrap;
 }
 .k2-ui .k2-row-end {
@@ -3254,18 +3254,19 @@
 /* a text button at the end of a row stands with its text, not its box, on the text edge (K5) */
 .k2-ui .k2-row-time > .k2-btn[data-variant="text"]:nth-last-child(1 of :not([popover], [data-slot$="-content"])),
 .k2-ui .k2-row-end > .k2-btn[data-variant="text"]:nth-last-child(1 of :not([popover], [data-slot$="-content"])) {
-  margin-right: -8px;
+  margin-inline-end: -8px;
 }
 .k2-ui .k2-row-time > .k2-btn[data-variant="ghost"][data-icon-only]:nth-last-child(1 of :not([popover], [data-slot$="-content"])),
 .k2-ui .k2-row-end > .k2-btn[data-variant="ghost"][data-icon-only]:nth-last-child(1 of :not([popover], [data-slot$="-content"])) {
-  margin-right: -10px;
+  margin-inline-end: -10px;
 }
 /* A symbol at a row's end (its "…") gives a finger 44 px, as a bar's small button does; its look and place stay. Its
-   area reaches 6 px past its frame to the right only: the last one stands 10 px into the row's 16 px edge (above), so
-   the area ends at the row's outer edge (the window's edge for a row across the phone), never past it. Beside another
-   control at the end, the area reaches only to the middle of the 8 px between them, so no area covers its neighbour:
-   one before another takes the rest of its 44 px to the left, one after another stays 38 px wide. (The insets count
-   from inside its 1 px frame.) */
+   area reaches 6 px past its frame towards the row's end only: the last one stands 10 px into the row's 16 px edge
+   (above), so the area ends at the row's outer edge (the window's edge for a row across the phone), never past it.
+   Beside another control at the end, the area reaches only to the middle of the 8 px between them, so no area covers
+   its neighbour: the first of several takes the rest of its 44 px towards the row's start, one between two is 36 px
+   wide and the last 38 px. All sides are logical, so a row read from right to left mirrors it. (The insets count from
+   inside its 1 px frame.) */
 @media (any-pointer: coarse) {
   .k2-ui .k2-row-end > .k2-btn[data-icon-only] {
     position: relative;
@@ -3273,14 +3274,14 @@
   .k2-ui .k2-row-end > .k2-btn[data-icon-only]::after {
     content: "";
     position: absolute;
-    inset: -9px -7px -9px -11px;
+    inset-block: -9px;
+    inset-inline: -11px -7px;
   }
   .k2-ui .k2-row-end > .k2-btn[data-icon-only]:not(:nth-last-child(1 of :not([popover], [data-slot$="-content"])))::after {
-    right: -5px;
-    left: -13px;
+    inset-inline: -13px -5px;
   }
   .k2-ui .k2-row-end > .k2-btn[data-icon-only]:not(:nth-child(1 of :not([popover], [data-slot$="-content"])))::after {
-    left: -5px;
+    inset-inline-start: -5px;
   }
 }
 /* A row that opens something: its title is the link or button, and that control is stretched over the whole row.
@@ -3536,17 +3537,25 @@
   padding: 3px;
   margin: -3px;
 }
-/* A link longer than its cut line is cut with "…" itself, so its box and its ring end where the line ends. It stands in
-   the line as its words did (top-aligned, one line high). */
+/* A cut line that holds a link lays its parts out in a row on one baseline, and each link takes at most what is left of
+   the line ("Von " before it, a second link after it) and is cut with "…" itself: its box and its ring end where the
+   line ends. Its words keep their baseline whatever their type role, and the spaces between the parts stay. */
+.k2-ui .k2-row[data-lines="3"] > .k2-row-l1 > .k2-row-title:has(> a),
+.k2-ui .k2-row[data-lines="3"] > :is(.k2-row-l2, .k2-row-l3):has(> a),
+.k2-ui .k2-virtual-item > .k2-row > .k2-row-l1 > .k2-row-title:has(> a),
+.k2-ui .k2-virtual-item > .k2-row > :is(.k2-row-l2, .k2-row-l3):has(> a) {
+  display: flex;
+  align-items: baseline;
+  white-space: pre;
+}
 .k2-ui .k2-row[data-lines="3"] > .k2-row-l1 > .k2-row-title > a,
 .k2-ui .k2-row[data-lines="3"] > :is(.k2-row-l2, .k2-row-l3) > a,
 .k2-ui .k2-virtual-item > .k2-row > .k2-row-l1 > .k2-row-title > a,
 .k2-ui .k2-virtual-item > .k2-row > :is(.k2-row-l2, .k2-row-l3) > a {
-  display: inline-block;
-  max-width: 100%;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  vertical-align: top;
+  white-space: nowrap;
 }
 .k2-ui .k2-virtual-item[data-group] {
   height: 44px;
