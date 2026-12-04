@@ -276,6 +276,13 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   saves needs no `UnsavedBar`. Where a pane has both, the bar stands 8 px
   above the foot on the phone, and in the pane's room under the column on a
   wide screen. Recipes: `form.tsx`, `form-detail.tsx`.
+- `footPhoneOnly`: the `foot` stands on the phone only; a wide screen does
+  not draw it. For a page whose main action stands at the top right of
+  its head on a wide screen: give the head's buttons `wideOnly` and the
+  same buttons to the `foot` with `footPhoneOnly`, so each width shows
+  the action once and assistive technology finds one. CSS alone, so the
+  server's picture is the live one and nothing moves across 768 px.
+  Recipe: `form-head-action.tsx`.
 - children: bands, sections, groups, lists, tables, notices, `Text`.
 
 ### Pane.Split

@@ -773,6 +773,12 @@ export type PaneProps = {
    * where a pane has both, the bar stands 8 px above the fixed foot on the phone.
    */
   foot?: JSX.Element;
+  /**
+   * The foot is for the phone only (under 768 px): a wide screen does not draw it, so its action stands once, in the
+   * head as a `Button wideOnly`, and on the phone once, in the fixed foot. Server and phone draw the same; the
+   * stylesheet chooses, so nothing moves when the page comes alive or the window crosses 768 px.
+   */
+  footPhoneOnly?: boolean;
   /** Bands, rows, sections; the pane pads nothing. */
   children?: JSX.Element;
 };
@@ -1027,7 +1033,12 @@ export const Pane = (incoming: PaneProps) => {
             bottom (`foot`); the mark is the first picture's, the workspace keeps it right after (foot-fixed.ts) */}
         <Show when={foot()}>
           {/* an UnsavedBar of this pane holds the pane's float while it is made, before this foot: the same on the server */}
-          <div class="k2-slot" data-slot="foot" data-k2-foot-fixed={fixedAtFirst ? (untrack(float.unsaved) ? "unsaved" : "") : undefined}>
+          <div
+            class="k2-slot"
+            data-slot="foot"
+            data-phone-only={props.footPhoneOnly ? "" : undefined}
+            data-k2-foot-fixed={fixedAtFirst ? (untrack(float.unsaved) ? "unsaved" : "") : undefined}
+          >
             <div class="k2-bar">
               <div class="k2-bar-end">{foot()}</div>
             </div>

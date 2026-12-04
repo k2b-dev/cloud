@@ -22,8 +22,10 @@ const place = (workspace: HTMLElement) => {
   const feet = [...workspace.querySelectorAll<HTMLElement>('.k2-pane > .k2-scroll > [data-slot="foot"]')].filter(
     (foot) => foot.closest("[data-k2-workspace]") === workspace,
   );
-  // a foot under an element that is not drawn has no box, also while it stands fixed
-  const shown = feet.filter((foot) => foot.getClientRects().length > 0);
+  // a foot under an element that is not drawn has no box, also while it stands fixed; a foot for the phone only
+  // (`Pane footPhoneOnly`), which a wide screen does not draw, counts where its column shows, so its mark stands
+  // already when the window crosses to the phone and the stylesheet alone fixes it there
+  const shown = feet.filter((foot) => (foot.hasAttribute("data-phone-only") ? foot.parentElement : foot)?.getClientRects().length);
   const over = shown.filter((foot) => foot.closest('.k2-pane[data-phone="sheet"]') !== null);
   const fixed = (over.length > 0 ? over : shown).at(-1);
   for (const foot of feet) {

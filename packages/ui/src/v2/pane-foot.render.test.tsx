@@ -106,3 +106,13 @@ test("the server's mark is `unsaved` only while an UnsavedBar of the foot's own 
     });
   expect(marks(beside)).toEqual([""]);
 });
+
+// A foot for the phone only (`Pane footPhoneOnly`) carries its own sign in the server's markup, which the stylesheet reads
+// to leave it out on a wide screen, and the mark as any foot: the first picture on the phone is the fixed foot.
+test("the server marks a foot for the phone only, and fixes it like any foot", () => {
+  const markup = renderToString(() => pane({ label: "Artikel bearbeiten", foot: foot("Speichern"), footPhoneOnly: true }));
+  expect(markup).toMatch(/data-slot="foot"[^>]*data-phone-only=""/);
+  expect(marks(() => pane({ label: "Artikel bearbeiten", foot: foot("Speichern"), footPhoneOnly: true }))).toEqual([""]);
+  // without it the foot has no such sign
+  expect(renderToString(() => pane({ label: "Neuer Lieferant", foot: foot("Speichern") }))).not.toContain("data-phone-only");
+});
