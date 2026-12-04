@@ -1218,6 +1218,16 @@ screens. Compact buttons keep 28 px.
   shown, while it cannot be changed). The page carries its trigger and
   form input; the list's code loads when someone first reaches for it,
   and their first press or key is carried out then.
+- `Combobox`: a free text with suggestions while typing (a maker, a
+  brand): `value` (the text), `onChange(text, item?)` (on typing, on a
+  chosen suggestion with its item, `""` on "Leeren"), `load` (the
+  `LookupLoad` of `Lookup`, same timing and states), `allowCustom`
+  (default; `false` takes only a suggestion, a text no one chose goes
+  back to the last one), `minChars` (1), `limit` (8, at most 50),
+  `placeholder`, `name`, `label`, `disabled`. The focus stays in the
+  field (`aria-activedescendant`); Enter or a press takes a suggestion,
+  Escape and Tab keep the typed text. "Leeren" keeps its place while the
+  field is empty. The list stands over the page.
 - `TagsInput`: several short values as chips in one field (domains,
   server addresses): `value`, `onChange`, `suggestions` (values to pick
   while typing; any other text is taken on Enter), `placeholder`,
