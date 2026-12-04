@@ -1,0 +1,184 @@
+import type { Row } from "../../../engine/base";
+import type { Field } from "../../../engine/model";
+import { cursorOf, type Page, type PageCursor, type PageQuery } from "../../../engine/page";
+import { v2Paths } from "../paths";
+import { choiceColor, type RecordsContext, valueText } from "./view-records";
+
+/**
+ * A board (mockup `cloud/grids-v2-templates-board` v5, parts 3 and 4): the tiles of a view in columns, one for each
+ * option of the choice the view groups by (`group=<choice>`), in the order of the options, then a column for records
+ * whose value is no option any more, then one for records without a value. One page of groups (`perGroup`) reads the
+ * first cards of every column with every column's count and sums; "N weitere" reads the next cards of one column.
+ */
+
+/** Cards a column shows at first and adds with each "N weitere" (mockup: 20). */
+export const COLUMN_CARDS = 20;
+
+/** A part of a card's one line under its title, in the order the display chose (up to three). */
+export type CardPart = { kind: "date" | "number" | "text"; text: string };
+
+export type BoardCard = {
+  id: string;
+  href: string;
+  title: string;
+  /** The revision the board read, which a move writes against. */
+  revision: number;
+  /** The column's value: an option, or null. */
+  key: string | null;
+  /** Its value in the view's order, to place it among a column's cards. */
+  sort: string | number | boolean | null;
+  /** Its value in the column's sum field, raw (scaled for decimals and money), to move the sums with it. */
+  amount: number;
+  parts: CardPart[];
+  /** The first person field of the display: its name at the end of the line, "" for nobody; absent without one. */
+  person?: string;
+  /** A finalised record: a lock in its line, and it does not move. */
+  locked: boolean;
+};
+
+export type BoardColumn = {
+  key: string | null;
+  label: string;
+  color: string;
+  count: number;
+  /** The sum of the display's sum field over all records of the column, raw; absent without a sum field. */
+  sum?: number;
+  cards: BoardCard[];
+  /** Where the column's next cards begin, while it has more than it shows. */
+  next?: PageCursor;
+};
+
+export type Board = {
+  /** The choice the columns stand for. */
+  field: string;
+  columns: BoardColumn[];
+};
+
+const fieldOf = (ctx: Pick<RecordsContext, "table">, name: string | null) =>
+  name ? ctx.table.fields.find((f) => f.name === name) : undefined;
+const AMOUNT = new Set<Field["type"]>(["integer", "decimal", "money", "sum", "refsum"]);
+const NO_COLOR = "#71717a";
+
+/** A record as a card: its title, then the display's tile fields in one line, a person at its end. */
+export function cardOf(row: Row, ctx: RecordsContext, query: Pick<PageQuery, "sort" | "group">): BoardCard {
+  const title = fieldOf(ctx, ctx.display.title);
+  const sumField = fieldOf(ctx, ctx.display.tiles.sum);
+  const parts: CardPart[] = [];
+  let person: string | undefined;
+  for (const name of ctx.display.tiles.fields) {
+    const f = fieldOf(ctx, name);
+    if (!f) continue;
+    const text = valueText(f, row[f.name], ctx);
+    if (f.type === "person") {
+      if (person === undefined) person = text;
+      continue;
+    }
+    if (text) parts.push({ kind: f.type === "date" ? "date" : AMOUNT.has(f.type) ? "number" : "text", text });
+  }
+  const sortField = query.sort?.field ?? "id";
+  const sort = row[sortField];
+  return {
+    id: String(row.id),
+    href: v2Paths.record(ctx.baseId, ctx.table.name, String(row.id)),
+    title: (title && valueText(title, row[title.name], ctx)) || `#${String(row.id)}`,
+    revision: Number(row.revision),
+    key: query.group && typeof row[query.group] === "string" ? String(row[query.group]) : null,
+    sort: typeof sort === "string" || typeof sort === "number" || typeof sort === "boolean" ? sort : null,
+    amount: sumField && typeof row[sumField.name] === "number" ? Number(row[sumField.name]) : 0,
+    parts,
+    ...(person === undefined ? {} : { person }),
+    locked: row.state === "final",
+  };
+}
+
+/** The order of two cards in a column: by the view's sort, empty values last, then by id, as the engine orders. */
+export const before = (a: BoardCard, b: BoardCard, direction: "asc" | "desc") => {
+  if (a.sort !== b.sort) {
+    if (a.sort === null) return false;
+    if (b.sort === null) return true;
+    return direction === "asc" ? a.sort < b.sort : a.sort > b.sort;
+  }
+  return direction === "asc" ? Number(a.id) < Number(b.id) : Number(a.id) > Number(b.id);
+};
+
+/**
+ * A board from a page of groups: a column for each option in their order, then the values no option names any more,
+ * then the records without a value (only while there are any).
+ */
+export function boardOf(
+  page: Pick<Page, "rows" | "groups">,
+  ctx: RecordsContext,
+  query: PageQuery & { group: string },
+  labels: { without: (field: string) => string },
+): Board {
+  const field = fieldOf(ctx, query.group);
+  const options = field?.type === "select" ? field.options : [];
+  const sumField = fieldOf(ctx, ctx.display.tiles.sum);
+  const counted = new Map(page.groups.map((g) => [g.key === null ? null : String(g.key), g]));
+  const keys: (string | null)[] = [
+    ...options,
+    ...[...counted.keys()].filter((key): key is string => key !== null && !options.includes(key)),
+    ...(counted.has(null) ? [null] : []),
+  ];
+  const cards = page.rows.map((row) => ({ row, card: cardOf(row, ctx, query) }));
+  return {
+    field: query.group,
+    columns: keys.map((key) => {
+      const group = counted.get(key);
+      const own = cards.filter((entry) => entry.card.key === key);
+      const count = group?.count ?? 0;
+      const last = own.at(-1);
+      return {
+        key,
+        label: key ?? labels.without(field ? field.label || field.name : query.group),
+        color: key === null || !options.includes(key) ? NO_COLOR : choiceColor(field, key),
+        count,
+        ...(sumField ? { sum: group?.sums[sumField.name] ?? 0 } : {}),
+        cards: own.map((entry) => entry.card),
+        ...(last && own.length < count ? { next: cursorOf(query, last.row) } : {}),
+      };
+    }),
+  };
+}
+
+/** The column's next cards after those it shows, without one twice (a card moved in may stand among them). */
+export const withMore = (column: BoardColumn, more: BoardCard[], next: PageCursor | undefined): BoardColumn => ({
+  ...column,
+  cards: [...column.cards, ...more.filter((card) => !column.cards.some((shown) => shown.id === card.id))],
+  ...(next ? { next } : { next: undefined }),
+});
+
+/**
+ * A card moved to the column of `key` as the base wrote it: it leaves its column and stands in the new one at its
+ * place in the order; past the cards a column shows while it has more, it waits among those (only its count moves).
+ */
+export function moved(board: Board, card: BoardCard, key: string | null, direction: "asc" | "desc"): Board {
+  return {
+    ...board,
+    columns: board.columns.map((column) => {
+      if (column.key === card.key && column.key !== key)
+        return {
+          ...column,
+          count: column.count - 1,
+          ...(column.sum === undefined ? {} : { sum: column.sum - card.amount }),
+          cards: column.cards.filter((shown) => shown.id !== card.id),
+        };
+      if (column.key !== key || card.key === key) return column;
+      const placed = { ...card, key };
+      const at = column.cards.findIndex((shown) => before(placed, shown, direction));
+      const cards =
+        at >= 0
+          ? [...column.cards.slice(0, at), placed, ...column.cards.slice(at)]
+          : column.next
+            ? column.cards
+            : [...column.cards, placed];
+      return { ...column, count: column.count + 1, ...(column.sum === undefined ? {} : { sum: column.sum + card.amount }), cards };
+    }),
+  };
+}
+
+/** A column's sum in the page's words, through its field. */
+export const sumText = (ctx: RecordsContext, sum: number | undefined) => {
+  const f = fieldOf(ctx, ctx.display.tiles.sum);
+  return f && sum !== undefined ? valueText(f, sum, ctx) || valueText(f, 0, ctx) : undefined;
+};

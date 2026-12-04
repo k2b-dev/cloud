@@ -19,7 +19,7 @@ const slots: Table = {
 const display = (start: string, end: string | null): V2Display => ({
   title: null,
   facts: [],
-  tiles: { picture: null, fields: [], choice: null },
+  tiles: { picture: null, fields: [], choice: null, sum: null },
   calendar: { start, end, color: null },
 });
 

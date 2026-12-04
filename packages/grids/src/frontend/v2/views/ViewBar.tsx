@@ -1,5 +1,6 @@
-import { Bar, Button, Canvas, Tabs, useLocale } from "@k2b/ui/v2";
+import { Bar, Button, Canvas, Menu, Tabs, useLocale } from "@k2b/ui/v2";
 import { type JSX, Show } from "solid-js";
+import type { TableListState, TableQuery } from "../table/query";
 import KindSwitch from "./KindSwitch";
 import { viewMessages } from "./messages";
 import type { ViewKind, ViewSummary } from "./view-kind";
@@ -30,6 +31,8 @@ export type ViewBarProps = {
 export type ViewToolsProps = {
   /** How many records the open view shows, of how many: "8 von 642"; without a filter only the total. */
   count?: { shown: number; total: number };
+  /** The choice whose columns the tiles stand in (`ColumnsMenu`), before the order. */
+  columns?: JSX.Element;
   /** The order of the view, `ListOrder`, after the count. */
   order?: JSX.Element;
   /** The open view's kind, for the kind switch. */
@@ -62,9 +65,10 @@ export function ViewTools(props: ViewToolsProps) {
                 </span>
               )}
             </Show>
-            <Show when={props.count && props.order}>
+            <Show when={props.count && (props.columns || props.order)}>
               <span class="gw-sep" aria-hidden="true" />
             </Show>
+            {props.columns}
             {props.order}
           </span>
         </Canvas>
@@ -81,6 +85,47 @@ export function ViewTools(props: ViewToolsProps) {
         )}
       </Show>
     </>
+  );
+}
+
+export type ColumnsMenuProps = {
+  query: TableQuery;
+  state: TableListState;
+  onChange: (state: TableListState) => void;
+};
+
+/**
+ * "Spalten: Status" (mockup `cloud/grids-v2-templates-board` v5, `.grpby`): the choice whose options the tiles stand
+ * in as columns, or none; a grouping of the list query, so the address, back and a saved view keep it. Only where the
+ * table has a choice.
+ */
+export function ColumnsMenu(props: ColumnsMenuProps) {
+  const locale = useLocale();
+  const t = () => viewMessages.resolve([locale()]).t;
+  const groups = () => Object.entries(props.query.group ?? {}) as [string, { label: string }][];
+  const current = () => (props.state.group === undefined ? undefined : props.query.group?.[props.state.group]?.label);
+  return (
+    <Show when={groups().length > 0}>
+      <Menu
+        variant="text"
+        icon="columns-3"
+        items={[
+          {
+            title: t().columns,
+            choice: props.state.group ?? "",
+            onChoose: (value) => {
+              const { group: _, ...rest } = props.state;
+              props.onChange(value ? { ...rest, group: value } : rest);
+            },
+            items: [{ label: t().noColumns, value: "" }, ...groups().map(([key, group]) => ({ label: group.label, value: key }))],
+          },
+        ]}
+      >
+        <Show when={current()} fallback={t().columns}>
+          {(label) => t().columnsOf({ field: label() })}
+        </Show>
+      </Menu>
+    </Show>
   );
 }
 

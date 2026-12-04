@@ -7,10 +7,23 @@ import type { V2Display, V2View, ViewConfig } from "./view-model";
 
 const client = hc<typeof v2BasesApi>("/api/grids/v2/bases");
 
+/** A refusal of the views' calls: the server's words, and its code, such as `RECORD_CHANGED` for a newer revision. */
+export class ViewsApiError extends Error {
+  constructor(
+    message: string,
+    readonly code: string | undefined,
+  ) {
+    super(message);
+  }
+}
+
 /** A refusal in the words the server gave it, or the screen's own words when it gave none. */
 const refusal = async (response: { status: number; json(): Promise<unknown> }, fallback: string) => {
-  const body = (await response.json().catch(() => null)) as { message?: unknown } | null;
-  return new Error(typeof body?.message === "string" && response.status < 500 ? body.message : fallback);
+  const body = (await response.json().catch(() => null)) as { message?: unknown; code?: unknown } | null;
+  return new ViewsApiError(
+    typeof body?.message === "string" && response.status < 500 ? body.message : fallback,
+    typeof body?.code === "string" ? body.code : undefined,
+  );
 };
 
 /** A page of records as the views read it after the first picture, with the names of what it points to. */

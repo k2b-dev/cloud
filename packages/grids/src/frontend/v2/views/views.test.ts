@@ -60,7 +60,7 @@ describe("a table's display", () => {
     expect(defaultDisplay(parts)).toEqual({
       title: "name",
       facts: [],
-      tiles: { picture: "foto", fields: ["art_nr", "bestand", "preis"], choice: "lagerort" },
+      tiles: { picture: "foto", fields: ["art_nr", "bestand", "preis"], choice: "lagerort", sum: null },
       calendar: { start: "lieferung", end: null, color: "lagerort" },
     });
   });
@@ -69,13 +69,13 @@ describe("a table's display", () => {
     const stored = {
       title: "gone",
       facts: ["bestand", "bestand", "foto"],
-      tiles: { picture: "name", fields: ["art_nr"], choice: "lagerort" },
+      tiles: { picture: "name", fields: ["art_nr"], choice: "lagerort", sum: null },
       calendar: { start: "lieferung", end: "annahme", color: "bestand" },
     };
     expect(displayOf(parts, stored)).toEqual({
       title: null,
       facts: ["bestand"],
-      tiles: { picture: null, fields: ["art_nr"], choice: "lagerort" },
+      tiles: { picture: null, fields: ["art_nr"], choice: "lagerort", sum: null },
       calendar: { start: "lieferung", end: "annahme", color: null },
     });
     const good = defaultDisplay(parts);

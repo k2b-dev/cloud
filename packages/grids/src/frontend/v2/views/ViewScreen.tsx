@@ -1,9 +1,9 @@
 import { type FilterBarViews, ListOrder, useLocale, useToast } from "@k2b/ui/v2";
 import type { SavedListView, ViewStore } from "@k2b/ui/v2/list-query";
-import { createMemo, createSignal, onCleanup, onMount } from "solid-js";
+import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import type { Row } from "../../../engine/base";
 import type { Table } from "../../../engine/model";
-import { cursorOf, type PageCursor, type PageQuery } from "../../../engine/page";
+import { cursorOf, PAGE_MAX, type PageCursor, type PageQuery } from "../../../engine/page";
 import GridsV2Frame from "../_frame/GridsV2Frame";
 import CalendarScreen from "../calendar/CalendarScreen";
 import type { CalendarEntry } from "../calendar/calendar-model";
@@ -11,11 +11,13 @@ import type { Base } from "../model";
 import { v2Paths } from "../paths";
 import type { ViewTable } from "../record-values";
 import { pageQueryOf, type TableListState, tableQuery } from "../table/query";
+import BoardScreen from "../tiles/BoardScreen";
 import TilesScreen from "../tiles/TilesScreen";
 import type { TileRecord } from "../tiles/tiles-model";
-import { viewsApi } from "./api";
+import { ViewsApiError, viewsApi } from "./api";
+import { type Board, type BoardCard, type BoardColumn, boardOf, COLUMN_CARDS, cardOf, moved, sumText, withMore } from "./board";
 import { viewMessages } from "./messages";
-import ViewBar, { ViewTools } from "./ViewBar";
+import ViewBar, { ColumnsMenu, ViewTools } from "./ViewBar";
 import { viewAddress } from "./view-address";
 import { kindIcon, type ViewKind, type ViewSummary } from "./view-kind";
 import type { V2Display } from "./view-model";
@@ -40,6 +42,8 @@ export type ViewScreenProps = {
   writable: boolean;
   liveCursor?: string;
   tiles?: { records: TileRecord[]; matching: number; total: number; size: number; next?: PageCursor };
+  /** Tiles in columns of a choice (`group=<choice>`): the board's first cards of every column. */
+  board?: { board: Board; matching: number; total: number };
   calendar?: {
     week: string;
     now: string;
@@ -67,15 +71,23 @@ export default function ViewScreen(props: ViewScreenProps) {
   const locale = useLocale();
   const t = () => viewMessages.resolve([locale()]).t;
   const toast = useToast();
-  // no search field here, so no `q` either: a search that is set must be in sight (`canonical`)
-  const list = createMemo(() => tableQuery(props.base.id, props.shown, locale(), {}, { groups: false, search: false }));
+  // no search field here, so no `q` either: a search that is set must be in sight (`canonical`); tiles group only by a
+  // choice, into a board's columns, a calendar not at all (as the server, `resolveView`)
+  const list = createMemo(() =>
+    tableQuery(props.base.id, props.shown, locale(), {}, { groups: props.kind === "tiles" ? "choices" : false, search: false }),
+  );
   // the state names the open view from the first picture on, so every address the filters write keeps it
   const [state, setState] = createSignal<TableListState>({
     ...list().parse(props.query).state,
     ...(props.view ? { view: props.view } : {}),
   });
   const [tiles, setTiles] = createSignal(props.tiles?.records ?? []);
-  const [matching, setMatching] = createSignal(props.tiles?.matching ?? 0);
+  const [matching, setMatching] = createSignal(props.tiles?.matching ?? props.board?.matching ?? 0);
+  const total = () => props.tiles?.total ?? props.board?.total ?? 0;
+  // the board while the state groups the tiles by a choice; plain tiles once a state without one was read
+  const [board, setBoard] = createSignal(props.board?.board);
+  const [marked, setMarked] = createSignal<string>();
+  const [columnsLoading, setColumnsLoading] = createSignal<ReadonlySet<string>>(new Set());
   const [next, setNext] = createSignal(props.tiles?.next);
   // the filters' records could not be read: the tiles and their count belong to a state that no longer shows, so they
   // give way to the failure and its retry until a read of the state that shows succeeds
@@ -140,7 +152,7 @@ export default function ViewScreen(props: ViewScreenProps) {
 
   // the tiles: a state's first page, the pages after it, and a live change reads again as many as show
   let loading: AbortController | undefined;
-  const tilesQuery = (state: TableListState) => pageQueryOf(props.shown, state);
+  const tilesQuery = (state: TableListState) => ({ ...pageQueryOf(props.shown, state), group: undefined });
   const readTiles = async (state: TableListState, opts: { wanted: number; after?: PageCursor; signal?: AbortSignal }) => {
     if (opts.wanted <= 0) return;
     loading?.abort();
@@ -155,8 +167,103 @@ export default function ViewScreen(props: ViewScreenProps) {
     );
     setMatching(read.matching);
     setNext(read.next);
+    setBoard(undefined);
     setFailed(undefined);
   };
+
+  /** The board's query of a state: its columns' first cards, or none for a state that groups by no choice. */
+  const boardQuery = (state: TableListState) => {
+    const query = pageQueryOf(props.shown, state);
+    const choice = props.table.fields.find((field) => field.name === query.group && field.type === "select");
+    return props.kind === "tiles" && choice ? { ...query, group: choice.name, perGroup: COLUMN_CARDS, limit: PAGE_MAX } : undefined;
+  };
+  const without = (field: string) => t().without({ field });
+  /** A state's board in one request, as the server reads the first one: every column's first cards, counts and sums. */
+  const readBoard = async (state: TableListState, signal?: AbortSignal) => {
+    const query = boardQuery(state);
+    if (!query) return;
+    loading?.abort();
+    const controller = new AbortController();
+    loading = controller;
+    signal?.addEventListener("abort", () => controller.abort());
+    const page = await viewsApi.page(props.base.id, props.table.name, query, t().loadFailed, controller.signal);
+    if (controller.signal.aborted) return;
+    setBoard(boardOf(page, context(page.people, page.titles), query, { without }));
+    setMatching(page.matching);
+    setColumnsLoading(new Set<string>());
+    setFailed(undefined);
+  };
+  /** A column's next cards after those it shows ("N weitere"); a failure is a toast, the cards that show stay. */
+  const moreIn = async (column: BoardColumn) => {
+    const query = boardQuery(state());
+    const key = column.key ?? "";
+    if (!query || !column.next || columnsLoading().has(key)) return;
+    setColumnsLoading((keys) => new Set([...keys, key]));
+    try {
+      const page = await viewsApi.page(
+        props.base.id,
+        props.table.name,
+        { ...query, after: column.next, limit: COLUMN_CARDS },
+        t().loadFailed,
+      );
+      const ctx = context(page.people, page.titles);
+      const last = page.rows.at(-1);
+      const next = last && page.rows.length === COLUMN_CARDS ? cursorOf(query, last) : undefined;
+      const cards = page.rows.map((row) => cardOf(row, ctx, query));
+      setBoard(
+        (shown) =>
+          shown && { ...shown, columns: shown.columns.map((entry) => (entry.key === column.key ? withMore(entry, cards, next) : entry)) },
+      );
+    } catch (error) {
+      toast(error instanceof Error ? error.message : t().loadFailed, { status: "bad" });
+    } finally {
+      setColumnsLoading((keys) => new Set([...keys].filter((entry) => entry !== key)));
+    }
+  };
+  /**
+   * A card moved to another column: the record changes through the same service as any edit, at the revision the board
+   * read. It stands in its new column at once; a rule's refusal sends it back, marked, with the rule's words and the way
+   * to the record; a change by someone else meanwhile reads the board again.
+   */
+  let unmark: ReturnType<typeof setTimeout> | undefined;
+  const moveCard = async (card: BoardCard, key: string | null) => {
+    const shown = board();
+    if (!shown) return;
+    const direction = boardQuery(state())?.sort?.direction ?? "desc";
+    const label = (at: string | null) => shown.columns.find((column) => column.key === at)?.label ?? "";
+    clearTimeout(unmark);
+    setMarked(undefined);
+    setBoard((current) => current && moved(current, card, key, direction));
+    try {
+      const record = await viewsApi.move(props.base.id, props.table.name, card.id, card.revision, { [shown.field]: key }, t().moveFailed);
+      const revision = Number(record.revision);
+      setBoard(
+        (current) =>
+          current && {
+            ...current,
+            columns: current.columns.map((column) => ({
+              ...column,
+              cards: column.cards.map((entry) => (entry.id === card.id ? { ...entry, revision } : entry)),
+            })),
+          },
+      );
+    } catch (error) {
+      setBoard((current) => current && moved(current, { ...card, key }, card.key, direction));
+      if (error instanceof ViewsApiError && error.code === "RECORD_CHANGED") {
+        toast(t().changedMeanwhile({ title: card.title }));
+        void load(state());
+        return;
+      }
+      const reason = error instanceof Error ? error.message : t().moveFailed;
+      toast(t().refused({ title: card.title, column: label(card.key), reason }), {
+        status: "bad",
+        action: { label: t().open, href: card.href },
+      });
+      setMarked(card.id);
+      unmark = setTimeout(() => setMarked(undefined), 8000);
+    }
+  };
+  onCleanup(() => clearTimeout(unmark));
   /**
    * A load a person asked for, and a newer load replaces it. A failed next page is a toast: the tiles that show still
    * belong to the state. A failed first page is the failure in their place, with its retry.
@@ -165,7 +272,11 @@ export default function ViewScreen(props: ViewScreenProps) {
     const read = opts.after ? reads : ++reads;
     if (!opts.after) setReading(true);
     // within the view's bound: the last step reads only what is left, and none once the bound is reached
-    return readTiles(state, { wanted: opts.after ? Math.min(size(), TILES_MAX - tiles().length) : size(), ...opts })
+    const reading =
+      !opts.after && boardQuery(state)
+        ? readBoard(state)
+        : readTiles(state, { wanted: opts.after ? Math.min(size(), TILES_MAX - tiles().length) : size(), ...opts });
+    return reading
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError") return;
         const text = error instanceof Error ? error.message : t().loadFailed;
@@ -307,6 +418,35 @@ export default function ViewScreen(props: ViewScreenProps) {
     newRecord: `${tablePath}/neu`,
     ...(props.writable ? { newView: () => void newView() } : {}),
   };
+  // drawn where TilesScreen places it, once while there is a board: it keeps its cards, its drag and its scroll while
+  // its columns change
+  const sums = () => context({}, {});
+  const boardView = () => (
+    <Show when={board()}>
+      {(shown) => (
+        <BoardScreen
+          board={shown()}
+          label={props.table.label}
+          field={(() => {
+            const field = props.table.fields.find((entry) => entry.name === shown().field);
+            return field ? field.label || field.name : shown().field;
+          })()}
+          sum={(column) => sumText(sums(), column.sum)}
+          direction={boardQuery(state())?.sort?.direction ?? "desc"}
+          marked={marked()}
+          loading={columnsLoading()}
+          newIn={
+            props.writable
+              ? (column) =>
+                  column.key === null ? paths.newRecord : `${paths.newRecord}?${new URLSearchParams({ [shown().field]: column.key })}`
+              : undefined
+          }
+          onMove={props.writable ? (card, key) => void moveCard(card, key) : undefined}
+          onMore={(column) => void moreIn(column)}
+        />
+      )}
+    </Show>
+  );
   return (
     <GridsV2Frame
       base={props.base}
@@ -338,6 +478,7 @@ export default function ViewScreen(props: ViewScreenProps) {
               // a failed read reaches the live client, which shows it and does not move on past these changes
               refresh: async (signal, reason) => {
                 if (reason !== "records") location.reload();
+                else if (props.kind === "tiles" && boardQuery(state())) await readBoard(state(), signal);
                 else if (props.kind === "tiles")
                   await readTiles(state(), { wanted: Math.min(Math.max(tiles().length, size()), TILES_MAX), signal });
                 else await loadWeek({ more: false, signal });
@@ -356,13 +497,14 @@ export default function ViewScreen(props: ViewScreenProps) {
           end={
             <ViewTools
               // the count of a state that could not be read is not known
-              count={failed() === undefined ? { shown: matching(), total: props.tiles?.total ?? 0 } : undefined}
-              order={<ListOrder query={list()} state={state()} onChange={order} />}
+              count={failed() === undefined ? { shown: matching(), total: total() } : undefined}
+              columns={<ColumnsMenu query={list()} state={state()} onChange={order} />}
+              order={<ListOrder query={list()} state={state()} onChange={order} grouping={false} />}
               kind="tiles"
               href={kindHref}
             />
           }
-          table={{ name: props.table.label, record, total: props.tiles?.total ?? 0 }}
+          table={{ name: props.table.label, record, total: total() }}
           view={props.view || "alle"}
           newRecord={paths.newRecord}
           query={list()}
@@ -371,6 +513,8 @@ export default function ViewScreen(props: ViewScreenProps) {
           onQueryChange={change}
           views={views}
           tiles={tiles()}
+          boarded={board() !== undefined}
+          board={boardView()}
           failed={(() => {
             const text = failed();
             return text === undefined ? undefined : { text, reading: reading(), onRetry: () => void load(state()) };

@@ -23,7 +23,8 @@ export type V2Display = {
   title: string | null;
   /** Fields beside the record's name in its head. */
   facts: string[];
-  tiles: { picture: string | null; fields: string[]; choice: string | null };
+  /** `sum`: a number field whose sum heads each column of a board (tiles in columns); none by default. */
+  tiles: { picture: string | null; fields: string[]; choice: string | null; sum: string | null };
   calendar: { start: string | null; end: string | null; color: string | null };
 };
 /** A table's views in the order they were made, and its display. */
@@ -35,7 +36,9 @@ export const HEAD_FACTS = 3;
 
 // --- what a setting may choose ------------------------------------------------------------------------------------
 
-type FieldRole = "title" | "readable" | "picture" | "choice" | "date";
+/** The fields a board's columns can sum: numbers, money and sums. */
+const AMOUNT_TYPES = new Set<Field["type"]>(["integer", "decimal", "money", "sum", "refsum"]);
+type FieldRole = "title" | "readable" | "picture" | "choice" | "date" | "amount";
 /** A title is a text or running number, a picture a file, a colour or chip a choice, a begin or end a date. */
 const fits = (field: Field, role: FieldRole) => {
   switch (role) {
@@ -49,6 +52,8 @@ const fits = (field: Field, role: FieldRole) => {
       return field.type === "select";
     case "date":
       return field.type === "date";
+    case "amount":
+      return AMOUNT_TYPES.has(field.type);
   }
 };
 const fieldOf = (t: Table, name: string | null | undefined) => (name ? t.fields.find((f) => f.name === name) : undefined);
@@ -76,6 +81,7 @@ export function defaultDisplay(t: Table): V2Display {
         .slice(0, TILE_FIELDS)
         .map((f) => f.name),
       choice: first(t, "choice"),
+      sum: null,
     },
     calendar: { start: first(t, "date"), end: null, color: first(t, "choice") },
   };
@@ -94,6 +100,7 @@ export function displayOf(t: Table, stored: unknown): V2Display {
       picture: pick(t, text(raw.tiles?.picture), "picture"),
       fields: picks(t, Array.isArray(raw.tiles?.fields) ? raw.tiles.fields : [], "readable", TILE_FIELDS),
       choice: pick(t, text(raw.tiles?.choice), "choice"),
+      sum: pick(t, text(raw.tiles?.sum), "amount"),
     },
     calendar: {
       start,
@@ -119,6 +126,7 @@ export function displayIssue(t: Table, display: V2Display): string | null {
     check(display.tiles.picture, "picture", "tiles.picture") ??
     many(display.tiles.fields, "readable", TILE_FIELDS, "tiles.fields") ??
     check(display.tiles.choice, "choice", "tiles.choice") ??
+    check(display.tiles.sum, "amount", "tiles.sum") ??
     check(display.calendar.start, "date", "calendar.start") ??
     (display.calendar.end !== null && display.calendar.start === null ? "calendar.end needs calendar.start" : null) ??
     check(display.calendar.end, "date", "calendar.end") ??

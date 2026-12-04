@@ -188,7 +188,7 @@ describe("Grids v2 views and display", () => {
       await setDisplay(
         id,
         "teile",
-        { ...before.display, tiles: { picture: null, fields: ["bestand", "lagerort"], choice: "lagerort" } },
+        { ...before.display, tiles: { picture: null, fields: ["bestand", "lagerort"], choice: "lagerort", sum: null } },
         anna.caller,
       ),
     );
@@ -209,7 +209,7 @@ describe("Grids v2 views and display", () => {
     );
     const after = must(await listViews(id, "teile", anna.caller));
     expect(after.views[0]?.config).toEqual({ columns: ["name"] });
-    expect(after.display.tiles).toEqual({ picture: null, fields: ["bestand"], choice: null });
+    expect(after.display.tiles).toEqual({ picture: null, fields: ["bestand"], choice: null, sum: null });
     expect(after.display.calendar.color).toBeNull();
   });
 

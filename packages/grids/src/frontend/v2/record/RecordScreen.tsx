@@ -64,6 +64,8 @@ export type RecordScreenProps = {
   table: ViewTable;
   /** The record as the server read it; null for a new record. */
   record: Row | null;
+  /** A new record's first values that its address names, such as the column of a board it is made in (`?status=Offen`). */
+  start?: Values;
   /** Titles of the records its references point to, by field. */
   titles: Record<string, string>;
   people: Record<string, V2Person>;
@@ -176,7 +178,7 @@ export default function RecordScreen(props: RecordScreenProps) {
   const t = () => recordsMessages.resolve([locale()]).t;
   const v = () => v2Messages.resolve([locale()]).t;
   const [row, setRow] = createSignal<Row | null>(props.record);
-  const draft = createDraft<Values>(valuesOf(props.table, props.record));
+  const draft = createDraft<Values>({ ...valuesOf(props.table, props.record), ...(props.record ? {} : props.start) });
   /** What a person typed that is no value of its field yet, by field, or by `<list>:<row>:<column>` in a list. */
   const typed = (): Record<string, string> => (draft.value()[TYPED] as Record<string, string> | undefined) ?? {};
   /** Typed texts the person left: only those show their problem, so typing is not interrupted by it. */

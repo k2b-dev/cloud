@@ -1,6 +1,6 @@
 import { i18n } from "@k2b/stdlib";
 
-/** Words of a table's views in Grids v2: the head with its views, the kinds, tiles and calendar (slice 8). */
+/** Words of a table's views in Grids v2: the head with its views, the kinds, tiles, the board and calendar (slices 8, 11). */
 export const viewMessages = i18n.define({
   baseLocale: "en",
   messages: {
@@ -36,6 +36,26 @@ export const viewMessages = i18n.define({
       loadFailed: "The records could not be loaded",
       saveFailed: "The view could not be saved",
       moveFailed: "The record could not be moved",
+      columns: "Columns",
+      columnsOf: ({ field }: { field: string }) => `Columns: ${field}`,
+      noColumns: "No columns",
+      columnsHint: "Tiles in a column for each option of a choice",
+      without: ({ field }: { field: string }) => `No ${field}`,
+      emptyColumn: "No record",
+      columnMore: ({ count }: { count: string }) => `${count} more`,
+      addIn: ({ column }: { column: string }) => `New record in ${column}`,
+      changeField: ({ field }: { field: string }) => `Change ${field}`,
+      refused: ({ title, column, reason }: { title: string; column: string; reason: string }) => `“${title}” stays in ${column}: ${reason}`,
+      changedMeanwhile: ({ title }: { title: string }) => `Someone else changed “${title}” meanwhile. The board shows it as it is now.`,
+      open: "Open",
+      finalised: "Finalised: it does not move",
+      nobody: "Nobody",
+      cardHelp: "Space lifts the record, the arrow keys choose its column, Enter puts it down, Escape cancels. Shift+F10 opens its menu.",
+      lifted: ({ title }: { title: string }) => `“${title}” lifted.`,
+      overColumn: ({ column }: { column: string }) => `Over ${column}.`,
+      dropped: ({ title, column }: { title: string; column: string }) => `“${title}” put into ${column}.`,
+      notMoved: ({ title }: { title: string }) => `“${title}” stays where it was.`,
+      cancelled: ({ title }: { title: string }) => `Moving “${title}” cancelled.`,
     },
     de: {
       views: "Ansichten",
@@ -69,6 +89,29 @@ export const viewMessages = i18n.define({
       loadFailed: "Die Datensätze ließen sich nicht laden",
       saveFailed: "Die Ansicht ließ sich nicht speichern",
       moveFailed: "Der Datensatz ließ sich nicht verschieben",
+      columns: "Spalten",
+      columnsOf: ({ field }: { field: string }) => `Spalten: ${field}`,
+      noColumns: "Keine Spalten",
+      columnsHint: "Kacheln in einer Spalte je Option einer Auswahl",
+      without: ({ field }: { field: string }) => `Ohne ${field}`,
+      emptyColumn: "Kein Eintrag",
+      columnMore: ({ count }: { count: string }) => `${count} weitere`,
+      addIn: ({ column }: { column: string }) => `Neuer Eintrag in ${column}`,
+      changeField: ({ field }: { field: string }) => `${field} ändern`,
+      refused: ({ title, column, reason }: { title: string; column: string; reason: string }) =>
+        `„${title}“ bleibt in ${column}: ${reason}`,
+      changedMeanwhile: ({ title }: { title: string }) =>
+        `„${title}“ hat inzwischen jemand anderes geändert. Das Board zeigt den neuen Stand.`,
+      open: "Öffnen",
+      finalised: "Finalisiert: lässt sich nicht verschieben",
+      nobody: "Niemand",
+      cardHelp:
+        "Leertaste hebt den Eintrag an, die Pfeiltasten wählen seine Spalte, Enter legt ihn ab, Escape bricht ab. Umschalt+F10 öffnet sein Menü.",
+      lifted: ({ title }: { title: string }) => `„${title}“ angehoben.`,
+      overColumn: ({ column }: { column: string }) => `Über ${column}.`,
+      dropped: ({ title, column }: { title: string; column: string }) => `„${title}“ in ${column} abgelegt.`,
+      notMoved: ({ title }: { title: string }) => `„${title}“ bleibt, wo es war.`,
+      cancelled: ({ title }: { title: string }) => `Verschieben von „${title}“ abgebrochen.`,
     },
   },
 });

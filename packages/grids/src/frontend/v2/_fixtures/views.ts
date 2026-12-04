@@ -25,7 +25,7 @@ export const PARTS: Table = {
 export const PARTS_DISPLAY: V2Display = {
   title: "name",
   facts: ["bestand", "preis"],
-  tiles: { picture: "foto", fields: ["art_nr", "bestand", "preis"], choice: "bestellstatus" },
+  tiles: { picture: "foto", fields: ["art_nr", "bestand", "preis"], choice: "bestellstatus", sum: null },
   calendar: { start: null, end: null, color: "lagerort" },
 };
 
@@ -85,7 +85,7 @@ export const APPOINTMENTS: Table = {
 export const APPOINTMENTS_DISPLAY: V2Display = {
   title: "titel",
   facts: ["art"],
-  tiles: { picture: null, fields: ["kunde", "monteur"], choice: "art" },
+  tiles: { picture: null, fields: ["kunde", "monteur"], choice: "art", sum: null },
   calendar: { start: "beginn", end: "ende", color: "art" },
 };
 

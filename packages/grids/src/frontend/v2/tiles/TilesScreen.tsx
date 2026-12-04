@@ -28,6 +28,9 @@ export type TilesScreenProps<F extends Record<string, ListQueryField>, S extends
    * read of the state that shows runs again (`reading`), placeholders stand there instead, so a retry is one read.
    */
   failed?: { text: string; onRetry: () => void; reading: boolean };
+  /** The tiles stand in columns of a choice: `board` (`BoardScreen`) in place of the grid, also with no record. */
+  boarded?: boolean;
+  board?: JSX.Element;
   /** Saving the filters and order as the open view, or as a new one. */
   views?: FilterBarViews;
   current?: string;
@@ -41,7 +44,7 @@ export type TilesScreenProps<F extends Record<string, ListQueryField>, S extends
  * A table's view as tiles (mockup `cloud-dev/grids-v2-neu` v19, part 2, "Werkstatt › Ersatzteile"): the view's
  * filters in a row of their own (`FilterBar`), then the records as cards with picture, title and up to three fields,
  * as the table's "Darstellung › Kacheln" chose. The head is `ViewBar` in the pane's head, one block with the filters. The cards are the
- * mockup's markup and CSS (`styles/grids-tiles.port.css`).
+ * mockup's markup and CSS (`styles/grids-tiles.port.css`). Grouped by a choice, the tiles stand in its columns (`board`).
  */
 export default function TilesScreen<F extends Record<string, ListQueryField>, S extends string, G extends string>(
   props: TilesScreenProps<F, S, G>,
@@ -72,32 +75,34 @@ export default function TilesScreen<F extends Record<string, ListQueryField>, S 
         when={props.failed}
         keyed
         fallback={
-          <Show
-            when={props.tiles.length > 0}
-            fallback={
-              <Empty
-                icon="layout-grid"
-                text={filtered() ? t().noMatches : t().noRecords}
-                action={filtered() ? undefined : { label: props.table.record, icon: "plus", href: props.newRecord }}
-              />
-            }
-          >
-            <Canvas label={props.table.name}>
-              <TileGrid tiles={props.tiles} current={props.current} label={props.table.name} />
-            </Canvas>
-            <Show when={props.more}>
-              {(href) => (
-                <Button
-                  href={href()}
-                  onClick={(event) => {
-                    if (!props.onMore) return;
-                    event.preventDefault();
-                    props.onMore();
-                  }}
-                >
-                  {t().moreTiles}
-                </Button>
-              )}
+          <Show when={!props.boarded} fallback={props.board}>
+            <Show
+              when={props.tiles.length > 0}
+              fallback={
+                <Empty
+                  icon="layout-grid"
+                  text={filtered() ? t().noMatches : t().noRecords}
+                  action={filtered() ? undefined : { label: props.table.record, icon: "plus", href: props.newRecord }}
+                />
+              }
+            >
+              <Canvas label={props.table.name}>
+                <TileGrid tiles={props.tiles} current={props.current} label={props.table.name} />
+              </Canvas>
+              <Show when={props.more}>
+                {(href) => (
+                  <Button
+                    href={href()}
+                    onClick={(event) => {
+                      if (!props.onMore) return;
+                      event.preventDefault();
+                      props.onMore();
+                    }}
+                  >
+                    {t().moreTiles}
+                  </Button>
+                )}
+              </Show>
             </Show>
           </Show>
         }
