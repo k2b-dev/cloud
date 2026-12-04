@@ -1,4 +1,4 @@
-import { sql } from "@k2b/cloud";
+import { codeOwnerDeleted, codeOwnerTitleChanged, sql } from "@k2b/cloud";
 import { CAPABILITY_RESOURCE_COLORS } from "@k2b/cloud/contracts";
 import {
   createAccess,
@@ -441,6 +441,7 @@ export const updateBase = async (
       color = coalesce(${input.color ?? null}, color),
       updated_at = now()
       WHERE id = ${id}::uuid`;
+    if (name?.ok) await codeOwnerTitleChanged(tx, { type: "grids.v2_base", id }, name.data);
     await audit.record(
       {
         action: "grids.v2_base.update",
@@ -638,6 +639,7 @@ export const purgeBase = async (id: string, input: { deletionId: string }, calle
           message: "Permanent deletion is in progress. Retry with the same deletion ID to finish it.",
         });
       await publishBaseTrash(tx, id, input.deletionId, "purge");
+      await codeOwnerDeleted(tx, { type: "grids.v2_base", id });
       await removeDirectoryRows(id, caller, tx);
       return ok();
     });

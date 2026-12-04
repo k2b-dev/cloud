@@ -45,6 +45,12 @@ Orphan collection and backup cleanup preserve trashed bases. Keep them in
 capacity planning and backups. SQLite exports include record trash and the
 base's attachment chunks; rebuilding an import keeps those records deleted.
 
+A v2 base's Code is also retained in trash. Its owner is unavailable to new
+runs there; restoring the base does not restore revoked Code-account grants.
+Only a completed physical base purge reports the owner deletion to Core for
+durable Code and account cleanup. An interrupted purge leaves that report
+pending until storage removal completes.
+
 Removal from trash requires the retention/Hold module's startup guard. An
 absent or unreachable guard refuses deletion with `PURGE_GUARD_UNAVAILABLE`;
 there is no permissive default. Base removal commits a purge intent before

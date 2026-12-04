@@ -572,8 +572,19 @@ export class GridsBase {
     const before = this.encode(t, this.computeRow(t, userFields));
     const row = this.encode(t, this.computeRow(t, { ...userFields, ...patch }));
     const seq = t.rules.finalise?.sequenceField;
-    // Write only the patched fields and what they compute, so a concurrent writer's other fields survive.
-    const cols = Object.keys(row).filter((c) => c !== seq && (c in patch || row[c] !== before[c]));
+    // Equal values do not create a revision (or another event for an automation that writes them back).
+    const cols = Object.keys(row).filter((c) => c !== seq && row[c] !== before[c]);
+    if (!opts.finalize && cols.length === 0) {
+      // Still enter the guarded turn: a stale schema, retired generation or intervening write must refuse this too.
+      const [result] = await this.write(GRIDS, actor, [
+        { sql: `SELECT revision FROM ${q(table)} WHERE id = ?`, params: [id], mode: "query" },
+      ]);
+      const now = result!.data![0];
+      if (!now) throw new GridsDbError("not found", "not_found");
+      if (now.revision !== current.revision) throw new GridsDbError("the record changed since it was read", "changed");
+      if (current.state === "final") throw new GridsDbError("the record is finalised", "locked");
+      return;
+    }
     const set = cols.map((c) => `${q(c)} = ?`);
     const params: (string | number | null)[] = cols.map((c) => row[c] as string | number | null);
     // The row must still be the one this write was computed from (values only Grids computes depend on it).
