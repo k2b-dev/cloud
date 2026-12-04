@@ -44,7 +44,10 @@ export type ScalarField =
   /** `colors`: an option's colour of the platform palette (`CAPABILITY_RESOURCE_COLORS`), by option; only what it shows. */
   | (Base & { type: "select"; options: string[]; colors?: Record<string, CapabilityResourceColor> });
 
-export type ListField = Extract<ScalarField, { type: "text" | "integer" | "decimal" | "money" | "select" }>;
+/** A list's column: its choice column shows plain words, so it has no `colors`. */
+export type ListField =
+  | Extract<ScalarField, { type: "text" | "integer" | "decimal" | "money" }>
+  | Omit<Extract<ScalarField, { type: "select" }>, "colors">;
 
 export type Field =
   | ScalarField

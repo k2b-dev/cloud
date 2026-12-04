@@ -177,15 +177,27 @@ export default function RecordsTable(props: RecordsTableProps) {
       <Match when={cell.field === lead()}>
         <td class="gv-c-lead">
           <a class="gv-cust" href={props.recordHref(cell.row.id as number)}>
-            {/* the face leads one line on a wide screen and two on the phone (32 px there): the port's stylesheet shows one */}
-            <span class="gv-face-one">
-              <Avatar name={text(cell.field, cell.row) || title(cell.row)} decorative />
-            </span>
-            <span class="gv-face-two">
-              <Avatar name={text(cell.field, cell.row) || title(cell.row)} decorative lines={2} />
-            </span>
+            {/* the face leads one line on a wide screen and two on the phone (32 px there): the port's stylesheet shows one.
+                A coloured choice is its own mark: a face beside it would only add a second colour */}
+            <Show when={!choiceColor(cell.field, cell.row[cell.field.name])}>
+              <span class="gv-face-one">
+                <Avatar name={text(cell.field, cell.row) || title(cell.row)} decorative />
+              </span>
+              <span class="gv-face-two">
+                <Avatar name={text(cell.field, cell.row) || title(cell.row)} decorative lines={2} />
+              </span>
+            </Show>
             <span class="gv-cust-main">
-              <span class="gv-cust-nm">{text(cell.field, cell.row) || title(cell.row)}</span>
+              <span class="gv-cust-nm">
+                {/* a coloured choice that leads the row shows as its chip, as in its own column */}
+                <Show when={choiceColor(cell.field, cell.row[cell.field.name])} fallback={text(cell.field, cell.row) || title(cell.row)}>
+                  {(color) => (
+                    <Chip tag color={color()}>
+                      {text(cell.field, cell.row)}
+                    </Chip>
+                  )}
+                </Show>
+              </span>
               {/* the phone's second line */}
               <span class="gv-pmeta">
                 <For each={quiet(cell.row)}>

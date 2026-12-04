@@ -4,6 +4,7 @@ import { launchHookMs, settled } from "../../../../../ui/test/browser";
 import type { GridsBase } from "../../../engine/base";
 import { applySchema } from "../../../engine/schema-change";
 import { serveWerkstatt, werkstattEngine, werkstattSchema } from "../_fixtures/werkstatt-engine";
+import { BASE_COLORS, optionColor } from "../bases/identity";
 import {
   axeViolations,
   buildV2Browser,
@@ -402,6 +403,87 @@ describe("Tabelle", () => {
         expect(await tint(tab.locator("dd [data-k2-part=Chip]", { hasText: "Karte" }))).toBe(BLUE);
         await shoot(tab, `record-option-colors-light-${view.name}`);
         await expectClean(tab);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 120_000);
+
+  test("a coloured choice that leads its table shows as its chip inside the record link, and every palette colour reads in light and dark", async () => {
+    const own = await werkstattEngine();
+    const anna = { id: "account:anna" };
+    // a table without a text or reference field: its choice leads the row
+    const options = BASE_COLORS.map((color) => `Art ${color}`);
+    const schema = own.engine.schema;
+    await applySchema(
+      own.engine,
+      anna,
+      {
+        ...schema,
+        tables: [
+          ...schema.tables,
+          {
+            name: "zahlarten",
+            label: "Zahlarten",
+            record: "Zahlart",
+            fields: [
+              {
+                name: "art",
+                label: "Art",
+                type: "select",
+                options,
+                colors: Object.fromEntries(BASE_COLORS.map((color) => [`Art ${color}`, color])),
+              },
+            ],
+            rules: {},
+          },
+        ],
+      },
+      { expectVersion: schema.version, backupName: "vor Zahlarten" },
+    );
+    const ids = new Map<string, number>();
+    for (const option of options) ids.set(option, await own.engine.insert(anna, "zahlarten", { art: option }));
+    const lead = (tab: Page, option: string) => table(tab).locator("td.gv-c-lead a.gv-cust", { hasText: option });
+
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await open("/app/grids/v2/werkstatt/zahlarten", view, own.engine);
+      try {
+        await lead(tab, "Art blue").waitFor();
+        for (const [index, color] of BASE_COLORS.entries()) {
+          const link = lead(tab, options[index]!);
+          // the record link stays: the chip stands inside it
+          expect(await link.getAttribute("href")).toBe(`/app/grids/v2/werkstatt/zahlarten/${ids.get(options[index]!)}`);
+          const chip = link.locator("[data-k2-part=Chip]");
+          expect(await chip.filter({ visible: true }).count()).toBe(1);
+          // the chip is the row's mark: no face beside it in a second colour
+          expect(await link.locator("[data-k2-part=Avatar]").count()).toBe(0);
+          // a row of one line stands in the middle of its row, on the phone too
+          const [box, row] = await Promise.all([chip.boundingBox(), link.locator("xpath=ancestor::td[1]").boundingBox()]);
+          expect(box !== null && row !== null && Math.abs(box.y + box.height / 2 - (row.y + row.height / 2)) <= 1).toBe(true);
+          // ...and keeps the row's measure: 58 px on the phone, as every other row
+          if (view === phone) expect(row?.height).toBe(58);
+          expect(await chip.evaluate((element) => (element as HTMLElement).style.getPropertyValue("--k2-c"))).toBe(optionColor(color));
+        }
+        await shoot(tab, `table-option-colors-lead-light-${view.name}`);
+        await expectClean(tab);
+        expect(await axeViolations(tab)).toEqual([]);
+        if (view === wide) {
+          // axe cannot read a colour mixed by `color-mix`: each of the nine chips' words against its ground, light and dark
+          const light = await chipContrasts(tab);
+          expect(light.length).toBe(BASE_COLORS.length);
+          expect(Math.min(...light)).toBeGreaterThanOrEqual(4.5);
+          await tab.emulateMedia({ colorScheme: "dark" });
+          await tab.evaluate(
+            () => document.documentElement.classList.replace("light", "dark") || document.documentElement.classList.add("dark"),
+          );
+          await settled(tab);
+          await shoot(tab, `table-option-colors-lead-dark-${view.name}`);
+          expect(await axeViolations(tab)).toEqual([]);
+          const dark = await chipContrasts(tab);
+          expect(dark.length).toBe(BASE_COLORS.length);
+          expect(Math.min(...dark)).toBeGreaterThanOrEqual(4.5);
+        }
         expect(errors).toEqual([]);
       } finally {
         await context.close();

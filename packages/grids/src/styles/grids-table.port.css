@@ -316,9 +316,12 @@
   .gv-tbl td + td {
     box-shadow: none;
   }
+  /* the row's 58 px less its padding and its line: a row of one line (a chip that leads, no quiet values) stands in
+     its middle */
   .gv-cust {
     display: flex;
     gap: 12px;
+    min-height: 39px;
   }
   .gv-face-one {
     display: none;

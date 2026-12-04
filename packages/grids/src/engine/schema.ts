@@ -116,16 +116,11 @@ const moneyField = z
   .strict();
 const dateField = z.object({ ...base, type: z.literal("date"), time: z.boolean().optional() }).strict();
 const option = z.string().min(1).max(200);
-const selectField = z
-  .object({
-    ...base,
-    type: z.literal("select"),
-    options: z.array(option).min(1).max(500),
-    // what an option shows in: a colour of the platform palette, by option (no colour of its own)
-    colors: z.record(option, z.enum(CAPABILITY_RESOURCE_COLORS)).optional(),
-  })
-  .strict();
-const listField = z.union([textField, integerField, decimalField, moneyField, selectField]);
+const listSelectField = z.object({ ...base, type: z.literal("select"), options: z.array(option).min(1).max(500) }).strict();
+// what an option shows in: a colour of the platform palette, by option (no colour of its own); a list's choice column
+// shows plain words, so its options carry none
+const selectField = listSelectField.extend({ colors: z.record(option, z.enum(CAPABILITY_RESOURCE_COLORS)).optional() }).strict();
+const listField = z.union([textField, integerField, decimalField, moneyField, listSelectField]);
 const field = z.union([
   textField,
   integerField,

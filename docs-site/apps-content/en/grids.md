@@ -341,13 +341,14 @@ not retain it indefinitely.
 In a v2 table's field editor, each option of a choice field can take a colour
 from the platform palette: blue, emerald, violet, orange, red, amber, zinc,
 cyan or rose. Under **Colours**, select the palette button beside an option and
-pick a colour. The table shows a coloured option as a chip in that colour, and
-so does a finalized record. In dark mode the chip uses a lighter shade of the
-same colour. On a phone, the table row shows the option as plain text. The
-schema stores the colours with the field as
-`colors`, keyed by option, with palette names as values. Other values are
-refused. An option that is removed or renamed loses its colour. A colour
-change does not change any records.
+pick a colour. To remove it again, choose **No colour**. The table shows a
+coloured option as a chip in that colour, and so does a finalized record. In
+dark mode the chip uses a lighter shade of the same colour. On a phone, the
+table row shows the option as plain text, unless the option names the row. The
+schema stores the colours with the field as `colors`, keyed by option, with
+palette names as values. Other values are refused, and so are colours on a
+choice column inside a list field. An option that is removed or renamed loses
+its colour. A colour change does not change any records.
 
 ### Configure Grids v2 table rules
 

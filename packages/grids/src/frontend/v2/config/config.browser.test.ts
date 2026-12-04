@@ -252,16 +252,17 @@ describe("Konfiguration › Felder", () => {
       expect(await swatches("Karte").getByRole("option").filter({ visible: true }).count()).toBe(9);
       expect(await tab.getByRole("textbox", { name: "Farbcode" }).count()).toBe(0);
       const panel = tab.locator("[data-k2-part=Popover]").filter({ visible: true });
-      const [box, title, row] = await Promise.all([
-        panel.boundingBox(),
-        panel.getByText("Farbe von Karte", { exact: true }).boundingBox(),
-        swatches("Karte").boundingBox(),
-      ]);
-      // the swatches start where the title starts and keep at least that inset at the right
-      expect(box && title && row && [Math.round(row.x - title.x), box.x + box.width - (row.x + row.width) >= row.x - box.x]).toEqual([
-        0,
-        true,
-      ]);
+      // the swatches start where the title's words start and keep at least that inset at the right
+      const edges = await panel.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        const words = document.createRange();
+        words.selectNodeContents(element.querySelector(".k2-pop-title") ?? element);
+        const row = element.querySelector(".k2-color-swatches")?.getBoundingClientRect();
+        return row
+          ? { start: Math.round(row.left - words.getBoundingClientRect().left), left: row.left - box.left, right: box.right - row.right }
+          : undefined;
+      });
+      expect(edges && [edges.start, edges.right >= edges.left]).toEqual([0, true]);
       expect(await tab.evaluate(() => document.activeElement?.textContent)).toBe("Keine Farbe");
       await tab.keyboard.press("Tab");
       expect(await focused()).toBe("option");

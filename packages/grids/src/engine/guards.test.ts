@@ -160,6 +160,15 @@ describe("a schema from outside cannot change generated SQL", () => {
         version: 1,
         tables: [table("t", [{ name: "s", type: "select", options: ["a"], colors: { b: "blue" } }])],
       },
+      // a list's choice column shows plain words: a colour there would be lost at the next save of the fields
+      colourInListColumn: {
+        version: 1,
+        tables: [
+          table("t", [
+            { name: "l", type: "list", maxItems: 10, fields: [{ name: "s", type: "select", options: ["a"], colors: { a: "blue" } }] },
+          ]),
+        ],
+      },
     };
     for (const [name, bad] of Object.entries(schemas)) expect(() => parseSchema(bad), name).toThrow(GridsDbError);
   });
@@ -167,6 +176,9 @@ describe("a schema from outside cannot change generated SQL", () => {
     const field: Field = { name: "s", label: "S", type: "select", options: ["a", "b"], colors: { a: "blue", b: "rose" } };
     const parsed = parseSchema({ version: 1, tables: [{ name: "t", label: "T", fields: [field], rules: {} }] });
     expect(parsed.tables[0]!.fields[0]).toEqual(field);
+    // the same choice as a list's column, without colours, is a valid column (the refusal above is the colour)
+    const list = { name: "l", type: "list", maxItems: 10, fields: [{ name: "s", type: "select", options: ["a"] }] };
+    expect(() => parseSchema({ version: 1, tables: [{ name: "t", label: "T", fields: [list], rules: {} }] })).not.toThrow();
   });
   test("a base is created only from a valid schema", async () => {
     const bad = {

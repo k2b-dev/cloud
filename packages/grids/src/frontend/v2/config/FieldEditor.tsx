@@ -1,17 +1,4 @@
-import {
-  Button,
-  Check,
-  Chip,
-  ColorInput,
-  Inline,
-  Input,
-  Menu,
-  type MenuEntry,
-  Popover,
-  Select,
-  TagsInput,
-  useLocale,
-} from "@k2b/ui/v2";
+import { Button, Check, Chip, ColorInput, Inline, Input, Menu, type MenuEntry, Popover, Select, TagsInput, useLocale } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, on } from "solid-js";
 import { BASE_COLOR_HEX, BASE_COLORS, optionColor } from "../bases/identity";
 import { describeColumn, FIELD_ICONS } from "../describe";
