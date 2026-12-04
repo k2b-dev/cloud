@@ -112,12 +112,13 @@ const DialogRoot = (incoming: DialogProps) => {
   // The content's box keeps its height while its parts grow inside it (it scrolls), so the parts are watched too, and
   // parts that come later as well. Nothing is watched while the dialog is closed.
   let watching: { sizes: ResizeObserver; parts: MutationObserver } | undefined;
-  let keeping: ResizeObserver | undefined;
+  let keeping: { sizes: ResizeObserver; words: MutationObserver } | undefined;
   const stop = () => {
     watching?.sizes.disconnect();
     watching?.parts.disconnect();
     watching = undefined;
-    keeping?.disconnect();
+    keeping?.sizes.disconnect();
+    keeping?.words.disconnect();
     keeping = undefined;
   };
   onCleanup(stop);
@@ -150,17 +151,19 @@ const DialogRoot = (incoming: DialogProps) => {
   // its content gives the room first, down to that field, and the sheet grows up for the rest. Back at its first
   // words, the status gives everything back. Anything else that changes the dialog's size (its content, its styles
   // arriving) still does, as before. A stage has one fixed size anyway.
+  // The change is met when the status's words change, before the page is laid out and drawn again (a mutation's
+  // microtask comes first): nothing shows in between, and no size observer finds a size set inside its own round.
   const keepBox = (element: HTMLDivElement) => {
     foot = element;
-    keeping?.disconnect();
+    keeping?.sizes.disconnect();
+    keeping?.words.disconnect();
     // the slot draws no box of its own (`display: contents`): its bar is the foot's box
-    const bar = element.firstElementChild ?? element;
+    const bar = element.firstElementChild instanceof HTMLElement ? element.firstElementChild : element;
     // the dialog itself: read when it is measured, as this ref runs before the foot stands in it
     const dialogOf = () => element.parentElement;
     const words = () => bar.querySelector(".k2-dialog-status")?.textContent ?? null;
-    // layout heights, as the observer reports them (and `offsetHeight`): an opening dialog's scale does not change them
-    const heights = new Map<Element, number>();
-    // the dialog, the foot, the content and the status's words while no status change is kept
+    // the dialog, the foot, the content and the status's words while no status change is kept, as layout heights
+    // (`offsetHeight`): an opening dialog's scale does not change them
     let rest: { dialog: number; foot: number; body: number; words: string | null } | undefined;
     let kept = false;
     const release = () => {
@@ -194,34 +197,30 @@ const DialogRoot = (incoming: DialogProps) => {
       dialog.style.marginTop = `${Math.max(32, Math.min(top, view - 32 - frame - height))}px`;
       dialog.style.marginBottom = "auto";
     };
-    keeping = new ResizeObserver((entries, observer) => {
-      for (const entry of entries) heights.set(entry.target, entry.borderBoxSize[0]?.blockSize ?? 0);
-      const footNow = heights.get(bar);
+    // the dialog at rest, as its content and its styles size it: read again whenever they change its size, while no
+    // status change is kept (this only reads)
+    const sizes = new ResizeObserver(() => {
       const box = dialogOf();
-      if (!body || !box || props.stage || footNow === undefined) return;
-      const content = body;
-      const grown = rest ? footNow - rest.foot : 0;
-      if (rest && Math.abs(grown) >= 0.5 && (kept || words() !== rest.words)) {
-        // the content's size is set here while the status is kept: it is not watched meanwhile, so setting it is no
-        // new size to report within the same round of the observer
-        if (!kept) observer.unobserve(content);
-        kept = true;
-        fit(content, box, rest, grown);
-        return;
-      }
-      // the status takes its first room again: the dialog and its content get their own height back, and the content
-      // is watched again from the next frame on
-      if (kept) {
-        release();
-        requestAnimationFrame(() => {
-          if (keeping === observer && !kept) observer.observe(content);
-        });
-        return;
-      }
-      rest = { dialog: box.offsetHeight, foot: footNow, body: heights.get(content) ?? 0, words: words() };
+      if (kept || !body || !box || props.stage) return;
+      rest = { dialog: box.offsetHeight, foot: bar.offsetHeight, body: body.offsetHeight, words: words() };
     });
-    if (body) keeping.observe(body);
-    keeping.observe(bar);
+    const said = new MutationObserver(() => {
+      const box = dialogOf();
+      if (!rest || !body || !box || props.stage) return;
+      const grown = bar.offsetHeight - rest.foot;
+      // the status takes its first room again: the dialog and its content get their own height back
+      if (Math.abs(grown) < 0.5) {
+        if (kept) release();
+        return;
+      }
+      if (!kept && words() === rest.words) return;
+      kept = true;
+      fit(body, box, rest, grown);
+    });
+    if (body) sizes.observe(body);
+    sizes.observe(bar);
+    said.observe(bar, { childList: true, subtree: true, characterData: true });
+    keeping = { sizes, words: said };
   };
   return (
     <dialog.Popup
