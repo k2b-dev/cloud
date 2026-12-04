@@ -145,7 +145,6 @@ suiteFor(
     let gridsServer: ReturnType<typeof Bun.serve> | undefined;
     const stops: Array<() => unknown | Promise<unknown>> = [];
     const oldOrigin = process.env.CLOUD_CORE_INTERNAL_ORIGIN;
-    const oldKey = process.env.CLOUD_APP_KEY;
     try {
       // Build the exact checkout; no mutable registry tag or prebuilt fixture bundle is accepted.
       await docker(
@@ -235,10 +234,6 @@ suiteFor(
       gridsServer = Bun.serve({ hostname: gateway, port: 0, idleTimeout: 0, fetch: (request) => grids.provider.fetch!(request) });
       server = Bun.serve({ hostname: gateway, port: 0, idleTimeout: 0, fetch: (request, server) => router.fetch(request, server) });
       process.env.CLOUD_CORE_INTERNAL_ORIGIN = `http://${gateway}:${server.port}`;
-      const coreKey = APP_KEY_FIXTURES[1];
-      const coreEnrollment = await appKeys.register({ actor: user, appId: "core", publicKey: coreKey.publicKey });
-      if (!coreEnrollment.ok) throw new Error(coreEnrollment.error.message);
-      process.env.CLOUD_APP_KEY = formatAppKey({ appId: "core", seed: coreKey.seed, ...coreEnrollment.data });
       invalidateIdentityRuntimeConfig();
       await publishProvider(grids.meta, grids.provider, `http://${gateway}:${gridsServer.port}`);
       await publishProvider(MetaSchema.parse(coreApp.meta), coreProvider, process.env.CLOUD_CORE_INTERNAL_ORIGIN);
@@ -445,8 +440,6 @@ suiteFor(
         () => {
           if (oldOrigin === undefined) delete process.env.CLOUD_CORE_INTERNAL_ORIGIN;
           else process.env.CLOUD_CORE_INTERNAL_ORIGIN = oldOrigin;
-          if (oldKey === undefined) delete process.env.CLOUD_APP_KEY;
-          else process.env.CLOUD_APP_KEY = oldKey;
           invalidateIdentityRuntimeConfig();
         },
         () => restoreApprovals?.(),
