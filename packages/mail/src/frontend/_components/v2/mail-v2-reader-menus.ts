@@ -374,7 +374,7 @@ export function createMailV2ReaderMenus(props: {
       const icons = {
         [words.draftTag]: "pencil",
         [words.respond]: "arrow-back-up",
-        [words.followUp]: "user-check",
+        [words.followUp]: "list-check",
         [words.mark]: "bookmark",
         [words.organize]: "folders",
         [words.conversationSection]: "messages",
