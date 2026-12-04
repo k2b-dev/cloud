@@ -61,7 +61,10 @@ for (const [width, ordinary] of [
             font: `${style.fontSize}/${style.lineHeight} ${style.fontWeight}`,
             align: style.textAlign,
             figures: style.fontVariantNumeric,
-            unit: end && !button ? `${getComputedStyle(end).fontSize}/${getComputedStyle(end).lineHeight} ${getComputedStyle(end).fontWeight}` : null,
+            unit:
+              end && !button
+                ? `${getComputedStyle(end).fontSize}/${getComputedStyle(end).lineHeight} ${getComputedStyle(end).fontWeight}`
+                : null,
             // the value ends before its unit or button, the unit on the field's 12 px
             gap: end ? Math.round(end.getBoundingClientRect().left - input.getBoundingClientRect().right) : null,
             inner: end && !button ? Math.round(field.getBoundingClientRect().right - end.getBoundingClientRect().right) : null,
@@ -70,7 +73,17 @@ for (const [width, ordinary] of [
         }),
       );
       expect(fields).toEqual([
-        { size: "large", height: 48, font: "24px/32px 500", align: "end", figures: "tabular-nums", unit: "18px/24px 400", gap: 8, inner: 13, button: null },
+        {
+          size: "large",
+          height: 48,
+          font: "24px/32px 500",
+          align: "end",
+          figures: "tabular-nums",
+          unit: "18px/24px 400",
+          gap: 8,
+          inner: 13,
+          button: null,
+        },
         {
           size: null,
           height: ordinary,
@@ -82,7 +95,17 @@ for (const [width, ordinary] of [
           inner: null,
           button: null,
         },
-        { size: "large", height: 48, font: "24px/32px 500", align: "end", figures: "tabular-nums", unit: null, gap: 8, inner: null, button: 28 },
+        {
+          size: "large",
+          height: 48,
+          font: "24px/32px 500",
+          align: "end",
+          figures: "tabular-nums",
+          unit: null,
+          gap: 8,
+          inner: null,
+          button: 28,
+        },
       ]);
       expect((await measureV2Layout(page)).problems).toEqual([]);
     });

@@ -18,6 +18,7 @@ export const PaymentDialog = () => (
     <Dialog
       title="Zahlung erfassen"
       open
+      onOpenChange={() => undefined}
       foot={
         <>
           <Button>Abbrechen</Button>
