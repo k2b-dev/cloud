@@ -35,8 +35,9 @@ export async function tablePageProps<E extends AuthContext>(
     (table, schemaVersion) => {
       // the permission is checked before: the base answered, so the caller reads it
       const shown = viewTable(table, [], schemaVersion, false);
-      // the saved view the address opened brings its own state (its query, or the address's own one); else the address
-      const state = opened ? opened.state : tableQuery(baseId, shown, locale).parse(params).state;
+      // the saved view the address opened brings its own state (its query, or the address's own one); else the address.
+      // The table's page shows no search field (v20 searches through the global search), so `q` filters nothing here
+      const state = opened ? opened.state : tableQuery(baseId, shown, locale, {}, { search: false }).parse(params).state;
       parsed = { table: shown, state };
       return pageQueryOf(shown, state);
     },

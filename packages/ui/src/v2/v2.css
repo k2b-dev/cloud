@@ -10248,8 +10248,11 @@
    concentric: its radius is that of the button in its corner plus the room around it (16, 14 or 12 px).
    Surface and ink come only together: the bar's colours stand in the donut scope below, with its controls' (`@scope`).
    A browser without it shows the bar as the page shows it, its surface, words, a line and the float shadow, so its
-   plain v2 buttons read on it. */
-.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar) {
+   plain v2 buttons read on it.
+   A toast that reports or reports success floats at the bottom as these bars do and takes their surface and ink too
+   (approved mockup cloud/toast-app-colour v2, #5589); an error toast keeps its own look (n950, the theme's strongest
+   ink) with the red sign, so a failure never wears the colour of a success. */
+.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"])) {
   --k2-bar-bg: var(--k2-surface);
   --k2-bar-ink: var(--k2-text);
   --k2-bar-quiet: var(--k2-muted);
@@ -10265,10 +10268,10 @@
    descendant, also in the top layer) keeps the colours of that surface. A donut scope: each bar's rules stop at an
    overlay inside it, and a bar inside that overlay (or a bar in a dialog or sheet) starts a scope of its own. `.k2-btn`
    stands three times to keep the weight these rules had before the scope (a scope's root adds none). */
-@scope (.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar)) to (:is([popover], [role="menu"], [role="listbox"], [role="dialog"])) {
+@scope (.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"]))) to (:is([popover], [role="menu"], [role="listbox"], [role="dialog"])) {
   /* without relative colours (an older browser) the light bar is the neutral one of the mockup's variant C; `:is()` gives
      the root the weight of the plain rule above, which it follows */
-  :scope:is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar) {
+  :scope:is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"])) {
     --k2-bar-bg: var(--k2-n800);
     --k2-bar-ink: var(--k2-n50);
     --k2-bar-quiet: color-mix(in srgb, var(--k2-bar-ink) 80%, var(--k2-bar-bg));
@@ -10283,7 +10286,7 @@
      or more. The query asks for every part the colours use (relative OKLCH and linear sRGB, `sign()`): a browser that
      has relative colours but not `sign()` would make the surface invalid, transparent under white words, and keeps C. */
   @supports (color: oklch(from red l c h / sign(h))) and (color: color(from red srgb-linear r g b)) {
-    :scope:is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar) {
+    :scope:is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"])) {
       /* shadow-tokens: allow a colour reckoned from the app colour's channels, not a shadow */
       --k2-bar-tone: oklch(
         from var(--k2-app, var(--k2-blue)) l c h / calc(1 - max(0, sign(h - 55)) * max(0, sign(115 - h)) * max(0, sign(c - 0.03)))
@@ -10322,9 +10325,15 @@
   :scope .k2-btn.k2-btn.k2-btn:focus-visible {
     box-shadow: 0 0 0 2px var(--k2-bar-bg), 0 0 0 4px var(--k2-bar-ink);
   }
+  /* a toast reached with F6: the focus ring stands off its surface by a gap of the page's, so it shows also where the
+     surface is the focus colour itself (a blue app); here in the scope, so no rule of the bar's own shadow wins over it */
+  :scope.k2-toast:focus-visible {
+    box-shadow: 0 0 0 2px var(--k2-surface), 0 0 0 4px var(--k2-blue), var(--k2-float);
+  }
   /* with forced colours the shadows are gone: the focus is an outline in the system's colour */
   @media (forced-colors: active) {
-    :scope .k2-btn.k2-btn.k2-btn:focus-visible {
+    :scope .k2-btn.k2-btn.k2-btn:focus-visible,
+    :scope.k2-toast:focus-visible {
       outline: 2px solid Highlight;
       outline-offset: 2px;
     }
@@ -10332,9 +10341,9 @@
 }
 /* dark: the light grey bar with its darkest ink, and the filled action keeps the page's primary, as the mockup draws it
    (its own controls only, as above) */
-@scope (.dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar), .k2-ui.dark :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar), .k2-ui[data-theme="dark"] :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar)) to (:is([popover], [role="menu"], [role="listbox"], [role="dialog"])) {
+@scope (.dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"])), .k2-ui.dark :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"])), .k2-ui[data-theme="dark"] :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"]))) to (:is([popover], [role="menu"], [role="listbox"], [role="dialog"])) {
   @media screen {
-    :scope:is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar) {
+    :scope:is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"])) {
       --k2-bar-bg: var(--k2-n600);
       --k2-bar-ink: var(--k2-n50);
       --k2-bar-quiet: color-mix(in srgb, var(--k2-bar-ink) 80%, var(--k2-bar-bg));
@@ -10342,6 +10351,10 @@
       --k2-bar-edge: var(--k2-n600);
       --k2-bar-hover: color-mix(in srgb, var(--k2-bar-ink) 14%, var(--k2-bar-bg));
       box-shadow: var(--k2-float);
+    }
+    /* the toast's focus ring as in light (above): after the bar's own shadow, which would hide it */
+    :scope.k2-toast:focus-visible {
+      box-shadow: 0 0 0 2px var(--k2-surface), 0 0 0 4px var(--k2-blue), var(--k2-float);
     }
     :scope .k2-btn.k2-btn.k2-btn[data-variant="primary"] {
       border-color: var(--k2-primary);
@@ -10979,9 +10992,16 @@
 .k2-ui .k2-toast > .k2-icon[data-tone="bad"] {
   color: var(--k2-bad-dot);
 }
+/* a toast in the floating bars' colours (above) draws its sign in their ink, as a bar draws its count and dot; only an
+   error toast keeps the red sign on its own surface */
+.k2-ui .k2-toast:not([data-type="error"]) > .k2-icon[data-tone] {
+  color: var(--k2-bar-ink);
+}
 .k2-ui .k2-toast .k2-btn[data-variant="text"] {
   flex: none;
-  color: var(--k2-surface);
+  /* the ink of a toast in the bars' colours (also the page's words where a browser has no @scope), else the error
+     toast's light words */
+  color: var(--k2-bar-ink, var(--k2-surface));
   font: var(--k2-t-row);
   font-weight: 500;
 }

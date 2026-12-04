@@ -58,6 +58,8 @@ A question opened from a native popover keeps that popover and its draft open; a
 
 `const toast = useToast()` in the component, then `toast("„Regal Archiv“ gelöscht", { undo })`. One sentence for five seconds; `undo` adds "Rückgängig", `retry` adds "Erneut versuchen" for a deed that failed, `status` adds a sign, and `bad` is announced at once. `action` offers a deed in words of its own (`{ label: "Anzeigen", onClick }`) or a link to what the deed made (`{ label: "Zum Ziel", href }` after a move to another space). The link is a real link, so it opens in a new tab and shows its address. Pressing either closes the toast. A toast has one button: `retry` comes first, then `undo`, then `action`.
 
+A toast floats at the bottom as the floating bars do and has their look: the app's colour with white words, sign and button in light (darkened until white reads on it; yellow, ochre and brown take the neutral dark grey), a light grey in dark. A toast with `status: "bad"` keeps the look it had before, in no app's colour: the strongest ink of the theme as its surface (near-black in light, near-white in dark) with the red sign, so a failure never looks like a success. A toast reached with F6 shows a focus ring that stands off its surface.
+
 News that no element shows as it happens, such as a run that changed its state, is only said: `announce("Lauf 3 ist fertig.")` puts it in the live region that every `Workspace` brings; with several Workspaces the first one shown takes it. The same news twice is said twice, a burst is said as its last news and at least once a second, and said news leaves the region after five seconds. `{ assertive: true }` is for news that cannot wait, such as a run that failed.
 
 <Props of="ToastOptions" />
