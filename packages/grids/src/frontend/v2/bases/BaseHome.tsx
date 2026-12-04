@@ -3,6 +3,7 @@ import { Avatar, Button, Canvas, Icon, Menu, Pane, type Person, useLocale } from
 import { createSignal, For, Show } from "solid-js";
 import GridsV2Frame, { OVERVIEW } from "../_frame/GridsV2Frame";
 import { v2Paths } from "../paths";
+import { trashMessages } from "../trash/messages";
 import { type BaseLink, type BaseView, basesApi } from "./api";
 import CreateTableDialog from "./CreateTableDialog";
 import { frameBase, tableGroups } from "./frame-base";
@@ -109,6 +110,7 @@ export default function BaseHome(props: BaseHomeProps) {
                     items={[
                       { label: t().settings, icon: "settings", href: v2Paths.settings(base().id) },
                       { label: t().access, icon: "lock-access", href: v2Paths.settings(base().id, "zugriff") },
+                      { label: trashMessages.resolve([locale()]).t.trash, icon: "trash", href: v2Paths.trash(base().id) },
                     ]}
                   />
                 </div>

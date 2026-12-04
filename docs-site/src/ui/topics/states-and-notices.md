@@ -8,7 +8,7 @@ What a place shows when its data is not simply there: nothing yet, nothing behin
 
 ## The states of a list
 
-Incoming goods of a workshop. Switch the state: "Empty" and "Filtered" are two different sentences with their own way out, "Loading" holds the place of the four rows that usually come, and "Failed" offers "Erneut versuchen" in the place of the rows. "Problem" is a scale that does not answer, something a person must fix, while the list stays. "Reconnecting" is a live connection that retries on its own: it says so in the status row, without a button.
+Incoming goods of a workshop. Switch the state: "Empty" and "Filtered" are two different sentences with their own way out, "Loading" holds the place of the four rows that usually come, and "Failed" offers "Erneut versuchen" in the place of the rows. "Problem" is a scale that does not answer, something a person must fix, while the list stays. "Reconnecting" is a live connection that retries on its own: it says so in the status row, without a button. "Notice" is a fact about the place that is no warning, in a neutral notice.
 
 <Example recipe="states" height="440" default="Rows" />
 
@@ -47,7 +47,7 @@ When the whole place of a main page is empty, failed or opened for the first tim
 - Something a person must know or do while the page works on: a device that does not answer, a conflict, a waiting approval.
 - A failed refresh or "load more" beside content that stays: a band with "Erneut versuchen" in `actions`, above the content or after the last row. It stays, also while its retry runs, until a read works, so nothing moves.
 - Set that action's `busy` while retrying. Keep its label and icon unchanged: the shared Button shows progress, keeps its dimensions and keyboard focus, and ignores another press. It sends `aria-busy="true"` without a native `disabled` attribute, including in the server HTML. Report the result in the notice or refreshed content.
-- It names the deed ("Schlüssel prüfen"); `tone` says what it is: `bad`, `warn`, `note` or `ai`.
+- It names the deed ("Schlüssel prüfen"); `tone` says what it is: `bad`, `warn`, `note`, `neutral` or `ai`. `note` is yellow and asks for care. Words to read that are no warning, such as an internal note or a fact about the place, take `neutral`: a grey ground, the line of the page as its edge and a quiet sign.
 - With a title, adjacent deeds align with its first line, even when the title or message wraps. Phone deeds below the text keep their place.
 - Without a title, the sign and any deed beside the text align with its first line, including when the message wraps. On the phone, a deed below the text leaves the sign beside the first line. A short band keeps its words vertically centred.
 - In a reading column, such as the summary by AI or an internal note above a conversation, it stands as a card with `inset`: on the text edges, framed all round in its tone over its tint, rounded like a control. A card whose title says what it is, such as an internal note, takes `icon={false}`: its words start at its inner edge. Elsewhere it is a band from edge to edge with a line under it.

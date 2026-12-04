@@ -35,6 +35,12 @@ export type Page = {
   groups: PageGroup[];
   /** Titles of the records the page's references (and reference groups) point to, by field and record id. */
   titles: Record<string, Record<string, string>>;
+  /**
+   * The number on the other side of a finalised reversal, by record id: for a reversal on the page the number of the
+   * original it cancels, for an original on the page the number of the reversal that cancelled it. Empty for a table
+   * without a reversal rule.
+   */
+  reversals: Record<string, string>;
 };
 
 /** The platform's page sizes and the bounds that keep one page one cheap statement. */
@@ -52,8 +58,11 @@ const refuse = (message: string): never => {
 
 const NUMBER_TYPES = new Set(["integer", "decimal", "money", "sum", "refsum"]);
 const isJson = (f: Field) => f.type === "list" || (f.type === "person" && !!f.multiple);
-/** A record's title: its table's first text or running-number field. */
-export const titleField = (t: Table) => t.fields.find((f) => f.type === "text" || f.type === "sequence")?.name;
+/**
+ * A record's title: its table's first text or running-number field. Not exported: other code reads a title through
+ * `titleSql`, cut to what a title holds, so no read takes a long text whole into one answer.
+ */
+const titleField = (t: Table) => t.fields.find((f) => f.type === "text" || f.type === "sequence")?.name;
 
 /**
  * The most characters of a record's title a list reads: what a resource's title may hold anywhere on the platform
@@ -190,6 +199,15 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
       `SELECT '${f.name.replace(/'/g, "''")}' AS field, t.id AS id, ${title} AS title, min(k.rank) AS rank FROM ${q(f.table)} t JOIN (${keys}) k ON k.id = t.id GROUP BY t.id`,
     ];
   });
+  // Both sides of the finalised reversals the page's rows take part in, each by its number; `reverses_id` is indexed as
+  // every reference is, so the original's side reads only the page's ids.
+  const number = t.rules.reversal && t.rules.finalise ? q(t.rules.finalise.sequenceField) : undefined;
+  const reversals = number
+    ? `json((SELECT json_group_object(id, n) FROM (
+        SELECT p.id AS id, o.${number} AS n FROM pg p JOIN ${q(table)} o ON o.id = p.reverses_id WHERE p.state = 'final'
+        UNION ALL
+        SELECT r.reverses_id, r.${number} FROM ${q(table)} r WHERE r.state = 'final' AND r.reverses_id IN (SELECT id FROM pg))))`
+    : "json('{}')";
   const titles = titled.length
     ? `, tt AS (SELECT field, id, title, sum(${wire(`json_quote(field) || json_quote(CAST(id AS TEXT)) || json_quote(title) || ':,{}'`)}) OVER (ORDER BY rank, field, id ROWS UNBOUNDED PRECEDING) AS used FROM (${titled.join(" UNION ALL ")}))`
     : "";
@@ -200,7 +218,8 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
       'total', (SELECT count(*) FROM ${q(table)}),
       'matching', (SELECT count(*) FROM f),
       'groups', ${groups},
-      'rows', json((SELECT json_group_array(json_object(${rowObject})) FROM pg))
+      'rows', json((SELECT json_group_array(json_object(${rowObject})) FROM pg)),
+      'reversals', ${reversals}
     ) AS j)${titles}
     SELECT json_set(j, '$.titles', json(${
       titled.length
@@ -220,6 +239,7 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
     groups: Record<string, unknown>[];
     rows: Row[];
     titles: Record<string, Record<string, string>>;
+    reversals: Record<string, string>;
   };
   const booleans = t.fields.filter((f) => f.type === "boolean").map((f) => f.name);
   return {
@@ -235,6 +255,7 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
       return row;
     }),
     titles: page.titles,
+    reversals: page.reversals,
   };
 }
 

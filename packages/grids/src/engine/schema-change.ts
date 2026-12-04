@@ -17,6 +17,7 @@ import { formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, scaleOf, stored, type Table } from "./model";
 import { checkSchemaGrowth, checkTypeChangeCapacity, parseSchema } from "./schema";
 import { type BaseStore, GridsDbError, type Statement } from "./store";
+import { beginTableLifetime } from "./table-lifetimes";
 
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
 const NOW = "(SELECT now FROM grids_context WHERE id = 1)";
@@ -118,6 +119,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
   const recheck: Table[] = [];
   const structural = new Set<string>();
   const ddl: Statement[] = [];
+  const refsumFills: Statement[] = [];
   const backfill: Statement[] = [];
   let destructive = false;
 
@@ -133,6 +135,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
     destructive = true;
     if (old.fields.some((f) => f.type === "refsum")) ddl.push({ sql: `DROP TABLE ${q(`grids_sums_${name}`)}` });
     ddl.push(
+      { sql: `UPDATE grids_table_lifetimes SET last_audit_id = ${AUDIT_ID} - 1 WHERE name = ? AND last_audit_id IS NULL`, params: [name] },
       { sql: `DROP TABLE ${q(name)}` },
       // The table's running numbers go with it. Finalised records block the removal above, so these numbers name
       // nothing issued; the guard against deleting them steps aside for this one statement of the change.
@@ -149,7 +152,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
     if (!old) {
       steps.push({ kind: "add_table", table: name });
       structural.add(name);
-      ddl.push({ sql: tableDdl(t) });
+      ddl.push(beginTableLifetime(name, AUDIT_ID), { sql: tableDdl(t) });
       const refsums = t.fields.filter((f) => f.type === "refsum");
       if (refsums.length)
         ddl.push({
@@ -180,8 +183,11 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
       if (!prev) {
         steps.push({ kind: "add_field", table: name, field: fname });
         structural.add(name);
-        if (f.type === "refsum") ddl.push(...addSideColumn(old, t, f));
-        else if (stored(t, f)) {
+        if (f.type === "refsum") {
+          const side = addSideColumn(old, t, f);
+          ddl.push(...side.ddl);
+          refsumFills.push(side.fill);
+        } else if (stored(t, f)) {
           columns++;
           ddl.push({ sql: `ALTER TABLE ${T} ADD COLUMN ${columnDef(f, t)}` });
           if (computed(t, f)) {
@@ -280,7 +286,8 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
       }
     }
   }
-  const statements = [...drops, ...ddl, ...backfill, ...searches, ...indexes, ...triggers];
+  // Keep refsum fills ahead of other backfills, as when they ran within the DDL phase.
+  const statements = [...drops, ...ddl, ...refsumFills, ...backfill, ...searches, ...indexes, ...triggers];
   if (statements.length > MAX_STATEMENTS) throw new GridsDbError("too many changes for one step; save them in parts", "schema");
   return { next, steps, destructive, touches, retypes, recheck, statements };
 }
@@ -307,15 +314,20 @@ function backfillOf(t: Table, f: Field): Statement {
 }
 
 const sideTable = (t: Table) => q(`grids_sums_${t.name}`);
-function addSideColumn(old: Table, t: Table, f: Extract<Field, { type: "refsum" }>): Statement[] {
-  const fill = `UPDATE ${sideTable(t)} SET ${q(f.name)} = coalesce((SELECT sum(c.${q(f.of)}) FROM ${q(f.table)} c WHERE c.${q(f.ref)} = ${sideTable(t)}.id), 0)`;
+function addSideColumn(old: Table, t: Table, f: Extract<Field, { type: "refsum" }>): { ddl: Statement[]; fill: Statement } {
+  // The source table can be added later in this change: fill only after all DDL has run.
+  const fill = {
+    sql: `UPDATE ${sideTable(t)} SET ${q(f.name)} = coalesce((SELECT sum(c.${q(f.of)}) FROM ${q(f.table)} c WHERE c.${q(f.ref)} = ${sideTable(t)}.id), 0)`,
+  };
   if (old.fields.some((x) => x.type === "refsum"))
-    return [{ sql: `ALTER TABLE ${sideTable(t)} ADD COLUMN ${q(f.name)} INTEGER NOT NULL DEFAULT 0` }, { sql: fill }];
-  return [
-    { sql: `CREATE TABLE ${sideTable(t)} (id INTEGER PRIMARY KEY, ${q(f.name)} INTEGER NOT NULL DEFAULT 0) STRICT` },
-    { sql: `INSERT INTO ${sideTable(t)} (id) SELECT id FROM ${q(t.name)}` },
-    { sql: fill },
-  ];
+    return { ddl: [{ sql: `ALTER TABLE ${sideTable(t)} ADD COLUMN ${q(f.name)} INTEGER NOT NULL DEFAULT 0` }], fill };
+  return {
+    ddl: [
+      { sql: `CREATE TABLE ${sideTable(t)} (id INTEGER PRIMARY KEY, ${q(f.name)} INTEGER NOT NULL DEFAULT 0) STRICT` },
+      { sql: `INSERT INTO ${sideTable(t)} (id) SELECT id FROM ${q(t.name)}` },
+    ],
+    fill,
+  };
 }
 function dropSideColumn(old: Table, t: Table, field: string): Statement[] {
   return t.fields.some((x) => x.type === "refsum")
@@ -445,6 +457,17 @@ export async function previewSchema(base: GridsBase, requested: BaseSchema): Pro
   };
 }
 
+/** Preserve the engine's actionable refusals before asking a retention guard about content loss. */
+export function assertSchemaPreview(preview: SchemaPreview, opts: { clearFailing?: boolean } = {}): void {
+  if (preview.trashed.length)
+    throw new GridsDbError("Restore or permanently delete this table's trashed records before removing it.", "trash_schema");
+  if (preview.blocked.length) throw new GridsDbError("finalised records hold values this change would touch", "blocked");
+  if (!opts.clearFailing && preview.conversions.some((c) => c.failingCount > 0))
+    throw new GridsDbError("values cannot be converted", "conversion");
+  if (preview.violations.length) throw new GridsDbError("records would break the new rules", "schema_rows");
+  if (preview.duplicates.length) throw new GridsDbError("values repeat in a field that becomes unique", "unique");
+}
+
 /**
  * Apply a schema change in one transaction. The record of the change goes first and carries a recount of the
  * finalised values and conversions under the writer lock; after the change, the stored rows are counted against the
@@ -456,21 +479,22 @@ export async function applySchema(
   base: GridsBase,
   actor: Actor,
   requested: BaseSchema,
-  opts: { expectVersion: number; backupName: string; clearFailing?: boolean },
+  opts: {
+    expectVersion: number;
+    backupName: string;
+    clearFailing?: boolean;
+    /** Reuse only for the same requested schema while retaining the base lock; commit rechecks still run. */
+    preview?: SchemaPreview;
+  },
 ): Promise<{ version: number; preview: SchemaPreview; backup: string | null }> {
   const [stored] = await base.store.query("SELECT value FROM grids_meta WHERE key = 'schema'");
   const current = parseSchema(JSON.parse(String(stored!.value)));
   if (opts.expectVersion !== current.version) throw new GridsDbError("the schema changed since it was read", "changed");
   base.schema = current;
   const plan = planSchemaChange(base.schema, requested);
-  const preview = await previewSchema(base, requested);
-  if (preview.trashed.length)
-    throw new GridsDbError("Restore or permanently delete this table's trashed records before removing it.", "trash_schema");
-  if (preview.blocked.length) throw new GridsDbError("finalised records hold values this change would touch", "blocked");
-  if (!opts.clearFailing && preview.conversions.some((c) => c.failingCount > 0))
-    throw new GridsDbError("values cannot be converted", "conversion");
-  if (preview.violations.length) throw new GridsDbError("records would break the new rules", "schema_rows");
-  if (preview.duplicates.length) throw new GridsDbError("values repeat in a field that becomes unique", "unique");
+  const preview = opts.preview ?? (await previewSchema(base, requested));
+  if (preview.version !== plan.next.version) throw new GridsDbError("the schema preview is stale", "changed");
+  assertSchemaPreview(preview, opts);
   for (const t of plan.next.tables)
     for (const f of t.fields) {
       const old = base.schema.tables.find((x) => x.name === t.name);

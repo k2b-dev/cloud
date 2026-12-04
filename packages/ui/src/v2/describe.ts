@@ -101,7 +101,9 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
     return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
   };
   const quote = (text: string | null | undefined, max?: number) => (text && text.trim() ? `"${clip(text, max)}"` : "");
-  const part = (element: Element | null) => element?.getAttribute("data-k2-part") ?? "";
+  // The phone's floating main action is the Workspace's `primary`, also when it opens a menu (its button is then a
+  // menu's, a `Button`): never a part of its own.
+  const part = (element: Element | null) => (element?.classList.contains("k2-fab") ? "" : (element?.getAttribute("data-k2-part") ?? ""));
   const partOf = (element: Element): Element | null => element.parentElement?.closest("[data-k2-part]") ?? null;
   /** Inside a box of no height that clips what overflows it (a head that gave way): drawn, but nobody can see it. */
   // A control in a head that gave way (its bar folded to no height under the shell's search) is gone, though it keeps

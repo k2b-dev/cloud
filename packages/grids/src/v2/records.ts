@@ -7,12 +7,13 @@ import type { GridsBase, Row } from "../engine/base";
 import type { Table } from "../engine/model";
 import { type Page, type PageQuery, type TitleItem, type TitleQuery, tablePage, tableTitles } from "../engine/page";
 import { GridsDbError, type GridsErrorDetails } from "../engine/store";
+import { activeTableIdentity } from "../engine/table-lifetimes";
 import type { TrashedRow } from "../engine/trash";
 import { type BaseCaller, basePermission } from "./access";
 import { openBase, openEngine } from "./bases";
 import { notifyChanges } from "./changes";
 import { checkFileRefs, redeemFileClaims } from "./files";
-import { actorIdOf, people, type V2Person } from "./people";
+import { actorIdOf, type PersonRow, people, resolvePeople, selectPeople, type V2Person } from "./people";
 import { checkPurge, type TrashPage, type TrashPageInput, trashCursor, trashPage } from "./trash-contracts";
 
 /**
@@ -27,7 +28,7 @@ export type V2RecordPage = Page & { people: Record<string, V2Person> };
 export type V2Record = { record: Row; people: Record<string, V2Person> };
 /** A record after a write: the names come with reads, so a write costs Postgres only its permission check. */
 export type V2Written = { record: Row };
-export type TrashRecord = TrashedRow & { people: Record<string, V2Person> };
+export type TrashRecord = TrashedRow & { people: Record<string, V2Person>; purgeStartedAt: string | null };
 /** A refusal; a record someone changed meanwhile comes back as it is now. */
 export type RecordRefusal = ServiceError & { current?: Row; details?: GridsErrorDetails };
 /** Options for the same atomic update that stores the fields; a number preview never reserves a number. */
@@ -62,6 +63,32 @@ const personIds = (t: Table, rows: Row[]) => {
   return ids;
 };
 const named = async (t: Table, rows: Row[]) => Object.fromEntries(await people(personIds(t, rows)));
+
+/** Actor names and pending removals share one bounded statement after authorization, for get and list alike. */
+const trashContext = async (baseId: string, table: Table, rows: TrashedRow[]) => {
+  if (!rows.length) return { names: new Map<string, V2Person>(), pending: new Map<string, string>() };
+  const ids = personIds(
+    table,
+    rows.flatMap((row) => [row.record, { created_by: row.deletion.deletedBy }]),
+  );
+  const directory = selectPeople(ids);
+  const [context] = await sql<
+    {
+      people: PersonRow[];
+      pending: { row_id: string; revision: number; started_at: string }[];
+    }[]
+  >`SELECT
+    ${directory ? sql`coalesce((SELECT jsonb_agg(person) FROM (${directory}) AS person),'[]'::jsonb)` : sql`'[]'::jsonb`} AS people,
+    coalesce((SELECT jsonb_agg(jsonb_build_object('row_id',p.row_id::text,'revision',p.revision,'started_at',p.started_at::text))
+      FROM grids.v2_record_purges p JOIN grids.v2_bases b ON b.id=p.base_id AND b.generation=p.generation
+      WHERE p.base_id=${baseId}::uuid AND p.table_name=${table.name} AND p.completed_at IS NULL
+        AND p.row_id=ANY(${rows.map((row) => Number(row.record.id))}::bigint[])), '[]'::jsonb) AS pending`;
+  if (!context) throw new GridsDbError("Trash context is unavailable", "unavailable");
+  return {
+    names: await resolvePeople(ids, context.people),
+    pending: new Map(context.pending.map((row) => [`${row.row_id}:${row.revision}`, row.started_at])),
+  };
+};
 
 /** Engine refusals as answers with stable codes; what the caller can fix is 4xx, a base that cannot answer is 503. */
 function refused(error: unknown, table: Table): Result<never, RecordRefusal> {
@@ -360,8 +387,13 @@ export const getTrashedRecord = async (
   if (!opened.ok) return opened;
   try {
     const saved = await opened.data.base.getTrashed(table, Number(record));
+    const { names, pending } = await trashContext(baseId, opened.data.table, saved ? [saved] : []);
     return saved
-      ? ok({ ...saved, people: await named(opened.data.table, [saved.record, { created_by: saved.deletion.deletedBy }]) })
+      ? ok({
+          ...saved,
+          purgeStartedAt: pending.get(`${record}:${saved.record.revision}`) ?? null,
+          people: Object.fromEntries(names),
+        })
       : fail(err.notFound("Record"));
   } catch (error) {
     return refused(error, opened.data.table);
@@ -383,16 +415,13 @@ export const listTrashedRecords = async (
   if (!opened.ok) return opened;
   try {
     const rows = await opened.data.base.listTrashed(table, { after, limit });
-    const names = await named(
-      opened.data.table,
-      rows.flatMap((row) => [row.record, { created_by: row.deletion.deletedBy }]),
-    );
+    const { names, pending } = await trashContext(baseId, opened.data.table, rows);
     return ok({
       entries: rows.map((row) => {
         const people: Record<string, V2Person> = {};
         for (const id of personIds(opened.data.table, [row.record, { created_by: row.deletion.deletedBy }]))
-          if (names[id]) people[id] = names[id]!;
-        return { ...row, people };
+          if (names.has(id)) people[id] = names.get(id)!;
+        return { ...row, people, purgeStartedAt: pending.get(`${row.record.id}:${row.record.revision}`) ?? null };
       }),
       next: rows.length === limit ? trashCursor(`record:${baseId}:${table}`, Number(rows.at(-1)!.record.id)) : null,
     });
@@ -466,7 +495,19 @@ export const purgeRecord = async (
       if (!saved) return fail(err.notFound("Record"));
       if (saved.record.revision !== input.revision)
         return fail({ code: "RECORD_CHANGED", message: "The record changed meanwhile.", status: 409 });
-      const allowed = await checkPurge({ kind: "record", baseId, table, recordId: Number(record) }, tx, caller);
+      const allowed = await checkPurge(
+        {
+          kind: "record",
+          baseId,
+          table,
+          tableId: await activeTableIdentity(opened.data.store, table),
+          recordId: Number(record),
+          revision: Number(saved.record.revision),
+          deletion: saved.deletion,
+        },
+        tx,
+        caller,
+      );
       if (!allowed.ok) return allowed;
       await tx`INSERT INTO grids.v2_record_purges (base_id,generation,table_name,row_id,revision,deletion_id,started_by)
         VALUES (${baseId}::uuid,${directory!.generation},${table},${record}::bigint,${input.revision},
@@ -499,14 +540,37 @@ export const purgeRecord = async (
       if (!opened.ok) return opened;
       targetTable = tableOf(opened.data, table);
       // Only identity is needed here. Completion also works if a post-SQLite crash was followed by table removal.
-      const [saved] = await opened.data.store.query("SELECT revision,deletion_id FROM grids_trash WHERE table_name=? AND row_id=?", [
-        table,
-        Number(record),
-      ]);
+      const [saved] = await opened.data.store.query(
+        "SELECT revision,deletion_id,deleted_at,deleted_by FROM grids_trash WHERE table_name=? AND row_id=?",
+        [table, Number(record)],
+      );
       if (saved) {
         if (!targetTable) return fail(err.notFound("Table"));
         if (Number(saved.revision) !== input.revision || saved.deletion_id !== intent.deletion_id)
           return fail({ code: "RECORD_CHANGED", message: "The trash entry changed meanwhile.", status: 409 });
+        // A durable intent is idempotency, not continuing authority to bypass a later Hold.
+        const allowed = await checkPurge(
+          {
+            kind: "record",
+            baseId,
+            table,
+            tableId: await activeTableIdentity(opened.data.store, table),
+            recordId: Number(record),
+            revision: input.revision,
+            deletion: { deletionId: String(saved.deletion_id), deletedAt: String(saved.deleted_at), deletedBy: String(saved.deleted_by) },
+          },
+          tx,
+          caller,
+        );
+        if (!allowed.ok && allowed.error.status === 409) {
+          // The matching tombstone still exists: a refused retry must permit preservation and restore.
+          // A technical refusal (503) or storage exception keeps the intent for retry.
+          await tx`DELETE FROM grids.v2_record_purges
+            WHERE base_id=${baseId}::uuid AND generation=${directory!.generation}
+              AND table_name=${table} AND row_id=${record}::bigint AND revision=${input.revision}
+              AND deletion_id=${intent.deletion_id}::uuid AND completed_at IS NULL`;
+        }
+        if (!allowed.ok) return allowed;
         await opened.data.purge({ id: actorIdOf(caller.actor) }, table, Number(record), { expectRevision: input.revision });
       } // No tombstone: a previous attempt committed in SQLite before its PG completion failed.
       await tx`UPDATE grids.v2_record_purges SET completed_at=now()

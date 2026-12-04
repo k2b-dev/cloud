@@ -1,6 +1,7 @@
 import { createRenderEffect, createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { setLayerOrigin } from "./behavior/layer-origin";
+import { darkScopes } from "./colors";
 
 /**
  * Popups that belong to a thing rather than to a place: the context menu of a row, the tip of a button. Rendered
@@ -30,11 +31,10 @@ export const PageLayer = (props: { from: () => Element | undefined; children: JS
       const source = props.from()?.closest(".k2-ui");
       if (!source?.isConnected) return;
       const copy = () => {
-        const theme = source.getAttribute("data-theme");
-        if (theme !== layer.getAttribute("data-theme")) {
-          if (theme) layer.setAttribute("data-theme", theme);
-          else layer.removeAttribute("data-theme");
-        }
+        // the theme the scope has, however it got it (its own `.dark` or `data-theme`, or the page's), named on the
+        // layer: under body it would else take the page's
+        const theme = source.matches(darkScopes) ? "dark" : "light";
+        if (theme !== layer.getAttribute("data-theme")) layer.setAttribute("data-theme", theme);
         const app = getComputedStyle(source).getPropertyValue("--k2-app").trim();
         if (app !== layer.style.getPropertyValue("--k2-app")) {
           if (app) layer.style.setProperty("--k2-app", app);

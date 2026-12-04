@@ -1,0 +1,6 @@
+### Stop the caret blink of an editor without focus
+
+- **What happened:** A WebKit browser test typed into the Markdown field and then failed in `settled()`: "finite animations started while it settled: cm-blink on .cm-cursorLayer".
+- **Root cause:** CodeMirror restarts the caret blink on each selection change. It switches the cursor layer's inline animation between `cm-blink` and `cm-blink2` and sets its duration inline, but only its rule for a focused editor makes the blink endless. An editor that is not marked focused, as when WebKit's page lacks the document focus, therefore runs a finite 1.2 s animation of a hidden caret on every change, and `settled()` rightly waits for it.
+- **Error class:** A library animates through inline styles that only one state of its stylesheet completes, so the other state leaves a finite animation behind.
+- **Guard:** Both CodeMirror hosts stop the blink without focus: the `@k2b/ui` text editor's stylesheet and the `@k2b/editor` base theme. `field.browser.test.ts` types, settles, and then checks that the cursor layer of an unfocused field runs no animation; `tables.browser.test.ts` changes the selection of an unfocused editor and checks the same. Both run in Chromium and WebKit.

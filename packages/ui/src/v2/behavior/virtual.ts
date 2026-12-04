@@ -171,6 +171,11 @@ export const useVirtualRows = (options: {
   const [client, setClient] = createSignal(false);
   const [mounted, setMounted] = createSignal(false);
   const [visible, setVisible] = createSignal(false);
+  /**
+   * Whether the list was in sight once. Out of sight again (a tab that shows other content), it keeps its last window,
+   * its rows and spacers, so it shows again as it was in the very frame it shows, without drawing anything new there.
+   */
+  const drawn = createMemo<boolean>((before) => before || visible(), false);
   const [view, setView] = createSignal({ top: 0, height: 0 });
   const [focus, setFocus] = createSignal<{ index: number; key: unknown }>();
   const positions = createMemo(() => {
@@ -185,15 +190,24 @@ export const useVirtualRows = (options: {
   const [snapshot, setSnapshot] = createSignal<VirtualItem[]>([]);
   const [restore, setRestore] = createSignal<{ offset: number; count: number }>();
   const enabled = () => options.enabled?.() !== false;
+  /** Where each item starts in the list, by the very heights the engine lays it out with. */
+  const starts = createMemo(() => {
+    const out: number[] = [];
+    let start = 0;
+    for (let index = 0; index < options.count(); index++) {
+      out.push(start);
+      start += options.height(index);
+    }
+    return out;
+  });
   // Only group positions, not row nodes or cell JSX, are retained outside ui-sdk's window.
   const groups = createMemo(() => {
     const heads: { index: number; start: number }[] = [];
-    if (!enabled() || !options.sticky) return heads;
-    let start = 0;
-    for (let index = 0; index < options.count(); index++) {
-      if (options.sticky(index)) heads.push({ index, start });
-      start += options.height(index);
-    }
+    const head = options.sticky;
+    if (!enabled() || !head) return heads;
+    starts().forEach((start, index) => {
+      if (head(index)) heads.push({ index, start });
+    });
     return heads;
   });
   const sticky = createMemo(() => {
@@ -253,8 +267,10 @@ export const useVirtualRows = (options: {
   let retainedFocus: HTMLElement | undefined;
   let retainedOffset: number | undefined;
   const sync = () => {
-    if (!core) return;
     const root = options.root();
+    // out of sight the list keeps the window it was last seen with; asked of the page, since the list learns that it
+    // went out of sight only when it places itself, a frame later, and a scroll in between must not move it
+    if (!core || !root || root.getClientRects().length === 0) return;
     const active = document.activeElement;
     if (active instanceof HTMLElement && root?.contains(active)) retainedFocus = active;
     if (!recycling) retainedOffset = scroller?.scrollTop;
@@ -284,7 +300,7 @@ export const useVirtualRows = (options: {
     if (!enabled() || !mounted()) return Array.from({ length: options.count() }, (_, index) => index);
     // A shrinking query/tree updates its rows before the SDK refresh effect. Never expose stale tail indices.
     const count = options.count();
-    if (!visible()) return [];
+    if (!visible() && !drawn()) return [];
     const indices = snapshot()
       .filter((item) => item.index < count)
       .map((item) => item.index);
@@ -304,16 +320,80 @@ export const useVirtualRows = (options: {
     return result;
   });
   const tail = () => {
-    if (!enabled() || !mounted() || !visible()) return 0;
+    if (!enabled() || !mounted() || !(visible() || drawn())) return 0;
     const last = snapshot().findLast((item) => item.index < options.count());
     const reserve = restore() ? restore()!.offset + view().height : 0;
     return Math.max(total(), reserve) - (last ? last.start + last.size : 0);
   };
+  /**
+   * The rows that hold the place someone works on when rows come or go above it, as List does: the focused row in
+   * view, else the first row whose top is in view; if it goes itself, the row after it takes its place, else the row
+   * before it keeps its own. Each by its key and where it started. At the list's top nothing is held, so a new row
+   * shows up there.
+   */
+  // Held on scroll and on focus, never in an effect: one that ran after rows changed but before the place is kept
+  // would hold the moved row where it stands now.
+  let held: { key: unknown; start: number }[] = [];
+  const inSight = () => (options.root()?.getClientRects().length ?? 0) > 0;
+  const hold = (offset = scroller?.scrollTop) =>
+    untrack(() => {
+      held = [];
+      if (!options.key || offset === undefined || !scroller || !inSight()) return;
+      const top = offset - origin;
+      if (top <= 0) return;
+      const at = starts();
+      const row = (index: number) => index >= 0 && index < at.length && !options.sticky?.(index);
+      const focused = focusIndex();
+      let index: number;
+      if (
+        focused !== undefined &&
+        row(focused) &&
+        at[focused]! + options.height(focused) > top &&
+        at[focused]! < top + scroller.clientHeight
+      )
+        index = focused;
+      else {
+        let low = 0;
+        let high = at.length;
+        while (low < high) {
+          const mid = (low + high) >>> 1;
+          if (at[mid]! < top) low = mid + 1;
+          else high = mid;
+        }
+        for (index = low; index < at.length && !row(index); index++);
+        if (index >= at.length) return;
+      }
+      let next = index + 1;
+      while (next < at.length && !row(next)) next++;
+      let previous = index - 1;
+      while (previous >= 0 && !row(previous)) previous--;
+      held = [{ key: options.key(index), start: at[index]! }];
+      if (next < at.length) held.push({ key: options.key(next), start: at[index]! });
+      if (previous >= 0) held.push({ key: options.key(previous), start: at[previous]! });
+    });
+  /**
+   * After rows came or went: the offset that leaves the held row where it was, by how far it moved in the list (so a
+   * scroll since it was held stays), or nothing when it stands where it stood.
+   */
+  const keep = () =>
+    untrack(() => {
+      // a list out of sight holds nothing: its scroller may show other content now, such as a record's details
+      if (!scroller || restore() || !inSight()) return;
+      for (const place of held) {
+        const index = positions().get(place.key);
+        if (index === undefined) continue;
+        const moved = starts()[index]! - place.start;
+        return moved ? scroller.scrollTop + moved : undefined;
+      }
+    });
   const read = () => {
     frame = 0;
-    if (!scroller) return;
+    // out of sight the scroller shows other content: its offset is not the list's place
+    const root = options.root();
+    if (!scroller || !root || root.getClientRects().length === 0) return;
     setView({ top: Math.max(0, scroller.scrollTop - origin), height: scroller.clientHeight });
     saved = { offset: scroller.scrollTop, count: options.count() };
+    hold();
     sync();
   };
   const schedule = () => {
@@ -382,6 +462,7 @@ export const useVirtualRows = (options: {
       const place = () => {
         const shown = root.getClientRects().length > 0;
         setVisible(shown);
+        if (!shown) held = [];
         if (!shown || !scroller) return;
         options.measure?.();
         origin =
@@ -411,14 +492,19 @@ export const useVirtualRows = (options: {
       window.addEventListener("pagehide", save);
       window.addEventListener("resize", measure);
       document.addEventListener("click", save, true);
-      // Connecting observes the new scroller. Begun inside a delivery, a scroller above the delivered boxes stays
-      // undelivered ("ResizeObserver loop completed with undelivered notifications"), so it waits for the next frame.
-      // Until then the window, the saved offset and a pending restore stay as they are: nothing reads the old scroller.
-      let reconnect = 0;
+      // A resize places the list in the next frame, never inside the observer's delivery: placing draws rows (a list
+      // that shows again draws all of its window) and connecting observes a new scroller, and either begun inside a
+      // delivery grows or adds boxes above the delivered ones, which then stay undelivered ("ResizeObserver loop
+      // completed with undelivered notifications"). Until then the window, the saved offset and a pending restore stay
+      // as they are. A list that shows again stands there already with the window it kept; when it comes back to the
+      // place stored under its name (a record's tab back to its list), the scroller goes there in this delivery: an
+      // offset moves no box, and it is the offset that window was drawn for.
+      let placing = 0;
       const observer = new ResizeObserver(() => {
-        if (chooseScroller() === scroller) return place();
-        cancelAnimationFrame(reconnect);
-        reconnect = requestAnimationFrame(measure);
+        const back = restore();
+        if (back && scroller && !visible() && root.getClientRects().length > 0) scroller.scrollTop = back.offset;
+        cancelAnimationFrame(placing);
+        placing = requestAnimationFrame(measure);
       });
       // Observe ancestors too: opening a contextual panel can change the owning scrollport without changing row height.
       for (let element: HTMLElement | null = root; element; element = element.parentElement) observer.observe(element);
@@ -438,6 +524,7 @@ export const useVirtualRows = (options: {
         if (!row) return setFocus(undefined);
         const index = Number(row.dataset.virtualIndex);
         setFocus({ index, key: options.key?.(index) });
+        hold();
       };
       const focusOut = (event: FocusEvent) => {
         if (recycling || owner(event.relatedTarget)) return;
@@ -446,7 +533,9 @@ export const useVirtualRows = (options: {
         if (!event.relatedTarget && event.target instanceof Element && !root.contains(event.target) && owner(event.target)) return;
         // A keyed move can blur a still-mounted control. Let its owner restore it before dropping the focus pin.
         queueMicrotask(() => {
-          if (!owner(document.activeElement)) setFocus(undefined);
+          if (owner(document.activeElement)) return;
+          setFocus(undefined);
+          hold();
         });
       };
       // on the document: the focus in a row's popup at the page's end is outside the list
@@ -460,7 +549,7 @@ export const useVirtualRows = (options: {
         setVisible(false);
         save();
         if (frame) cancelAnimationFrame(frame);
-        cancelAnimationFrame(reconnect);
+        cancelAnimationFrame(placing);
         observer.disconnect();
         disconnect?.();
         stop?.();
@@ -479,17 +568,54 @@ export const useVirtualRows = (options: {
   createEffect(() => {
     if (!mounted() || !enabled()) return;
     // Data/row shape changes invalidate the core geometry; scroll/focus changes do not.
-    for (let index = 0; index < options.count(); index++) options.height(index);
+    starts();
     options.endHeight?.();
     untrack(() => {
+      const offset = keep();
+      // the spacers grow only with the next window, so the browser may clamp the offset until then; sync's restore
+      // sets it again once the window stands
+      if (scroller && offset !== undefined) scroller.scrollTop = offset;
       core?.refresh();
       sync();
+      if (offset !== undefined) retainedOffset = offset;
+      hold(offset);
     });
   });
   createEffect(() => {
     focusIndex();
     sticky();
     if (mounted()) untrack(sync);
+  });
+  // Rows that change while the list is out of sight change the window it keeps: from the heights it knows, around the
+  // place it shows again at, bounded as the engine's own, so it shows again with rows that exist. Its own scroller shows
+  // other content then and is not read.
+  createEffect(() => {
+    if (!mounted() || !enabled() || visible() || !drawn()) return;
+    const count = options.count();
+    const top = untrack(() => Math.max(0, (restore()?.offset ?? origin + view().top) - origin));
+    const bottom = top + untrack(view).height;
+    const starts: number[] = [];
+    let from = -1;
+    let to = -1;
+    let at = 0;
+    for (let index = 0; index < count && (to < 0 || index <= to + VIRTUAL_OVERSCAN); index++) {
+      starts.push(at);
+      const size = options.height(index);
+      if (from < 0 && at + size > top) from = index;
+      at += size;
+      if (from >= 0 && to < 0 && at >= bottom) to = index;
+    }
+    if (from < 0) from = to = count - 1;
+    else if (to < 0) to = count - 1;
+    const kept = new Set<number>();
+    for (let index = Math.max(0, from - VIRTUAL_OVERSCAN); index <= Math.min(count - 1, to + VIRTUAL_OVERSCAN); index++) kept.add(index);
+    const head = untrack(sticky);
+    if (head !== undefined && head < starts.length) kept.add(head);
+    untrack(() =>
+      setSnapshot(
+        [...kept].sort((a, b) => a - b).map((index) => ({ index, key: String(index), start: starts[index]!, size: options.height(index) })),
+      ),
+    );
   });
   createEffect(() => {
     if (!mounted() || !visible()) return;

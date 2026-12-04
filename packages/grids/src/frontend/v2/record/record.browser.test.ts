@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Page, WebSocketRoute } from "playwright";
 import { browserName, launchHookMs, settled } from "../../../../../ui/test/browser";
 import type { GridsBase } from "../../../engine/base";
+import { applySchema } from "../../../engine/schema-change";
 import { fileOfRecord } from "../../../v2/files";
 import { memoryClaims, serveWerkstatt, werkstattEngine } from "../_fixtures/werkstatt-engine";
 import {
@@ -86,6 +87,92 @@ describe("Datensatz", () => {
         }
         expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         await shoot(tab, `record-worst-light-${view.name}`);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 120_000);
+
+  test("a reference with a long name keeps its face and its pencil on the name's first line; the name wraps between them", async () => {
+    const own = await werkstattEngine();
+    const anna = { id: "account:anna" };
+    // two references: the customer, and a second one to the customers' table
+    const schema = own.engine.schema;
+    await applySchema(
+      own.engine,
+      anna,
+      {
+        ...schema,
+        tables: schema.tables.map((t) =>
+          t.name === "rechnungen"
+            ? { ...t, fields: [...t.fields, { name: "empfaenger", label: "Empfänger", type: "reference" as const, table: "kunden" }] }
+            : t,
+        ),
+      },
+      { expectVersion: schema.version, backupName: "vor Empfänger" },
+    );
+    const invoice = own.ids.get("re-mia")!;
+    const customer = Number((await own.engine.get("rechnungen", invoice))!.kunde);
+    const other = (await own.engine.store.query("SELECT id FROM kunden ORDER BY id"))
+      .map((row) => Number(row.id))
+      .find((id) => id !== customer)!;
+    // a very long name, and one long word
+    await own.engine.update(anna, "kunden", customer, {
+      name: "Aleksandra Wiśniewska-Kowalczyk, Ersatzteilversorgung und Werkstattkoordination Nord",
+    });
+    await own.engine.update(anna, "kunden", other, { name: "Kraftfahrzeugersatzteilgroßhandelsgesellschaft" });
+    await own.engine.update(anna, "rechnungen", invoice, { empfaenger: other });
+    for (const view of [phone, { ...phone, width: 320, name: "320" }]) {
+      const { context, tab, errors } = await open(mia(own.ids), view, own.engine);
+      try {
+        await tab.locator("dd[data-gv-field=empfaenger] .gv-ref").waitFor();
+        await shoot(tab, `record-reference-long-light-${view.name}`);
+        for (const [field, label] of [
+          ["kunde", "Kunde"],
+          ["empfaenger", "Empfänger"],
+        ] as const) {
+          const value = tab.locator(`dd[data-gv-field=${field}]`);
+          const parts = await value.evaluate((dd, name) => {
+            const box = (element: Element | null) => {
+              const rect = element?.getBoundingClientRect();
+              return rect
+                ? { top: rect.top, middle: rect.top + rect.height / 2, left: rect.left, right: rect.right, height: rect.height }
+                : undefined;
+            };
+            const words = dd.querySelector(".gv-ref");
+            const range = document.createRange();
+            if (words) range.selectNodeContents(words);
+            const lines = [...range.getClientRects()];
+            const first = lines[0];
+            return {
+              face: box(dd.querySelector("[data-k2-part=Avatar]")),
+              words: box(words),
+              pencil: box(dd.querySelector(`[aria-label="${name} ändern"]`)),
+              firstLine: first ? first.top + first.height / 2 : undefined,
+              lines: new Set(lines.map((line) => Math.round(line.top))).size,
+              lineHeight: words ? getComputedStyle(words).lineHeight : "",
+              inside: dd.scrollWidth <= dd.clientWidth,
+              // a long word is split by the page's language first: German, with hyphens
+              lang: words?.closest("[lang]")?.getAttribute("lang") ?? "",
+              hyphens: words ? getComputedStyle(words).hyphens : "",
+            };
+          }, label);
+          expect(parts.lang).toStartWith("de");
+          expect(parts.hyphens).toBe("auto");
+          const { face, words: name, pencil, firstLine } = parts;
+          expect(face && name && pencil && firstLine !== undefined).toBe(true);
+          if (!face || !name || !pencil || firstLine === undefined) continue;
+          // one row: the face, the name, the pencil, in this order
+          expect(face.right <= name.left && name.right <= pencil.left).toBe(true);
+          // the face and the pencil stand on the name's first line, and the name wraps between them
+          expect(Math.abs(face.middle - firstLine)).toBeLessThanOrEqual(1);
+          expect(Math.abs(pencil.middle - firstLine)).toBeLessThanOrEqual(1);
+          expect(parts.lines).toBeGreaterThan(1);
+          expect(parts.inside).toBe(true);
+        }
+        expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        await expectClean(tab);
         expect(errors).toEqual([]);
       } finally {
         await context.close();
@@ -687,7 +774,8 @@ describe("Datensatz", () => {
         await settled(tab);
         await shoot(tab, `record-final-light-${view.name}`);
 
-        // a reversal is a new draft that names the invoice it cancels
+        // a reversal is a new draft that names the invoice it cancels. On the phone the name (the number and the
+        // customer) takes two lines, so the deed stands beside it
         await tab.getByRole("button", { name: "Stornieren" }).click();
         await tab.waitForURL((url) => !url.pathname.endsWith(`/${own.ids.get("re-mia")}`));
         await tab.getByText(next, { exact: true }).waitFor();

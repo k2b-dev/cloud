@@ -506,8 +506,8 @@ describe("grids schema migration", () => {
         // Durable History, independent document captures, frozen workflow query data, external Record identity, Form retry receipts, the evidence lifecycle
         // and transactional event-batch counts add explicit owners without replacing the lightweight live rows. The Grids
         // v2 directory adds its bases, grants and durable record-purge intents; transfers add owner dispatch, jobs and chunks.
-        // A v2 base's own data lives in rsql.
-        expect(row?.tableCount).toBe(64);
+        // Retention adds policies and preservation history. A v2 base's own data lives in rsql.
+        expect(row?.tableCount).toBe(66);
         const [purgeIntent] = await database<{ primaryKey: string; pending: string }[]>`SELECT
           (SELECT pg_get_constraintdef(oid) FROM pg_constraint
             WHERE conrelid='grids.v2_record_purges'::regclass AND contype='p') AS "primaryKey",
@@ -518,6 +518,10 @@ describe("grids schema migration", () => {
           FROM information_schema.tables WHERE table_schema='grids'
             AND table_name IN ('v2_transfer_owners','v2_transfers','v2_transfer_chunks') ORDER BY table_name`;
         expect(transfers.map((table) => table.tableName)).toEqual(["v2_transfer_chunks", "v2_transfer_owners", "v2_transfers"]);
+        const retention = await database<{ tableName: string }[]>`SELECT table_name AS "tableName"
+          FROM information_schema.tables WHERE table_schema='grids'
+            AND table_name IN ('v2_retention_policies','v2_preservation_holds') ORDER BY table_name`;
+        expect(retention.map((table) => table.tableName)).toEqual(["v2_preservation_holds", "v2_retention_policies"]);
         const historyTables = await database<Array<{ tableName: string }>>`
           SELECT table_name AS "tableName"
           FROM information_schema.tables

@@ -73,16 +73,14 @@ for (const width of [1440, 390])
         for (const offset of row.iconOffsets) expect(offset).toBeLessThanOrEqual(0.5);
       }
       expect(rows.map((row) => row.before)).toEqual(width === 390 ? [40, 44, 60] : [40, 44, 40]);
-      expect(
-        await page
-          .locator('.k2-table :is([data-baseline="number"], [data-baseline="code"])')
-          .evaluateAll((elements) => elements.every((element) => getComputedStyle(element).fontVariantNumeric === "tabular-nums")),
-      ).toBe(true);
-      // figures line up in the columns only; a row's words keep the font's proportional figures
+      // figures line up in the columns only (a table's column at the end, a row's end); a code in a text column and a
+      // row's words keep the font's proportional figures
       const figures = (selector: string) =>
         page
           .locator(selector)
           .evaluateAll((elements) => [...new Set(elements.map((element) => getComputedStyle(element).fontVariantNumeric))]);
+      expect(await figures('.k2-table [data-baseline="number"]')).toEqual(["tabular-nums"]);
+      expect(await figures('.k2-table [data-baseline="code"]')).toEqual(["normal"]);
       expect(await figures(".k2-list > .k2-row .k2-row-title")).toEqual(["normal"]);
       expect(await figures(".k2-list > .k2-row :is(.k2-row-time, .k2-row-end, .k2-row-marks)")).toEqual(["tabular-nums"]);
       expect(

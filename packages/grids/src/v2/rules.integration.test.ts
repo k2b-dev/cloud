@@ -5,7 +5,7 @@ import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
 import { clearIdentityKeyCachesForTest, createIdentityPublicRoutes } from "@k2b/cloud/services/identity";
 import { invalidateIdentityRuntimeConfig } from "@k2b/cloud/services/identity/runtime-config";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
-import type { Result } from "@k2b/stdlib";
+import { ok, type Result } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { generateSpecs } from "hono-openapi";
 import { z } from "zod";
@@ -24,6 +24,7 @@ import { createBase, deleteBase, openEngine } from "./bases";
 import { createRecord, getRecord, updateRecord } from "./records";
 import { fieldsOfTable } from "./schema-map";
 import { changeRules, previewRules, tableRules } from "./tables";
+import { installSchemaHoldGuard } from "./trash-contracts";
 
 const rulesTest = testFor("database", "nats", "valkey", "rsql");
 const must = <T>(result: Result<T>): T => {
@@ -209,6 +210,57 @@ describe("Grids v2 table rules", () => {
     expect(must(await getRecord(id, "entries", String(record.id), reader)).record).toEqual(record);
   });
 
+  rulesTest("rule services refuse reference sums and read-time fields with a visible field identifier", async () => {
+    const id = await base();
+    const engine = must(await openEngine(id));
+    await applySchema(
+      engine,
+      { id: "account:fixture" },
+      {
+        version: 2,
+        tables: [
+          ...engine.schema.tables,
+          {
+            ...entries,
+            name: "totals",
+            fields: [
+              ...entries.fields,
+              { name: "total", type: "refsum", table: "children", ref: "entry", of: "amount" },
+              { name: "twice", type: "decimal", scale: 0, formula: { op: "mul", args: [{ ref: "total" }, { const: "2" }] } },
+            ],
+          },
+          {
+            name: "children",
+            label: "Children",
+            fields: [
+              { name: "entry", type: "reference", table: "totals" },
+              { name: "amount", type: "integer" },
+            ],
+            rules: {},
+          },
+        ],
+      },
+      { expectVersion: 2, backupName: "computed" },
+    );
+    for (const field of ["total", "twice"]) {
+      const change: { version: number; rules: TableRules } = {
+        version: 3,
+        rules: {
+          checks: [{ name: "positive", message: "Positive total.", when: { op: "gt", args: [{ ref: field }, { const: "0" }] } }],
+        },
+      };
+      for (const result of [await previewRules(id, "totals", change, manager), await changeRules(id, "totals", change, manager)])
+        expect(result.ok ? result : result.error).toMatchObject({
+          code: "BAD_INPUT",
+          status: 400,
+          message: expect.stringContaining(field),
+        });
+    }
+    expect(must(await tableRules(id, "totals", reader))).toEqual({ id: "totals", schemaVersion: 3, rules: {} });
+    const record = must(await createRecord(id, "totals", { amount: 2 }, writer)).record;
+    expect(record).toMatchObject({ total: 0, twice: 0 });
+  });
+
   rulesTest("numbered legacy drafts appear in the rule preview, while record refusals retain field and row details", async () => {
     const id = await base();
     const table: Table = {
@@ -290,6 +342,8 @@ describe("Grids v2 table rules", () => {
         async ({ userId, readHeaders, writeHeaders }) => {
           clearProcessApplicationId();
           bindProcessApplicationId("grids");
+          // The field-reduction request below has an effective retention guard.
+          installSchemaHoldGuard(async () => ok());
           try {
             must(await grantBaseAccess({ baseId: id, principal: { type: "user", userId }, permission: "admin", caller: manager }));
             const call = (method: string, suffix: string, body?: unknown, headers = readHeaders) =>
@@ -354,6 +408,11 @@ describe("Grids v2 table rules", () => {
             await engine.store.transaction([
               { sql: "UPDATE grids_meta SET value = ? WHERE key = 'schema'", params: [JSON.stringify(stored)] },
             ]);
+            installSchemaHoldGuard();
+            const unguarded = await fieldsRequest(fields.slice(0, -1), 3);
+            expect(unguarded.status).toBe(503);
+            expect(await unguarded.json()).toMatchObject({ code: "PURGE_GUARD_UNAVAILABLE" });
+            installSchemaHoldGuard(async () => ok());
             const shrunk = await fieldsRequest(fields.slice(0, -1), 3);
             expect(shrunk.status).toBe(200);
             expect(z.object({ fields: z.array(z.unknown()) }).parse(await shrunk.json()).fields).toHaveLength(STORED_TABLE_FIELDS_MAX - 1);
@@ -368,6 +427,7 @@ describe("Grids v2 table rules", () => {
               await invalidateSettingsCache(["grids.v2_preview"]);
             }
           } finally {
+            installSchemaHoldGuard();
             clearProcessApplicationId();
             bindProcessApplicationId("core");
           }
