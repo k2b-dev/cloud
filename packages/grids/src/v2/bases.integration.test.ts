@@ -647,10 +647,20 @@ describe("Grids v2 base directory", () => {
   baseTest("an older backup reserves later IDs for caller transactions and concurrent record creation", async () => {
     const { id, must, version, engine, actor } = await restorable("Concurrent restored identities");
     created.push(id);
-    const old = await (await engine()).insert(actor, "kunden", { name: "Only in the later generation" });
-    must(await restoreBackup(id, { version, before: version }, anna.caller));
+    const previous = await engine();
+    const old = await previous.insert(actor, "kunden", { name: "Only in the later generation" });
+    let duringRestore = 0;
+    must(
+      await restoreBackup(id, { version, before: version }, anna.caller, {
+        drained: async () => {
+          duringRestore = await previous.insert(actor, "kunden", { name: "Written after pre-drain, before retirement" });
+        },
+      }),
+    );
+    expect(duringRestore).toBeGreaterThan(old);
     const next = await engine();
     expect(await next.get("kunden", old)).toBeNull();
+    expect(await next.get("kunden", duringRestore)).toBeNull();
     const stamps =
       "(SELECT now FROM grids_context), (SELECT actor FROM grids_context), (SELECT now FROM grids_context), (SELECT actor FROM grids_context)";
     const snapshot = () =>
@@ -678,11 +688,12 @@ describe("Grids v2 base directory", () => {
     for (const [index, { record }] of saved.entries()) {
       const recordId = record.id;
       if (typeof recordId !== "number") throw new Error("Record creation must return a numeric ID.");
-      expect(recordId).toBeGreaterThan(old);
+      expect(recordId).toBeGreaterThan(duringRestore);
       expect(must(await getRecord(id, "kunden", String(recordId), anna.caller)).record.name).toBe(values[index]);
       expect(await next.audit("kunden", recordId)).toHaveLength(1);
     }
     expect(await next.audit("kunden", old)).toEqual([]);
+    expect(await next.audit("kunden", duringRestore)).toEqual([]);
   });
 
   baseTest("a restored backup reserves identities of tables absent from that backup", async () => {

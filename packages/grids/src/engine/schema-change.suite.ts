@@ -686,6 +686,7 @@ export function schemaChangeSuite(host: Host) {
         expect(concurrent.toSorted()).toEqual([102, 103]);
         await next.tx(ben, [{ ...explicit, params: [104] }]);
         expect(await next.get("customer", 104)).toMatchObject({ name: "From Tx", created_by: ben.id });
+        expect(await next.audit("customer", 1)).toEqual([]);
         expect(await next.audit("customer", 100)).toEqual([]);
         expect(await code(next.tx(ben, [explicit]))).toBe("record_id");
         expect(await code(next.tx(ben, [{ ...explicit, params: [104] }]))).toBe("unique");
