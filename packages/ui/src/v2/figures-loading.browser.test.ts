@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { browserName, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-figures-loading.client";
 import { measureV2Layout } from "./testing";
@@ -228,22 +228,27 @@ for (const width of [320, 390])
     });
   }, 20_000);
 
-test("forced colours: each bar keeps its shape in the system's grey, and nothing moves", async () => {
-  await withPage(
-    1440,
-    false,
-    async (page) => {
-      const before = await read(page);
-      await page.evaluate(() => window.__k2SetLoading!(true));
-      await settled(page);
-      const during = await read(page);
-      expect(during.boxes).toEqual(before.boxes);
-      expect(during.bars).toHaveLength(7);
-      for (const bar of during.bars) {
-        expect(bar.drawn).toBe(true);
-        expect(bar.height).toBe(bar.line);
-      }
-    },
-    true,
-  );
-}, 20_000);
+// WebKit has no forced colours to emulate
+test.skipIf(browserName === "webkit")(
+  "forced colours: each bar keeps its shape in the system's grey, and nothing moves",
+  async () => {
+    await withPage(
+      1440,
+      false,
+      async (page) => {
+        const before = await read(page);
+        await page.evaluate(() => window.__k2SetLoading!(true));
+        await settled(page);
+        const during = await read(page);
+        expect(during.boxes).toEqual(before.boxes);
+        expect(during.bars).toHaveLength(7);
+        for (const bar of during.bars) {
+          expect(bar.drawn).toBe(true);
+          expect(bar.height).toBe(bar.line);
+        }
+      },
+      true,
+    );
+  },
+  20_000,
+);
