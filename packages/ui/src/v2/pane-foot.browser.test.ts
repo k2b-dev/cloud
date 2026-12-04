@@ -637,4 +637,20 @@ test("in development a second marked foot that shows is one console warning, and
     listAndDetail,
   );
   expect(listAndDetail.filter((text) => text.includes("footFixed"))).toEqual([]);
+  // round 4: a second marked foot in a hidden pane says nothing until the pane shows again, then once
+  const unhidden: string[] = [];
+  await open(
+    390,
+    { layout: "two" },
+    async (page) => {
+      await page.evaluate(() => document.querySelector('.k2-pane[aria-label="Ansprechpartner"]')!.toggleAttribute("hidden", true));
+      await page.evaluate(() => window.__foot.both(true));
+      await settled(page);
+      expect(unhidden.filter((text) => text.includes("footFixed"))).toEqual([]);
+      await page.evaluate(() => document.querySelector('.k2-pane[aria-label="Ansprechpartner"]')!.toggleAttribute("hidden", false));
+      await settled(page);
+      expect(unhidden.filter((text) => text.includes("footFixed"))).toHaveLength(1);
+    },
+    unhidden,
+  );
 });

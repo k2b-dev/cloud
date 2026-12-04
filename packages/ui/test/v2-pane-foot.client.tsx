@@ -45,6 +45,8 @@ declare global {
     __foot: {
       toast: () => void;
       tray: (on: boolean) => void;
+      /** marks the first form's foot of `two` too, or takes the mark away */
+      both: (on: boolean) => void;
       /** opens the detail of `toggle`, or shows the outer foot of `outerToggle` */
       detail: (on: boolean) => void;
       reverse: () => void;
@@ -77,7 +79,9 @@ render(() => {
   const [order, setOrder] = createSignal<readonly ("form" | "contact")[]>(["form", "contact"]);
   const [changes, setChanges] = createSignal(1);
   const [unsaved, setUnsaved] = createSignal(true);
+  const [both, setBoth] = createSignal(window.__footBoth === true);
   window.__foot = {
+    both: setBoth,
     toast: () => undefined,
     tray: setTray,
     detail: setDetail,
@@ -206,7 +210,7 @@ render(() => {
     if (layout === "two")
       return (
         <Pane.Split>
-          <Pane label="Neuer Lieferant" foot={foot()} footFixed={window.__footBoth}>
+          <Pane label="Neuer Lieferant" foot={foot()} footFixed={both()}>
             {form()}
           </Pane>
           <Pane label="Ansprechpartner" foot={foot("Kontakt speichern")} footFixed>

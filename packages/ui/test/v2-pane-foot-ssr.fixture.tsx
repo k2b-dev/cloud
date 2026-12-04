@@ -15,7 +15,8 @@ import { Band, Bar, Button, Field, Input, List, Pane, Row, Text, UnsavedBar, Wor
 //   phone hides the list, and the sheet in it);
 // - `twoSplits`: a pane without a foot that holds two splits one under the other, each with a form with a foot, the
 //   last marked;
-// - `side`: a list, its open detail and a side column, each with a marked foot (the phone shows the detail alone);
+// - `side`: a list, its open detail with a long form and a side column, each with a marked foot (the phone shows the
+//   detail alone, and its end clears the fixed foot);
 // - `unsaved`: one form with a marked foot whose pane has an UnsavedBar with one change.
 
 export type FootServerLayout =
@@ -194,6 +195,7 @@ const content = (layout: FootServerLayout): JSX.Element => {
         </Pane>
         <Pane detail label="Holzhandel Brandt" back={{ label: "Lieferanten", href: "#" }} foot={foot("Notiz speichern")} footFixed>
           {brandt()}
+          {form()}
         </Pane>
         <Pane side label="Verlauf" width={{ fixed: 320 }} foot={foot("Verlauf speichern")} footFixed>
           {list()}
