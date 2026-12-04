@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
+import postcss from "postcss";
 import { shippedV2Css } from "../../scripts/v2-island-css";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
@@ -257,9 +258,98 @@ for (const theme of ["light", "dark"] as const)
       });
   }, 60_000);
 
-// The shipped sheet (island wrappers, scripts/v2-island-css.ts): a bar whose root crosses an island wrapper still holds
-// its own controls.
+// The scope's boundary at any depth: a popover of a bar inside a popover of a bar is the popover's again, so its button
+// looks as one in a popover of the page does. And a control rule of the same weight later in the sheet (FilterBar's
+// "+", hovered) loses to the bar's, as the scope's proximity decides.
+for (const theme of ["light", "dark"] as const)
+  test(`1440 ${theme}: a popover two bars deep keeps the popover's colours, and a FilterBar "+" hovered on a bar takes the bar's`, async () => {
+    await open(1440, theme, "#0f766e", async (page) => {
+      await page.evaluate(() => {
+        const outer = document.querySelector<HTMLElement>('[aria-label="Werkzeuge"]')!;
+        outer.insertAdjacentHTML(
+          "afterbegin",
+          `<span class="k2-fbar-add"><button type="button" class="k2-btn" data-menu>Filter</button></span>
+           <div class="k2-pop" popover="manual" data-probe="one"><div class="k2-floatbar" role="toolbar" aria-label="Zweite">
+             <div class="k2-pop" popover="manual" data-probe="two"><button type="button" class="k2-btn">Tief</button></div>
+           </div></div>`,
+        );
+        document.body.insertAdjacentHTML(
+          "beforeend",
+          `<div class="k2-pop" popover="manual" data-probe="page"><button type="button" class="k2-btn">Seite</button></div>`,
+        );
+        for (const pop of document.querySelectorAll<HTMLElement>("[data-probe]")) pop.showPopover();
+      });
+      await settled(page);
+      const look = (name: string) =>
+        page.getByRole("button", { name, exact: true }).evaluate((button) => {
+          const style = getComputedStyle(button);
+          return [style.color, style.backgroundColor, style.borderColor, style.height];
+        });
+      expect({ theme, deep: await look("Tief") }).toEqual({ theme, deep: await look("Seite") });
+      const add = page.getByRole("button", { name: "Filter", exact: true });
+      await add.hover();
+      await settled(page);
+      const hovered = await add.evaluate((button) => {
+        const probe = document.createElement("span");
+        probe.style.backgroundColor = "var(--k2-bar-hover)";
+        button.closest(".k2-floatbar")!.append(probe);
+        const bar = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return { ground: getComputedStyle(button).backgroundColor === bar, words: getComputedStyle(button).color };
+      });
+      const ink = await page.evaluate(() => {
+        const probe = document.createElement("span");
+        probe.style.color = "var(--k2-bar-ink)";
+        document.querySelector('[aria-label="Werkzeuge"]')!.append(probe);
+        const value = getComputedStyle(probe).color;
+        probe.remove();
+        return value;
+      });
+      expect({ theme, ...hovered }).toEqual({ theme, ground: true, words: ink });
+    });
+  }, 60_000);
+
+// The shipped sheet (island wrappers, scripts/v2-island-css.ts) and a browser without `@scope` (Firefox before 146):
+// the bars' colours stand in their scopes, so without it every bar is the page's surface with the page's words, and
+// each word on it still reads; a bar whose root crosses an island wrapper still starts its scope.
 const shipped = shippedV2Css(css);
+const unscoped = (() => {
+  const root = postcss.parse(shipped);
+  root.walkAtRules("scope", (scope) => void scope.remove());
+  return root.toString();
+})();
+
+for (const theme of ["light", "dark"] as const)
+  test(`1440 ${theme}: without @scope every floating bar is the page's surface, its words and symbols readable`, async () => {
+    for (const app of ["#0f766e", "#eab308"])
+      await open(
+        1440,
+        theme,
+        app,
+        async (page) => {
+          for (const one of await read(page)) {
+            const surface = await page.evaluate(() => {
+              const probe = document.createElement("span");
+              probe.style.background = "var(--k2-surface)";
+              document.querySelector(".k2-ui")!.append(probe);
+              const value = getComputedStyle(probe).backgroundColor;
+              probe.remove();
+              return value;
+            });
+            expect({ app, theme, bar: one.bar, ground: one.look[0] }).toEqual({ app, theme, bar: one.bar, ground: surface });
+            expect({ app, theme, bar: one.bar, words: one.words >= 4.5, marks: one.marks >= 3, filled: (one.filled ?? 9) >= 4.5 }).toEqual({
+              app,
+              theme,
+              bar: one.bar,
+              words: true,
+              marks: true,
+              filled: true,
+            });
+          }
+        },
+        unscoped,
+      );
+  }, 60_000);
 
 // A browser with relative colours but without `sign()` (Chromium 119 to 137) passes no query of the app colour's block:
 // read here as a sheet whose query asks for a function no browser knows. Its bars keep C, with their light ink.
