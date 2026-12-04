@@ -107,6 +107,39 @@ hash refuse publication. Pass that same marker's `uploadId` to publication.
 A newly assigned record hash must have been uploaded
 by that caller in the current session or already be readable to that caller.
 
+## Upload through a capability
+
+`v2.file.upload` targets `grids.v2_base`. Its input names `table`, `field`
+and `file: { name?, mediaType, size }`; send the bytes through the returned
+write stream. Code passes a run-bound FileRef for `file` and receives the
+completed receipt after transfer. This does not accept arbitrary sandbox bytes.
+See [Binary streams](/en/docs/platform/capabilities#binary-streams).
+
+The Action uses the shared silent policy and requires an idempotency key.
+Preparation returns `{ uploadId, file: null }`; completed writes and status
+return `{ uploadId, file: { ref, name, type, size } }`. The name defaults to
+`file` when absent and follows the HTTP upload's cleanup and media-type rules.
+The file is uploaded for that caller, table and field. Assign `file.ref` in a
+record write within the normal 24-hour claim window. Uploading does not assign
+a file to a record or change its revision.
+
+Write is checked during preparation, review and every stream verb, including
+after receiving the body. `grids.max_file_size_mb` is checked at preparation
+and again before publication; lowering the setting can refuse an existing
+reservation with `FILE_TOO_LARGE`. The body must match its declared byte count.
+The static manifest uses the platform's safe-integer transport ceiling; the
+installation's setting remains the effective upload limit.
+
+Receipts and reservations expire after 24 hours. Retry the same metadata with
+the same idempotency key after a lost preparation response; query stream status
+after a lost write response. Concurrent writes serialize publication and return
+the committed receipt. Aborting a completed upload preserves its receipt.
+Cancellation stops further receiving and storage steps; it does not remove
+a file already published. A schema change or generation switch before publication
+returns `FILE_UPLOAD_CHANGED`; prepare a new upload. A generation switch also
+invalidates earlier stream receipts. While v2 is disabled or a base is trashed,
+the capability finds no base.
+
 ## Finalisation and immutable data
 
 Published content and metadata cannot be replaced under the same hash.

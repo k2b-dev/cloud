@@ -117,7 +117,7 @@ describe("Grids scheduled attachment cleanup", () => {
     try {
       const statements = await meter.during(() => sweepV2Files({ signal: new AbortController().signal, heartbeat: async () => {} }, now));
       expect(statements.filter((statement) => statement.includes("FROM grids.v2_bases"))).toHaveLength(3);
-      expect(statements).toHaveLength(3); // rotation anchor + empty upper range + wrapped page; no per-file/base reads
+      expect(statements).toHaveLength(4); // expired upload receipts + rotation anchor + two pages; no per-file/base reads
       let reads = 0;
       const turns: number[] = [];
       const measured: BaseStore = {
@@ -195,9 +195,9 @@ describe("Grids scheduled attachment cleanup", () => {
     try {
       const context = { signal: new AbortController().signal, heartbeat: async () => {} };
       const cold = await meter.during(() => sweepV2Files(context, now));
-      expect(cold).toHaveLength(4);
+      expect(cold).toHaveLength(5);
       expect(cold.filter((s) => s.includes("FROM rsql.namespaces"))).toHaveLength(1);
-      expect(await meter.during(() => sweepV2Files(context, now))).toHaveLength(3);
+      expect(await meter.during(() => sweepV2Files(context, now))).toHaveLength(4);
     } finally {
       await meter.close();
       await sql`DELETE FROM grids.v2_bases`;
