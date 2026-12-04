@@ -1776,7 +1776,9 @@ suite("mail provider lease fairness", () => {
         ).toEqual({ hydrated: true });
       });
       console.info("IMAP_HYDRATION_READABLE_STATEMENTS", count, statements.length);
-      expect(statements).toHaveLength(count === 1 ? 57 : 931);
+      // 11 fixed per turn + 26 per body (46 before bundled blob/projection writes).
+      // Includes transport fencing, individual commits, conversation state and live invalidation.
+      expect(statements).toHaveLength(11 + 26 * count);
     } finally {
       await meter.close();
     }

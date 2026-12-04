@@ -3460,65 +3460,72 @@ const stopJmapBatch = async (
 };
 
 /**
- * The pending bodies one JMAP batch takes, with the Email ID of one readable reference each.
- * Each hydration status costs one probe along
- * `message_contents_hydration_queue_idx` (its status predicate repeated), newest first and at most
- * `limit` long. A readable prefix costs about one batch; unreadable bodies before it must also
- * be inspected, so that case can read the entire pending backlog. The target message joins on
- * its own. Over that small set: the target first, fresh bodies before ones already tried,
- * newest first. Bodies already tried come only with `takesRetries`. Only folders the active
- * binding can read count, and a message in several folders appears once.
+ * Fill a JMAP source batch from the mailbox discovery window, never from an unbounded rights
+ * search. A direct body request has no saved window: take one batch-sized prefix per status
+ * before checking attempts and readability, and include the requested body independently.
+ * Older readable bodies remain reachable through the shared durable discovery cursor.
  */
 export const jmapHydrationCandidatesQuery = (
   db: typeof sql,
-  params: { mailboxId: string; remoteResourceId: string; bindingId: string; targetId: string; takesRetries: boolean; limit: number },
+  params: {
+    mailboxId: string;
+    remoteResourceId: string;
+    bindingId: string;
+    targetId: string;
+    takesRetries: boolean;
+    limit: number;
+    candidateIds?: string[];
+  },
 ) => {
-  const readableRef = () => db`
-    SELECT rmr.remote_id AS email_id
-    FROM mail.remote_message_refs rmr
-    JOIN mail.folders f
-      ON f.id = rmr.folder_id
-     AND f.remote_resource_id = ${params.remoteResourceId}::uuid
-     AND f.selected_for_sync = true
-     AND f.discovery_state = 'active'
-     AND f.sync_status <> 'excluded'
-    JOIN mail.binding_folder_refs bfr
-      ON bfr.folder_id = rmr.folder_id
-     AND bfr.binding_id = ${params.bindingId}::uuid
-     AND bfr.remote_folder_id IS NOT NULL
-     AND 'read' = ANY(bfr.effective_rights)
-    WHERE rmr.message_id = mc.id AND rmr.stale_at IS NULL AND rmr.remote_id IS NOT NULL
-    ORDER BY rmr.remote_id
-    LIMIT 1
-  `;
+  const columns = db`mc.id, mc.size_bytes, mc.hydration_attempt, mc.internal_date, mc.hydration_status`;
+  const statuses = [db`'envelope'`, db`'headers'`, db`'body'`, db`'failed'`];
+  const pending = params.candidateIds
+    ? db`SELECT ${columns} FROM mail.message_contents mc
+        WHERE mc.mailbox_id = ${params.mailboxId}::uuid AND mc.id = ANY(${toPgUuidArray(params.candidateIds)}::uuid[])`
+    : db`
+        SELECT prefix.* FROM (
+          ${statuses
+            .map(
+              (status) => db`(
+            SELECT ${columns} FROM mail.message_contents mc
+            WHERE mc.mailbox_id = ${params.mailboxId}::uuid
+              AND mc.hydration_status = ${status}
+              AND (mc.hydration_status IN ('envelope', 'headers', 'body') OR (mc.hydration_status = 'failed' AND mc.hydration_attempt < 5))
+            ORDER BY mc.internal_date DESC, mc.id LIMIT ${HYDRATION_BATCH_SIZE}
+          )`,
+            )
+            .reduce((left, right) => db`${left} UNION ALL ${right}`)}
+        ) prefix
+        ORDER BY prefix.internal_date DESC, prefix.id LIMIT ${HYDRATION_BATCH_SIZE}
+      `;
   return db<{ id: string; email_id: string; size_bytes: string | number }[]>`
-    SELECT candidate.id, candidate.email_id, candidate.size_bytes
-    FROM (
-      SELECT probe.id, probe.email_id, probe.size_bytes, probe.hydration_attempt, probe.internal_date
-      FROM unnest(ARRAY['envelope', 'headers', 'body', 'failed']::text[]) AS status(value)
-      CROSS JOIN LATERAL (
-        SELECT mc.id, ref.email_id, mc.size_bytes, mc.hydration_attempt, mc.internal_date
-        FROM mail.message_contents mc
-        CROSS JOIN LATERAL (${readableRef()}) ref
-        WHERE mc.mailbox_id = ${params.mailboxId}::uuid
-          AND mc.hydration_status = status.value
-          AND (mc.hydration_status IN ('envelope', 'headers', 'body') OR (mc.hydration_status = 'failed' AND mc.hydration_attempt < 5))
-          AND mc.hydration_attempt < 5
-          AND (mc.hydration_attempt = 0 OR ${params.takesRetries})
-        ORDER BY mc.internal_date DESC, mc.id
-        LIMIT ${params.limit}
-      ) probe
+    WITH pending AS MATERIALIZED (${pending}), candidates AS (
+      SELECT id, size_bytes, hydration_attempt, internal_date FROM pending
+      WHERE hydration_status IN ('envelope', 'headers', 'body', 'failed')
+        AND hydration_attempt < 5 AND (hydration_attempt = 0 OR ${params.takesRetries})
       UNION
-      SELECT mc.id, ref.email_id, mc.size_bytes, mc.hydration_attempt, mc.internal_date
+      SELECT mc.id, mc.size_bytes, mc.hydration_attempt, mc.internal_date
       FROM mail.message_contents mc
-      CROSS JOIN LATERAL (${readableRef()}) ref
       WHERE mc.id = ${params.targetId}::uuid
         AND mc.mailbox_id = ${params.mailboxId}::uuid
-        AND mc.hydration_status <> 'complete'
-        AND mc.hydration_attempt < 5
+        AND mc.hydration_status <> 'complete' AND mc.hydration_attempt < 5
         AND (mc.hydration_status <> 'hydrating' OR mc.hydration_claimed_at < now() - interval '15 minutes')
-    ) candidate
-    ORDER BY (candidate.id = ${params.targetId}::uuid) DESC, candidate.hydration_attempt > 0, candidate.internal_date DESC, candidate.id DESC
+    )
+    SELECT mc.id, ref.email_id, mc.size_bytes
+    FROM candidates mc
+    CROSS JOIN LATERAL (
+      SELECT rmr.remote_id AS email_id
+      FROM mail.remote_message_refs rmr
+      JOIN mail.folders f ON f.id = rmr.folder_id
+        AND f.remote_resource_id = ${params.remoteResourceId}::uuid
+        AND f.selected_for_sync = true AND f.discovery_state = 'active' AND f.sync_status <> 'excluded'
+      JOIN mail.binding_folder_refs bfr ON bfr.folder_id = rmr.folder_id
+        AND bfr.binding_id = ${params.bindingId}::uuid
+        AND bfr.remote_folder_id IS NOT NULL AND 'read' = ANY(bfr.effective_rights)
+      WHERE rmr.message_id = mc.id AND rmr.stale_at IS NULL AND rmr.remote_id IS NOT NULL
+      ORDER BY rmr.remote_id LIMIT 1
+    ) ref
+    ORDER BY (mc.id = ${params.targetId}::uuid) DESC, mc.hydration_attempt > 0, mc.internal_date DESC, mc.id DESC
     LIMIT ${params.limit}
   `;
 };
@@ -3534,6 +3541,7 @@ export const jmapHydrationCandidatesQuery = (
 const hydrateJmapSourceBatch = async (params: {
   input: HydrationInput;
   message: HydrationTarget;
+  candidateIds?: string[];
   turn: Parameters<typeof providerLeaseWaitedFor>[0];
   signal: AbortSignal;
   assertJobLeaseActive: () => Promise<void>;
@@ -3573,6 +3581,7 @@ const hydrateJmapSourceBatch = async (params: {
     remoteResourceId: message.remote_resource_id,
     bindingId: access.bindingId,
     targetId: message.id,
+    candidateIds: params.candidateIds,
     // A mailbox job's batch led by a fresh body takes only fresh ones, as for IMAP.
     takesRetries: "messageId" in params.input || message.hydration_attempt > 0,
     limit: HYDRATION_BATCH_SIZE,
@@ -3840,6 +3849,7 @@ export const hydrateMessageBatch = async (
               return hydrateJmapSourceBatch({
                 input: ctx.input,
                 message,
+                candidateIds: "mailboxId" in ctx.input ? window.map((row) => row.id) : undefined,
                 turn,
                 signal,
                 assertJobLeaseActive,
