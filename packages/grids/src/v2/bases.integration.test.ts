@@ -224,7 +224,7 @@ describe("Grids v2 base directory", () => {
     await expect(GridsBase.open(store, frozenClock())).rejects.toMatchObject({ code: "trashed" });
   });
 
-  baseTest("FTS storage protection starts at creation; backups keep it and imports refuse unknown history", async () => {
+  baseTest("FTS storage protection starts at creation; backups and imported search indexes finish storage cleanup", async () => {
     const created = await createBase({ name: "FTS storage protection" }, anna.caller);
     if (!created.ok) throw new Error(created.error.message);
     const id = created.data.id;
@@ -236,11 +236,21 @@ describe("Grids v2 base directory", () => {
         engineAnna,
         {
           version: base.schema.version,
-          tables: [{ name: "notes", label: "Notes", fields: [{ name: "text", type: "text" }], rules: { search: ["text"] } }],
+          tables: [
+            {
+              name: "notes",
+              label: "Notes",
+              fields: [
+                { name: "text", type: "text" },
+                { name: "items", type: "list", maxItems: 10, fields: [{ name: "label", type: "text" }], search: ["label"] },
+              ],
+              rules: { search: ["text"] },
+            },
+          ],
         },
         { expectVersion: base.schema.version, backupName: "setup" },
       );
-      const record = await base.insert(engineAnna, "notes", { text: "old search value" });
+      const record = await base.insert(engineAnna, "notes", { text: "old search value", items: [{ label: "listword" }] });
       await base.update(engineAnna, "notes", record, { text: "current search value" });
       expect(await base.store.query("SELECT rowid FROM notes_search WHERE notes_search MATCH ?", ["current"])).toEqual([{ rowid: record }]);
       await host.finishErasure(id, AbortSignal.timeout(5000));
@@ -256,9 +266,22 @@ describe("Grids v2 base directory", () => {
       const next = await host.nextGeneration(id, attemptObject(id, 1, "fts-protected"));
       await host.finishErasure(next, AbortSignal.timeout(5000));
       const imported = `${id}:g2.fts-import`;
-      await host.importFile(imported, await base.store.exportFile());
-      await expect(host.finishErasure(imported, AbortSignal.timeout(5000))).rejects.toMatchObject({ code: "fts_residue" });
-      expect((await GridsBase.open(await host.open(imported), frozenClock())).schema.tables[0]?.name).toBe("notes");
+      const store = await host.importFile(imported, await base.store.exportFile());
+      await host.finishErasure(imported, AbortSignal.timeout(5000));
+      const copy = await GridsBase.open(store, frozenClock());
+      expect(copy.schema).toEqual(base.schema);
+      expect(await copy.get("notes", record)).toEqual(await base.get("notes", record));
+      expect(await copy.audit("notes", record)).toEqual(await base.audit("notes", record));
+      expect(await store.query("SELECT * FROM grids_table_lifetimes")).toEqual(
+        await base.store.query("SELECT * FROM grids_table_lifetimes"),
+      );
+      for (const word of ["current", "listword"])
+        expect(await store.query("SELECT rowid FROM notes_search WHERE notes_search MATCH ?", [word])).toEqual([{ rowid: record }]);
+      await copy.update(engineAnna, "notes", record, { text: "changed after import" });
+      expect(await store.query("SELECT rowid FROM notes_search WHERE notes_search MATCH ?", ["changed"])).toEqual([{ rowid: record }]);
+      await host.finishErasure(imported, AbortSignal.timeout(5000));
+      expect((await base.get("notes", record))?.text).toBe("current search value");
+      expect(await backup.query("SELECT text FROM notes")).toEqual([{ text: "current search value" }]);
       await expect(host.finishErasure(id, AbortSignal.abort())).rejects.toMatchObject({ code: "unavailable" });
       const old = await connectRsql(GRIDS_RSQL_BUDGETS).database(`${id}:legacy`);
       expect((await old.create(1048576, 30000, { ftsSecureDelete: false })).ok).toBe(true);
@@ -270,6 +293,65 @@ describe("Grids v2 base directory", () => {
       await host.remove(id);
     }
   });
+
+  baseTest(
+    "imported search rebuilds stay inside the 100-statement limit and complete without search tables too",
+    async () => {
+      const id = testUuid();
+      const imported = `${id}:g0.import`;
+      const host = new PlatformHost(async () => 16 * 1024 ** 2);
+      const schema: BaseSchema = {
+        version: 1,
+        tables: [
+          ...Array.from({ length: 12 }, (_, n) => ({
+            name: `search${n}`,
+            label: `Search ${n}`,
+            fields: [{ name: "text", type: "text" as const }],
+            rules: { search: ["text"] },
+          })),
+          { name: "plain", label: "Plain", fields: [{ name: "text", type: "text" }], rules: {} },
+        ],
+      };
+      const turns: number[] = [];
+      const open = host.open.bind(host);
+      const observe = spyOn(host, "open").mockImplementation(async (name, signal) => {
+        const store = await open(name, signal);
+        if (name === imported) {
+          const transaction = store.transaction.bind(store);
+          store.transaction = (statements) => {
+            turns.push(statements.length);
+            return transaction(statements);
+          };
+        }
+        return store;
+      });
+      const completion = spyOn(host, "finishErasure");
+      try {
+        const base = await GridsBase.create(host, id, schema, frozenClock());
+        for (const table of ["search0", "search11", "plain"]) await base.insert(engineAnna, table, { text: "preserved" });
+        const store = await host.importFile(imported, await base.store.exportFile());
+        expect(turns).toEqual([99, 9, 1]); // 11 × (3 trigger drops, DROP/CREATE, 3 trigger creates, refill), one more index, then the stamp.
+        expect(completion).toHaveBeenCalledTimes(1);
+        const copy = await GridsBase.open(store, frozenClock());
+        for (const table of ["search0", "search11"]) {
+          expect(await store.query(`SELECT rowid FROM "${table}_search" WHERE "${table}_search" MATCH ?`, ["preserved"])).toEqual([
+            { rowid: 1 },
+          ]);
+          expect(await copy.get(table, 1)).toEqual(await base.get(table, 1));
+        }
+        expect(await copy.get("plain", 1)).toEqual(await base.get("plain", 1));
+        const empty = await GridsBase.create(host, `${id}:empty`, { version: 1, tables: [] }, frozenClock());
+        const noSearch = await host.importFile(`${id}:empty-import`, await empty.store.exportFile());
+        expect((await GridsBase.open(noSearch, frozenClock())).schema.tables).toEqual([]);
+        expect(completion).toHaveBeenCalledTimes(2);
+      } finally {
+        observe.mockRestore();
+        completion.mockRestore();
+        await host.remove(id);
+      }
+    },
+    60_000,
+  );
 
   baseTest("backup copies: every one is known, cleanups converge to one, and a lost reply after the commit is no failure", async () => {
     const created = await createBase({ name: "Sicherung" }, anna.caller);

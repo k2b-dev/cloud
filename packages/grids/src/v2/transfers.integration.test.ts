@@ -511,6 +511,33 @@ describe("Grids v2 transfers", () => {
     }
   });
 
+  transferTest("storage completion refusal keeps an imported candidate private and retry rebuilds it", async () => {
+    const source = await fixture();
+    const imported = await beginImport(await source.base.store.exportFile());
+    const completion = spyOn(PlatformHost.prototype, "finishErasure").mockRejectedValue(
+      new GridsDbError("Storage completion refused", "fts_residue"),
+    );
+    try {
+      await runTransfer(imported.id, 1, context());
+      expect(completion).toHaveBeenCalledTimes(1);
+      const row = await loadTransfer(imported.id);
+      expect(row).toMatchObject({ status: "failed", error: "fts_residue", stage: "install" });
+      expect(await sql`SELECT id FROM grids.v2_bases WHERE id = ${row!.target_base_id}::uuid`).toHaveLength(0);
+      expect((await getTransfer(imported.id, caller)).ok).toBe(true);
+      expect((await retryTransfer(imported.id, caller)).ok).toBe(true);
+    } finally {
+      completion.mockRestore();
+    }
+    await runTransfer(imported.id, 2, context());
+    const ready = await getTransfer(imported.id, caller);
+    if (!ready.ok || !ready.data.baseId) throw new Error(JSON.stringify(ready));
+    created.push(ready.data.baseId);
+    expect(ready.data.status).toBe("ready");
+    const copy = await openBase(ready.data.baseId, caller, "read");
+    if (!copy.ok) throw new Error(copy.error.message);
+    expect(await copy.data.store.query("SELECT rowid FROM sale_search WHERE sale_search MATCH ?", ["sound"])).toEqual([{ rowid: 1 }]);
+  });
+
   transferTest("cancellation at the publication checkpoint fences the import; retry publishes once", async () => {
     const source = await fixture();
     const imported = await beginImport(await source.base.store.exportFile());
@@ -532,7 +559,13 @@ describe("Grids v2 transfers", () => {
     expect(retried.data.attempt).toBe(2);
     await runTransfer(imported.id, 1, context());
     expect((await loadTransfer(imported.id))?.status).toBe("queued");
-    await runTransfer(imported.id, 2, context());
+    const completion = spyOn(PlatformHost.prototype, "finishErasure");
+    try {
+      await runTransfer(imported.id, 2, context());
+      expect(completion).toHaveBeenCalledTimes(1);
+    } finally {
+      completion.mockRestore();
+    }
     const ready = await getTransfer(imported.id, caller);
     expect(ready.ok && ready.data.status).toBe("ready");
     if (ready.ok && ready.data.baseId) created.push(ready.data.baseId);

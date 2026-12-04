@@ -1,5 +1,7 @@
 import { connectRsql, RsqlCapabilityError, RsqlTransportError } from "@k2b/cloud/services/rsql";
+import { searchDdl, searchExpr, searchTriggers } from "../engine/ddl";
 import { unwrap } from "../engine/rsql-store";
+import { parseSchema } from "../engine/schema";
 import { currentBackup } from "../engine/schema-change";
 import { type BaseStore, GRIDS_QUERY_BYTES, GridsDbError, type Host, type Result, type Statement } from "../engine/store";
 import { tableLifetimes } from "../engine/table-lifetimes";
@@ -10,6 +12,9 @@ import type { ContentObjectPage } from "./trash-contracts";
  * (30 s), a response is at most rsql's own payload ceiling (1 MiB), and an export gets the time Code's exports get.
  */
 export const GRIDS_RSQL_BUDGETS = { statementMs: 30_000, resultBytes: GRIDS_QUERY_BYTES, exportMs: 120_000 } as const;
+
+// rsql's transaction route accepts at most 100 statements, including DDL and trigger changes.
+const RSQL_TRANSACTION_STATEMENTS = 100;
 
 type Database = Awaited<ReturnType<ReturnType<typeof connectRsql>["database"]>>;
 
@@ -128,12 +133,55 @@ export class PlatformHost implements Host {
       await transport(async () =>
         unwrap(await db.configure(await this.bytes(), GRIDS_RSQL_BUDGETS.statementMs, { ftsSecureDelete: true }), "import"),
       );
-      await (await this.open(id)).transaction([
+      // Rebuild only derived indexes on the unpublished copy. Imported FTS segments have unknown provenance,
+      // even in our own exports; a fresh index is protected from its first write. Never edit rsql's residue markers.
+      const deadline = AbortSignal.timeout(GRIDS_RSQL_BUDGETS.exportMs);
+      const signal = this.signal ? AbortSignal.any([this.signal, deadline]) : deadline;
+      const store = await this.open(id, signal);
+      const [row] = await store.query("SELECT value FROM grids_meta WHERE key = 'schema'");
+      if (typeof row?.value !== "string") throw new GridsDbError("the imported schema is missing", "import");
+      let metadata: unknown;
+      try {
+        metadata = JSON.parse(row.value);
+      } catch {
+        throw new GridsDbError("the imported schema is unreadable", "import");
+      }
+      const schema = parseSchema(metadata);
+      const groups: Statement[][] = schema.tables.flatMap((table) => {
+        const ddl = searchDdl(table);
+        const expression = searchExpr(table);
+        if (!ddl || !expression) return [];
+        // parseSchema validates table identifiers before they reach generated SQL.
+        const index = `"${table.name}_search"`;
+        const triggers = searchTriggers(table);
+        // rsql validates the schema after every DDL statement, including DROP TABLE. Remove dependent triggers
+        // first, then restore them in the same transaction so every intermediate schema is valid.
+        return [
+          [
+            ...triggers.map((trigger) => ({ sql: `DROP TRIGGER "${trigger.name}"` })),
+            { sql: `DROP TABLE ${index}` },
+            { sql: ddl },
+            ...triggers.map(({ sql }) => ({ sql })),
+            { sql: `INSERT INTO ${index}(rowid, body) SELECT r.id, ${expression("r")} FROM "${table.name}" r` },
+          ],
+        ];
+      });
+      let batch: Statement[] = [];
+      for (const group of groups) {
+        if (batch.length + group.length > RSQL_TRANSACTION_STATEMENTS) {
+          await store.transaction(batch);
+          batch = [];
+        }
+        batch.push(...group);
+      }
+      if (batch.length) await store.transaction(batch);
+      await store.transaction([
         {
           sql: "INSERT INTO grids_meta (key, value) VALUES ('snapshot_at', ?), ('snapshot_of', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
           params: [new Date().toISOString(), id],
         },
       ]);
+      await this.finishErasure(id, signal);
       return this.open(id);
     } finally {
       if (!body.locked) await body.cancel().catch(() => {});
@@ -153,7 +201,10 @@ export class PlatformHost implements Host {
     return all;
   }
 
-  /** After an authorized erasure committed, finish storage overwriting under the caller's base lock and deadline. */
+  /**
+   * Finish committed storage cleanup under the authorized erasure's base lock, or on an unpublished import copy
+   * owned by its transfer. The caller supplies the deadline; this method grants no erasure authority.
+   */
   async finishErasure(id: string, deadline: AbortSignal): Promise<void> {
     const signal = this.signal ? AbortSignal.any([this.signal, deadline]) : deadline;
     const db = await this.database(id, signal);

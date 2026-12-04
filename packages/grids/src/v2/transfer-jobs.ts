@@ -212,6 +212,7 @@ async function importTransfer(row: TransferRow, token: string, signal: AbortSign
   if (row.stage === "publish" && row.candidate) {
     await checkpoint("publish");
     await verify(await GridsBase.open(await host.open(row.candidate), () => row.created_at.toISOString()));
+    await host.finishErasure(row.candidate, signal);
     await checkpoint();
     await publishImportedBase(row, token);
     return;

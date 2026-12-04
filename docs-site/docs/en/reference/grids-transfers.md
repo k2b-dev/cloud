@@ -5,7 +5,7 @@ section: Reference
 order: 545
 description: Export SQLite snapshots and resume checked imports through durable Grids v2 jobs.
 tags: [grids, sqlite, import, export]
-updated: 2026-12-03
+updated: 2026-12-04
 ---
 
 # Grids v2 transfers
@@ -63,6 +63,22 @@ inconsistent sums, and rebuild search indexes. No new base appears in the
 directory until all checks pass. The new base grants its requester Admin
 access. Imported history remains history; it does not replay old change
 events in the destination installation.
+
+Before publication, Grids also recreates the imported search indexes on the
+private RSQL copy with FTS storage protection enabled, then requires RSQL's
+storage cleanup to succeed. Direct text and searchable list fields keep their
+search results. Records, attachments, audit images and table identities are
+preserved. A refused cleanup leaves the import private and offers retry; it
+does not publish a partially installed base. Resuming publication checks the
+storage cleanup again.
+
+Each index and its three search triggers are recreated and refilled atomically.
+A turn contains at most 11 indexes (99 statements), derived from RSQL's 100-statement transaction
+limit. Refills run inside SQLite without loading records into the application.
+Rebuilding and cleanup share the existing two-minute export budget and the
+import job's cancellation signal; individual statements retain their 30-second
+deadline. This step adds index-writing work to import. It does not erase retained
+audit images or authorize retention destruction.
 
 Unreadable metadata and malformed schema JSON report `import`; they never
 create a destination base. A readable schema that fails Grids schema validation
