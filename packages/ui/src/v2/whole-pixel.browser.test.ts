@@ -89,8 +89,8 @@ for (const deviceScaleFactor of [1, 2])
             : `<div data-probe="${control.probe}" data-paint style="${frame}; ${control.style}"></div>`,
         )
         .join("");
-      // a moved box that paints nothing, with a transition of its own written as one longhand
-      const blank = `<div data-probe="blank" style="position: absolute; left: 200px; top: 20px; width: 20px; height: 20px; translate: 0.5px; transition-duration: 200ms"></div>`;
+      // a moved box that paints nothing, with a transition of its own written as one longhand, and moved words alone
+      const blank = `<div data-probe="blank" style="position: absolute; left: 200px; top: 20px; width: 20px; height: 20px; translate: 0.5px; transition-duration: 200ms"></div><span data-probe="words" style="position: absolute; left: 200px; top: 60px; translate: -50%">1.</span>`;
       await page.setContent(
         `<!doctype html><html><head><style>${css}</style><style>html, body { margin: 0; background: #fff; }</style></head><body class="k2-ui">${boxes}${blank}</body></html>`,
       );
@@ -103,7 +103,7 @@ for (const deviceScaleFactor of [1, 2])
       const named: string[] = controls
         .map((control) => control.probe)
         .filter((probe) => pixel.some((line) => line.includes(`[data-probe="${probe}"]`)));
-      expect(pixel.some((line) => line.includes('"blank"'))).toBe(false);
+      expect(pixel.filter((line) => line.includes('"blank"') || line.includes('"words"'))).toEqual([]);
       const png = (await page.screenshot({ scale: "device" })).toString("base64");
       const smeared = await page.evaluate(
         async ({ png, scale }) => {
@@ -121,7 +121,7 @@ for (const deviceScaleFactor of [1, 2])
             const red = context.getImageData(x, y, 1, 1).data[0]!;
             return red > 40 && red < 215;
           };
-          return [...document.querySelectorAll("[data-probe]:not([data-probe='blank'])")]
+          return [...document.querySelectorAll("[data-probe]:not([data-probe='blank'], [data-probe='words'])")]
             .filter((probe) => {
               const box = (probe.matches("[data-paint]") ? probe : probe.querySelector("[data-paint]"))!.getBoundingClientRect();
               const across = (from: number) => Array.from({ length: 6 * scale }, (_, step) => Math.floor((from - 3) * scale) + step);

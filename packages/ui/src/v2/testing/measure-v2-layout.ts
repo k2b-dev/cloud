@@ -46,8 +46,9 @@
  * - **pixel:** no box is moved by a transform by a fraction of a device pixel, such as a bar or a toast centred with
  *   `translate: -50%` at a width with a fraction: its frame and its words would smear over two pixels. Layout places
  *   boxes on fractions too (equal columns, `margin: auto`), but the engines paint those on whole pixels and then add
- *   the move as it is, so only the move counts, read from the computed `transform` and `translate`. A box that paints
- *   nothing (itself and all it holds), a turn, a scale and a box that is moving are left out. Nothing is written.
+ *   the move as it is, so only the move counts, read from the computed `transform` and `translate`. A box that draws
+ *   no box or picture (itself and all it holds: words alone stand on fractions anyway), a turn, a scale and a box that
+ *   is moving are left out. Nothing is written.
  *
  * ```ts
  * import { measureV2Layout } from "@k2b/ui/v2/testing";
@@ -316,17 +317,17 @@ function measureInPage(options: InPage): DomResult {
     // move's add up to a whole pixel, and a whole move does not, also from a fraction of layout (Chromium at DPR 1 and
     // 2, checked against the screen's pixels; WebKit puts a move of a half pixel at DPR 1 on whole pixels). So the
     // move counts, read from the box's computed transform and translate (nothing is written), times the DPR. Only a plain
-    // move counts (a turn or a scale is a drawing of its own), only a box that holds still, and only one that paints,
-    // itself or what it holds; what stands in a box already found is moved with it.
+    // move counts (a turn or a scale is a drawing of its own), only a box that holds still, and only one that draws a
+    // box or a picture, itself or what it holds: words stand on fractions of a pixel anyway (a list's marker moved by
+    // its own width). What stands in a box already found is moved with it.
     const pixel: string[] = [];
     const moved: Element[] = [];
     const scale = window.devicePixelRatio;
     const offGrid = (value: number) => Math.abs(value * scale - Math.round(value * scale)) > 0.02;
     const paints = (element: Element) =>
-      [element, ...Array.from(element.querySelectorAll("*"))].some((part) => {
-        if (draws(getComputedStyle(part)) || /^(img|svg|canvas|video|input|textarea|select)$/.test(part.localName)) return true;
-        return Array.from(part.childNodes).some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim());
-      });
+      [element, ...Array.from(element.querySelectorAll("*"))].some(
+        (part) => draws(getComputedStyle(part)) || /^(img|svg|canvas|video|input|textarea|select)$/.test(part.localName),
+      );
     // `translate` keeps its percentages when computed: a length and percentages of the box's own size, also in `calc()`
     const length = (value: string, size: number) =>
       [...value.matchAll(/([+-])?\s*(\d*\.?\d+(?:e[+-]?\d+)?)(px|%)/g)].reduce(
