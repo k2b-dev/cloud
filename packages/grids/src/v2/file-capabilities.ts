@@ -220,7 +220,7 @@ export const v2FileActions = {
   "v2.file.upload": {
     title: "Upload a file to a Grids v2 base",
     description:
-      "Upload a FileRef for one table's file field. Returns its reference for v2.record.create/update/finalize; does not change a record. Needs Write. Retry the same upload with its idempotency key and inspect stream status after a lost reply. The installation's grids.max_file_size_mb applies.",
+      "Upload binary content and return a FileRef for a Grids v2 attachment. Pass the reference to v2.record.create/update/finalize to save it in a record. Requires Write. Reuse the idempotency key and check stream status after a lost reply. The installation's grids.max_file_size_mb applies.",
     target: "v2_base",
     input: Input,
     data: Data,
