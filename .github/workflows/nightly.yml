@@ -243,7 +243,7 @@ jobs:
           docker rm --force playwright
 
   mail-v2-boot:
-    name: Mail v2 boot budget (${{ matrix.browser }})
+    name: Mail v2 boot time (${{ matrix.browser }})
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:

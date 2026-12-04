@@ -13,28 +13,14 @@ const STATES = {
   list: MAIL_V2_PATH,
   conversation: `${MAIL_V2_PATH}?conversation=Demo01`,
 } as const;
+const BOOTS = 9;
 
 /**
  * How long Mail v2 takes, from the start of the page to its ready mark, at the median of nine boots of the minified
- * islands a person's browser loads, at 1440 x 900. Each budget is the largest median of five runs of this file on the
- * test machine plus 15%, rounded up to 10 ms (#5605). The deterministic causes of a slow boot have their own tests in
- * `@k2b/ui`; this budget catches what no single test names.
- *
- * | Browser  | State        | Medians of the five runs (ms) | Budget |
- * | -------- | ------------ | ----------------------------- | ------ |
- * | chromium | empty        | 618, 563, 576, 572, 569       | 720    |
- * | chromium | list         | 676, 651, 639, 646, 625       | 780    |
- * | chromium | conversation | 712, 695, 659, 677, 666       | 820    |
- * | webkit   | empty        | 1656, 1618, 1626, 1664, 1698  | 1960   |
- * | webkit   | list         | 1832, 1790, 1843, 2095, 1949  | 2410   |
- * | webkit   | conversation | 1666, 1696, 1698, 1792, 1722  | 2070   |
+ * islands a person's browser loads, at 1440 x 900 (#5605). For now this only measures and reports: the budget comes
+ * from at least five nightly runs on the CI runner (their largest median times 1.1, with the date, commit, browser
+ * version and runner). The deterministic causes of a slow boot have their own tests in `@k2b/ui`.
  */
-const BUDGETS: Record<string, Record<keyof typeof STATES, number>> = {
-  chromium: { empty: 720, list: 780, conversation: 820 },
-  webkit: { empty: 1960, list: 2410, conversation: 2070 },
-};
-const BOOTS = 9;
-
 let browser: Browser;
 beforeAll(async () => {
   browser = await launchBrowser();
@@ -45,7 +31,7 @@ afterAll(async () => {
 
 const median = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]!;
 
-test("Mail v2 is ready within its boot budget in every state", async () => {
+test("Mail v2 boots in every state, measured", async () => {
   const server = await startMailV2Server({ now: () => Date.parse(MAIL_V2_NOW), islands: "production" });
   try {
     const medians: Record<string, number> = {};
@@ -53,6 +39,8 @@ test("Mail v2 is ready within its boot budget in every state", async () => {
       const boots: number[] = [];
       for (let boot = 0; boot < BOOTS; boot++) {
         const page = await mailV2Page(browser, server, { viewport: { width: 1440, height: 900 } });
+        // the server renders on the fixture's day; the page counts on the same day, or a mark the server drew goes away
+        await page.clock.setFixedTime(MAIL_V2_NOW);
         // the moment the page marks itself ready, on the page's own clock from its start
         await page.addInitScript(() => {
           new MutationObserver((_, observer) => {
@@ -71,11 +59,18 @@ test("Mail v2 is ready within its boot budget in every state", async () => {
       medians[state] = Math.round(median(boots));
       console.info(`[${browserName}] ${state}: median ${medians[state]} ms of ${boots.map(Math.round).join(", ")}`);
     }
-    expect(medians).toEqual(
-      Object.fromEntries(
-        Object.entries(medians).map(([state, ms]) => [state, Math.min(ms, BUDGETS[browserName]![state as keyof typeof STATES])]),
-      ),
+    // one line to collect the budget from: the runner, the browser and the commit with the medians
+    console.info(
+      `mail-v2-boot ${JSON.stringify({
+        // the real day: Date stands on the fixture's day here
+        date: new Date(performance.timeOrigin + performance.now()).toISOString(),
+        commit: process.env.GITHUB_SHA ?? "local",
+        runner: process.env.RUNNER_NAME ?? "local",
+        browser: `${browserName} ${browser.version()}`,
+        medians,
+      })}`,
     );
+    expect(Object.keys(medians)).toEqual(Object.keys(STATES));
   } finally {
     await server.stop();
   }
