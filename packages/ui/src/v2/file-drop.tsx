@@ -304,8 +304,9 @@ const decide = (event: DragEvent): Target | null => {
   const known = decided.get(event);
   if (known !== undefined) return known;
   const into = event.target instanceof Node ? event.target : document.body;
-  // a drop on a FileDrop is its own: it takes it at its place, right after the page heard it
-  if ((into instanceof Element ? into : into.parentElement)?.closest(".k2-file-drop-zone")) {
+  // a drop on a FileDrop is its own: it takes it at its place, right after the page heard it. Read along the drop's
+  // whole path, since at the document a FileDrop in a shadow root shows only as its host.
+  if (event.composedPath().some((part) => part instanceof Element && part.classList.contains("k2-file-drop-zone"))) {
     decided.set(event, null);
     return null;
   }
