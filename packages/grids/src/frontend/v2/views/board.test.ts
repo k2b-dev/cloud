@@ -3,7 +3,19 @@ import { GridsBase, type Row } from "../../../engine/base";
 import { MemoryHost } from "../../../engine/memory-store";
 import type { Table } from "../../../engine/model";
 import { cursorOf, PAGE_MAX, type PageQuery, tablePage } from "../../../engine/page";
-import { type BoardCard, boardOf, COLUMN_CARDS, cardOf, columnQuery, lengthsOf, moved, returned, sumText, withMore } from "./board";
+import {
+  type BoardCard,
+  boardOf,
+  COLUMN_CARDS,
+  cardOf,
+  columnQuery,
+  deepened,
+  lengthsOf,
+  moved,
+  returned,
+  sumText,
+  withMore,
+} from "./board";
 import { CHOICE_COLORS, type RecordsContext } from "./view-records";
 
 /** "Deals" of a small sales team, grouped by their phase. Invented data. */
@@ -237,11 +249,24 @@ describe("a column the board's page had no room for", () => {
     limit: PAGE_MAX,
   };
 
-  test("shows its count and reads its first cards by its value, then goes on after them", async () => {
+  /** Tickets in each channel, by the channel's place. */
+  const service = async (counts: number[]) => {
     const engine = await GridsBase.create(new MemoryHost(), "service", { version: 1, tables: [tickets] }, () => "2026-12-01T08:00:00.000Z");
     let id = 0;
-    for (const kanal of KANAELE)
-      for (let n = 0; n < 21; n++) await engine.insert({ id: "account:ak" }, "tickets", { titel: `Ticket ${++id}`, kanal });
+    for (const [index, count] of counts.entries())
+      for (let n = 0; n < count; n++)
+        await engine.insert({ id: "account:ak" }, "tickets", { titel: `Ticket ${++id}`, kanal: KANAELE[index] });
+    return engine;
+  };
+  /** The cards of a column's next page, as the screen reads them, and every query it sent. */
+  const reader = (engine: GridsBase, sent: PageQuery[]) => async (next: PageQuery) => {
+    sent.push(next);
+    const page = await tablePage(engine, "tickets", next);
+    return { cards: page.rows.map((row) => cardOf(row, ticketCtx, ticketQuery, 2026)), last: page.rows.at(-1) };
+  };
+
+  test("shows its count and reads its first cards by its value, then goes on after them", async () => {
+    const engine = await service(KANAELE.map(() => 21));
     const board = boardOf(await tablePage(engine, "tickets", ticketQuery), ticketCtx, ticketQuery, labels);
     expect(board.columns.map((column) => column.label)).toEqual(KANAELE);
     expect(board.columns.every((column) => column.count === 21)).toBe(true);
@@ -262,5 +287,44 @@ describe("a column the board's page had no room for", () => {
     const rest = await tablePage(engine, "tickets", columnQuery(ticketQuery, shown)!);
     expect(rest.rows.map((row) => row.kanal)).toEqual([column.key]);
     expect(new Set([...shown.cards.map((card) => card.id), ...rest.rows.map((row) => String(row.id))]).size).toBe(21);
+  }, 60_000);
+
+  test("read again, it gets back the cards it showed, by its own bound and not by a 21st filter", async () => {
+    const engine = await service(KANAELE.map(() => 21));
+    const twenty = Array.from({ length: 20 }, () => ({ field: "titel", contains: "Ticket" }));
+    const filtered = { ...ticketQuery, filters: twenty };
+    const before = boardOf(await tablePage(engine, "tickets", filtered), ticketCtx, filtered, labels);
+    const starved = before.columns.filter((column) => column.cards.length === 0);
+    expect(starved.length).toBeGreaterThan(0);
+    // the person loaded the first cards of every starved column; a change elsewhere reads the board again
+    const lengths = new Map(lengthsOf(before));
+    for (const column of starved) lengths.set(column.key, COLUMN_CARDS);
+    const sent: PageQuery[] = [];
+    const again = boardOf(await tablePage(engine, "tickets", filtered), ticketCtx, filtered, { ...labels, lengths });
+    const read = await deepened(again, filtered, lengths, reader(engine, sent));
+    expect(read.columns.every((column) => column.cards.length === COLUMN_CARDS)).toBe(true);
+    expect(read.columns.every((column) => column.cards.every((card) => card.key === column.key))).toBe(true);
+    expect(sent).toHaveLength(starved.length);
+    expect(sent.every((next) => next.filters?.length === 20 && next.inGroup !== undefined && next.limit === COLUMN_CARDS)).toBe(true);
+    expect(lengthsOf(read)).toEqual(lengths);
+  }, 60_000);
+
+  test("read again, a column of 120 shown cards keeps all 120, in pages the engine allows", async () => {
+    const engine = await service([130, 3]);
+    const first = boardOf(await tablePage(engine, "tickets", ticketQuery), ticketCtx, ticketQuery, labels);
+    const lengths = new Map(lengthsOf(first));
+    lengths.set(KANAELE[0]!, 120);
+    const sent: PageQuery[] = [];
+    const again = boardOf(await tablePage(engine, "tickets", ticketQuery), ticketCtx, ticketQuery, { ...labels, lengths });
+    const read = await deepened(again, ticketQuery, lengths, reader(engine, sent));
+    const column = read.columns[0]!;
+    expect(column.cards).toHaveLength(120);
+    expect(new Set(column.cards.map((card) => card.id)).size).toBe(120);
+    expect(column.cards.map((card) => Number(card.id))).toEqual(Array.from({ length: 120 }, (_, index) => index + 1));
+    // it goes on after the last card it keeps
+    expect(column.next).toEqual(cursorOf(ticketQuery, { id: 120, kanal: KANAELE[0] }));
+    expect(read.columns[1]?.cards).toHaveLength(3);
+    // one continuation of 100 after the first 20, never more than a column's page may hold
+    expect(sent.map((next) => [next.limit, next.perGroup, next.inGroup === undefined])).toEqual([[100, 100, true]]);
   }, 60_000);
 });

@@ -18,6 +18,8 @@ export type BoardScreenProps = {
   marked?: string;
   /** The view's order within a column, where a moved card stands. */
   direction: "asc" | "desc";
+  /** Cards whose change runs: they stay where they went, busy, and do not lift until it answers. */
+  moving?: ReadonlySet<string>;
   /** Columns whose next cards load now. */
   loading: ReadonlySet<string>;
   /** Moves a card to the column of `key` (Write); the board shows it there once the base wrote it. */
@@ -45,7 +47,7 @@ export default function BoardScreen(props: BoardScreenProps) {
   const phone = usePhone();
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
   const columnAt = (index: number) => props.board.columns[index];
-  const movable = (card: BoardCard) => !!props.onMove && !card.locked;
+  const movable = (card: BoardCard) => !!props.onMove && !card.locked && !props.moving?.has(card.id);
 
   // a pointer drag ends in a click on the card it started on: that click opens nothing
   let dropped = false;
@@ -210,6 +212,7 @@ export default function BoardScreen(props: BoardScreenProps) {
                         data-gb-card=""
                         data-locked={card.locked ? "" : undefined}
                         data-movable={movable(card) && !phone() ? "" : undefined}
+                        aria-busy={props.moving?.has(card.id) ? "true" : undefined}
                         classList={{ "gb-pick": props.marked === card.id }}
                         ref={(element) => {
                           board.draggable(element, () => ({

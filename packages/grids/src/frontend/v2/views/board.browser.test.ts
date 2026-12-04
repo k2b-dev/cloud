@@ -156,6 +156,55 @@ describe("a board of tiles", () => {
     }
   }, 90_000);
 
+  test("a card moves once at a time: while its change runs it waits busy where it went, and neither lifts nor opens its menu", async () => {
+    const engine = await boardEngine("aufgaben");
+    const calls: { path: string; body: unknown }[] = [];
+    const asked = Promise.withResolvers<void>();
+    const answer = Promise.withResolvers<void>();
+    const { context, tab, errors } = await open(wide, "/app/grids/v2/projekte/aufgaben/view-board", (tab) =>
+      serveBoard(tab, engine, "aufgaben", calls, async () => {
+        asked.resolve();
+        await answer.promise;
+      }),
+    );
+    try {
+      await tab.locator(".gb-card").first().waitFor();
+      await drag(tab, "Navigation umbauen", "Prüfung");
+      await asked.promise;
+      const card = tab.locator(".gb-card", { has: tab.getByRole("link", { name: "Navigation umbauen", exact: true }) });
+      expect(await card.getAttribute("aria-busy")).toBe("true");
+      await settled(tab);
+      expect(await card.evaluate((element) => getComputedStyle(element).cursor)).toBe("progress");
+      expect((await titles(tab, "Prüfung")).at(-1)).toBe("Navigation umbauen");
+      // a second drag lifts nothing, the keys lift nothing, and its menu stays shut
+      await settled(tab);
+      await drag(tab, "Navigation umbauen", "Erledigt", async () => {
+        expect(await tab.locator("body > .gb-card.gb-lift").count()).toBe(0);
+      });
+      const link = card.getByRole("link");
+      expect(await link.getAttribute("aria-describedby")).toBeNull();
+      await link.focus();
+      await tab.keyboard.press("Space");
+      await tab.keyboard.press("ArrowRight");
+      await tab.keyboard.press("Escape");
+      await card.click({ button: "right" });
+      expect(await tab.getByRole("menu").count()).toBe(0);
+      await settled(tab);
+      expect(calls).toHaveLength(1);
+      answer.resolve();
+      await tab.waitForFunction(() => !document.querySelector(".gb-card[aria-busy]"));
+      expect(calls).toHaveLength(1);
+      expect((await titles(tab, "Prüfung")).at(-1)).toBe("Navigation umbauen");
+      expect(await titles(tab, "Erledigt")).not.toContain("Navigation umbauen");
+      expect((await engine.get("aufgaben", 5))?.status).toBe("Prüfung");
+      // answered, it moves again
+      expect(await card.getAttribute("data-movable")).toBe("");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 90_000);
+
   test("the keys move a card: Space lifts it, an arrow chooses the next column, Enter puts it down; Enter alone opens it", async () => {
     const engine = await boardEngine("aufgaben");
     const calls: { path: string; body: unknown }[] = [];
@@ -254,7 +303,7 @@ describe("a board of tiles", () => {
   test("a live change reads the board again and keeps the cards “N weitere” loaded", async () => {
     const engine = await boardEngine("aufgaben");
     const live = liveSocket();
-    let reads: { perGroup?: number; after?: unknown }[] = [];
+    let reads: { perGroup?: number; limit?: number; after?: unknown }[] = [];
     const { context, tab, errors } = await open(wide, "/app/grids/v2/projekte/aufgaben/view-board?live=1", async (tab) => {
       await live.install(tab);
       reads = (await serveBoard(tab, engine, "aufgaben")).reads;
@@ -266,10 +315,11 @@ describe("a board of tiles", () => {
       await changeElsewhere(engine, "aufgaben", 1, { titel: "Lastenheft abgestimmt" });
       live.record("aufgaben", 1);
       await tab.getByRole("link", { name: "Lastenheft abgestimmt", exact: true }).waitFor();
-      // one statement again, with as many cards a column as the longest showed; each column keeps its own
-      expect(reads.map((read) => [read.perGroup, read.after === undefined])).toEqual([
-        [20, false],
-        [24, true],
+      // the board's first page again, then the column goes on after its 20th card for the 4 it showed beyond them
+      expect(reads.map((read) => [read.perGroup, read.limit, read.after === undefined])).toEqual([
+        [20, 20, false],
+        [20, 1000, true],
+        [4, 4, false],
       ]);
       expect(await column(tab, "Erledigt").locator(".gb-card").count()).toBe(24);
       expect(await column(tab, "Offen").locator(".gb-card").count()).toBe(12);

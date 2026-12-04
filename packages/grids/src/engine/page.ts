@@ -39,6 +39,11 @@ export type PageQuery = {
    * group the cursor names. Not with `offset`.
    */
   perGroup?: number;
+  /**
+   * With `group`: the records of this one group only (a board's column read from its start). A bound of the page
+   * itself, beside the person's filters and not counted with them.
+   */
+  inGroup?: { key: Scalar };
   limit?: number;
 };
 
@@ -251,6 +256,13 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
   }
   // a page of groups after a record continues that record's group only
   if (perGroup !== undefined && after !== undefined && group) where.push(`${q(group.name)} IS ${bind(after.group ?? null)}`);
+  if (query.inGroup !== undefined) {
+    const grouping = group ?? refuse("one group needs a grouping");
+    const key = query.inGroup.key;
+    if (key !== null && !["string", "number", "boolean"].includes(typeof key)) refuse("a group is named by its value");
+    if (after?.group !== undefined && after.group !== key) refuse("a cursor continues the group the page reads");
+    where.push(`${q(grouping.name)} IS ${bind(key)}`);
+  }
   const continues = keys.length
     ? `(${keys
         .map((k, i) =>

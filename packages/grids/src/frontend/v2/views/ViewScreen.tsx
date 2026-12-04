@@ -3,7 +3,7 @@ import type { SavedListView, ViewStore } from "@k2b/ui/v2/list-query";
 import { createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import type { Row } from "../../../engine/base";
 import type { Table } from "../../../engine/model";
-import { cursorOf, PAGE_MAX, type PageCursor, type PageQuery, PER_GROUP_MAX } from "../../../engine/page";
+import { cursorOf, PAGE_MAX, type PageCursor, type PageQuery } from "../../../engine/page";
 import GridsV2Frame from "../_frame/GridsV2Frame";
 import CalendarScreen from "../calendar/CalendarScreen";
 import type { CalendarEntry } from "../calendar/calendar-model";
@@ -23,6 +23,7 @@ import {
   COLUMN_CARDS,
   cardOf,
   columnQuery,
+  deepened,
   lengthsOf,
   moved,
   returned,
@@ -101,6 +102,8 @@ export default function ViewScreen(props: ViewScreenProps) {
   const [board, setBoard] = createSignal(props.board?.board);
   const [marked, setMarked] = createSignal<string>();
   const [columnsLoading, setColumnsLoading] = createSignal<ReadonlySet<string>>(new Set());
+  /** Cards whose change runs: one change a card at a time, so an undo never meets another of the same card. */
+  const [moving, setMoving] = createSignal<ReadonlySet<string>>(new Set());
   const [next, setNext] = createSignal(props.tiles?.next);
   // the filters' records could not be read: the tiles and their count belong to a state that no longer shows, so they
   // give way to the failure and its retry until a read of the state that shows succeeds
@@ -218,15 +221,21 @@ export default function ViewScreen(props: ViewScreenProps) {
     loading = controller;
     signal?.addEventListener("abort", () => controller.abort());
     const lengths = keep ? lengthsOf(board()) : undefined;
-    const longest = Math.max(COLUMN_CARDS, ...(lengths?.values() ?? []));
-    const read = { ...query, perGroup: Math.min(longest, PER_GROUP_MAX) };
     nextBoard();
-    const page = await viewsApi.page(props.base.id, props.table.name, read, t().loadFailed, controller.signal);
+    const page = await viewsApi.page(props.base.id, props.table.name, query, t().loadFailed, controller.signal);
+    if (controller.signal.aborted) return;
+    const year = new Date().getFullYear();
+    let read = boardOf(page, context(page.people, page.titles), query, { without, year, ...(lengths ? { lengths } : {}) });
+    // as deep as it showed: each column goes on from where this read left it, before the board that shows is replaced
+    if (lengths)
+      read = await deepened(read, query, lengths, async (next) => {
+        const more = await viewsApi.page(props.base.id, props.table.name, next, t().loadFailed, controller.signal);
+        const ctx = context(more.people, more.titles);
+        return { cards: more.rows.map((row) => cardOf(row, ctx, query, year)), last: more.rows.at(-1) };
+      });
     if (controller.signal.aborted) return;
     nextBoard();
-    setBoard(
-      boardOf(page, context(page.people, page.titles), read, { without, year: new Date().getFullYear(), ...(lengths ? { lengths } : {}) }),
-    );
+    setBoard(read);
     setMatching(page.matching);
     setFailed(undefined);
   };
@@ -270,11 +279,13 @@ export default function ViewScreen(props: ViewScreenProps) {
    * read. It stands in its new column at once; a rule's refusal sends it back, marked, with the rule's words and the way
    * to the record, at the place it stood; a change by someone else meanwhile reads the board again. When the board was
    * read again while the change ran (a live change), its answer belongs to an older board: the board is read once more.
+   * A card moves once at a time: until its change answers it stays where it went and does not lift.
    */
   let unmark: ReturnType<typeof setTimeout> | undefined;
   const moveCard = async (card: BoardCard, key: string | null) => {
     const shown = board();
-    if (!shown) return;
+    if (!shown || moving().has(card.id)) return;
+    setMoving((ids) => new Set([...ids, card.id]));
     const direction = boardQuery(state())?.sort?.direction ?? "desc";
     const label = (at: string | null) => shown.columns.find((column) => column.key === at)?.label ?? "";
     const at = generation;
@@ -311,6 +322,8 @@ export default function ViewScreen(props: ViewScreenProps) {
       });
       setMarked(card.id);
       unmark = setTimeout(() => setMarked(undefined), 8000);
+    } finally {
+      setMoving((ids) => new Set([...ids].filter((id) => id !== card.id)));
     }
   };
   onCleanup(() => clearTimeout(unmark));
@@ -482,6 +495,7 @@ export default function ViewScreen(props: ViewScreenProps) {
       direction: boardQuery(state())?.sort?.direction ?? "desc",
       marked: marked(),
       loading: columnsLoading(),
+      moving: moving(),
       ...(props.writable
         ? {
             newIn: (column: BoardColumn) =>

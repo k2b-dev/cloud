@@ -1,6 +1,6 @@
 import type { Row } from "../../../engine/base";
 import { type Field, scaleOf } from "../../../engine/model";
-import { cursorOf, type Page, type PageCursor, type PageQuery } from "../../../engine/page";
+import { cursorOf, type Page, type PageCursor, type PageQuery, PER_GROUP_MAX } from "../../../engine/page";
 import { v2Paths } from "../paths";
 import { CHOICE_COLORS, choiceColor, type RecordsContext, valueText } from "./view-records";
 
@@ -173,20 +173,47 @@ export function boardOf(
 }
 
 /**
- * The query of a column's next cards ("N weitere"): the board's own, continued after the column's last card, or, for a
- * column the board's page had no room for, its first cards by its value.
+ * The query of a column's next `limit` cards ("N weitere"): the board's own, continued after the column's last card, or,
+ * for a column the board's page had no room for, its first cards as the one group the page reads (`inGroup`, beside the
+ * person's filters and not counted with them).
  */
-export const columnQuery = (query: PageQuery & { group: string }, column: BoardColumn): PageQuery | undefined =>
+export const columnQuery = (query: PageQuery & { group: string }, column: BoardColumn, limit = COLUMN_CARDS): PageQuery | undefined =>
   column.next === undefined
     ? undefined
     : column.next === "start"
-      ? {
-          ...query,
-          filters: [...(query.filters ?? []), { field: query.group, in: [column.key] }],
-          perGroup: COLUMN_CARDS,
-          limit: COLUMN_CARDS,
-        }
-      : { ...query, after: column.next, perGroup: COLUMN_CARDS, limit: COLUMN_CARDS };
+      ? { ...query, inGroup: { key: column.key }, perGroup: limit, limit }
+      : { ...query, after: column.next, perGroup: limit, limit };
+
+/**
+ * A board read again as deep as it showed: each column goes on from where the read left it until it shows as many
+ * cards as before (`lengths`), at most `PER_GROUP_MAX` a read; a column no one loaded further stays at its start.
+ * `read` answers a column's query with its cards and the last record it read.
+ */
+export async function deepened(
+  board: Board,
+  query: PageQuery & { group: string },
+  lengths: ReadonlyMap<string | null, number>,
+  read: (query: PageQuery) => Promise<{ cards: BoardCard[]; last?: Row }>,
+): Promise<Board> {
+  const columns: BoardColumn[] = [];
+  for (const column of board.columns) {
+    let shown = column;
+    const wanted = Math.min(lengths.get(column.key) ?? 0, column.count);
+    while (shown.cards.length < wanted) {
+      const limit = Math.min(wanted - shown.cards.length, PER_GROUP_MAX);
+      const next = columnQuery(query, shown, limit);
+      if (!next) break;
+      const page = await read(next);
+      if (!page.cards.length) {
+        shown = { ...shown, next: undefined };
+        break;
+      }
+      shown = withMore(shown, page.cards, page.last && page.cards.length === limit ? cursorOf(query, page.last) : undefined);
+    }
+    columns.push(shown);
+  }
+  return { ...board, columns };
+}
 
 /** How many cards each column shows, which a board read again keeps. */
 export const lengthsOf = (board: Board | undefined) => new Map(board?.columns.map((column) => [column.key, column.cards.length]));

@@ -63,6 +63,8 @@ const PageQuerySchema = z
       .optional(),
     /** With `group`: at most this many records of each group (a board's columns); with `after`, that one group goes on. */
     perGroup: z.number().int().min(1).max(PER_GROUP_MAX).optional(),
+    /** With `group`: that one group only (a board's column from its start), beside the filters, not counted with them. */
+    inGroup: z.object({ key: scalar }).strict().optional(),
     limit: z.number().int().min(1).max(1000).optional(),
   })
   .strict();

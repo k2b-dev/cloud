@@ -121,6 +121,7 @@ export default function TilesScreen<F extends Record<string, ListQueryField>, S 
                       direction={board().direction}
                       marked={board().marked}
                       loading={board().loading}
+                      moving={board().moving}
                       newIn={board().newIn}
                       onMove={board().onMove}
                       onMore={board().onMore}

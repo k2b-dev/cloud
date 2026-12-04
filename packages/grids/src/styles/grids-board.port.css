@@ -161,6 +161,10 @@
 .gb-card[data-movable] {
   cursor: grab;
 }
+/* a card whose change runs waits for its answer before it moves again */
+.gb-card[aria-busy="true"] {
+  cursor: progress;
+}
 .gb-kt {
   font-weight: 500;
   color: var(--k2-text);
