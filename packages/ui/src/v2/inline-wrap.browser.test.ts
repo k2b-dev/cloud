@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser } from "playwright";
-import { launchBrowser, launchHookMs } from "../../test/browser";
+import { launchBrowser, launchHookMs, settled } from "../../test/browser";
 
 // `Inline wrap` (a picker's chips and its add button) wraps wherever it stands, also in a box that is no v2 column,
 // such as a field's control or a ported value (Grids' record on a 320 px phone ran "Hinzufügen" past the screen's edge);
@@ -32,6 +32,7 @@ test("an Inline with wrap wraps in a narrow box that is no column; one that fits
         `<div id="wide" style="display:flex;width:300px">${line(true)}</div>` +
         `<div id="plain" style="display:flex;width:180px">${line(false)}</div></body></html>`,
     );
+    await settled(page);
     const measure = (id: string) =>
       page.evaluate((box) => {
         const outer = document.getElementById(box)!.getBoundingClientRect();
