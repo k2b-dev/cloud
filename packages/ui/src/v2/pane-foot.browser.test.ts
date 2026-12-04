@@ -29,7 +29,7 @@ afterAll(async () => {
 
 const open = async (
   width: number,
-  flags: { short?: boolean; unsaved?: boolean; layout?: FootLayout },
+  flags: { short?: boolean; unsaved?: boolean; top?: boolean; layout?: FootLayout },
   run: (page: Page) => Promise<void>,
 ) => {
   const phone = width < 768;
@@ -42,7 +42,7 @@ const open = async (
       `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
     await page.evaluate(
-      (on) => Object.assign(window, { __footShort: on.short, __footUnsaved: on.unsaved, __footLayout: on.layout }),
+      (on) => Object.assign(window, { __footShort: on.short, __footUnsaved: on.unsaved, __footTop: on.top, __footLayout: on.layout }),
       flags,
     );
     await page.addScriptTag({ content: client });
@@ -468,5 +468,72 @@ test("the mark follows the window from wide to phone and back", async () => {
     await page.evaluate(() => window.__foot.detail(false));
     await settled(page);
     expect((await feet(page)).map((foot) => [foot.main, foot.fixed, foot.position])).toEqual([["Speichern", true, "fixed"]]);
+    // back on a wide screen the mark stays and changes nothing: the foot follows the content, nothing floats or waits
+    await page.setViewportSize({ width: 1440, height: 800 });
+    await settled(page);
+    const back = await place(page);
+    expect((await feet(page)).map((foot) => [foot.main, foot.fixed])).toEqual([["Speichern", true]]);
+    expect(back.position).toBe("static");
+    expect(Math.abs(back.top - back.lastBottom)).toBeLessThanOrEqual(0.5);
+    expect(await stack(page)).toEqual(expect.objectContaining({ room: "", bar: "" }));
+    // the column keeps its end fade and leaves no room under its end
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector(".k2-split > .k2-pane > .k2-scroll")!).maskImage)).not.toBe(
+      "none",
+    );
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector(".k2-pane > .k2-scroll")!, "::after").content)).toBe("none");
+  });
+});
+
+test("on the phone the mark follows two forms whose order turns round, with no pane coming or going", async () => {
+  await open(390, { layout: "reorder" }, async (page) => {
+    const fixed = async () => (await feet(page)).filter((foot) => foot.fixed).map((foot) => foot.main);
+    expect(await fixed()).toEqual(["Kontakt speichern"]);
+    // the panes keep their elements: a tag on one survives the turn, so no pane came or went
+    await page.evaluate(() => document.querySelector('.k2-pane[aria-label="Neuer Lieferant"]')!.setAttribute("data-test-kept", ""));
+    await page.evaluate(() => window.__foot.reverse());
+    await settled(page);
+    // the same panes in the other order: the form's foot is the last now
+    expect(
+      await page.evaluate(() =>
+        [...document.querySelectorAll(".k2-split > .k2-pane")].map((pane) => [
+          pane.getAttribute("aria-label"),
+          pane.hasAttribute("data-test-kept"),
+        ]),
+      ),
+    ).toEqual([
+      ["Ansprechpartner", false],
+      ["Neuer Lieferant", true],
+    ]);
+    expect(await fixed()).toEqual(["Speichern"]);
+    expect(await reach(page)).toEqual({ gap: 24, atEnd: true, onBottom: true });
+  });
+});
+
+test("on the phone a field that takes the focus stands above the foot also where the main column scrolls (`top`)", async () => {
+  await open(390, { layout: "split", top: true }, async (page) => {
+    const field = page.getByRole("textbox", { name: "Zuletzt geprüft", exact: true });
+    await field.focus();
+    await settled(page);
+    const box = await field.boundingBox();
+    const foot = await page.locator("[data-k2-foot-fixed]").boundingBox();
+    // the main column is what scrolled
+    expect(await page.evaluate(() => document.querySelector(".k2-ws-main")!.scrollTop)).toBeGreaterThan(0);
+    expect(box!.y + box!.height).toBeLessThanOrEqual(foot!.y);
+  });
+});
+
+test("on the phone an UnsavedBar of a list that gives way adds nothing to the fixed foot's stack", async () => {
+  await open(390, { layout: "unsavedList" }, async (page) => {
+    expect(await page.locator("[data-k2-foot-fixed]").getAttribute("data-k2-foot-fixed")).toBe("");
+    const foot = await place(page);
+    await page.evaluate(() => window.__foot.toast());
+    await page.locator(".k2-toast").waitFor();
+    await settled(page);
+    const toast = await page.locator(".k2-toast").evaluate((element) => element.getBoundingClientRect().bottom);
+    expect(Math.round(foot.top - toast)).toBe(8);
+  });
+  // in the foot's own pane it does: the mark says so
+  await open(390, { unsaved: true }, async (page) => {
+    expect(await page.locator("[data-k2-foot-fixed]").getAttribute("data-k2-foot-fixed")).toBe("unsaved");
   });
 });

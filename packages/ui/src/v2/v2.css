@@ -11741,15 +11741,15 @@
      (foot-fixed.ts): a foot that gives way with its column (beside an open detail, a task for a wide screen, a hidden
      pane) does not count. Everything below reads only that mark. The fixed foot is the bottom layer of the stack: its
      bar and line 64 + 1 px above the safe area, so what floats stands 8 px above it (the stack starts 16 px up:
-     65 + 8 - 16); an UnsavedBar of the same pane stands on it (44 + 8 px more). It holds the page's main action, so
-     the floating main action gives way, and with it its room. `--k2-foot-room` is what the page keeps free under its
-     end for them: 24 px, the bar, its line and the safe area. */
+     65 + 8 - 16); an UnsavedBar of the same pane stands on it (44 + 8 px more; the mark is `unsaved` then). It holds
+     the page's main action, so the floating main action gives way, and with it its room. `--k2-foot-room` is what
+     the page keeps free under its end for them: 24 px, the bar, its line and the safe area. */
   .k2-ui .k2-ws:has(.k2-scroll > [data-k2-foot-fixed]) {
     --k2-stack-bar: calc(64px + 1px + 8px - 16px);
     --k2-stack-edge: env(safe-area-inset-bottom, 0px);
     --k2-foot-room: calc(24px + 64px + 1px + env(safe-area-inset-bottom, 0px));
   }
-  .k2-ui .k2-ws:has(.k2-scroll > [data-k2-foot-fixed]):has(.k2-scroll > .k2-unsaved) {
+  .k2-ui .k2-ws:has(.k2-scroll > [data-k2-foot-fixed="unsaved"]) {
     --k2-stack-bar: calc(64px + 1px + 8px + 44px + 8px - 16px);
     --k2-foot-room: calc(24px + 44px + 8px + 64px + 1px + env(safe-area-inset-bottom, 0px));
   }
@@ -11799,6 +11799,8 @@
     mask-image: none;
     animation: none;
   }
+  /* whatever scrolls the page: the main column itself (with a `top`), a split in it, or a column */
+  .k2-ui .k2-ws-main:has(.k2-scroll > [data-k2-foot-fixed]),
   .k2-ui .k2-ws-main:has(.k2-scroll > [data-k2-foot-fixed]) :is(.k2-ws-main > .k2-split, .k2-pane > .k2-scroll) {
     scroll-padding-bottom: var(--k2-foot-room, 0px);
   }

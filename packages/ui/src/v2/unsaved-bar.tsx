@@ -3,6 +3,7 @@ import { type Accessor, createComputed, createEffect, createSignal, on, onCleanu
 import { announce } from "./announce";
 import { Button } from "./button";
 import type { Draft } from "./draft";
+import { refreshFeet } from "./foot-fixed";
 import { Dot } from "./marks";
 import { confirm } from "./overlays";
 import { PaneFloatContext } from "./pane-float";
@@ -128,6 +129,16 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
   createComputed(() => {
     if (shown() && float) onCleanup(float.holdUnsaved());
   });
+
+  // A bar that shows or hides in the pane of the fixed foot (`Pane foot`) stands on it: its workspace measures again.
+  let workspace: HTMLElement | undefined;
+  createEffect(
+    on(shown, () => {
+      workspace = bar?.closest<HTMLElement>("[data-k2-workspace]") ?? workspace;
+      if (workspace) refreshFeet(workspace);
+    }),
+  );
+  onCleanup(() => workspace && refreshFeet(workspace));
 
   // what was said goes with the changes that caused it
   createEffect(() => {

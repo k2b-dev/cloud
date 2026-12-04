@@ -16,6 +16,7 @@ import {
   Show,
   Switch,
   splitProps,
+  untrack,
   useContext,
 } from "solid-js";
 import { Dynamic, isServer } from "solid-js/web";
@@ -1025,7 +1026,8 @@ export const Pane = (incoming: PaneProps) => {
         {/* the form's buttons, in the column after its content: on the phone the one marked stays on the window's
             bottom (`foot`); the mark is the first picture's, the workspace keeps it right after (foot-fixed.ts) */}
         <Show when={foot()}>
-          <div class="k2-slot" data-slot="foot" data-k2-foot-fixed={fixedAtFirst ? "" : undefined}>
+          {/* an UnsavedBar of this pane holds the pane's float while it is made, before this foot: the same on the server */}
+          <div class="k2-slot" data-slot="foot" data-k2-foot-fixed={fixedAtFirst ? (untrack(float.unsaved) ? "unsaved" : "") : undefined}>
             <div class="k2-bar">
               <div class="k2-bar-end">{foot()}</div>
             </div>
@@ -1119,6 +1121,21 @@ const SplitBody = (props: {
   const resolved = resolveChildren(() => props.children);
   // a pane hidden by `Show` or `{open && <Pane …/>}` stays in the list as what renders nothing: it gets no seam
   const panes = () => resolved.toArray().filter((pane) => pane !== undefined && pane !== null && typeof pane !== "boolean" && pane !== "");
+  let element: HTMLDivElement | undefined;
+  // Panes that change their order (a keyed list) neither come nor go: the split tells its workspace, which measures
+  // again which foot is the last (foot-fixed.ts).
+  onMount(() =>
+    createEffect(
+      on(
+        () => panes(),
+        () => {
+          const workspace = element?.closest<HTMLElement>("[data-k2-workspace]");
+          if (workspace) refreshFeet(workspace);
+        },
+        { defer: true },
+      ),
+    ),
+  );
   const entryOf = (index: number) => {
     const pane = panes()[index];
     if (pane === undefined) return undefined;
@@ -1247,6 +1264,7 @@ const SplitBody = (props: {
     <>
       <Show when={rule()}>{(text) => <style data-k2-rule="">{text()}</style>}</Show>
       <div
+        ref={element}
         class="k2-split"
         data-k2-part="Pane.Split"
         data-k2-split={rule() === undefined ? undefined : id}
