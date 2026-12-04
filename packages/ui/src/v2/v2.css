@@ -1601,6 +1601,8 @@
 .k2-ui .k2-figures-meta {
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
+  /* a quiet line not there yet ("") keeps its line */
+  min-height: 1lh;
 }
 .k2-ui .k2-figures-trend {
   display: grid;
@@ -12407,6 +12409,13 @@
   width: 60%;
   height: 1lh;
   background: linear-gradient(var(--k2-n100) 0 0) left center / 100% 12px no-repeat;
+}
+/* forced colours drop every gradient: the bar keeps its shape and place in the system's grey */
+@media (forced-colors: active) {
+  .k2-ui .k2-skel {
+    forced-color-adjust: none;
+    background: linear-gradient(GrayText 0 0) left center / 100% 12px no-repeat;
+  }
 }
 /* A skeleton keeps Row's title box and real text baseline. Its empty title must fill its grid track, including
    when the list is itself a grid or flex item; an auto-sized empty column otherwise has no intrinsic width. */

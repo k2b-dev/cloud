@@ -1,5 +1,7 @@
-import { For, type JSX, Show } from "solid-js";
+import { createEffect, For, type JSX, on, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
+import { useUiMessages } from "../intl/messages";
+import { announce } from "./announce";
 import { linkOr } from "./link";
 import { Spark, type SparkProps } from "./marks";
 import { safeProps } from "./safe-props";
@@ -62,11 +64,29 @@ const Loaded = (props: { loading?: boolean; said?: boolean; empty?: boolean; chi
 );
 
 /**
- * The figures at the end of a statement, each with its label above its value and a line between them: on their own
- * for a statement that a screen ported from its mockup draws itself (its own main figure and words), at the end of its
- * row; `Figures` puts the same list beside its main figure.
+ * A refresh that starts once the figures are shown, such as after a person changed a filter, is said once in the
+ * page's polite region ("Konten: Wird geladen…"), which stands outside the busy figures. Figures that come loading
+ * with the page, and each value, are not said; their places say "Wird geladen…" where a person reads them.
  */
-const FigureList = (props: FigureListProps) => (
+const useRefreshNews = (loading: () => boolean | undefined, label: () => string | undefined) => {
+  const t = useUiMessages();
+  createEffect(
+    on(
+      () => loading() === true,
+      (now, was) => {
+        if (now && !was) announce(label() ? `${label()}: ${t().loading}` : t().loading);
+      },
+      { defer: true },
+    ),
+  );
+};
+
+/**
+ * The figures at the end of a statement, each with its label above its value and a line between them: on their own
+ * (`FigureList`) for a statement that a screen ported from its mockup draws itself (its own main figure and words), at
+ * the end of its row; `Figures` puts the same definitions beside its main figure and says its refresh itself.
+ */
+const FigureDefinitions = (props: FigureListProps) => (
   <dl class="k2-figures-list" data-k2-part="Figures.List" aria-label={props.label} aria-busy={props.loading ? "true" : undefined}>
     <For each={props.figures}>
       {(figure) => (
@@ -109,7 +129,10 @@ export type FiguresProps = {
   onNavigate?: OnNavigate;
   /** What the main figure counts, under it, such as "Serverfehler". */
   label: string;
-  /** A quiet line under the label, such as "0,68 % von 45.530 Anfragen". */
+  /**
+   * A quiet line under the label, such as "0,68 % von 45.530 Anfragen". `""` is a line not there yet: it keeps its
+   * line (a short bar while `loading`), so the head does not grow when its words come.
+   */
   meta?: string;
   /** The main figure in the ink of the app, for a figure that is the page's own subject, such as its accounts. */
   tone?: "app";
@@ -125,7 +148,8 @@ export type FiguresProps = {
    * The figures are on their way: a quiet bar lies on each value and on the quiet line, while the labels stay. A value
    * that is there (a refresh) keeps its exact room unseen under the bar, and so do its unit, its state's dot and the
    * short history; a value not there yet is a short bar of one line. So nothing moves when they come. Assistive
-   * technology hears "Wird geladen…" at each value.
+   * technology finds "Wird geladen…" at each value, and a refresh that starts once the figures are shown is said once
+   * ("Konten: Wird geladen…"); figures that come loading with the page are not said.
    */
   loading?: boolean;
 };
@@ -138,6 +162,10 @@ export type FiguresProps = {
 const FiguresBand = (incoming: FiguresProps) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
   const props = safeProps(incoming);
+  useRefreshNews(
+    () => props.loading,
+    () => props.label,
+  );
   return (
     <section class="k2-figures" data-k2-part="Figures" aria-label={props.label} aria-busy={props.loading ? "true" : undefined}>
       <div class="k2-figures-main">
@@ -148,9 +176,10 @@ const FiguresBand = (incoming: FiguresProps) => {
             </Loaded>
           </span>
           <span class="k2-figures-label">{props.label}</span>
-          <Show when={props.meta}>
+          {/* a quiet line not there yet ("") keeps its line, so the head does not grow when its words come */}
+          <Show when={props.meta !== undefined}>
             <span class="k2-figures-meta">
-              <Loaded loading={props.loading} said={false}>
+              <Loaded loading={props.loading} said={false} empty={props.meta === ""}>
                 {props.meta}
               </Loaded>
             </span>
@@ -170,10 +199,18 @@ const FiguresBand = (incoming: FiguresProps) => {
         </Show>
       </div>
       <Show when={props.figures?.length}>
-        <FigureList figures={props.figures ?? []} loading={props.loading} />
+        <FigureDefinitions figures={props.figures ?? []} loading={props.loading} />
       </Show>
     </section>
   );
+};
+
+const FigureList = (props: FigureListProps) => {
+  useRefreshNews(
+    () => props.loading,
+    () => props.label,
+  );
+  return <FigureDefinitions {...props} />;
 };
 
 /** The figures head, and with `Figures.List` its figures alone for a statement a ported screen draws itself. */

@@ -5,20 +5,32 @@ import { Canvas, Figures, Pane, Section, Text, Workspace } from "../src/v2";
 // Figures on their way (Figures loading): the server errors with their history, three figures (one with a link, one
 // with a state) and a statement's own `Figures.List`, first with their values, then refreshing (`__k2SetLoading`), so a
 // test sees that nothing moves; `__k2FiguresFresh` set before the script shows values not there yet (empty), each a
-// short bar of its line.
+// short bar of its line, the quiet line too; `__k2Fill` then brings the values, and `__k2Change` newer ones.
 
 declare global {
   interface Window {
     __k2Mounted?: boolean;
     __k2SetLoading?: (loading: boolean) => void;
     __k2FiguresFresh?: boolean;
+    __k2Fill?: () => void;
+    __k2Change?: () => void;
+    /** What the page's live regions said, recorded by the test. */
+    __k2News?: string[];
   }
 }
 
 const fresh = window.__k2FiguresFresh === true;
 const [loading, setLoading] = createSignal(fresh);
 window.__k2SetLoading = setLoading;
-const value = (shown: string | number) => (fresh ? "" : shown);
+// "" while not there yet, then the values, then newer ones
+const [stage, setStage] = createSignal<"empty" | "filled" | "changed">(fresh ? "empty" : "filled");
+window.__k2Fill = () => {
+  setStage("filled");
+  setLoading(false);
+};
+window.__k2Change = () => setStage("changed");
+const value = (shown: string | number, newer: string | number = shown) =>
+  stage() === "empty" ? "" : stage() === "changed" ? newer : shown;
 
 const root = document.getElementById("root");
 if (!root) throw new Error("figures-loading: #root is missing");
@@ -28,10 +40,10 @@ render(
       <Pane label="Übersicht">
         <Figures
           loading={loading()}
-          value={value(311)}
+          value={value(311, "1.204")}
           href="#fehler"
           label="Serverfehler"
-          meta="0,68 % von 45.530 Anfragen"
+          meta={`${value("0,68 % von 45.530 Anfragen", "2,41 % von 49.980 Anfragen")}`}
           trend={{
             values: [2, 3, 1, 2, 4, 9, 18, 26, 9, 4, 5, 7],
             label: "Serverfehler je Stunde",
@@ -40,9 +52,9 @@ render(
             status: "bad",
           }}
           figures={[
-            { label: "Apps online", value: value(10), unit: "von 12" },
-            { label: "Anfragen", value: value("3 neu"), status: "warn", link: { label: "prüfen", href: "#anfragen" } },
-            { label: "Läufe", value: value("3.482"), href: "#laeufe" },
+            { label: "Apps online", value: value(10, 11), unit: "von 12" },
+            { label: "Anfragen", value: value("3 neu", "12 neu"), status: "warn", link: { label: "prüfen", href: "#anfragen" } },
+            { label: "Läufe", value: value("3.482", "3.519"), href: "#laeufe" },
           ]}
         />
         <Section title="Fehlerhafte Routen" count="5">
@@ -55,8 +67,8 @@ render(
               loading={loading()}
               label="Kennzahlen der Routen"
               figures={[
-                { label: "Präfixe", value: value(13), unit: "Tabelle v412" },
-                { label: "Router", value: value("6 Tg."), unit: "seit 09:12" },
+                { label: "Präfixe", value: value(13, 14), unit: "Tabelle v412" },
+                { label: "Router", value: value("6 Tg.", "7 Tg."), unit: "seit 09:12" },
               ]}
             />
           </div>

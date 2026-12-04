@@ -375,7 +375,8 @@ Linked words shorten with an ellipsis before the chevron; the full value stays i
 `loading` on `Figures` (and `Figures.List`) works as on `Cells.Cell` and
 `Facts`: a bar on each value and on the quiet line, labels stay; a refresh
 keeps every room unseen (value, unit, dot, link, history), so nothing moves;
-a value not there yet (`""`) is a short bar of its line.
+a value not there yet (`""`, also `meta=""`) is a short bar of its line. A
+refresh after the first render is said once ("Konten: Wird geladen…").
 
 `Figures.List` (`figures`, `label`, `loading`) is the figures alone, for a statement
 a ported screen draws in its `Canvas`: put it at the end of that row.

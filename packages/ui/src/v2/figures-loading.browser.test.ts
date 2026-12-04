@@ -9,7 +9,8 @@ import { measureV2Layout } from "./testing";
 
 // Figures on their way (Figures loading, test/v2-figures-loading.client.tsx), as Cells and Facts: a bar on each value
 // and on the quiet line, the labels stay; a refresh keeps every room, so nothing moves; a value not there yet is a short
-// bar of its line; assistive technology hears "Wird geladen…" at each value, and no number is a link meanwhile.
+// bar of its line; assistive technology finds "Wird geladen…" at each value and hears a refresh once, and no number
+// is a link meanwhile. Values that come, and newer ones, keep every line; forced colours keep the bars.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss =
@@ -24,15 +25,26 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (width: number, fresh: boolean, run: (page: Page) => Promise<void>) => {
+const withPage = async (width: number, fresh: boolean, run: (page: Page) => Promise<void>, forced = false) => {
   const page = await browser.newPage({ viewport: { width, height: 900 } });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
   try {
+    if (forced) await page.emulateMedia({ forcedColors: "active" });
     await page.setContent(
       `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
     if (fresh) await page.evaluate(() => (window.__k2FiguresFresh = true));
+    // every news the page's live regions say, in order, from the first render on
+    await page.evaluate(() => {
+      const said: string[] = [];
+      window.__k2News = said;
+      new MutationObserver((changes) => {
+        for (const change of changes)
+          if (change.target instanceof Element && change.target.matches("[data-k2-news]"))
+            for (const node of change.addedNodes) said.push(node.textContent ?? "");
+      }).observe(document.body, { childList: true, subtree: true });
+    });
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
     await settled(page);
@@ -41,6 +53,12 @@ const withPage = async (width: number, fresh: boolean, run: (page: Page) => Prom
   } finally {
     await page.close();
   }
+};
+
+/** The news said so far, once at least one is said. */
+const news = async (page: Page) => {
+  await page.waitForFunction(() => (window.__k2News ?? []).length > 0);
+  return page.evaluate(() => window.__k2News ?? []);
 };
 
 /** Where every part of the figures stands, and what shows. */
@@ -63,7 +81,16 @@ const read = (page: Page) =>
     ];
     return {
       boxes: parts.flatMap((selector) => [...document.querySelectorAll(selector)].map((element) => `${selector} ${box(element)}`)),
+      // the lines of every part, top and height: newer words may be wider or narrower, but no line comes or goes
+      rows: parts.flatMap((selector) =>
+        [...document.querySelectorAll(selector)].map((element) => {
+          const rect = element.getBoundingClientRect();
+          return `${selector} ${Math.round(rect.y * 2) / 2} ${Math.round(rect.height * 2) / 2}`;
+        }),
+      ),
       bars: [...document.querySelectorAll<HTMLElement>(".k2-skel")].map((bar) => ({
+        // forced colours keep the bar: its own grey, not dropped with the gradients
+        drawn: getComputedStyle(bar).backgroundImage.includes("gradient") && getComputedStyle(bar).forcedColorAdjust === "none",
         part: bar.parentElement!.matches(".k2-figures-value")
           ? "main"
           : bar.parentElement!.matches(".k2-figures-meta")
@@ -119,6 +146,17 @@ for (const width of [1440, 390])
       // "Wird geladen…" at each value, not at the quiet line
       expect(during.said).toHaveLength(6);
       expect(new Set(during.said).size).toBe(1);
+      // the refresh is said once, in the page's polite region outside the busy figures, not at each value; the two
+      // figures that start together are one burst, said as its last news
+      const said = await news(page);
+      expect(said).toHaveLength(1);
+      expect(said[0]).toMatch(/^(Serverfehler|Kennzahlen der Routen): Wird geladen/);
+      expect(
+        await page.evaluate(() => {
+          const region = document.querySelector("[data-k2-news='polite']");
+          return region?.getAttribute("role") === "status" && region.closest("[aria-busy='true']") === null;
+        }),
+      ).toBe(true);
       await page.evaluate(() => window.__k2SetLoading!(false));
       await settled(page);
       expect((await read(page)).boxes).toEqual(before.boxes);
@@ -131,10 +169,10 @@ for (const width of [1440, 390])
     await withPage(width, true, async (page) => {
       const found = await read(page);
       expect(found.labels).toBe(true);
-      // the quiet line is there (its words keep their room); every value, linked or not, is a short bar
+      // every value, linked or not, and the quiet line not there yet ("") is a short bar of its line
       expect(found.bars.map(({ part, over, width: barWidth }) => [part, over, over ? "held" : barWidth])).toEqual([
         ["main", false, 64],
-        ["meta", true, "held"],
+        ["meta", false, 48],
         ["Apps online", false, 48],
         ["Anfragen", false, 48],
         ["Läufe", false, 48],
@@ -145,3 +183,44 @@ for (const width of [1440, 390])
       for (const bar of found.bars) expect(bar.height).toBe(bar.line);
     });
   }, 20_000);
+
+for (const width of [320, 390])
+  test(`${width} px: values that come, and newer ones, keep every line where it was`, async () => {
+    await withPage(width, true, async (page) => {
+      const empty = await read(page);
+      await page.evaluate(() => window.__k2Fill!());
+      await settled(page);
+      const filled = await read(page);
+      expect(filled.bars).toEqual([]);
+      expect(filled.rows).toEqual(empty.rows);
+      await page.evaluate(() => window.__k2Change!());
+      await settled(page);
+      expect((await read(page)).rows).toEqual(empty.rows);
+      expect((await measureV2Layout(page)).problems).toEqual([]);
+      // figures that came loading with the page were not said; a refresh after it is the first news
+      await page.evaluate(() => window.__k2SetLoading!(true));
+      const said = await news(page);
+      expect(said).toHaveLength(1);
+      expect(said[0]).toMatch(/: Wird geladen/);
+    });
+  }, 20_000);
+
+test("forced colours: each bar keeps its shape in the system's grey, and nothing moves", async () => {
+  await withPage(
+    1440,
+    false,
+    async (page) => {
+      const before = await read(page);
+      await page.evaluate(() => window.__k2SetLoading!(true));
+      await settled(page);
+      const during = await read(page);
+      expect(during.boxes).toEqual(before.boxes);
+      expect(during.bars).toHaveLength(7);
+      for (const bar of during.bars) {
+        expect(bar.drawn).toBe(true);
+        expect(bar.height).toBe(bar.line);
+      }
+    },
+    true,
+  );
+}, 20_000);
