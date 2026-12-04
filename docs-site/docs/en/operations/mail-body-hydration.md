@@ -95,6 +95,9 @@ unreadable prefix. A sparse window can yield a smaller batch; the mailbox scan
 continues from its durable cursor to reach older readable bodies. The plan guard
 uses 79,980 unreadable bodies before 20 readable ones and bounds rows and buffer
 work, rather than elapsed time. Each batch-selection query costs one statement.
+With only one readable body per 200 pending rows, mailbox batches can contain
+one body each and still pay for a provider-lease turn, a JMAP Session fetch and
+about 56 SQL statements per batch.
 
 ## Text missing from a complete message
 

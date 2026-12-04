@@ -1025,7 +1025,9 @@ suite("JMAP body hydration", () => {
       // window. Both include the explicit target independently. No timing threshold under load.
       const bodyWindow = input.candidateIds?.length ?? statuses * limit;
       expect(bodyReads + refReads, `${label}: bounded work before checking rights`).toBeLessThanOrEqual((bodyWindow + 1) * 2);
-      expect(buffers, `${label}: bounded buffer work`).toBeLessThan(HYDRATION_PROBE_SIZE * 100);
+      // Observed 222–232 blocks for direct prefixes and 2,023–2,582 for deep windows.
+      // Allow twice those maxima, rounded up; the row bound remains the primary guard.
+      expect(buffers, `${label}: bounded buffer work`).toBeLessThan(input.candidateIds ? 5_200 : 500);
       for (const relation of ["message_contents", "remote_message_refs"])
         expect(
           all.some((node) => node["Node Type"] === "Seq Scan" && node["Relation Name"] === relation),
