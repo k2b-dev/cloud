@@ -3,9 +3,10 @@
 Every part marks its root with `data-k2-part="<Name>"`; that name is what
 `describeV2` prints. No part takes `class`, `style`, `size`, `gap`,
 `padding` or `density`. Shared types: `Action = { label, icon?, href?,
-onNavigate?, onClick?, meta?, forward?, disabled?, busy?, items? }` (`items`: further choices, such as
+onNavigate?, onClick?, meta?, forward?, disabled?, reason?, busy?, items? }` (`items`: further choices, such as
 "Später" with its times: the action is then a menu button, and a submenu where a bar folds it into
-its "…"), `Width = { min, default }` (px), `Status =
+its "…"; `reason`, with `disabled`: why it cannot be taken now, as `Button reason`; an action with `items` shows no
+reason, it is only dimmed), `Width = { min, default }` (px), `Status =
 "ok" | "warn" | "bad"`, `Person = { name, initials?, color?, image? }` (`image` is the address of a picture). Icons are
 Tabler names without `ti-` (`plus`, `package`).
 
@@ -16,8 +17,8 @@ button keeps its dimensions, name and focus, says `aria-busy="true"`, and
 takes no second press without becoming natively disabled. Reduced motion
 leaves the progress sign still. An action folded into a bar's menu is
 unavailable while its button is busy; the folded entry shows no spinner.
-`busy` is not supported on an action with `items` (also in a head),
-`Workspace.primary` or `Section.more`. Menu entries
+`busy` is not supported on an action with `items` (also in a head) or
+`Section.more`. Menu entries
 use their existing returned-Promise progress, rather than `Action.busy`.
 `Failed.onRetry` is a compact fallback outside Action: replace it with
 Loading for the retry, or use a kept Notice beside existing content.
@@ -56,7 +57,9 @@ The working surface of an app: one per screen.
   its main deed, which also stands as the one filled `Button
   variant="primary" floats` in the object's head, so the head lets it go on
   the phone. With `items`, the floating button opens them as a menu on the
-  phone; its twin in the head carries `floats`.
+  phone; its twin in the head carries `floats`. Disabled, it stays opaque
+  over the page (the quiet surface and ink, its shadow kept); give it the
+  `reason` it cannot be taken now, as every `Action`.
 - children: a `Pane` or a `Pane.Split`, written as JSX inside the Workspace
   (a pane made before it, kept in a variable, is not counted).
 - `plain`: no card around the content (no surface, edge or corners, no line
@@ -1143,7 +1146,14 @@ screens. Compact buttons keep 28 px.
   `download`: `true` or a file name, the browser saves the file),
   `onClick`, `menu` (chevron), `forward`, `about` (the id of what the deed
   is about, such as a row's title: its name is its own words, then those;
-  `Row` does this for its `action`), `disabled` (dimmed), `busy` (a
+  `Row` does this for its `action`), `disabled` (dimmed), `reason` (with
+  `disabled`: why the deed cannot be taken now, such as "Erst die Zahlung
+  zuordnen"; the button keeps the focus (`aria-disabled`), a press does
+  nothing and shows the reason as its tip, as hover and the keyboard's focus
+  do, and assistive technology hears it as the description; while a reason
+  holds, the button is no submitter: do not send a form through it, as
+  `requestSubmit(button)` throws; Enter in a field sends nothing only while
+  the button is its form's first submit button), `busy` (a
   turning sign over the label while its deed runs, such as a save: the
   width, the look and the focus stay, a second press and a second sending
   of the form do nothing), `pressed` (a toggle such as a favourite star:
@@ -1695,6 +1705,15 @@ screens. Compact buttons keep 28 px.
   the phone; `RecordNote`) and
   `tabs` (a `Tabs`, or a `Bar` of tabs and an end) as the head's last line
   on its bottom edge. Put no strip of figures under it.
+  `pager: { index, total, list, prev?, next? }` (`RecordPager`; each target
+  `{ href, onNavigate? }`) pages through the list the record was opened
+  from: "‹ 3 von 17 ›" before the deeds, "3 von 17" a link to the list, a
+  missing `prev` or `next` a disabled step; ← and → page too, never in a
+  field, dialog, menu, listbox, tab, `SegmentedControl` or arrow-key part,
+  never with a modifier, on a held key or while an input method composes,
+  and only for the nearest paged record around the focus. The line of a head that scrolled away carries a copy; on the phone
+  only the two symbols stand, in the head or at the way back's end before
+  the deeds (recipe `record-scroll`, state `paged`).
   In a list with its detail, tabs that switch only the detail's views
   belong here, as `RecordHead tabs`, never in the head above the list:
   the list keeps its own head and does not change when the detail's view

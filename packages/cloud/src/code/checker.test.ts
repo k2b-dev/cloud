@@ -14,6 +14,7 @@ import {
   codeAuthoringContracts,
   codeInitialFiles,
 } from "../../../core/src/code/authoring-contracts";
+import { generatedFileQueries } from "../../../core/src/code/files/capabilities";
 import { readCodeCheckLimits } from "../../../core/src/code/runner-jobs";
 import { CODE_SETTINGS, codeSettings } from "../../../core/src/code/settings";
 import { mailCapabilities } from "../../../mail/src/capabilities";
@@ -102,6 +103,42 @@ const check = (source: string, extra: Partial<CodeCheckRequest> = {}) =>
   checkCode({ ...base, entry: "code.ts", files: { "code.ts": source }, ...extra }, host);
 const schedule = (body: string) =>
   `import { app, owner, work_shop } from "@sdk";\napp.schedule({ cron: "0 8 * * 1", name: "weekly" }, async () => {\n${body}\n});\nexport default app;`;
+
+const textFileSdk = () =>
+  generateCodeSdk(
+    [
+      compileCapabilityManifest("core", {
+        protocolVersion: 2,
+        queries: { "file.text.from-text.v1": generatedFileQueries["file.text.from-text.v1"] },
+      }),
+      fileImportManifest(),
+    ],
+    { mode: "personal" },
+  );
+
+test("text generation typechecks as a branded FileRef accepted by a receiving Action", async () => {
+  const result = await check(
+    `import { app, core, imports, type FileRef } from "@sdk";
+app.get("/", async c => {
+  const file: FileRef = await core.file.text.fromText.v1({ name: "invoice.xml", mediaType: "application/xml", text: "<invoice/>" });
+  await imports.import({ file, idempotencyKey: "invoice:one" });
+  return c.json({ size: file.size });
+}); export default app;`,
+    { sdk: textFileSdk() },
+  );
+  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+  expect(result.permissions.map((row) => row.operation)).toEqual(["core.file.text.from-text.v1", "imports.import"]);
+});
+
+test("text generation rejects binary input in the actual SDK typechecker", async () => {
+  const result = await check(
+    `import { app, core } from "@sdk";
+app.get("/", async c => c.json(await core.file.text.fromText.v1({ name: "data.txt", mediaType: "text/plain", text: new Uint8Array([1, 2]) })));
+export default app;`,
+    { sdk: textFileSdk() },
+  );
+  expect(result).toMatchObject({ ok: false, diagnostics: expect.arrayContaining([expect.objectContaining({ code: "TS2322" })]) });
+});
 
 test("stdlib declaration staging rejects different sources for the same peer name", () => {
   const files = ["/image/types/index.d.ts", "/image/node_modules/zod/index.d.ts", "/image/node_modules/zod/v4/core.d.ts"];

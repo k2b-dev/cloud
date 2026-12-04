@@ -2728,20 +2728,26 @@
 .k2-ui :is(.k2-sec, .k2-sec-body) > .k2-group:last-child {
   margin-bottom: 12px;
 }
+/* The head: the sign's column (16 px and its gap) only with a sign, so a head without one starts its title on the text
+   edge; a second line only with meta, so a head without it stands on one line, its title, sign and end on one centre.
+   Title and meta take the column before the end, the end the last one, counted from the end (with or without a sign). */
 .k2-ui .k2-gh {
   display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 0 8px;
   align-items: center;
   min-height: var(--k2-h-row);
   padding: 8px var(--k2-edge);
   background: var(--k2-n50);
 }
+.k2-ui .k2-gh[data-icon] {
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+}
 .k2-ui .k2-gh[data-meta] {
   min-height: var(--k2-h-head);
 }
-.k2-ui .k2-gh > .k2-icon,
-.k2-ui .k2-gh > .k2-stile {
+.k2-ui .k2-gh[data-meta] > .k2-icon,
+.k2-ui .k2-gh[data-meta] > .k2-stile {
   grid-row: 1 / span 2;
 }
 .k2-ui .k2-gh-title {
@@ -2760,15 +2766,17 @@
 .k2-ui .k2-gh-meta {
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
-  grid-column: 2;
+  grid-column: -3 / -2;
 }
 .k2-ui .k2-gh > .k2-gh-end {
   padding-left: 4px;
-  grid-column: 3;
-  grid-row: 1 / span 2;
+  grid-column: -2 / -1;
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.k2-ui .k2-gh[data-meta] > .k2-gh-end {
+  grid-row: 1 / span 2;
 }
 /* only borderless buttons pull out to the text edge; a framed button keeps its box on the edge (K5).
    "The last button" skips popups: a menu or popover renders right after its button while it is open (in the top
@@ -5903,8 +5911,8 @@
   color: var(--k2-pressed);
 }
 /* Busy: the sign turns over the label, which keeps its place unseen, so the button keeps its width; the button keeps
-   its look (it is not off, its deed is under way). */
-.k2-ui .k2-btn[data-busy] {
+   its look (it is not off, its deed is under way). The floating main action is placed already (absolute), and stays so. */
+.k2-ui .k2-btn[data-busy]:not(.k2-fab) {
   position: relative;
 }
 .k2-ui .k2-btn[data-busy] > :not(.k2-btn-busy) {
@@ -8856,6 +8864,53 @@
   flex: none;
   margin-left: auto;
 }
+/* A record's pager (RecordHead pager): "‹ 3 von 17 ›" before the deeds, quiet ghost steps around the place, which
+   leads back to the list. The place of "3" is as wide as the largest place (`--k2-digits`), so paging moves nothing;
+   a first or last record keeps its step there, disabled. The line of a head that scrolled away carries a copy. On the
+   phone only the two symbols stand, in the head or, where the head scrolls away, at the way back's end. */
+.k2-ui .k2-pager {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+.k2-ui .k2-pager:not(:last-child) {
+  margin-inline-end: 6px;
+}
+.k2-ui .k2-pager-step {
+  display: contents;
+}
+.k2-ui .k2-pager-at {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25em;
+  min-height: var(--k2-h-control-small);
+  padding-inline: 4px;
+  border-radius: var(--k2-r-control);
+  font: var(--k2-t-row);
+  color: var(--k2-subtle);
+  white-space: nowrap;
+  text-decoration: none;
+}
+.k2-ui .k2-pager-at:hover {
+  color: var(--k2-text);
+  text-decoration: underline;
+}
+.k2-ui .k2-pager-at:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+}
+/* only the place has tabular figures: each as wide as the room counts them; the total keeps its own */
+.k2-ui .k2-pager-index {
+  display: inline-block;
+  min-width: calc(var(--k2-digits, 0) * 1ch);
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-pager-at {
+    display: none;
+  }
+}
 /* Where the deeds do not fit beside the whole name, they fold into "…", the last first, as a bar's do (bar-fold.ts),
    in the head and in its line; only then does the name shorten. While measured, the name stands at its whole width
    (without its quiet line, which gives way by itself) and every deed at its own. */
@@ -9256,6 +9311,10 @@
     --k2-head-stick: 0px;
     /* the deeds at the way back's end: two symbols and "…" (pane-head-scroll.ts warns of more while developing) */
     --k2-back-deeds: calc(3 * var(--k2-h-control) + 2 * 6px);
+  }
+  /* a pager's two steps stand there before them, 6 px apart from them (RecordHead pager) */
+  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-scroll > [data-slot="head"] > .k2-ohead-line .k2-pager) {
+    --k2-back-deeds: calc(5 * var(--k2-h-control) + 3 * 6px);
   }
   .k2-ui .k2-pane[data-head-scrolls] > .k2-scroll,
   .k2-ui .k2-pane[data-head-scrolls] > .k2-scroll:has(> [data-slot="head"] > .k2-ohead-tabs) {
@@ -12438,6 +12497,14 @@
     box-shadow: var(--k2-float);
     z-index: 4;
   }
+  /* a floating main action that cannot be taken now stays opaque over the page (a dimmed one let the rows show through):
+     the quiet surface and ink, its shadow kept; its reason, if any, is its tip */
+  .k2-ui .k2-btn.k2-fab:is(:disabled, [aria-disabled="true"]:not([aria-busy])) {
+    opacity: 1;
+    background: var(--k2-n100);
+    border-color: var(--k2-n100);
+    color: var(--k2-subtle);
+  }
   /* The floating layers at the bottom of a phone's page stand on each other in one order, from the bottom up: a bar of
      a pane (the UnsavedBar, or the SelectionBar, which the floating main action gives way to), the floating main
      action, then the toasts; each 8 px above the layer under it, never on its controls. The room each layer takes is
@@ -12604,11 +12671,19 @@
     margin: 0 16px;
     --k2-edge: 12px;
   }
+  /* the end takes a line of its own under the title (and meta), on the title's edge; the sign's column as above */
   .k2-ui .k2-gh {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .k2-ui .k2-gh[data-icon] {
     grid-template-columns: 16px minmax(0, 1fr);
   }
-  .k2-ui .k2-gh > .k2-gh-end {
-    grid-column: 2;
+  .k2-ui .k2-gh-meta {
+    grid-column: -2 / -1;
+  }
+  .k2-ui .k2-gh > .k2-gh-end,
+  .k2-ui .k2-gh[data-meta] > .k2-gh-end {
+    grid-column: -2 / -1;
     grid-row: auto;
     padding: 4px 0 0;
     flex-wrap: wrap;
