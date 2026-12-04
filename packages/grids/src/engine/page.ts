@@ -123,6 +123,17 @@ function columns(t: Table): Map<string, Column> {
   return out;
 }
 
+/**
+ * A search as FTS5 phrases, one per word, each of which a record holds: never an FTS expression, so `-`, `"`, `*`,
+ * `OR` and `NEAR` are text a person typed, not syntax.
+ */
+const ftsPhrases = (search: string) =>
+  search
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => `"${word.replaceAll('"', '""')}"`)
+    .join(" ");
+
 export async function tablePage(base: GridsBase, table: string, query: PageQuery): Promise<Page> {
   const t = base.schema.tables.find((x) => x.name === table) ?? refuse(`unknown table ${table}`);
   const cols = columns(t);
@@ -162,7 +173,8 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
   if (query.search !== undefined) {
     if (!query.search || query.search.length > TEXT_MAX) refuse(`a search has 1 to ${TEXT_MAX} characters`);
     if (!t.rules.search?.length) refuse(`${table} has no search`);
-    where.push(`id IN (SELECT rowid FROM ${q(`${table}_search`)} WHERE ${q(`${table}_search`)} MATCH ${bind(query.search)})`);
+    const phrases = ftsPhrases(query.search) || refuse("a search names a word");
+    where.push(`id IN (SELECT rowid FROM ${q(`${table}_search`)} WHERE ${q(`${table}_search`)} MATCH ${bind(phrases)})`);
   }
 
   const sort = query.sort ?? { field: "id", direction: "desc" as const };
