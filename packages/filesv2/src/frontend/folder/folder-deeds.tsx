@@ -98,11 +98,11 @@ export function createFolderDeeds(place: () => DeedsPlace, onChanged: (entry: Fi
       { label: b().open, icon: entry.directory ? "folder-open" : "eye", href: open },
       { label: t().download, icon: "download", onClick: () => download(entry) },
       "separator",
-      ...(movable ? [{ label: b().rename, icon: "pencil", meta: "F2", key: "F2", onClick: () => setRenaming(entry) }] : []),
+      ...(movable ? [{ label: b().rename, icon: "pencil", keys: "F2", key: "F2", onClick: () => setRenaming(entry) }] : []),
       { label: b().duplicate, icon: "copy", onClick: () => duplicate(entry) },
       { label: f().history, icon: "history", href: activityUrl({ baseId: place().baseId, path: entry.path, scope: entry.directory ? "folder" : "item" }) },
       ...(movable
-        ? [{ label: b().trashSelection, icon: "trash", danger: true, meta: f().deleteKey, key: "Delete", onClick: () => trash(entry) }]
+        ? [{ label: b().trashSelection, icon: "trash", danger: true, keys: f().deleteKey, key: "Delete", onClick: () => trash(entry) }]
         : []),
     ];
   };

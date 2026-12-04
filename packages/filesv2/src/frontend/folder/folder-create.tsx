@@ -135,7 +135,7 @@ export function createFolderCreate(place: () => CreatePlace) {
   });
 
   const items = (): MenuEntry[] => [
-    { label: b().newFolder, icon: "folder-plus", meta: "⇧N", onClick: () => setFolder(true) },
+    { label: b().newFolder, icon: "folder-plus", keys: "⇧N", onClick: () => setFolder(true) },
     "separator",
     { label: assets().markdown, icon: "markdown", onClick: () => setNaming(markdown()) },
     ...(place().editor
