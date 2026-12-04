@@ -17,6 +17,7 @@ import { formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, scaleOf, stored, type Table } from "./model";
 import { checkSchemaGrowth, checkTypeChangeCapacity, parseSchema } from "./schema";
 import { type BaseStore, GridsDbError, type Statement } from "./store";
+import { beginTableLifetime } from "./table-lifetimes";
 
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
 const NOW = "(SELECT now FROM grids_context WHERE id = 1)";
@@ -133,6 +134,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
     destructive = true;
     if (old.fields.some((f) => f.type === "refsum")) ddl.push({ sql: `DROP TABLE ${q(`grids_sums_${name}`)}` });
     ddl.push(
+      { sql: `UPDATE grids_table_lifetimes SET last_audit_id = ${AUDIT_ID} - 1 WHERE name = ? AND last_audit_id IS NULL`, params: [name] },
       { sql: `DROP TABLE ${q(name)}` },
       // The table's running numbers go with it. Finalised records block the removal above, so these numbers name
       // nothing issued; the guard against deleting them steps aside for this one statement of the change.
@@ -149,7 +151,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
     if (!old) {
       steps.push({ kind: "add_table", table: name });
       structural.add(name);
-      ddl.push({ sql: tableDdl(t) });
+      ddl.push(beginTableLifetime(name, AUDIT_ID), { sql: tableDdl(t) });
       const refsums = t.fields.filter((f) => f.type === "refsum");
       if (refsums.length)
         ddl.push({

@@ -539,7 +539,7 @@ finds no base.
 ### Control record changes
 
 The [Grids v2 trash contract](/en/docs/reference/grids-trash) describes the
-preview's draft-only record trash, base recovery and guarded permanent deletion.
+preview's draft-only record trash, base recovery and guarded removal from trash.
 Removing a record from trash leaves its previous values readable in history.
 Audit-image erasure is a separate retention step: it requires the configured
 period, hold checks and administrator confirmation; expiration alone erases
