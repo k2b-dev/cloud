@@ -159,8 +159,9 @@ adding a BOM. Allowed media types, without parameters, are `text/plain`,
 `text/csv`, `text/markdown`, `text/xml`, `application/xml` and `application/json`;
 others raise `code_file_media_type` (415). It does not validate XML or JSON or
 escape CSV cells. Use `sheet.toCsv` for spreadsheet-safe CSV. The full JSON input
-counts toward the request budget and any lower Code call-input limit. Filenames
-use the other generators' rules. When Files owns `files`, use
+counts toward the request budget. Lasting Code also limits each complete
+normalized call to `core.code.payload_bytes`, at most 32 KiB including JSON
+formatting and operation metadata. Filenames use the other generators' rules. When Files owns `files`, use
 `core.file.text.fromText.v1` instead.
 
 Chat files use the same transfer. Get the exact chat ID and attachment path

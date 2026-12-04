@@ -239,9 +239,10 @@ export default app;
 Actions; their existing confirmation and permission rules apply.
 
 Generation input, including UTF-8 text, JSON escaping and metadata, fits the
-ordinary 256 KiB capability request budget. Lower Code call-input limits also
-apply; oversized input is refused before generating a file. A run can
-attempt at most 64 files of up to 50 MiB each within a combined 250 MiB output
+ordinary 256 KiB capability request budget. In lasting Code,
+`core.code.payload_bytes` also limits each complete normalized call to at most
+32 KiB, including JSON formatting and operation metadata. Oversized input is
+refused before generating a file. A run can attempt at most 64 files of up to 50 MiB each within a combined 250 MiB output
 budget. In-progress and failed generation reserve budget too. Calls outside a
 Code run share the same limits per principal for ten minutes. Temporary output
 is encrypted, single-use and expires after ten minutes; its run-bound FileRef

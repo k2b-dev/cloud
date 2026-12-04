@@ -34,7 +34,7 @@ import { readGeneratedFile } from "../src/code/files/cache";
 import { codeRequestVersion, requestCodeRoute } from "../src/code/requests";
 import { createCodeBridgeRoutes, createCodeRunnerRoutes } from "../src/code/runner-routes";
 import { codeJobOutbox, codeRunOutbox } from "../src/code/scheduling-runtime";
-import { CODE_SETTINGS } from "../src/code/settings";
+import { CODE_SETTINGS, codeSettings } from "../src/code/settings";
 import { decideCodeVersion, startCodeVersionApprovals } from "../src/code/versions";
 import { app as coreApp } from "../src/config";
 
@@ -231,13 +231,17 @@ suiteFor(
       runsStarted = true;
       phase = "create and check Code";
       const text = '<invoice note="Grüße 😀">\r\n100.00</invoice>\n';
+      const inputLimit = await codeSettings.get("core.code.payload_bytes");
       const source = `import { app, files, CodeError } from "@sdk";
 app.get("/", async c => {
   const file = await files.fromText({ name: "invoice.xml", mediaType: "application/xml", text: ${JSON.stringify(text)} });
   let rejected = "";
   try { await files.fromText({ name: "binary.dat", mediaType: "application/octet-stream", text: "not binary" }); }
   catch (error) { if (!(error instanceof CodeError)) throw error; rejected = error.code; }
-  return c.json({ file, rejected });
+  let oversized = "";
+  try { await files.fromText({ name: "too-large.txt", mediaType: "text/plain", text: "x".repeat(${inputLimit}) }); }
+  catch (error) { if (!(error instanceof CodeError)) throw error; oversized = error.code; }
+  return c.json({ file, rejected, oversized });
 });
 export default app;`;
       const created = await codeAuthoringServices.init({ title: "Text file runtime acceptance" }, context);
@@ -269,7 +273,13 @@ export default app;`;
       });
       expect(answer).toMatchObject({ kind: "json", status: 200 });
       if (answer.kind !== "json") throw new Error("Expected a JSON Code response");
-      const result = z.object({ file: CodeFileRefSchema, rejected: z.literal("code_file_media_type") }).parse(JSON.parse(answer.body));
+      const result = z
+        .object({
+          file: CodeFileRefSchema,
+          rejected: z.literal("code_file_media_type"),
+          oversized: z.literal("code_input_limit"),
+        })
+        .parse(JSON.parse(answer.body));
       expect(result.file).toMatchObject({ name: "invoice.xml", mediaType: "application/xml", size: Buffer.byteLength(text) });
       expect(result.file.id).not.toContain(text);
       // Inspect the provider's cache separately from run-bound FileRef redemption.

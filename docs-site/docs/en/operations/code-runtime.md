@@ -195,9 +195,10 @@ Deploy Core and the platform together to add `files.fromText`, the
 `core.file.text.from-text.v1` Query. It converts UTF-8 text to the same temporary,
 single-use FileRefs as the other generators; it needs no renderer or new
 configuration. Accepted types are plain text, CSV, Markdown, XML and JSON.
-The full input uses the existing 256 KiB capability request budget and any
-lower Code call-input limit. Refresh the SDK and resubmit Code before using
-the helper. If Files already owns the `files` export, use
+The full input uses the existing 256 KiB capability request budget; lasting
+Code also applies `core.code.payload_bytes`, at most 32 KiB per normalized
+call including JSON formatting and operation metadata. Refresh the SDK and
+resubmit Code before using the helper. If Files already owns the `files` export, use
 `core.file.text.fromText.v1`. See [Generate a file](/en/docs/platform/code-sdk#generate-a-file).
 
 Deploy Assistant's `chat.file.read.v1` capability before chat Code uses an
