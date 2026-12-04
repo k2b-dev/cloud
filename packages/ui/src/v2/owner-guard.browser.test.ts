@@ -2,6 +2,7 @@
 // mount, and the props an app writes as conditions make none when a press reads them.
 // Runs in Chromium and in WebKit (TEST_BROWSER=webkit).
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { resolve } from "node:path";
 import type { Browser } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import type {} from "../../test/v2-behavior/button-condition.demo";
@@ -21,6 +22,31 @@ test("a memo outside any owner before the mount fails the test", async () => {
   try {
     await settled(page);
     expect(pageErrors(page).some((error) => error.includes("computations created outside a createRoot"))).toBe(true);
+  } finally {
+    await page.close();
+  }
+}, 20_000);
+
+// The apps build their harnesses with `Bun.build` and a plugin of their own, without the development condition or the
+// guard; the browser test module gives every such browser bundle both.
+test("an app's own browser bundle, built with a plain Bun.build, fails the test on a memo outside any owner", async () => {
+  const built = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../test/ownerless-app.entry.ts")], target: "browser" });
+  if (!built.success) throw new AggregateError(built.logs, "the app entry did not build");
+  const script = await built.outputs[0]!.text();
+  // a size measurement keeps its production build and no guard
+  const measured = await Bun.build({
+    entrypoints: [resolve(import.meta.dir, "../../test/ownerless-app.entry.ts")],
+    target: "browser",
+    conditions: ["browser", "production"],
+  });
+  expect(await measured.outputs[0]!.text()).not.toContain("__k2OwnerlessGuard");
+  const page = await browser.newPage();
+  const errors = pageErrors(page);
+  try {
+    await page.setContent("<!doctype html><html><body></body></html>");
+    await page.addScriptTag({ content: script });
+    await settled(page);
+    expect(errors.some((error) => error.includes("computations created outside a createRoot"))).toBe(true);
   } finally {
     await page.close();
   }

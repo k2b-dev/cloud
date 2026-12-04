@@ -13,6 +13,35 @@ import {
 } from "playwright";
 import { settled } from "../src/v2/testing/settled";
 import { launchBudgetMs, launchHookMs } from "./browser-budget";
+import { ownerlessGuard } from "./ownerless-guard";
+
+/** Whether a bundle builds for the browser out of scripts only (no stylesheet entry, no measured production build). */
+const guardedScripts = (config: Bun.BuildConfig): boolean => {
+  const conditions = config.conditions === undefined ? [] : [config.conditions].flat();
+  return (
+    (config.target === undefined || config.target === "browser") &&
+    !conditions.includes("production") &&
+    config.entrypoints.every((entry) => /\.[cm]?[jt]sx?$/.test(entry))
+  );
+};
+
+/**
+ * Every browser test bundle that this process builds (an app's harness, an island that `@k2b/ssr` builds for a page)
+ * takes Solid's development build and starts with `ownerlessGuard`: a memo or an effect made outside any owner, such as
+ * an app's condition in a JSX prop that a handler reads, becomes a page error that `pageErrors` reports (follow-up of
+ * #5338, which guarded only @k2b/ui's own bundles). A build that names the `production` condition, such as a size
+ * measurement, stays as it is. Loaded with this module, which every browser test imports for `launchBrowser`.
+ */
+const build = Bun.build;
+Bun.build = ((config: Bun.BuildConfig) => {
+  if (!guardedScripts(config)) return build(config);
+  const conditions = config.conditions === undefined ? ["browser"] : [config.conditions].flat();
+  return build({
+    ...config,
+    conditions: conditions.includes("development") ? conditions : [...conditions, "development"],
+    banner: `${ownerlessGuard}${config.banner ?? ""}`,
+  });
+}) as typeof Bun.build;
 
 /**
  * The engine that Playwright tests run in, chosen with `TEST_BROWSER`:
