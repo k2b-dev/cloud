@@ -13,9 +13,9 @@ updated: 2026-12-03
 Grids v2 stores table retention policies and preservation holds separately
 from a base's SQLite file. This is groundwork for the engine integration:
 there are no mounted retention HTTP routes, hold controls or destruction
-jobs yet. Stored holds alone do not enforce protection on the existing
-engine's delete, schema-change, backup-cleanup or restore paths. Enable those
-controls only after every affected path uses the shared guards.
+jobs yet. The production schema Hold guard protects destructive schema changes;
+the record, base, audit-image and backup destruction guards are not installed.
+Enable retention controls only after every affected path uses the shared guards.
 
 Policies and table holds use the engine's persistent table-incarnation UUID,
 scoped to their base. Names remain display and route keys. Removing a table
@@ -87,6 +87,20 @@ Changes lock platform authority first, then `grids.v2_bases`, then their
 dependent rows. Future purge and content-destruction guards must use the
 same lock order and hold the base lock through their protected mutation.
 Failure to evaluate a guard must refuse destruction.
+
+Grids installs `retentionSchemaHoldGuard` through `installSchemaHoldGuard`
+when its runtime starts. Removing a table, field or list column, or converting
+stored values, checks active base and affected table Holds in one Postgres
+statement using the caller's transaction and base lock. A Hold returns
+`PURGE_HELD` (409); a missing or unavailable schema guard returns
+`PURGE_GUARD_UNAVAILABLE` (503). Refusal preserves data, schema and backups.
+Label changes and additions remain available. Table Holds use incarnation
+UUIDs, so a Hold on another table does not block the change.
+
+The schema binding is separate from the overall purge guard because the
+complete base and backup destruction fences are not installed yet. Backup
+restore and cleanup keep their current behavior. This binding does not
+authorize record removal or audit-image erasure.
 
 The internal record guard is implemented but is not bound at startup yet.
 When bound for integration tests, it checks active base and matching-table

@@ -4,9 +4,9 @@ import * as filesystem from "node:fs/promises";
 import { unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { applyChange, dryRun, GridsBase, importBase, rebuildImport } from "./base";
+import { dryRun, GridsBase, importBase, rebuildImport } from "./base";
 import { bootstrap, finaliseColumns, systemColumns } from "./ddl";
-import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
+import { anna, ben, convertField, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
 import type { BaseSchema, Field } from "./model";
 import { tablePage } from "./page";
 import { TABLE_FIELDS_MAX } from "./schema";
@@ -580,7 +580,7 @@ export function integritySuite(host: Host) {
       const report = await dryRun(base, step);
       expect(report.failed.map((f) => f.id)).toEqual([customer]);
       expect(report.converted).toBe(0);
-      expect(await code(applyChange(base, anna, step, { backupName: "pre" }))).toBe("conversion");
+      expect(await code(convertField(base, anna, step, { backupName: "pre" }))).toBe("conversion");
       expect((await base.get("customer", customer))!.discount).toBe("999999999999999");
     });
 
@@ -605,7 +605,7 @@ export function integritySuite(host: Host) {
         to: { name: "order_ref", type: "integer" as const },
       };
       expect((await dryRun(view, step)).blocked).toBeNull();
-      expect(await code(applyChange(view, anna, step, { backupName: "pre" }))).toBe("blocked");
+      expect(await code(convertField(view, anna, step, { backupName: "pre" }))).toBe("blocked");
       const after = (await base.get("invoice", invoice))!;
       expect([after.state, after.order_ref]).toEqual(["final", "77"]);
     });
@@ -630,11 +630,11 @@ export function integritySuite(host: Host) {
           return base.store.duplicate(target);
         },
       };
-      expect(await code(applyChange(new GridsBase(editing, invoicesSchema, frozenClock()), anna, step, { backupName: "pre" }))).toBe(
+      expect(await code(convertField(new GridsBase(editing, invoicesSchema, frozenClock()), anna, step, { backupName: "pre" }))).toBe(
         "conversion",
       );
       await base.update(ben, "customer", other, { discount: "2,5" });
-      await applyChange(base, anna, step, { backupName: "pre2" });
+      await convertField(base, anna, step, { backupName: "pre2" });
       const audit = await base.audit("customer", other);
       expect(JSON.parse(audit.at(-1)!.after as string)).toMatchObject({ discount: 250 });
     });
@@ -699,9 +699,9 @@ export function integritySuite(host: Host) {
         to: { name: "discount", type: "decimal" as const, scale: 2, min: "0" },
       };
       expect((await dryRun(base, step)).failed.map((f) => f.id)).toEqual([other]);
-      expect(await code(applyChange(base, anna, step, { backupName: "pre" }))).toBe("conversion");
+      expect(await code(convertField(base, anna, step, { backupName: "pre" }))).toBe("schema_rows");
       await base.update(anna, "customer", other, { discount: "5" });
-      await applyChange(base, anna, step, { backupName: "pre2" });
+      await convertField(base, anna, step, { backupName: "pre2" });
       expect(await code(base.update(anna, "customer", other, { discount: -100 }))).toBe("check");
       expect((await base.get("customer", customer))!.discount).toBe(300);
       const required = {
@@ -718,7 +718,7 @@ export function integritySuite(host: Host) {
       });
       expect((await dryRun(base, required)).failed.map((f) => f.id)).toEqual([without]);
       await base.update(anna, "invoice", without, { order_ref: "78" });
-      await applyChange(base, anna, required, { backupName: "pre3" });
+      await convertField(base, anna, required, { backupName: "pre3" });
       expect(
         await code(base.insert(anna, "invoice", { customer_id: customer, issue_date: "2026-11-30", kind: "invoice", lines: sampleLines })),
       ).toBe("required");

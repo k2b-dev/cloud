@@ -1,10 +1,21 @@
 import { Database } from "bun:sqlite";
-import { describe, expect, test } from "bun:test";
-import { applyChange, dryRun, GridsBase, importBase, personLabel } from "./base";
+import { describe, expect, spyOn, test } from "bun:test";
+import { dryRun, GridsBase, importBase, personLabel } from "./base";
 import { metaTables, tableTriggers } from "./ddl";
-import { anna, ben, cents, dec, frozenClock, invoicesSchema, type Line, sampleLines, stdlibTotals } from "./engine.test-fixture";
+import {
+  anna,
+  ben,
+  cents,
+  convertField,
+  dec,
+  frozenClock,
+  invoicesSchema,
+  type Line,
+  sampleLines,
+  stdlibTotals,
+} from "./engine.test-fixture";
 import { tablePage } from "./page";
-import { GridsDbError, type Host } from "./store";
+import { type BaseStore, GridsDbError, type Host } from "./store";
 
 const code = async (p: Promise<unknown>) => {
   try {
@@ -257,20 +268,32 @@ export function rulesSuite(host: Host) {
       const report = await dryRun(base, step);
       expect([report.rows, report.converted, report.empty, report.failed]).toEqual([4, 2, 1, [{ id: bad, value: "zehn" }]]);
       expect(report.blocked).toBeNull();
-      expect(await code(applyChange(base, anna, step, { backupName: "pre_v2" }))).toBe("conversion");
+      expect(await code(convertField(base, anna, step, { backupName: "pre_v2" }))).toBe("conversion");
 
       await base.update(anna, "customer", bad, { discount: "10.5" });
-      const { backup } = await applyChange(base, anna, step, { backupName: "pre_v2" });
+      let backup: BaseStore | undefined;
+      const duplicate = base.store.duplicate.bind(base.store);
+      const copy = spyOn(base.store, "duplicate").mockImplementation(async (name) => {
+        backup = await duplicate(name);
+        return backup;
+      });
+      try {
+        const applied = await convertField(base, anna, step, { backupName: "pre_v2" });
+        expect(applied.preview.conversions[0]?.convertible).toBe(3);
+      } finally {
+        copy.mockRestore();
+      }
       expect((await tablePage(base, "customer", { sort: { field: "id", direction: "asc" } })).rows.map((r) => r.discount)).toEqual([
         250,
         1000,
         null,
         1050,
       ]);
+      if (!backup) throw new Error("schema change did not take its backup");
       const [old] = await backup.query("SELECT discount FROM customer WHERE id = ?", [customer]);
       expect(old!.discount).toBe("2,5"); // backup keeps the previous version
-      const [mig] = await base.store.query("SELECT version, actor, json_extract(report, '$.converted') AS converted FROM grids_migrations");
-      expect(mig).toEqual({ version: 2, actor: "account:anna", converted: 3 });
+      const [mig] = await base.store.query("SELECT version, actor FROM grids_migrations");
+      expect(mig).toEqual({ version: 2, actor: "account:anna" });
       // Regenerated triggers still guard the changed table; the column is a STRICT INTEGER now.
       await base.update(anna, "customer", customer, { discount: 300 });
       const audit = await base.audit("customer", customer);

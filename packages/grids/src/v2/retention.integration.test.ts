@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, setSystemTime, spyOn } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setSystemTime, spyOn } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { ServiceAccountSchema, type User } from "@k2b/cloud/contracts";
 import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
@@ -6,9 +6,13 @@ import { audit } from "@k2b/cloud/services";
 import { RsqlTransportError } from "@k2b/cloud/services/rsql";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
 import { fail, ok } from "@k2b/stdlib";
+import { Hono } from "hono";
+import { withPersonalApiKey } from "../../../../scripts/fixtures/admin-oauth";
+import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import v2BasesApi from "../api/v2-bases";
 import { gridsCapabilities } from "../capabilities";
 import { GridsBase } from "../engine/base";
 import { frozenClock } from "../engine/engine.test-fixture";
@@ -23,10 +27,10 @@ import { GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 import { createRecord, deleteRecord, getTrashedRecord, purgeRecord, recordHistory, restoreRecord } from "./records";
 import { createHold, getRetentionPolicy, listHolds, listRetentionPolicies, releaseHold, setRetentionPolicy } from "./retention";
 import type { RetentionPolicyInput } from "./retention-contracts";
-import { retentionPurgeGuard } from "./retention-guard";
+import { retentionPurgeGuard, retentionSchemaHoldGuard } from "./retention-guard";
 import { defineRetentionSchema } from "./retention-schema";
-import { addTable, removeTable } from "./tables";
-import { installPurgeGuard } from "./trash-contracts";
+import { addTable, changeFields, removeTable } from "./tables";
+import { installPurgeGuard, installSchemaHoldGuard } from "./trash-contracts";
 
 const retentionTest = testFor("database", "valkey", "rsql");
 const person = (name: string): User => ({
@@ -58,6 +62,9 @@ describe("Grids v2 retention foundations", () => {
   const caller = callerOf(anna);
   let database: Awaited<ReturnType<typeof useMigratedDatabase>> | undefined;
   const bases: string[] = [];
+
+  beforeEach(() => installSchemaHoldGuard(retentionSchemaHoldGuard));
+  afterEach(() => installSchemaHoldGuard());
 
   beforeAll(async () => {
     if (!testInfra.database || !testInfra.valkey || !testInfra.rsql) return;
@@ -108,6 +115,73 @@ describe("Grids v2 retention foundations", () => {
   const getPolicy = (baseId: string, table: string, caller: BaseCaller) => getRetentionPolicy(baseId, identity(baseId, table), caller);
   const setPolicy = (baseId: string, table: string, input: Omit<RetentionPolicyInput, "tableId">, caller: BaseCaller) =>
     setRetentionPolicy(baseId, table, { ...input, tableId: identity(baseId, table) }, caller);
+
+  retentionTest("HTTP field removal uses the production schema Hold guard, and fails closed when it is unbound", async () => {
+    const id = await fixture();
+    const body = { id: "body", name: "Body", type: "text" as const };
+    const note = { id: "note", name: "Note", type: "text" as const };
+    const added = await changeFields(id, "entry", { version: 2, fields: [body, note] }, caller);
+    if (!added.ok) throw new Error(added.error.message);
+    let version = added.data.schemaVersion;
+    const router = new Hono().route("/api/grids/v2/bases", v2BasesApi);
+    await writeKey("grids.v2_preview", true);
+    await invalidateSettingsCache(["grids.v2_preview"]);
+    installPurgeGuard();
+    installSchemaHoldGuard(retentionSchemaHoldGuard);
+    try {
+      await withPersonalApiKey(anna.id, async (headers) => {
+        const removeField = () =>
+          router.request(`/api/grids/v2/bases/${id}/tables/entry/fields`, {
+            method: "PUT",
+            headers: { ...headers, "content-type": "application/json", "x-forwarded-for": uniqueCallerAddress() },
+            body: JSON.stringify({ version, fields: [body] }),
+          });
+        // A normal field deletion still works with the production binding.
+        expect((await removeField()).status).toBe(200);
+        const restoredField = await changeFields(id, "entry", { version: version + 1, fields: [body, note] }, caller);
+        if (!restoredField.ok) throw new Error(restoredField.error.message);
+        version = restoredField.data.schemaVersion;
+        const created = await createRecord(id, "entry", { body: "Kept", note: "Protected contents" }, caller);
+        if (!created.ok) throw new Error(created.error.message);
+        const opened = await openBase(id, caller, "admin");
+        if (!opened.ok) throw new Error(opened.error.message);
+        const original = await opened.data.store.query("SELECT note FROM entry");
+        const copies = await new PlatformHost(async () => 64 * 1024 * 1024).copies(id);
+        for (const scope of [{ type: "base" as const }, { type: "table" as const, table: "entry", tableId: identity(id, "entry") }]) {
+          const held = await createHold(id, { id: testUuid(), scope, reason: "Preserve contents" }, caller);
+          if (!held.ok) throw new Error(held.error.message);
+          const refusal = await removeField();
+          expect(refusal.status).toBe(409);
+          expect(await refusal.json()).toMatchObject({ code: "PURGE_HELD" });
+          expect(await opened.data.store.query("SELECT note FROM entry")).toEqual(original);
+          expect(await new PlatformHost(async () => 64 * 1024 * 1024).copies(id)).toEqual(copies);
+          expect((await releaseHold(id, held.data.id, { reason: "Released" }, caller)).ok).toBe(true);
+        }
+        // A general purge callback cannot accidentally authorize schema destruction.
+        installPurgeGuard(async () => ok());
+        installSchemaHoldGuard();
+        const unavailable = await removeField();
+        expect(unavailable.status).toBe(503);
+        expect(await unavailable.json()).toMatchObject({ code: "PURGE_GUARD_UNAVAILABLE" });
+        expect(await opened.data.store.query("SELECT note FROM entry")).toEqual(original);
+        expect(await new PlatformHost(async () => 64 * 1024 * 1024).copies(id)).toEqual(copies);
+        installPurgeGuard();
+        installSchemaHoldGuard(retentionSchemaHoldGuard);
+        const unrelated = await createHold(
+          id,
+          { id: testUuid(), scope: { type: "table", table: "other", tableId: identity(id, "other") }, reason: "Another table" },
+          caller,
+        );
+        if (!unrelated.ok) throw new Error(unrelated.error.message);
+        expect((await removeField()).status).toBe(200);
+      });
+    } finally {
+      installSchemaHoldGuard();
+      installPurgeGuard();
+      await writeKey("grids.v2_preview", false);
+      await invalidateSettingsCache(["grids.v2_preview"]);
+    }
+  });
 
   const recordHoldGuard = () =>
     installPurgeGuard(async (target, { tx }) => {
