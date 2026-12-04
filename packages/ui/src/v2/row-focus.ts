@@ -1,46 +1,66 @@
 import { announce } from "./announce";
 
-/** What can hold the focus in a row; its place among them names "the same deed" in another row. */
+/** What can hold the focus in a row. */
 const controls = "a[href], button, input, select, textarea, [tabindex]";
+
+/** A control by what it is: its name (its `aria-label`, `title` or words) with its element and role, and its place. */
+type Control = { name: string; kind: string; at: number };
+
+const nameOf = (element: HTMLElement) =>
+  (element.getAttribute("aria-label") ?? element.getAttribute("title") ?? element.textContent ?? "").trim();
+const kindOf = (element: HTMLElement) => `${element.tagName}:${element.getAttribute("role") ?? ""}`;
+const controlsOf = (row: HTMLElement) => [...row.querySelectorAll<HTMLElement>(controls)];
+const takes = (element: HTMLElement) =>
+  !element.matches(":disabled, [inert], [inert] *") && element.checkVisibility({ visibilityProperty: true });
+
+export type RowFocusOptions<Mark> = {
+  /** The list's rows now, in their order. */
+  rows: () => Iterable<HTMLElement>;
+  /** What the list says when its last row went. */
+  left: () => string;
+  /** What takes the focus when no row is left, given the element the row stood in; the scope by default. */
+  home?: (parent: HTMLElement | null) => HTMLElement | null | undefined;
+  /**
+   * A list that draws only a window of its data: `mark` notes where a row stands in the data while it is there, and
+   * `neighbour` mounts and returns the row of the data after it, else before it, or `null` when the data holds none.
+   */
+  data?: { mark: (row: HTMLElement) => Mark | undefined; neighbour: (mark: Mark) => HTMLElement | null | undefined };
+};
 
 /**
  * The focus in a row that goes away (deleted, moved to the trash, filtered out, taken by a live update) does not fall
- * to the page: it goes to the same deed of the row after it, else of the row before it, else to the list itself, which
- * then says that no entry is left. The same deed is the control at the same place among the row's controls; where that
- * one cannot take the focus, the row's first one that can, or the row itself where it takes the focus (a `VirtualList`'s
- * item, a tree's row). Nothing happens when the focus was elsewhere, or when it has already moved on (a dialog that
- * closed and gave it back to a control still there). The focus moves without scrolling: the neighbour stands where the
- * row stood, and a list that holds or brings back its place (`keepPlace`, a `VirtualList`'s `restoreKey`) keeps it.
+ * to the page. It goes to the same control of the row after it, else of the row before it, both as they stood before
+ * the change. Else it goes to the list itself, which then says that no entry is left. The same control is the one with
+ * the same name and of the same kind (a "Delete" button, wherever it stands); else the control at the same place
+ * among the row's controls; else the row's first control that can take the focus, or the row itself where it takes
+ * the focus. Nothing happens when the focus was elsewhere, or when it has already moved on (the app or an overlay put
+ * it somewhere). The focus moves without scrolling: the neighbour stands where the row stood, and a list that holds or
+ * brings back its place keeps it; a windowed list mounts the neighbour of its data first.
  *
- * The rows are the children of `container` that match `rows`; `left` is what the list says when its last row went, and
- * `home` what takes the focus then (a table rather than its body). Returns the function that stops watching.
+ * `scope` is an element that outlives the rows (and, for a table that turns into its empty state, the table). Returns
+ * the function that stops watching.
  */
-export const keepRowFocus = (
-  container: HTMLElement,
-  rows: string,
-  left: () => string,
-  home: () => HTMLElement | null = () => container,
-) => {
+export const keepRowFocus = <Mark = never>(scope: HTMLElement, options: RowFocusOptions<Mark>) => {
   if (typeof MutationObserver === "undefined") return () => {};
-  /** The row of this list an element stands in; none for an element of another list inside one of its rows. */
-  const rowOf = (element: Element) => {
-    for (let row = element.closest(rows); row; row = row.parentElement?.closest(rows) ?? null)
-      if (row.parentElement === container && row instanceof HTMLElement) return row;
-    return null;
-  };
-  const isRow = (node: Node | null): node is HTMLElement =>
-    node instanceof HTMLElement && node.parentElement === container && node.matches(rows);
-  /** The row that holds the focus, and the place of the focused control among its controls (-1: the row itself). */
-  let held: { row: HTMLElement; at: number } | undefined;
-  const ownControls = (row: HTMLElement) => [...row.querySelectorAll<HTMLElement>(controls)].filter((each) => rowOf(each) === row);
-  const takes = (element: HTMLElement) =>
-    !element.matches(":disabled, [inert], [inert] *") && element.checkVisibility({ visibilityProperty: true });
+  type Held = { row: HTMLElement; parent: HTMLElement | null; control?: Control; order: HTMLElement[]; mark?: Mark };
+  let held: Held | undefined;
+  const rows = () => [...options.rows()];
   const arrived = (event: FocusEvent) => {
     const target = event.target instanceof HTMLElement ? event.target : null;
-    const row = target && rowOf(target);
-    held = row && target ? { row, at: target === row ? -1 : ownControls(row).indexOf(target) } : undefined;
+    const order = target ? rows() : [];
+    const row = target && order.find((each) => each.contains(target));
+    held =
+      row && target
+        ? {
+            row,
+            parent: row.parentElement,
+            control: target === row ? undefined : { name: nameOf(target), kind: kindOf(target), at: controlsOf(row).indexOf(target) },
+            order,
+            mark: options.data?.mark(row),
+          }
+        : undefined;
   };
-  // A focus that moves out of the list (a dialog, the page) lets the row go; one that is lost with its row keeps it for
+  // A focus that moves out of the rows (a dialog, the page) lets the row go; one that is lost with its row keeps it for
   // the change that took the row (a browser may say "focusout" while it takes the row away).
   const departed = () => {
     const row = held?.row;
@@ -48,48 +68,60 @@ export const keepRowFocus = (
       if (row && held?.row === row && row.isConnected && !row.contains(document.activeElement)) held = undefined;
     });
   };
-  /** The first row from `node` on, the way `step` goes. */
-  const rowFrom = (node: Node | null, step: "nextSibling" | "previousSibling") => {
-    for (let at = node; at?.isConnected; at = at[step]) if (isRow(at)) return at;
-    return null;
+  /** The control of `row` that stands for the one that had the focus. */
+  const same = (row: HTMLElement, control: Control | undefined) => {
+    const all = controlsOf(row);
+    const ready = all.filter(takes);
+    const self = row.hasAttribute("tabindex") && takes(row) ? row : undefined;
+    if (!control) return self ?? ready[0];
+    const named = control.name ? ready.find((each) => kindOf(each) === control.kind && nameOf(each) === control.name) : undefined;
+    const placed = all[control.at];
+    return named ?? (placed && takes(placed) ? placed : undefined) ?? ready[0] ?? self;
   };
-  const changed = (records: MutationRecord[]) => {
+  const changed = () => {
     const was = held;
-    if (!was || was.row.isConnected) return;
+    if (!was) return;
+    // while the row stays, its neighbours and its place in the data are read again, so a later change finds them as
+    // they stood right before it
+    if (was.row.isConnected) {
+      held = { ...was, order: rows(), mark: options.data?.mark(was.row) };
+      return;
+    }
     held = undefined;
     const active = document.activeElement;
-    // the focus already stands somewhere else (moved on, or given back by an overlay): it stays there
     if (active && active !== document.body && active.isConnected) return;
-    // the change that took the row first; when its neighbours went too (a filter), the others of the same delivery
-    const removal = records.findIndex((record) => [...record.removedNodes].some((node) => node === was.row || node.contains(was.row)));
-    const near = removal < 0 ? records : [records[removal]!, ...records.slice(removal + 1), ...records.slice(0, removal)];
-    const row =
-      near.map((record) => rowFrom(record.nextSibling, "nextSibling")).find(Boolean) ??
-      near.map((record) => rowFrom(record.previousSibling, "previousSibling")).find(Boolean) ??
-      [...container.children].find(isRow);
-    if (row) {
-      const own = ownControls(row);
-      const same = was.at < 0 ? row : own[was.at];
-      const target = [same, ...own, row].find((each) => each && (each !== row || row.hasAttribute("tabindex")) && takes(each));
-      if (target) {
-        target.focus({ preventScroll: true });
-        return;
-      }
+    // null: no row is left
+    let row = options.data && was.mark !== undefined ? options.data.neighbour(was.mark) : undefined;
+    if (row === undefined) {
+      // a neighbour stands in the same element (a table's body, or its phone list beside it)
+      const now = new Set([...rows()].filter((each) => each.parentElement === was.parent));
+      const at = was.order.indexOf(was.row);
+      const after = was.order.slice(at + 1).find((each) => now.has(each));
+      const before = was.order
+        .slice(0, Math.max(0, at))
+        .reverse()
+        .find((each) => now.has(each));
+      row = after ?? before ?? (now.size > 0 ? undefined : null);
     }
-    const place = home();
+    const target = row && same(row, was.control);
+    if (target) {
+      target.focus({ preventScroll: true });
+      return;
+    }
+    const place = options.home ? options.home(was.parent) : scope;
     if (!place?.isConnected) return;
     if (!place.hasAttribute("tabindex")) place.tabIndex = -1;
     place.focus({ preventScroll: true });
-    if (!row) announce(left());
+    if (row === null) announce(options.left());
   };
   const watch = new MutationObserver(changed);
-  watch.observe(container, { childList: true, subtree: true });
-  container.addEventListener("focusin", arrived);
-  container.addEventListener("focusout", departed);
+  watch.observe(scope, { childList: true, subtree: true });
+  scope.addEventListener("focusin", arrived);
+  scope.addEventListener("focusout", departed);
   return () => {
     watch.disconnect();
-    container.removeEventListener("focusin", arrived);
-    container.removeEventListener("focusout", departed);
+    scope.removeEventListener("focusin", arrived);
+    scope.removeEventListener("focusout", departed);
     held = undefined;
   };
 };

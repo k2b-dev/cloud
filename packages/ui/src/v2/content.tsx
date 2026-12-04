@@ -383,7 +383,10 @@ export const List = (props: ListProps) => {
   onMount(() => {
     if (!list) return;
     keepPlace(list);
-    onCleanup(keepRowFocus(list, ".k2-row", () => t().noEntriesLeft));
+    // a table's phone rows are the table's to hand on: it knows its data and its empty state
+    const rows = list;
+    if (!rows.closest(".k2-table-phone"))
+      onCleanup(keepRowFocus(rows, { rows: () => rows.querySelectorAll<HTMLElement>(":scope > .k2-row"), left: () => t().noEntriesLeft }));
   });
   return (
     <div
@@ -1904,9 +1907,57 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     </tr>
   );
 
+  // A row's focus goes to its neighbour when the row goes, on the desktop and on the phone. Watched from the element
+  // the table stands in, which outlives the table when it turns into its empty state; that state then takes the focus.
+  let frame: HTMLDivElement | undefined;
+  let emptied: HTMLElement | undefined;
+  type RowMark = { phone: boolean; order: TableItem<T>[]; index: number };
+  onMount(() => {
+    const scope = (frame ?? emptied)?.parentElement;
+    if (!scope) return;
+    const keyOf = (item: TableItem<T> | undefined) => (item && "row" in item ? key(item.row, item.index) : undefined);
+    onCleanup(
+      keepRowFocus<RowMark>(scope, {
+        rows: () => [
+          ...(body?.querySelectorAll<HTMLElement>(":scope > tr:not(.k2-virtual-gap, [data-loading], [data-more], [data-group])") ?? []),
+          ...(phoneBody?.querySelectorAll<HTMLElement>(":scope > .k2-list > :is(.k2-row, .k2-virtual-item)") ?? []),
+        ],
+        left: () => ui().noEntriesLeft,
+        home: (parent) => (emptied?.isConnected ? emptied : parent?.closest<HTMLElement>("table, .k2-list")),
+        // a windowed table keeps its focused row however far it scrolled: the neighbour comes from the data
+        data: {
+          mark: (row) => {
+            if (!virtualized()) return undefined;
+            const phone = row.classList.contains("k2-virtual-item");
+            const index = Number(row.dataset.virtualIndex);
+            return Number.isInteger(index) ? { phone, order: phone ? phoneItems() : items(), index } : undefined;
+          },
+          neighbour: ({ phone, order, index }) => {
+            const now = new Map<string, number>();
+            (phone ? phoneItems() : items()).forEach((item, at) => {
+              const each = keyOf(item);
+              if (each !== undefined) now.set(each, at);
+            });
+            const find = (from: number, step: 1 | -1) => {
+              for (let place = from; place >= 0 && place < order.length; place += step) {
+                const found = now.get(keyOf(order[place]) ?? "");
+                if (found !== undefined) return found;
+              }
+            };
+            const next = find(index + 1, 1) ?? find(index - 1, -1);
+            if (next === undefined) return null;
+            (phone ? phoneWindow : windowed).scrollToIndex(next);
+            return (phone ? phoneBody : body)?.querySelector<HTMLElement>(`[data-virtual-index="${next}"]`) ?? undefined;
+          },
+        },
+      }),
+    );
+  });
+
   const table = () => (
     <>
       <div
+        ref={frame}
         class="k2-table-scroll"
         data-k2-part="Table"
         data-k2-owner={props.color ? "" : undefined}
@@ -2059,15 +2110,6 @@ export const Table = <T,>(incoming: TableProps<T>) => {
             ref={(element) => {
               body = element;
               setDesktopRoot(element);
-              // a row's focus goes to its neighbour when the row goes; none left: to the table
-              onCleanup(
-                keepRowFocus(
-                  element,
-                  "tr:not(.k2-virtual-gap, [data-loading], [data-more], [data-group])",
-                  () => ui().noEntriesLeft,
-                  () => element.closest("table"),
-                ),
-              );
               onCleanup(() => {
                 if (body === element) {
                   body = undefined;
@@ -2448,7 +2490,11 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   };
   return (
     <Show when={empty()} fallback={table()}>
-      {(state) => <Empty {...state()} {...clearing(state())} />}
+      {(state) => {
+        const node = <Empty {...state()} {...clearing(state())} />;
+        if (!isServer && node instanceof HTMLElement) emptied = node;
+        return node;
+      }}
     </Show>
   );
 };

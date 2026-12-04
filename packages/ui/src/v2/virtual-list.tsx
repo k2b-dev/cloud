@@ -131,10 +131,38 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
   const height = () => measuredHeight() ?? (props.lines === 3 ? 73 : props.lines === 2 ? 53 : props.marked ? 44 : 40);
   let root: HTMLDivElement | undefined;
   const ui = useUiMessages();
-  // a row's focus goes to its neighbour when the row leaves the data; a row the window drops never holds it (the
-  // window keeps the focused row)
+  // A row's focus goes to its neighbour in the data when the row leaves it, mounted first: the window keeps the focused
+  // row however far it scrolled, so the next mounted row may stand thousands of rows away.
   onMount(() => {
-    if (root) onCleanup(keepRowFocus(root, ".k2-virtual-item[data-virtual-key]", () => ui().noEntriesLeft));
+    const list = root;
+    if (!list) return;
+    const at = (index: number) => list.querySelector<HTMLElement>(`:scope > [data-virtual-index="${index}"]`);
+    onCleanup(
+      keepRowFocus(list, {
+        rows: () => list.querySelectorAll<HTMLElement>(":scope > .k2-virtual-item[data-virtual-key]"),
+        left: () => ui().noEntriesLeft,
+        data: {
+          mark: (row) => {
+            const index = places().index.get(`row:${row.dataset.virtualKey}`);
+            return index === undefined ? undefined : { order: entries(), index };
+          },
+          neighbour: ({ order, index }) => {
+            const now = places().index;
+            const find = (from: number, step: 1 | -1) => {
+              for (let place = from; place >= 0 && place < order.length; place += step) {
+                const entry = order[place]!;
+                const found = "row" in entry ? now.get(identity(entry)) : undefined;
+                if (found !== undefined) return found;
+              }
+            };
+            const next = find(index + 1, 1) ?? find(index - 1, -1);
+            if (next === undefined) return null;
+            windowed.scrollToIndex(next);
+            return at(next) ?? undefined;
+          },
+        },
+      }),
+    );
   });
   const windowed = useVirtualRows({
     count: () => entries().length,
