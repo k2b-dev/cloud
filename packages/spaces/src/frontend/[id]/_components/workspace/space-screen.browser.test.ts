@@ -696,7 +696,15 @@ describe("a Space on v2", () => {
       expect(await head.locator('[aria-label="New task"]').count()).toBe(0);
       expect(await head.getByText("New task").count()).toBe(0);
       await head.getByRole("button", { name: "Space menu" }).click();
-      await tab.getByRole("menuitem", { name: /Search in/ }).waitFor();
+      const search = tab.getByRole("menuitem", { name: /Search in/ });
+      await search.waitFor();
+      // its shortcut as keycaps of the keyboard in use: Ctrl elsewhere, ⌘ on a Mac (`keyboardPlatformScript` names it)
+      const caps = () =>
+        search.locator(".k2-kbd-key").evaluateAll((keys) => keys.filter((key) => key.checkVisibility()).map((key) => key.textContent));
+      const other = await caps();
+      expect([other.at(-1), other.includes("⌘")]).toEqual(["K", false]);
+      await tab.evaluate(() => document.documentElement.setAttribute("data-k2-keyboard", "apple"));
+      expect(await caps()).toEqual(["⇧", "⌘", "K"]);
       expect(await tab.getByRole("menuitem", { name: /Blank task|New task/ }).count()).toBeGreaterThan(0);
       await tab.keyboard.press("Escape");
       // a command link, so it also works before the page is live; a plain click opens the form in place
