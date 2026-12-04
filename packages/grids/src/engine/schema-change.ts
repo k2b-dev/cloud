@@ -22,8 +22,11 @@ import { beginTableLifetime } from "./table-lifetimes";
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
 const NOW = "(SELECT now FROM grids_context WHERE id = 1)";
 const ACTOR = "(SELECT actor FROM grids_context WHERE id = 1)";
-/** rsql runs at most 100 statements in one transaction; context, schema and record take three. */
-const MAX_STATEMENTS = 97;
+/** rsql's SQL transaction API accepts at most 100 statement entries. */
+const TRANSACTION_STATEMENTS = 100;
+/** applySchema opens/closes context, inserts/rechecks the migration, and writes the schema. */
+const SCHEMA_FIXED_STATEMENTS = 5;
+const MAX_STATEMENTS = TRANSACTION_STATEMENTS - SCHEMA_FIXED_STATEMENTS;
 
 /** What one schema change does, table by table. */
 export type SchemaStep =
@@ -457,6 +460,17 @@ export async function previewSchema(base: GridsBase, requested: BaseSchema): Pro
   };
 }
 
+/** Preserve the engine's actionable refusals before asking a retention guard about content loss. */
+export function assertSchemaPreview(preview: SchemaPreview, opts: { clearFailing?: boolean } = {}): void {
+  if (preview.trashed.length)
+    throw new GridsDbError("Restore or permanently delete this table's trashed records before removing it.", "trash_schema");
+  if (preview.blocked.length) throw new GridsDbError("finalised records hold values this change would touch", "blocked");
+  if (!opts.clearFailing && preview.conversions.some((c) => c.failingCount > 0))
+    throw new GridsDbError("values cannot be converted", "conversion");
+  if (preview.violations.length) throw new GridsDbError("records would break the new rules", "schema_rows");
+  if (preview.duplicates.length) throw new GridsDbError("values repeat in a field that becomes unique", "unique");
+}
+
 /**
  * Apply a schema change in one transaction. The record of the change goes first and carries a recount of the
  * finalised values and conversions under the writer lock; after the change, the stored rows are counted against the
@@ -468,21 +482,22 @@ export async function applySchema(
   base: GridsBase,
   actor: Actor,
   requested: BaseSchema,
-  opts: { expectVersion: number; backupName: string; clearFailing?: boolean },
+  opts: {
+    expectVersion: number;
+    backupName: string;
+    clearFailing?: boolean;
+    /** Reuse only for the same requested schema while retaining the base lock; commit rechecks still run. */
+    preview?: SchemaPreview;
+  },
 ): Promise<{ version: number; preview: SchemaPreview; backup: string | null }> {
   const [stored] = await base.store.query("SELECT value FROM grids_meta WHERE key = 'schema'");
   const current = parseSchema(JSON.parse(String(stored!.value)));
   if (opts.expectVersion !== current.version) throw new GridsDbError("the schema changed since it was read", "changed");
   base.schema = current;
   const plan = planSchemaChange(base.schema, requested);
-  const preview = await previewSchema(base, requested);
-  if (preview.trashed.length)
-    throw new GridsDbError("Restore or permanently delete this table's trashed records before removing it.", "trash_schema");
-  if (preview.blocked.length) throw new GridsDbError("finalised records hold values this change would touch", "blocked");
-  if (!opts.clearFailing && preview.conversions.some((c) => c.failingCount > 0))
-    throw new GridsDbError("values cannot be converted", "conversion");
-  if (preview.violations.length) throw new GridsDbError("records would break the new rules", "schema_rows");
-  if (preview.duplicates.length) throw new GridsDbError("values repeat in a field that becomes unique", "unique");
+  const preview = opts.preview ?? (await previewSchema(base, requested));
+  if (preview.version !== plan.next.version) throw new GridsDbError("the schema preview is stale", "changed");
+  assertSchemaPreview(preview, opts);
   for (const t of plan.next.tables)
     for (const f of t.fields) {
       const old = base.schema.tables.find((x) => x.name === t.name);

@@ -52,6 +52,7 @@ type TableLifetimePage = {
 };
 
 activeTableIdentity(store, name): Promise<string>;
+activeTableIdentities(store, names): Promise<Map<string, string>>;
 auditTableIdentity(store, name, auditId): Promise<string | null>;
 tableLifetimes(store, { after?, limit? }): Promise<TableLifetimePage>;
 ```
@@ -61,6 +62,8 @@ incarnation with no record history may have an empty range. Historical lookup
 returns `null` for an unmapped audit entry. It uses the indexed table name and
 audit range; each reader makes one store query. Catalog pages include removed
 tables, default to 100 entries and allow at most 1000, with a UUID cursor.
+The batch identity reader accepts at most 1000 table names and refuses the
+scope if any requested name has no active incarnation.
 
 Earlier preview files have no authoritative historical attribution. Opening
 one installs the catalog behind a write fence and assigns identities for

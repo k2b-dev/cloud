@@ -1,4 +1,4 @@
-import { ErrorResponseSchema } from "@k2b/cloud/contracts";
+import { CAPABILITY_RESOURCE_COLORS, ErrorResponseSchema } from "@k2b/cloud/contracts";
 import { type AuthContext, auth, jsonResponse, respond } from "@k2b/cloud/server";
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
@@ -8,6 +8,7 @@ import {
   addTable,
   changeFields,
   changeRules,
+  FORMULA_EXAMPLES,
   previewFields,
   previewRules,
   removeTable,
@@ -54,7 +55,16 @@ const FieldSchema = z.discriminatedUnion("type", [
   z.object({ ...field, type: z.literal("text"), maxLength: z.number().int().min(1).max(1_000_000).optional() }).strict(),
   z.object({ ...field, type: z.literal("longtext") }).strict(),
   z.object({ ...field, type: z.literal("boolean") }).strict(),
-  z.object({ ...field, type: z.literal("select"), options, default: z.string().max(200).optional() }).strict(),
+  z
+    .object({
+      ...field,
+      type: z.literal("select"),
+      options,
+      default: z.string().max(200).optional(),
+      // a choice's colour of the platform palette, by choice (the engine refuses one for a choice the field lacks)
+      colors: z.record(z.string().min(1).max(200), z.enum(CAPABILITY_RESOURCE_COLORS)).optional(),
+    })
+    .strict(),
   z.object({ ...field, type: z.literal("integer") }).strict(),
   z.object({ ...field, type: z.literal("decimal"), scale, unit: z.string().max(20).optional() }).strict(),
   z.object({ ...field, type: z.literal("money"), currency, scale: scale.optional() }).strict(),
@@ -77,7 +87,8 @@ const FieldSchema = z.discriminatedUnion("type", [
   z.object({ ...field, type: z.literal("sum"), from: label, of: label }).strict(),
 ]);
 const Version = z.number().int().min(0);
-const FieldsChangeSchema = z
+/** A change of a table's fields as the screens send it: every field the v2 model knows passes (`v2-tables.test.ts`). */
+export const FieldsChangeSchema = z
   .object({ version: Version, fields: z.array(FieldSchema).max(STORED_TABLE_FIELDS_MAX), clearFailing: z.boolean().optional() })
   .strict();
 const TableNameSchema = z.object({ version: Version, name: label, recordName: z.string().trim().max(200).nullish() }).strict();
@@ -114,6 +125,15 @@ const TableConfigSchema = z.object({
         z.object({ kind: StepKind, field: z.object({ id: z.string(), name: z.string() }).optional(), before: z.number().optional() }),
       ),
       backup: z.boolean(),
+    }),
+  ),
+  // newest stored rows of each list column that multiplies two others, by `list/column`, as plain decimals
+  examples: z.record(
+    z.string(),
+    z.object({
+      expression: z.string(),
+      factors: z.tuple([z.string(), z.string()]),
+      pairs: z.array(z.tuple([z.string(), z.string()])).max(FORMULA_EXAMPLES),
     }),
   ),
 });
@@ -154,7 +174,8 @@ const errors = {
   400: jsonResponse(ErrorResponseSchema, "Invalid input, or a field the engine cannot build"),
   403: jsonResponse(ErrorResponseSchema, "Needs Manage"),
   404: jsonResponse(ErrorResponseSchema, "Not found, or Grids v2 is switched off"),
-  409: jsonResponse(ErrorResponseSchema, "The schema changed meanwhile, or the stored records refuse the change"),
+  409: jsonResponse(ErrorResponseSchema, "The schema changed meanwhile, or stored records or preservation holds refuse the change"),
+  503: jsonResponse(ErrorResponseSchema, "The base or the schema Hold guard is unavailable"),
 };
 
 /**

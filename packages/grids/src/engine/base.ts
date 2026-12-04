@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { open, stat, statfs, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import {
   AUDIT_ID,
   bootstrap,
@@ -572,8 +573,27 @@ export class GridsBase {
     const before = this.encode(t, this.computeRow(t, userFields));
     const row = this.encode(t, this.computeRow(t, { ...userFields, ...patch }));
     const seq = t.rules.finalise?.sequenceField;
-    // Write only the patched fields and what they compute, so a concurrent writer's other fields survive.
-    const cols = Object.keys(row).filter((c) => c !== seq && (c in patch || row[c] !== before[c]));
+    // Equal values do not create a revision (or another event for an automation that writes them back).
+    const cols = Object.keys(row).filter((c) => {
+      if (c === seq || row[c] === before[c]) return false;
+      // JSON objects are unordered; list/person array order remains part of the stored value.
+      const next = row[c];
+      const prev = before[c];
+      if (jsonField(t.fields.find((f) => f.name === c)) && typeof next === "string" && typeof prev === "string")
+        return !isDeepStrictEqual(JSON.parse(next), JSON.parse(prev));
+      return true;
+    });
+    if (!opts.finalize && cols.length === 0) {
+      // Still enter the guarded turn: a stale schema, retired generation or intervening write must refuse this too.
+      const [result] = await this.write(GRIDS, actor, [
+        { sql: `SELECT revision FROM ${q(table)} WHERE id = ?`, params: [id], mode: "query" },
+      ]);
+      const now = result!.data![0];
+      if (!now) throw new GridsDbError("not found", "not_found");
+      if (now.revision !== current.revision) throw new GridsDbError("the record changed since it was read", "changed");
+      if (current.state === "final") throw new GridsDbError("the record is finalised", "locked");
+      return;
+    }
     const set = cols.map((c) => `${q(c)} = ?`);
     const params: (string | number | null)[] = cols.map((c) => row[c] as string | number | null);
     // The row must still be the one this write was computed from (values only Grids computes depend on it).
@@ -958,32 +978,6 @@ function changeStatements(base: GridsBase, step: ChangeType, nextSchema: BaseSch
     { sql: `ALTER TABLE ${T} RENAME COLUMN ${tmp} TO ${field}` },
     ...tableTriggers(next, nextSchema).map((tr) => ({ sql: tr.sql })),
   ];
-}
-
-export async function applyChange(base: GridsBase, actor: Actor, step: ChangeType, opts: { backupName: string }) {
-  // The preview checks the new schema first, before any backup is taken.
-  const report = await dryRun(base, step);
-  if (report.blocked) throw new GridsDbError(report.blocked, "blocked");
-  if (report.failed.length) throw new GridsDbError(`${report.failed.length} Werte lassen sich nicht umwandeln`, "conversion");
-  const nextSchema = nextSchemaFor(base, step);
-  // Destructive step: consistent copy first. Restore = swap the copy back in.
-  const backup = await base.store.duplicate(opts.backupName);
-  const t = base.table(step.table);
-  const col = q(step.field);
-  const conv = conversion(step);
-  // The preview ran outside this transaction. Recount under the writer lock: a record finalised
-  // or a value changed since then aborts the change (trigger grids_migrations_recheck) before any row moves.
-  const finalised = t.rules.finalise ? `(SELECT count(*) FROM ${q(step.table)} WHERE state = 'final' AND ${col} IS NOT NULL)` : "0";
-  await base.write(GRIDS, actor, [
-    {
-      sql: `INSERT INTO grids_migrations (version, at, actor, steps, report) VALUES (?, (SELECT now FROM grids_context), ?, ?, json_set(?, '$.recheck', json_object('blocked', ${finalised}, 'failed', (SELECT count(*) FROM ${q(step.table)} WHERE NOT ${conv.ok}))))`,
-      params: [nextSchema.version, actor.id, JSON.stringify([step]), JSON.stringify({ ...report, sql: undefined, backup: backup.name })],
-    },
-    ...changeStatements(base, step, nextSchema, conv),
-    { sql: `UPDATE grids_meta SET value = ? WHERE key = 'schema'`, params: [JSON.stringify(nextSchema)] },
-  ]);
-  base.schema = nextSchema;
-  return { report, backup };
 }
 
 // ---------- Export and import ----------

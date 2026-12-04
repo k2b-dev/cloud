@@ -29,7 +29,15 @@ export type FoldShow = (entries: MenuItem[], host: HTMLElement | undefined) => v
  * Where a row's parts stand: its start (one part or several, such as a record's sign, name and kinds) and its end,
  * as selectors from the row. A `Bar` by default; a record's head (`RecordHead`) names its own.
  */
-export type FoldParts = { start: string; end: string };
+export type FoldParts = {
+  start: string;
+  end: string;
+  /**
+   * The start's words that may take more lines before they are cut, such as a record's name on the phone: as many as
+   * the stylesheet gives them in `--k2-name-lines`. They need no more room than the least width in which they fit.
+   */
+  name?: string;
+};
 const barParts: FoldParts = { start: ":scope > .k2-bar-start", end: ":scope > .k2-bar-end" };
 
 type Watched = {
@@ -41,6 +49,10 @@ type Watched = {
   shown: string;
   /** The icon-only menus of the end that can take the folded buttons as their first section. */
   hosts: Set<HTMLElement>;
+  /** Drawn by the server and not measured yet: the page shows the row as the server drew it. */
+  first: boolean;
+  /** The row's width and the name's words while the name keeps the height the server drew it in (`parts.name`). */
+  kept?: { width: number; words: string };
 };
 
 /**
@@ -239,8 +251,32 @@ const measure = (entry: Watched, tabsMore: number): Found => {
     used -= widths[index]! + gaps[index]!;
     whole -= widths[index]! + gaps[index]!;
   }
+  // A name of more lines is over only where its whole words do not fit them in the room the rest leaves it: tried at that
+  // width (measured, one line at its whole width, before), so a deed folds only for a name that would be cut.
+  const name = parts.name ? bar.querySelector<HTMLElement>(parts.name) : null;
+  const lines = name ? Number.parseFloat(getComputedStyle(name).getPropertyValue("--k2-name-lines")) || 1 : 1;
+  const line = name?.getBoundingClientRect();
+  // one try for each room a fold leaves, and none for a part that does not fold; v2.css stops the words after one line
+  // more than they have, so a try lays out no more than that
+  let tried = Number.NaN;
+  let tall = false;
+  const over = () => {
+    if (!name || !line || lines <= 1 || used <= room) return used > room;
+    if (used === tried) return tall;
+    tried = used;
+    const width = room - (used - line.width);
+    if (width <= 0) {
+      tall = true;
+      return tall;
+    }
+    name.style.width = `${width}px`;
+    // more lines than it has, or a word wider than the room (v2.css breaks none while measured)
+    tall = name.getBoundingClientRect().height > lines * line.height + 0.5 || name.scrollWidth > width + 1;
+    name.style.removeProperty("width");
+    return tall;
+  };
   // not a fraction over: the start would give that fraction, and a tab of it would hide
-  for (let index = controls.length - 1; index >= 0 && used > room; index--) {
+  for (let index = controls.length - 1; index >= 0 && over(); index--) {
     const part = controls[index]!;
     if (folded.includes(part)) continue;
     const entry = folds(part);
@@ -303,6 +339,14 @@ const fold = (bars: Iterable<Watched>) => {
   const mores = list.map(
     (entry) => entry.bar.querySelector<HTMLElement>(`${entry.parts.start} .k2-tab[data-k2-more]`)?.getBoundingClientRect().width ?? 0,
   );
+  // A name of more lines that the server drew keeps the height it had on that page (before any fold) while the row
+  // keeps its width and the name its words: a fold that frees room for a line less never moves what stands below (no
+  // layout shift). A new width or new words let it go. A row made in the browser is measured before it is first
+  // painted, so it keeps nothing.
+  const names = list.map((entry) => (entry.parts.name ? entry.bar.querySelector<HTMLElement>(entry.parts.name) : null));
+  const drawn = list.map((entry, index) => (entry.first ? names[index]?.getBoundingClientRect().height : undefined));
+  const widths = list.map((entry) => entry.bar.clientWidth);
+  const words = names.map((name) => name?.textContent ?? "");
   for (const entry of list) entry.bar.setAttribute("data-k2-measuring", "");
   const found = list.map((entry, index) => measure(entry, mores[index] ?? 0));
   for (const entry of list) entry.bar.removeAttribute("data-k2-measuring");
@@ -323,6 +367,16 @@ const fold = (bars: Iterable<Watched>) => {
       entry.folded = next;
     }
     entry.bar.setAttribute("data-k2-fitted", "");
+    const name = names[index];
+    const height = drawn[index];
+    if (name && height !== undefined) {
+      name.style.minHeight = `${height}px`;
+      entry.kept = { width: widths[index]!, words: words[index]! };
+    } else if (name && entry.kept && (entry.kept.width !== widths[index] || entry.kept.words !== words[index])) {
+      name.style.removeProperty("min-height");
+      entry.kept = undefined;
+    }
+    entry.first = false;
     // the words or the state of a button may have changed while it stayed folded
     const entries = next.filter(folds).map(entryOf);
     const shown = JSON.stringify([
@@ -388,10 +442,10 @@ export type Fold = {
 
 /**
  * Watches one bar from its first moment in the browser: its size, the size of its end, and the words, buttons and
- * states in it.
+ * states in it. `served`: the server drew it, and the page shows it before it is first measured.
  */
-export const watchFold = (bar: HTMLElement, show: FoldShow, parts = barParts): Fold => {
-  const entry: Watched = { bar, parts, show, folded: [], shown: "", hosts: new Set() };
+export const watchFold = (bar: HTMLElement, show: FoldShow, parts = barParts, served = false): Fold => {
+  const entry: Watched = { bar, parts, show, folded: [], shown: "", hosts: new Set(), first: served };
   watched.add(entry);
   byElement.set(bar, entry);
   watchFonts();

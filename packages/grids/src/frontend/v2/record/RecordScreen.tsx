@@ -8,6 +8,7 @@ import {
   Button,
   Canvas,
   Check,
+  Chip,
   createDraft,
   DateTimeInput,
   Dialog,
@@ -37,6 +38,7 @@ import type { Base } from "../model";
 import { parseNumberInput } from "../number-input";
 import { GRIDS_ACCENT, v2Paths } from "../paths";
 import {
+  choiceColor,
   computed,
   dateText,
   fileName,
@@ -755,6 +757,16 @@ export default function RecordScreen(props: RecordScreenProps) {
             />
           </dd>
         </Match>
+        {/* a locked record shows a coloured choice as the table does, as a chip in its colour */}
+        <Match when={locked() && choiceColor(cell.field, value())}>
+          {(color) => (
+            <dd>
+              <Chip tag color={color()}>
+                {String(value())}
+              </Chip>
+            </dd>
+          )}
+        </Match>
         <Match when={cell.field.type === "select"}>
           <dd>
             <Select
@@ -903,11 +915,13 @@ export default function RecordScreen(props: RecordScreenProps) {
       />
     );
     return (
-      <dd data-gv-field={cell.field.name}>
+      <dd class="gv-refv" data-fixed={fixed() ? "" : undefined} data-gv-field={cell.field.name}>
         <Show when={current()}>
           {(name) => (
             <>
-              <Avatar name={name()} decorative />
+              <span class="gv-refv-face">
+                <Avatar name={name()} decorative />
+              </span>
               <span class="gv-ref">{name()}</span>
             </>
           )}
@@ -921,15 +935,17 @@ export default function RecordScreen(props: RecordScreenProps) {
               </Popover>
             }
           >
-            <Popover
-              variant="ghost"
-              label={t().changeReference({ field: labelOf(cell.field) })}
-              icon="pencil"
-              title={labelOf(cell.field)}
-              open={open()}
-              onOpenChange={setOpen}
-              content={search()}
-            />
+            <span class="gv-refv-edit">
+              <Popover
+                variant="ghost"
+                label={t().changeReference({ field: labelOf(cell.field) })}
+                icon="pencil"
+                title={labelOf(cell.field)}
+                open={open()}
+                onOpenChange={setOpen}
+                content={search()}
+              />
+            </span>
           </Show>
         </Show>
         <Show when={fixed() && !current()}>

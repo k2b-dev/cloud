@@ -56,7 +56,7 @@ and such changes are not treated as breaking until then.
 | `@k2b/stdlib` | Supported, portable | Headless utilities, including [exact quantities and money](/en/docs/data/exact-numbers) with `decimal` and `money` |
 | `@k2b/stdlib/solid` | Supported, SolidJS | Owner-local queries, mutations, and browser interaction primitives |
 | `@k2b/stdlib/finance` | Supported, portable; optional peers | DATEV booking batches, master data and account labels, DATEV XML, SEPA, CAMT and E-Invoices; [standalone finance contract](https://github.com/k2b-dev/cloud/blob/main/packages/stdlib/docs/finance.md#write-and-read-datev-master-data) |
-| `@k2b/cloud/ssr` | Supported, server-only | Authenticated, anonymous, minimal, panel, and admin layouts; runtime context; request path; URL filters; `hintOpen` and `markHintSeen` for [one-time hints](/en/docs/frontend/ssr-pages-and-routing#one-time-hints-for-moved-paths) |
+| `@k2b/cloud/ssr` | Supported, server-only | Authenticated, anonymous, minimal, panel, and admin layouts; runtime context; request path; URL filters; `hintOpen` and `markHintSeen` for [one-time hints](/en/docs/frontend/ssr-pages-and-routing#one-time-hints-for-moved-paths); `loadCodeOwnerPages` for [a resource's Code pages](/en/docs/platform/code-page#list-a-resources-code-pages) |
 | `@k2b/cloud/workflows` | Supported | Workflow definitions and authoring contracts |
 | `@k2b/cloud/ai` | Supported, server-only | AI APIs named by the AI guides |
 | `@k2b/cloud/code/events` | Preview, browser-safe | Catch-up and fake-only preview schemas for [Mail Code controls](/en/docs/platform/mail-code-automations#integrate-these-controls) |
@@ -297,6 +297,8 @@ The contracts barrel exports `CodeCheckedVersionManifestSchema`,
 `CodeCheckedVersionManifest`, `CodeAutomationTitleSchema`, `CodeVersionPermissionSchema`, `CODE_POLICY_ROWS`,
 `CodePolicyRowSchema` and `CodePolicyManifestSchema` for the checker and Core's
 version lifecycle. See [Code versions and approval](/en/docs/platform/code-versions).
+`codeOwnerPages`, `CodeOwnerPages` and `CODE_LIST_MAX_ITEMS` describe the bounded
+[owner-page navigation read](/en/docs/platform/code-page#list-a-resources-code-pages).
 The contracts barrel also exports `CodeVersionReadModelSchema`,
 `CodeRunReadModelSchema`, `CodeActivityReadModelSchema`, their inferred types and
 `codeReadModelContracts`. Core provides `loadCodeSourceTab`, `codeSourceTabContract`, `CodeSourceTab`, `loadCodeVersionReadModel`,
@@ -579,7 +581,7 @@ for execution, model access, and usage accounting.
 | `@k2b/cloud/browser/widgets` | Supported, browser | `streamWidgets`: read dashboard widgets from Core as each one answers | [Dashboard widgets](/en/docs/platform/dashboard-widgets#read-widgets-from-a-browser) |
 | `@k2b/cloud/server/widgets-within` | Supported, server | `loadWidgetsWithin`: read dashboard widgets during a server render within a budget | [Dashboard widgets](/en/docs/platform/dashboard-widgets#read-widgets-during-a-server-render) |
 | `@k2b/cloud/browser/commands` | Supported, browser | Open interactive Commands, handle command links, and register context actions | [Capabilities](/en/docs/platform/capabilities) |
-| `@k2b/cloud/browser/testing` | Supported, browser tests | Inspect mounted context actions and navigation, and capture search requests | [Universal search](/en/docs/platform/search#test-application-search-and-context-actions) |
+| `@k2b/cloud/browser/testing` | Supported, browser tests | Inspect mounted context actions and navigation, press their shortcuts without the layout, and capture search requests | [Universal search](/en/docs/platform/search#test-application-search-and-context-actions) |
 | `@k2b/cloud/browser/composer-insert` | Supported, SolidJS | Build insert rows with `cloudInsertMenu` and app-opening rows with `cloudCommandMenu` / `openComposerCommand`; read tags, `commands()` and `state()` from `createCloudComposerCatalog` | [Universal search](/en/docs/platform/search#insert-resources-from-a-composer) |
 | `@k2b/cloud/browser/resource-picker` | Supported, SolidJS | Choose a stable resource reference through Universal Search | [Universal search](/en/docs/platform/search) |
 | `@k2b/cloud/browser/storage-bucket-select` | Supported, SolidJS | `StorageBucketSelect`: choose the bucket a `storage_bucket` setting points to | [Object store](/en/docs/platform/object-store#show-the-choice-in-your-administration) |

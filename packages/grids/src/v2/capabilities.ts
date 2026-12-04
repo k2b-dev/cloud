@@ -1,6 +1,7 @@
 import { sql } from "@k2b/cloud";
 import { type CapabilityExecutionContext, CloudResourceReaderViewSchema } from "@k2b/cloud/contracts";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
+import type { SQL } from "bun";
 import { z } from "zod";
 import { app } from "../config";
 import type { Row } from "../engine/base";
@@ -38,6 +39,7 @@ const runV2BaseRead = async (input: z.infer<typeof V2BaseReadInputSchema>, conte
 export const v2CapabilityTypes = {
   v2_base: {
     title: "Grids base (v2)",
+    codeAccount: { name: "Code of a Grids base", description: "Service account of a Grids base" },
     description: "A Grids v2 base with its tables, while v2 is built beside the old Grids.",
     icon: "ti ti-table",
     reader: "v2.base.read",
@@ -56,6 +58,11 @@ export const v2CapabilityQueries = {
     input: V2BaseReadInputSchema,
     data: V2BaseReaderDataSchema,
     openWorld: false,
+    codeResourceTitle: async (tx: SQL, id: string) => {
+      if (!V2BaseReadInputSchema.shape.id.safeParse(id).success) return null;
+      const [base] = await tx<{ name: string }[]>`SELECT name FROM grids.v2_bases WHERE id=${id}::uuid AND deleted_at IS NULL`;
+      return base?.name ?? null;
+    },
     run: runV2BaseRead,
   },
 } as const;

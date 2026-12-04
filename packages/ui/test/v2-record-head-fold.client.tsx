@@ -1,5 +1,7 @@
-import { render } from "solid-js/web";
-import { Button, hostedMenus, List, Menu, menuPanel, Pane, RecordHead, Row, Workspace } from "../src/v2";
+import { createSignal } from "solid-js";
+import { hydrate, render } from "solid-js/web";
+import { hostedMenus } from "../src/v2";
+import { Fixture } from "./v2-record-head-fold.fixture";
 
 declare global {
   interface Window {
@@ -16,6 +18,8 @@ declare global {
     __hostedCount?: () => number;
     /** Opens the hosted "…" against the host's button without focusing it, as a press in Safari does. */
     __openHosted?: () => void;
+    /** Renames the record while the page is open, as a live update does. */
+    __foldRename?: (name: string) => void;
   }
 }
 window.__hostedCount = () => hostedMenus().length;
@@ -28,60 +32,12 @@ document.querySelector<HTMLElement>("[data-k2-host-menu-button]")?.addEventListe
   if (event.currentTarget instanceof HTMLElement) void hostedMenus()[0]?.open(event.currentTarget);
 });
 
-// A record's head with more deeds than fit beside a long name (src/v2/record-head-fold.browser.test.ts), in a pane whose
-// head scrolls away, so its line folds as well.
+// The head of src/v2/record-head-fold.browser.test.ts: hydrates the server's markup where #root holds it, else draws it.
 const root = document.getElementById("root");
 if (!root) throw new Error("record-head-fold: #root is missing");
-render(
-  () => (
-    <Workspace>
-      <Pane
-        headScrolls
-        detail={window.__foldBack}
-        back={window.__foldBack ? { label: "Alarme", href: "#alarme" } : undefined}
-        label="Alarm"
-        head={
-          <RecordHead
-            mark={{ icon: "alert-triangle", color: "#b45309" }}
-            name={window.__foldName}
-            meta="Gateway · seit 09:12"
-            facts={[{ label: "Stand", value: "offen" }]}
-            actions={
-              <>
-                <Button icon="check">Bestätigen</Button>
-                <Button icon="bell-off">Stummschalten</Button>
-                <Button icon="share">Teilen</Button>
-                <Button icon="pencil">Bearbeiten</Button>
-                {window.__foldNoMenu ? null : (
-                  <Menu
-                    hosted={window.__foldHosted}
-                    label="Weitere Aktionen"
-                    items={
-                      window.__foldHosted
-                        ? [
-                            { label: "Später", icon: "clock", items: [{ label: "Morgen" }, { label: "Gesperrt", disabled: true }] },
-                            { label: "Andere Zeit …", panel: menuPanel(() => <p>Kalender</p>) },
-                            { label: "Löschen", icon: "trash" },
-                            // an entry that moves the focus on purpose keeps it where it put it
-                            { label: "Suchen", icon: "search", onClick: () => document.querySelector<HTMLElement>("#suche")?.focus() },
-                          ]
-                        : [{ label: "Löschen", icon: "trash" }]
-                    }
-                  />
-                )}
-              </>
-            }
-          />
-        }
-      >
-        <List label="Ereignisse">
-          {Array.from({ length: 40 }, (_, index) => (
-            <Row lines={[`Ereignis ${index + 1}`, "Gateway"]} />
-          ))}
-        </List>
-      </Pane>
-    </Workspace>
-  ),
-  root,
-);
+const [name, setName] = createSignal(window.__foldName);
+window.__foldRename = setName;
+const head = () => <Fixture name={name()} back={window.__foldBack} noMenu={window.__foldNoMenu} hosted={window.__foldHosted} />;
+if (root.firstElementChild) hydrate(head, root);
+else render(head, root);
 window.__k2Mounted = true;

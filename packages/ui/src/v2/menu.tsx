@@ -234,6 +234,11 @@ type MenuRootProps = MenuProps & {
   grouping?: boolean;
   /** The floating main action of the phone (`Workspace primary` with `items`): its button, its entries its menu. */
   fab?: boolean;
+  /**
+   * A hint under the pointer for a button with words, as `Button title`: an action in a head whose words give way to its
+   * symbol on the phone (`ActionButton titled`). A button without words shows its name as the hint by itself.
+   */
+  title?: string;
 };
 
 /**
@@ -838,7 +843,7 @@ const MenuRoot = (incoming: MenuRootProps) => {
         data-hosted={props.hosted ? "" : undefined}
         data-grouping={props.grouping ? "" : undefined}
         aria-label={iconOnly() ? name() : undefined}
-        title={iconOnly() ? name() : undefined}
+        title={iconOnly() ? name() : props.title}
         tabindex={props.pointerOnly ? -1 : undefined}
         aria-hidden={props.pointerOnly ? "true" : undefined}
       >
@@ -1022,7 +1027,7 @@ const PublicMenu: (props: MenuProps) => JSX.Element = (props) => <MenuRoot {...p
 export const Menu = Object.assign(PublicMenu, { Context: MenuContext });
 
 /** The menu of an `Action` with `items` (internal to `ActionButton`): a bar's "…" takes it in as a submenu. */
-export const ActionMenu = (props: MenuProps) => <MenuRoot {...props} folds />;
+export const ActionMenu = (props: MenuProps & { title?: string }) => <MenuRoot {...props} folds />;
 
 /** The floating main action of the phone that opens a menu (internal to `Workspace`, its `primary` with `items`). */
 export const FabMenu = (props: MenuProps) => <MenuRoot {...props} fab />;

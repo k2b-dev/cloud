@@ -143,10 +143,10 @@ place: [primitives](references/primitives.md).
 | 2–4 key numbers side by side | `Cells` with `Cells.Cell` | `record.tsx` |
 | a titled part of a page | `Section` (title, count, ≤ 2 actions, `more`) | `record.tsx` |
 | what belongs together (a delivery, a thread) | `Group`; `folded` when done | `record-groups.tsx` |
-| the way of a thing (arrived → … → paid) | `Steps` | `record-groups.tsx` |
+| the way of a thing (arrived → … → paid); done in part, ended with its reason, a step’s document as a link | `Steps` (`partial`, `ended`, `href`) | `record-groups.tsx` (state `ways`) |
 | the newest few on a first page | `Digest` | `record.tsx` |
 | labels with values | `Facts` (`inline` for one line) | `record.tsx` |
-| something wrong, waiting, a person's note, an AI summary | `Notice` with `tone` (`bad`, `warn`, `note`, `ai`) | `list-detail.tsx` |
+| something wrong, waiting, a person's note, an internal note, an AI summary | `Notice` with `tone` (`bad`, `warn`, `note`, `neutral`, `ai`) | `list-detail.tsx` |
 | one statement that stands out in a column (not a message) | `Band tone` with `Text` | – |
 | something that needs this person | `Row yours` or `Chip yours` | `record-groups.tsx` |
 | a form | `Field` / `Field.Row` with `Input`, `Select`, `DateInput`, `TimeInput`, `DateTimeInput`, `Check`, `Choice` | `form.tsx` |
@@ -212,8 +212,8 @@ place: [primitives](references/primitives.md).
 One primary action per page: the filled `Button variant="primary"` in the
 head, mirrored as `Workspace primary` so the phone shows it. Settings that change stored values save with
 `UnsavedBar` (a `createDraft`; it shows only while something changed). A form that makes something new has "Save" as
-the one primary in its footer `Bar`; beside a page with a head primary it saves with a default (framed) button. An
-open dialog or sheet has its own one primary path: alternatives that change the form use `Choice` at the top; others a quiet footer `Menu`. Never tabs inside a dialog ([details](references/primitives.md#overlays-dialog-menu-popover-toast)).
+the one primary in its pane's `foot`: a bar at its end, and with `footFixed` fixed at the bottom on the phone, where
+`Workspace primary` then does not float. An open dialog or sheet has its own one primary path: alternatives that change the form use `Choice` at the top; others a quiet footer `Menu`. Never tabs inside a dialog ([details](references/primitives.md#overlays-dialog-menu-popover-toast)).
 
 What a list has open belongs in the address: render the `Pane detail` only
 while the address names an entry, give its `back` an `href` to the list
@@ -248,7 +248,7 @@ Cheapest first; stop at the first step that finds something, fix, repeat.
    count, and ends with `Problems` when something is off. About 30 lines,
    no picture.
 4. **The layout measurement** (`measureV2Layout`) checks edges, double
-   lines, type roles and grips at 1440 and 390 px.
+   lines, type roles, grips and off-pixel boxes at 1440 and 390 px.
 5. **A screenshot** only when the outline leaves a doubt. A ported screen
    ends with its side-by-side against the mockup at 390, 1024 and 1440 px;
    the measurement skips the inside of a `Canvas`, so axe and the
