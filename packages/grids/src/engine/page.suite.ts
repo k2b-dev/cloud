@@ -187,7 +187,11 @@ export function pageSuite(host: Host) {
       const base = await parts();
       const query: PageQuery = { sort: { field: "qty", direction: "asc" }, group: "kind" };
       const whole = await tablePage(base, "part", { ...query, limit: 100 });
+      // a board's page is one statement: every column's first records, counts and sums together
+      const statements = spyOn(base.store, "query");
       const board = await tablePage(base, "part", { ...query, perGroup: 2, limit: 100 });
+      expect(statements).toHaveBeenCalledTimes(1);
+      statements.mockRestore();
       // each group's first two in the order, the groups in the order of their values, the empty group last
       const firstTwo = (key: unknown) => whole.rows.filter((row) => row.kind === key).slice(0, 2);
       expect(board.rows.map((row) => row.id)).toEqual([...firstTwo("a"), ...firstTwo("b"), ...firstTwo(null)].map((row) => row.id));

@@ -24,7 +24,7 @@ import TilesScreen from "../tiles/TilesScreen";
 import ExportDialog from "../transfer/ExportDialog";
 import ImportDialog from "../transfer/ImportDialog";
 import ViewBar from "../views/ViewBar";
-import ViewScreen from "../views/ViewScreen";
+import ViewScreen, { type ViewScreenProps } from "../views/ViewScreen";
 import type { ViewKind } from "../views/view-kind";
 import { entryOf, type RecordsContext, tileOf } from "../views/view-records";
 import HarnessFrame from "./HarnessFrame";
@@ -270,8 +270,13 @@ const RealCalendarPage = () => (
   />
 );
 
+// a board reads a real engine in the test (_fixtures/board-engine.ts), which serves its props as the server renders them
+const boardView: ViewScreenProps | undefined =
+  screen === "view-board" ? await fetch(`/__grids-board${location.search}`).then((response) => response.json()) : undefined;
+
 const screens: Record<string, () => JSX.Element> = {
   "view-tiles": () => <RealTilesPage />,
+  "view-board": () => (boardView ? <ViewScreen {...boardView} /> : <Empty icon="alert-circle" text="No board" />),
   "view-calendar": () => <RealCalendarPage />,
   darstellung: () => (
     <DisplayScreen base={WERKSTATT} config={displayConfig} settings={displaySettings} preview={displayPreview} views={2} onChange={keep} />

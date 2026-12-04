@@ -324,6 +324,10 @@
   border-color: transparent;
   color: var(--k2-app-text);
 }
+/* on the tint the quiet count keeps its contrast (n500 on the app tint is below 4.5:1, so it takes the muted text) */
+.gb-strip > button.gb-on em {
+  color: var(--k2-muted);
+}
 .gb-strip .gb-dot {
   width: 7px;
   height: 7px;
