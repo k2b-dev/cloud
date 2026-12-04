@@ -29,6 +29,14 @@ when opened. Installation blocks old writers until the generated guards are
 ready; an interrupted installation resumes on the next open. An ordinary
 open remains one storage read.
 
+New snapshots preserve the table-incarnation catalog and record their own
+creation time. Older preview history has explicitly incomplete attribution;
+older backup copies may have no creation stamp. Retention guards must preserve
+objects whose provenance or age cannot be established. See
+[table incarnations](../reference/grids-table-incarnations.md) for the paged
+inventory contract. Table removal and recreation never carry a previous
+incarnation's policy to the new table merely because its name matches.
+
 Orphan collection and backup cleanup preserve trashed bases. Keep them in
 capacity planning and backups. SQLite exports include record trash and the
 base's attachment chunks; rebuilding an import keeps those records deleted.
@@ -43,6 +51,16 @@ each turn removes at most 20 storage copies within five seconds.
 Hold mutations must reject a started purge under the same
 base-row lock. Audit metadata always remains. Historical contents and backups follow the
 table retention period; record removal alone does not erase them.
+History keeps the previous values and referenced files under ordinary Read
+access until the separate retention mechanism erases the images after the
+period, hold checks and administrator confirmation. That erasure is still
+an open retention slice.
+
+Record removal also commits intent and audit first. Pending intents in
+`grids.v2_record_purges` block record and backup restoration; retry the same
+record revision to finish. Hold writers must reject pending affected intents
+under the base lock. Completion failures after rsql committed can be retried
+without a second removal event or audit.
 
 An installed guard checks holds for backup restoration and cleanup while the
 base lock is held, including cleanup without a request caller. Before the

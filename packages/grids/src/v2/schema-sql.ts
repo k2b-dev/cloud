@@ -4,7 +4,7 @@ import type { SQL } from "bun";
 /**
  * The base directory of Grids v2. The base itself (tables, rules, records) lives in its own rsql namespace, which
  * the platform places by the base id and its generation; Postgres keeps only the name, its icon and colour, the
- * stamps, the generation and who may do what (`grids.v2_base_access` links platform grants in `auth.access`).
+ * stamps, generation, durable deletion intents and who may do what (`grids.v2_base_access` links platform grants in `auth.access`).
  */
 export const defineV2Schema = async (sql: SQL): Promise<void> => {
   await sql`
@@ -45,6 +45,22 @@ export const defineV2Schema = async (sql: SQL): Promise<void> => {
     purge_started_by: "text",
   });
   await createIndexes(sql, "grids.v2_bases", [{ name: "v2_bases_trash", definition: "(id) WHERE deleted_at IS NOT NULL" }]);
+  // A committed record-purge intent survives either database failing after the other committed.
+  await sql`CREATE TABLE IF NOT EXISTS grids.v2_record_purges (
+    base_id uuid NOT NULL REFERENCES grids.v2_bases(id) ON DELETE CASCADE,
+    generation integer NOT NULL,
+    table_name text NOT NULL,
+    row_id bigint NOT NULL,
+    revision bigint NOT NULL,
+    deletion_id uuid NOT NULL,
+    started_at timestamptz NOT NULL DEFAULT now(),
+    started_by text NOT NULL,
+    completed_at timestamptz,
+    PRIMARY KEY (base_id, generation, table_name, row_id, revision)
+  )`.simple();
+  await createIndexes(sql, "grids.v2_record_purges", [
+    { name: "v2_record_purges_pending", definition: "(base_id, generation, table_name, row_id) WHERE completed_at IS NULL" },
+  ]);
   // Only a missing index takes the table lock, not every start.
   await createIndexes(sql, "grids.v2_base_access", [{ name: "idx_grids_v2_base_access_access", definition: "(access_id)" }]);
 };

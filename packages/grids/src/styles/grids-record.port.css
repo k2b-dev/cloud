@@ -75,6 +75,11 @@
 }
 .gv-lnk {
   margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  cursor: pointer;
   font-size: 12.5px;
   font-weight: 500;
   color: var(--k2-blue-ink);
@@ -109,6 +114,12 @@
   gap: 5px;
   font: var(--k2-t-meta);
   color: var(--k2-bad);
+  /* the sign stays beside the first line of a sentence that wraps (a narrow column on the phone) */
+  flex-wrap: nowrap;
+  align-items: baseline;
+}
+.gv-fl dd.gv-ferr > .ti {
+  flex: none;
 }
 .gv-fl dd.gv-blk {
   display: block;
@@ -180,6 +191,14 @@
   place-items: center;
   color: var(--k2-n500);
   font-size: 13px;
+}
+/* a file field's file with its "×": one piece that never breaks apart */
+.gv-fpick {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  max-width: 100%;
 }
 .gv-fchip {
   display: inline-flex;

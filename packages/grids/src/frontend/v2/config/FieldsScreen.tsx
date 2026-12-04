@@ -9,6 +9,7 @@ import { FIELD_ICONS } from "../describe";
 import { v2Messages } from "../messages";
 import { type Base, type DryRun, FIELD_TYPE_GROUPS, type Field, type TableConfig } from "../model";
 import { v2Paths } from "../paths";
+import { recordsMessages } from "../records-messages";
 import ConfigHead from "./ConfigHead";
 import FieldEditor from "./FieldEditor";
 import FieldList from "./FieldList";
@@ -219,9 +220,14 @@ export default function FieldsScreen(props: FieldsScreenProps) {
               },
             }
       }
-      primary={{ label: t().field, icon: "plus", items: typeEntries(add) }}
+      // no floating "+ Feld": the phone does not set up tables (03.12.); the wide screen has it in the list's head
     >
-      <Pane label={t().configTitle({ table: config().name })} scrollKey="grids-config-felder">
+      {/* a table is set up on a computer: on the phone one sentence stands in place of the editor */}
+      <Pane
+        label={t().configTitle({ table: config().name })}
+        scrollKey="grids-config-felder"
+        wideOnly={recordsMessages.resolve([locale()]).t.configOnDesktop}
+      >
         <Canvas label={t().configTitle({ table: config().name })}>
           <div class="gv-cfg" data-open={openField() ? "" : undefined}>
             <ConfigHead

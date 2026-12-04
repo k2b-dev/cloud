@@ -1,7 +1,8 @@
-import { fileHashSql, fileIndexes, fileTables, fileTableTriggers } from "./files";
+import { fileHashSql, fileIndexes, fileTables, fileTableTriggers, invalidFileNameSql } from "./files";
 import { conditionSql, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, stored, type Table } from "./model";
 import type { Statement } from "./store";
+import { beginTableLifetime, tableLifetimeDdl } from "./table-lifetimes";
 import { DELETION_ID, restoreAllowed, tombstone, trashTables } from "./trash";
 
 /** Running numbers are never deleted by a write; only a schema change removing their table drops them (trusted). */
@@ -59,6 +60,7 @@ export const metaTables: string[] = [
   retiredGuard(),
   ...fileTables,
   ...trashTables(AUDIT_ID),
+  ...tableLifetimeDdl,
 ];
 
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
@@ -274,6 +276,7 @@ export function importChecks(t: Table): { name: string; sql: string }[] {
     const hash = fileHashSql(`r.${q(f.name)}`);
     out.push(
       count(`${t.name}.${f.name} file`, `(${hash}) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM grids_files WHERE sha256 = (${hash}))`),
+      count(`${t.name}.${f.name} filename`, invalidFileNameSql(`r.${q(f.name)}`)),
     );
   }
   if (t.rules.reversal) out.push(count(`${t.name} reversals`, reversalBad(t, "r")));
@@ -529,7 +532,8 @@ export function searchDdl(t: Table): string | null {
 /** Full bootstrap for a new base: metadata tables, user tables, sequences, triggers, FTS. */
 export function bootstrap(schema: BaseSchema): Statement[] {
   const s: Statement[] = metaTables.map((sql) => ({ sql }));
-  for (const t of schema.tables) s.push({ sql: tableDdl(t) }, ...tableSupport(t).map((sql) => ({ sql })));
+  for (const t of schema.tables)
+    s.push(beginTableLifetime(t.name, AUDIT_ID), { sql: tableDdl(t) }, ...tableSupport(t).map((sql) => ({ sql })));
   for (const t of schema.tables) {
     const fts = searchDdl(t);
     if (fts) s.push({ sql: fts });
@@ -543,7 +547,7 @@ export function bootstrap(schema: BaseSchema): Statement[] {
     for (const tr of tableTriggers(t, schema)) s.push({ sql: tr.sql });
   }
   s.push({
-    sql: `INSERT INTO grids_meta (key, value) VALUES ('format', '1'), ('files', '1'), ('trash', '2'), ('schema', ?)`,
+    sql: `INSERT INTO grids_meta (key, value) VALUES ('format', '1'), ('files', '3'), ('trash', '3'), ('table_lifetimes', '1'), ('schema', ?)`,
     params: [JSON.stringify(schema)],
   });
   return s;

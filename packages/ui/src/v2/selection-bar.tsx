@@ -282,6 +282,8 @@ export const SelectionBar = (props: SelectionBarProps) => {
       aria-label={t().region}
       data-on={on() ? "" : undefined}
       data-failed={props.failure ? "" : undefined}
+      // no action in sight (all folded into "…", or none): the line before the actions goes with them (v2.css)
+      data-k2-bare={!props.failure && Math.min(shown(), props.actions.length) === 0 ? "" : undefined}
       inert={!on()}
     >
       <Show

@@ -1314,8 +1314,9 @@ When a package has a `test:integration` script, `bun run test --integration`
 runs that script instead of the package's integration files, so the script
 must run every one of them through discovery rather than a hand-written file
 list. The `integration-discovery` check rejects package scripts that name
-individual `*.integration.test.*` files. Packages that need no special setup,
-including Gateway Ops, use the root runner directly with
+individual `*.integration.test.*` files and substring filters such as
+`health.integration` or `health.integration.test`. Packages that need no
+special setup, including Gateway Ops, use the root runner directly with
 `bun run test --integration --filter packages/gateway-ops`.
 
 A package whose script also accepts one of its files can add a
@@ -1554,16 +1555,19 @@ rule and its tests check the job list, exact draft and path conditions,
 the red draft gate, skip allowances, event triggers, and concurrency policy.
 
 The full test set uses at least fifteen unit shards and thirty WebKit shards,
-and six integration shards. Unit and WebKit counts follow the total measured
+and seven integration shards. Unit and WebKit counts follow the total measured
 weight, reserving 15% of aggregate capacity for growth. The actual plan must
 still fit the existing 15-minute unit or 11-minute WebKit target on every shard.
 CI discovers the actual suites, so new files also contribute
-their table's median weight. The minimum counts preserve existing headroom;
+their table's estimate for an unmeasured suite. The minimum counts preserve existing headroom;
 the 20-minute execution budgets stay unchanged. A suite that exceeds the
 target on its own still needs to split or have its measurement refreshed;
 adding shards cannot divide it. Each mode uses its measured seconds per suite in
 `scripts/test-weights.json`, assigning the longest suites first. An unknown
-suite counts as the median of its table. The browser table contains WebKit
+suite counts as the median of its table; an unknown integration suite counts as
+the 90th percentile (nearest rank) of the integration table, so it is planned as
+one of the slow ones until CI has measured it. Each shard lists its unmeasured
+suites as a notice in its log; a new test still needs no entry of its own. The browser table contains WebKit
 measurements; Chromium runs inside the unit suites. Equal weights use the suite
 name to order suites; the least-loaded shard wins, with suite count and shard
 index breaking load ties. No unit suite weighs more than nine tenths of the
@@ -1650,10 +1654,10 @@ when the jobs still pass. An outdated table can balance predicted times while
 leaving actual times far apart.
 
 Each completed green suite immediately reports when it exceeds its planning
-weight by more than 20%, including the median estimate used for a new or
+weight by more than 20%, including the estimate used for a new or
 renamed suite. The annotation remains available if a later suite exhausts the
 shard budget. Refresh those measurements before queueing the change; a new
-suite's median estimate is not evidence that a long browser flow fits it.
+suite's estimate is not evidence that a long browser flow fits it.
 
 The runner tests check that every unit, WebKit, and integration suite is
 assigned exactly once and each predicted shard fits its target. WebKit must

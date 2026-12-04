@@ -65,34 +65,24 @@ export function schemaChangeSuite(host: Host) {
         duplicate: (target) => base.store.duplicate(target),
       };
       const own = new GridsBase(store, base.schema, frozenClock());
-      const statements = [
-        {
-          sql: "INSERT INTO grids_views (table_name, name, kind, config) VALUES (?, ?, 'table', json_object('actor', (SELECT actor FROM grids_context), 'at', (SELECT now FROM grids_context))) RETURNING id, config",
-          params: ["customer", "All"],
-          mode: "query" as const,
-        },
-        { sql: "INSERT INTO grids_meta (key, value) VALUES (?, ?)", params: ["display:customer", "{}"] },
-      ];
-      expect(await code(own.tx(anna, statements))).toBe("statement");
-      const result = await own.writeOwn(ben, statements);
+      const result = await own.writeOwn(ben, [
+        { kind: "view.create", table: "customer", name: "All", viewKind: "table", config: { visible: true } },
+        { kind: "display.set", table: "customer", value: {} },
+      ]);
       expect(writes).toBe(1);
       expect(result).toHaveLength(2);
       expect(result[0]!.data![0]!.id).toBe(1);
-      expect(JSON.parse(String(result[0]!.data![0]!.config))).toEqual({ actor: ben.id, at: "2026-11-29T12:00:00.000Z" });
+      expect(JSON.parse(String(result[0]!.data![0]!.config))).toEqual({ visible: true });
       expect(await store.query("SELECT actor, now FROM grids_context")).toEqual([{ actor: null, now: null }]);
       expect(await store.query("SELECT count(*) AS n FROM grids_meta WHERE key = 'expect'")).toEqual([{ n: 0 }]);
       expect(await store.query("SELECT count(*) AS n FROM grids_audit")).toEqual([{ n: 0 }]);
-      // A failure rolls back the complete batch and its context.
-      expect(
-        await code(
-          own.writeOwn(anna, [
-            { sql: "UPDATE grids_views SET name = 'Changed' WHERE id = 1" },
-            { sql: "INSERT INTO grids_meta (key, value) VALUES ('display:customer', '{}')" },
-          ]),
-        ),
-      ).toBe("unique");
+      await expect(
+        own.writeOwn(anna, [
+          { kind: "view.update", table: "customer", id: 1, name: "Changed", config: {} },
+          { kind: "display.set", table: "missing", value: {} },
+        ]),
+      ).rejects.toMatchObject({ code: "not_found", message: "unknown table missing" });
       expect(await store.query("SELECT name FROM grids_views")).toEqual([{ name: "All" }]);
-      expect(await store.query("SELECT actor, now FROM grids_context")).toEqual([{ actor: null, now: null }]);
     });
 
     test("own metadata writes refuse stale schemas and retired generations before touching settings", async () => {
@@ -100,7 +90,7 @@ export function schemaChangeSuite(host: Host) {
       await apply(base, withTables(1, customers));
       const stale = await GridsBase.open(base.store, frozenClock());
       await apply(base, withTables(base.schema.version, { ...customers, label: "People" }));
-      const write = [{ sql: "INSERT INTO grids_meta (key, value) VALUES ('display:customer', '{}')" }];
+      const write: import("./own").OwnOperation[] = [{ kind: "display.set", table: "customer", value: {} }];
       expect(await code(stale.writeOwn(anna, write))).toBe("schema_changed");
       await retire(base.store, "settings-restore");
       expect(await code(base.writeOwn(anna, write))).toBe("restoring");
@@ -111,13 +101,12 @@ export function schemaChangeSuite(host: Host) {
     test("removing a table clears its display and views without changing another table's settings", async () => {
       const { base } = await seeded();
       await base.writeOwn(anna, [
-        {
-          sql: "INSERT INTO grids_meta (key, value) VALUES ('display:customer', '{}'), ('display:orders', '{}'), ('display:orders_archive', '{}')",
-        },
-        {
-          sql: "INSERT INTO grids_views (table_name, name, kind, config) VALUES ('customer', 'Customers', 'table', '{}'), ('orders', 'Orders', 'table', '{}')",
-        },
+        { kind: "display.set", table: "customer", value: {} },
+        { kind: "display.set", table: "orders", value: {} },
+        { kind: "view.create", table: "customer", name: "Customers", viewKind: "table", config: {} },
+        { kind: "view.create", table: "orders", name: "Orders", viewKind: "table", config: {} },
       ]);
+      await base.store.transaction([{ sql: "INSERT INTO grids_meta (key, value) VALUES ('display:orders_archive', '{}')" }]);
       await apply(base, withTables(base.schema.version, customers));
       expect(await base.store.query("SELECT key FROM grids_meta WHERE key LIKE 'display:%' ORDER BY key")).toEqual([
         { key: "display:customer" },

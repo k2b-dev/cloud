@@ -1,8 +1,9 @@
-import { constants, Database } from "bun:sqlite";
+import { Database } from "bun:sqlite";
 import { describe, expect, spyOn, test } from "bun:test";
+import * as filesystem from "node:fs/promises";
 import { unlink, writeFile } from "node:fs/promises";
-import { constants as osConstants, tmpdir } from "node:os";
-import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { applyChange, dryRun, GridsBase, importBase, rebuildImport } from "./base";
 import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
 import type { BaseSchema } from "./model";
@@ -120,17 +121,22 @@ export function integritySuite(host: Host) {
       }
     });
 
-    test("a full scratch filesystem below the page limit is an operational failure", async () => {
+    test.each([
+      { name: "output headroom below the budget", low: 0, probeFails: false, code: "unavailable" },
+      { name: "temporary headroom below the budget", low: 1, probeFails: false, code: "unavailable" },
+      { name: "unknown filesystem headroom", low: -1, probeFails: true, code: "unavailable" },
+      { name: "both filesystems have the full budget available", low: -1, probeFails: false, code: "import_too_large" },
+    ])("SQLITE_FULL classification: $name", async ({ low, probeFails, code }) => {
       const { base } = await fresh();
       const input = join(tmpdir(), `grids-full-import-${crypto.randomUUID()}.sqlite`);
       const output = `${input}.rebuilt`;
       await writeFile(input, await base.store.exportFile(), { flag: "wx", mode: 0o600 });
-      const filesystem = spyOn(Database.prototype, "fileControl").mockImplementation((op: unknown, arg: unknown) => {
-        expect(op).toBe(constants.SQLITE_FCNTL_LAST_ERRNO);
-        expect(arg).toBeInstanceOf(Int32Array);
-        if (arg instanceof Int32Array) arg[0] = osConstants.errno.ENOSPC;
-        return 0;
-      });
+      const actual = await filesystem.statfs(tmpdir(), { bigint: true });
+      const space = spyOn(filesystem, "statfs");
+      if (probeFails) space.mockRejectedValue(new Error("filesystem headroom unavailable"));
+      else
+        for (const index of [0, 1])
+          space.mockResolvedValueOnce({ ...actual, bsize: 4096n, bavail: BigInt(limits.bytes / 4096) - (index === low ? 1n : 0n) });
       const run = Database.prototype.run;
       let simulated = false;
       const full = spyOn(Database.prototype, "run").mockImplementation(function (this: Database, sql, ...bindings) {
@@ -141,11 +147,12 @@ export function integritySuite(host: Host) {
         return run.call(this, sql, ...bindings);
       });
       try {
-        await expect(rebuildImport({ input, output }, limits)).rejects.toMatchObject({ code: "unavailable" });
+        await expect(rebuildImport({ input, output }, limits)).rejects.toMatchObject({ code });
         expect(simulated).toBe(true);
+        expect(space.mock.calls.map(([path]) => path)).toEqual([dirname(output), tmpdir()]);
       } finally {
         full.mockRestore();
-        filesystem.mockRestore();
+        space.mockRestore();
         await Promise.all([input, output].map((path) => unlink(path).catch(() => undefined)));
       }
     });

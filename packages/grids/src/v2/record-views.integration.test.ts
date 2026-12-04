@@ -5,16 +5,17 @@ import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { applySchema } from "../engine/schema-change";
 import { testUuid } from "../integration-test-utils";
 import type { BaseCaller } from "./access";
 import { grantBaseAccess } from "./access";
-import { createBase, deleteBase } from "./bases";
-import { recordView, tableView } from "./record-views";
+import { createBase, deleteBase, openEngine } from "./bases";
+import { CHANGED_SHOWN, CHANGES_PAGE_MAX, recordChanges, recordView, tableView } from "./record-views";
 import { createRecord, updateRecord } from "./records";
 import { addTable, changeFields } from "./tables";
 
 // The table and record pages of Grids v2 on rsql: what the server renders for them, with the Postgres statements of a
-// page pinned (DATA-13), the titles of references, the names of people and groups, neighbours and the latest writes.
+// page pinned (DATA-13), the titles of references, the names of people and groups and the latest writes.
 
 const baseTest = testFor("database", "valkey", "rsql");
 
@@ -76,7 +77,7 @@ describe("Grids v2 table and record pages", () => {
     await database?.drop();
   });
 
-  baseTest("a table's page and a record's page: titles, people and groups, neighbours, Verlauf, statements per page", async () => {
+  baseTest("a table's page and a record's page: titles, people and groups, Verlauf, statements per page", async () => {
     const base = must(await createBase({ name: "Ansichten" }, anna.caller));
     created.push(base.id);
     let version = must(await addTable(base.id, { version: base.schemaVersion, name: "Kunden" }, anna.caller)).schemaVersion;
@@ -139,8 +140,10 @@ describe("Grids v2 table and record pages", () => {
 
     const record = must(await recordView(base.id, "auftraege", String(ids[1]), anna.caller));
     expect(record.titles).toEqual({ kunde: "Mia" });
-    expect(record.neighbours).toEqual({ previous: ids[2], next: ids[0] });
-    expect(record.history.map((change) => change.op)).toEqual(["update", "insert"]);
+    expect(record.history.map((change) => [change.op, change.changed])).toEqual([
+      ["update", ["betrag"]],
+      ["insert", []],
+    ]);
     expect(record.changes).toBe(2);
     expect(record.people[`group:${group}`]?.name).toBe("Werkstatt");
     expect(must(await recordView(base.id, "auftraege", null, anna.caller)).record).toBeNull();
@@ -161,6 +164,112 @@ describe("Grids v2 table and record pages", () => {
     try {
       expect(await meter.during(() => tableView(base.id, "auftraege", () => ({ group: "kunde" }), anna.caller))).toHaveLength(4);
       expect(await meter.during(() => recordView(base.id, "auftraege", String(ids[0]), anna.caller))).toHaveLength(4);
+    } finally {
+      await meter.close();
+    }
+  });
+
+  baseTest("a large record's whole Verlauf pages through as summaries, its changed columns capped", async () => {
+    const base = must(await createBase({ name: "Große Akten" }, anna.caller));
+    created.push(base.id);
+    // two tables with more columns than a write names: files with their title first, and invoices that finalise
+    const columns = Array.from({ length: CHANGED_SHOWN + 4 }, (_, at) => `feld_${at + 1}`);
+    const engine = must(await openEngine(base.id));
+    await applySchema(
+      engine,
+      { id: "account:fixture" },
+      {
+        version: base.schemaVersion + 1,
+        tables: [
+          {
+            name: "akten",
+            label: "Akten",
+            fields: [{ name: "text", type: "text" }, ...columns.map((name) => ({ name, type: "text" as const }))],
+            rules: {},
+          },
+          {
+            name: "rechnungen",
+            label: "Rechnungen",
+            fields: [
+              { name: "titel", type: "text" },
+              ...columns.map((name) => ({ name, type: "text" as const })),
+              { name: "nummer", type: "sequence", prefix: "R-", width: 4 },
+            ],
+            rules: { finalise: { sequenceField: "nummer" } },
+          },
+        ],
+      },
+      { expectVersion: base.schemaVersion, backupName: "v2" },
+    );
+    must(
+      await grantBaseAccess({
+        baseId: base.id,
+        principal: { type: "user", userId: ben.user.id },
+        permission: "write",
+        caller: anna.caller,
+      }),
+    );
+    const every = (title: string, value: string) => Object.fromEntries([[title, value], ...columns.map((name) => [name, "neu"])]);
+
+    // finalising while every column changes is a finalising, however many columns the write names and counts (the
+    // title, every column and the number it draws)
+    const invoice = String(must(await createRecord(base.id, "rechnungen", { titel: "Rechnung" }, anna.caller)).record.id);
+    must(
+      await updateRecord(
+        base.id,
+        "rechnungen",
+        invoice,
+        { revision: 0, values: every("titel", "Rechnung Mai"), options: { finalize: true } },
+        anna.caller,
+      ),
+    );
+    const [finalised, made] = must(await recordChanges(base.id, "rechnungen", invoice, {}, anna.caller)).entries;
+    expect(finalised).toMatchObject({ op: "update", finalised: true, more: columns.length + 2 - CHANGED_SHOWN });
+    expect(finalised?.changed).toHaveLength(CHANGED_SHOWN);
+    expect(finalised?.changed).not.toContain("state");
+    expect(made).toMatchObject({ op: "insert", finalised: false, changed: [], more: 0 });
+
+    // 215 KiB of text per write, in the field that titles the record: each write's stored values before and after are
+    // 430 KiB, so seven writes hold far more than the 1 MiB a SQL response may carry, and so do the titles of the five
+    // latest writes the base's home lists (`getBase`); the summaries leave both in the base
+    const big = (letter: string) => letter.repeat(215 * 1024);
+    const id = String(must(await createRecord(base.id, "akten", { text: big("a") }, anna.caller)).record.id);
+    let revision = 0;
+    for (const letter of ["b", "c", "d", "e", "f"])
+      revision = Number(
+        must(await updateRecord(base.id, "akten", id, { revision, values: { text: big(letter) } }, ben.caller)).record.revision,
+      );
+    // one write of every column names the first `CHANGED_SHOWN` and counts the others
+    must(await updateRecord(base.id, "akten", id, { revision, values: every("text", big("g")) }, anna.caller));
+
+    const all = must(await recordChanges(base.id, "akten", id, {}, anna.caller));
+    expect(all.entries.map((entry) => entry.op)).toEqual(["update", "update", "update", "update", "update", "update", "insert"]);
+    expect(all.next).toBeNull();
+    const [newest] = all.entries;
+    expect(newest).toMatchObject({ finalised: false, more: columns.length + 1 - CHANGED_SHOWN });
+    expect(newest?.changed).toHaveLength(CHANGED_SHOWN);
+    expect(all.entries[1]).toMatchObject({ finalised: false, changed: ["text"], more: 0, by: `account:${ben.user.id}` });
+    expect(all.people[`account:${ben.user.id}`]?.name).toBe("Ben Test");
+    expect(JSON.stringify(all).length).toBeLessThan(16 * 1024);
+
+    // pages of three by the cursor `before`: every write once, newest first, the last page without a next one
+    const paged: number[] = [];
+    let before: number | undefined;
+    for (let page = 0; page < 5; page++) {
+      const next = must(await recordChanges(base.id, "akten", id, { limit: 3, ...(before ? { before } : {}) }, anna.caller));
+      paged.push(...next.entries.map((entry) => entry.id));
+      if (next.next === null) break;
+      before = next.next;
+    }
+    expect(paged).toEqual(all.entries.map((entry) => entry.id));
+    expect((await recordChanges(base.id, "akten", id, { limit: CHANGES_PAGE_MAX + 1 }, anna.caller)).ok).toBe(false);
+    expect((await recordChanges(base.id, "nichts", id, {}, anna.caller)).ok).toBe(false);
+
+    // Postgres per page (DATA-13): the caller's permission and the names of who wrote, not growing with the page
+    const meter = await meterSql();
+    try {
+      expect(await meter.during(() => recordChanges(base.id, "akten", id, { limit: 1 }, anna.caller))).toHaveLength(2);
+      expect(await meter.during(() => recordChanges(base.id, "akten", id, {}, anna.caller))).toHaveLength(2);
     } finally {
       await meter.close();
     }

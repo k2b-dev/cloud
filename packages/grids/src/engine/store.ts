@@ -5,8 +5,8 @@ export const GRIDS_QUERY_BYTES = 1_048_576;
 export type Statement = { sql: string; params?: (string | number | null)[]; mode?: "exec" | "query" };
 export type Result = { changes?: number; lastInsertRowid?: number; data?: Record<string, unknown>[] };
 
-/** Stable schema identifiers; `fields` names a check's references, `row` is a one-based list position. */
-export type GridsErrorDetails = { rule?: string; field?: string; fields?: string[]; row?: number };
+/** Stable schema identifiers; `row` is a one-based list position, `bytes` a required maintenance budget. */
+export type GridsErrorDetails = { rule?: string; field?: string; fields?: string[]; row?: number; bytes?: number };
 
 /** A refused write. `code` is stable: a Grids rule ("locked", "number_changed", …) or a constraint class. */
 export class GridsDbError extends Error {

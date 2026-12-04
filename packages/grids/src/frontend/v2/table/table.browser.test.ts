@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { launchHookMs, settled } from "../../../../../ui/test/browser";
 import type { GridsBase } from "../../../engine/base";
-import { serveWerkstatt, werkstattEngine } from "../_fixtures/werkstatt-engine";
+import { serveWerkstatt, werkstattEngine, werkstattSchema } from "../_fixtures/werkstatt-engine";
 import {
   axeViolations,
   buildV2Browser,
@@ -42,8 +42,13 @@ const ALLE = `${TABLE}?group=state`;
 const words = async (locator: { innerText: () => Promise<string> }) => (await locator.innerText()).replace(/[\u00A0\u202F]/g, " ");
 const table = (tab: Page) => tab.locator("table.gv-tbl");
 const rows = (tab: Page) => table(tab).locator("tbody tr:not(.gv-grp, .gv-more)");
+/** The shell names the table on the phone, as `table/page.tsx` gives it (`headTitle="page"`). */
+const shellOf = (address: string) => {
+  const label = werkstattSchema.tables.find((t) => t.name === address.split(/[/?]/)[5])?.label;
+  return label ? { title: label, headTitle: "page" as const } : undefined;
+};
 const open = (address: string, view = wide, engine = werkstatt.engine, calls?: { method: string; path: string; body: unknown }[]) =>
-  openV2(view, address, (tab) => serveWerkstatt(tab, engine, calls));
+  openV2(view, address, (tab) => serveWerkstatt(tab, engine, calls), shellOf(address));
 
 describe("Tabelle", () => {
   test("groups the records by state with the groups' counts and sums, and pages the rest from the records API", async () => {
@@ -227,6 +232,53 @@ describe("Tabelle", () => {
         expect(errors).toEqual([]);
       } finally {
         await context.close();
+      }
+    }
+  }, 60_000);
+
+  test("a record's face leads its one line at 24 px on a wide screen and its two lines at 32 px on the phone", async () => {
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await open(ALLE, view);
+      try {
+        await rows(tab).first().waitFor();
+        // the face in sight in each record's first cell: one per record, of one size
+        const sizes = await tab
+          .locator(".gv-c-lead .k2-av")
+          .evaluateAll((faces) => [
+            ...new Set(
+              faces.filter((face) => face.getClientRects().length > 0).map((face) => Math.round(face.getBoundingClientRect().width)),
+            ),
+          ]);
+        expect({ view: view.name, sizes }).toEqual({ view: view.name, sizes: [view === phone ? 32 : 24] });
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+  test("a table is set up on a computer: no settings on the phone, and its configuration says so there", async () => {
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await open(ALLE, view);
+      try {
+        const settings = tab.getByRole("link", { name: "Tabelle konfigurieren" });
+        await settings.first().waitFor({ state: view === wide ? "visible" : "hidden" });
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+      const config = await openV2(view, "/app/grids/v2/werkstatt/rechnungen/konfiguration");
+      try {
+        const hint = config.tab.getByText("Tabellen richtest du am Computer ein.");
+        await hint.waitFor({ state: view === wide ? "hidden" : "visible" });
+        await config.tab
+          .getByRole("heading", { level: 1 })
+          .first()
+          .waitFor({ state: view === wide ? "visible" : "hidden" });
+        if (view === phone) await shoot(config.tab, "config-phone-light-390");
+        expect(config.errors).toEqual([]);
+      } finally {
+        await config.context.close();
       }
     }
   }, 60_000);

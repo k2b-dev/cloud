@@ -209,7 +209,7 @@ describe("Grids v2 › bases", () => {
     }
   }, 60_000);
 
-  test("deleting asks first, then removes the base and goes back to Grids", async () => {
+  test("deleting asks first, then moves the base to trash and goes back to Grids", async () => {
     const { context, tab, errors } = await openV2(wide, SETTINGS);
     try {
       const calls = await api(tab, () => ({}));
