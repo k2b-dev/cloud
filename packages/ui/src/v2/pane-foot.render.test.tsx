@@ -7,9 +7,10 @@ import { renderToString } from "solid-js/web";
 import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
 
 // The marks of the server's markup from which v2.css alone chooses the phone's fixed foot (`Pane foot`): `data-fixable`
-// on a foot that may stand fixed, `data-foot` on a pane that holds one and on an open detail. The pane writes them from
-// what it and the panes inside it know while they render, so the first picture is the live one. Which foot stands fixed
-// then is the stylesheet's choice (pane-foot-ssr.browser.test.ts, before any script runs).
+// on a foot that may stand fixed, `data-foot` on a pane in which one survives the choice among the panes inside it,
+// and on an open detail. The panes write them from what they and the panes inside them know while they render, so the
+// first picture is the live one. Which foot stands fixed then is the stylesheet's choice (pane-foot-ssr.browser.test.ts,
+// before any script runs).
 
 const root = mkdtempSync(resolve(tmpdir(), "k2b-ui-pane-foot-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
@@ -71,7 +72,7 @@ test("of panes inside each other only the outer foot may stand fixed, and none o
   expect(panes(wide)).toEqual([{ label: "Tabelle einrichten", foot: false }]);
 });
 
-test("a pane without a foot that holds one takes part, so a pane beside it after it wins over it", () => {
+test("a pane without a foot takes part when a foot survives in the panes inside it", () => {
   // a form in a split inside a list, beside an open detail without a foot: list and detail take part, the detail last
   const page = () =>
     split(() => [
@@ -92,7 +93,50 @@ test("a pane without a foot that holds one takes part, so a pane beside it after
   expect(feet(page)).toEqual([{ label: "Speichern", fixable: true }]);
 });
 
-test("a sheet's foot may stand fixed over a page whose pane has a foot, and the page's may not while the sheet is open", () => {
+test("a pane whose foot inside gives way to an open detail there does not take part, so a form before it keeps its foot", () => {
+  // form A with a foot, then B: a list with a foot beside its open detail without one; on the phone B shows the detail
+  const page = () =>
+    split(() => [
+      pane({ label: "Neuer Lieferant", foot: foot("Speichern") }),
+      pane({
+        label: "Lieferanten",
+        get children() {
+          return split(() => [
+            pane({ label: "Ansprechpartner", foot: foot("Kontakt speichern") }),
+            pane({ label: "Holzhandel Brandt", detail: true, back: { label: "Ansprechpartner", href: "#" } }),
+          ]);
+        },
+      }),
+    ]);
+  expect(panes(page)).toEqual([
+    { label: "Neuer Lieferant", foot: true },
+    { label: "Lieferanten", foot: false },
+    { label: "Ansprechpartner", foot: true },
+    { label: "Holzhandel Brandt", foot: true },
+  ]);
+  // the same detail with a foot of its own: B holds it, and wins as the later pane
+  const withFoot = () =>
+    split(() => [
+      pane({ label: "Neuer Lieferant", foot: foot("Speichern") }),
+      pane({
+        label: "Lieferanten",
+        get children() {
+          return split(() => [
+            pane({ label: "Ansprechpartner" }),
+            pane({
+              label: "Holzhandel Brandt",
+              detail: true,
+              back: { label: "Ansprechpartner", href: "#" },
+              foot: foot("Notiz speichern"),
+            }),
+          ]);
+        },
+      }),
+    ]);
+  expect(panes(withFoot).find((each) => each.label === "Lieferanten")).toEqual({ label: "Lieferanten", foot: true });
+});
+
+test("a sheet's foot may stand fixed, in a layer of its own: it takes no part in the page's choice", () => {
   const sheet = () =>
     pane({
       label: "Lieferanten",
@@ -107,14 +151,14 @@ test("a sheet's foot may stand fixed over a page whose pane has a foot, and the 
         });
       },
     });
+  // the stylesheet fixes the open sheet's foot over the page's (pane-foot-ssr.browser.test.ts)
   expect(feet(sheet)).toEqual([
     { label: "Speichern", fixable: true },
-    { label: "Liste speichern", fixable: false },
+    { label: "Liste speichern", fixable: true },
   ]);
-  // the sheet takes part by its foot, not as an open detail: a sheet without one leaves the page's foot fixed
   expect(panes(sheet)).toEqual([
     { label: "Lieferanten", foot: true },
-    { label: "Neuer Lieferant", foot: true },
+    { label: "Neuer Lieferant", foot: false },
   ]);
 });
 

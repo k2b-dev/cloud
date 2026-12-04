@@ -1,6 +1,5 @@
 import {
   type Accessor,
-  createComputed,
   createContext,
   createEffect,
   createMemo,
@@ -634,9 +633,26 @@ const ContextualContext = createContext<Accessor<boolean>>();
  * Inside a pane that has a foot of its own, or gives way on the phone (`wideOnly`): a foot in here is never the one
  * that stands fixed. The pane around it has the later foot, or takes this one with it.
  */
-const FootInsideContext = createContext(false);
-/** The pane around: a pane inside it that holds a foot that may stand fixed counts itself there while it does. */
-const FootHoldContext = createContext<() => () => void>();
+const FootInsideContext = createContext<"foot" | "wide" | false>(false);
+/**
+ * What a pane, or a split of panes, tells the pane or split around it for the phone's fixed foot: whether a foot that
+ * may stand fixed survives in it, and whether it is an open detail, which the phone shows alone beside the panes of its
+ * split. A sheet tells nothing: it stands over the page in a layer of its own.
+ */
+type FootReport = { holds: Accessor<boolean>; detail: boolean };
+const FootHoldContext = createContext<(report: FootReport) => void>();
+/** Whether a foot survives among panes side by side: in one that holds it and shows, beside an open detail only in that. */
+const survives = (reports: readonly FootReport[]) =>
+  reports.some((report) => report.holds() && (report.detail || !reports.some((other) => other.detail)));
+/** The reports of the panes inside, while they live: each pane reports once, as it is made, also on the server. */
+const createFootReports = () => {
+  const [reports, setReports] = createSignal<readonly FootReport[]>([]);
+  const add = (report: FootReport) => {
+    setReports((list) => [...list, report]);
+    onCleanup(() => setReports((list) => list.filter((other) => other !== report)));
+  };
+  return { holds: () => survives(reports()), add };
+};
 
 export type PaneProps = {
   /** The head of this column: a `Bar` (56 px; 52 px for a reader beside a list) or `Tabs`. */
@@ -839,42 +855,36 @@ export const Pane = (incoming: PaneProps) => {
   // the pane's floating bars, never two at once (pane-float.ts): its head, status and content share them
   const float = createPaneFloat();
   const foot = resolveChildren(() => props.foot);
-  // On the phone the last foot that shows stands fixed at the bottom of the window. v2.css alone chooses it, from two
-  // marks that the server's markup already carries, so the first picture is the live one and nothing moves when the
-  // page comes alive. A foot that may stand fixed carries `data-fixable`: not one inside a pane with a foot of its own
-  // or in a task for a wide screen (that pane ends the page, or takes the foot with it), unless a sheet stands between
-  // them; and not the pane's own while a sheet in it holds one (a sheet stands over the page). A pane that holds such a
-  // foot, its own or one in a pane inside it, carries `data-foot` (below).
+  // On the phone the last foot that shows stands fixed at the bottom of the window, or an open sheet's over the page.
+  // v2.css alone chooses it, from marks that the server's markup already carries, so the first picture is the live one
+  // and nothing moves when the page comes alive. A foot that may stand fixed carries `data-fixable`: not one inside a
+  // pane with a foot of its own (that pane ends the page) unless a sheet stands between them, and none in a task for a
+  // wide screen (it takes the foot with it). A pane carries `data-foot` when such a foot survives in it, its own or one
+  // in the panes inside it (the choice there leaves one), and so does an open detail (below).
   const opensSheet = props.detail === true && props.phone === "sheet" && props.back !== undefined;
-  const inside = useContext(FootInsideContext) && !opensSheet;
-  // how many panes inside this one hold a foot that may stand fixed
-  const [held, setHeld] = createSignal(0);
-  const fixable = () => Boolean(foot()) && !props.wideOnly && !inside && held() === 0;
+  const around = useContext(FootInsideContext);
+  const inside = around === "wide" || (around === "foot" && !opensSheet);
+  const fixable = () => Boolean(foot()) && !props.wideOnly && !inside;
+  // what the panes inside this one report, directly or as a split
+  const held = createFootReports();
+  // A sheet's foot stands in a layer of its own; for the page, this pane holds a foot when its own may stand fixed or
+  // one survives in the panes inside it.
+  const holdsFoot = () => !opensSheet && (fixable() || held.holds());
+  useContext(FootHoldContext)?.({ holds: holdsFoot, detail: props.detail === true && !opensSheet });
   // The content is made next, also on the server: its floating bars tell the pane which of them shows before the
-  // status row (which may take what is chosen) is made, so the server's picture is the live one; its panes with a foot
-  // count themselves here before this pane's marks are written.
+  // status row (which may take what is chosen) is made, so the server's picture is the live one; its panes report to
+  // `held` before this pane's marks are written.
   const content = resolveChildren(() => (
     <ColumnsContext.Provider value={undefined}>
       <PaneFloatContext.Provider value={float}>
-        <FootInsideContext.Provider value={inside || Boolean(foot()) || Boolean(props.wideOnly)}>
-          <FootHoldContext.Provider
-            value={() => {
-              setHeld((count) => count + 1);
-              return () => setHeld((count) => count - 1);
-            }}
-          >
+        <FootInsideContext.Provider value={props.wideOnly || around === "wide" ? "wide" : inside || foot() ? "foot" : false}>
+          <FootHoldContext.Provider value={held.add}>
             <InnerContext.Provider value={registerInner}>{props.children}</InnerContext.Provider>
           </FootHoldContext.Provider>
         </FootInsideContext.Provider>
       </PaneFloatContext.Provider>
     </ColumnsContext.Provider>
   ));
-  const holdsFoot = () => fixable() || held() > 0;
-  // after the content, so the server counts what it holds as well
-  const holdOuter = useContext(FootHoldContext);
-  createComputed(() => {
-    if (holdOuter && holdsFoot()) onCleanup(holdOuter());
-  });
   const status = resolveChildren(() => (
     <PaneFloatContext.Provider value={float}>
       <StatusToolbarContext.Provider value={setToolbars}>{props.status}</StatusToolbarContext.Provider>
@@ -1104,12 +1114,17 @@ Pane.Split = (props: {
       const beside = entries().filter((entry) => !entry.detail);
       return beside.reduce((sum, entry) => sum + entry.need, 0) + Math.max(0, beside.length - 1);
     });
+  // the phone's fixed foot: the split tells the pane around it whether one survives among its panes (`Pane foot`)
+  const feet = createFootReports();
+  useContext(FootHoldContext)?.({ holds: feet.holds, detail: false });
   return (
     <SplitContext.Provider value={register}>
       <ContextualContext.Provider value={contextual}>
-        <SplitBody entries={entries()} empty={columns?.empty()} contextual={contextual()}>
-          {props.children}
-        </SplitBody>
+        <FootHoldContext.Provider value={feet.add}>
+          <SplitBody entries={entries()} empty={columns?.empty()} contextual={contextual()}>
+            {props.children}
+          </SplitBody>
+        </FootHoldContext.Provider>
       </ContextualContext.Provider>
     </SplitContext.Provider>
   );

@@ -6,9 +6,11 @@ import { Band, Bar, Button, Field, Input, List, Pane, Row, Text, UnsavedBar, Wor
 // `hidden`: a form's pane with a foot beside an open detail without one (on the phone the form gives way); `two`: two
 // forms with a foot one under the other; `nested`: a form with a foot in a split inside a list that gives way to an open
 // detail without one; `sheet`: a list with a foot and, in a split inside the page's pane, a sheet with a foot;
-// `unsaved`: one form whose pane has an UnsavedBar with one change.
+// `sheetBeside`: a list whose split holds a sheet with a foot, before a form with a foot (the sheet stands over both);
+// `wrapped`: a form with a foot before a pane whose list with a foot gives way to its open detail without one (the
+// form's foot is the one that shows); `unsaved`: one form whose pane has an UnsavedBar with one change.
 
-export type FootServerLayout = "hidden" | "two" | "nested" | "sheet" | "unsaved";
+export type FootServerLayout = "hidden" | "two" | "nested" | "sheet" | "sheetBeside" | "wrapped" | "unsaved";
 
 const fields = ["Name", "Adresse", "Ansprechpartner", "Telefon", "E-Mail", "Kundennummer", "Lieferweg", "Zahlungsziel", "Notiz"];
 
@@ -93,6 +95,40 @@ const content = (layout: FootServerLayout): JSX.Element => {
           </Pane>
         </Pane.Split>
       </Pane>
+    );
+  if (layout === "sheetBeside")
+    return (
+      <Pane.Split>
+        <Pane label="Lieferanten">
+          <Pane.Split>
+            <Pane label="Liste">{list()}</Pane>
+            <Pane detail phone="sheet" label="Neuer Lieferant" back={{ label: "Lieferanten", href: "#" }} foot={foot()}>
+              {form()}
+            </Pane>
+          </Pane.Split>
+        </Pane>
+        <Pane label="Notiz" foot={foot("Notiz speichern")}>
+          {form(["Notiz"])}
+        </Pane>
+      </Pane.Split>
+    );
+  if (layout === "wrapped")
+    return (
+      <Pane.Split>
+        <Pane label="Neuer Lieferant" foot={foot()}>
+          {form(["Name", "Adresse", "Telefon"])}
+        </Pane>
+        <Pane label="Lieferanten">
+          <Pane.Split>
+            <Pane label="Ansprechpartner" foot={foot("Kontakt speichern")}>
+              {form(["Vorname", "Nachname"])}
+            </Pane>
+            <Pane detail label="Holzhandel Brandt" back={{ label: "Ansprechpartner", href: "#" }}>
+              {brandt()}
+            </Pane>
+          </Pane.Split>
+        </Pane>
+      </Pane.Split>
     );
   return (
     <Pane label="Neuer Lieferant" foot={foot()}>
