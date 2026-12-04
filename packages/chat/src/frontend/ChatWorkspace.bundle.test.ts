@@ -31,7 +31,11 @@ const STATIC_BUDGET = 1280 * 1024;
 // A `List` the keyboard walks (#5571: keys, levels with their arrow, a choice with DataTable's rules) comes along too:
 // measured 04.12.2026 (Bun 1.4.4) on main 0ffdae7796, the page 1,680,189 and the panel 1,676,465 bytes; with #5571
 // merged 1,685,707 and 1,681,983 (+5,518 each). The budget takes that share.
-const V2_STATIC_BUDGET = 1640 * 1024 + Math.ceil(1_813 * 1.1) + 5_518;
+// A hosted "…" (`Menu hosted`, #5638) opens from the shell's "…": every `Menu` brings its registry, its hand-over of the
+// focus and its open against the host's button; the page also brings the shell's side. Measured 04.12.2026 (Bun
+// 1.4.4) on main f4d0682101, the page 1,685,902 and the panel 1,682,178 bytes; with #5638 merged 1,687,465 (+1,563)
+// and 1,683,461 (+1,283). The budget takes the page's share.
+const V2_STATIC_BUDGET = 1640 * 1024 + Math.ceil(1_813 * 1.1) + 5_518 + 1_563;
 
 for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx", "ChatPanelV2.island.tsx"])
   test(`Chat keeps dialogs, subpages, YAML and dictation outside the initial JS of ${island}`, async () => {

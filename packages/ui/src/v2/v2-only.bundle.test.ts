@@ -128,8 +128,8 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // more: 420 the layer, 233 the menu, 191 its behaviour); the budget takes the tenth for growing on top.
 // A hosted "…" (`Menu hosted`) opens from the host's own "…" (`hostedMenus`): every `Menu` can be one, so its registry,
 // its hand-over of the focus as it leaves the head, and its open against the host's button with the focus returned there
-// (also after a press on the backdrop) load with it. Measured 04.12.2026 on main 9df43779bb: 75 282 bytes, with it
-// 76 323 (1 041 more, as on 72b1fbab75 before #5565); the reserve stays.
+// (also after a press on the backdrop) load with it. Measured 04.12.2026 on main f4d0682101 (after #5514): 76 223
+// bytes, with it 77 264 (1 041 more, as on 9df43779bb and 72b1fbab75); the reserve stays.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -139,7 +139,8 @@ const leanBudget =
   56 +
   827 +
   500 +
-  Math.ceil(844 * 1.1);
+  Math.ceil(844 * 1.1) +
+  1_041;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);
