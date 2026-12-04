@@ -42,7 +42,11 @@ describe("the data palette", () => {
     expect(dataColorOf("emerald")).toBe("emerald");
     expect(dataColorOf(" Emerald ")).toBe("emerald");
     expect(dataColorOf("#047857")).toBe("emerald");
-    expect(dataColorOf("#047857".toUpperCase())).toBe("emerald");
-    for (const other of [undefined, "", "green", "#3b82f6", "var(--k2-data-blue)"]) expect(dataColorOf(other)).toBeUndefined();
+    // any case, and an opaque alpha is the same colour
+    expect(dataColorOf("#7C3AED")).toBe("violet");
+    expect(dataColorOf("#7c3aedFF")).toBe("violet");
+    // a translucent tone, a dark step (the page picks the step), an own colour: none
+    for (const other of [undefined, "", "green", "#7c3aed80", "#a78bfa", "#3b82f6", "#7c3", "var(--k2-data-blue)"])
+      expect(dataColorOf(other)).toBeUndefined();
   });
 });

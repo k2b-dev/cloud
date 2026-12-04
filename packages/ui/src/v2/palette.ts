@@ -31,12 +31,14 @@ export const isDataColor = (value: string): value is DataColor => (dataColors as
 export const dataColor = (name: DataColor) => `var(--k2-data-${name})`;
 
 /**
- * What an app stored, as the palette's name: the name itself, or the hex of its tone (a swatch picks the tone as hex).
- * Anything else, such as an own colour from before, is no palette colour.
+ * What an app stored, as the palette's name: the name itself, or the hex of its tone in any case, also with an opaque
+ * alpha (`#7c3aedff`; a swatch picks the tone as hex). Anything else is no palette colour: an own colour from before, a
+ * translucent tone, or a dark step (a page shows the step the theme asks for, never a stored one).
  */
 export const dataColorOf = (value: string | undefined): DataColor | undefined => {
   if (value === undefined) return undefined;
   const plain = value.trim().toLowerCase();
   if (isDataColor(plain)) return plain;
-  return dataColors.find((name) => dataColorTones[name].light === plain);
+  const hex = /^#[0-9a-f]{6}ff$/.test(plain) ? plain.slice(0, 7) : plain;
+  return dataColors.find((name) => dataColorTones[name].light === hex);
 };
