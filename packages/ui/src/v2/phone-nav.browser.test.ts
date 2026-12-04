@@ -125,51 +125,58 @@ for (const { scope, marker } of scopes)
 
 // A host's bar (Cloud's phone bar) shows under 48rem, not under 768px. With a 12 px browser font 48rem is 576 px: from
 // there to 768 px no host bar shows, so the hosted workspace keeps its own menu button, or its navigation is out of
-// reach. Only Chromium sets the browser's font size (Page.setFontSizes).
+// reach. With a 20 px font 48rem is 960 px: from 768 px to there the host's bar stands above the wide layout, so the
+// workspace leaves its button to it instead of offering the navigation twice. Only Chromium sets the browser's font
+// size (Page.setFontSizes).
+const fonts = [
+  { font: 12, edge: 576, widths: [560, 575, 576, 700, 767] },
+  { font: 20, edge: 960, widths: [800, 900, 959, 960, 1000] },
+];
 for (const marker of ["data-k2-host-navigation", "data-k2-host-search", "data-k2-host-menu"])
-  for (const width of [560, 575, 576, 700, 767])
-    test.skipIf(browserName === "webkit")(
-      `${width}px with a 12 px browser font: a hosted workspace has its menu button exactly where no host bar shows (${marker})`,
-      async () => {
-        const page = await browser.newPage({ viewport: { width, height: 900 } });
-        page.setDefaultTimeout(2000);
-        const errors = pageErrors(page);
-        try {
-          const cdp = await page.context().newCDPSession(page);
-          await cdp.send("Page.setFontSizes", { fontSizes: { standard: 12 } });
-          await page.route("http://phone-nav.test/**", (route) => {
-            const path = new URL(route.request().url()).pathname;
-            return path === "/"
-              ? route.fulfill({
-                  contentType: "text/html",
-                  body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>body{margin:0}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui" ${marker}><div id="root">${markup}</div></body></html>`,
-                })
-              : route.fulfill({ path: resolve(dist, `.${path}`) });
-          });
-          await page.goto("http://phone-nav.test/");
-          await page.evaluate(() => document.fonts.ready);
-          await page.addScriptTag({ content: client });
-          await page.waitForFunction(() => window.__mounted === true);
-          await settled(page);
-          const hostBar = width < 576;
-          const toggle = page.getByRole("button", { name: "Seitenleiste zeigen" });
-          expect(await toggle.isVisible()).toBe(!hostBar);
-          expect(await page.locator(".k2-ws-side").evaluate((side) => side.getBoundingClientRect().width)).toBe(0);
-          if (!hostBar) {
-            await toggle.click();
-            const panel = page.getByRole("dialog", { name: "Seitenleiste", exact: true });
-            await panel.waitFor();
-            expect(await panel.locator('[data-k2-part="Nav"]').count()).toBe(1);
-            await page.keyboard.press("Escape");
-            await panel.waitFor({ state: "detached" });
+  for (const { font, edge, widths } of fonts)
+    for (const width of widths)
+      test.skipIf(browserName === "webkit")(
+        `${width}px with a ${font} px browser font: a hosted workspace has its menu button exactly where no host bar shows (${marker})`,
+        async () => {
+          const page = await browser.newPage({ viewport: { width, height: 900 } });
+          page.setDefaultTimeout(2000);
+          const errors = pageErrors(page);
+          try {
+            const cdp = await page.context().newCDPSession(page);
+            await cdp.send("Page.setFontSizes", { fontSizes: { standard: font } });
+            await page.route("http://phone-nav.test/**", (route) => {
+              const path = new URL(route.request().url()).pathname;
+              return path === "/"
+                ? route.fulfill({
+                    contentType: "text/html",
+                    body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>body{margin:0}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui" ${marker}><div id="root">${markup}</div></body></html>`,
+                  })
+                : route.fulfill({ path: resolve(dist, `.${path}`) });
+            });
+            await page.goto("http://phone-nav.test/");
+            await page.evaluate(() => document.fonts.ready);
+            await page.addScriptTag({ content: client });
+            await page.waitForFunction(() => window.__mounted === true);
+            await settled(page);
+            const hostBar = width < edge;
+            const toggle = page.getByRole("button", { name: "Seitenleiste zeigen" });
+            expect(await toggle.isVisible()).toBe(!hostBar);
+            expect(await page.locator(".k2-ws-side").evaluate((side) => side.getBoundingClientRect().width)).toBe(0);
+            if (!hostBar) {
+              await toggle.click();
+              const panel = page.getByRole("dialog", { name: "Seitenleiste", exact: true });
+              await panel.waitFor();
+              expect(await panel.locator('[data-k2-part="Nav"]').count()).toBe(1);
+              await page.keyboard.press("Escape");
+              await panel.waitFor({ state: "detached" });
+            }
+            expect(errors).toEqual([]);
+          } finally {
+            await page.close();
           }
-          expect(errors).toEqual([]);
-        } finally {
-          await page.close();
-        }
-      },
-      20_000,
-    );
+        },
+        20_000,
+      );
 
 for (const state of ["collapsible", "collapsed"] as const)
   for (const width of [1024, 390, 320])
