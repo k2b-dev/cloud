@@ -1,4 +1,15 @@
-import { createContext, createEffect, createSignal, type JSX, onCleanup, onMount, Show, sharedConfig, useContext } from "solid-js";
+import {
+  createContext,
+  createEffect,
+  createMemo,
+  createSignal,
+  type JSX,
+  onCleanup,
+  onMount,
+  Show,
+  sharedConfig,
+  useContext,
+} from "solid-js";
 import { isServer } from "solid-js/web";
 import { Kbd } from "../content/Kbd";
 import { announce } from "../feedback/announce";
@@ -424,6 +435,9 @@ export const Toolbar = Object.assign(
     const orientation = () => (floating ? "horizontal" : (props.orientation ?? "horizontal"));
     const messages = useToolbarMessages();
     const hints = useContext(ToolbarHintsContext);
+    // read by the observers too: once here, as an owner's memo, since a prop written as a condition makes a memo on
+    // every read outside one
+    const moreItems = createMemo(() => props.moreItems);
     const actions = new Set<RegisteredAction>();
     const [revision, setRevision] = createSignal(0);
     const [moved, setMoved] = createSignal<RegisteredAction[]>([]);
@@ -446,7 +460,7 @@ export const Toolbar = Object.assign(
       // Cleared before measuring so the pending `visibility: hidden` does not hide every action from the check
       // below; the whole measurement still runs before the next paint.
       root.removeAttribute("data-overflow-pending");
-      const next = measureOverflow(root, more, ordered, available, (props.moreItems?.length ?? 0) > 0);
+      const next = measureOverflow(root, more, ordered, available, (moreItems()?.length ?? 0) > 0);
       setMoved((previous) =>
         previous.length === next.length && previous.every((action, index) => action === next[index]) ? previous : next,
       );
@@ -514,7 +528,7 @@ export const Toolbar = Object.assign(
     // Actions that moved come first, in their order and in a group of their own; the host's rarer commands follow.
     const menuItems = (): DropdownItem[] => {
       const movedItems = moved().map((action) => action.item);
-      const pinnedItems = props.moreItems ?? [];
+      const pinnedItems = moreItems() ?? [];
       if (!pinnedItems.length) return movedItems;
       return movedItems.length ? [{ items: movedItems }, ...pinnedItems] : [...pinnedItems];
     };
@@ -545,7 +559,7 @@ export const Toolbar = Object.assign(
                       position="top-left"
                       label={messages().moreActions}
                       // An open menu closes when its last row returns to the toolbar.
-                      disabled={moved().length === 0 && !props.moreItems?.length}
+                      disabled={moved().length === 0 && !moreItems()?.length}
                     >
                       <Dropdown.Trigger ref={trigger} iconOnly label={messages().moreActions}>
                         <i class="ti ti-dots" aria-hidden="true" />
