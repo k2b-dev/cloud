@@ -80,7 +80,7 @@ const read = (page: Page) =>
       ),
       // a number's target is out of reach while it loads: it keeps its room unseen
       links: [...document.querySelectorAll<HTMLElement>(".k2-number-link")].filter((link) => link.checkVisibility({ visibilityProperty: true })).length,
-      said: [...document.querySelectorAll(".k2-hidden-text")].map((words) => words.textContent),
+      said: [...document.querySelectorAll(":is(.k2-figures, .k2-figures-list) .k2-hidden-text")].map((words) => words.textContent),
       busy: [...document.querySelectorAll("[aria-busy='true']")].map((element) => element.className),
     };
   });
