@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, onMount, Show, sharedConfig } from "solid-js";
+import { createMemo, createSignal, For, type JSX, onMount, Show, sharedConfig } from "solid-js";
 import { isServer } from "solid-js/web";
 import { useLocale } from "../intl/locale";
 import { formatShortcut, type KeyboardPlatform, keyboardPlatform } from "../intl/shortcut";
@@ -42,3 +42,14 @@ export const Kbd = (props: KbdProps) => {
     </Show>
   );
 };
+
+/** What `menuKeys` makes: the keycaps a menu entry shows at its end. */
+export type MenuKeys = { readonly Caps: () => JSX.Element };
+
+/**
+ * The shortcut of a menu entry as keycaps: `{ label: "Duplizieren", keys: menuKeys("mod+d") }`, which brings the
+ * keycaps' code along, so a menu without shortcuts loads none of it.
+ */
+export const menuKeys = (keys: string, platform?: KeyboardPlatform): MenuKeys => ({
+  Caps: () => <Kbd keys={keys} platform={platform} />,
+});

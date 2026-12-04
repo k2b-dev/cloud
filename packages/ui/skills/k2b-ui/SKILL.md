@@ -163,7 +163,6 @@ place: [primitives](references/primitives.md).
 | a person's or agent's picture | `Person image` on `Avatar`, `RecordHead avatar`, `Row avatar` (initials stay while it loads or fails) | – |
 | a deed under way (saving, sending) | `Button busy`, `busy` on an `Action` (next release); a deed that cannot be taken now: `disabled` | `actions.tsx` |
 | a toggle that is on or off (favourite, reply to all) | `Button pressed` (`true` on, `false` off) | `actions.tsx` |
-| a shortcut (⌘ K, Strg + K) | `Kbd keys="mod+k"`; in a menu entry `keys` | `actions.tsx` |
 | a token, key or ID to read and copy; a command or code to copy (a terminal's output) | `Facts` item with `mono` and `copy`; `Code` (`terminal`) | – |
 | a free drawing (map, plan) | `Canvas` inside a primitive | `content.tsx`, `record.tsx` |
 | a chart in a v2 screen | `Chart` from `@k2b/ui` (data types in `@k2b/ui/charts`) with `style={{ height: "100%" }}` in a `Canvas` with `height`, directly in its `Section`; loading, failed or no data: `Loading`, `Failed` or `Empty` inside it | – |
@@ -173,7 +172,7 @@ place: [primitives](references/primitives.md).
 | a search in a head | `HeadSearch` with `label`, `value`, `onInput` (its symbol, "/" and its words come with it); with `end` for a filter | – |
 | a search in a status row | `Input type="search"` with `icon`, `onKeyDown`, `ref`, `end` | – |
 | a link that opens in place | `href` plus `onNavigate` on rows, tabs, nav entries, actions, buttons, chips | – |
-| more deeds behind "…", or a choice of deeds behind a button | `Menu` with `items` (submenus, ticks, `danger`) | `actions.tsx` |
+| more deeds behind "…", or a choice of deeds behind a button; a shortcut (⌘ K, Strg + K) | `Menu` with `items` (submenus, ticks, `danger`, `keys: menuKeys("mod+d")`); elsewhere `Kbd keys="mod+k"` | `actions.tsx` |
 | the same deeds on a right-click or a long press on a row | `Menu.Context` around the `Row`, plus a `Menu` in its `end` | `actions.tsx` |
 | a small panel behind a button (a preview, details) | `Popover` with `title` and `content` | `actions.tsx` |
 | a short hint on a button | `Popover tip` around the `Button` | `actions.tsx` |

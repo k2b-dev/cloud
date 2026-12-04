@@ -18,7 +18,7 @@ import {
 import { submenus } from "./bar-fold";
 import { type MenuLevelParts, useMenuLevels } from "./behavior/menu";
 import { safeColor } from "./colors";
-import { Kbd } from "./kbd";
+import type { MenuKeys } from "./kbd";
 import { custom, Icon } from "./marks";
 import { noMemo } from "./no-memo";
 import { useOverlayMessages } from "./overlay-messages";
@@ -60,8 +60,11 @@ export type MenuItem = {
   disabled?: boolean;
   /** A quiet hint at the end, such as the place an entry leads to. */
   meta?: string;
-  /** The shortcut that does the same, as keycaps at the end: `mod+d` shows ⌘ D on a Mac and Strg + D elsewhere. */
-  keys?: string;
+  /**
+   * The shortcut that does the same, as keycaps at the end: `menuKeys("mod+d")` shows ⌘ D on a Mac and Strg + D
+   * elsewhere, and brings the keycaps' code along, so a menu without shortcuts loads none of it.
+   */
+  keys?: MenuKeys;
   /**
    * One quiet sentence under the words that says what the entry means, such as what a level of access allows
    * ("Sieht den Inhalt."), or why a disabled entry cannot be chosen now. The entry grows to two lines.
@@ -556,7 +559,7 @@ export const EntryFace = (props: { item: MenuItem; lead: boolean; end?: JSX.Elem
           </span>
         )}
       </Show>
-      <Show when={props.item.keys}>{(keys) => <Kbd keys={keys()} />}</Show>
+      <Show when={props.item.keys}>{(keys) => keys().Caps()}</Show>
       <Show when={props.item.endIcon}>
         {(name) => (
           <>

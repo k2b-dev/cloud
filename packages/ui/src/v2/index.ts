@@ -153,7 +153,7 @@ export { Heat, type HeatDay, type HeatProps } from "./heat";
 // loads none of them
 export { Illustration, type IllustrationName, type IllustrationProps } from "./illustration";
 // a shortcut as keycaps, beside a menu entry, a button's hint or a sentence
-export { Kbd, type KbdProps } from "./kbd";
+export { Kbd, type KbdProps, type MenuKeys, menuKeys } from "./kbd";
 export {
   Band,
   type BandProps,

@@ -96,7 +96,7 @@ A panel behind a button: Escape and a press outside close it, the focus moves in
 
 ### Kbd
 
-A shortcut as keycaps, such as ⌘ K on a Mac and Strg + K elsewhere; assistive technology hears the keys by name. A menu entry shows its shortcut with `keys`.
+A shortcut as keycaps, such as ⌘ K on a Mac and Strg + K elsewhere; assistive technology hears the keys by name. A menu entry shows its shortcut with `keys: menuKeys("mod+d")`, which brings the keycaps along, so a menu without shortcuts loads none of them.
 
 <Props of="Kbd" />
 

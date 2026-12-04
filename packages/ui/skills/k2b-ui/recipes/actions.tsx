@@ -9,6 +9,7 @@ import {
   List,
   Menu,
   type MenuEntry,
+  menuKeys,
   Nav,
   Notice,
   Pane,
@@ -55,7 +56,7 @@ export default function OfferActions(props: Props) {
   };
   // The same deeds behind the row's "…" and on its right-click: one list, given to both.
   const deeds = (offer: Offer): MenuEntry[] => [
-    { label: "Duplizieren", icon: "copy", keys: "mod+d" },
+    { label: "Duplizieren", icon: "copy", keys: menuKeys("mod+d") },
     { label: "Verschieben nach", icon: "folder", items: [{ label: "Werkstatt" }, { label: "Montage" }, { label: "Archiv" }] },
     { label: "Löschen", icon: "trash", danger: true, onClick: () => remove(offer) },
   ];

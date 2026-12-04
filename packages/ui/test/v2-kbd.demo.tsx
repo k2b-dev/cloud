@@ -1,4 +1,4 @@
-import { Bar, Kbd, List, Menu, Pane, Row, Text, Workspace } from "../src/v2";
+import { Bar, Kbd, List, Menu, menuKeys, Pane, Row, Text, Workspace } from "../src/v2";
 
 // Shortcuts as keycaps: one for each keyboard, one that follows the browser's keyboard, and a menu entry with `keys`.
 export const Demo = () => (
@@ -8,7 +8,7 @@ export const Demo = () => (
       head={
         <Bar
           start={<Text weight="strong">Kürzel</Text>}
-          end={<Menu label="Aktionen" icon="dots" items={[{ label: "Duplizieren", icon: "copy", keys: "mod+d" }]} />}
+          end={<Menu label="Aktionen" icon="dots" items={[{ label: "Duplizieren", icon: "copy", keys: menuKeys("mod+d") }]} />}
         />
       }
     >

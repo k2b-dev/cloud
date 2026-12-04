@@ -1786,7 +1786,8 @@ For a button whose only deed is its menu, use `Menu` with words or an
   area of a notebook: a dot in the symbol's place, or the symbol in that
   colour; a hex colour is kept at 3:1, `oklch()` and `var()` stand as
   given, anything else leaves the entry neutral), `meta` (a quiet hint at the end), `keys` (the shortcut as
-  keycaps: `mod+d` is ⌘ D on a Mac, Strg + D elsewhere), `description`
+  keycaps: `menuKeys("mod+d")` is ⌘ D on a Mac, Strg + D elsewhere, and
+  brings the keycaps' code along), `description`
   (one quiet sentence under the words, such as what a level of access allows or
   why a disabled entry cannot be chosen; the entry grows to two lines), `checked`
   (an entry that toggles; `onClick` flips it, the tick stands at the end),
