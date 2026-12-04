@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Page, WebSocketRoute } from "playwright";
 import { browserName, launchHookMs, settled } from "../../../../../ui/test/browser";
+import type { PageQuery } from "../../../engine/page";
 import { boardEngine, changeElsewhere, serveBoard, WON_NEEDS_A_DAY } from "../_fixtures/board-engine";
 import { axeViolations, expectClean, open, phone, shoot, start, stop, wide } from "../_harness/lane-b.browser-page";
 
@@ -47,6 +48,32 @@ const liveSocket = () => {
         JSON.stringify({ t: "event", id, cursor: String(++cursor), data: { type: "v2.record.saved", table, record, revision: 1 } }),
       ),
   };
+};
+
+/** Holds one kind of read until the test lets it go: the first that `which` picks; `asked` once the page sent it. */
+const holdOne = (which: (query: PageQuery) => boolean) => {
+  const asked = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let held = false;
+  return {
+    asked: asked.promise,
+    release: () => release.resolve(),
+    hold: (query: PageQuery) => {
+      if (held || !which(query)) return undefined;
+      held = true;
+      asked.resolve();
+      return release.promise;
+    },
+  };
+};
+/** The board's first page (a read of the whole board), and a column's next cards ("N weitere"). */
+const firstPage = (query: PageQuery) => query.after === undefined && query.inGroup === undefined;
+const nextCards = (query: PageQuery) => query.after !== undefined && query.limit === 20;
+const shape = (reads: PageQuery[]) => reads.map((read) => [read.perGroup, read.limit, read.after === undefined]);
+/** Waits in the test until the page sent `count` reads (they are counted where the test answers them). */
+const sent = async (tab: Page, reads: unknown[], count: number) => {
+  for (let waited = 0; reads.length < count && waited < 5000; waited += 50) await tab.waitForTimeout(50);
+  expect(reads.length).toBeGreaterThanOrEqual(count);
 };
 
 /** Drags a card by the pointer onto a column, over a few steps, as a person does; `during` runs while it hovers there. */
@@ -330,6 +357,149 @@ describe("a board of tiles", () => {
     }
   }, 90_000);
 
+  describe("a change of the board while a live change reads it again", () => {
+    // the read again is older than the change: it waits for what runs, reads once more from the board as it is then, and
+    // the change stays; both orders, for next cards and for a move
+    const opened = async (hold: (query: PageQuery) => Promise<void> | undefined, before?: () => Promise<void>) => {
+      const engine = await boardEngine("aufgaben");
+      const live = liveSocket();
+      const calls: { path: string; body: unknown }[] = [];
+      let reads: PageQuery[] = [];
+      const page = await open(wide, "/app/grids/v2/projekte/aufgaben/view-board?live=1", async (tab) => {
+        await live.install(tab);
+        reads = (await serveBoard(tab, engine, "aufgaben", calls, before, hold)).reads;
+      });
+      await live.ready;
+      const elsewhere = async () => {
+        await changeElsewhere(engine, "aufgaben", 1, { titel: "Lastenheft abgestimmt" });
+        live.record("aufgaben", 1);
+      };
+      return { ...page, engine, calls, reads: () => reads, elsewhere };
+    };
+    const erledigt = (tab: Page, count: number) =>
+      tab.waitForFunction((count) => document.querySelectorAll('.gb-col[aria-label="Erledigt"] .gb-card').length === count, count);
+    const seen = (tab: Page) => tab.getByRole("link", { name: "Lastenheft abgestimmt", exact: true }).waitFor();
+
+    test("next cards that came while it read stay", async () => {
+      const refresh = holdOne(firstPage);
+      const { context, tab, errors, reads, elsewhere } = await opened(refresh.hold);
+      try {
+        await elsewhere();
+        await refresh.asked;
+        await column(tab, "Erledigt").locator(".gb-more").click();
+        await erledigt(tab, 24);
+        refresh.release();
+        await seen(tab);
+        await settled(tab);
+        expect(shape(reads())).toEqual([
+          [20, 1000, true],
+          [20, 20, false],
+          [20, 1000, true],
+          [4, 4, false],
+        ]);
+        expect(await column(tab, "Erledigt").locator(".gb-card").count()).toBe(24);
+        expect(await column(tab, "Erledigt").locator(".gb-more").count()).toBe(0);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 90_000);
+
+    test("next cards that still come when it answers stay", async () => {
+      const more = holdOne(nextCards);
+      const { context, tab, errors, reads, elsewhere } = await opened(more.hold);
+      try {
+        await column(tab, "Erledigt").locator(".gb-more").click();
+        await more.asked;
+        await elsewhere();
+        await sent(tab, reads(), 2);
+        await settled(tab);
+        // its answer waits: the 20 cards and the running "N weitere" still show
+        expect(await column(tab, "Erledigt").locator(".gb-card").count()).toBe(20);
+        more.release();
+        await seen(tab);
+        await settled(tab);
+        expect(shape(reads())).toEqual([
+          [20, 20, false],
+          [20, 1000, true],
+          [20, 1000, true],
+          [4, 4, false],
+        ]);
+        expect(await column(tab, "Erledigt").locator(".gb-card").count()).toBe(24);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 90_000);
+
+    test("a move answered while it read stays where it went, at its new revision", async () => {
+      const refresh = holdOne(firstPage);
+      const { context, tab, errors, reads, elsewhere, engine, calls } = await opened(refresh.hold);
+      try {
+        await elsewhere();
+        await refresh.asked;
+        await drag(tab, "Navigation umbauen", "Prüfung");
+        await tab.waitForFunction(() => document.querySelector(".gb-card[aria-busy]") === null && document.querySelector(".gb-col"));
+        await sent(tab, calls, 1);
+        const revision = Number((await engine.get("aufgaben", 5))?.revision);
+        refresh.release();
+        await seen(tab);
+        await settled(tab);
+        expect(shape(reads())).toEqual([
+          [20, 1000, true],
+          [20, 1000, true],
+        ]);
+        expect((await titles(tab, "Prüfung")).at(-1)).toBe("Navigation umbauen");
+        expect(await head(tab, "In Arbeit")).toBe("In Arbeit 4");
+        // the card the board shows has the move's revision: the next move is no change by someone else
+        await drag(tab, "Navigation umbauen", "Erledigt");
+        await tab.waitForFunction(() => document.querySelector('.gb-col[aria-label="Erledigt"] .gb-colh em')?.textContent === "25");
+        await sent(tab, calls, 2);
+        expect((calls[1]?.body as { revision: number }).revision).toBe(revision);
+        await tab.waitForFunction(() => document.querySelector(".gb-card[aria-busy]") === null);
+        expect((await engine.get("aufgaben", 5))?.status).toBe("Erledigt");
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 90_000);
+
+    test("a move still running when it answers stays where it went", async () => {
+      const asked = Promise.withResolvers<void>();
+      const answer = Promise.withResolvers<void>();
+      const { context, tab, errors, reads, elsewhere, engine } = await opened(
+        () => undefined,
+        async () => {
+          asked.resolve();
+          await answer.promise;
+        },
+      );
+      try {
+        await drag(tab, "Navigation umbauen", "Prüfung");
+        await asked.promise;
+        await elsewhere();
+        await sent(tab, reads(), 1);
+        await settled(tab);
+        // its answer waits for the move: the card stays where it went, and the change elsewhere does not show yet
+        expect((await titles(tab, "Prüfung")).at(-1)).toBe("Navigation umbauen");
+        expect(await tab.getByRole("link", { name: "Lastenheft abgestimmt", exact: true }).count()).toBe(0);
+        answer.resolve();
+        await seen(tab);
+        await settled(tab);
+        expect(shape(reads())).toEqual([
+          [20, 1000, true],
+          [20, 1000, true],
+        ]);
+        expect((await titles(tab, "Prüfung")).at(-1)).toBe("Navigation umbauen");
+        expect(await head(tab, "In Arbeit")).toBe("In Arbeit 4");
+        expect((await engine.get("aufgaben", 5))?.status).toBe("Prüfung");
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 90_000);
+  });
+
   test("next cards that come back after the order changed add nothing to the new board", async () => {
     const engine = await boardEngine("aufgaben");
     const late = Promise.withResolvers<void>();
@@ -358,7 +528,7 @@ describe("a board of tiles", () => {
     }
   }, 90_000);
 
-  test("a move a rule refuses after a live change read the board again leaves the card once, in its column", async () => {
+  test("a live change while a move runs waits for its answer: the refused card is back once, in its column", async () => {
     const engine = await boardEngine("deals");
     const live = liveSocket();
     const asked = Promise.withResolvers<void>();
@@ -379,13 +549,16 @@ describe("a board of tiles", () => {
       const gewonnen = await head(tab, "Gewonnen");
       await drag(tab, "Umbau Filiale Süd", "Gewonnen");
       await asked.promise;
-      // while the change runs, a change elsewhere reads the board again: the card stands where the base has it
+      // while the change runs, a change elsewhere reads the board again; that read is older than the move's answer and
+      // waits for it: the card stays where it went
       live.record("deals", 2);
-      await tab.waitForFunction(() => document.querySelector('.gb-col[aria-label="Verhandlung"] .gb-colh em')?.textContent === "3");
+      for (let waited = 0; reads.length < 1 && waited < 5000; waited += 50) await tab.waitForTimeout(50);
+      await settled(tab);
       expect(reads).toHaveLength(1);
+      expect(await titles(tab, "Gewonnen")).toContain("Umbau Filiale Süd");
       answer.resolve();
       await tab.getByText(`„Umbau Filiale Süd“ bleibt in Verhandlung: ${WON_NEEDS_A_DAY}`).waitFor();
-      // the undo of the older board is not applied to the newer one: the board is read once more
+      // the undo stands, marked; then the board is read once more from it
       await tab.waitForFunction(() => document.querySelector(".gb-card.gb-pick") !== null);
       for (let waited = 0; reads.length < 2 && waited < 5000; waited += 50) await tab.waitForTimeout(50);
       expect(reads).toHaveLength(2);

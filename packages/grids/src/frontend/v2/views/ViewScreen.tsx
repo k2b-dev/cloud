@@ -208,12 +208,29 @@ export default function ViewScreen(props: ViewScreenProps) {
     columnReads.clear();
     setColumnsLoading(new Set<string>());
   };
+  /** Changes the board takes in place (next cards, a move, its answer or its undo): a read of it begun before one is older. */
+  let changes = 0;
+  /** What still changes the board in place (a column's next cards, a move): a read of the same board waits for it. */
+  const running = new Set<Promise<void>>();
+  const runs = () => {
+    let end = () => {};
+    const done = new Promise<void>((resolve) => {
+      end = resolve;
+    });
+    running.add(done);
+    return () => {
+      running.delete(done);
+      end();
+    };
+  };
   /**
    * A state's board in one request, as the server reads the first one: every column's first cards, counts and sums.
    * `keep`: the same state read again (a live change, a move the board could not undo): each column keeps as many cards
-   * as it showed, so what someone loaded with "N weitere" stays.
+   * as it showed, so what someone loaded with "N weitere" stays. Nothing waits for it: when the board changed in place
+   * while it read, or a change of it still runs (next cards, a move), the read is older than the board. It waits for what
+   * runs and reads once more from the board as it is then; a second such read leaves the board as it is.
    */
-  const readBoard = async (state: TableListState, signal?: AbortSignal, keep = false) => {
+  const readBoard = async (state: TableListState, signal?: AbortSignal, keep = false, tries = 2): Promise<void> => {
     const query = boardQuery(state);
     if (!query) return;
     loading?.abort();
@@ -221,7 +238,9 @@ export default function ViewScreen(props: ViewScreenProps) {
     loading = controller;
     signal?.addEventListener("abort", () => controller.abort());
     const lengths = keep ? lengthsOf(board()) : undefined;
-    nextBoard();
+    const began = changes;
+    // another state is another board: what still comes for the old one does not belong to it
+    if (!keep) nextBoard();
     const page = await viewsApi.page(props.base.id, props.table.name, query, t().loadFailed, controller.signal);
     if (controller.signal.aborted) return;
     const year = new Date().getFullYear();
@@ -234,6 +253,11 @@ export default function ViewScreen(props: ViewScreenProps) {
         return { cards: more.rows.map((row) => cardOf(row, ctx, query, year)), last: more.rows.at(-1) };
       });
     if (controller.signal.aborted) return;
+    if (keep && (changes !== began || running.size > 0)) {
+      if (tries <= 1) return;
+      await Promise.all(running);
+      return controller.signal.aborted ? undefined : readBoard(state, signal, true, tries - 1);
+    }
     nextBoard();
     setBoard(read);
     setMatching(page.matching);
@@ -255,6 +279,7 @@ export default function ViewScreen(props: ViewScreenProps) {
     const controller = new AbortController();
     columnReads.add(controller);
     setColumnsLoading((keys) => new Set([...keys, key]));
+    const end = runs();
     try {
       const page = await viewsApi.page(props.base.id, props.table.name, read, t().loadFailed, controller.signal);
       if (controller.signal.aborted || at !== generation) return;
@@ -262,6 +287,7 @@ export default function ViewScreen(props: ViewScreenProps) {
       const last = page.rows.at(-1);
       const next = last && page.rows.length === COLUMN_CARDS ? cursorOf(query, last) : undefined;
       const cards = page.rows.map((row) => cardOf(row, ctx, query, new Date().getFullYear()));
+      changes++;
       setBoard(
         (shown) =>
           shown && { ...shown, columns: shown.columns.map((entry) => (entry.key === column.key ? withMore(entry, cards, next) : entry)) },
@@ -272,6 +298,7 @@ export default function ViewScreen(props: ViewScreenProps) {
     } finally {
       columnReads.delete(controller);
       if (at === generation) setColumnsLoading((keys) => new Set([...keys].filter((entry) => entry !== key)));
+      end();
     }
   };
   /**
@@ -286,17 +313,20 @@ export default function ViewScreen(props: ViewScreenProps) {
     const shown = board();
     if (!shown || moving().has(card.id)) return;
     setMoving((ids) => new Set([...ids, card.id]));
+    const end = runs();
     const direction = boardQuery(state())?.sort?.direction ?? "desc";
     const label = (at: string | null) => shown.columns.find((column) => column.key === at)?.label ?? "";
     const at = generation;
     const place = shown.columns.find((column) => column.key === card.key)?.cards.findIndex((entry) => entry.id === card.id) ?? -1;
     clearTimeout(unmark);
     setMarked(undefined);
+    changes++;
     setBoard((current) => current && moved(current, card, key, direction));
     try {
       const record = await viewsApi.move(props.base.id, props.table.name, card.id, card.revision, { [shown.field]: key }, t().moveFailed);
       if (at !== generation) return void refreshBoard();
       const revision = Number(record.revision);
+      changes++;
       setBoard(
         (current) =>
           current && {
@@ -310,7 +340,10 @@ export default function ViewScreen(props: ViewScreenProps) {
     } catch (error) {
       const changed = error instanceof ViewsApiError && error.code === "RECORD_CHANGED";
       if (changed || at !== generation) void refreshBoard();
-      else setBoard((current) => current && returned(current, card, key, place));
+      else {
+        changes++;
+        setBoard((current) => current && returned(current, card, key, place));
+      }
       if (changed) {
         toast(t().changedMeanwhile({ title: card.title }));
         return;
@@ -324,6 +357,7 @@ export default function ViewScreen(props: ViewScreenProps) {
       unmark = setTimeout(() => setMarked(undefined), 8000);
     } finally {
       setMoving((ids) => new Set([...ids].filter((id) => id !== card.id)));
+      end();
     }
   };
   onCleanup(() => clearTimeout(unmark));
