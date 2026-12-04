@@ -1,12 +1,21 @@
 import { Database } from "bun:sqlite";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { GridsBase, importBase, verify } from "./base";
 import { anna, ben, convertField, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
 import { MemoryHost } from "./memory-store";
 import { type BaseSchema, type Field, type ListField, stored, type Table } from "./model";
 import { tablePage } from "./page";
 import { parseSchema, TABLE_FIELDS_MAX } from "./schema";
-import { applySchema, continueAuditAfter, previewSchema, RESTORE_HEAD_SQL, retire, schemaVersions, unretire } from "./schema-change";
+import {
+  applySchema,
+  continueAuditAfter,
+  planSchemaChange,
+  previewSchema,
+  RESTORE_HEAD_SQL,
+  retire,
+  schemaVersions,
+  unretire,
+} from "./schema-change";
 import { SQL_REQUEST_BYTES, schemaBatches, schemaRequestBytes } from "./schema-sql";
 import { type BaseStore, GridsDbError, type Host } from "./store";
 
@@ -313,6 +322,46 @@ export function schemaChangeSuite(host: Host) {
       });
       expect(copies).toBe(0);
       expect(watched.schema).toEqual(base.schema);
+    });
+    test("schema statement budget includes every fixed write at the rsql transaction cap", async () => {
+      const source: Table = { name: "items", label: "Items", fields: [{ name: "name", type: "text" }], rules: {} };
+      const base = await GridsBase.create(host, `sc${n++}`, withTables(1, source), frozenClock());
+      const requested = (extra: number) =>
+        withTables(
+          1,
+          withFields(source, [...source.fields, ...Array.from({ length: extra }, (_, i): Field => ({ name: `extra_${i}`, type: "text" }))]),
+        );
+      const generated = planSchemaChange(base.schema, requested(1)).statements.length - 1;
+      // rsql permits 100 entries. applySchema adds context open/close, migration
+      // insert/recheck, and the schema write: five entries besides the plan.
+      const planned = 100 - 5;
+      const atCap = requested(planned - generated);
+      expect(planSchemaChange(base.schema, atCap).statements).toHaveLength(planned);
+      const transaction = base.store.transaction.bind(base.store);
+      const sizes: number[] = [];
+      const meter = spyOn(base.store, "transaction").mockImplementation((statements) => {
+        sizes.push(statements.length);
+        return transaction(statements);
+      });
+      try {
+        await apply(base, atCap);
+        expect(Math.max(...sizes)).toBe(100);
+        expect(base.schema.tables[0]!.fields).toEqual(atCap.tables[0]!.fields);
+      } finally {
+        meter.mockRestore();
+      }
+
+      const refused = await GridsBase.create(host, `sc${n++}`, withTables(1, source), frozenClock());
+      const copy = spyOn(refused.store, "duplicate");
+      try {
+        expect(await code(apply(refused, requested(planned - generated + 1)))).toBe("schema");
+        expect(refused.schema.version).toBe(1);
+        expect((await GridsBase.open(refused.store, frozenClock())).schema.tables[0]!.fields).toEqual(source.fields);
+        expect(copy).not.toHaveBeenCalled();
+        expect(await schemaVersions(refused)).toEqual([]);
+      } finally {
+        copy.mockRestore();
+      }
     });
     /** A base with customers and orders pointing to them, the case that rules out rebuilding tables. */
     const seeded = async () => {
@@ -956,14 +1005,40 @@ export function schemaChangeSuite(host: Host) {
       expect(await next.store.query("SELECT actor, now FROM grids_context")).toEqual([{ actor: null, now: null }]);
     });
 
-    test("record reservations survive lower restore floors and an exported file", async () => {
+    test("record reservations survive lower restore floors, import and copy, including caller transactions", async () => {
       const base = await empty();
       await apply(base, withTables(base.schema.version, customers));
       await continueAuditAfter(base.store, 50, 100);
       await continueAuditAfter(base.store, 50, 0);
       const imported = await importBase(host, `sc${n++}`, await base.store.exportFile(), frozenClock(), { bytes: 64 * 1024 * 1024 });
-      expect(await imported.insert(anna, "customer", { name: "New identity" })).toBe(101);
-      expect(await imported.audit("customer", 1)).toEqual([]);
+      const copied = await GridsBase.open(await base.store.duplicate(`reserved${n++}`), frozenClock());
+      const stamps =
+        "(SELECT now FROM grids_context), (SELECT actor FROM grids_context), (SELECT now FROM grids_context), (SELECT actor FROM grids_context)";
+      for (const next of [imported, copied]) {
+        const explicit = {
+          sql: `INSERT INTO customer (id, name, created_at, created_by, updated_at, updated_by) VALUES (?, 'From Tx', ${stamps})`,
+          params: [100],
+        };
+        const automatic = {
+          sql: `INSERT INTO customer (name, created_at, created_by, updated_at, updated_by) VALUES ('From Tx', ${stamps})`,
+        };
+        expect(await code(next.tx(ben, [explicit]))).toBe("record_id");
+        expect(await code(next.tx(ben, [automatic]))).toBe("record_id");
+        expect(await next.store.query("SELECT id FROM grids_audit")).toEqual([]);
+        expect(await next.store.query("SELECT actor, now FROM grids_context")).toEqual([{ actor: null, now: null }]);
+        expect(await next.insert(anna, "customer", { name: "New identity" })).toBe(101);
+        const concurrent = await Promise.all([
+          next.insert(anna, "customer", { name: "Concurrent A" }),
+          next.insert(ben, "customer", { name: "Concurrent B" }),
+        ]);
+        expect(concurrent.toSorted()).toEqual([102, 103]);
+        await next.tx(ben, [{ ...explicit, params: [104] }]);
+        expect(await next.get("customer", 104)).toMatchObject({ name: "From Tx", created_by: ben.id });
+        expect(await next.audit("customer", 1)).toEqual([]);
+        expect(await next.audit("customer", 100)).toEqual([]);
+        expect(await code(next.tx(ben, [explicit]))).toBe("record_id");
+        expect(await code(next.tx(ben, [{ ...explicit, params: [104] }]))).toBe("unique");
+      }
     });
 
     test("audit changes continue above a restore floor when a schema conversion writes first", async () => {

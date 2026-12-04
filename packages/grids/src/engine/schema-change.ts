@@ -31,8 +31,9 @@ import { beginTableLifetime } from "./table-lifetimes";
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
 const NOW = "(SELECT now FROM grids_context WHERE id = 1)";
 const ACTOR = "(SELECT actor FROM grids_context WHERE id = 1)";
-/** Context start/end, migration insert/recheck and schema publication surround the plan. */
-const MAX_STATEMENTS = SQL_TRANSACTION_STATEMENTS - 5;
+/** applySchema opens/closes context, inserts/rechecks the migration, and writes the schema. */
+const SCHEMA_FIXED_STATEMENTS = 5;
+const MAX_STATEMENTS = SQL_TRANSACTION_STATEMENTS - SCHEMA_FIXED_STATEMENTS;
 
 /** What one schema change does, table by table. */
 export type SchemaStep =
