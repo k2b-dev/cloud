@@ -241,6 +241,53 @@ suite("one reply draft per conversation", () => {
     const rows = await sql`SELECT id FROM mail.drafts WHERE conversation_id = ${source.conversationId}::uuid`;
     expect(rows).toHaveLength(1);
   });
+  test("refused input adopted by another author's reply slot belongs only to its contributor", async () => {
+    const source = await thread();
+    const target = unwrap(await drafts.createDraft({ context: owner, mailboxId, input: input(source) }));
+    await sql`UPDATE mail.drafts SET edit_mode = 'shared' WHERE id = ${target.id}::uuid`;
+    const base = unwrap(await readDraftDocument({ context: owner, mailboxId, draftId: target.id }));
+    await sql.begin(async (db) => {
+      const handle = unwrap(await lockDraftDocumentInTransaction({ db, context: owner, mailboxId, draftId: target.id }));
+      const frozen = unwrap(await handle.freeze({ generation: base.generation }));
+      await db`INSERT INTO mail.draft_document_freezes (draft_id, generation, revision, cursor, state)
+        VALUES (${target.id}::uuid, ${frozen.generation}::bigint, ${frozen.revision}, ${frozen.cursor}, ${Buffer.from(frozen.state)})`;
+      await db`UPDATE mail.drafts SET state = 'sent' WHERE id = ${target.id}::uuid`;
+    });
+    const holder = unwrap(await drafts.createDraft({ context: owner, mailboxId, input: input(source) }));
+    const local = new Y.Doc();
+    try {
+      Y.applyUpdate(local, base.durable.state);
+      local.getText("codemirror").insert(0, "Contributor's rest: ");
+      const result = unwrap(
+        await drafts.recoverDraftDocumentRest({
+          context: gustav,
+          mailboxId,
+          draftId: target.id,
+          generation: base.generation,
+          clientId: crypto.randomUUID(),
+          state: Y.encodeStateAsUpdate(local),
+        }),
+      );
+      expect(result).toMatchObject({ status: "kept", draft: { id: holder.id, refusedRecoveryCopyCount: 1 } });
+      const [copy] = unwrap(await drafts.listDraftRecoveryCopies({ context: gustav, mailboxId, draftId: holder.id }));
+      if (!copy) throw new Error("Missing adopted contributor copy");
+      const closed = unwrap(
+        await drafts.discardDraft({ context: owner, mailboxId, draftId: holder.id, expectedRevision: holder.revision }),
+      );
+      expect(unwrap(await drafts.getDraft(owner, mailboxId, holder.id)).refusedRecoveryCopyCount).toBe(0);
+      expect(unwrap(await drafts.getDraft(gustav, mailboxId, holder.id)).refusedRecoveryCopyCount).toBe(1);
+      const request = { mailboxId, draftId: holder.id, recoveryCopyId: copy.id, expectedRevision: closed.revision, asNew: true };
+      expect(await drafts.restoreDraftRecoveryCopy({ ...request, context: owner })).toMatchObject({ ok: false, error: { status: 403 } });
+      expect(unwrap(await drafts.restoreDraftRecoveryCopy({ ...request, context: gustav }))).toMatchObject({
+        intent: "new",
+        body: "Contributor's rest: My text",
+        createdBy: { kind: "service_account", serviceAccountId: accountId },
+      });
+    } finally {
+      local.destroy();
+    }
+  });
+
   test("Rest recovery and reply creation take the reply slot before the draft row", async () => {
     const source = await thread();
     const target = unwrap(await drafts.createDraft({ context: owner, mailboxId, input: input(source) }));
