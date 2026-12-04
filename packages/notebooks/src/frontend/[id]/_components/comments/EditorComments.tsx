@@ -1,6 +1,7 @@
 import { type ChangeSet, EditorSelection, Prec, Transaction } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { asUndoStep } from "@k2b/editor";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { announce, Button, personColor, SelectionToolbar, Toolbar, useLocale } from "@k2b/ui";
 import { type Accessor, batch, createEffect, createMemo, createSignal, type JSX, on, onCleanup, untrack } from "solid-js";
 import type { AnnotationProjection } from "../../../../lib/annotation-contracts";
@@ -224,7 +225,7 @@ export const createEditorComments = (options: {
       },
       keydown: (event) => {
         // ⌥⏎ goes from a passage to its comment.
-        if (event.key !== "Enter" || !event.altKey) return false;
+        if (event.key !== "Enter" || !event.altKey || isComposingKey(event)) return false;
         const view = options.view();
         const pos = view?.state.selection.main.head;
         const mark = pos === undefined ? undefined : annotations.marks(view!.state).find((entry) => entry.from <= pos && pos <= entry.to);

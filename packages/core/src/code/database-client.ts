@@ -44,7 +44,7 @@ export function createCodeDatabaseClient(connection: RsqlConnection, signal?: Ab
       if (!created.ok && rsqlFailure(created) !== "exists") codeRsqlResult(created);
     },
     async configure(namespace, bytes, timeoutMs) {
-      codeRsqlResult(await (await database(namespace)).configure(bytes, timeoutMs));
+      codeRsqlResult(await (await database(namespace)).configure(bytes, timeoutMs, { ftsSecureDelete: false }));
     },
     async execute(namespace, input) {
       const query = (await database(namespace)).query;

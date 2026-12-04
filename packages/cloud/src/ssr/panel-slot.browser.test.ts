@@ -855,42 +855,54 @@ test("390px handle stays a button: Enter and Space switch the height and keep fo
 });
 
 test("390px snap glides by transform only without reduced motion, from the OS setting or the Cloud preference", async () => {
-  // A press on the handle, sampled every frame: the shown height and the layout height of the sheet.
+  // Capture and pause in the click's own task: a busy runner may deliver no frame inside the glide (#5323).
+  // Seek fixed animation times, preserving the real keyframes/easing and reading the engine's geometry.
   const press = (page: Page) =>
-    page.evaluate(
-      () =>
-        new Promise<{ shown: number; layout: number }[]>((resolve) => {
-          const sheet = document.getElementById("cloud-panel")!;
-          const samples: { shown: number; layout: number }[] = [];
-          const sample = () => {
-            samples.push({ shown: Math.round(innerHeight - sheet.getBoundingClientRect().top), layout: sheet.offsetHeight });
-            if (samples.length < 30) requestAnimationFrame(sample);
-            else resolve(samples);
-          };
-          document.querySelector<HTMLElement>("[data-cloud-panel-grow]")!.click();
-          requestAnimationFrame(sample);
-        }),
-    );
+    page.evaluate(() => {
+      const sheet = document.getElementById("cloud-panel")!;
+      const read = () => ({ shown: Math.round(innerHeight - sheet.getBoundingClientRect().top), layout: sheet.offsetHeight });
+      const before = read();
+      document.querySelector<HTMLElement>("[data-cloud-panel-grow]")!.click();
+      const animations = sheet.getAnimations().filter((animation) => animation.timeline === document.timeline);
+      if (!animations.length) return { animated: false, samples: [before, read()] };
+      if (animations.length !== 1) throw new Error(`Expected one panel glide, got ${animations.length}`);
+      const animation = animations[0]!;
+      animation.pause();
+      const duration = animation.effect?.getComputedTiming().activeDuration;
+      if (typeof duration !== "number" || !Number.isFinite(duration) || duration <= 0) throw new Error("Expected a finite panel glide");
+      const samples = [0, 0.125, 0.25, 0.5, 0.75, 1].map((fraction) => {
+        animation.currentTime = duration * fraction;
+        return read();
+      });
+      animation.finish();
+      return { animated: true, samples };
+    });
   const between = (samples: { shown: number; layout: number }[]) => samples.filter((sample) => sample.shown > 525 && sample.shown < 851);
   const reduced = await fixture(390);
   try {
     await open(reduced.page);
-    expect(between(await press(reduced.page))).toEqual([]);
+    const pressed = await press(reduced.page);
+    expect(pressed.animated).toBe(false);
+    expect(between(pressed.samples)).toEqual([]);
   } finally {
     await reduced.context.close();
   }
   const { context, page } = await fixture(390, undefined, { motion: true });
   try {
     await open(page);
-    const samples = await press(page);
+    const { animated, samples } = await press(page);
     // It glides from full to half, while its layout keeps the full height.
+    expect(animated).toBe(true);
     expect(between(samples).length).toBeGreaterThanOrEqual(3);
     expect(new Set(between(samples).map((sample) => sample.layout))).toEqual(new Set([854]));
+    for (let index = 1; index < samples.length; index++) expect(samples[index]!.shown).toBeLessThanOrEqual(samples[index - 1]!.shown);
     await settled(page);
     expect(await page.locator(slot).getAttribute("data-sheet-detent")).toBe("half");
     // The Cloud preference for reduced motion makes the next press instant.
     await page.evaluate(() => document.documentElement.setAttribute("data-k2b-motion", "reduced"));
-    expect(between(await press(page))).toEqual([]);
+    const pressed = await press(page);
+    expect(pressed.animated).toBe(false);
+    expect(between(pressed.samples)).toEqual([]);
     expect(await page.locator(slot).getAttribute("data-sheet-detent")).toBe("full");
   } finally {
     await context.close();

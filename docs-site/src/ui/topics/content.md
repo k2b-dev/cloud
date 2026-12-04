@@ -36,6 +36,12 @@ Words in one of the four type roles (meta, row, body, lead); emphasis is a weigh
 
 <Props of="Text" />
 
+### Hit
+
+A search's hit inside words, such as the letters of a row's title that match what was searched: a quiet tint of the app's colour behind it. The words keep their ink, weight and place, so a list whose hits are marked stands exactly as the same list without them. The app knows where its hits are and puts each one in a `Hit`, as `<Row lines={[<>Holz<Hit>werk</Hit> Brandt</>, …]} />`. It is never emphasis or a state. The conversations example in [Screens](/en/ui/v2/screens) shows it in its state "Searched".
+
+<Props of="Hit" />
+
 ### VisuallyHidden
 
 Words only for assistive technology: a screen reader reads them where they stand, the screen shows nothing and the layout stays. For words that complete a name the screen gives by place, such as "Belege offen" after a count, or a column head whose column shows no words of its own; never for an action or words a sighted person needs. A control names itself (`Button label`, `Check labelHidden`).

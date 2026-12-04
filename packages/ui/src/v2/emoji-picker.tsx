@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { createMemo, createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { type EmojiIndex, emojiName, loadEmojiIndex, searchEmoji } from "../inputs/emoji/emoji-index";
 import { useLocale } from "../intl/locale";
@@ -113,7 +114,7 @@ export const EmojiPicker = (incoming: EmojiPickerProps) => {
             grid?.scrollTo(0, 0);
           }}
           onKeyDown={(event) => {
-            if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+            if (isComposingKey(event) || event.altKey || event.ctrlKey || event.metaKey) return;
             if (event.key === "Enter") {
               event.preventDefault();
               const first = entries()[0];

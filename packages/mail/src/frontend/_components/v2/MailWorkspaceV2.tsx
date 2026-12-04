@@ -1,6 +1,7 @@
 import { V2WorkspaceNavigation } from "@k2b/cloud/ssr/islands";
 import type { LinkNavigateEvent } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { announce, type DropdownItem, useLocale } from "@k2b/ui";
 import {
   type Action,
@@ -237,7 +238,7 @@ export default function MailWorkspaceV2(props: {
   });
   // Enter in the head's search field searches the mailbox, as v1's search field does.
   const searchKey = (event: KeyboardEvent) => {
-    if (event.key !== "Enter" || event.isComposing) return;
+    if (event.key !== "Enter" || isComposingKey(event)) return;
     event.preventDefault();
     const query = search().trim();
     void c().openWorkspaceHref(query ? buildMailSearchHref(requestUrl(), { q: query }) : buildMailListHref(requestUrl(), true));

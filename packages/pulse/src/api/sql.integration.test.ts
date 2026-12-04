@@ -16,7 +16,7 @@ import { READ_VIEWS } from "../store/base-schema";
 import { baseStore } from "../store/base-store";
 import { cleanupFixtureBase, fixtureBase, fixtureConnection, fixtureStore, installFixtureStore } from "../store/base-store.test-fixture";
 import { clickhouseQuery } from "../store/client";
-import { deniedReadQueries, readViewArguments } from "../store/read-attacks.test-fixture";
+import { deniedReadQueries, prepareReadAttackTargets, readViewArguments } from "../store/read-attacks.test-fixture";
 import { settingsFixture } from "../store/settings.test-fixture";
 import { sqlQueryId } from "../store/sql-run";
 import { waitUntil } from "../store/sql-run.test-fixture";
@@ -36,6 +36,7 @@ suite("SQL HTTP and agent capability share the base read boundary", () => {
     settings = settingsFixture();
     settings.values["pulse.clickhouse_connection"] = JSON.stringify(fixtureConnection());
     await installFixtureStore();
+    await prepareReadAttackTargets();
     // Only adapt fixture identifier validation: credentials still come from the
     // real encrypted PG record. Runner, ClickHouse transport, admission and grants are real.
     credentials = spyOn(baseStore, "readUserCredentials").mockImplementation((baseId) => store.readUserCredentials(baseId));

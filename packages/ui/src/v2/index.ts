@@ -70,6 +70,8 @@ export {
   type Fact,
   Facts,
   type FactsProps,
+  Hit,
+  type HitProps,
   Inline,
   type InlineProps,
   List,
@@ -234,6 +236,9 @@ export {
   SearchDialog,
   type SearchDialogProps,
 } from "./overlays";
+// The named data palette: nine colours an app gives its own things by name, each light and dark, named in the locale.
+export { type DataColor, dataColor, dataColorOf, dataColors, dataColorTones, isDataColor } from "./palette";
+export { useDataColorNames } from "./palette-names";
 // The name of an open object in its pane's head, once its own head scrolled away.
 export { PaneName, type PaneNameProps } from "./pane-name";
 // whether the window is the v2 phone (below 768 px), for the few deeds that differ there; layout belongs to v2.css
