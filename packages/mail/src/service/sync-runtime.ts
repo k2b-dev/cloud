@@ -42,11 +42,13 @@ import { deleteAbandonedDraftAttachmentUploads } from "./draft-uploads";
 import { resolveMailExecution } from "./execution";
 import { isAllMailFolder, isInboxFolder, isSentFolder, isTrashOrJunkFolder } from "./follow-up-scope";
 import {
+  advanceHydrationProbe,
   HYDRATION_BATCH_SIZE,
   HYDRATION_PROBE_SIZE,
   type HydrationProbe,
   hydrationCandidatesQuery,
   hydrationPosition,
+  hydrationProbeTurn,
 } from "./hydration-candidates";
 import {
   beginMailboxHydration,
@@ -3702,6 +3704,7 @@ export const hydrateMessageBatch = async (
     },
     work: async (assertJobLeaseActive, jobSignal) => {
       let probe: HydrationProbe = "mailboxId" in ctx.input ? (ctx.input.probe ?? { retry: false }) : { retry: false };
+      let { cursor, arrivals } = hydrationProbeTurn(probe);
       let window: Awaited<ReturnType<typeof hydrationCandidatesQuery>> = [];
       if ("mailboxId" in ctx.input) {
         // Scan at most one existing reconciliation window (5,000 rows) per delivery, in
@@ -3711,22 +3714,30 @@ export const hydrateMessageBatch = async (
         let reservedRows = 0;
         while (reservedRows < RECONCILE_WINDOW_SIZE && performance.now() < deadline) {
           jobSignal.throwIfAborted();
-          window = await hydrationCandidatesQuery(sql, ctx.input.mailboxId, probe);
+          window = await hydrationCandidatesQuery(sql, ctx.input.mailboxId, cursor);
           // Reserve the entire window, including a short window at the fresh/retry boundary.
           reservedRows += HYDRATION_PROBE_SIZE;
           if (window.some((row) => row.folder_id !== null && row.remote_resource_id !== null)) break;
           const last = window.at(-1);
-          if (last) probe = { ...probe, after: hydrationPosition(last) };
+          if (last) cursor = { ...cursor, after: hydrationPosition(last) };
           // A short window also proves exhaustion, without a separate empty query.
           if (window.length < HYDRATION_PROBE_SIZE) {
-            if (!probe.retry && ctx.input.retryBodies !== false) {
-              probe = { retry: true };
-            } else return { hydrated: false, ...(probe.retry ? { empty: true } : {}) };
+            if (arrivals) {
+              // This new-arrival pass is covered; continue the saved deep scan within the same budget.
+              probe = { retry: probe.retry, ...(probe.after ? { after: probe.after } : {}) };
+              ({ cursor, arrivals } = hydrationProbeTurn(probe));
+            } else if (!cursor.retry && ctx.input.retryBodies !== false) {
+              cursor = { retry: true };
+            } else if (probe.arrivals) {
+              // The deep pass finished. Its pending arrival pass becomes the next ordinary scan.
+              cursor = { retry: false, ...probe.arrivals };
+              probe = cursor;
+            } else return { hydrated: false, ...(cursor.retry ? { empty: true } : {}) };
           }
           window = [];
         }
         if (window.length === 0) {
-          ctx.resubmit({ delayMs: 0, input: { ...ctx.input, probe } });
+          ctx.resubmit({ delayMs: 0, input: { ...ctx.input, probe: advanceHydrationProbe(probe, cursor, arrivals) } });
           return { hydrated: false };
         }
       }
@@ -3978,17 +3989,22 @@ export const hydrateMessageBatch = async (
       // Folder reconciliation retires the references of messages the provider deleted.
       if (batch.missingFromUid !== null) await enqueueFolderReconciliation(message.folder_id, batch.missingFromUid);
       if (batch.targetError) throw batch.targetError;
-      // A batch that settled nothing and was not cut short must not requeue itself. A batch that
-      // ended early for a waiting folder sync or command requeues behind it. Bodies already tried
-      // wait for the next `mail:sync-due` tick instead of being retried back to back.
-      if ("mailboxId" in ctx.input && !probe.retry && candidate && (batch.settled > 0 || batch.stopped)) {
+      // A fresh or interrupted batch continues behind waiting provider work. An arrival batch
+      // returns to the saved deep scan even if its source was gone by the time it took the lease.
+      // A retry-led batch ends the retry pass; any pending arrival scan can still continue.
+      if ("mailboxId" in ctx.input && candidate && (batch.settled > 0 || batch.stopped || arrivals) && (!cursor.retry || probe.arrivals)) {
+        // Arrival batches never consume the deep scan's retry intent. Alternating the two
+        // cursors bounds latency for new mail while guaranteeing progress through unreadable rows.
+        const nextProbe = cursor.retry
+          ? { retry: false, ...probe.arrivals }
+          : advanceHydrationProbe(probe, { retry: false, after: hydrationPosition(candidate) }, arrivals);
         ctx.resubmit({
           delayMs: 0,
           input: {
             ...ctx.input,
-            retryBodies: false,
+            retryBodies: arrivals ? ctx.input.retryBodies : false,
             foregroundBodies: false,
-            probe: { retry: false, after: hydrationPosition(candidate) },
+            probe: nextProbe,
           },
         });
       }

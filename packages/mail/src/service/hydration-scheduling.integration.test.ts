@@ -521,6 +521,58 @@ suite("mail body hydration scheduling", () => {
     await waitFor(async () => (await unhydrated([fixture])) === 0);
   });
 
+  test("continuous arrivals do not rewind a deep scan or starve an older retry body", async () => {
+    const fixture = await createSyncedMailbox("continuous-arrivals");
+    await stopHydrationRuntime();
+    try {
+      await deliver(fixture, 1);
+      const retryId = await newestMessageId(fixture);
+      await sql`UPDATE mail.message_contents SET hydration_status = 'failed', hydration_attempt = 1,
+        internal_date = '2020-01-01T00:00:00Z'::timestamptz WHERE id = ${retryId}::uuid`;
+      // More than one delivery's 5,000-row window, with no readable source for these bodies.
+      await sql`INSERT INTO mail.message_contents (mailbox_id, short_id, subject, internal_date, size_bytes, content_hash, hydration_status)
+        SELECT ${fixture.mailboxId}::uuid, 'R' || lpad(item::text, 5, '0'), 'Unreadable prefix',
+          '2025-12-31T00:00:00Z'::timestamptz - item * interval '1 second', 256,
+          md5(${fixture.mailboxId} || item::text) || md5(item::text), 'envelope' FROM generate_series(1, 6000) item`;
+      await hydrationWork.requestMailboxHydration(sql, fixture.mailboxId, { retry: true });
+      const turn = async (label: string) => {
+        const [work] = await sql<hydrationWork.MailboxHydrationWork[]>`SELECT mailbox_id, job_id FROM mail.hydration_work
+          WHERE mailbox_id = ${fixture.mailboxId}::uuid AND job_id IS NOT NULL`;
+        if (!work) throw new Error("continuous-arrival generation missing");
+        const begun = await hydrationWork.beginMailboxHydration(work, label);
+        if (!begun) throw new Error("continuous-arrival delivery missing");
+        let continuation: { probe?: import("./hydration-candidates").HydrationProbe; retryBodies?: boolean } | undefined;
+        await hydrateMessageBatch({
+          input: { mailboxId: fixture.mailboxId, generation: work.job_id, ...begun },
+          heartbeat: noHeartbeat,
+          resubmit: (options) => {
+            if (options?.input && "mailboxId" in options.input) continuation = options.input;
+          },
+        });
+        await hydrationWork.finishMailboxHydration(work, continuation !== undefined, label, continuation);
+        return continuation;
+      };
+      const first = await turn("initial-deep-scan");
+      expect(first?.probe?.after).toBeDefined();
+      expect(first?.retryBodies).not.toBe(false);
+      const arrivals: string[] = [];
+      // Two passes over 6,001 rows require three deep scan turns, interleaved with
+      // three arrival turns; two extra turns allow their phase/batch boundary.
+      for (let index = 0; index < 8 && (await hydrationState(retryId))?.hydration_status !== "complete"; index++) {
+        await deliver(fixture, 1);
+        arrivals.push(await newestMessageId(fixture));
+        await turn(`arrival-${index}`);
+      }
+      expect(await hydrationState(retryId)).toMatchObject({ hydration_status: "complete", hydration_attempt: 2 });
+      expect(arrivals.length).toBeGreaterThan(0);
+      const [ready] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM mail.message_contents
+        WHERE id = ANY(${toPgUuidArray(arrivals)}::uuid[]) AND hydration_status = 'complete'`;
+      expect(ready?.count).toBeGreaterThan(0);
+    } finally {
+      await startHydrationRuntime();
+    }
+  });
+
   test("distributed folders: a mailbox turn still fills its twenty-body source batch", async () => {
     const fixture = await createSyncedMailbox("distributed-probe");
     await stopHydrationRuntime();
