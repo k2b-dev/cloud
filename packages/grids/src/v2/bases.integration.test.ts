@@ -678,6 +678,36 @@ describe("Grids v2 base directory", () => {
     expect(must(await getBase(id, anna.caller)).groups).toEqual([{ name: "Abrechnung", tables: ["rechnungen"] }]);
     const gone = await tableConfig(id, "zahlungen", anna.caller);
     expect(gone.ok ? 200 : gone.error.status).toBe(404);
+
+    // The field editor works out "Netto" from the first two stored rows of the newest record, at the factors' places.
+    const fieldId = (name: string) => current.fields.find((f) => f.name === name)?.id ?? "";
+    const lines = current.fields.find((f) => f.type === "list");
+    const columnId = (name: string) => (lines?.type === "list" ? lines.columns.find((c) => c.name === name)?.id : undefined) ?? "";
+    const [menge, einzelpreis, netto] = [columnId("Menge"), columnId("Einzelpreis"), columnId("Netto")];
+    const row = (bezeichnung: string, values: Record<string, number>) => ({ [columnId("Bezeichnung")]: bezeichnung, ...values });
+    await (await GridsBase.open(await new PlatformHost(async () => 1_048_576).open(id), frozenClock())).insert(
+      { id: `account:${anna.user.id}` },
+      "rechnungen",
+      {
+        [fieldId("Kunde")]: 1,
+        [fieldId("Datum")]: "2026-11-30",
+        [lines!.id]: [
+          row("Arbeitszeit", { [menge]: 2500, [einzelpreis]: 840336 }),
+          row("Kabelbinder", { [menge]: 3000, [einzelpreis]: 3333 }),
+          row("Kaffee", { [menge]: 1250, [einzelpreis]: 49900 }),
+        ],
+      },
+    );
+    expect(must(await tableConfig(id, "rechnungen", anna.caller)).examples).toEqual({
+      [`${lines!.id}/${netto}`]: {
+        expression: "Menge × Einzelpreis",
+        factors: [menge, einzelpreis],
+        pairs: [
+          ["2.500", "84.0336"],
+          ["3.000", "0.3333"],
+        ],
+      },
+    });
     expect((await deleteBase(id, anna.caller)).ok).toBe(true);
   });
   /** A restore test's base: a table with a note field that a destructive change removed again, so a backup exists. */
@@ -895,6 +925,58 @@ describe("Grids v2 base directory", () => {
     expect(stale.ok ? 200 : stale.error.status).toBe(404);
     expect(must(await getRecord(id, "kunden", String(fresh.record.id), anna.caller)).record.name).toBe("Different record");
     must(await deleteBase(id, anna.caller));
+  });
+
+  baseTest("an older backup reserves later IDs for caller transactions and concurrent record creation", async () => {
+    const { id, must, version, engine, actor } = await restorable("Concurrent restored identities");
+    created.push(id);
+    const previous = await engine();
+    const old = await previous.insert(actor, "kunden", { name: "Only in the later generation" });
+    let duringRestore = 0;
+    must(
+      await restoreBackup(id, { version, before: version }, anna.caller, {
+        drained: async () => {
+          duringRestore = await previous.insert(actor, "kunden", { name: "Written after pre-drain, before retirement" });
+        },
+      }),
+    );
+    expect(duringRestore).toBeGreaterThan(old);
+    const next = await engine();
+    expect(await next.get("kunden", old)).toBeNull();
+    expect(await next.get("kunden", duringRestore)).toBeNull();
+    const stamps =
+      "(SELECT now FROM grids_context), (SELECT actor FROM grids_context), (SELECT now FROM grids_context), (SELECT actor FROM grids_context)";
+    const snapshot = () =>
+      Promise.all([
+        next.store.query("SELECT id, name FROM kunden ORDER BY id"),
+        next.store.query("SELECT id, row_id, actor, op FROM grids_audit ORDER BY id"),
+        next.store.query("SELECT value FROM grids_meta WHERE key = 'record_floor'"),
+        next.store.query("SELECT actor, now FROM grids_context"),
+      ]);
+    const before = await snapshot();
+    for (const statement of [
+      {
+        sql: `INSERT INTO kunden (id, name, created_at, created_by, updated_at, updated_by) VALUES (?, 'Reused', ${stamps})`,
+        params: [old],
+      },
+      { sql: `INSERT INTO kunden (name, created_at, created_by, updated_at, updated_by) VALUES ('Reused', ${stamps})` },
+    ]) {
+      const error = await next.tx(actor, [statement]).catch((error: unknown) => error);
+      expect(codeOf(error)).toBe("record_id");
+      expect(await snapshot()).toEqual(before);
+    }
+    const values = ["First concurrent insert", "Second concurrent insert"];
+    const saved = await Promise.all(values.map(async (name) => must(await createRecord(id, "kunden", { name }, anna.caller))));
+    expect(new Set(saved.map(({ record }) => record.id)).size).toBe(2);
+    for (const [index, { record }] of saved.entries()) {
+      const recordId = record.id;
+      if (typeof recordId !== "number") throw new Error("Record creation must return a numeric ID.");
+      expect(recordId).toBeGreaterThan(duringRestore);
+      expect(must(await getRecord(id, "kunden", String(recordId), anna.caller)).record.name).toBe(values[index]);
+      expect(await next.audit("kunden", recordId)).toHaveLength(1);
+    }
+    expect(await next.audit("kunden", old)).toEqual([]);
+    expect(await next.audit("kunden", duringRestore)).toEqual([]);
   });
 
   baseTest("a restored backup reserves identities of tables absent from that backup", async () => {

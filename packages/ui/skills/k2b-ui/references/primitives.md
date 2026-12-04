@@ -10,14 +10,14 @@ its "…"), `Width = { min, default }` (px), `Status =
 Tabler names without `ti-` (`plus`, `package`).
 
 `Action busy` uses the shared Button's busy state for Notice actions and
-primary, Row actions, Empty actions, StatusRow deeds and other actions
-rendered as buttons. Keep the label and icon unchanged while it runs: the
+primary, Row actions, Empty actions, StatusRow deeds, `Section.actions`,
+`Group.actions`, `Group.menu` and other actions rendered as buttons. Keep the label and icon unchanged while it runs: the
 button keeps its dimensions, name and focus, says `aria-busy="true"`, and
 takes no second press without becoming natively disabled. Reduced motion
 leaves the progress sign still. An action folded into a bar's menu is
 unavailable while its button is busy; the folded entry shows no spinner.
-`busy` is not supported on an action with `items`, `Workspace.primary`,
-`Section.actions`, `Group.actions`, `Group.menu` or `Section.more`. Menu entries
+`busy` is not supported on an action with `items` (also in a head),
+`Workspace.primary` or `Section.more`. Menu entries
 use their existing returned-Promise progress, rather than `Action.busy`.
 `Failed.onRetry` is a compact fallback outside Action: replace it with
 Loading for the retry, or use a kept Notice beside existing content.
@@ -256,6 +256,34 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   centred. No line or
   box of its own; CSS
   alone, so the server's first render already stands there.
+- `foot`: the buttons that end a form with a page of its own, the main
+  one last ("Abbrechen", "Speichern"), as in a dialog's foot. On a wide
+  screen a bar at the end of the content, its buttons at the end of the
+  form's 600 px column. With `footFixed` it stands fixed on the phone
+  (under 768 px) at the bottom of the window across its whole width, above
+  the safe area, whatever scrolls (the column, a split's page, a sheet):
+  its buttons 48 px high, the main one taking the room the others leave.
+  The page keeps 24 px and the bar free under its end, and a field that
+  takes the focus scrolls above the bar, so the bar covers nothing; a
+  toast or a `ProgressTray` stands 8 px above it. An on-screen keyboard
+  covers the bar. A foot without the mark stays a bar at the end of its
+  pane on the phone too. The author decides: a form whose main action must
+  stay in reach takes a `foot`; there is no rule that counts fields. A
+  form whose foot saves needs no `UnsavedBar`. Where a pane has both, the
+  bar stands 8 px above the fixed foot on the phone, and in the pane's
+  room under the column on a wide screen. Recipes: `form.tsx`,
+  `form-detail.tsx`.
+- `footFixed`: marks the one foot that stands fixed on the phone, the one
+  with the page's main action; while it shows, `Workspace primary` does
+  not float. At most one marked foot shows at a time; in development the
+  console warns once per workspace about a second one, and nothing
+  chooses between them. A marked foot counts only while its pane shows:
+  not under an element with `hidden`, not in a column beside an open
+  detail of its split (the phone shows the detail alone, or a sheet over
+  the page) and not in a `wideOnly` pane. So a list and its detail may
+  both mark their foot: while the detail is open, its foot stands fixed.
+  The mark is in the server's markup, so nothing moves when the page
+  comes alive.
 - children: bands, sections, groups, lists, tables, notices, `Text`.
 
 ### Pane.Split
@@ -374,7 +402,15 @@ precedence over its older separate `link`, so a target appears only once.
 Omit `href` when the target already stands on this page.
 Linked words shorten with an ellipsis before the chevron; the full value stays in the accessible name. Number targets have at least 24 × 24 px of touch area without growing their row. Values without a target retain their plain markup; an empty `href` still names a target.
 
-`Figures.List` (`figures`, `label`) is the figures alone, for a statement
+`loading` on `Figures` (and `Figures.List`) works as on `Cells.Cell` and
+`Facts`: a bar on each value and on the quiet line, labels stay; toggling
+`loading` moves nothing, as what is there keeps its room unseen (value,
+unit, dot, link, history); a value not there yet (`""`, also `meta=""`) is
+a short bar of its line. Values that come or change may take more room, as
+any text. A refresh after the first render is said once ("Konten: Wird
+geladen…").
+
+`Figures.List` (`figures`, `label`, `loading`) is the figures alone, for a statement
 a ported screen draws in its `Canvas`: put it at the end of that row.
 A secondary `Figure.link` is `{ label, href, onNavigate? }`: quiet meta
 words followed by “›” beside the value; the number's own `href` comes
@@ -1475,11 +1511,21 @@ screens. Compact buttons keep 28 px.
   and on the phone it gives way there too while the chip stays.
   A head whose start holds only a quiet `Text` (a list's count, "12
   Gruppen") beside its search gives way on the phone in the same way.
-- `Steps`: `label`, `items: { label, meta?, state: "done" | "now" | "next" | "late"
-  }[]`; a way of a few steps, such as a delivery's way inside its `Group`.
+- `Steps`: `label`, `items: { label, meta?, href?, onNavigate?, state: "done" | "now" |
+  "next" | "partial" | "late" | "ended" }[]`; a way of a few steps, such as a
+  delivery's way inside its `Group`.
   A `late` step requires `reason`: visible words such as “14 days overdue”,
   also read by assistive technology. Its mark is an amber warning, never a
-  completion tick; only `now` has `aria-current="step"`.
+  completion tick; only `now` has `aria-current="step"`. `partial` is done in
+  part (a part payment; how much in `meta`), the done grey half filled.
+  `ended` is where a way stopped (cancelled, refused): a dark ring with a
+  square and a required `reason` that says how and by whom ("Storniert von
+  der Kundin am 2. Sep."); leave out the steps it never reaches. `href`
+  makes `meta` a link, such as a settlement's number. A way that continues
+  in another document is its own `Steps` with its own `label` below. Each
+  mark says its state in words (`steps-messages.ts`); forced colours keep
+  the half fill, the square and the dot in system colours.
+  Recipe `record-groups`, state `ways`.
   Measures and picture: [Steps in the look](look.md#steps-a-things-way).
 - `Notice`: `tone` `note`, `neutral`, `ai`, `bad`, `warn` (`note` is
   yellow and asks for care; `neutral` is grey with a quiet sign, for words
@@ -1643,7 +1689,16 @@ For a button whose only deed is its menu, use `Menu` with words or an
   foot carry their clear line. On the phone the sheet takes the window's
   height. `status` is one quiet line at the start of the foot, beside the
   buttons, announced when it changes: what the choice holds or why the
-  main action waits ("3 Dateien · 1,5 von 25 MB").
+  main action waits ("3 Dateien · 1,5 von 25 MB"). A status that does not
+  fit beside the buttons takes a line of its own above them and wraps
+  there; the buttons stay at the end under it. A status that changes while
+  the dialog is open keeps the dialog's top, its content and its fields in
+  place: the dialog grows down while it has air, then the content gives
+  room and scrolls, never past the end of the focused field; past that the
+  dialog moves up, then the content scrolls as little as shows the field.
+  A sheet keeps its box (growing would move the field under the finger):
+  its content gives the room and scrolls. There is no other
+  place for it: never a second status above the foot.
   The first field takes the focus (on the sheet the first control that is
   no text field), else the first action of the foot; focus stays inside,
   Escape and the close button close it, focus returns to what opened it.
