@@ -1,7 +1,7 @@
-import { createMemo, createSignal, For, type JSX, onMount, Show, sharedConfig } from "solid-js";
-import { isServer } from "solid-js/web";
+import { createMemo, For, type JSX, Show } from "solid-js";
+import { useKeyboardPlatform } from "../intl/keyboard-platform";
 import { useLocale } from "../intl/locale";
-import { formatShortcut, type KeyboardPlatform, keyboardPlatform } from "../intl/shortcut";
+import { formatShortcut, type KeyboardPlatform } from "../intl/shortcut";
 
 export type KbdProps = {
   /**
@@ -10,9 +10,9 @@ export type KbdProps = {
    */
   keys: string;
   /**
-   * The keyboard the person has. Without it the server and the first render show the other keyboards' caps and the
-   * browser switches to its own after mounting; a page that knows the platform from the request's User-Agent
-   * (`keyboardPlatform(userAgent)`) passes it, so nothing changes after the first render.
+   * The keyboard to show caps for, where this one shortcut is for one keyboard. Without it the keyboard comes from the
+   * request, as the locale does: a `KeyboardPlatformProvider` on the server, `<html data-k2-keyboard>` in an island,
+   * else the other keyboards' caps. Nothing is detected in the browser, so the server and the first render agree.
    */
   platform?: KeyboardPlatform;
 };
@@ -23,10 +23,9 @@ export type KbdProps = {
  */
 export const Kbd = (props: KbdProps) => {
   const locale = useLocale();
-  // the server cannot know the keyboard; the first render in the browser shows what the server sent
-  const [own, setOwn] = createSignal<KeyboardPlatform>(isServer || sharedConfig.context ? "other" : keyboardPlatform());
-  onMount(() => setOwn(keyboardPlatform()));
-  const shortcut = createMemo(() => formatShortcut(props.keys, { platform: props.platform ?? own(), locale: locale() }));
+  // the request's keyboard, the same on the server and in the first render in the browser
+  const platform = useKeyboardPlatform();
+  const shortcut = createMemo(() => formatShortcut(props.keys, { platform: props.platform ?? platform(), locale: locale() }));
   return (
     <Show when={shortcut().keys.length > 0}>
       <kbd class="k2-kbd" data-k2-part="Kbd">

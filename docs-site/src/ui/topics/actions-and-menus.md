@@ -98,6 +98,8 @@ A panel behind a button: Escape and a press outside close it, the focus moves in
 
 A shortcut as keycaps, such as ⌘ K on a Mac and Strg + K elsewhere; assistive technology hears the keys by name. A menu entry shows its shortcut with `keys: menuKeys("mod+d")`, which brings the keycaps along, so a menu without shortcuts loads none of them.
 
+The keyboard comes from the request, as the locale does. Nothing is detected in the browser. Cloud resolves it once per request from `Sec-CH-UA-Platform`, else the User-Agent (macOS, iOS and iPadOS are Apple keyboards). The server's markup has it from a `KeyboardPlatformProvider`, and an island reads `<html data-k2-keyboard>`, so the server and the island's first render show the same caps. Without either, both show Strg + K. A page outside Cloud wraps its server render in `KeyboardPlatformProvider` and writes `data-k2-keyboard="apple"` on `<html>` for an Apple keyboard.
+
 <Props of="Kbd" />
 
 ## Not in v2 yet

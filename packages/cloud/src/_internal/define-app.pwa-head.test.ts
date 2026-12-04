@@ -94,6 +94,13 @@ describe("document head", () => {
   test("keeps the fixed web head apart from the shared bootstrap", async () => {
     expect(stable(await (await server.request("/app/head-probe")).text())).toBe(WEB_DOCUMENT);
   });
+  test("names an Apple keyboard on <html>, from the client hint or the User-Agent, so islands show its caps", async () => {
+    const html = async (headers: Record<string, string>) =>
+      (await (await server.request("/app/head-probe", { headers })).text()).split("\n")[1];
+    expect(await html({ "Sec-CH-UA-Platform": '"macOS"' })).toBe('<html lang="en" class="dark" data-theme-fixed data-k2-keyboard="apple">');
+    expect(await html({ "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X)" })).toContain('data-k2-keyboard="apple"');
+    expect(await html({ "Sec-CH-UA-Platform": '"Windows"' })).toBe('<html lang="en" class="dark" data-theme-fixed>');
+  });
 
   test("gives app pages the manifest, the Home Screen title and the canvas as status bar colour", async () => {
     for (const theme of ["light", "dark"] as const) {

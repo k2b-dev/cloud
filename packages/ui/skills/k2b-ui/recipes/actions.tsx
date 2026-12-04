@@ -1,5 +1,6 @@
 // Recipe: where deeds stand. The head holds the views, a hint, a filter menu with ticks, a view menu and the one main action;
 // each row has its deeds behind its own "…" and on a right-click or a long press, plus a star that is pressed or not.
+// A deed's shortcut shows as keycaps (`menuKeys`), for the request's keyboard: Cloud names it per request, as the locale.
 // An offer the address names opens beside the list with its own deeds in its head; "Senden" turns while it sends, and a deed that cannot be
 // taken now is disabled in a notice that says why. Deleting an offer answers with a toast and "Rückgängig".
 import {
