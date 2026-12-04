@@ -43,6 +43,7 @@ const view =
     ? await fetch(`/__grids-view${location.pathname}${location.search}`).then((response) => (response.ok ? response.json() : undefined))
     : undefined;
 
+performance.mark("grids-render-start");
 render(
   () => (
     <LocaleProvider locale="de">
@@ -123,3 +124,5 @@ render(
   ),
   host,
 );
+
+performance.mark("grids-render-end");

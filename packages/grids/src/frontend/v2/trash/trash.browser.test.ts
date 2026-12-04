@@ -150,7 +150,18 @@ describe("Grids v2 trash", () => {
       // all-forms: This asserts the DOM bound, including rows below the viewport.
       expect(await tab.locator(".k2-row").count()).toBe(100);
       expect(await tab.getByRole("link", { name: "Nächste Seite", exact: true }).getAttribute("href")).toContain("after=100");
-      expect(await tab.evaluate(() => performance.getEntriesByName("trash-ready")[0]?.startTime)).toBeLessThan(1500);
+      const timing = await tab.evaluate(() => ({
+        ready: performance.getEntriesByName("trash-ready")[0]?.startTime,
+        start: performance.getEntriesByName("grids-render-start")[0]?.startTime,
+        end: performance.getEntriesByName("grids-render-end")[0]?.startTime,
+        // The global sheet already carries v2; a second copy adds redundant selector work.
+        foundations: [...document.querySelectorAll("style")].flatMap((sheet) => [
+          ...(sheet.textContent ?? "").matchAll(/--k2-n50\s*:\s*#fafafa\b/g),
+        ]).length,
+      }));
+      console.info("Trash full-page timing", timing);
+      expect(timing.foundations).toBe(1);
+      expect(timing.ready).toBeLessThan(1500);
       await expectClean(tab);
       await tab.locator(".k2-row").last().scrollIntoViewIfNeeded();
       await tab.locator(".k2-row").last().waitFor({ state: "visible" });
