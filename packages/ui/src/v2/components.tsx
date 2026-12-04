@@ -15,21 +15,22 @@ import {
   onMount,
   children as resolveChildren,
   Show,
+  sharedConfig,
   untrack,
   useContext,
 } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
-import { InBarStart, watchFold } from "./bar-fold";
+import { type Fold, type FoldParts, InBarStart, watchFold } from "./bar-fold";
 import { ActionButton } from "./button";
 import { RailContext } from "./columns-context";
 import { RowOpen } from "./content";
 import { Input, MarkCheck } from "./controls";
 import { HeadScrollsContext } from "./head-scrolls";
 import { linkOr } from "./link";
-import { Avatar, Chip, custom, Dot, Icon, Mark, type MarkProps, RecordMark } from "./marks";
-import { Menu, type MenuEntry, type MenuItem, MenuTab } from "./menu";
+import { Avatar, Chip, custom, Dot, digitsRoom, Icon, Mark, type MarkProps, RecordMark } from "./marks";
+import { BarFold, Menu, type MenuEntry, type MenuItem, MenuTab } from "./menu";
 import type { NavDrop } from "./nav-drop";
 import type { NavFace } from "./nav-face";
 import type { NavTreeGroup } from "./nav-tree";
@@ -38,6 +39,7 @@ import { useOverlayMessages } from "./overlay-messages";
 import { PaneFloatContext, type StatusSelection } from "./pane-float";
 import { safeProps } from "./safe-props";
 import { useStatusToolbar } from "./status-toolbar";
+import { useStepsMessages } from "./steps-messages";
 import type { Action, FourActions, OnNavigate, Person, Status, TwoActions } from "./types";
 
 // Layer 2: components made only of the primitives. They exist where a form must be the same everywhere.
@@ -257,7 +259,9 @@ const NavEnd = (props: { item: NavItem; hintId?: string }) => {
         </Show>
       </Show>
       <Show when={props.item.count !== undefined}>
-        <span class="k2-ni-count">{countIn(props.item.count ?? "", locale())}</span>
+        <span class="k2-ni-count" style={digitsRoom(countIn(props.item.count ?? "", locale()))}>
+          {countIn(props.item.count ?? "", locale())}
+        </span>
       </Show>
       <Show when={props.item.hint}>
         {(hint) => (
@@ -517,7 +521,9 @@ const TabFace = (props: { tab: Tab }) => {
       <Show when={props.tab.icon}>{(name) => <Icon name={name()} />}</Show>
       {props.tab.label}
       <Show when={props.tab.count !== undefined}>
-        <span class="k2-tab-count">{countIn(props.tab.count ?? "", locale())}</span>
+        <span class="k2-tab-count" style={digitsRoom(countIn(props.tab.count ?? "", locale()))}>
+          {countIn(props.tab.count ?? "", locale())}
+        </span>
       </Show>
       <Show when={props.tab.endIcon}>
         {(name) => (
@@ -1202,8 +1208,11 @@ export const StatusRow = (incoming: StatusRowProps) => {
 // ── Notice ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 type NoticeBase = {
-  /** What it is: a note of a person, a summary by AI, something wrong, something waiting. */
-  tone: "note" | "ai" | "bad" | "warn";
+  /**
+   * What it is: a note of a person that asks for care (`note`, yellow), words to read that are no warning such as an
+   * internal note (`neutral`, grey), a summary by AI, something wrong, something waiting.
+   */
+  tone: "note" | "neutral" | "ai" | "bad" | "warn";
   /**
    * A symbol other than the one of the tone, such as a pin for a pinned note; `false` for none, such as an internal note
    * as a card (`inset`) whose title says what it is: its words then start at the notice's inner edge.
@@ -1254,7 +1263,7 @@ export type NoticeProps = NoticeBase &
     deeds?: FourActions;
   };
 
-const toneIcon = { note: "note", ai: "sparkles", bad: "alert-circle", warn: "alert-triangle" } as const;
+const toneIcon = { note: "note", neutral: "info-circle", ai: "sparkles", bad: "alert-circle", warn: "alert-triangle" } as const;
 
 let warnedDeedsBeside = false;
 
@@ -1483,17 +1492,38 @@ export type Step = {
   label: string;
   /** A quiet line under the step, such as a date or "10 von 18". */
   meta?: string;
+  /** Makes `meta` a link, such as a document number that opens the document ("AB-2611-00004"). */
+  href?: string;
+  /** Opens `href` in place, where the app does that. */
+  onNavigate?: OnNavigate;
 } & (
-  | { state: "done" | "now" | "next"; reason?: never }
   | {
-      /** Late or overdue: an amber warning instead of a completion tick. */
-      state: "late";
-      /** Why it is late, in words, such as "14 days overdue". Visible and read by assistive technology. */
+      /**
+       * Done (grey with a tick), the one running now (a blue ring), still to come (empty), or partly done (half
+       * filled, such as a part payment: say how much in `meta`, "312,00 von 412,00 €").
+       */
+      state: "done" | "now" | "next" | "partial";
+      reason?: never;
+    }
+  | {
+      /**
+       * Late or overdue: an amber warning instead of a completion tick. Ended: the way stopped here and goes no
+       * further, such as a cancelled or refused delivery (a dark ring with a square); leave out the steps it never
+       * reaches.
+       */
+      state: "late" | "ended";
+      /**
+       * In words: why it is late, such as "14 days overdue", or how it ended and by whom, such as "Storniert von der
+       * Kundin am 2. Sep.". Visible and read by assistive technology.
+       */
       reason: string;
     }
 );
 
-/** A way of a few steps: done grey, running blue, next empty, and late amber with its reason in words. */
+/**
+ * A way of a few steps: done grey, running blue, next empty, partly done half filled, late amber and ended dark, both
+ * with their reason in words.
+ */
 export type StepsProps = {
   /** The steps in their order. */
   items: readonly Step[];
@@ -1501,35 +1531,50 @@ export type StepsProps = {
   label: string;
 };
 
-export const Steps = (props: StepsProps) => (
-  <ol
-    class="k2-steps"
-    data-k2-part="Steps"
-    data-k2-figure=""
-    aria-label={props.label}
-    style={custom({ "--k2-steps": String(props.items.length) })}
-  >
-    <For each={props.items}>
-      {(step) => (
-        <li class="k2-step" data-state={step.state} aria-current={step.state === "now" ? "step" : undefined}>
-          <span class="k2-step-mark">
-            <Show when={step.state === "done"}>
-              <Icon name="check" />
+export const Steps = (props: StepsProps) => {
+  const t = useStepsMessages();
+  return (
+    <ol
+      class="k2-steps"
+      data-k2-part="Steps"
+      data-k2-figure=""
+      aria-label={props.label}
+      style={custom({ "--k2-steps": String(props.items.length) })}
+    >
+      <For each={props.items}>
+        {(step) => (
+          <li class="k2-step" data-state={step.state} aria-current={step.state === "now" ? "step" : undefined}>
+            {/* the state in words for assistive technology; the running step is aria-current as well */}
+            <span class="k2-step-mark" role="img" aria-label={t()[step.state]}>
+              <Show when={step.state === "done"}>
+                <Icon name="check" />
+              </Show>
+              <Show when={step.state === "late"}>
+                <Icon name="exclamation-mark" />
+              </Show>
+            </span>
+            <span class="k2-step-label">{step.label}</span>
+            <Show when={step.meta}>
+              {(meta) => (
+                <Dynamic
+                  component={linkOr(step.href, "span")}
+                  class={step.href === undefined ? "k2-t-meta" : "k2-t-meta k2-link"}
+                  href={step.href}
+                  onNavigate={step.onNavigate}
+                >
+                  {meta()}
+                </Dynamic>
+              )}
             </Show>
-            <Show when={step.state === "late"}>
-              <Icon name="exclamation-mark" />
+            <Show when={step.state === "late" || step.state === "ended" ? step.reason : undefined}>
+              {(reason) => <span class="k2-t-meta">{reason()}</span>}
             </Show>
-          </span>
-          <span class="k2-step-label">{step.label}</span>
-          <Show when={step.meta}>
-            <span class="k2-t-meta">{step.meta}</span>
-          </Show>
-          <Show when={step.state === "late" ? step.reason : undefined}>{(reason) => <span class="k2-t-meta">{reason()}</span>}</Show>
-        </li>
-      )}
-    </For>
-  </ol>
-);
+          </li>
+        )}
+      </For>
+    </ol>
+  );
+};
 
 // ── RecordHead ───────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -1571,7 +1616,10 @@ export type RecordNote = {
 };
 
 export type RecordHeadProps = {
-  /** The name of the record, the page's heading. One line, cut with "…" where the head has no room. */
+  /**
+   * The name of the record, the page's heading. One line, cut with "…" where the head has no room; as a pane's `head`
+   * on the phone two lines, then "…". Its hint on hover says it whole.
+   */
   name: string;
   /**
    * As a pane's `head` (the record's own page): its deeds at the end of the name's line. Buttons with a symbol keep
@@ -1579,8 +1627,13 @@ export type RecordHeadProps = {
    */
   actions?: JSX.Element;
   /**
-   * As a pane's `head`: at most four facts under the name, each its label over its value, side by side without boxes
-   * or lines (two by two on the phone). What sums the record up; the rest stands in the page's `Facts`.
+   * As a pane's `head`: the facts that sum the record up (usually up to four) under the name, each its label over its
+   * value, side by side without boxes or lines; they fold to a second line where the room ends (each as wide as its
+   * words), on the phone two by two. Every value stands on the face line (24 px, centred): a word, a face (`Avatar`) and
+   * a control share it, so a face that comes and goes keeps its row's height. Every fact given shows; the rest of the record stands in the page's `Facts`. A head that scrolls
+   * away shows in its line the facts with a word or a number as far as they fit beside the name, whole, from the first.
+   * A fact that comes and goes while the page is open (who reads along) stays, with a quiet "–", where its row would
+   * move the content.
    */
   facts?: readonly RecordFact[];
   /** As a pane's `head`: the record's one problem, a line in the waiting tone under the facts. */
@@ -1644,7 +1697,7 @@ export type RecordHeadProps = {
 /**
  * The identity of a record. As a pane's `head` it is the record's own head (look rule 5, the tinted head of the open
  * object): on a tint of the app, its sign of 40 px, the name in 18/600 with one quiet line under it, the deeds at the
- * end, up to four facts (label over value), its one problem or note, and its tabs as the last line on the head's bottom edge.
+ * end, the facts that sum it up (label over value, usually up to four; more wrap), its one problem or note, and its tabs as the last line on the head's bottom edge.
  * In the start of a head `Bar` it is the identity in the bar's line: avatar or mark, name, kinds, identifiers.
  */
 export const RecordHead = (props: RecordHeadProps) => (useContext(InBarStart) ? <RecordLine {...props} /> : <RecordBlock {...props} />);
@@ -1677,6 +1730,57 @@ const RecordBlock = (props: RecordHeadProps) => {
 };
 
 /**
+ * The fold of a record's head row, its block's or its line's: the deeds that do not fit beside the whole name go into
+ * a "…" at the end, the last first, as a bar's do (bar-fold.ts); an icon-only `Menu` among the deeds takes them as its
+ * first section. Only then does the name shorten.
+ */
+const useHeadFold = (parts: FoldParts, deeds: () => JSX.Element) => {
+  const [folded, setFolded] = createSignal<readonly MenuItem[]>([]);
+  const [host, setHost] = createSignal<HTMLElement>();
+  let row: HTMLElement | undefined;
+  let watch: Fold | undefined;
+  // menus that offered themselves before the row was watched (children mount first)
+  const waiting = new Map<HTMLElement, () => void>();
+  const offer = (trigger: HTMLElement) => {
+    if (watch) return watch.offer(trigger);
+    waiting.set(trigger, () => {});
+    return () => {
+      waiting.get(trigger)?.();
+      waiting.delete(trigger);
+    };
+  };
+  // the server drew the row (hydration): its name keeps the height of that page (bar-fold.ts)
+  const served = sharedConfig.context !== undefined;
+  onMount(() => {
+    if (!row) return;
+    const fold = watchFold(row, (entries, menu) => batch(() => (setFolded(entries), setHost(menu))), parts, served);
+    watch = fold;
+    for (const trigger of waiting.keys()) waiting.set(trigger, fold.offer(trigger));
+    onCleanup(() => {
+      watch = undefined;
+      fold.stop();
+    });
+  });
+  return {
+    ref: (element: HTMLElement) => {
+      row = element;
+    },
+    // the deeds, made once, inside the fold's context
+    deeds: resolveChildren(() => <BarFold.Provider value={{ offer, host, entries: folded }}>{deeds()}</BarFold.Provider>),
+    // the row's own "…", where no menu of the deeds takes them
+    more: () => (
+      <Show when={folded().length > 0 && !host()}>
+        <span class="k2-bar-fold">
+          <BarFold.Provider value={undefined}>
+            <Menu items={folded()} />
+          </BarFold.Provider>
+        </span>
+      </Show>
+    ),
+  };
+};
+
+/**
  * The line of a head that has scrolled away: its sign, its name, its quiet line and the facts that fit, which repeat
  * the head and stay hidden from assistive technology, and the same deeds (its own copies of them; on
  * the phone their symbols), which are there to press and to reach while the line shows. Unseen it is `inert`, from
@@ -1686,8 +1790,12 @@ const RecordBlock = (props: RecordHeadProps) => {
  * says it (Valentin 03.12.).
  */
 const RecordHeadLine = (props: RecordHeadProps & { back?: Action }) => {
-  // its own copy of the deeds, made once (#5378)
-  const actions = resolveChildren(() => props.actions);
+  // its own copy of the deeds, made once (#5378), which fold as the block's do
+  const head = useHeadFold(
+    { start: ":scope > :is(.k2-av, .k2-mk, .k2-ohead-line-name)", end: ":scope > .k2-ohead-line-end" },
+    () => props.actions,
+  );
+  const actions = head.deeds;
   // its pane says when the head has scrolled away (pane-head-scroll.ts), loaded only for such a pane; a server page
   // that only attaches its workspace starts the same watch from there (attach.tsx)
   let line: HTMLDivElement | undefined;
@@ -1705,7 +1813,14 @@ const RecordHeadLine = (props: RecordHeadProps & { back?: Action }) => {
     });
   });
   return (
-    <div ref={line} class="k2-ohead-line" inert>
+    <div
+      ref={(element) => {
+        line = element;
+        head.ref(element);
+      }}
+      class="k2-ohead-line"
+      inert
+    >
       <Show when={props.back}>
         {(back) => (
           <span class="k2-ohead-line-back">
@@ -1722,7 +1837,7 @@ const RecordHeadLine = (props: RecordHeadProps & { back?: Action }) => {
         <Show when={props.meta}>
           <span class="k2-ohead-line-fact k2-ohead-line-meta">{props.meta}</span>
         </Show>
-        <For each={props.facts?.slice(0, 4).filter((fact) => typeof fact.value === "string" || typeof fact.value === "number")}>
+        <For each={props.facts?.filter((fact) => typeof fact.value === "string" || typeof fact.value === "number")}>
           {(fact) => (
             <span class="k2-ohead-line-fact">
               <Show when={fact.status} fallback={<span class="k2-ohead-line-label">{fact.label}</span>}>
@@ -1734,7 +1849,10 @@ const RecordHeadLine = (props: RecordHeadProps & { back?: Action }) => {
         </For>
       </span>
       <Show when={actions()}>
-        <span class="k2-ohead-line-end k2-ohead-end">{actions()}</span>
+        <span class="k2-ohead-line-end k2-ohead-end">
+          {actions()}
+          {head.more()}
+        </span>
       </Show>
     </div>
   );
@@ -1747,27 +1865,40 @@ const RecordHeadLine = (props: RecordHeadProps & { back?: Action }) => {
 const RecordHeadBlock = (
   props: Omit<RecordHeadProps, "problem" | "tabs"> & { made: { problem: () => JSX.Element; tabs: () => JSX.Element }; tabsAfter: boolean },
 ) => {
-  // its own deeds, made once (#5378)
-  const actions = resolveChildren(() => props.actions);
+  // its own deeds, made once (#5378); where they do not fit beside the whole name, they fold into "…"
+  const head = useHeadFold(
+    {
+      start: ":scope > :is(.k2-av, .k2-mk, .k2-ohead-name, .k2-chip)",
+      end: ":scope > .k2-ohead-end",
+      name: ":scope > .k2-ohead-name > .k2-record-title",
+    },
+    () => props.actions,
+  );
+  const actions = head.deeds;
   return (
     <header class="k2-ohead" data-k2-part="RecordHead" data-sign={props.avatar || props.mark ? "" : undefined}>
-      <div class="k2-ohead-top">
+      <div ref={head.ref} class="k2-ohead-top">
         <Show when={props.avatar}>{(person) => <Avatar {...person()} decorative />}</Show>
         <Show when={props.mark}>{(mark) => <RecordMark {...mark()} />}</Show>
         <div class="k2-ohead-name">
-          <h1 class="k2-record-title">{props.name}</h1>
+          <h1 class="k2-record-title" title={props.name}>
+            {props.name}
+          </h1>
           <Show when={props.meta}>
             <span class="k2-ohead-meta">{props.meta}</span>
           </Show>
         </div>
         <For each={props.kinds}>{(kind) => <Chip>{kind}</Chip>}</For>
         <Show when={actions()}>
-          <div class="k2-ohead-end">{actions()}</div>
+          <div class="k2-ohead-end">
+            {actions()}
+            {head.more()}
+          </div>
         </Show>
       </div>
       <Show when={props.facts?.length}>
         <dl class="k2-ohead-facts">
-          <For each={props.facts?.slice(0, 4)}>
+          <For each={props.facts}>
             {(fact) => (
               <div class="k2-ohead-fact" data-wide-only={fact.wideOnly ? "" : undefined}>
                 <dt>{fact.label}</dt>

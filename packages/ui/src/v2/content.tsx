@@ -106,6 +106,22 @@ export const Text = (props: TextProps) => (
   </Dynamic>
 );
 
+/**
+ * A hit of a search inside words, such as the letters of a row's title that match what was searched: a quiet tint
+ * of the app's colour behind them, the words keep their ink, weight and place. The app knows where its hits are and
+ * puts each one in a `Hit`, as `<Row lines={[<>Holz<Hit>werk</Hit> Brandt</>]} />`.
+ */
+export type HitProps = {
+  /** The words that match, such as "werk" of "Holzwerk". */
+  children: JSX.Element;
+};
+
+export const Hit = (props: HitProps) => (
+  <mark class="k2-hit" data-k2-part="Hit">
+    {props.children}
+  </mark>
+);
+
 /** The links reading text may carry; any other target shows as text. */
 const proseLinks = ["https:", "http:", "mailto:"] as const;
 
@@ -878,7 +894,7 @@ export type Column<T> = {
   title: string;
   /** What a cell shows: one line, or two lines named as such. Receives the app's current row object. */
   cell: (row: T) => CellValue;
-  /** Numbers and amounts stand at the end. */
+  /** Numbers and amounts stand at the end, in tabular figures that line up; other columns keep proportional ones. */
   align?: "start" | "end";
   /**
    * The cell leads with the thing's mark: a base's symbol in 24 px, a file's thumbnail or type in 32 (with them every

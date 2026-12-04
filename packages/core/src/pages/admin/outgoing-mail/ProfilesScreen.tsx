@@ -1,6 +1,7 @@
 import type { AdminMailProfile } from "@k2b/cloud/contracts";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { navigateTo } from "@k2b/ssr/nav";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Bar, Button, Chip, Dialog, Field, Input, Menu, type NavProps, Notice, Pane, StatusRow, Table, Text, useToast } from "@k2b/ui/v2";
@@ -80,7 +81,7 @@ const TestDialog = (props: { profile: AdminMailProfile | null; onClose: () => vo
           disabled={sending()}
           onInput={setRecipient}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.isComposing) void send();
+            if (event.key === "Enter" && !isComposingKey(event)) void send();
           }}
         />
       </Field>

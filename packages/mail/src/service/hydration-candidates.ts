@@ -1,9 +1,31 @@
 import type { sql } from "@k2b/cloud";
+import { toPgUuidArray } from "@k2b/cloud/services/postgres";
 import { ENVELOPE_BATCH_SIZE } from "./connectors/contract";
 
 /** Keep Postgres microseconds; converting the date to a JavaScript Date would lose progress. */
 export type HydrationPosition = { date: string; id: string };
-export type HydrationProbe = { retry: boolean; after?: HydrationPosition };
+export type HydrationCursor = { retry: boolean; after?: HydrationPosition };
+export type HydrationProbe = HydrationCursor & {
+  /** A genuine request starts a separate fresh pass without rewinding the deep scan. */
+  arrivals?: { after?: HydrationPosition };
+  /** After an arrival delivery the deep scan gets a turn, even if another request arrives. */
+  deepNext?: true;
+};
+
+export const hydrationProbeTurn = (probe: HydrationProbe): { cursor: HydrationCursor; arrivals: boolean } =>
+  probe.arrivals && !probe.deepNext
+    ? { cursor: { retry: false, ...probe.arrivals }, arrivals: true }
+    : { cursor: { retry: probe.retry, ...(probe.after ? { after: probe.after } : {}) }, arrivals: false };
+
+export const advanceHydrationProbe = (probe: HydrationProbe, cursor: HydrationCursor, arrivals: boolean): HydrationProbe =>
+  arrivals
+    ? {
+        retry: probe.retry,
+        ...(probe.after ? { after: probe.after } : {}),
+        arrivals: cursor.after ? { after: cursor.after } : {},
+        deepNext: true,
+      }
+    : { ...cursor, ...(probe.arrivals ? { arrivals: probe.arrivals } : {}) };
 export type HydrationCandidate = {
   id: string;
   hydration_attempt: number;
@@ -23,7 +45,7 @@ export const HYDRATION_PROBE_SIZE = ENVELOPE_BATCH_SIZE;
  * unreadable rows as progress: they never mean that the mailbox has no readable bodies left.
  * Separate equal-date and older-date seeks match the index's mixed date DESC / id ASC order.
  */
-export const hydrationCandidatesQuery = (db: typeof sql, mailboxId: string, probe: HydrationProbe) => {
+export const hydrationCandidatesQuery = (db: typeof sql, mailboxId: string, probe: HydrationCursor) => {
   const statuses = [db`'envelope'`, db`'headers'`, db`'body'`, db`'failed'`];
   const pending = (status: (typeof statuses)[number], position: "first" | "same" | "older") => db`
     SELECT mc.id, mc.mailbox_id, mc.hydration_attempt, mc.internal_date
@@ -80,3 +102,57 @@ export const hydrationCandidatesQuery = (db: typeof sql, mailboxId: string, prob
 };
 
 export const hydrationPosition = (row: HydrationCandidate): HydrationPosition => ({ date: row.cursor_date, id: row.id });
+
+/** Direct requests include their target without sorting or filtering an entire folder. */
+export const imapHydrationCandidatesQuery = (
+  db: typeof sql,
+  params: {
+    mailboxId: string;
+    folderId: string;
+    bindingId: string;
+    targetId: string;
+    takesRetries: boolean;
+    candidateIds?: string[];
+  },
+) => {
+  const columns = db`mc.id, mc.hydration_status, mc.hydration_attempt, mc.hydration_claimed_at, mc.internal_date`;
+  const statuses = [db`'envelope'`, db`'headers'`, db`'body'`, db`'failed'`];
+  const pending = params.candidateIds
+    ? db`SELECT ${columns} FROM mail.message_contents mc
+        WHERE mc.mailbox_id = ${params.mailboxId}::uuid AND mc.id = ANY(${toPgUuidArray(params.candidateIds)}::uuid[])`
+    : db`SELECT prefix.* FROM (
+        ${statuses
+          .map(
+            (status) => db`(
+          SELECT ${columns} FROM mail.message_contents mc
+          WHERE mc.mailbox_id = ${params.mailboxId}::uuid AND mc.hydration_status = ${status}
+            AND (mc.hydration_status IN ('envelope', 'headers', 'body') OR (mc.hydration_status = 'failed' AND mc.hydration_attempt < 5))
+          ORDER BY mc.internal_date DESC, mc.id LIMIT ${HYDRATION_BATCH_SIZE}
+        )`,
+          )
+          .reduce((left, right) => db`${left} UNION ALL ${right}`)}
+      ) prefix ORDER BY prefix.internal_date DESC, prefix.id LIMIT ${HYDRATION_BATCH_SIZE}`;
+  return db<{ id: string; uid: string | number; uid_validity: string | number }[]>`
+    WITH pending AS MATERIALIZED (${pending}), candidates AS (
+      SELECT * FROM pending
+      ${
+        params.candidateIds
+          ? db``
+          : db`UNION
+        SELECT ${columns} FROM mail.message_contents mc
+        WHERE mc.id = ${params.targetId}::uuid AND mc.mailbox_id = ${params.mailboxId}::uuid`
+      }
+    )
+    SELECT mc.id, rmr.uid, rmr.uid_validity
+    FROM candidates mc
+    JOIN mail.remote_message_refs rmr ON rmr.message_id = mc.id
+      AND rmr.folder_id = ${params.folderId}::uuid AND rmr.stale_at IS NULL
+    JOIN mail.binding_folder_refs bfr ON bfr.folder_id = rmr.folder_id
+      AND bfr.binding_id = ${params.bindingId}::uuid AND bfr.uid_validity = rmr.uid_validity
+    WHERE mc.hydration_status <> 'complete' AND mc.hydration_attempt < 5
+      AND (mc.hydration_status <> 'hydrating' OR mc.hydration_claimed_at < now() - interval '15 minutes')
+      AND (mc.hydration_attempt = 0 OR ${params.takesRetries})
+    ORDER BY (mc.id = ${params.targetId}::uuid) DESC, mc.hydration_attempt > 0, mc.internal_date DESC, mc.id DESC
+    LIMIT ${HYDRATION_BATCH_SIZE}
+  `;
+};

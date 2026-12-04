@@ -42,11 +42,14 @@ import { deleteAbandonedDraftAttachmentUploads } from "./draft-uploads";
 import { resolveMailExecution } from "./execution";
 import { isAllMailFolder, isInboxFolder, isSentFolder, isTrashOrJunkFolder } from "./follow-up-scope";
 import {
+  advanceHydrationProbe,
   HYDRATION_BATCH_SIZE,
   HYDRATION_PROBE_SIZE,
   type HydrationProbe,
   hydrationCandidatesQuery,
   hydrationPosition,
+  hydrationProbeTurn,
+  imapHydrationCandidatesQuery,
 } from "./hydration-candidates";
 import {
   beginMailboxHydration,
@@ -3457,65 +3460,72 @@ const stopJmapBatch = async (
 };
 
 /**
- * The pending bodies one JMAP batch takes, with the Email ID of one readable reference each.
- * Each hydration status costs one probe along
- * `message_contents_hydration_queue_idx` (its status predicate repeated), newest first and at most
- * `limit` long. A readable prefix costs about one batch; unreadable bodies before it must also
- * be inspected, so that case can read the entire pending backlog. The target message joins on
- * its own. Over that small set: the target first, fresh bodies before ones already tried,
- * newest first. Bodies already tried come only with `takesRetries`. Only folders the active
- * binding can read count, and a message in several folders appears once.
+ * Fill a JMAP source batch from the mailbox discovery window, never from an unbounded rights
+ * search. A direct body request has no saved window: take one batch-sized prefix per status
+ * before checking attempts and readability, and include the requested body independently.
+ * Older readable bodies remain reachable through the shared durable discovery cursor.
  */
 export const jmapHydrationCandidatesQuery = (
   db: typeof sql,
-  params: { mailboxId: string; remoteResourceId: string; bindingId: string; targetId: string; takesRetries: boolean; limit: number },
+  params: {
+    mailboxId: string;
+    remoteResourceId: string;
+    bindingId: string;
+    targetId: string;
+    takesRetries: boolean;
+    limit: number;
+    candidateIds?: string[];
+  },
 ) => {
-  const readableRef = () => db`
-    SELECT rmr.remote_id AS email_id
-    FROM mail.remote_message_refs rmr
-    JOIN mail.folders f
-      ON f.id = rmr.folder_id
-     AND f.remote_resource_id = ${params.remoteResourceId}::uuid
-     AND f.selected_for_sync = true
-     AND f.discovery_state = 'active'
-     AND f.sync_status <> 'excluded'
-    JOIN mail.binding_folder_refs bfr
-      ON bfr.folder_id = rmr.folder_id
-     AND bfr.binding_id = ${params.bindingId}::uuid
-     AND bfr.remote_folder_id IS NOT NULL
-     AND 'read' = ANY(bfr.effective_rights)
-    WHERE rmr.message_id = mc.id AND rmr.stale_at IS NULL AND rmr.remote_id IS NOT NULL
-    ORDER BY rmr.remote_id
-    LIMIT 1
-  `;
+  const columns = db`mc.id, mc.size_bytes, mc.hydration_attempt, mc.internal_date, mc.hydration_status`;
+  const statuses = [db`'envelope'`, db`'headers'`, db`'body'`, db`'failed'`];
+  const pending = params.candidateIds
+    ? db`SELECT ${columns} FROM mail.message_contents mc
+        WHERE mc.mailbox_id = ${params.mailboxId}::uuid AND mc.id = ANY(${toPgUuidArray(params.candidateIds)}::uuid[])`
+    : db`
+        SELECT prefix.* FROM (
+          ${statuses
+            .map(
+              (status) => db`(
+            SELECT ${columns} FROM mail.message_contents mc
+            WHERE mc.mailbox_id = ${params.mailboxId}::uuid
+              AND mc.hydration_status = ${status}
+              AND (mc.hydration_status IN ('envelope', 'headers', 'body') OR (mc.hydration_status = 'failed' AND mc.hydration_attempt < 5))
+            ORDER BY mc.internal_date DESC, mc.id LIMIT ${HYDRATION_BATCH_SIZE}
+          )`,
+            )
+            .reduce((left, right) => db`${left} UNION ALL ${right}`)}
+        ) prefix
+        ORDER BY prefix.internal_date DESC, prefix.id LIMIT ${HYDRATION_BATCH_SIZE}
+      `;
   return db<{ id: string; email_id: string; size_bytes: string | number }[]>`
-    SELECT candidate.id, candidate.email_id, candidate.size_bytes
-    FROM (
-      SELECT probe.id, probe.email_id, probe.size_bytes, probe.hydration_attempt, probe.internal_date
-      FROM unnest(ARRAY['envelope', 'headers', 'body', 'failed']::text[]) AS status(value)
-      CROSS JOIN LATERAL (
-        SELECT mc.id, ref.email_id, mc.size_bytes, mc.hydration_attempt, mc.internal_date
-        FROM mail.message_contents mc
-        CROSS JOIN LATERAL (${readableRef()}) ref
-        WHERE mc.mailbox_id = ${params.mailboxId}::uuid
-          AND mc.hydration_status = status.value
-          AND (mc.hydration_status IN ('envelope', 'headers', 'body') OR (mc.hydration_status = 'failed' AND mc.hydration_attempt < 5))
-          AND mc.hydration_attempt < 5
-          AND (mc.hydration_attempt = 0 OR ${params.takesRetries})
-        ORDER BY mc.internal_date DESC, mc.id
-        LIMIT ${params.limit}
-      ) probe
+    WITH pending AS MATERIALIZED (${pending}), candidates AS (
+      SELECT id, size_bytes, hydration_attempt, internal_date FROM pending
+      WHERE hydration_status IN ('envelope', 'headers', 'body', 'failed')
+        AND hydration_attempt < 5 AND (hydration_attempt = 0 OR ${params.takesRetries})
       UNION
-      SELECT mc.id, ref.email_id, mc.size_bytes, mc.hydration_attempt, mc.internal_date
+      SELECT mc.id, mc.size_bytes, mc.hydration_attempt, mc.internal_date
       FROM mail.message_contents mc
-      CROSS JOIN LATERAL (${readableRef()}) ref
       WHERE mc.id = ${params.targetId}::uuid
         AND mc.mailbox_id = ${params.mailboxId}::uuid
-        AND mc.hydration_status <> 'complete'
-        AND mc.hydration_attempt < 5
+        AND mc.hydration_status <> 'complete' AND mc.hydration_attempt < 5
         AND (mc.hydration_status <> 'hydrating' OR mc.hydration_claimed_at < now() - interval '15 minutes')
-    ) candidate
-    ORDER BY (candidate.id = ${params.targetId}::uuid) DESC, candidate.hydration_attempt > 0, candidate.internal_date DESC, candidate.id DESC
+    )
+    SELECT mc.id, ref.email_id, mc.size_bytes
+    FROM candidates mc
+    CROSS JOIN LATERAL (
+      SELECT rmr.remote_id AS email_id
+      FROM mail.remote_message_refs rmr
+      JOIN mail.folders f ON f.id = rmr.folder_id
+        AND f.remote_resource_id = ${params.remoteResourceId}::uuid
+        AND f.selected_for_sync = true AND f.discovery_state = 'active' AND f.sync_status <> 'excluded'
+      JOIN mail.binding_folder_refs bfr ON bfr.folder_id = rmr.folder_id
+        AND bfr.binding_id = ${params.bindingId}::uuid
+        AND bfr.remote_folder_id IS NOT NULL AND 'read' = ANY(bfr.effective_rights)
+      WHERE rmr.message_id = mc.id AND rmr.stale_at IS NULL AND rmr.remote_id IS NOT NULL
+      ORDER BY rmr.remote_id LIMIT 1
+    ) ref
+    ORDER BY (mc.id = ${params.targetId}::uuid) DESC, mc.hydration_attempt > 0, mc.internal_date DESC, mc.id DESC
     LIMIT ${params.limit}
   `;
 };
@@ -3531,6 +3541,7 @@ export const jmapHydrationCandidatesQuery = (
 const hydrateJmapSourceBatch = async (params: {
   input: HydrationInput;
   message: HydrationTarget;
+  candidateIds?: string[];
   turn: Parameters<typeof providerLeaseWaitedFor>[0];
   signal: AbortSignal;
   assertJobLeaseActive: () => Promise<void>;
@@ -3570,6 +3581,7 @@ const hydrateJmapSourceBatch = async (params: {
     remoteResourceId: message.remote_resource_id,
     bindingId: access.bindingId,
     targetId: message.id,
+    candidateIds: params.candidateIds,
     // A mailbox job's batch led by a fresh body takes only fresh ones, as for IMAP.
     takesRetries: "messageId" in params.input || message.hydration_attempt > 0,
     limit: HYDRATION_BATCH_SIZE,
@@ -3702,6 +3714,11 @@ export const hydrateMessageBatch = async (
     },
     work: async (assertJobLeaseActive, jobSignal) => {
       let probe: HydrationProbe = "mailboxId" in ctx.input ? (ctx.input.probe ?? { retry: false }) : { retry: false };
+      let { cursor, arrivals } = hydrationProbeTurn(probe);
+      // An initial fresh pass is also an arrival turn. Saved deep progress must never
+      // consume the foreground request reserved for the next arrival batch.
+      let foregroundTurn = arrivals || ("mailboxId" in ctx.input && ctx.input.probe === undefined);
+      let foregroundConsumed = false;
       let window: Awaited<ReturnType<typeof hydrationCandidatesQuery>> = [];
       if ("mailboxId" in ctx.input) {
         // Scan at most one existing reconciliation window (5,000 rows) per delivery, in
@@ -3711,22 +3728,52 @@ export const hydrateMessageBatch = async (
         let reservedRows = 0;
         while (reservedRows < RECONCILE_WINDOW_SIZE && performance.now() < deadline) {
           jobSignal.throwIfAborted();
-          window = await hydrationCandidatesQuery(sql, ctx.input.mailboxId, probe);
+          // A retry-led batch ends its retry pass, preserving the earlier one-batch policy.
+          // Pending arrivals still get their fresh pass, without retrying the batch's
+          // remaining bodies again immediately on the next deep turn.
+          if (cursor.retry && ctx.input.retryBodies === false) {
+            // This policy ended the pass, rather than proving the backlog empty.
+            if (!probe.arrivals) return { hydrated: false };
+            probe = { ...cursor, arrivals: probe.arrivals };
+            ({ cursor, arrivals } = hydrationProbeTurn(probe));
+            foregroundTurn = true;
+          }
+          window = await hydrationCandidatesQuery(sql, ctx.input.mailboxId, cursor);
           // Reserve the entire window, including a short window at the fresh/retry boundary.
           reservedRows += HYDRATION_PROBE_SIZE;
           if (window.some((row) => row.folder_id !== null && row.remote_resource_id !== null)) break;
           const last = window.at(-1);
-          if (last) probe = { ...probe, after: hydrationPosition(last) };
+          if (last) cursor = { ...cursor, after: hydrationPosition(last) };
           // A short window also proves exhaustion, without a separate empty query.
           if (window.length < HYDRATION_PROBE_SIZE) {
-            if (!probe.retry && ctx.input.retryBodies !== false) {
-              probe = { retry: true };
-            } else return { hydrated: false, ...(probe.retry ? { empty: true } : {}) };
+            foregroundConsumed ||= foregroundTurn;
+            if (arrivals) {
+              // This new-arrival pass is covered; continue the saved deep scan within the same budget.
+              probe = { retry: probe.retry, ...(probe.after ? { after: probe.after } : {}) };
+              ({ cursor, arrivals } = hydrationProbeTurn(probe));
+              foregroundTurn = false;
+            } else if (!cursor.retry && ctx.input.retryBodies !== false) {
+              cursor = { retry: true };
+              foregroundTurn = false;
+            } else if (probe.arrivals) {
+              // Keep the exhausted deep boundary while checking arrivals, so their fresh
+              // pass cannot start the same deep retry scan from the top again.
+              probe = { ...cursor, arrivals: probe.arrivals };
+              ({ cursor, arrivals } = hydrationProbeTurn(probe));
+              foregroundTurn = true;
+            } else return { hydrated: false, ...(cursor.retry ? { empty: true } : {}) };
           }
           window = [];
         }
         if (window.length === 0) {
-          ctx.resubmit({ delayMs: 0, input: { ...ctx.input, probe } });
+          ctx.resubmit({
+            delayMs: 0,
+            input: {
+              ...ctx.input,
+              foregroundBodies: foregroundConsumed ? false : ctx.input.foregroundBodies,
+              probe: advanceHydrationProbe(probe, cursor, arrivals),
+            },
+          });
           return { hydrated: false };
         }
       }
@@ -3773,7 +3820,11 @@ export const hydrateMessageBatch = async (
         resource: message.remote_resource_id,
         waiter: `hydrate:${hydrationJobKey(ctx.input)}`,
         priority:
-          "messageId" in ctx.input ? "command" : ctx.input.foregroundBodies && message.hydration_attempt === 0 ? "sync" : "background",
+          "messageId" in ctx.input
+            ? "command"
+            : foregroundTurn && !foregroundConsumed && ctx.input.foregroundBodies && message.hydration_attempt === 0
+              ? "sync"
+              : "background",
         ttlMs: SYNC_LEASE_MS,
         ages: "mailboxId" in ctx.input,
       });
@@ -3798,6 +3849,7 @@ export const hydrateMessageBatch = async (
               return hydrateJmapSourceBatch({
                 input: ctx.input,
                 message,
+                candidateIds: "mailboxId" in ctx.input ? window.map((row) => row.id) : undefined,
                 turn,
                 signal,
                 assertJobLeaseActive,
@@ -3830,29 +3882,15 @@ export const hydrateMessageBatch = async (
             // A mailbox job's batch led by a fresh body takes only fresh ones, so a body that was
             // already tried is retried only by a batch that starts from it, after every fresh one.
             const takesRetries = "messageId" in ctx.input || message.hydration_attempt > 0;
-            const candidates = await sql<{ id: string; uid: string | number; uid_validity: string | number }[]>`
-        SELECT mc.id, rmr.uid, rmr.uid_validity
-        FROM mail.message_contents mc
-        JOIN mail.remote_message_refs rmr
-          ON rmr.message_id = mc.id
-         AND rmr.folder_id = ${message.folder_id}::uuid
-         AND rmr.stale_at IS NULL
-        JOIN mail.binding_folder_refs bfr
-          ON bfr.folder_id = rmr.folder_id
-         AND bfr.binding_id = ${execution.data.bindingId}::uuid
-         AND bfr.uid_validity = rmr.uid_validity
-        WHERE mc.mailbox_id = ${message.mailbox_id}::uuid
-          AND mc.hydration_status <> 'complete'
-          AND mc.hydration_attempt < 5
-          AND (
-            mc.hydration_status <> 'hydrating'
-            OR mc.hydration_claimed_at < now() - interval '15 minutes'
-          )
-          AND (mc.hydration_attempt = 0 OR ${takesRetries})
-          ${"messageId" in ctx.input ? sql`` : sql`AND mc.id = ANY(${toPgUuidArray(window.filter((row) => row.folder_id === message.folder_id).map((row) => row.id))}::uuid[])`}
-        ORDER BY (mc.id = ${message.id}::uuid) DESC, mc.hydration_attempt > 0, mc.internal_date DESC, mc.id DESC
-        LIMIT ${HYDRATION_BATCH_SIZE}
-      `;
+            const candidates = await imapHydrationCandidatesQuery(sql, {
+              mailboxId: message.mailbox_id,
+              folderId: message.folder_id,
+              bindingId: execution.data.bindingId,
+              targetId: message.id,
+              takesRetries,
+              candidateIds:
+                "mailboxId" in ctx.input ? window.filter((row) => row.folder_id === message.folder_id).map((row) => row.id) : undefined,
+            });
             if (candidates.length === 0) return { hydrated: false, settled: 0, stopped: false, missingFromUid: null, targetError: null };
 
             let hydrated = false;
@@ -3955,6 +3993,28 @@ export const hydrateMessageBatch = async (
         });
       } catch (error) {
         await recordProviderFailure(message.remote_resource_id, error);
+        const code = normalizeSyncErrorCode(error);
+        if (
+          "mailboxId" in ctx.input &&
+          !arrivals &&
+          probe.arrivals &&
+          code !== "SYNC_JOB_LEASE_LOST" &&
+          code !== "SYNC_LEASE_LOST" &&
+          code !== "MAILBOX_TRANSPORT_CHANGED"
+        ) {
+          // A failed deep batch must still hand off its pending arrivals once. Arrival
+          // failures keep the existing backoff. Lease-loss and transport-change errors
+          // do not forward this continuation; the worker handles their completion.
+          ctx.resubmit({
+            delayMs: 0,
+            input: {
+              ...ctx.input,
+              retryBodies: false,
+              foregroundBodies: foregroundConsumed ? false : ctx.input.foregroundBodies,
+              probe: advanceHydrationProbe(probe, cursor, false),
+            },
+          });
+        }
         throw error;
       } finally {
         const batchMs = performance.now() - batchStarted;
@@ -3978,17 +4038,25 @@ export const hydrateMessageBatch = async (
       // Folder reconciliation retires the references of messages the provider deleted.
       if (batch.missingFromUid !== null) await enqueueFolderReconciliation(message.folder_id, batch.missingFromUid);
       if (batch.targetError) throw batch.targetError;
-      // A batch that settled nothing and was not cut short must not requeue itself. A batch that
-      // ended early for a waiting folder sync or command requeues behind it. Bodies already tried
-      // wait for the next `mail:sync-due` tick instead of being retried back to back.
-      if ("mailboxId" in ctx.input && !probe.retry && candidate && (batch.settled > 0 || batch.stopped)) {
+      // A fresh or interrupted batch continues behind waiting provider work. An arrival batch
+      // returns to the saved deep scan even if its source was gone by the time it took the lease.
+      // A retry-led batch ends the retry pass; any pending arrival scan can still continue.
+      if (
+        "mailboxId" in ctx.input &&
+        candidate &&
+        (batch.settled > 0 || batch.stopped || arrivals || probe.arrivals) &&
+        (!cursor.retry || probe.arrivals)
+      ) {
+        // Arrival batches never consume the deep scan's retry intent. Alternating the two
+        // cursors bounds latency for new mail while guaranteeing progress through unreadable rows.
+        const nextProbe = advanceHydrationProbe(probe, { retry: cursor.retry, after: hydrationPosition(candidate) }, arrivals);
         ctx.resubmit({
           delayMs: 0,
           input: {
             ...ctx.input,
-            retryBodies: false,
-            foregroundBodies: false,
-            probe: { retry: false, after: hydrationPosition(candidate) },
+            retryBodies: arrivals ? ctx.input.retryBodies : false,
+            foregroundBodies: foregroundConsumed || foregroundTurn ? false : ctx.input.foregroundBodies,
+            probe: nextProbe,
           },
         });
       }

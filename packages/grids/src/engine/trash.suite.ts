@@ -4,8 +4,8 @@ import { GridsBase, importBase } from "./base";
 import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
 import type { BaseSchema } from "./model";
 import { tablePage } from "./page";
-import { applySchema, previewSchema } from "./schema-change";
-import type { Host } from "./store";
+import { applySchema, previewSchema, retire } from "./schema-change";
+import { GridsDbError, type Host } from "./store";
 
 const schema: BaseSchema = {
   version: 1,
@@ -24,6 +24,23 @@ export function trashSuite(host: Host) {
   describe(`draft trash on ${host.kind}`, () => {
     let n = 0;
     const fresh = () => GridsBase.create(host, `trash${n++}`, schema, frozenClock());
+
+    test("markTrashed refuses invalid UUIDs and retired generations without leaving a trash marker", async () => {
+      const base = await fresh();
+      const invalid = await base.markTrashed(anna, "not-a-uuid").catch((error: unknown) => error);
+      expect(invalid).toBeInstanceOf(GridsDbError);
+      expect(invalid).toMatchObject({ code: "trash", message: "invalid base deletion identity" });
+      expect(await base.store.query("SELECT value FROM grids_meta WHERE key = 'trashed'")).toEqual([]);
+      const id = await base.insert(anna, "parent", { title: "Still writable" });
+      const before = await base.get("parent", id);
+      await retire(base.store, "trash_retired_generation");
+      const retired = await base.markTrashed(ben, "11111111-1111-4111-8111-111111111111").catch((error: unknown) => error);
+      expect(retired).toBeInstanceOf(GridsDbError);
+      expect(retired).toMatchObject({ code: "restoring" });
+      expect(await base.store.query("SELECT value FROM grids_meta WHERE key = 'trashed'")).toEqual([]);
+      expect(await base.store.query("SELECT actor, now FROM grids_context")).toEqual([{ actor: null, now: null }]);
+      expect(await base.get("parent", id)).toEqual(before);
+    });
 
     test("trash file references survive import and preview upgrade independently of audit images", async () => {
       const base = await GridsBase.create(

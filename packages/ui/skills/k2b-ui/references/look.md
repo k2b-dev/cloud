@@ -183,7 +183,11 @@ never a picture as decoration.
   meta.
 
 Red only for failure. A column of numbers stands right-aligned in tabular
-figures.
+figures (a `Table` column with `align: "end"`, a row's end, a total), so its
+digits line up. Everything else keeps proportional figures: names, numbers
+such as "K7M HGT 118", dates in a text column ("03.11.") and counts that
+stand alone (in the sidebar, tabs, section heads, reactions). With Onest a
+tabular "1" leaves a gap that reads as a space.
 
 ### 4. Rows keep one height
 
@@ -203,12 +207,13 @@ A row uses at most two type styles, a style being font, size and weight
 line). Colour works inside them: quiet for what recedes (units, meta),
 one state colour for what stands out. An accent is colour OR weight, never
 both: "2 beschädigt" is red in 400, not red in 500. Keep units the same
-size, only quiet. Numbers in a column (a table's cells, the time or amount
-at a row's end) use tabular figures, which are not a new style. A title, a
-sentence, a headline figure and a date in running text use the font's own
-proportional figures: a tabular "1" leaves a gap on both sides. Codes such
-as `B-05-1` and `EP-2023` use the row's font and size, in a table with
-tabular figures. Monospace is for reading or copying sign by sign, such as
+size, only quiet. Numbers in a column (a table's end column, the time or
+amount at a row's end) use tabular figures, which are not a new style. A
+title, a sentence, a headline figure, a date in running text or in a text
+column, and a count that stands alone use the font's own proportional
+figures: a tabular "1" leaves a gap on both sides. Codes such as `B-05-1`
+and `EP-2023` use the row's font and size, with proportional figures, also
+in a table. Monospace is for reading or copying sign by sign, such as
 a `Facts` value with `mono` and `copy`, not for another voice in a row.
 
 An amount in a table defaults to a plain right-aligned number in the row
@@ -517,7 +522,10 @@ wrap on the phone; the mark keeps its size and the joining line.
 20 × 20 px, round (`--k2-r-round`), with a 1.5 px n300 edge on the surface.
 A 1 px n300 line joins it to the next circle, at 9 px from the top,
 starting 20 px from the left. Done: n500 fill and edge, a white 12 px
-tick. Now: a 2 px blue edge and an 8 px blue centre.
+tick. Now: a 2 px blue edge and an 8 px blue centre. Partial: n500 edge,
+its left half n500, its right half the surface. Ended: a 2 px n600 edge
+and an 8 px n600 square (1 px corners), its reason in words under it.
+A meta with `href` is a link with the link underline.
 
 The label uses `--k2-t-row`, with 8 px top margin in addition to the gap;
 future labels are subtle, done and now use normal ink, now in 600.
@@ -567,7 +575,7 @@ fetch failed), the values today, the last fetch. The open source has its
 problem in its tinted head: "Liefert seit 10:40 keine Werte ·
 Zeitüberschreitung nach 15 s, 3 Abrufe in Folge · Alarm an Felix Thal und
 Lena Hartwig", and its latest fetches as a short table with times in
-the row font with tabular figures.
+the row font.
 
 ## When a part is missing
 

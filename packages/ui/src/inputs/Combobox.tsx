@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { createEffect, createMemo, createSignal, For, type JSX, on, Show } from "solid-js";
 import { createFieldMeta, Field, fieldControlAria } from "../internal/field";
 import { optionDescription } from "../internal/option-description";
@@ -131,7 +132,7 @@ export function Combobox(props: ComboboxProps): JSX.Element {
       event.preventDefault();
       if (!popover.open()) open();
       else focus(nextEnabledChoiceIndex(options(), focusedIndex(), event.key === "ArrowDown" ? 1 : -1));
-    } else if (event.key === "Enter" && popover.open()) {
+    } else if (event.key === "Enter" && popover.open() && !isComposingKey(event)) {
       // While the results are open, Enter belongs to them: it never submits an enclosing form, even with no option active.
       event.preventDefault();
       const option = options()[focusedIndex()];

@@ -143,10 +143,10 @@ place: [primitives](references/primitives.md).
 | 2–4 key numbers side by side | `Cells` with `Cells.Cell` | `record.tsx` |
 | a titled part of a page | `Section` (title, count, ≤ 2 actions, `more`) | `record.tsx` |
 | what belongs together (a delivery, a thread) | `Group`; `folded` when done | `record-groups.tsx` |
-| the way of a thing (arrived → … → paid) | `Steps` | `record-groups.tsx` |
+| the way of a thing (arrived → … → paid); done in part, ended with its reason, a step’s document as a link | `Steps` (`partial`, `ended`, `href`) | `record-groups.tsx` (state `ways`) |
 | the newest few on a first page | `Digest` | `record.tsx` |
 | labels with values | `Facts` (`inline` for one line) | `record.tsx` |
-| something wrong, waiting, a person's note, an AI summary | `Notice` with `tone` (`bad`, `warn`, `note`, `ai`) | `list-detail.tsx` |
+| something wrong, waiting, a person's note, an internal note, an AI summary | `Notice` with `tone` (`bad`, `warn`, `note`, `neutral`, `ai`) | `list-detail.tsx` |
 | one statement that stands out in a column (not a message) | `Band tone` with `Text` | – |
 | something that needs this person | `Row yours` or `Chip yours` | `record-groups.tsx` |
 | a form | `Field` / `Field.Row` with `Input`, `Select`, `DateInput`, `TimeInput`, `DateTimeInput`, `Check`, `Choice` | `form.tsx` |

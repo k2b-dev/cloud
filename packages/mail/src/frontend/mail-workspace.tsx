@@ -3382,6 +3382,7 @@ export function MailboxComposeWindows(props: MailboxWorkspaceProps & { controlle
             identities={mailbox.data.identities}
             dateConfig={props.dateConfig}
             canAdmin={mailbox.canAdmin()}
+            canCreateMessage={!mailbox.assignedOnly()}
             mailboxRecipientSuggestions={!mailbox.assignedOnly()}
             calendarIntegrationAvailable={props.calendarIntegrationAvailable}
             liveDictation={props.liveDictation ?? false}
