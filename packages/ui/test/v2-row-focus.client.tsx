@@ -14,6 +14,7 @@ declare global {
       | "phone-paging"
       | "unkeyed-virtual"
       | "unkeyed-paging"
+      | "moves"
       | "copies"
       | "copies-virtual"
       | "copies-paging";
@@ -137,6 +138,17 @@ const copies = (windowed?: "virtual" | "paging") => (
     ]}
   />
 );
+// A move that draws the rows anew as new objects and puts the focus back on the moved row's button in its own update,
+// after the change (as Venue's sections do).
+const [sections, setSections] = createSignal(["Anfang", "Mitte", "Ende"].map((name) => ({ name })));
+const moveDown = (name: string) => {
+  const names = sections().map((each) => each.name);
+  const at = names.indexOf(name);
+  if (at < 0 || at >= names.length - 1) return;
+  [names[at], names[at + 1]] = [names[at + 1] ?? name, name];
+  setSections(names.map((each) => ({ name: each })));
+  queueMicrotask(() => document.querySelector<HTMLElement>(`button[aria-label="Nach unten: ${name}"]`)?.focus());
+};
 // an icon button named by an element beside it (`aria-labelledby`), as a row's symbol deeds are
 const icon = (row: string, words: string, onClick?: () => void) => [
   <span id={`${row}-${words}`} hidden>
@@ -219,6 +231,23 @@ const scenes: Record<NonNullable<Window["__rowFocusScene"]>, () => JSX.Element> 
         </For>
       </List>
     </>
+  ),
+  moves: () => (
+    <List label="Abschnitte">
+      <For each={sections()}>
+        {(section) => (
+          <Row
+            lines={[section.name]}
+            href={`#${section.name}`}
+            end={
+              <button type="button" aria-label={`Nach unten: ${section.name}`} onClick={() => moveDown(section.name)}>
+                Nach unten
+              </button>
+            }
+          />
+        )}
+      </For>
+    </List>
   ),
   copies: () => copies(),
   "copies-virtual": () => copies("virtual"),

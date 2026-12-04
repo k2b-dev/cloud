@@ -216,7 +216,6 @@ Reorder by dragging. Until it ships, use the nearest part and write `// k2b-ui g
 - Open entries with `onClick` when they have an address.
 - Put `Failed` beside rows that stay; a `Notice` with a retry says that a refresh or the next page failed.
 - Shrink columns on the phone; `drop` them.
-- Move the focus yourself after a row is deleted; the list hands it to the neighbouring row.
 
 ## Next
 

@@ -69,8 +69,8 @@ export type RowFocusOptions<Mark> = {
  * the same slot (see `slotOf`), whatever its words say now; for a control the app drew, the one control of the same
  * element, role and accessible name (see `nameOf`), when the neighbour has exactly one. Else the focus goes to the row
  * itself: the row where it takes the focus, else the link or button that opens it, else the row, which takes the
- * focus for as long as it holds it. Nothing happens when the focus was elsewhere, or when it has already moved on (the app or an overlay put
- * it somewhere). The focus moves without scrolling: the neighbour stands where the row stood, and a list that holds or
+ * focus for as long as it holds it. Nothing happens when the focus was elsewhere, or when it has moved on by the end of
+ * the task that took the row (the app or an overlay put it somewhere, also in the app's own update after the change). The focus moves without scrolling: the neighbour stands where the row stood, and a list that holds or
  * brings back its place keeps it; a windowed list mounts the neighbour of its data first.
  *
  * `scope` is an element that outlives the rows (and, for a table that turns into its empty state, the table). Returns
@@ -128,22 +128,10 @@ export const keepRowFocus = <Mark = never>(scope: HTMLElement, options: RowFocus
     const named = name === undefined ? [] : ready.filter((each) => !slotOf(each, row) && nameOf(each) === name);
     return (named.length === 1 ? named[0] : undefined) ?? itself();
   };
-  const changed = () => {
-    const was = held;
-    if (!was) return;
-    // while the row stays, its neighbours and its place in the data are read again, so a later change finds them as
-    // they stood right before it
-    if (was.row.isConnected) {
-      // a control drawn again inside the row (new words, another language) is the one that holds the focus now
-      const active = document.activeElement;
-      const control = active instanceof HTMLElement && active !== was.row && was.row.contains(active) ? active : was.control;
-      const order = rows();
-      held = { ...was, control, order, place: placeOf(was.row, order), mark: options.data?.mark(was.row) };
-      return;
-    }
-    held = undefined;
+  let stopped = false;
+  const handOn = (was: Held) => {
     const active = document.activeElement;
-    if (active && active !== document.body && active.isConnected) return;
+    if (stopped || (active && active !== document.body && active.isConnected)) return;
     // null: no row is left
     let row = options.data && was.mark !== undefined ? options.data.neighbour(was.mark) : undefined;
     if (row === undefined) {
@@ -169,11 +157,30 @@ export const keepRowFocus = <Mark = never>(scope: HTMLElement, options: RowFocus
     place.focus({ preventScroll: true });
     if (row === null) announce(options.left());
   };
+  const changed = () => {
+    const was = held;
+    if (!was) return;
+    // while the row stays, its neighbours and its place in the data are read again, so a later change finds them as
+    // they stood right before it
+    if (was.row.isConnected) {
+      // a control drawn again inside the row (new words, another language) is the one that holds the focus now
+      const active = document.activeElement;
+      const control = active instanceof HTMLElement && active !== was.row && was.row.contains(active) ? active : was.control;
+      const order = rows();
+      held = { ...was, control, order, place: placeOf(was.row, order), mark: options.data?.mark(was.row) };
+      return;
+    }
+    held = undefined;
+    // The app may still put the focus back in its own update, as a list that draws its rows anew after a move does:
+    // the focus is handed on once this task is over, and only when it still lies on the page.
+    setTimeout(() => handOn(was));
+  };
   const watch = new MutationObserver(changed);
   watch.observe(scope, { childList: true, subtree: true });
   scope.addEventListener("focusin", arrived);
   scope.addEventListener("focusout", departed);
   return () => {
+    stopped = true;
     watch.disconnect();
     scope.removeEventListener("focusin", arrived);
     scope.removeEventListener("focusout", departed);

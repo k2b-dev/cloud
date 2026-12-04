@@ -43,7 +43,9 @@ const withPage = async (scene: Scene, run: (page: Page) => Promise<void>, width 
 
 /** Where the focus stands: the row it is in (its first words) and the control, or the list, table or empty state. */
 const focus = (page: Page) =>
-  page.evaluate(() => {
+  page.evaluate(async () => {
+    // the focus is handed on once the task that took the row is over
+    await new Promise((done) => setTimeout(done));
     const active = document.activeElement;
     if (!(active instanceof HTMLElement) || active === document.body) return "body";
     if (active.matches('.k2-list, table, [data-k2-part="Empty"]'))
@@ -261,6 +263,15 @@ test("symbol deeds named by aria-labelledby: the deed of the same name, and no d
     // "Video" → "Ton" [Bearbeiten]: not the other symbol, the row's link
     await page.keyboard.press("Enter");
     expect(await focus(page)).toBe("Ton · link");
+  });
+});
+
+test("a list that draws its rows anew and puts the focus back itself, after the change, keeps the app's choice", async () => {
+  await withPage("moves", async (page) => {
+    await deed(page, "Abschnitte", "Anfang", "Nach unten: Anfang").focus();
+    await page.keyboard.press("Enter");
+    expect(await focus(page)).toBe("Anfang · Nach unten");
+    await saidNothing(page);
   });
 });
 
