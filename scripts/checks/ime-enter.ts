@@ -12,7 +12,10 @@ import type { Finding, Rule } from "./rule";
  * - a function that compares a key with "Enter" reads no `isComposing` itself, because that alone misses Safari;
  * - a key handler on a text field (`input`, `textarea` or a v1/v2 text control) that compares a key with "Enter" calls
  *   `isComposingKey`. The handler is the attribute's own function or a function of the same file it names, and a
- *   function of the same file the handler calls.
+ *   function of the same file the handler calls; a name means the declaration of its own scope, as in the language.
+ *
+ * A key is compared with "Enter" by `key === "Enter"` (or `!==`, of `event.key`, `event.code` or a `key` taken from
+ * the event), a `case "Enter":` of a switch on a key, or `[…, "Enter"].includes(key)`; any other "Enter" is a word.
  *
  * A handler elsewhere (a button, a row, a separator) never sees a composition, so it needs no check. A listener on an
  * element around the field, such as a form or a dialog, is not followed: guard it the same way.
@@ -29,12 +32,46 @@ const ownerFunction = (node: ts.Node): ts.Node | undefined => {
   return undefined;
 };
 
+/** A key of an event: `event.key`, `event.code`, or a `key` or `code` taken from it. */
+const isKey = (node: ts.Node): boolean => {
+  const inner = ts.isParenthesizedExpression(node) ? node.expression : node;
+  if (ts.isPropertyAccessExpression(inner)) return inner.name.text === "key" || inner.name.text === "code";
+  return ts.isIdentifier(inner) && (inner.text === "key" || inner.text === "code");
+};
+
+const EQUALS = new Set([
+  ts.SyntaxKind.EqualsEqualsEqualsToken,
+  ts.SyntaxKind.ExclamationEqualsEqualsToken,
+  ts.SyntaxKind.EqualsEqualsToken,
+  ts.SyntaxKind.ExclamationEqualsToken,
+]);
+
+/** Whether an "Enter" compares a key: `key === "Enter"`, `case "Enter":` of a switch on a key, `["Enter"].includes(key)`. */
+const comparesKey = (literal: ts.Node): boolean => {
+  const parent = literal.parent;
+  if (ts.isBinaryExpression(parent) && EQUALS.has(parent.operatorToken.kind))
+    return isKey(parent.left === literal ? parent.right : parent.left);
+  if (ts.isCaseClause(parent) && parent.expression === literal) return isKey(parent.parent.parent.expression);
+  if (ts.isArrayLiteralExpression(parent)) {
+    const access = parent.parent;
+    const call = access.parent;
+    return (
+      ts.isPropertyAccessExpression(access) &&
+      access.name.text === "includes" &&
+      ts.isCallExpression(call) &&
+      call.expression === access &&
+      call.arguments.some(isKey)
+    );
+  }
+  return false;
+};
+
 /** Whether a function itself (not a function inside it) compares a key with "Enter". */
 const comparesEnter = (fn: ts.Node): boolean => {
   let found = false;
   const visit = (node: ts.Node): void => {
     if (found) return;
-    if (ts.isStringLiteralLike(node) && node.text === "Enter" && ownerFunction(node) === fn) found = true;
+    if (ts.isStringLiteralLike(node) && node.text === "Enter" && ownerFunction(node) === fn && comparesKey(node)) found = true;
     ts.forEachChild(node, visit);
   };
   ts.forEachChild(fn, visit);
@@ -43,10 +80,42 @@ const comparesEnter = (fn: ts.Node): boolean => {
 
 const callsHelper = (fn: ts.Node, sourceFile: ts.SourceFile) => /\bisComposingKey\s*\(/.test(fn.getText(sourceFile));
 
-/** The function an attribute's value names: its own arrow or function, or a function of the file by name. */
-const handlerOf = (value: ts.Expression, functions: ReadonlyMap<string, ts.Node>): ts.Node | undefined => {
+/** Whether a binding (a name or a destructuring pattern) declares `name`. */
+const binds = (binding: ts.BindingName, name: string): boolean =>
+  ts.isIdentifier(binding)
+    ? binding.text === name
+    : binding.elements.some((element) => !ts.isOmittedExpression(element) && binds(element.name, name));
+
+/**
+ * The function `name` stands for where `use` names it, in its lexical scope: the nearest declaration of the name in a
+ * block, a case or the file around it. Undefined when that declaration is no function of the file (a parameter, a
+ * value, an import) or there is none.
+ */
+const resolveFunction = (name: string, use: ts.Node): ts.Node | undefined => {
+  for (let scope = use.parent; scope; scope = scope.parent) {
+    if (ts.isFunctionLike(scope) && scope.parameters.some((parameter) => binds(parameter.name, name))) return undefined;
+    const statements =
+      ts.isSourceFile(scope) || ts.isBlock(scope) || ts.isModuleBlock(scope) || ts.isCaseClause(scope) || ts.isDefaultClause(scope)
+        ? scope.statements
+        : undefined;
+    for (const statement of statements ?? []) {
+      if (ts.isFunctionDeclaration(statement) && statement.name?.text === name) return statement;
+      if (!ts.isVariableStatement(statement)) continue;
+      const declaration = statement.declarationList.declarations.find((each) => binds(each.name, name));
+      if (!declaration) continue;
+      const value = declaration.initializer;
+      return value && ts.isIdentifier(declaration.name) && (ts.isArrowFunction(value) || ts.isFunctionExpression(value))
+        ? value
+        : undefined;
+    }
+  }
+  return undefined;
+};
+
+/** The function an attribute's value names: its own arrow or function, or a function of the file in its scope. */
+const handlerOf = (value: ts.Expression): ts.Node | undefined => {
   if (ts.isArrowFunction(value) || ts.isFunctionExpression(value)) return value;
-  if (ts.isIdentifier(value)) return functions.get(value.text);
+  if (ts.isIdentifier(value)) return resolveFunction(value.text, value);
   return undefined;
 };
 
@@ -54,15 +123,6 @@ export const checkSource = (file: string, source: string): Finding[] => {
   if (isTestFile(file) || SKIP.test(file) || file.endsWith(HELPER) || !source.includes("Enter")) return [];
   const { sourceFile, findings } = parseSource(file, source);
   const line = (node: ts.Node) => sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
-  const functions = new Map<string, ts.Node>();
-  const collect = (node: ts.Node): void => {
-    if (ts.isFunctionDeclaration(node) && node.name) functions.set(node.name.text, node);
-    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer)
-      if (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer))
-        functions.set(node.name.text, node.initializer);
-    ts.forEachChild(node, collect);
-  };
-  collect(sourceFile);
   const visit = (node: ts.Node): void => {
     if (ts.isPropertyAccessExpression(node) && node.name.text === "isComposing" && ts.isIdentifier(node.expression)) {
       const fn = ownerFunction(node);
@@ -81,13 +141,13 @@ export const checkSource = (file: string, source: string): Finding[] => {
       for (const attribute of attributes) {
         if (!textField || !KEY_ATTRIBUTES.has(attribute.name.getText(sourceFile))) continue;
         const value = attribute.initializer && ts.isJsxExpression(attribute.initializer) ? attribute.initializer.expression : undefined;
-        const handler = value && handlerOf(value, functions);
+        const handler = value && handlerOf(value);
         if (!handler || callsHelper(handler, sourceFile)) continue;
         // the handler, and a function of the file it calls (`onKeyDown={(event) => { keys(event); … }}`)
         const called: ts.Node[] = [];
         const calls = (node: ts.Node): void => {
           if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
-            const target = functions.get(node.expression.text);
+            const target = resolveFunction(node.expression.text, node.expression);
             if (target) called.push(target);
           }
           ts.forEachChild(node, calls);
