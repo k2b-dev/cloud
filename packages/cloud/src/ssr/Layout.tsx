@@ -358,6 +358,8 @@ export default function Layout(props: LayoutProps) {
         shell: {
           // The document's <html> theme and the profile menu keep this preference.
           themePreference: theme,
+          // A v2 page's body carries its app's v2 inks (`page.appUi`); a swap keeps the body, so v1 and v2 pages do not swap.
+          ui: props.ui ?? null,
           providers,
           apps: allApps,
           legalLinks,
