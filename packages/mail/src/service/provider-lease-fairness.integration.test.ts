@@ -25,6 +25,7 @@ import { type ConnectorEnvelope, imapSmtpConnector, type RemoteMessageState } fr
 import { keepConversation } from "./conversation-keeps";
 import { createDraft } from "./drafts";
 import { getMailboxOperationalHealth } from "./health";
+import { applyImapPushHints, type ImapPushBindingPlan } from "./imap-push-runtime";
 import { createMailbox, updateMailbox } from "./mailboxes";
 import { runMaintenanceJob, startMaintenanceRuntime, stopMaintenanceRuntime, submitDueMaintenanceCommands } from "./maintenance-runtime";
 import { requestMessageBody } from "./message-body-request";
@@ -2256,6 +2257,60 @@ suite("mail provider lease fairness", () => {
     });
     return parkedTurn(result, turnResult.next) ? "parked" : turnResult.next;
   };
+
+  test("coalesced IMAP push submission uses its known resource without SQL", async () => {
+    await ensureHydrationRuntime();
+    const mailbox = await connect("push-no-sql");
+    const plan: ImapPushBindingPlan = {
+      bindingId: mailbox.bindingId,
+      remoteResourceId: mailbox.remoteResourceId,
+      folderId: mailbox.folderId(INBOX),
+      folderPath: INBOX,
+      // The hint only needs identity/fencing; no connection is opened in this guard.
+      mailboxId: mailbox.mailboxId,
+      connectionId: crypto.randomUUID(),
+      secretRevision: 1,
+      imapHost: "mail.example.invalid",
+      uidValidity: "1",
+      highestModseq: null,
+      capabilities: { idle: true, condstore: true, qresync: false, notify: false },
+    };
+    const meter = await meterSql();
+    try {
+      const hints = Array.from({ length: 10 }, () => ({
+        type: "folder_changed" as const,
+        cause: "exists" as const,
+        folderPath: INBOX,
+        uid: null,
+        modseq: null,
+      }));
+      const statements = await meter.during(() =>
+        applyImapPushHints({
+          expected: plan,
+          hints,
+          announced: true,
+          assertLeaseActive: async () => undefined,
+          loadPlan: async () => plan,
+          enqueueFolder: async (folderId, options) => {
+            await enqueueFolderSync(folderId, { ...options, trigger: "push" });
+          },
+          enqueueReconciliation: async () => {
+            throw new Error("ordinary arrivals need no reconciliation");
+          },
+          enqueueRediscovery: async () => {
+            throw new Error("ordinary arrivals need no discovery");
+          },
+          loadReconnectBudget: async () => {
+            throw new Error("ordinary arrivals need no budget read");
+          },
+        }),
+      );
+      expect(statements, "one coalesced push submit must not look up the known IMAP resource").toEqual([]);
+      expect(await redis.get(`mail:sync-requested:${plan.folderId}`), "the guard really submitted").toBe("1");
+    } finally {
+      await meter.close();
+    }
+  });
 
   test("an Inbox sync the server pushed takes the next turn ahead of twenty waiting folder checks, and they go on after it", async () => {
     // The listener's job runs as the worker would; it needs the request markers of a running Mail.

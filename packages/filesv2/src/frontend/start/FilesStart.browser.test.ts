@@ -539,7 +539,15 @@ for (const [width, height] of [
       await settled(page);
       await shoot(page, "freigabe-kopf", width);
       await pane.locator(":scope > .k2-scroll").evaluate((column) => column.scrollTo(0, column.scrollHeight));
-      await page.locator(".k2-pane[data-detail][data-head-rolled]").waitFor({ state: "attached" });
+      // wide the line comes; on the phone the head goes whole and no line comes (@k2b/ui Pane headScrolls)
+      if (width === 390) {
+        await page.waitForFunction(() => {
+          const pane = document.querySelector(".k2-pane[data-detail]")!;
+          const column = pane.querySelector(":scope > .k2-scroll")!.getBoundingClientRect();
+          return pane.querySelector(".k2-ohead")!.getBoundingClientRect().bottom <= column.top + 1;
+        });
+        expect(await pane.getAttribute("data-head-rolled")).toBeNull();
+      } else await page.locator(".k2-pane[data-detail][data-head-rolled]").waitFor({ state: "attached" });
       await settled(page);
       const where = await pane.evaluate((element) => {
         const column = element.querySelector(":scope > .k2-scroll")!;
@@ -552,7 +560,7 @@ for (const [width, height] of [
           line: Boolean(document.elementFromPoint(name.left + name.width / 2, name.top + name.height / 2)?.closest(".k2-ohead-line")),
         };
       });
-      // the phone's bar stays the way back; whether a line comes there belongs to @k2b/ui
+      // the phone's bar stays the way back, and no line comes there (no name to find on top)
       expect(width === 390 ? { ...where, line: true } : where).toEqual({ scrolled: true, gone: true, line: true });
       // the revoke stays in reach: scrolled back up, it is there again
       await pane.locator(":scope > .k2-scroll").evaluate((column) => column.scrollTo(0, 0));

@@ -1,9 +1,10 @@
 import { createEffect, createSignal, type JSX, onCleanup, onMount, children as resolveChildren, Show } from "solid-js";
-import { isServer, render } from "solid-js/web";
+import { render } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
 import { createQuestion, type Question, quietFocus, useDialog } from "./behavior/overlays";
 import { OverPage } from "./columns-context";
 import { Icon, Mark, type MarkProps } from "./marks";
+import { usePhone } from "./phone";
 import { safeProps } from "./safe-props";
 import { SectionLevel } from "./section-level";
 
@@ -60,25 +61,8 @@ export type DialogProps = {
 const focusable =
   'input:not([type="hidden"]):not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
 
-/** The phone of v2: every width below 768 px, the one query of v2.css for the phone layout. */
-const phoneQuery = "not all and (min-width: 768px)";
-
-/**
- * Whether the window is the v2 phone; false on the server, where a dialog or panel is closed anyway. In the browser it
- * is known from the start, so a dialog or a popover's panel on the phone is a sheet from its first render on (and core
- * prepares the sheet early). Internal: `Dialog` and `Popover`.
- */
-export const usePhone = () => {
-  const [phone, setPhone] = createSignal(!isServer && matchMedia(phoneQuery).matches);
-  onMount(() => {
-    const media = matchMedia(phoneQuery);
-    const update = () => setPhone(media.matches);
-    update();
-    media.addEventListener("change", update);
-    onCleanup(() => media.removeEventListener("change", update));
-  });
-  return phone;
-};
+// the phone of v2 (`phone.ts`): Dialog and Popover are a sheet there from their first render on
+export { usePhone };
 
 /**
  * The one dialog: 480 px in the middle of the window (720 px `wide`); on the phone (below 768 px, where v2 lays out the phone) a sheet

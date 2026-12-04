@@ -21,8 +21,8 @@ import { safeColor } from "./colors";
 import { custom, Icon } from "./marks";
 import { noMemo } from "./no-memo";
 import { useOverlayMessages } from "./overlay-messages";
-import { usePhone } from "./overlays";
 import { PageLayer } from "./page-layer";
+import { usePhone } from "./phone";
 import { safeProps } from "./safe-props";
 import type { OnNavigate } from "./types";
 
@@ -59,6 +59,13 @@ export type MenuItem = {
   disabled?: boolean;
   /** A quiet hint at the end, such as the key that does the same ("⌘ D"). */
   meta?: string;
+  /**
+   * The key that runs the entry while the focus is in the thing the menu belongs to (a `Table` row's menu), as
+   * `KeyboardEvent.key` names it, such as "F2" or "Delete"; name it in `meta` too ("Entf"). Only a named key without
+   * Ctrl, Alt, Cmd or Shift, never one that moves or opens (arrows, Home, End, Page Up and Down, Enter, Tab, Escape) nor
+   * a letter, which stays the page's (such as "U"); not while a field or an editor has the focus. It runs `onClick`.
+   */
+  key?: string;
   /**
    * One quiet sentence under the words that says what the entry means, such as what a level of access allows
    * ("Sieht den Inhalt."), or why a disabled entry cannot be chosen now. The entry grows to two lines.
@@ -146,6 +153,41 @@ export type MenuEntry = MenuItem | MenuSection | "separator";
 
 const isSection = (entry: MenuEntry): entry is MenuSection => entry !== "separator" && "title" in entry;
 
+/** Keys a table or a list moves or opens with: an entry's `key` never takes them. */
+const movingKeys = new Set([
+  "ArrowUp",
+  "ArrowDown",
+  "ArrowLeft",
+  "ArrowRight",
+  "Home",
+  "End",
+  "PageUp",
+  "PageDown",
+  "Enter",
+  "Tab",
+  "Escape",
+]);
+
+/**
+ * Internal to @k2b/ui: runs the entry whose `key` was pressed on the thing the entries belong to (see `MenuItem key`);
+ * the key does nothing else then.
+ */
+export const runEntryKey = (event: KeyboardEvent, entries: readonly MenuEntry[] | undefined) => {
+  if (!entries || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+  if (event.key.length === 1 || movingKeys.has(event.key)) return;
+  if (
+    event.target instanceof Element &&
+    event.target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false']), [role=menu]")
+  )
+    return;
+  const entry = entries
+    .flatMap((each): readonly MenuItem[] => (each === "separator" ? [] : isSection(each) ? each.items : [each]))
+    .find((each) => each.key === event.key && !each.disabled && each.onClick);
+  if (!entry) return;
+  event.preventDefault();
+  void entry.onClick?.();
+};
+
 type Variant = "primary" | "secondary" | "ghost" | "text";
 
 /** How a menu's or popover's button looks: the same props as `Button`. */
@@ -161,6 +203,8 @@ export type TriggerProps = {
    * floating button stands for it, so the head lets it go there. As `Button floats`.
    */
   floats?: boolean;
+  /** A deed for a wide screen only: on the phone it is not there (the app keeps it elsewhere, such as in its foot). As `Button wideOnly`. */
+  wideOnly?: boolean;
 } & (
   | {
       /** The words on the button; a chevron follows them. They are its name (a `Menu` can put a `name` before them). */
@@ -751,11 +795,18 @@ const MenuRoot = (incoming: MenuRootProps) => {
       if (props.items.some((entry) => entry !== "separator" && !isSection(entry) && !!(entry.items || entry.panel)))
         console.warn("Menu keepFocus holds flat menus and choices only: a submenu or a panel takes the focus.");
     });
+  // A menu for a wide screen only (`wideOnly`) keeps its open state here: when the window turns there it closes the usual
+  // way, instead of staying beside a button that has gone; in a head, the pane's watcher hands the focus on
+  // (pane-head-scroll.ts).
+  const [opened, setOpened] = createSignal(false);
+  createEffect(() => props.wideOnly && phone() && setOpened(false));
   const level = useMenuLevels(() => ({
     // keepFocus: beside its button also on the phone (a sheet traps the focus), and a press beside it reaches the page
     presentation: phone() && !props.keepFocus ? "sheet" : "popover",
     ...(props.keepFocus ? { modal: false } : {}),
+    ...(props.wideOnly ? { open: opened() } : {}),
     onOpenChange: (open: boolean) => {
+      setOpened(open);
       if (!open) {
         setQuiet(false);
         return;
@@ -803,6 +854,7 @@ const MenuRoot = (incoming: MenuRootProps) => {
         data-icon-only={iconOnly() ? "" : undefined}
         data-menu={iconOnly() ? undefined : ""}
         data-floats={props.floats ? "" : undefined}
+        data-wide-only={props.wideOnly ? "" : undefined}
         data-hosted={props.hosted ? "" : undefined}
         data-grouping={props.grouping ? "" : undefined}
         aria-label={iconOnly() ? name() : undefined}

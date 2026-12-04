@@ -5,7 +5,7 @@ import { err, fail, ok, type Result, type ServiceError } from "@k2b/stdlib";
 import { z } from "zod";
 import type { GridsBase, Row } from "../engine/base";
 import type { Table } from "../engine/model";
-import { type Page, type PageQuery, tablePage } from "../engine/page";
+import { type Page, type PageQuery, type TitleItem, type TitleQuery, tablePage, tableTitles } from "../engine/page";
 import { GridsDbError, type GridsErrorDetails } from "../engine/store";
 import type { TrashedRow } from "../engine/trash";
 import { type BaseCaller, basePermission } from "./access";
@@ -131,6 +131,22 @@ export const recordPage = async (
   try {
     const page = await tablePage(opened.data.base, table, query);
     return ok({ ...page, people: await named(opened.data.table, page.rows) });
+  } catch (error) {
+    return refused(error, opened.data.table);
+  }
+};
+
+/** Records of a table by their titles, for a reference picker or filter (Read): only the titles, cut, in one answer. */
+export const recordTitles = async (
+  baseId: string,
+  table: string,
+  query: TitleQuery,
+  caller: BaseCaller,
+): Promise<Result<{ items: TitleItem[] }, RecordRefusal>> => {
+  const opened = await open(baseId, table, caller, "read");
+  if (!opened.ok) return opened;
+  try {
+    return ok({ items: await tableTitles(opened.data.base, table, query) });
   } catch (error) {
     return refused(error, opened.data.table);
   }
@@ -273,28 +289,6 @@ const AuditRow = z.object({
 /** How a page of a record's history is read: from the oldest on (`after`), or from the newest back (`before`). */
 export type HistoryQuery = { order?: "oldest" | "newest"; after?: number; before?: number; limit?: number };
 
-/**
- * A page of a record's history from the newest back, before an exclusive cursor: the record page's "Alle" lists the
- * latest writes first. One read of the base by its audit index on table, record and id, bounded as the engine's pages.
- */
-const newestAudit = (base: GridsBase, table: string, record: number, query: { before?: number; limit?: number }) => {
-  const limit = query.limit ?? 100;
-  if (
-    (query.before !== undefined && (!Number.isSafeInteger(query.before) || query.before < 1)) ||
-    !Number.isSafeInteger(limit) ||
-    limit < 1 ||
-    limit > 1000
-  )
-    throw new GridsDbError("invalid history page", "range");
-  const cursor = query.before === undefined ? "" : " AND id < ?";
-  return base.store.query(`SELECT * FROM grids_audit WHERE table_name = ? AND row_id = ?${cursor} ORDER BY id DESC LIMIT ?`, [
-    table,
-    record,
-    ...(query.before === undefined ? [] : [query.before]),
-    limit,
-  ]);
-};
-
 /** History stays readable after deletion. Read on the base is required; one name lookup covers the whole page. */
 export const recordHistory = async (
   baseId: string,
@@ -311,7 +305,7 @@ export const recordHistory = async (
   if (!opened.ok) return opened;
   try {
     const { base } = opened.data;
-    const read = query.order === "newest" ? newestAudit(base, table, Number(record), query) : base.audit(table, Number(record), query);
+    const read = base.audit(table, Number(record), query);
     const rows = z.array(AuditRow).parse(await read);
     const names = await people(rows.map((row) => row.actor));
     const snapshot = (value: string | null) => (value === null ? null : Snapshot.parse(JSON.parse(value)));

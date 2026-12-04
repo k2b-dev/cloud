@@ -41,6 +41,7 @@ test("off: every v2 base route answers 404 without touching access or data", asy
     ["PUT", `/${id}/groups`, { version: 1, groups: [] }],
     ["POST", `/${id}/restore`, { version: 2, before: 2 }],
     ["POST", `/${id}/tables/kunden/records/query`, {}],
+    ["GET", `/${id}/tables/kunden/records/titles?search=a`],
     ["GET", `/${id}/tables/kunden/records/1`],
     ["PATCH", `/${id}/tables/kunden/records/1`, { revision: 0, values: {} }],
   ];
@@ -57,6 +58,7 @@ test("on: the table routes exist and ask for a sign-in first", async () => {
     ["POST", `/${id}/tables/kunden/fields/preview`, { version: 1, fields: [] }],
     ["PUT", `/${id}/tables/kunden/fields`, { version: 1, fields: [] }],
     ["POST", `/${id}/tables/kunden/records/query`, {}],
+    ["GET", `/${id}/tables/kunden/records/titles?search=a`],
     ["POST", `/${id}/tables/kunden/records`, { values: {} }],
     ["GET", `/${id}/tables/kunden/records/1`],
     ["PATCH", `/${id}/tables/kunden/records/1`, { revision: 0, values: {} }],

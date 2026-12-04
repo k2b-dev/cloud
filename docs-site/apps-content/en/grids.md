@@ -338,6 +338,14 @@ not retain it indefinitely.
 
 ### Configure Grids v2 table rules
 
+New Grids v2 tables and uploaded imports have at most **246 fields**, including
+computed fields. The remaining storage columns hold record identity, revision
+and finalization stamps, with one column reserved for type conversions. An
+existing wider table remains readable and can be restored from its own backup.
+Schema edits may keep or reduce its field count, but cannot increase it. A type
+conversion that needs more storage columns than available is refused before
+anything changes; remove fields first.
+
 While `grids.v2_preview` is enabled, the table API exposes its rules at
 `/api/grids/v2/bases/:id/tables/:table/rules`. Read returns
 `{ "id": "entries", "schemaVersion": 3, "rules": {} }` and requires Read
@@ -460,6 +468,18 @@ every write changes, such as the revision, and the state are not among them.
 `finalised` is true for the update that finalised the record, a reversal draft
 included, however many columns it changed; it is derived from the state before
 and after the write.
+
+`GET …/records/titles?search=…&limit=…` requires Read and returns
+`{ "items": [{ "id": 12, "title": "Lindqvist" }] }`: the records whose title
+contains `search` (1–200 characters, ignoring case), ordered by title. A table
+without a title field returns its newest records and refuses `search`. `limit`
+defaults to 100 and permits 1–1000. A text title is cut to 500 characters, a
+running number stays a number, and a record without a title has `title: null`.
+Titles that do not fit the base's response-size budget are left out, so fewer
+items than `limit` may return. A page of records (`POST …/records/query`) names
+the records its references point to under `titles` in the same way; a title
+left out there appears as `#12`.
+
 Record IDs are not reused after deletion, after removing and recreating a
 table with the same name, or after a backup restore. A restore keeps the IDs of
 records it brings back and reserves every ID issued by the generation it
@@ -473,6 +493,48 @@ its trash must first restore or explicitly purge those entries; removing it
 otherwise returns `SCHEMA_TRASH_SCHEMA` (409), and preview lists its trash count.
 SQL inserts that duplicate a live ID return `unique`; attempting to reuse a
 historical ID returns `record_id`, including after a preview file is reopened.
+
+### Work with v2 records from the terminal and capabilities (preview)
+
+While `grids.v2_preview` is enabled, `cld grids v2 records` calls the v2
+records API with the CLI's credentials. Every command takes the base ID and the
+table name:
+
+```bash
+cld grids v2 records ls <base> rechnungen --search Werkstatt --sort -betrag --limit 20
+cld grids v2 records show <base> rechnungen 12
+cld grids v2 records create <base> rechnungen --body '{"titel":"Werkstatt Mai"}'
+cld grids v2 records update <base> rechnungen 12 --revision 3 --body '{"betrag":12500}'
+cld grids v2 records next-number <base> rechnungen
+cld grids v2 records finalize <base> rechnungen 12 --revision 4 --expect-number R-0042 --yes
+cld grids v2 records history <base> rechnungen 12 --limit 20
+```
+
+`ls` reads one page (default 50, at most 1,000) and names the `--offset` of
+the next. A `--sort` field with a leading `-` sorts descending. `update` and
+`finalize` require the record's current `--revision`; `finalize` also
+requires `--yes` and accepts the `--expect-number` from `next-number`.
+`history` lists entries newest first; pass the printed `--before` cursor for
+the next page. Values come from `--body`, `--body-file` or standard input as
+one JSON object keyed by field name. `--json` prints the API response.
+
+The capabilities target one `grids.v2_base`; chat and MCP tools call this
+field `v2_base`. Each input names the table and, where needed, the record:
+
+- `v2.records.list` reads up to 50 records per call, with `search`, `sort`,
+  `limit` and `offset`, plus `matching` and `total`.
+- `v2.record.read` returns one record with its revision.
+- `v2.record.next-number` previews the number a finalization would assign and
+  requires Write.
+- `v2.record.create` and `v2.record.update` use a silent shared policy and
+  require an idempotency key. An update names the revision it changes.
+- `v2.record.finalize` always asks and cannot be undone. It accepts optional
+  `values` and `expectNumber`.
+
+Writes return the record's ID, revision and state; read the record for its
+values. Refusals keep the API's codes, such as `RECORD_CHANGED`,
+`NUMBER_CHANGED` and `LOCKED`. While the preview is switched off, every call
+finds no base.
 
 ### Control record changes
 
