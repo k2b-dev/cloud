@@ -8093,6 +8093,7 @@
   grid-column: 2 / -1;
 }
 .k2-ui .k2-notice[data-tone="note"] .k2-notice-text,
+.k2-ui .k2-notice[data-tone="neutral"] .k2-notice-text,
 .k2-ui .k2-notice[data-tone="ai"] .k2-notice-text {
   font: var(--k2-t-row);
 }
@@ -8208,6 +8209,13 @@
 .k2-ui .k2-notice[data-tone="note"] > .k2-icon {
   color: var(--k2-note-ink);
 }
+/* neutral: words to read that are no warning, such as an internal note; a quiet grey ground and a quiet sign */
+.k2-ui .k2-notice[data-tone="neutral"] {
+  background: var(--k2-n100);
+}
+.k2-ui .k2-notice[data-tone="neutral"] > .k2-icon {
+  color: var(--k2-subtle);
+}
 /* A notice as a card in a reading column (Notice inset): on the text edges, framed all round by a thin edge in its tone
    over its tint, rounded like a control; no line of a band under it. */
 .k2-ui .k2-notice[data-inset] {
@@ -8230,6 +8238,10 @@
 .k2-ui .k2-notice[data-tone="note"] {
   --k2-notice-ink: var(--k2-note-ink);
 }
+/* a neutral card's frame is the line of the page, not a tone */
+.k2-ui .k2-notice[data-tone="neutral"][data-inset] {
+  border-color: var(--k2-line);
+}
 /* An untitled notice has one text row. Its sign and adjacent deeds follow the first line, rather than centring
    across an empty second row or a wrapped paragraph. Negative deed margins keep their control height out of the
    text track; the band's minimum and an inset's deed minimum still reserve the same outer height. */
@@ -8239,7 +8251,7 @@
   align-content: center;
   align-items: start;
 }
-.k2-ui .k2-notice:not([data-title]):is([data-tone="note"], [data-tone="ai"]) {
+.k2-ui .k2-notice:not([data-title]):is([data-tone="note"], [data-tone="neutral"], [data-tone="ai"]) {
   --k2-notice-line: 20px;
 }
 .k2-ui .k2-notice:not([data-title]):has(> .k2-notice-end > .k2-btn:not([data-variant="text"])) {

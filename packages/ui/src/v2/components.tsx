@@ -1206,8 +1206,11 @@ export const StatusRow = (incoming: StatusRowProps) => {
 // ── Notice ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 type NoticeBase = {
-  /** What it is: a note of a person, a summary by AI, something wrong, something waiting. */
-  tone: "note" | "ai" | "bad" | "warn";
+  /**
+   * What it is: a note of a person that asks for care (`note`, yellow), words to read that are no warning such as an
+   * internal note (`neutral`, grey), a summary by AI, something wrong, something waiting.
+   */
+  tone: "note" | "neutral" | "ai" | "bad" | "warn";
   /**
    * A symbol other than the one of the tone, such as a pin for a pinned note; `false` for none, such as an internal note
    * as a card (`inset`) whose title says what it is: its words then start at the notice's inner edge.
@@ -1258,7 +1261,7 @@ export type NoticeProps = NoticeBase &
     deeds?: FourActions;
   };
 
-const toneIcon = { note: "note", ai: "sparkles", bad: "alert-circle", warn: "alert-triangle" } as const;
+const toneIcon = { note: "note", neutral: "info-circle", ai: "sparkles", bad: "alert-circle", warn: "alert-triangle" } as const;
 
 let warnedDeedsBeside = false;
 
