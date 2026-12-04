@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import { ColorInput, Field, Mark, Pane, Section, Workspace } from "../src/v2";
+import { Button, ColorInput, Dialog, Field, Mark, Pane, Section, Workspace } from "../src/v2";
 
 // The colour of a space as one of ten colours (ColorInput custom={false}): only the row of swatches, named by its
 // field, square as colours of a thing are, the chosen one with its ring, and the space's mark in the chosen colour before
@@ -16,6 +16,8 @@ declare global {
     __k2Background?: string[];
     __k2Edge?: string[];
     __k2Declined?: string[];
+    __k2OpenDialog?: () => void;
+    __k2DialogOpen?: () => boolean;
   }
 }
 
@@ -34,6 +36,10 @@ window.__k2Background = [];
 const [edge, setEdge] = createSignal("");
 window.__k2Edge = [];
 window.__k2Declined = [];
+// a colour that may be none in a dialog: Escape on its code first cancels the edit, then closes the dialog
+const [dialog, setDialog] = createSignal(false);
+window.__k2OpenDialog = () => setDialog(true);
+window.__k2DialogOpen = dialog;
 
 const root = document.getElementById("root");
 if (!root) throw new Error("color-swatches: #root is missing");
@@ -125,6 +131,20 @@ render(
             </fieldset>
           </form>
         </Section>
+        <Dialog
+          title="Farbe im Dialog"
+          open={dialog()}
+          onOpenChange={setDialog}
+          foot={
+            <Button variant="primary" onClick={() => setDialog(false)}>
+              Fertig
+            </Button>
+          }
+        >
+          <Field label="Füllung">
+            <ColorInput none name="fuellung" swatches={colours} />
+          </Field>
+        </Dialog>
       </Pane>
     </Workspace>
   ),

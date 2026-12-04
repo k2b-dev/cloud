@@ -405,6 +405,40 @@ test("`none` code without a colour: a caller that keeps none gets each edit once
   });
 }, 20_000);
 
+test("`none` code without a colour in a dialog: Escape first cancels the edit, then closes the dialog", async () => {
+  await withPage(1440, async (page) => {
+    await page.evaluate(() => window.__k2OpenDialog?.());
+    const dialog = page.getByRole("dialog", { name: "Farbe im Dialog" });
+    const code = dialog.getByRole("textbox", { name: "Farbcode" });
+    await code.fill("#0f766e");
+    await page.keyboard.press("Escape");
+    await settled(page);
+    // the edit is gone, the dialog stays, the focus stays in the code
+    expect(await code.inputValue()).toBe("");
+    expect(await page.evaluate(() => window.__k2DialogOpen?.())).toBe(true);
+    expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Farbcode");
+    // Escape on the empty code is the dialog's
+    await page.keyboard.press("Escape");
+    await settled(page);
+    expect(await page.evaluate(() => window.__k2DialogOpen?.())).toBe(false);
+  });
+}, 20_000);
+
+test("`none` code without a colour: a colour written another way puts the caret at the end of its code", async () => {
+  await withPage(1440, async (page) => {
+    const code = page.getByRole("textbox", { name: "Farbcode" }).first();
+    await code.fill("red");
+    await page.keyboard.press("Enter");
+    await settled(page);
+    expect(
+      await page.evaluate(() => {
+        const input = document.activeElement as HTMLInputElement;
+        return [input.value, input.selectionStart, input.selectionEnd];
+      }),
+    ).toEqual(["#ff0000", 7, 7]);
+  });
+}, 20_000);
+
 // `COLOR_SWATCHES_SHOTS=<dir>` saves the field without a colour and with a typed one, light, at 390 and 1440 px.
 const shots = process.env.COLOR_SWATCHES_SHOTS;
 if (shots)

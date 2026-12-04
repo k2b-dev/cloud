@@ -1535,7 +1535,10 @@ export const ColorInput = (incoming: ColorInputProps) => {
         const field = document.getElementById(code);
         if (!(field instanceof HTMLInputElement) || field === input) return;
         field.focus();
-        field.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? undefined);
+        // the same text keeps its caret and selection; a colour written another way ("red" → "#ff0000") puts the
+        // caret at the end of the code
+        if (field.value === input.value) field.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? undefined);
+        else field.setSelectionRange(field.value.length, field.value.length);
       });
   };
   // a form's reset brings back the colour the picker began with (or none); core holds a value it is given and keeps it,
@@ -1587,11 +1590,20 @@ export const ColorInput = (incoming: ColorInputProps) => {
                 onInput={() => {
                   taken = undefined;
                 }}
-                onKeyDown={(event) => {
+                // on the field itself, not delegated: an overlay hears Escape on its own element, before the document
+                on:keydown={(event: KeyboardEvent) => {
+                  const input = event.currentTarget;
+                  if (!(input instanceof HTMLInputElement)) return;
                   // the keys that end a composition (an IME's Enter) belong to the composition
                   if (event.isComposing || event.keyCode === 229) return;
-                  if (event.key === "Enter") takeCode(event.currentTarget, true);
-                  if (event.key === "Escape") event.currentTarget.value = "";
+                  if (event.key === "Enter") takeCode(input, true);
+                  // Escape cancels an edit and goes no further (a dialog stays open); on an empty field it is the
+                  // overlay's, as in core's code field
+                  if (event.key === "Escape" && input.value) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    input.value = "";
+                  }
                 }}
                 onFocusOut={(event) => takeCode(event.currentTarget, false)}
               />
