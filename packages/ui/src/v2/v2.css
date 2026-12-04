@@ -8428,6 +8428,29 @@
   flex: none;
   margin-left: auto;
 }
+/* Where the deeds do not fit beside the whole name, they fold into "…", the last first, as a bar's do (bar-fold.ts),
+   in the head and in its line; only then does the name shorten. While measured, the name stands at its whole width
+   (without its quiet line, which gives way by itself) and every deed at its own. */
+.k2-ui :is(.k2-ohead-top, .k2-ohead-line):not([data-k2-measuring]) > .k2-ohead-end [data-k2-folded] {
+  display: none;
+}
+.k2-ui .k2-ohead-top[data-k2-measuring] > .k2-ohead-name,
+.k2-ui .k2-ohead-line[data-k2-measuring] > .k2-ohead-line-name,
+.k2-ui :is(.k2-ohead-top, .k2-ohead-line)[data-k2-measuring] > .k2-ohead-end > * {
+  flex: none;
+  max-width: none;
+}
+.k2-ui .k2-ohead-top[data-k2-measuring] > .k2-ohead-name > .k2-ohead-meta {
+  display: none;
+}
+/* the deeds stand right after what they need beside them, so the room before them is what it takes: no free room
+   before the block's deeds, and the line's facts at their least */
+.k2-ui .k2-ohead-top[data-k2-measuring] > .k2-ohead-end {
+  margin-left: 0;
+}
+.k2-ui .k2-ohead-line[data-k2-measuring] > .k2-ohead-line-facts {
+  flex-grow: 0;
+}
 .k2-ui .k2-ohead-facts {
   display: flex;
   flex-wrap: wrap;
