@@ -5560,8 +5560,8 @@
   color: var(--k2-pressed);
 }
 /* Busy: the sign turns over the label, which keeps its place unseen, so the button keeps its width; the button keeps
-   its look (it is not off, its deed is under way). */
-.k2-ui .k2-btn[data-busy] {
+   its look (it is not off, its deed is under way). The floating main action is placed already (absolute), and stays so. */
+.k2-ui .k2-btn[data-busy]:not(.k2-fab) {
   position: relative;
 }
 .k2-ui .k2-btn[data-busy] > :not(.k2-btn-busy) {

@@ -5,7 +5,8 @@ Every part marks its root with `data-k2-part="<Name>"`; that name is what
 `padding` or `density`. Shared types: `Action = { label, icon?, href?,
 onNavigate?, onClick?, meta?, forward?, disabled?, reason?, busy?, items? }` (`items`: further choices, such as
 "Später" with its times: the action is then a menu button, and a submenu where a bar folds it into
-its "…"; `reason`, with `disabled`: why it cannot be taken now, as `Button reason`), `Width = { min, default }` (px), `Status =
+its "…"; `reason`, with `disabled`: why it cannot be taken now, as `Button reason`; an action with `items` shows no
+reason, it is only dimmed), `Width = { min, default }` (px), `Status =
 "ok" | "warn" | "bad"`, `Person = { name, initials?, color?, image? }` (`image` is the address of a picture). Icons are
 Tabler names without `ti-` (`plus`, `package`).
 

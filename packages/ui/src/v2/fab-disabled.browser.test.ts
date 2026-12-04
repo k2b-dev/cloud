@@ -25,7 +25,16 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (width: number, withReason: boolean, run: (page: Page) => Promise<void>) => {
+const withPage = async (
+  width: number,
+  withReason: boolean | { reason?: boolean; dark?: boolean; enabled?: boolean },
+  run: (page: Page) => Promise<void>,
+) => {
+  const {
+    reason: withWords = false,
+    dark = false,
+    enabled = false,
+  } = typeof withReason === "boolean" ? { reason: withReason } : withReason;
   const phone = width < 768;
   const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: phone, hasTouch: phone });
   const page = await context.newPage();
@@ -33,9 +42,10 @@ const withPage = async (width: number, withReason: boolean, run: (page: Page) =>
   const errors = pageErrors(page);
   try {
     await page.setContent(
-      `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"${dark ? ' data-theme="dark"' : ""}><div id="root"></div></body></html>`,
     );
-    if (withReason) await page.evaluate((words) => (window.__k2Reason = words), reason);
+    if (withWords) await page.evaluate((words) => (window.__k2Reason = words), reason);
+    if (enabled) await page.evaluate(() => (window.__k2Enabled = true));
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
     await settled(page);
@@ -100,21 +110,71 @@ test("390 px: with its reason it keeps the focus, a tap does nothing and shows t
   });
 }, 30_000);
 
-test("1440 px: an action with its reason shows it on the keyboard's focus and on a press, and does nothing", async () => {
-  await withPage(1440, true, async (page) => {
-    const book = page.getByRole("button", { name: "Buchen", exact: true });
-    expect(await book.getAttribute("aria-disabled")).toBe("true");
-    expect(await book.getAttribute("aria-description")).toBe("Erst die Zahlung zuordnen");
-    const tip = page.locator(".k2-tip", { hasText: "Erst die Zahlung zuordnen" });
-    for (let step = 0; step < 10 && !(await book.evaluate((element) => element === document.activeElement)); step++)
-      await page.keyboard.press("Tab");
-    expect(await book.evaluate((element) => element === document.activeElement)).toBe(true);
-    await tip.waitFor({ state: "visible" });
-    await page.keyboard.press("Escape");
-    await tip.waitFor({ state: "hidden" });
-    await book.click({ force: true });
-    await tip.waitFor({ state: "visible" });
-    await page.keyboard.press("Enter");
-    expect(await deeds(page)).toEqual([]);
+for (const dark of [false, true])
+  test(`1440 px${dark ? ", dark" : ""}: an action with its reason shows it on focus, Space and a press, and does nothing`, async () => {
+    await withPage(1440, { reason: true, dark }, async (page) => {
+      const book = page.getByRole("button", { name: "Buchen", exact: true });
+      expect(await book.getAttribute("aria-disabled")).toBe("true");
+      expect(await book.getAttribute("aria-description")).toBe("Erst die Zahlung zuordnen");
+      const tip = page.locator(".k2-tip", { hasText: "Erst die Zahlung zuordnen" });
+      for (let step = 0; step < 10 && !(await book.evaluate((element) => element === document.activeElement)); step++)
+        await page.keyboard.press("Tab");
+      expect(await book.evaluate((element) => element === document.activeElement)).toBe(true);
+      await tip.waitFor({ state: "visible" });
+      // the tip stands in the theme of its button: its words keep their contrast on it
+      const contrast = await tip.evaluate((element) => {
+        const style = getComputedStyle(element);
+        return [style.color, style.backgroundColor];
+      });
+      expect(contrast[0]).not.toBe(contrast[1]);
+      await page.keyboard.press("Escape");
+      await tip.waitFor({ state: "hidden" });
+      await page.keyboard.press(" ");
+      await tip.waitFor({ state: "visible" });
+      await page.keyboard.press("Escape");
+      await tip.waitFor({ state: "hidden" });
+      await book.click({ force: true });
+      await tip.waitFor({ state: "visible" });
+      await page.keyboard.press("Enter");
+      expect(await deeds(page)).toEqual([]);
+    });
+  }, 30_000);
+
+test("390 px, dark: a disabled floating main action is opaque on the dark quiet surface", async () => {
+  await withPage(390, { reason: true, dark: true }, async (page) => {
+    expect(await fabLook(page)).toEqual({
+      opacity: "1",
+      quietSurface: true,
+      shadow: true,
+      disabled: false,
+      ariaDisabled: "true",
+      description: reason,
+    });
+  });
+}, 30_000);
+
+test("390 px: a floating main action keeps its place while its deed is busy and after", async () => {
+  await withPage(390, { enabled: true }, async (page) => {
+    const fab = page.locator(".k2-fab");
+    const place = () =>
+      fab.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        return {
+          position: getComputedStyle(element).position,
+          right: innerWidth - box.right,
+          bottom: innerHeight - box.bottom,
+          height: box.height,
+        };
+      });
+    const idle = await place();
+    expect(idle).toEqual({ position: "absolute", right: 16, bottom: 16, height: 48 });
+    await page.evaluate(() => window.__k2FabBusy?.(true));
+    await settled(page);
+    expect(await fab.getAttribute("aria-busy")).toBe("true");
+    expect(await place()).toEqual(idle);
+    await page.evaluate(() => window.__k2FabBusy?.(false));
+    await settled(page);
+    expect(await fab.getAttribute("aria-busy")).toBeNull();
+    expect(await place()).toEqual(idle);
   });
 }, 30_000);
