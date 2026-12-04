@@ -234,6 +234,8 @@ export {
 } from "./overlays";
 // The name of an open object in its pane's head, once its own head scrolled away.
 export { PaneName, type PaneNameProps } from "./pane-name";
+// whether the window is the v2 phone (below 768 px), for the few deeds that differ there; layout belongs to v2.css
+export { phoneQuery, usePhone } from "./phone";
 export { Popover, type PopoverPanelProps, type PopoverProps, type PopoverTipProps } from "./popover";
 // Work that runs on while the person goes on (an upload): a floating card with its progress and the pieces worth a look.
 export { ProgressTray, type ProgressTrayProps, type ProgressTrayRow } from "./progress-tray";

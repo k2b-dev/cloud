@@ -29,6 +29,7 @@ import {
   Notice,
   Pane,
   type Person,
+  phoneQuery,
   Row,
   Section,
   useToast,
@@ -209,7 +210,6 @@ const OUTLINE_DEPTH = 2;
 const CHANGED_SINCE_MS = 24 * 60 * 60 * 1000;
 /** The newest comments the short list shows above its field. */
 const PREVIEW_COMMENTS = 1;
-const PHONE = "not all and (min-width: 768px)";
 /** Initials of a comment's author on one of these, by their id, as the mockup colours faces. */
 const FACE_COLORS = ["#0369a1", "#15803d", "#be185d", "#c2410c", "#6d28d9", "#0f766e"];
 const faceColor = (id: string) => FACE_COLORS[[...id].reduce((sum, char) => sum + char.charCodeAt(0), 0) % FACE_COLORS.length];
@@ -1123,14 +1123,14 @@ export default function NoteDetails(props: NoteDetailsProps) {
   /** Tags are words of the note: the editor writes the `#` at its end and opens its list; the phone's sheet closes first. */
   const addTag = () => {
     const open = () => window.dispatchEvent(new CustomEvent(EDITOR_ADD_TAG_EVENT));
-    if (!window.matchMedia(PHONE).matches) return open();
+    if (!window.matchMedia(phoneQuery).matches) return open();
     closePanel();
     requestAnimationFrame(open);
   };
   const scrollToHeading = (id: string) => window.dispatchEvent(new CustomEvent(TOC_SCROLL_EVENT, { detail: { id } }));
   /** A heading of the map: on a wide screen the note scrolls there; on the phone the panel closes first (mockup B). */
   const openHeading = (id: string) => {
-    if (!window.matchMedia(PHONE).matches) return scrollToHeading(id);
+    if (!window.matchMedia(phoneQuery).matches) return scrollToHeading(id);
     closePanel();
     requestAnimationFrame(() => scrollToHeading(id));
   };

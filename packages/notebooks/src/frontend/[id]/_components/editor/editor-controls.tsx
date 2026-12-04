@@ -1,4 +1,4 @@
-import { announce, Button, Notice, Popover, Tools } from "@k2b/ui/v2";
+import { type Action, announce, Button, FileDropTarget, type FourActions, Menu, Notice, Popover, Tools } from "@k2b/ui/v2";
 import { children, createEffect, type JSX, onMount, Show } from "solid-js";
 
 /**
@@ -82,4 +82,71 @@ const EditorNoticeBand = (props: {
       </Notice>
     )}
   </Show>
+);
+
+/**
+ * Files dropped anywhere on the note's page: while they are dragged, the note's frame (its nearest positioned part)
+ * shows where they go, with `label` in a pill; a drop hands them to `onFiles`, which inserts them at the cursor.
+ */
+export const NoteDropTarget = (props: { label: string; disabled: boolean; onFiles: (files: File[]) => void }) => (
+  <FileDropTarget label={props.label} disabled={props.disabled} onFiles={(files) => props.onFiles(files)} />
+);
+
+/** Up to four deeds as a notice takes them; none gives none. */
+const upToFour = (list: readonly Action[]): FourActions | undefined => {
+  const [first, second, third, fourth] = list;
+  if (!first) return undefined;
+  if (!second) return [first];
+  if (!third) return [first, second];
+  if (!fourth) return [first, second, third];
+  return [first, second, third, fourth];
+};
+
+/**
+ * What this device could not save or still holds of the note: what went wrong (`bad`, an alert) or what waits, and up
+ * to four ways on, the first the one thing to do (try again, edit in this tab, keep the copy), then copy the text or
+ * discard. The device copy's text itself stands in its field above it.
+ */
+export const DeviceNotice = (props: { bad: boolean; text: string; note?: string; deeds: readonly Action[] }) => (
+  <Notice tone={props.bad ? "bad" : "warn"} deeds={upToFour(props.deeds)}>
+    {props.text}
+    <Show when={props.note}>{(note) => ` ${note()}`}</Show>
+  </Notice>
+);
+
+/**
+ * The pill's text style: a choice in a menu that leaves the focus in the note (`Menu keepFocus`). A press or a tap
+ * opens it and picks a style while the caret, the selection and a phone's keyboard stay; keys on its button still move
+ * the focus into it. Its button shows the style now and is named "<title>: <style>"; it keeps the width of the longest
+ * style it can show, so a new style never moves a tool beside it.
+ */
+export const TextStyleMenu = (props: {
+  /** The menu's name and its section's heading, such as "Text style". */
+  title: string;
+  /** The words of the style now, one of `labels`. */
+  current: string;
+  /** The words of every style the button can show, also those the menu does not offer (H4 to H6). */
+  labels: readonly string[];
+  /** The value of the style chosen now. */
+  choice: string;
+  /** The styles to choose, with the key that sets each. */
+  options: readonly { value: string; label: string; keys?: string }[];
+  onChoose: (value: string) => void;
+}) => (
+  <Menu
+    keepFocus
+    variant="ghost"
+    name={props.title}
+    values={props.labels}
+    items={[
+      {
+        title: props.title,
+        choice: props.choice,
+        onChoose: (value) => props.onChoose(value),
+        items: props.options.map((option) => ({ value: option.value, label: option.label, meta: option.keys })),
+      },
+    ]}
+  >
+    {props.current}
+  </Menu>
 );

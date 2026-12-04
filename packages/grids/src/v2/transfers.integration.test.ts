@@ -193,11 +193,11 @@ describe("Grids v2 transfers", () => {
     const host = new PlatformHost(async () => 1_048_576);
     await GridsBase.create(host, candidate, { version: 1, tables: [] }, frozenClock());
     await sql`INSERT INTO grids.v2_transfers
-      (id, owner, subject, actor_user_id, request_key, kind, target_base_id, name, file_name,
-       max_bytes, status, candidate, run_token, expires_at)
+      (id, owner, subject, actor_id, actor_user_id, request_key, kind, target_base_id, name, file_name,
+       max_bytes, reserved_bytes, status, candidate, run_token, expires_at)
       VALUES (${id}::uuid, ${"account:" + anna.id}, ${JSON.stringify(caller.accessSubject)}::text::jsonb,
-        ${anna.id}::uuid, ${testUuid()}::uuid, 'import', ${target}::uuid, 'Expired', 'fixture.sqlite',
-        1048576, 'running', ${candidate}, ${token}::uuid, now() + interval '1 hour')`;
+        ${"account:" + anna.id}, ${anna.id}::uuid, ${testUuid()}::uuid, 'import', ${target}::uuid, 'Expired', 'fixture.sqlite',
+        1048576, 1048576, 'running', ${candidate}, ${token}::uuid, now() + interval '1 hour')`;
     const row = (await loadTransfer(id))!;
     const [{ n: before }] = await sql`SELECT count(*)::int AS n FROM auth.access WHERE user_id = ${anna.id}::uuid`;
     try {
