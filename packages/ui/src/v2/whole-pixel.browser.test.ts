@@ -129,7 +129,7 @@ for (const deviceScaleFactor of [1, 2])
               const top = across(box.top).some((y) => grey(Math.floor((box.left + 20) * scale), y));
               return left || top;
             })
-            .map((probe) => probe.getAttribute("data-probe"));
+            .map((probe) => probe.getAttribute("data-probe") ?? "");
         },
         { png, scale: deviceScaleFactor },
       );
