@@ -11026,7 +11026,7 @@
    fraction of a pixel and smeared its edges and words; it keeps clear of the safe area and of an open on-screen
    keyboard (`--keyboard-inset`, which core writes on the region from the visual viewport). */
 .k2-ui .k2-toasts {
-  --k2-toasts-bottom: 16px;
+  --k2-toasts-bottom: calc(16px + var(--k2-stack-column, 0px));
   position: fixed;
   inset: auto 0 calc(var(--k2-toasts-bottom) + var(--keyboard-inset, 0px) + env(safe-area-inset-bottom, 0px)) 0;
   translate: none;
@@ -11045,6 +11045,14 @@
   max-width: calc(100vw - 32px);
   pointer-events: none;
 }
+/* On a wide screen too the toasts stand on what stands at the bottom of a column, never on it, as the phone's stack
+   does (`--k2-stack-bar`, below): a pane's foot (`Pane foot`), a SelectionBar with entries chosen and an UnsavedBar.
+   While it shows toasts the region measures where those bars stand on screen (tray-stack.ts) and writes how far the
+   toasts must rise (`--k2-stack-column`, on the workspace): a bar under them that reaches into their place lifts them
+   to 8 px above it, and so does the next one that reaches them there. Toasts never leave the window: where the lifted
+   ones would not stand whole in it, they stay at rest over the bar. So a narrow column's bar, a column beside the
+   toasts, a short form's foot near the bottom, more toasts, a bar that comes later or shows itself later and a page
+   that scrolls all count as they are drawn. The phone's toasts read only its own stack, so this changes nothing there. An app never sets `--k2-toasts-bottom`. */
 /* closed while it shows no toast (see openWhileShowing in toast.tsx) */
 .k2-ui .k2-toasts[popover]:not(:popover-open) {
   display: none;
