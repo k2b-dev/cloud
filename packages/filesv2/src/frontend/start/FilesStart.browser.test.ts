@@ -701,11 +701,11 @@ const file = (name: string, mimeType: string) => ({ name, mimeType, buffer: Buff
       await page.getByRole("button", { name: "Neu" }).filter({ visible: true }).first().click();
       const menu = page.getByRole("menu").filter({ visible: true });
       await menu.getByRole("menuitem", { name: "Dateien hochladen" }).waitFor();
-      // as in the mockup: the two uploads and a new folder first, then what is written
-      expect((await menu.getByRole("menuitem").allInnerTexts()).slice(0, 4).map((entry) => entry.trim())).toEqual([
-        "Dateien hochladen",
+      // as in the mockup: the two uploads and a new folder first, then what is written; the page's keys as hints
+      expect((await menu.getByRole("menuitem").allInnerTexts()).slice(0, 4).map((entry) => entry.replace(/\s+/g, " ").trim())).toEqual([
+        "Dateien hochladen U",
         "Ordner hochladen",
-        "Neuer Ordner",
+        "Neuer Ordner ⇧N",
         "Markdown-Dokument",
       ]);
       const choosing = page.waitForEvent("filechooser");
@@ -772,6 +772,41 @@ test("an empty folder offers to upload into it", async () => {
     const choosing = page.waitForEvent("filechooser");
     await page.getByRole("button", { name: "Hochladen" }).filter({ visible: true }).click();
     expect((await choosing).isMultiple()).toBe(true);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+test("U uploads files and Shift+N makes a folder, but not while a field, a dialog or a menu has the focus", async () => {
+  const { page, context, errors } = await liveFolder("ordner");
+  try {
+    const choosing = page.waitForEvent("filechooser");
+    await page.locator("body").press("u");
+    expect((await choosing).isMultiple()).toBe(true);
+    // from here on no picker may open
+    const chosen: string[] = [];
+    page.on("filechooser", () => chosen.push("picker"));
+    await page.locator("body").press("Shift+N");
+    const dialog = page.getByRole("dialog", { name: "Neuer Ordner" });
+    await dialog.waitFor();
+    // in the dialog's field the keys are letters
+    await dialog.getByRole("textbox").press("u");
+    await dialog.getByRole("textbox").press("Shift+N");
+    expect(await dialog.getByRole("textbox").inputValue()).toBe("uN");
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    // the search field and an open menu keep their keys too
+    const search = page.getByRole("searchbox").filter({ visible: true }).first();
+    await search.focus();
+    await search.press("u");
+    await page.getByRole("button", { name: "Neu" }).filter({ visible: true }).first().click();
+    await page.getByRole("menu").filter({ visible: true }).getByRole("menuitem", { name: "Neuer Ordner" }).waitFor();
+    await page.keyboard.press("u");
+    await page.keyboard.press("Escape");
+    await settled(page);
+    expect(chosen).toEqual([]);
+    expect(await page.getByRole("dialog", { name: "Neuer Ordner" }).count()).toBe(0);
     expect(errors).toEqual([]);
   } finally {
     await context.close();

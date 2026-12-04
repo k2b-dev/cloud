@@ -26,7 +26,7 @@ import {
   Tiles,
   Workspace,
 } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
+import { createMemo, createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { BaseSummary, FileEntry } from "../../contracts";
 import { baseLabel } from "../base-label";
@@ -357,6 +357,23 @@ export default function FilesFolder(props: FilesFolderProps) {
   );
   /** The person may create and upload here: a folder they may write in, not a search below it. */
   const uploads = () => Boolean(props.directory?.actions?.create) && !props.search && !props.missing;
+  // The page's keys (image 05, the hints in "Neu"): U uploads files, Shift+N makes a folder. Not while a field, an editor,
+  // a dialog or a menu has the focus, and not with Ctrl, Alt or Cmd, so the browser's and the system's keys stay theirs.
+  onMount(() => {
+    const keys = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey || !uploads()) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest("input, textarea, select, [contenteditable]:not([contenteditable='false']), dialog, [role=dialog], [role=menu]"))
+        return;
+      const key = event.key.toLowerCase();
+      const deed = key === "u" && !event.shiftKey ? uploading.pickFiles : key === "n" && event.shiftKey ? making.newFolder : undefined;
+      if (!deed) return;
+      event.preventDefault();
+      deed();
+    };
+    document.addEventListener("keydown", keys);
+    onCleanup(() => document.removeEventListener("keydown", keys));
+  });
   const create = (): Action | undefined =>
     uploads() ? { label: s().create, icon: "plus", items: [...uploading.items(), ...making.items()] } : undefined;
   /** No list stands there: the folder may not be read, is not there, or could not be loaded. */

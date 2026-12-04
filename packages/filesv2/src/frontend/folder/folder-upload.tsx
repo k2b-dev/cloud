@@ -150,7 +150,7 @@ export function createFolderUpload(place: () => UploadPlace, onSettled: () => vo
   let folderPicker: HTMLInputElement | undefined;
   const pickFiles = () => filePicker?.click();
   const items = (): MenuEntry[] => [
-    { label: f().uploadFiles, icon: "upload", onClick: pickFiles },
+    { label: f().uploadFiles, icon: "upload", meta: "U", onClick: pickFiles },
     { label: b().uploadFolder, icon: "folder-up", onClick: () => folderPicker?.click() },
   ];
 

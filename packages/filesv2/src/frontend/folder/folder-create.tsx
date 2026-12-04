@@ -135,7 +135,7 @@ export function createFolderCreate(place: () => CreatePlace) {
   });
 
   const items = (): MenuEntry[] => [
-    { label: b().newFolder, icon: "folder-plus", onClick: () => setFolder(true) },
+    { label: b().newFolder, icon: "folder-plus", meta: "⇧N", onClick: () => setFolder(true) },
     "separator",
     { label: assets().markdown, icon: "markdown", onClick: () => setNaming(markdown()) },
     ...(place().editor
@@ -169,7 +169,9 @@ export function createFolderCreate(place: () => CreatePlace) {
       />
     </>
   );
-  return { items, dialogs };
+  /** "Neuer Ordner", as ⇧N on the page opens it. */
+  const newFolder = () => setFolder(true);
+  return { items, dialogs, newFolder };
 }
 
 /** One name for a new thing in the folder, in a dialog of its own; its failure stays in the dialog. */
