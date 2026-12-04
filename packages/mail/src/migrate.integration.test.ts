@@ -554,9 +554,9 @@ suite("mail baseline schema", () => {
 
   test("message repair indexes build outside startup and permit writers while an old snapshot holds the build", async () => {
     await migrate();
-    // Another replica holds the shared per-table build lease.
+    // Another replica holds the shared Mail build lease.
     const mutex = indexBuildMutex();
-    const otherBuild = await mutex.acquire({ resource: "mail.message_contents" });
+    const otherBuild = await mutex.acquire({ resource: "mail:indexes" });
     if (!otherBuild) throw new Error("Missing fixture index-build lease");
     try {
       expect(await buildMessageRepairIndexes()).toBe("busy");
@@ -598,7 +598,7 @@ suite("mail baseline schema", () => {
     }
     expect(await building).toBe("built");
     expect(await buildMessageRepairIndexes()).toBe("ready");
-    const otherTableBuild = await mutex.acquire({ resource: "mail.message_contents" });
+    const otherTableBuild = await mutex.acquire({ resource: "mail:indexes" });
     if (!otherTableBuild) throw new Error("Missing fixture index-build lease");
     try {
       // Valid indexes need no lease and must not defer later startup work as busy.

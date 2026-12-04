@@ -9,12 +9,13 @@
  * Mail was first deployed. That history remains unsupported; an unknown newer
  * history is also refused without altering its data or suggesting a schema reset.
  */
-import { lazySync, sql } from "@k2b/cloud";
+import { sql } from "@k2b/cloud";
 import { migrateWorkflowAi } from "@k2b/cloud/ai/tasks";
 import { logger } from "@k2b/cloud/services";
 import { buildConcurrentIndexesInBackground, type ConcurrentIndex, ensureConcurrentIndexes } from "@k2b/cloud/services/concurrent-index";
 import { addColumns } from "@k2b/cloud/services/migration-ddl";
 import automationLogSchema from "./automation-log-schema.sql" with { type: "text" };
+import { INDEX_BUILD_LEASE_MS, indexBuildMutex, MAIL_INDEX_SERIALIZATION_KEY } from "./index-build-serialization";
 import { MESSAGE_REPAIR_INDEXES } from "./message-repair-indexes";
 import { migrateAiDailyBudget } from "./migrate-ai-daily-budget";
 import {
@@ -53,7 +54,12 @@ const log = logger("mail:migrate");
 
 // Direct entry for maintenance and integration tests; startup uses the tracked background builder below.
 export const buildMessageRepairIndexes = (db: SqlClient = sql) =>
-  ensureConcurrentIndexes(MESSAGE_REPAIR_INDEXES, { db, log, purpose: "Mail message repair" });
+  ensureConcurrentIndexes(MESSAGE_REPAIR_INDEXES, {
+    db,
+    log,
+    purpose: "Mail message repair",
+    serializationKey: MAIL_INDEX_SERIALIZATION_KEY,
+  });
 
 /** Refuse unsupported legacy or newer schemas before any additions replace shared functions. */
 const assertSupportedSchema = (applied: readonly { version: number; name: string }[]): void => {
@@ -929,14 +935,6 @@ export const migrate = async (): Promise<ReplyDraftMigrationResult> => {
   throw new Error("Mail migration retries exhausted");
 };
 
-/**
- * UNIQUE replacement builds and BM25 access-method repair retain Mail's existing lease.
- * Non-unique builds use the platform's per-table lease. Startup runs the two paths in sequence
- * because concurrent expression/partial builds can wait on each other's snapshots.
- */
-const INDEX_BUILD_LEASE_MS = 60_000;
-const indexBuildMutex = lazySync((sync) => sync.mutex({ id: "mail:index-build", ttlMs: INDEX_BUILD_LEASE_MS, retry: { maxAttempts: 1 } }));
-
 // Replacement UNIQUE indexes retain their predecessor constraints until ready. They are not optional indexes.
 type UniqueBackgroundIndex = { name: string; table: string; ddl: string };
 type BackgroundIndex = ConcurrentIndex | UniqueBackgroundIndex;
@@ -1027,11 +1025,12 @@ const readBackgroundIndexState = async (db: SqlClient | IndexConnection, index: 
 
 /** One statement per step, no session state: safe through a transaction pooler. Never throws. */
 const buildBackgroundIndex = async (index: BackgroundIndex, pool: SqlClient): Promise<"ready" | "busy" | "built" | "failed"> => {
-  if (!("ddl" in index)) return ensureConcurrentIndexes([index], { db: pool, log, purpose: "Mail" });
+  if (!("ddl" in index))
+    return ensureConcurrentIndexes([index], { db: pool, log, purpose: "Mail", serializationKey: MAIL_INDEX_SERIALIZATION_KEY });
   try {
     if ((await readBackgroundIndexState(pool, index)).valid) return "ready";
     const mutex = indexBuildMutex();
-    const lease = await mutex.acquire({ resource: "mail-indexes" });
+    const lease = await mutex.acquire({ resource: MAIL_INDEX_SERIALIZATION_KEY });
     if (!lease) return "busy";
     // runtime-timer: lease of a migration step during startup, which is not background work.
     const renewal = setInterval(() => void mutex.extend(lease).catch(() => false), INDEX_BUILD_LEASE_MS / 3);
@@ -1134,19 +1133,13 @@ export const buildRemoteMessageIdIndex = (pool: SqlClient = sql) =>
     },
     pool,
   );
-export const buildDraftRemoteIdIndex = (pool: SqlClient = sql) =>
-  buildBackgroundIndex(
-    {
-      name: "draft_provider_snapshots_remote_id_idx",
-      table: "mail.draft_provider_snapshots",
-      definition: `(folder_id, remote_id, created_at DESC) WHERE remote_id IS NOT NULL`,
-    },
-    pool,
-  );
+const draftRemoteIdIndex: ConcurrentIndex = {
+  name: "draft_provider_snapshots_remote_id_idx",
+  table: "mail.draft_provider_snapshots",
+  definition: "(folder_id, remote_id, created_at DESC) WHERE remote_id IS NOT NULL",
+};
+export const buildDraftRemoteIdIndex = (pool: SqlClient = sql) => buildBackgroundIndex(draftRemoteIdIndex, pool);
 export const buildProviderMessageIndex = (pool: SqlClient = sql) => buildBackgroundIndex(providerMessageIndex, pool);
-export const buildOpenConversationIndex = (pool: SqlClient = sql) => buildBackgroundIndex(openConversationIndex, pool);
-export const buildActivityFeedIndex = (pool: SqlClient = sql) => buildBackgroundIndex(activityFeedIndex, pool);
-export const buildActorAssignmentIndex = (pool: SqlClient = sql) => buildBackgroundIndex(actorAssignmentIndex, pool);
 
 let runtimeHistoryBuild: Promise<void> | undefined;
 export const buildRuntimeHistoryIndexes = (pool: SqlClient = sql): Promise<void> => {
@@ -1154,7 +1147,7 @@ export const buildRuntimeHistoryIndexes = (pool: SqlClient = sql): Promise<void>
     try {
       for (const index of runtimeHistoryIndexes) {
         const result = await buildBackgroundIndex(index, pool);
-        if (result === "busy" || result === "failed") return;
+        if (result === "busy") return;
       }
     } finally {
       runtimeHistoryBuild = undefined;
@@ -1225,7 +1218,7 @@ export const buildOptionalSearchIndex = async (): Promise<"unavailable" | "ready
     if (!before.installed) return "unavailable";
     if (before.valid) return "ready";
     const mutex = indexBuildMutex();
-    const lease = await mutex.acquire({ resource: "mail-indexes" });
+    const lease = await mutex.acquire({ resource: MAIL_INDEX_SERIALIZATION_KEY });
     if (!lease) return "busy";
     // runtime-timer: lease of a migration step during startup, which is not background work.
     const renewal = setInterval(() => void mutex.extend(lease).catch(() => false), INDEX_BUILD_LEASE_MS / 3);
@@ -1255,34 +1248,41 @@ const buildBm25Index = async (db: IndexConnection): Promise<"ready" | "busy" | "
   if (before.building) return "busy";
   // A valid index using the wrong access method is not the BM25 index. The generic builder checks validity.
   if (before.present) await dropBm25Index(db);
+  // The caller already holds MAIL_INDEX_SERIALIZATION_KEY across access-method repair.
+  // Use the default table key for this nested helper so it does not reacquire its own lease.
   return ensureConcurrentIndexes([BM25_INDEX], { log, purpose: "Mail BM25 search" });
 };
 
 /** Start after migrate(); the running app never awaits these optional builds. */
-export const startMailIndexBuilds = (): void => {
-  void (async () => {
-    await buildConcurrentIndexesInBackground(
-      [
-        ...ROOM_ACCESS_INDEXES,
-        ...runtimeHistoryIndexes,
-        ...MESSAGE_REPAIR_INDEXES,
-        commandTargetIndex,
-        providerMessageIndex,
-        openConversationIndex,
-        activityFeedIndex,
-        actorAssignmentIndex,
-        {
-          name: "draft_provider_snapshots_remote_id_idx",
-          table: "mail.draft_provider_snapshots",
-          definition: "(folder_id, remote_id, created_at DESC) WHERE remote_id IS NOT NULL",
-        },
-      ],
-      { log, purpose: "Mail" },
-    );
+export const startMailIndexBuilds = async (): Promise<void> => {
+  try {
+    const indexes = [
+      ...ROOM_ACCESS_INDEXES,
+      ...runtimeHistoryIndexes,
+      ...MESSAGE_REPAIR_INDEXES,
+      commandTargetIndex,
+      providerMessageIndex,
+      openConversationIndex,
+      activityFeedIndex,
+      actorAssignmentIndex,
+      draftRemoteIdIndex,
+    ];
+    // One failed table must not suppress the remaining independent optimization indexes.
+    for (const table of new Set(indexes.map((index) => index.table))) {
+      const result = await buildConcurrentIndexesInBackground(
+        indexes.filter((index) => index.table === table),
+        { log, purpose: "Mail", serializationKey: MAIL_INDEX_SERIALIZATION_KEY },
+      );
+      // Preserve the existing busy retry window rather than spending it again for every remaining table.
+      if (result === "busy") return;
+      if (result === "failed") log.warn("Mail optimization indexes failed; continuing with the next table", { table });
+    }
     // These UNIQUE replacement indexes keep their existing separate migration/constraint contract.
     if ((await buildBackfillActivityIndex()) === "busy") return;
     if ((await buildRemoteMessageIdIndex()) === "busy") return;
     await buildOptionalSearchIndex();
     await buildFolderIdentityIndexes();
-  })().catch((error: unknown) => log.warn("Mail index startup unfinished; the next start continues", { error: String(error) }));
+  } catch (error) {
+    log.warn("Mail index startup unfinished; the next start continues", { error: String(error) });
+  }
 };

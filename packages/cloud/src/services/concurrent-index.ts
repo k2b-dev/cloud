@@ -33,13 +33,15 @@ export type ConcurrentIndexOptions = {
   /** What the indexes are for, in the log lines ("sidebar chats", "send log search"). */
   purpose: string;
   db?: SQL;
+  /** Shared resource in the platform build mutex; defaults to the table. Use an app-prefixed key, 1–96 UTF-8 bytes. */
+  serializationKey?: string;
 };
 
 const IDENTIFIER = /^[a-z_][a-z0-9_]*$/;
 // Long enough for a renewal every third of it; a crashed holder frees the table after it.
 const LEASE_MS = 60_000;
 
-/** One build per table across every replica of every app: two builds on one table wait for each other. */
+/** One build per resource across every replica; defaults to the table, or an explicit shared serialization key. */
 const buildLease = lazySync((sync) => sync.mutex({ id: "cloud:concurrent-index-build", ttlMs: LEASE_MS, retry: { maxAttempts: 1 } }));
 
 const qualifiedTable = (table: string) => {
@@ -96,9 +98,10 @@ const buildIndex = async (db: SQL, index: ConcurrentIndex, options: ConcurrentIn
 
 /**
  * Builds the indexes with `CREATE INDEX CONCURRENTLY`, one table at a time across every replica (a NATS lease per
- * table), on a reserved connection outside any transaction, so ordinary pool queries never wait behind the build's
- * snapshot wait. A valid index is kept, an invalid leftover of an interrupted build is dropped and built again, and a
- * build that runs elsewhere is left alone. Never throws: a failure is logged and the next attempt continues.
+ * table by default, or `serializationKey` to serialize several tables), on a reserved connection outside any
+ * transaction, so ordinary pool queries never wait behind the build's snapshot wait. A valid index is kept, an invalid
+ * leftover of an interrupted build is dropped and built again, and a build that runs elsewhere is left alone. Never
+ * throws: a failure is logged and the next attempt continues.
  *
  * A build holds `SHARE UPDATE EXCLUSIVE` on its table for as long as it runs, so a migration of the same table never
  * takes a strong lock unconditionally: it adds a column or an index only when the catalog lacks it
@@ -117,6 +120,13 @@ export const ensureConcurrentIndexes = async (
   options: ConcurrentIndexOptions,
 ): Promise<ConcurrentIndexOutcome> => {
   try {
+    if (options.serializationKey !== undefined) {
+      // Same name budget as @k2b/sync mutex resources, including without a bound Sync instance.
+      const key = options.serializationKey;
+      if (typeof key !== "string" || key.length === 0 || new TextEncoder().encode(key).length > 96) {
+        throw new Error("Invalid index serializationKey: expected 1–96 UTF-8 bytes");
+      }
+    }
     for (const index of indexes) {
       if (!validIndex(index)) throw new Error(`Invalid index name, table or definition: ${index.name} ON ${index.table}`);
     }
@@ -157,7 +167,7 @@ const buildTable = async (
   options: ConcurrentIndexOptions,
 ): Promise<ConcurrentIndexOutcome> => {
   const lease = bound() ? buildLease() : null;
-  const held = lease ? await lease.acquire({ resource: indexes[0]!.table }) : null;
+  const held = lease ? await lease.acquire({ resource: options.serializationKey ?? indexes[0]!.table }) : null;
   if (lease && !held) return "busy";
   // runtime-timer: renews the build lease while one statement runs; cleared when it ends.
   const renewal = lease && held ? setInterval(() => void lease.extend(held).catch(() => false), LEASE_MS / 3) : null;
@@ -222,7 +232,7 @@ export const buildConcurrentIndexesInBackground = (
   options: ConcurrentIndexOptions,
 ): Promise<ConcurrentIndexOutcome> => {
   const db = options.db ?? sql;
-  const key = indexes.map((index) => `${index.table} ${index.name}`).join(",");
+  const key = JSON.stringify([options.serializationKey ?? null, indexes.map((index) => [index.table, index.name])]);
   const builds = running.get(db) ?? new Map<string, Promise<ConcurrentIndexOutcome>>();
   const pending = builds.get(key);
   if (pending) return pending;

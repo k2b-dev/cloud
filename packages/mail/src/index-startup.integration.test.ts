@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
-import { sql } from "@k2b/cloud";
+import { lazySync, sql } from "@k2b/cloud";
+import { settleBackgroundIndexBuilds } from "@k2b/cloud/services/concurrent-index";
 import { suiteFor } from "../../../scripts/fixtures/test-infra";
-import { migrate } from "./migrate";
+import { buildBackfillActivityIndex, buildCommandTargetIndex, buildOptionalSearchIndex, migrate, startMailIndexBuilds } from "./migrate";
 import { migrateReplyDrafts } from "./migrate-reply-drafts";
 import { migrateRoomAccessIndexes } from "./service/room-access-events";
 
@@ -44,6 +45,51 @@ const withoutSnapshotWait = async (work: () => Promise<unknown>) => {
 };
 
 suite("Mail startup index boundaries", () => {
+  test("a permanent failure in the first table leaves later optimization indexes buildable", async () => {
+    await sql`DROP INDEX IF EXISTS mail.drafts_shared_derived_message_idx`.simple();
+    await sql`DROP INDEX IF EXISTS mail.commands_message_target_idx`.simple();
+    await sql`CREATE FUNCTION mail.fail_first_index() RETURNS event_trigger LANGUAGE plpgsql AS $fn$
+      BEGIN
+        IF current_query() LIKE $$CREATE INDEX CONCURRENTLY IF NOT EXISTS drafts_shared_derived_message_idx %$$ THEN
+          RAISE EXCEPTION USING ERRCODE = $$23514$$, MESSAGE = $$injected permanent index failure$$;
+        END IF;
+      END $fn$`.simple();
+    await sql`CREATE EVENT TRIGGER mail_fail_first_index ON ddl_command_start EXECUTE FUNCTION mail.fail_first_index()`.simple();
+    try {
+      await startMailIndexBuilds();
+      expect(await settleBackgroundIndexBuilds(10_000)).toBe(true);
+      expect(
+        await sql`SELECT 1 FROM pg_index WHERE indexrelid=to_regclass($$mail.commands_message_target_idx$$)
+        AND indisvalid AND indisready`,
+      ).toHaveLength(1);
+      expect(await sql`SELECT 1 WHERE to_regclass($$mail.drafts_shared_derived_message_idx$$) IS NOT NULL`).toHaveLength(0);
+    } finally {
+      await sql`DROP EVENT TRIGGER mail_fail_first_index`.simple();
+      await sql`DROP FUNCTION mail.fail_first_index()`.simple();
+      await migrateRoomAccessIndexes();
+    }
+  });
+
+  test("one Mail lease excludes optimization, UNIQUE replacement and BM25 builds", async () => {
+    await sql`DROP INDEX IF EXISTS mail.commands_message_target_idx`.simple();
+    await sql`DROP INDEX IF EXISTS mail.activity_events_backfill_operation_idx`.simple();
+    await sql`DROP INDEX IF EXISTS mail.message_contents_bm25_idx`.simple();
+    const mutex = lazySync((sync) => sync.mutex({ id: "cloud:concurrent-index-build", ttlMs: 60_000, retry: { maxAttempts: 1 } }))();
+    const held = await mutex.acquire({ resource: "mail:indexes" });
+    if (!held) throw new Error("Missing fixture index-build lease");
+    try {
+      expect(await buildCommandTargetIndex()).toBe("busy");
+      expect(await buildBackfillActivityIndex()).toBe("busy");
+      const [extension] = await sql`SELECT 1 FROM pg_extension WHERE extname=$$pg_textsearch$$`;
+      expect(await buildOptionalSearchIndex()).toBe(extension ? "busy" : "unavailable");
+    } finally {
+      await mutex.release(held);
+      await buildCommandTargetIndex();
+      await buildBackfillActivityIndex();
+      await buildOptionalSearchIndex();
+    }
+  });
+
   test("migration returns without building an optional room-access index behind an old snapshot", async () => {
     await sql`DROP INDEX mail.drafts_shared_derived_message_idx`.simple();
     await withoutSnapshotWait(migrate);

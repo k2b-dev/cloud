@@ -20,7 +20,7 @@ const result = await app.start({
   lifecycle: {
     setup: async () => {
       await migrate();
-      startMailIndexBuilds();
+      void startMailIndexBuilds();
     },
     ...createMailLifecycle(mailNotifications),
   },

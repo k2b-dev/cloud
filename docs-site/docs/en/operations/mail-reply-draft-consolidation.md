@@ -174,13 +174,26 @@ acquisition, not build duration. The shared migration helper waits at most
 40 seconds total). Persistent contention, including a foreign concurrent
 build, ends with a startup error naming lock holders, rather than a polling
 loop. Stop the older processes and investigate that error before retrying.
+If the scan itself exceeds the deployment start window on a large draft table,
+keep older Mail instances stopped and schedule a maintenance window sized from
+the measured build duration. Allow one upgraded instance to finish migration
+before starting workers or more replicas; extend the deployment start window
+for that controlled upgrade. Do not remove markers or repeatedly restart a
+build that is still making progress. The lock-acquisition budget above does
+not bound the scan duration.
 
 Runtime optimization indexes, including the shared-draft room-access index,
 start after the migration through the shared background builder. Another
 process's build returns `busy`; the builder retries five times over about ten
-minutes, while Mail can serve requests. Failed builds are logged. The existing
-UNIQUE replacement indexes retain their separate constraint migration path;
-they also run after startup, without being awaited.
+minutes, while Mail can serve requests. Failed builds are logged, and later table groups still build. Startup,
+runtime-history cleanup, UNIQUE replacements and BM25 repair all use the
+platform mutex with serialization key `mail:indexes`, so builds on different
+Mail tables do not overlap through these paths. The lease covers each attempt,
+not the backoff between attempts. The existing UNIQUE replacement indexes
+retain their constraint migration path; they also run after startup, without
+being awaited. During a rolling upgrade, an older image still uses its previous
+lock identity; let its builds finish before starting builds with this image
+when upgrading a large database.
 
 After startup, create a reply twice without content and confirm both requests
 return the same ID. Supplied content to an occupied box must return

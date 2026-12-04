@@ -2,6 +2,8 @@ import type { sql } from "@k2b/cloud";
 import { logger } from "@k2b/cloud/services";
 import { type ConcurrentIndex, ensureConcurrentIndexes } from "@k2b/cloud/services/concurrent-index";
 
+import { MAIL_INDEX_SERIALIZATION_KEY } from "../index-build-serialization";
+
 /** Mail's existing live topic also carries grant and restricted-membership invalidations. */
 export const migrateRoomAccessEvents = async (tx: typeof sql): Promise<void> => {
   await tx`CREATE OR REPLACE FUNCTION mail.enqueue_room_access_changed() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -82,4 +84,8 @@ export const ROOM_ACCESS_INDEXES = [
 
 /** Await only from background maintenance or tests; lifecycle.setup starts the shared background builder. */
 export const migrateRoomAccessIndexes = () =>
-  ensureConcurrentIndexes(ROOM_ACCESS_INDEXES, { log: logger("mail:migrate"), purpose: "Mail room access" });
+  ensureConcurrentIndexes(ROOM_ACCESS_INDEXES, {
+    log: logger("mail:migrate"),
+    purpose: "Mail room access",
+    serializationKey: MAIL_INDEX_SERIALIZATION_KEY,
+  });
