@@ -6545,6 +6545,28 @@
     animation: none;
   }
 }
+/* Combobox: the text field is the whole field, over its edge, so its list opens under the field's edge, as wide as
+   it, and a press anywhere in it types; its words keep the field's 12 px. "Leeren" stands over its end, 4 px inside
+   as a button at a field's end does, with the 8 px gap before it kept free; it keeps its place while the field is
+   empty, unseen and out of reach. */
+.k2-ui .k2-input[data-combobox] {
+  position: relative;
+  padding: 0;
+}
+.k2-ui .k2-input[data-combobox] > input {
+  align-self: stretch;
+  height: auto;
+  margin: -1px;
+  padding: 0 calc(var(--k2-h-control-small) + 13px) 0 13px;
+}
+.k2-ui .k2-input[data-combobox] > .k2-input-end {
+  position: absolute;
+  inset-block: 0;
+  right: 12px;
+}
+.k2-ui .k2-input[data-combobox] > .k2-input-end[data-empty] {
+  visibility: hidden;
+}
 /* tags: chips and the typed text in one round field that grows by a line when the chips need one */
 .k2-ui .k2-input[data-tags] {
   height: auto;
