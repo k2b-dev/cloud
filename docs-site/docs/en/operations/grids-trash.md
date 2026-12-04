@@ -5,7 +5,7 @@ section: Operations
 order: 822
 description: Preserve deleted drafts and bases, and recover interrupted removals from trash.
 tags: [operations, grids, sqlite, retention]
-updated: 2026-12-03
+updated: 2026-12-04
 ---
 
 # Operate Grids v2 trash
@@ -15,7 +15,13 @@ and grants. Removing a draft from trash keeps its historical audit contents
 and backups; include them in capacity planning. Finalized
 individual records require a reversal; a whole base can retain finalized
 records in its trash. The [trash contract](/en/docs/reference/grids-trash)
-defines permissions and the internal services for recovery and purge.
+defines permissions, HTTP routes and services for recovery and purge.
+
+The v2 base sidebar opens **Trash** for deleted drafts. **Deleted bases**
+opens base recovery and remains reachable from the empty Grids start page.
+Restore requires Write for drafts and Manage for bases; removal from trash
+requires Manage and confirmation. A missing purge guard leaves the entry
+visible and returns 503; the UI offers a retry without claiming deletion.
 
 Apply the Grids directory migration before starting code that reads the new
 deletion columns. Earlier v2 preview files receive the SQLite trash guards
@@ -54,6 +60,16 @@ access until the separate retention mechanism erases the images after the
 period, hold checks and administrator confirmation. That erasure is still
 an open retention slice.
 
+New Grids bases enable RSQL's FTS overwriting at creation. Import candidates
+also enable it before publication. This storage setting does not authorize
+erasure or replace the retention checks. The storage-completion contract uses
+RSQL's bounded `purge()` operation; retained audit images and backups still
+need their separate authorized erasure path. Earlier bases may contain FTS
+residue from before this setting was enabled. Imported FTS contents have
+unverified protection history; storage completion refuses them with
+`fts_residue` until the affected derived indexes have been recreated under
+protection.
+
 Record removal also commits intent and audit first. Pending intents in
 `grids.v2_record_purges` block record and backup restoration; retry the same
 record revision to finish. Hold writers must reject pending affected intents
@@ -67,3 +83,14 @@ removal from trash remains refused. An installed guard that cannot answer
 preserves the backups. Trash lifecycle markers contain only
 record identity, revision and deletion stamps; historical record images have
 their separate retention contract.
+
+Grids binds the schema Hold guard at runtime startup with the schema-content
+contract. It is separate from the overall purge guard: backup restoration
+and cleanup retain their current behavior until complete destruction fences
+are installed. Active base or affected table Holds refuse the schema change
+with `PURGE_HELD` (409).
+Without an effective guard, removing tables, fields or list columns and
+converting stored values returns `PURGE_GUARD_UNAVAILABLE` (503). Additions and
+label edits remain available. A refused change leaves data and backups intact.
+The guard checks base and affected table Holds under the same base lock as
+the change; it uses the supplied transaction rather than another connection.

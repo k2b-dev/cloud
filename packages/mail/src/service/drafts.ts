@@ -3597,6 +3597,15 @@ export const recoverDraftDocumentRest = async (params: {
     const result = await sql.begin(async (db) => {
       const allowed = await requireDraftAccess(params.context, params.mailboxId, params.draftId, "write", db);
       if (!allowed.ok) return allowed;
+      // Reply creation locks the conversation's slot before its holder row. Read the
+      // slot without a row lock, then verify it again after waiting for both locks.
+      const [slot] = await db<{ conversation_id: string | null; intent: DraftIntent }[]>`
+        SELECT conversation_id, intent FROM mail.drafts
+        WHERE id = ${params.draftId}::uuid AND mailbox_id = ${params.mailboxId}::uuid AND origin = 'user'
+      `;
+      if (!slot) return fail(err.notFound("Draft"));
+      const holder =
+        slot.intent !== "new" && slot.conversation_id !== null ? await lockConversationReplyDraft(db, slot.conversation_id) : null;
       const [source] = await db<
         {
           conversation_id: string | null;
@@ -3614,6 +3623,8 @@ export const recoverDraftDocumentRest = async (params: {
         WHERE id = ${params.draftId}::uuid AND mailbox_id = ${params.mailboxId}::uuid AND origin = 'user' FOR UPDATE
       `;
       if (!source) return fail(err.notFound("Draft"));
+      if (source.conversation_id !== slot.conversation_id || source.intent !== slot.intent)
+        return conflict("Draft reply context changed. Keep the device's text and retry recovery.");
       const currentAccess = await requireDraftAccess(params.context, params.mailboxId, params.draftId, "write", db);
       if (!currentAccess.ok) return currentAccess;
       const [existing] = await db<{ rest_draft_id: string | null; kept_draft_id: string | null; source_state: Uint8Array }[]>`
@@ -3732,7 +3743,6 @@ export const recoverDraftDocumentRest = async (params: {
       const restored = { ...content, senderIdentityId: sender.id, signatureTemplateId };
       if (open) {
         // Refused input on the open draft stays with it, whatever its intent, as one recovery copy.
-        // This path takes only the draft's row lock, never its conversation's.
         await storeRecoveryCopy({
           db,
           draftId: params.draftId,
@@ -3749,9 +3759,6 @@ export const recoverDraftDocumentRest = async (params: {
       // the input becomes a recovery copy of the holder. A scheduled or sending holder cannot restore it:
       // a mailbox-wide writer then gets a separate new message, as quarantine recovery does, while an
       // assigned-only writer may not start one and keeps the copy on the holder.
-      // Same lock order as before this path existed: the source row, then the conversation's slot.
-      const holder =
-        source.intent !== "new" && source.conversation_id !== null ? await lockConversationReplyDraft(db, source.conversation_id) : null;
       const [holderState] = holder ? await db<{ state: string }[]>`SELECT state FROM mail.drafts WHERE id = ${holder.id}::uuid` : [];
       const closedHolder = holderState !== undefined && holderState.state !== "draft";
       const access = closedHolder ? await requireMailboxAccess(params.context, params.mailboxId, "write", db) : null;
