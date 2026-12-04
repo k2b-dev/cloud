@@ -95,17 +95,25 @@ for (const deviceScaleFactor of [1, 2])
         )
         .join("");
       // Never named: a moved box that paints nothing (with a transition of its own written as one longhand), moved words
-      // alone, and moved words whose framed part and input are not shown. Always named: a moved box that draws only an
-      // outline, and one whose part draws it.
+      // alone, moved words whose framed part and input are not shown, and a moved box whose only framed part is
+      // transparent, clipped away entirely or without size. Always named: a moved box that draws only an outline, one
+      // whose part draws it, a hidden moved box with a part shown again inside, and one whose `::before` draws only an
+      // outline.
       const blank = [
         `<div data-probe="blank" data-extra style="position: absolute; left: 200px; top: 20px; width: 20px; height: 20px; translate: 0.5px; transition-duration: 200ms"></div>`,
         `<span data-probe="words" data-extra style="position: absolute; left: 200px; top: 60px; translate: -50%">1.</span>`,
         `<span data-probe="hidden-frame" data-extra style="position: absolute; left: 200px; top: 100px; translate: 0.25px">Text<span style="display: none; border: 1px solid #000">x</span><input type="hidden" name="h"></span>`,
         `<div data-probe="outline" data-extra style="position: absolute; left: 260px; top: 20px; width: 20px; height: 10px; translate: 0.25px; outline: 1px solid #000"></div>`,
         `<div data-probe="outline-part" data-extra style="position: absolute; left: 260px; top: 60px; width: 20px; height: 10px; translate: 0.25px"><span style="outline: 1px solid #000">a</span></div>`,
+        `<div data-probe="opacity-part" data-extra style="position: absolute; left: 200px; top: 140px; width: 20px; height: 10px; translate: 0.25px"><div style="opacity: 0; width: 10px; height: 5px; border: 1px solid #000"></div></div>`,
+        `<div data-probe="clipped-part" data-extra style="position: absolute; left: 200px; top: 180px; width: 20px; height: 10px; overflow: hidden; translate: 0.25px"><div style="position: relative; left: 40px; width: 10px; height: 5px; border: 1px solid #000"></div></div>`,
+        `<div data-probe="empty-part" data-extra style="position: absolute; left: 200px; top: 220px; width: 20px; height: 10px; translate: 0.25px"><div style="width: 0; height: 0; background: #000"></div></div>`,
+        `<div data-probe="visible-in-hidden" data-extra style="position: absolute; left: 260px; top: 100px; width: 20px; height: 10px; translate: 0.25px; visibility: hidden"><div style="visibility: visible; width: 10px; height: 5px; border: 1px solid #000"></div></div>`,
+        `<div data-probe="pseudo-outline" data-extra style="position: absolute; left: 260px; top: 140px; width: 20px; height: 10px; translate: 0.25px"></div>`,
       ].join("");
+      const pseudoCss = `[data-probe="pseudo-outline"]::before { content: ""; display: block; width: 10px; height: 5px; outline: 1px solid #000; }`;
       await page.setContent(
-        `<!doctype html><html><head><style>${css}</style><style>html, body { margin: 0; background: #fff; }</style></head><body class="k2-ui">${boxes}${blank}</body></html>`,
+        `<!doctype html><html><head><style>${css}</style><style>html, body { margin: 0; background: #fff; } ${pseudoCss}</style></head><body class="k2-ui">${boxes}${blank}</body></html>`,
       );
       await settled(page);
       const styles = () =>
@@ -117,8 +125,9 @@ for (const deviceScaleFactor of [1, 2])
         .map((control) => control.probe)
         .filter((probe) => pixel.some((line) => line.includes(`[data-probe="${probe}"]`)));
       const names = (probe: string) => pixel.some((line) => line.includes(`[data-probe="${probe}"]`));
-      expect(["blank", "words", "hidden-frame"].filter(names)).toEqual([]);
-      expect(["outline", "outline-part"].filter(names)).toEqual(["outline", "outline-part"]);
+      expect(["blank", "words", "hidden-frame", "opacity-part", "clipped-part", "empty-part"].filter(names)).toEqual([]);
+      const shown = ["outline", "outline-part", "visible-in-hidden", "pseudo-outline"];
+      expect(shown.filter(names)).toEqual(shown);
       // an engine that knows `transform-box: content-box` moves that box by half its content box
       const contentBox = await page.evaluate(
         () => getComputedStyle(document.querySelector('[data-probe="content-box-half"]')!).transformBox === "content-box",

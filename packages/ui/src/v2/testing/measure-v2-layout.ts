@@ -325,14 +325,55 @@ function measureInPage(options: InPage): DomResult {
     const moved: Element[] = [];
     const scale = window.devicePixelRatio;
     const offGrid = (value: number) => Math.abs(value * scale - Math.round(value * scale)) > 0.02;
-    // Only what shows counts (a part with `display: none`, a hidden input or a hidden part draws nothing), and an outline
-    // is a frame too.
+    // Only what shows counts. A part draws nothing when it is not shown (`display: none`, a hidden input, `visibility:
+    // hidden` on it, `opacity: 0` on it or above it), when it has no size, or when the boxes that clip it cut it away
+    // entirely. An outline is a frame too and reaches past the box by its width and offset, also one a pseudo-element
+    // draws alone (a pseudo-element that draws a box has a stand-in, which is a part like any other).
+    const outlined = (style: CSSStyleDeclaration) =>
+      style.outlineStyle !== "none" && Number.parseFloat(style.outlineWidth) > 0 && !clear(style.outlineColor);
+    // a box whose overflow clips what an absolute or fixed part holds: its containing block or one above that
+    const holds = (style: CSSStyleDeclaration) =>
+      style.transform !== "none" ||
+      style.translate !== "none" ||
+      style.filter !== "none" ||
+      /paint|layout|strict|content/.test(style.contain);
+    const uncut = (part: Element, style: CSSStyleDeclaration) => {
+      const box = part.getBoundingClientRect();
+      const grow = outlined(style) ? Math.max(0, Number.parseFloat(style.outlineWidth) + Number.parseFloat(style.outlineOffset || "0")) : 0;
+      let [left, top, right, bottom] = [box.left - grow, box.top - grow, box.right + grow, box.bottom + grow];
+      let position = style.position;
+      for (let at = part.parentElement; at && right > left && bottom > top; at = at.parentElement) {
+        const clip = getComputedStyle(at);
+        const contains = position === "fixed" ? holds(clip) : position === "absolute" ? clip.position !== "static" || holds(clip) : true;
+        if (!contains) continue;
+        position = clip.position;
+        const edge = at.getBoundingClientRect();
+        if (clip.overflowX !== "visible") [left, right] = [Math.max(left, edge.left), Math.min(right, edge.right)];
+        if (clip.overflowY !== "visible") [top, bottom] = [Math.max(top, edge.top), Math.min(bottom, edge.bottom)];
+      }
+      return right > left && bottom > top;
+    };
     const paints = (element: Element) =>
       [element, ...Array.from(element.querySelectorAll("*"))].some((part) => {
+        if (!part.checkVisibility({ opacityProperty: true })) return false;
         const style = getComputedStyle(part);
-        if (style.visibility !== "visible" || part.getClientRects().length === 0) return false;
-        const outline = style.outlineStyle !== "none" && Number.parseFloat(style.outlineWidth) > 0 && !clear(style.outlineColor);
-        return draws(style) || outline || /^(img|svg|canvas|video|input|textarea|select)$/.test(part.localName);
+        const own =
+          style.visibility === "visible" &&
+          (draws(style) || outlined(style) || /^(img|svg|canvas|video|input|textarea|select)$/.test(part.localName)) &&
+          uncut(part, style);
+        return (
+          own ||
+          (["before", "after"] as const).some((which) => {
+            const pseudo = getComputedStyle(part, `::${which}`);
+            return (
+              pseudo.content !== "none" &&
+              pseudo.content !== "normal" &&
+              pseudo.display !== "none" &&
+              pseudo.visibility === "visible" &&
+              outlined(pseudo)
+            );
+          })
+        );
       });
     // `translate` keeps its percentages when computed: a length and percentages of the box's own size, also in `calc()`
     const length = (value: string, size: number) =>
@@ -353,7 +394,12 @@ function measureInPage(options: InPage): DomResult {
       }
       return part ? [...found, part] : found;
     };
-    for (const element of elements) {
+    // every moved box, also one hidden itself: a part with `visibility: visible` inside it shows, moved with it
+    const movable = [root, ...Array.from(root.querySelectorAll("*"))].filter((element) => {
+      const host = element.localName === "k2-stand-in" ? element.parentElement : element;
+      return !host?.parentElement?.closest(options.skip);
+    });
+    for (const element of movable) {
       if (!(element instanceof HTMLElement) || moved.some((box) => box.contains(element))) continue;
       const style = getComputedStyle(element);
       if (style.transform === "none" && style.translate === "none") continue;
