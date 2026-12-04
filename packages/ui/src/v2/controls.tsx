@@ -1512,16 +1512,31 @@ export const ColorInput = (incoming: ColorInputProps) => {
   // A code typed while there is no colour: any CSS colour becomes the colour (BASE_COLOUR too, which core already holds
   // and so would not take as a change); text that is no colour empties the field again. After Enter the focus stays in
   // the code field core shows from then on.
+  // Each edit is taken once: a caller may keep none (it declines, or takes the colour later), and the field then stays
+  // with its text, so leaving it after Enter must not send the same colour again. A new edit may.
+  let taken: string | undefined;
   const takeCode = (input: HTMLInputElement, stay: boolean) => {
-    // once taken the field leaves, and a browser may report that as leaving it: the colour is taken once
-    if (!none() || !input.value.trim()) return;
-    const next = colorCode(input.value);
+    // a disabled control (or one in a disabled fieldset) takes nothing, as core's own field; and once taken the field
+    // leaves, which a browser may report as leaving it
+    if (!none() || props.disabled || input.matches(":disabled")) return;
+    const text = input.value.trim();
+    if (!text || text === taken) return;
+    const next = colorCode(text);
     if (!next) {
       input.value = "";
       return;
     }
+    taken = text;
+    const { selectionStart, selectionEnd, selectionDirection } = input;
     pick(next);
-    if (stay) queueMicrotask(() => document.getElementById(code)?.focus());
+    // after Enter the focus, the caret and the selection go on in core's field, which shows the colour from now on
+    if (stay)
+      queueMicrotask(() => {
+        const field = document.getElementById(code);
+        if (!(field instanceof HTMLInputElement) || field === input) return;
+        field.focus();
+        field.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? undefined);
+      });
   };
   // a form's reset brings back the colour the picker began with (or none); core holds a value it is given and keeps it,
   // so the picker's own state takes it back here
@@ -1566,7 +1581,15 @@ export const ColorInput = (incoming: ColorInputProps) => {
                 aria-label={t().colorCode}
                 aria-describedby={field?.described}
                 disabled={props.disabled}
+                ref={() => {
+                  taken = undefined;
+                }}
+                onInput={() => {
+                  taken = undefined;
+                }}
                 onKeyDown={(event) => {
+                  // the keys that end a composition (an IME's Enter) belong to the composition
+                  if (event.isComposing || event.keyCode === 229) return;
                   if (event.key === "Enter") takeCode(event.currentTarget, true);
                   if (event.key === "Escape") event.currentTarget.value = "";
                 }}
