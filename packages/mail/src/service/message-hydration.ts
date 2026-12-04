@@ -9,7 +9,7 @@ import type { TransactionSQL } from "bun";
 import { type AttachmentStream, MailParser, type MessageText } from "mailparser";
 import sanitizeHtml from "sanitize-html";
 import { bodyReferencedContentIds } from "../content-ids";
-import { withShortIdDb } from "../lib/short-id";
+import { newShortId, withShortIdRetry } from "../lib/short-id";
 import { enqueueAttachmentExtractionsForMessage, logAttachmentExtractionEnqueueFailure } from "./attachment-extraction";
 import { indexMessageAttachments } from "./attachment-file-index";
 import { MAX_IMAP_LITERAL_BYTES } from "./connectors";
@@ -327,7 +327,7 @@ const storeMessageSource = async (messageId: string, source: Readable, expectedS
 
 const readReceiptSource = async (blob: StoredBlob): Promise<string | null> => {
   if (blob.byteLength > 2 * 1024 * 1024) return null;
-  const source = createBlobReadable(blob.id);
+  const source = createBlobReadable(blob);
   const chunks: Buffer[] = [];
   try {
     for await (const chunk of source) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
@@ -923,24 +923,18 @@ export const hydrateMessageFromSource = async (params: {
           processing.sourceBlob = storedSource;
           await sql.begin(async (tx) => {
             const [current] = await tx<{ id: string }[]>`
-        SELECT id
-        FROM mail.message_contents
-        WHERE id = ${params.messageId}::uuid
-          AND hydration_status = 'hydrating'
-          AND hydration_claim_id = ${claimId}::uuid
-        FOR UPDATE
-      `;
+              UPDATE mail.message_contents
+              SET source_blob_id = ${storedSource.id}::uuid, source_hash = ${storedSource.contentHash}
+              WHERE id = ${params.messageId}::uuid AND hydration_status = 'hydrating'
+                AND hydration_claim_id = ${claimId}::uuid
+              RETURNING id
+            `;
             if (!current) throw Object.assign(new Error("Message hydration claim was lost"), { code: "HYDRATION_CLAIM_LOST" });
             if (params.transportFence) await assertMailboxTransportFence(params.transportFence, tx);
-            await tx`
-        UPDATE mail.message_contents
-        SET source_blob_id = ${storedSource.id}::uuid, source_hash = ${storedSource.contentHash}
-        WHERE id = ${params.messageId}::uuid AND hydration_claim_id = ${claimId}::uuid
-      `;
           });
 
-          const headers = await readMessageRootHeaders(createBlobReadable(storedSource.id));
-          parseSource = createBlobReadable(storedSource.id);
+          const headers = await readMessageRootHeaders(createBlobReadable(storedSource));
+          parseSource = createBlobReadable(storedSource);
           parsePipeline = pipeline(parseSource, parser);
           for await (const value of parser as AsyncIterable<AttachmentStream | MessageText>) {
             if (value.type === "attachment") {
@@ -1028,107 +1022,69 @@ export const hydrateMessageFromSource = async (params: {
             const duplicate = await mergeVerifiedDuplicate({ db: tx, messageId: params.messageId, sourceHash });
             canonicalMessageId = duplicate.canonicalMessageId;
             if (canonicalMessageId) return;
-            await tx`DELETE FROM mail.message_parts WHERE message_id = ${params.messageId}::uuid`;
-            await tx`
-        DELETE FROM mail.message_search_chunks
-        WHERE message_id = ${params.messageId}::uuid
-          AND source_kind = 'body'
-      `;
-            await tx`DELETE FROM mail.message_remote_images WHERE message_id = ${params.messageId}::uuid`;
-            for (const part of parts) {
-              const [partRow] = await tx<{ id: string }[]>`
-          INSERT INTO mail.message_parts (
-            message_id,
-            part_path,
-            content_type,
-            charset,
-            transfer_encoding,
-            disposition,
-            content_id,
-            filename,
-            size_bytes,
-            blob_id,
-            hydration_status
-          )
-          VALUES (
-            ${params.messageId}::uuid,
-            ${part.partPath},
-            ${part.contentType},
-            ${part.charset},
-            ${part.transferEncoding},
-            ${part.disposition},
-            ${part.contentId},
-            ${part.filename},
-            ${part.blob.byteLength},
-            ${part.blob.id}::uuid,
-            'complete'
-          )
-          RETURNING id
-        `;
-              if (!partRow) throw new Error("Message part insert returned no row");
-              if (part.attachment) {
-                await withShortIdDb(
-                  tx,
-                  "attachment",
-                  (db, shortId) => db`
-            INSERT INTO mail.attachments (
-              short_id,
-              message_id,
-              part_id,
-              filename,
-              content_type,
-              disposition,
-              content_id,
-              checksum,
-              size_bytes,
-              blob_id
-            )
-            VALUES (
-              ${shortId},
-              ${params.messageId}::uuid,
-              ${partRow.id}::uuid,
-              ${part.filename},
-              ${part.contentType},
-              ${part.disposition},
-              ${part.contentId},
-              ${part.blob.contentHash},
-              ${part.blob.byteLength},
-              ${part.blob.id}::uuid
-            )
-          `,
-                );
-              }
-            }
-            const searchChunks = splitSearchText(plainText);
-            for (let position = 0; position < searchChunks.length; position += 1) {
-              await tx`
-          INSERT INTO mail.message_search_chunks (message_id, mailbox_id, position, search_document)
-          VALUES (
-            ${params.messageId}::uuid,
-            ${claimed.mailbox_id}::uuid,
-            ${position},
-            to_tsvector('simple'::regconfig, ${searchChunks[position]!})
-          )
-        `;
-            }
-            for (const remoteImage of sanitized?.remoteImages ?? []) {
-              await tx`
-          INSERT INTO mail.message_remote_images (
-            id,
-            message_id,
-            position,
-            source_url,
-            source_host
-          )
-          VALUES (
-            ${remoteImage.id}::uuid,
-            ${params.messageId}::uuid,
-            ${remoteImage.position},
-            ${remoteImage.sourceUrl},
-            ${remoteImage.sourceHost}
-          )
-        `;
-            }
+            const replaceProjection = async (db: typeof sql): Promise<void> => {
+              const incoming = parts.map((part) => ({
+                id: randomUUID(),
+                part_path: part.partPath,
+                content_type: part.contentType,
+                charset: part.charset,
+                transfer_encoding: part.transferEncoding,
+                disposition: part.disposition,
+                content_id: part.contentId,
+                filename: part.filename,
+                size_bytes: part.blob.byteLength,
+                blob_id: part.blob.id,
+                checksum: part.blob.contentHash,
+                short_id: part.attachment ? newShortId() : null,
+              }));
+              // Each projection is a set, not one round trip per MIME part, search chunk or image.
+              // Dependencies on DELETE RETURNING make replacement precede unique-key inserts;
+              // attachment FKs consume the inserted part IDs rather than rereading the snapshot.
+              await db`
+                WITH incoming AS (
+                  SELECT * FROM jsonb_to_recordset(${incoming}::jsonb) AS part(
+                    id uuid, part_path text, content_type text, charset text, transfer_encoding text,
+                    disposition text, content_id text, filename text, size_bytes bigint, blob_id uuid,
+                    checksum text, short_id text
+                  )
+                ), removed_parts AS (
+                  DELETE FROM mail.message_parts WHERE message_id = ${params.messageId}::uuid RETURNING id
+                ), inserted_parts AS (
+                  INSERT INTO mail.message_parts (id, message_id, part_path, content_type, charset,
+                    transfer_encoding, disposition, content_id, filename, size_bytes, blob_id, hydration_status)
+                  SELECT part.id, ${params.messageId}::uuid, part.part_path, part.content_type, part.charset,
+                    part.transfer_encoding, part.disposition, part.content_id, part.filename, part.size_bytes, part.blob_id, 'complete'
+                  FROM incoming part CROSS JOIN (SELECT count(*) FROM removed_parts) removed
+                  RETURNING id
+                ), attachments AS (
+                  INSERT INTO mail.attachments (short_id, message_id, part_id, filename, content_type,
+                    disposition, content_id, checksum, size_bytes, blob_id)
+                  SELECT part.short_id, ${params.messageId}::uuid, part.id, part.filename, part.content_type,
+                    part.disposition, part.content_id, part.checksum, part.size_bytes, part.blob_id
+                  FROM incoming part JOIN inserted_parts inserted ON inserted.id = part.id
+                  WHERE part.short_id IS NOT NULL
+                ), removed_search AS (
+                  DELETE FROM mail.message_search_chunks WHERE message_id = ${params.messageId}::uuid AND source_kind = 'body'
+                  RETURNING id
+                ), search AS (
+                  INSERT INTO mail.message_search_chunks (message_id, mailbox_id, position, search_document)
+                  SELECT ${params.messageId}::uuid, ${claimed.mailbox_id}::uuid, chunk.ordinality - 1,
+                    to_tsvector('simple'::regconfig, chunk.text)
+                  FROM jsonb_array_elements_text(${splitSearchText(plainText)}::jsonb) WITH ORDINALITY AS chunk(text, ordinality)
+                  CROSS JOIN (SELECT count(*) FROM removed_search) removed
+                ), removed_images AS (
+                  DELETE FROM mail.message_remote_images WHERE message_id = ${params.messageId}::uuid RETURNING id
+                )
+                INSERT INTO mail.message_remote_images (id, message_id, position, source_url, source_host)
+                SELECT image.id, ${params.messageId}::uuid, image.position, image."sourceUrl", image."sourceHost"
+                FROM jsonb_to_recordset(${sanitized?.remoteImages ?? []}::jsonb)
+                  AS image(id uuid, position integer, "sourceUrl" text, "sourceHost" text)
+                CROSS JOIN (SELECT count(*) FROM removed_images) removed
+              `;
+            };
+            if (parts.some((part) => part.attachment)) {
+              await withShortIdRetry(["attachment"], () => tx.savepoint(replaceProjection));
+            } else await replaceProjection(tx);
             await tx`
         UPDATE mail.message_contents
         SET
@@ -1167,9 +1123,11 @@ export const hydrateMessageFromSource = async (params: {
           });
           if (collaborationEvent || receiptEvent) mailLive.wake();
           if (canonicalMessageId) return { status: "deduplicated", sourceHash, canonicalMessageId };
-          await enqueueAttachmentExtractionsForMessage(params.messageId).catch((error) => {
-            logAttachmentExtractionEnqueueFailure(params.messageId, error);
-          });
+          if (parts.some((part) => part.attachment)) {
+            await enqueueAttachmentExtractionsForMessage(params.messageId).catch((error) => {
+              logAttachmentExtractionEnqueueFailure(params.messageId, error);
+            });
+          }
           return { status: "hydrated", sourceHash };
         } finally {
           // Keep the reservation until a failed parser has stopped consuming its source.

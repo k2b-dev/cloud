@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { Readable } from "node:stream";
 import { sql } from "@k2b/cloud";
+import { crypto as stdlibCrypto } from "@k2b/stdlib";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
 import { createBlobReadable } from "./message-blobs";
@@ -87,6 +89,131 @@ suite("Mail hydration of text Postgres cannot store", () => {
     for await (const chunk of createBlobReadable(blobId)) chunks.push(Buffer.from(chunk as Uint8Array));
     return Buffer.concat(chunks);
   };
+
+  test.each([0, 8])("body projection replaces %s attachments and many search chunks/images together", async (count) => {
+    const messageId = await pendingMessage(`projection-sql-${count}`);
+    const images = Array.from({ length: 20 }, (_, index) => `<img src="https://images.example.test/${index}.png">`).join("");
+    const body = `<p>${"Searchable words for the body. ".repeat(4_000)}</p>${images}`;
+    const source = Buffer.from(
+      [
+        `Message-ID: <projection-sql-${count}@example.test>`,
+        "From: Sender <sender@example.test>",
+        "To: owner@example.test",
+        "Date: Sun, 01 Nov 2026 00:00:00 +0000",
+        "MIME-Version: 1.0",
+        'Content-Type: multipart/mixed; boundary="projection"',
+        "",
+        "--projection",
+        "Content-Type: text/html; charset=utf-8",
+        "",
+        body,
+        ...Array.from({ length: count }, (_, index) =>
+          [
+            "--projection",
+            `Content-Type: application/octet-stream; name="sample-${index}.bin"`,
+            `Content-Disposition: attachment; filename="sample-${index}.bin"`,
+            "Content-Transfer-Encoding: base64",
+            "",
+            Buffer.from(`Fictional attachment ${index}`).toString("base64"),
+          ].join("\r\n"),
+        ),
+        "--projection--",
+        "",
+      ].join("\r\n"),
+    );
+    const meter = await meterSql();
+    try {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        if (attempt) await sql`UPDATE mail.message_contents SET hydration_status = 'headers' WHERE id = ${messageId}::uuid`;
+        const statements = await meter.during(async () => {
+          expect(await hydrateMessageFromSource({ messageId, source: Readable.from([source]) })).toMatchObject({ status: "hydrated" });
+        });
+        // Whole-body cost, including blobs, claims, projection and attachment indexing.
+        // Search chunks and twenty remote images add no round trips of their own.
+        expect(statements, `projection with ${count} attachments, attempt ${attempt}`).toHaveLength(count === 0 ? 18 : 46);
+        expect(statements.filter((statement) => statement.startsWith("WITH incoming AS"))).toHaveLength(1);
+        const [stored] = await sql<{ images: number; chunks: number; attachments: number; indexed: number }[]>`
+          SELECT (SELECT count(*)::int FROM mail.message_remote_images WHERE message_id = ${messageId}::uuid) AS images,
+            (SELECT count(*)::int FROM mail.message_search_chunks WHERE message_id = ${messageId}::uuid AND source_kind = 'body') AS chunks,
+            (SELECT count(*)::int FROM mail.attachments WHERE message_id = ${messageId}::uuid) AS attachments,
+            (SELECT count(*)::int FROM mail.attachment_files WHERE message_id = ${messageId}::uuid) AS indexed
+        `;
+        expect(stored).toMatchObject({ images: 20, attachments: count, indexed: count });
+        expect(stored?.chunks).toBeGreaterThan(1);
+      }
+    } finally {
+      await meter.close();
+    }
+  });
+
+  test("an attachment short-ID collision retries the whole projection without duplicating any part", async () => {
+    const messageId = await pendingMessage("projection-short-id-collision");
+    const source = multipart({})
+      .toString()
+      .replace(
+        "--b1--",
+        [
+          "--b1",
+          "Content-Type: application/octet-stream",
+          "Content-Disposition: attachment; filename=second.bin",
+          "Content-Transfer-Encoding: base64",
+          "",
+          Buffer.from("Second attachment").toString("base64"),
+          "--b1--",
+        ].join("\r\n"),
+      );
+    const generate = stdlibCrypto.common.readableId;
+    let generated = 0;
+    const ids = spyOn(stdlibCrypto.common, "readableId").mockImplementation((...pattern) =>
+      ++generated <= 2 ? "Clash1" : generate(...pattern),
+    );
+    try {
+      expect(await hydrateMessageFromSource({ messageId, source: Readable.from([source]) })).toMatchObject({ status: "hydrated" });
+    } finally {
+      ids.mockRestore();
+    }
+    expect(generated).toBe(4);
+    const [state] = await sql`SELECT hydration_status, hydration_attempt FROM mail.message_contents WHERE id = ${messageId}::uuid`;
+    expect(state).toMatchObject({ hydration_status: "complete", hydration_attempt: 1 });
+    const attachments = await sql<{ short_id: string; part_id: string }[]>`
+      SELECT short_id, part_id FROM mail.attachments WHERE message_id = ${messageId}::uuid
+    `;
+    expect(attachments).toHaveLength(2);
+    expect(new Set(attachments.map((row) => row.short_id)).size).toBe(2);
+    const parts = await sql`SELECT id FROM mail.message_parts WHERE message_id = ${messageId}::uuid`;
+    expect(parts).toHaveLength(4);
+    expect(await sql`SELECT attachment_id FROM mail.attachment_files WHERE message_id = ${messageId}::uuid`).toHaveLength(2);
+  });
+
+  test("a rejected attachment replacement rolls back the complete stored body projection", async () => {
+    const messageId = await pendingMessage("projection-rollback");
+    expect(await hydrateMessageFromSource({ messageId, source: Readable.from([multipart({})]) })).toMatchObject({ status: "hydrated" });
+    const [original] = await sql<{ source_blob_id: string }[]>`
+      SELECT source_blob_id FROM mail.message_contents WHERE id = ${messageId}::uuid
+    `;
+    blobIds.push(original!.source_blob_id);
+    const projection = async () => ({
+      parts: await sql`SELECT * FROM mail.message_parts WHERE message_id = ${messageId}::uuid ORDER BY part_path`,
+      attachments: await sql`SELECT * FROM mail.attachments WHERE message_id = ${messageId}::uuid ORDER BY id`,
+      search: await sql`SELECT * FROM mail.message_search_chunks WHERE message_id = ${messageId}::uuid ORDER BY id`,
+      index: await sql`SELECT * FROM mail.attachment_files WHERE message_id = ${messageId}::uuid ORDER BY attachment_id`,
+    });
+    const before = await projection();
+    await sql`ALTER TABLE mail.attachments ADD CONSTRAINT projection_replacement_failure
+      CHECK (filename <> 'rejected-projection.bin') NOT VALID`;
+    try {
+      await sql`UPDATE mail.message_contents SET hydration_status = 'headers' WHERE id = ${messageId}::uuid`;
+      await expect(
+        hydrateMessageFromSource({
+          messageId,
+          source: Readable.from([multipart({ filename: 'filename="rejected-projection.bin"' })]),
+        }),
+      ).rejects.toMatchObject({ errno: "23514" });
+      expect(await projection()).toEqual(before);
+    } finally {
+      await sql`ALTER TABLE mail.attachments DROP CONSTRAINT projection_replacement_failure`;
+    }
+  });
 
   test.each([
     { name: "NUL in the 8bit inline text", inline: bytes("Hallo", [0], " Welt, die Zahlen", [0], " sind da.") },

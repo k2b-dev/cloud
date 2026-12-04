@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { Readable } from "node:stream";
 import { sql } from "@k2b/cloud";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { createBlobReadable, storeReadableBlob } from "./message-blobs";
 
@@ -42,8 +43,71 @@ suiteFor("database", "nats")("Mail blob streaming", () => {
       }
       expect(Buffer.concat(received)).toEqual(bytes);
       expect(read.destroyed).toBe(true);
+      // Reusing the same content must keep its stored layout, regardless of input stream boundaries.
+      const duplicate = await storeReadableBlob(Readable.from(size ? [bytes] : []), size);
+      expect(duplicate).toEqual(blob);
     });
   }
+
+  test("one-chunk blobs store metadata and bytes atomically in one statement, including deduplication", async () => {
+    const bytes = Buffer.from(`one-chunk-${crypto.randomUUID()}`);
+    const meter = await meterSql();
+    try {
+      let id: string | null = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const statements = await meter.during(async () => {
+          const blob = await storeReadableBlob(Readable.from([bytes]), bytes.length);
+          blobs.push(blob.id);
+          if (id !== null) expect(blob.id).toBe(id);
+          id = blob.id;
+        });
+        expect(statements, `atomic one-chunk write ${attempt}`).toHaveLength(1);
+      }
+    } finally {
+      await meter.close();
+    }
+  });
+
+  test("concurrent one-chunk deduplication returns one complete blob and one chunk", async () => {
+    const bytes = Buffer.from(`concurrent-${crypto.randomUUID()}`);
+    const stored = await Promise.all(Array.from({ length: 10 }, () => storeReadableBlob(Readable.from([bytes]))));
+    const ids = [...new Set(stored.map((blob) => blob.id))];
+    blobs.push(...ids);
+    expect(ids).toHaveLength(1);
+    const chunks = await sql<{ bytes: Uint8Array }[]>`SELECT bytes FROM mail.message_part_chunks WHERE blob_id = ${ids[0]}::uuid`;
+    expect(chunks).toHaveLength(1);
+    expect(Buffer.from(chunks[0]!.bytes)).toEqual(bytes);
+  });
+
+  test("one-chunk storage reuses an existing blob's smaller chunk layout", async () => {
+    const bytes = Buffer.alloc(128 * 1024, 57);
+    const contentHash = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+    const id = crypto.randomUUID();
+    blobs.push(id);
+    await sql`INSERT INTO mail.message_part_blobs
+      (id, content_hash, byte_length, chunk_size, chunk_count, complete, completed_at)
+      VALUES (${id}::uuid, ${contentHash}, ${bytes.length}, 65536, 2, true, now())`;
+    await sql`INSERT INTO mail.message_part_chunks (blob_id, position, bytes)
+      VALUES (${id}::uuid, 0, ${bytes.subarray(0, 65536)}), (${id}::uuid, 1, ${bytes.subarray(65536)})`;
+
+    const stored = await storeReadableBlob(Readable.from([bytes]), bytes.length);
+    expect(stored).toEqual({ id, contentHash, byteLength: bytes.length, chunkSize: 65536, chunkCount: 2 });
+    const received: Buffer[] = [];
+    for await (const chunk of createBlobReadable(stored)) received.push(Buffer.from(chunk));
+    expect(Buffer.concat(received)).toEqual(bytes);
+  });
+
+  test("a failed one-chunk insert never leaves complete metadata without its bytes", async () => {
+    const bytes = Buffer.from(crypto.randomUUID());
+    const hash = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+    await sql`ALTER TABLE mail.message_part_chunks ADD CONSTRAINT blob_atomic_failure CHECK (octet_length(bytes) <> 36)`;
+    try {
+      await expect(storeReadableBlob(Readable.from([bytes]))).rejects.toMatchObject({ errno: "23514" });
+      expect(await sql`SELECT id FROM mail.message_part_blobs WHERE content_hash = ${hash}`).toHaveLength(0);
+    } finally {
+      await sql`ALTER TABLE mail.message_part_chunks DROP CONSTRAINT blob_atomic_failure`;
+    }
+  });
 
   test("source errors destroy the stream and remove its unfinished upload", async () => {
     const error = new Error("broken source");
