@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { applyChange, GridsBase, importBase } from "./base";
+import { applyChange, GridsBase, importBase, verify } from "./base";
 import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
 import type { BaseSchema, Field, Table } from "./model";
 import { applySchema, continueAuditAfter, previewSchema, RESTORE_HEAD_SQL, retire, schemaVersions, unretire } from "./schema-change";
@@ -49,6 +49,72 @@ export function schemaChangeSuite(host: Host) {
       await base.insert(anna, "orders", { customer_id: mia, note: "12" });
       return { base, mia, tom };
     };
+
+    for (const existingSum of [false, true]) {
+      test(`refsum fills wait for a new child table with an ${existingSum ? "existing" : "absent"} side table`, async () => {
+        const prior: Table = {
+          name: "prior",
+          label: "Prior",
+          fields: [
+            { name: "customer_id", type: "reference", table: "customer" },
+            { name: "amount", type: "integer" },
+          ],
+          rules: {},
+        };
+        const parent: Table = {
+          ...customers,
+          fields: [
+            ...customers.fields,
+            ...(existingSum
+              ? [
+                  {
+                    name: "prior_total",
+                    type: "refsum" as const,
+                    table: "prior",
+                    ref: "customer_id",
+                    of: "amount",
+                  },
+                ]
+              : []),
+          ],
+        };
+        const base = await GridsBase.create(host, `sc${n++}`, withTables(1, parent, prior), frozenClock());
+        const mia = await base.insert(anna, "customer", { name: "Mia" });
+        const tom = await base.insert(anna, "customer", { name: "Tom" });
+        await base.insert(anna, "prior", { customer_id: mia, amount: 5 });
+        const before = await base.get("customer", mia);
+        const history = await base.audit("customer", mia);
+        const child: Table = { ...prior, name: "payments", label: "Payments" };
+        const nextParent: Table = {
+          ...parent,
+          fields: [
+            ...parent.fields,
+            {
+              name: "paid_total",
+              type: "refsum",
+              table: child.name,
+              ref: "customer_id",
+              of: "amount",
+            },
+          ],
+        };
+        // Keep the existing parent first: its fill depends on a table created later in this same change.
+        const next = withTables(base.schema.version, nextParent, prior, child);
+        expect((await previewSchema(base, next)).violations).toEqual([]);
+        await apply(base, next);
+        expect(await base.get("customer", mia)).toMatchObject({ ...before, paid_total: 0 });
+        expect((await base.get("customer", tom))?.paid_total).toBe(0);
+        expect(await base.audit("customer", mia)).toEqual(history);
+        const payment = await base.insert(anna, "payments", { customer_id: mia, amount: 7 });
+        expect((await base.get("customer", mia))?.paid_total).toBe(7);
+        await base.update(ben, "payments", payment, { amount: 11 });
+        expect((await base.get("customer", mia))?.paid_total).toBe(11);
+        await base.delete(anna, "payments", payment);
+        expect((await base.get("customer", mia))?.paid_total).toBe(0);
+        if (existingSum) expect((await base.get("customer", mia))?.prior_total).toBe(5);
+        await verify(base);
+      });
+    }
 
     test("own metadata writes use one guarded actor turn without record audit", async () => {
       const base = await empty();

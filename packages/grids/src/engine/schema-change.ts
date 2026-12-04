@@ -174,8 +174,11 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
       if (!prev) {
         steps.push({ kind: "add_field", table: name, field: fname });
         structural.add(name);
-        if (f.type === "refsum") ddl.push(...addSideColumn(old, t, f));
-        else if (stored(t, f)) {
+        if (f.type === "refsum") {
+          const side = addSideColumn(old, t, f);
+          ddl.push(...side.ddl);
+          backfill.push(side.fill);
+        } else if (stored(t, f)) {
           ddl.push({ sql: `ALTER TABLE ${T} ADD COLUMN ${columnDef(f, t)}` });
           if (computed(t, f)) {
             touches.push({ table: name, field: fname });
@@ -299,15 +302,20 @@ function backfillOf(t: Table, f: Field): Statement {
 }
 
 const sideTable = (t: Table) => q(`grids_sums_${t.name}`);
-function addSideColumn(old: Table, t: Table, f: Extract<Field, { type: "refsum" }>): Statement[] {
-  const fill = `UPDATE ${sideTable(t)} SET ${q(f.name)} = coalesce((SELECT sum(c.${q(f.of)}) FROM ${q(f.table)} c WHERE c.${q(f.ref)} = ${sideTable(t)}.id), 0)`;
+function addSideColumn(old: Table, t: Table, f: Extract<Field, { type: "refsum" }>): { ddl: Statement[]; fill: Statement } {
+  // The source table can be added later in this change: fill only after all DDL has run.
+  const fill = {
+    sql: `UPDATE ${sideTable(t)} SET ${q(f.name)} = coalesce((SELECT sum(c.${q(f.of)}) FROM ${q(f.table)} c WHERE c.${q(f.ref)} = ${sideTable(t)}.id), 0)`,
+  };
   if (old.fields.some((x) => x.type === "refsum"))
-    return [{ sql: `ALTER TABLE ${sideTable(t)} ADD COLUMN ${q(f.name)} INTEGER NOT NULL DEFAULT 0` }, { sql: fill }];
-  return [
-    { sql: `CREATE TABLE ${sideTable(t)} (id INTEGER PRIMARY KEY, ${q(f.name)} INTEGER NOT NULL DEFAULT 0) STRICT` },
-    { sql: `INSERT INTO ${sideTable(t)} (id) SELECT id FROM ${q(t.name)}` },
-    { sql: fill },
-  ];
+    return { ddl: [{ sql: `ALTER TABLE ${sideTable(t)} ADD COLUMN ${q(f.name)} INTEGER NOT NULL DEFAULT 0` }], fill };
+  return {
+    ddl: [
+      { sql: `CREATE TABLE ${sideTable(t)} (id INTEGER PRIMARY KEY, ${q(f.name)} INTEGER NOT NULL DEFAULT 0) STRICT` },
+      { sql: `INSERT INTO ${sideTable(t)} (id) SELECT id FROM ${q(t.name)}` },
+    ],
+    fill,
+  };
 }
 function dropSideColumn(old: Table, t: Table, field: string): Statement[] {
   return t.fields.some((x) => x.type === "refsum")
