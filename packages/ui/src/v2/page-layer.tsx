@@ -32,8 +32,11 @@ export const PageLayer = (props: { from: () => Element | undefined; children: JS
     // scope: on opening, as the thing and its scope are now (a row a table's menu was aimed at since), and from a scope
     // or a page around it that changes its theme or colour meanwhile (its attributes). A closed layer watches nothing
     // and keeps the last look, so a closing popup does not change it.
-    const [open, setOpen] = createSignal(false);
-    watch(layer, () => setOpen(!!layer.querySelector("[data-open]")), { subtree: true, childList: true, attributeFilter: ["data-open"] });
+    // The layer's children are already in it here (a row menu's layer comes only with its opening popup, #5605): the
+    // state starts from them, the watch follows what changes after.
+    const anyOpen = () => !!layer.querySelector("[data-open]");
+    const [open, setOpen] = createSignal(anyOpen());
+    watch(layer, () => setOpen(anyOpen()), { subtree: true, childList: true, attributeFilter: ["data-open"] });
     createRenderEffect(() => {
       const source = open() && props.from()?.closest(".k2-ui");
       if (!source || !source.isConnected) return;

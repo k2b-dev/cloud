@@ -10,7 +10,7 @@ import type { SlotName } from "@ui-sdk/core";
 import { menu as menuPrimitive } from "@ui-sdk/core/menu";
 import { menuCheckable, menuContextTrigger } from "@ui-sdk/core/renderer";
 import { onCleanup, splitProps } from "solid-js";
-import { type Handle, keyed, type Props, part, popupComponent, type SlotComponent, slotComponent, usePrimitive } from "./adapter";
+import { type Handle, keyed, type Props, part, popupComponent, present, type SlotComponent, slotComponent, usePrimitive } from "./adapter";
 import { bindSlot } from "./bind";
 import { useCoreBehaviorMessages } from "./core-messages";
 import { holdSheetOpen, type OverlayOptions } from "./overlays";
@@ -49,6 +49,8 @@ export type MenuLevelParts = {
    * Returns the function that lets go.
    */
   bindContext: (element: HTMLElement, skip?: () => boolean) => () => void;
+  /** Whether the menu's popup is on the page: open, or still closing. */
+  shown: () => boolean;
   /** A submenu of this level. Call it in a component under this level's popup. */
   useSubmenu: () => MenuLevelParts;
   /**
@@ -174,6 +176,7 @@ const levelParts = (handle: MenuHandle, choices: Choices): MenuLevelParts => {
         element.removeAttribute("data-k2-context");
       };
     },
+    shown: present(handle, "content"),
     useSubmenu: () =>
       levelParts(
         usePrimitive(menuPrimitive, () => ({ parent: handle.api })),
