@@ -33,7 +33,10 @@ export type VirtualScene = {
   sources?: boolean;
   /** The list's `restoreKey` is read from its rows and stays "entries" while they change, as a key from a model does. */
   keyFromRows?: boolean;
-  /** The list stands in its pane's flow in a part that `hide` takes out (`display: none`) and shows again, as a tab does. */
+  /**
+   * The list stands in its pane's flow in a part that `hide` takes out (`display: none`) and shows again, as a record's
+   * tabs do; while it is out, details of the given height stand in the same scroller instead.
+   */
   hideable?: boolean;
 };
 type Entry = { id: string; name: string; index: number };
@@ -79,8 +82,8 @@ declare global {
       duplicate: () => void;
       remove: () => void;
       update: (index: number, name: string) => void;
-      /** Takes the list's part out of the page (`display: none`), or shows it again. */
-      hide: (hidden: boolean) => void;
+      /** Takes the list's part out of the page (`display: none`) for details of `details` px, or shows it again. */
+      hide: (hidden: boolean, details?: number) => void;
     };
     __virtualHydrated: boolean;
     __virtualDev: boolean;
@@ -100,6 +103,7 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
   const [source, setSource] = createSignal(0);
   const [override, setOverride] = createSignal<readonly Entry[]>();
   const [hidden, setHidden] = createSignal(false);
+  const [details, setDetails] = createSignal(0);
   let added = 0;
   const [selected, setSelected] = createSignal<readonly string[]>([]);
   const [patches, setPatches] = createSignal<ReadonlyMap<number, string>>(new Map());
@@ -159,7 +163,11 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
     duplicate: () => setOverride([rows()[0]!, ...rows()]),
     update: (index: number, name: string) => setPatches((before) => new Map([...before, [index, name]])),
     remove: props.remove,
-    hide: setHidden,
+    hide: (hidden: boolean, details = 0) =>
+      batch(() => {
+        setDetails(details);
+        setHidden(hidden);
+      }),
   };
   const rowKey = createMemo(() => {
     const prefix = keyPrefix();
@@ -397,7 +405,10 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
           {props.layout === "section" ? (
             <Section title="Entries">{content()}</Section>
           ) : props.hideable ? (
-            <div style={{ display: hidden() ? "none" : undefined }}>{content()}</div>
+            <>
+              <div style={{ display: hidden() ? "none" : undefined }}>{content()}</div>
+              <div data-details="" style={{ display: hidden() ? undefined : "none", height: `${details()}px` }} />
+            </>
           ) : (
             content()
           )}

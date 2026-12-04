@@ -988,55 +988,73 @@ test("review 3: paging reads the current rowKey function", async () => {
   });
 });
 
-// A list in its pane's flow that shows again (a tab) draws its rows; drawn inside the resize observer's delivery, they
-// would grow its part, which that delivery already reported (WebKit: "ResizeObserver loop completed with undelivered
-// notifications", which pageErrors() fails on). The list places itself in the next frame and then stands still.
-test("a list in its pane's flow that shows again draws its rows without a ResizeObserver loop", async () => {
-  await withPage({ mode: "list", initial: 200, total: 200, hideable: true }, async (page) => {
-    await scroll(page, 600);
-    for (let round = 0; round < 3; round++) {
-      // as a record's tabs do: while the list is out, its place has another name, and it comes back to its own
-      await page.evaluate(() => {
-        window.__virtual.name("entries:hidden");
-        window.__virtual.hide(true);
-      });
-      await settled(page);
-      // all-forms: a list out of the page draws no rows at all, so showing it again draws its whole window
-      expect(await page.locator(".k2-virtual-item").count()).toBe(0);
-      const frames = await page.evaluate(async () => {
-        const view = document.querySelector(".k2-pane > .k2-scroll")!;
-        const look = () => {
+// A list in its pane's flow that shows again (a record's tab back to its members) must not draw anything new inside the
+// resize observer's delivery that reports it: that would grow its part, which the delivery already reported (WebKit:
+// "ResizeObserver loop completed with undelivered notifications", which pageErrors() fails on). Out of sight it keeps
+// its last window, rows and spacers, so it shows again as it was in every painted frame; it places itself in the next.
+for (const [details, renamed] of [
+  [100, true],
+  [4000, false],
+] as const)
+  test(`a list in its pane's flow shows again as it was, in every frame, without a ResizeObserver loop (details ${details} px)`, async () => {
+    await withPage({ mode: "list", initial: 200, total: 200, hideable: true }, async (page) => {
+      await scroll(page, 600);
+      /** What the list's scroller shows: the rows drawn, the first one and where it stands, the offset and the height. */
+      const look = () =>
+        page.evaluate(() => {
+          const view = document.querySelector(".k2-pane > .k2-scroll")!;
           const first = document.querySelector<HTMLElement>(".k2-virtual-item");
           return {
-            // all-forms: the rows the list has drawn in this frame, seen or not yet
+            // all-forms: the rows the list has drawn, seen or not yet
             rows: document.querySelectorAll(".k2-virtual-item").length,
             first: first ? [first.dataset.virtualKey, first.getBoundingClientRect().top - view.getBoundingClientRect().top] : null,
             offset: view.scrollTop,
             height: view.scrollHeight,
           };
-        };
-        window.__virtual.name("entries");
-        window.__virtual.hide(false);
-        const seen = [];
-        for (let frame = 0; frame < 6; frame++) {
-          await new Promise((done) => requestAnimationFrame(done));
-          seen.push(look());
-        }
-        return seen;
-      });
-      await settled(page);
-      // The list shows in frame 0, its observer places it in frame 1, so frame 1 paints its rows; this probe reads each
-      // frame before that frame's placing, so it sees them from frame 2 on. From then on the window stands: the same rows
-      // at the same place in a list of the same height.
-      const shown = frames.findIndex((frame) => frame.rows > 0);
-      expect(shown).toBe(2);
-      expect(frames.slice(shown)).toEqual(frames.slice(shown).map(() => frames[shown]!));
-      expect(frames[shown]!.height).toBeGreaterThanOrEqual(200 * 40);
-      // and it is back at its own place
-      expect(frames[shown]!.offset).toBe(600);
-    }
+        });
+      const before = await look();
+      expect(before.rows).toBeGreaterThan(0);
+      for (let round = 0; round < 3; round++) {
+        // as a record's tabs do: details take the list's place, and its place may have another name meanwhile
+        await page.evaluate(
+          ({ details, renamed }) => {
+            if (renamed) window.__virtual.name("entries:hidden");
+            window.__virtual.hide(true, details);
+          },
+          { details, renamed },
+        );
+        await settled(page);
+        // short details leave the scroller nothing to keep the list's offset with
+        if (renamed) expect((await look()).offset).toBeLessThan(600);
+        const frames = await page.evaluate(async (renamed) => {
+          const view = document.querySelector(".k2-pane > .k2-scroll")!;
+          const look = () => {
+            const first = document.querySelector<HTMLElement>(".k2-virtual-item");
+            return {
+              // all-forms: the rows the list has drawn, seen or not yet
+              rows: document.querySelectorAll(".k2-virtual-item").length,
+              first: first ? [first.dataset.virtualKey, first.getBoundingClientRect().top - view.getBoundingClientRect().top] : null,
+              offset: view.scrollTop,
+              height: view.scrollHeight,
+            };
+          };
+          if (renamed) window.__virtual.name("entries");
+          window.__virtual.hide(false);
+          const seen = [];
+          for (let frame = 0; frame < 6; frame++) {
+            await new Promise((done) => requestAnimationFrame(done));
+            // once the frame's resize observers have run and it is painted
+            await new Promise((done) => setTimeout(done, 0));
+            seen.push(look());
+          }
+          return seen;
+        }, renamed);
+        await settled(page);
+        expect(frames).toEqual(frames.map(() => before));
+        expect(await look()).toEqual(before);
+      }
+    });
   });
-});
 
 test("review 2: stacked contextual splits reselect their scrollport after resize", async () => {
   await withPage(

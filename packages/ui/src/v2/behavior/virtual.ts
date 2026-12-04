@@ -171,6 +171,11 @@ export const useVirtualRows = (options: {
   const [client, setClient] = createSignal(false);
   const [mounted, setMounted] = createSignal(false);
   const [visible, setVisible] = createSignal(false);
+  /**
+   * Whether the list was in sight once. Out of sight again (a tab that shows other content), it keeps its last window,
+   * its rows and spacers, so it shows again as it was in the very frame it shows, without drawing anything new there.
+   */
+  const [drawn, setDrawn] = createSignal(false);
   const [view, setView] = createSignal({ top: 0, height: 0 });
   const [focus, setFocus] = createSignal<{ index: number; key: unknown }>();
   const positions = createMemo(() => {
@@ -253,8 +258,10 @@ export const useVirtualRows = (options: {
   let retainedFocus: HTMLElement | undefined;
   let retainedOffset: number | undefined;
   const sync = () => {
-    if (!core) return;
     const root = options.root();
+    // out of sight the list keeps the window it was last seen with; asked of the page, since the list learns that it
+    // went out of sight only when it places itself, a frame later, and a scroll in between must not move it
+    if (!core || !root || root.getClientRects().length === 0) return;
     const active = document.activeElement;
     if (active instanceof HTMLElement && root?.contains(active)) retainedFocus = active;
     if (!recycling) retainedOffset = scroller?.scrollTop;
@@ -284,7 +291,7 @@ export const useVirtualRows = (options: {
     if (!enabled() || !mounted()) return Array.from({ length: options.count() }, (_, index) => index);
     // A shrinking query/tree updates its rows before the SDK refresh effect. Never expose stale tail indices.
     const count = options.count();
-    if (!visible()) return [];
+    if (!visible() && !drawn()) return [];
     const indices = snapshot()
       .filter((item) => item.index < count)
       .map((item) => item.index);
@@ -304,14 +311,16 @@ export const useVirtualRows = (options: {
     return result;
   });
   const tail = () => {
-    if (!enabled() || !mounted() || !visible()) return 0;
+    if (!enabled() || !mounted() || !(visible() || drawn())) return 0;
     const last = snapshot().findLast((item) => item.index < options.count());
     const reserve = restore() ? restore()!.offset + view().height : 0;
     return Math.max(total(), reserve) - (last ? last.start + last.size : 0);
   };
   const read = () => {
     frame = 0;
-    if (!scroller) return;
+    // out of sight the scroller shows other content: its offset is not the list's place
+    const root = options.root();
+    if (!scroller || !root || root.getClientRects().length === 0) return;
     setView({ top: Math.max(0, scroller.scrollTop - origin), height: scroller.clientHeight });
     saved = { offset: scroller.scrollTop, count: options.count() };
     sync();
@@ -381,7 +390,10 @@ export const useVirtualRows = (options: {
       };
       const place = () => {
         const shown = root.getClientRects().length > 0;
-        setVisible(shown);
+        batch(() => {
+          setVisible(shown);
+          if (shown) setDrawn(true);
+        });
         if (!shown || !scroller) return;
         options.measure?.();
         origin =
@@ -415,9 +427,13 @@ export const useVirtualRows = (options: {
       // that shows again draws all of its window) and connecting observes a new scroller, and either begun inside a
       // delivery grows or adds boxes above the delivered ones, which then stay undelivered ("ResizeObserver loop
       // completed with undelivered notifications"). Until then the window, the saved offset and a pending restore stay
-      // as they are.
+      // as they are. A list that shows again stands there already with the window it kept; when it comes back to the
+      // place stored under its name (a record's tab back to its list), the scroller goes there in this delivery: an
+      // offset moves no box, and it is the offset that window was drawn for.
       let placing = 0;
       const observer = new ResizeObserver(() => {
+        const back = restore();
+        if (back && scroller && !visible() && root.getClientRects().length > 0) scroller.scrollTop = back.offset;
         cancelAnimationFrame(placing);
         placing = requestAnimationFrame(measure);
       });
