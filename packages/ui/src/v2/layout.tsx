@@ -548,6 +548,13 @@ export const Workspace = (incoming: WorkspaceProps) => {
               >
                 <Icon name="layout-sidebar" />
               </button>
+              {/* the main action beside it while the sidebar is a drawer, as it stands in the sidebar's name row: from
+                  768 px no floating button, and the drawer would hide it (the phone floats it instead) */}
+              {props.primary && (
+                <span class="k2-ws-primary">
+                  <ActionButton action={{ icon: "plus", ...props.primary }} variant="ghost" iconOnly />
+                </span>
+              )}
             </Show>
             {head()}
           </div>

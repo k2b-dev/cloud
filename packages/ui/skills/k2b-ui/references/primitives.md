@@ -1863,7 +1863,12 @@ For a button whose only deed is its menu, use `Menu` with words or an
   area of a notebook: a dot in the symbol's place, or the symbol in that
   colour; a hex colour is kept at 3:1, `oklch()` and `var()` stand as
   given, anything else leaves the entry neutral), `meta` (a quiet note at the end, such as a count),
-  `keys` (the keys that do the same, such as "F2" or "⌘ D", at the end; a touch screen does not draw them), `key`
+  `keys` (the keys that do the same, at the end: `menuKeys("mod+d")` draws
+  keycaps, ⌘ D on a Mac and Strg + D elsewhere, and brings the keycaps' code
+  along; the markup holds both keyboards' caps, and `keyboardPlatformScript` in
+  the page's head shows the Apple ones on an Apple device before the first
+  paint, else Strg; words such as "F2" or "Entf" stand as a quiet hint; a
+  touch screen draws neither), `key`
   (in a `Table menu`: the named key that runs it on the row's focus, such as "F2" or "Delete"; no letter, arrow,
   Enter, Tab or Escape, never with a modifier), `description`
   (one quiet sentence under the words, such as what a level of access allows or

@@ -160,6 +160,8 @@ export { Heat, type HeatDay, type HeatProps } from "./heat";
 // spot illustrations above the sentence of a main page's Empty or Failed: a module of its own, so a page without one
 // loads none of them
 export { Illustration, type IllustrationName, type IllustrationProps } from "./illustration";
+// a shortcut as keycaps, beside a menu entry, a button's hint or a sentence
+export { Kbd, type KbdProps, type MenuKeys, menuKeys } from "./kbd";
 export {
   Band,
   type BandProps,

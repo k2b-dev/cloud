@@ -575,6 +575,12 @@
   overflow: clip;
   /* the place of a split at the top, as wide as it: a split's own rule asks it (see `Pane side`) */
   container: k2-host / inline-size;
+  /* how far the line at the start of the head moves its content past the buttons while the sidebar is a drawer: the
+     drawer's button, and with a main action that one beside it (2 px apart, as in the sidebar's name row) */
+  --k2-ws-lead: calc(var(--k2-h-control) + 8px - 10px);
+}
+.k2-ui .k2-ws-main:has(> [data-slot="head"] > .k2-ws-primary) {
+  --k2-ws-lead: calc(2 * var(--k2-h-control) + 2px + 8px - 10px);
 }
 .k2-ui .k2-ws-main > * {
   flex: none;
@@ -608,8 +614,17 @@
   left: calc(var(--k2-edge) - 10px);
   z-index: 1;
 }
+/* The main action (`Workspace primary`) beside it, as it stands in the sidebar's name row: from 768 px nothing floats,
+   and the drawer would hide it. The phone floats it instead (K12). */
+.k2-ui .k2-ws-primary {
+  display: var(--k2-ws-toggle, none);
+  position: absolute;
+  top: calc((var(--k2-h-head) - var(--k2-h-control)) / 2);
+  left: calc(var(--k2-edge) - 10px + var(--k2-h-control) + 2px);
+  z-index: 1;
+}
 .k2-ui .k2-ws-main > [data-slot="head"] > .k2-bar {
-  padding-left: calc(var(--k2-edge) + var(--k2-ws-drawer, 0) * (var(--k2-h-control) + 8px - 10px));
+  padding-left: calc(var(--k2-edge) + var(--k2-ws-drawer, 0) * var(--k2-ws-lead));
 }
 /* a workspace without a head: the button stands in a head of its own, unless the first line below can hold it */
 .k2-ui .k2-ws-main > [data-slot="head"][data-toggle-only] > .k2-ws-toggle {
@@ -624,7 +639,7 @@
 .k2-ui
   .k2-ws-main:has(> .k2-pane > .k2-slot:first-child, > .k2-split > .k2-pane:first-child > .k2-slot:first-child):not(:has(> .k2-slot:where([data-slot="top"])))
   > [data-slot="head"][data-toggle-only]
-  > .k2-ws-toggle {
+  > :is(.k2-ws-toggle, .k2-ws-primary) {
   position: absolute;
   margin: 0;
   top: calc((var(--k2-ws-line, var(--k2-h-head)) - var(--k2-h-control)) / 2);
@@ -634,7 +649,7 @@
 }
 .k2-ui .k2-ws-main:has(> .k2-slot:where([data-slot="head"])[data-toggle-only]):not(:has(> .k2-slot:where([data-slot="top"]))) > .k2-pane > .k2-slot:first-child > :is(.k2-bar, .k2-fbar),
 .k2-ui .k2-ws-main:has(> .k2-slot:where([data-slot="head"])[data-toggle-only]):not(:has(> .k2-slot:where([data-slot="top"]))) > .k2-split > .k2-pane:first-child > .k2-slot:first-child > :is(.k2-bar, .k2-fbar) {
-  padding-left: calc(var(--k2-edge) + var(--k2-ws-drawer, 0) * (var(--k2-h-control) + 8px - 10px));
+  padding-left: calc(var(--k2-edge) + var(--k2-ws-drawer, 0) * var(--k2-ws-lead));
 }
 /* A workspace without a head but with a `top`: the buttons stand at the start of the top, on its first line, and the
    top moves its content past them while they show (the sidebar a drawer): no row only for them. */
@@ -644,7 +659,7 @@
   top: calc((var(--k2-h-head) - var(--k2-h-control)) / 2);
 }
 .k2-ui .k2-ws-main > [data-slot="head"][data-toggle-only] ~ [data-slot="top"] {
-  padding-left: calc(var(--k2-ws-drawer, 0) * (var(--k2-h-control) + 8px));
+  padding-left: calc(var(--k2-ws-drawer, 0) * (var(--k2-ws-lead) + 10px));
 }
 /* The sidebar of a workspace with `collapsible`, narrowed to its rail of symbols by its seam (the rail's look stands with
    the Nav): the server renders the state, so nothing moves when the page comes alive. */
@@ -10262,9 +10277,10 @@
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
 }
-/* the keys of an entry (MenuItem keys): a touch screen without a pointer that hovers has no keyboard to speak of */
+/* the keys of an entry (MenuItem keys), as words or keycaps: a touch screen without a pointer that hovers has no
+   keyboard to speak of */
 @media (hover: none) and (pointer: coarse) {
-  .k2-ui .k2-mi-meta[data-keys] {
+  .k2-ui :is(.k2-mi-meta[data-keys], .k2-mi > .k2-kbd) {
     display: none;
   }
 }
@@ -12036,6 +12052,13 @@
     --k2-ws-toggle: inline-flex;
     --k2-ws-drawer: 1;
   }
+  /* the phone floats the main action (K12): the head keeps only the menu's button */
+  .k2-ui .k2-ws-primary {
+    display: none;
+  }
+  .k2-ui .k2-ws-main:has(> [data-slot="head"] > .k2-ws-primary) {
+    --k2-ws-lead: calc(var(--k2-h-control) + 8px - 10px);
+  }
   .k2-ui .k2-ws[data-k2-room]:not(:is([data-k2-host-navigation], [data-k2-host-search], [data-k2-host-menu]) .k2-ws) > .k2-ws-main > [data-slot="head"]:not(:has(> .k2-bar > .k2-bar-start > .k2-record-name)) {
     --k2-h-head: var(--k2-h-tabs);
   }
@@ -12979,6 +13002,50 @@
   .k2-ui .k2-step-label {
     margin-top: 0;
   }
+}
+
+/* a shortcut: small round caps in the meta type, one per key, the keys' names for assistive technology only */
+.k2-ui .k2-kbd {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  vertical-align: baseline;
+  font: var(--k2-t-meta);
+  font-family: inherit;
+}
+.k2-ui .k2-kbd-key {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border: var(--k2-hairline);
+  border-radius: var(--k2-r-mark);
+  background: var(--k2-n50);
+  color: var(--k2-text-2);
+  font: var(--k2-t-meta);
+  font-weight: 500;
+}
+/* A shortcut whose caps differ by keyboard holds both: the other keyboards' show, and the Apple ones where
+   `keyboardPlatformScript` named an Apple device on <html> before the first paint. The one that does not show is not
+   rendered, so it is not heard either. */
+.k2-ui .k2-kbd-variant {
+  display: contents;
+}
+.k2-ui .k2-kbd-variant[data-k2-kbd-apple],
+.k2-ui .k2-kbd-variant[data-k2-kbd-other]:is([data-k2-keyboard="apple"] *) {
+  display: none;
+}
+.k2-ui .k2-kbd-variant[data-k2-kbd-apple]:is([data-k2-keyboard="apple"] *) {
+  display: contents;
+}
+.k2-ui .k2-kbd-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* ── ErrorScreen: a page that could not open (approved direction A "Zeichen", 26.11.) ───────────────────────────────── */

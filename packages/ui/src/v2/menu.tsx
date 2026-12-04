@@ -18,6 +18,7 @@ import {
 import { submenus } from "./bar-fold";
 import { type MenuLevelParts, useMenuLevels } from "./behavior/menu";
 import { safeColor } from "./colors";
+import type { MenuKeys } from "./kbd";
 import { custom, Icon } from "./marks";
 import { noMemo } from "./no-memo";
 import { useOverlayMessages } from "./overlay-messages";
@@ -61,10 +62,12 @@ export type MenuItem = {
   /** A quiet note at the end, such as a count; the keys that do the same go in `keys`. */
   meta?: string;
   /**
-   * The keys that do the same, as a quiet hint at the end, such as "F2", "Entf" or "⌘ D". A touch screen without a
-   * pointer that hovers has no keyboard to speak of, so the hint is not drawn there.
+   * The keys that do the same, at the end: `menuKeys("mod+d")` draws them as keycaps, ⌘ D on a Mac and Strg + D
+   * elsewhere, and brings the keycaps' code along, so a menu without shortcuts loads none of it; words such as "F2" or
+   * "Entf" stand as a quiet hint. A touch screen without a pointer that hovers has no keyboard to speak of, so neither
+   * is drawn there.
    */
-  keys?: string;
+  keys?: MenuKeys | string;
   /**
    * The key that runs the entry while the thing the menu belongs to has the focus (a `Table` row's link, or the row),
    * as `KeyboardEvent.key` names it, such as "F2" or "Delete"; name it in `keys` too ("Entf"). Only a named key without
@@ -585,7 +588,7 @@ export const EntryFace = (props: { item: MenuItem; lead: boolean; end?: JSX.Elem
           </span>
         )}
       </Show>
-      <Show when={props.item.current ?? props.item.meta ?? props.item.keys}>
+      <Show when={props.item.current ?? props.item.meta ?? (typeof props.item.keys === "string" ? props.item.keys : undefined)}>
         {(meta) => (
           <span
             class="k2-mi-meta"
@@ -596,6 +599,7 @@ export const EntryFace = (props: { item: MenuItem; lead: boolean; end?: JSX.Elem
           </span>
         )}
       </Show>
+      {typeof props.item.keys === "object" && props.item.keys.Caps()}
       <Show when={props.item.endIcon}>
         {(name) => (
           <>
