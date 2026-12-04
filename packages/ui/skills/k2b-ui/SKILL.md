@@ -138,7 +138,7 @@ place: [primitives](references/primitives.md).
 | filter values that load (people, customers) | a `lookup` field: `FilterBar` opens `Lookup`; in a form, `Lookup` itself | `filtered-table.tsx` |
 | saved views of a list | `FilterBar views` with the app's `ViewStore`s (cookie, own table, none); leave it out and nothing is saved | – |
 | a list beside the open entry | `Pane.Split` with a `Pane detail` | `list-detail.tsx` |
-| a record (customer, contact); one whose tall head scrolls away and leaves its line (on the phone it goes whole, its deeds at the way back) | `RecordHead` in the head, `Tabs`, `Pane side`; what its `kinds` say also stands in `Facts` (on the phone kinds give way to the name); `Pane headScrolls` with `RecordHead` as its `head` | `record.tsx`, `record-scroll.tsx` |
+| a record (customer, contact); one whose tall head scrolls away and leaves its line (on the phone it goes whole, its deeds at the way back) | `RecordHead` in the head, `Tabs`, `Pane side`; what its `kinds` say also stands in `Facts` (on the phone kinds give way to the name); `Pane headScrolls` with `RecordHead` as its `head`; paging through the list it came from: `RecordHead pager` | `record.tsx`, `record-scroll.tsx` (state `paged`) |
 | a thing's record with a quiet line (a run) | `RecordHead mark meta`: the mark, the name, a quiet line under it ("Job · Mail · mail:import") in the head's 56 px; the line gives way on the phone | – |
 | 2–4 key numbers side by side | `Cells` with `Cells.Cell` | `record.tsx` |
 | a titled part of a page | `Section` (title, count, ≤ 2 actions, `more`) | `record.tsx` |
@@ -161,7 +161,7 @@ place: [primitives](references/primitives.md).
 | a state, tag or count; one amount in a head or headline | `Chip`; table amounts default to plain right-aligned tabular numbers. Approved money-direction language may use row-weight `Chip amount` in rows, `--k2-amount-in`/`-out` and out `variant="mark"` ([look rule 4](references/look.md#4-rows-keep-one-height)) | `table.tsx` |
 | a banner across the top of a page or detail (a place's picture); `slim` above a task | `Cover` directly in the `Pane` (no `src`: no band) | – |
 | a person's or agent's picture | `Person image` on `Avatar`, `RecordHead avatar`, `Row avatar` (initials stay while it loads or fails) | – |
-| a deed under way (saving, sending) | `Button busy`, `busy` on an `Action` (next release); a deed that cannot be taken now: `disabled` | `actions.tsx` |
+| a deed under way (saving, sending) | `Button busy`, `busy` on an `Action` (next release); a deed that cannot be taken now: `disabled`, with `reason` saying why | `actions.tsx` |
 | a toggle that is on or off (favourite, reply to all) | `Button pressed` (`true` on, `false` off) | `actions.tsx` |
 | a token, key or ID to read and copy; a command or code to copy (a terminal's output) | `Facts` item with `mono` and `copy`; `Code` (`terminal`) | – |
 | a free drawing (map, plan) | `Canvas` inside a primitive | `content.tsx`, `record.tsx` |

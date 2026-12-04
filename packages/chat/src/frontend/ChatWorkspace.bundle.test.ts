@@ -20,6 +20,11 @@ const STATIC_BUDGET = 1280 * 1024;
 // `List` and `VirtualList`, which Chat draws: on the same main (30116f1730) the page measured 1,670,090 bytes and
 // 1,674,402 with it (+4,312), the panel 1,666,366 and 1,670,678 (+4,312). Per module, measured on main a71877fc34:
 // row-focus.js 3,453, virtual-list.js 635, content.js 225, and 71 for its words, which now live in row-focus.ts.
+// Since 04.12.2026 a record's head can page (`RecordHead pager`): Chat's heads are record heads, so the pager's steps
+// and words come along although Chat does not page. Its keys load only where a pager stands, which took the pager
+// module in this graph from 3,136 to 1,602 bytes; its markup, its words (514) and the head's room for it (424) stay,
+// about 2.5 KB. On main 3022dfbced with the pager the page measured 1,677,165 bytes and the panel 1,673,441, within
+// the budget above, which stays.
 const V2_STATIC_BUDGET = 1640 * 1024;
 
 for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx", "ChatPanelV2.island.tsx"])
