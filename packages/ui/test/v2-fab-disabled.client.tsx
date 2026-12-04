@@ -3,7 +3,7 @@ import { render } from "solid-js/web";
 import { LocaleProvider } from "../src/intl/locale";
 import { Notice, Pane, Row, Section, Workspace } from "../src/v2";
 
-// The office's reminders (Warenfluss "Mahnungen", 390 px): rows behind the page's main action, which cannot be taken
+// The office's reminders (an app's "Mahnungen", 390 px): rows behind the page's main action, which cannot be taken
 // now. With `__k2Reason` the action says why, as the notice's "Buchen" does. Every deed that runs writes its words to
 // `window.__k2Deeds`.
 
