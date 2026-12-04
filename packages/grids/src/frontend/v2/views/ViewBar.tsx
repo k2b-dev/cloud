@@ -3,6 +3,7 @@ import { type JSX, Show } from "solid-js";
 import type { TableListState, TableQuery } from "../table/query";
 import KindSwitch from "./KindSwitch";
 import { viewMessages } from "./messages";
+import ViewCount from "./ViewCount";
 import type { ViewKind, ViewSummary } from "./view-kind";
 
 export type ViewBarProps = {
@@ -28,65 +29,22 @@ export type ViewBarProps = {
   kind?: ViewKind;
 };
 
-export type ViewToolsProps = {
+/** How a view of tiles shows: how many records, of how many, and its kind; the order is a slot of its own. */
+export type ViewTools = {
   /** How many records the open view shows, of how many: "8 von 642"; without a filter only the total. */
   count?: { shown: number; total: number };
-  /** The choice whose columns the tiles stand in (`ColumnsMenu`), before the order. */
-  columns?: JSX.Element;
-  /** The order of the view, `ListOrder`, after the count. */
-  order?: JSX.Element;
   /** The open view's kind, for the kind switch. */
-  kind?: ViewKind;
+  kind: ViewKind;
   /** The open view shown as another kind. */
   href: (kind: ViewKind) => string;
 };
 
-/**
- * How many records a view shows, its order and its kind (mockup `.whead` end, `styles/grids-views.port.css`): in the
- * end of the view's `FilterBar`, as the table view has them, so a quiet head holds them beside "+ Filter" and set
- * filters take their row under the head with them at its end; or in the head's end where a view has no filters.
- */
-export function ViewTools(props: ViewToolsProps) {
-  const locale = useLocale();
-  const t = () => viewMessages.resolve([locale()]).t;
-  const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
-  return (
-    <>
-      {/* the order stays where the count is not known (a state that could not be read) */}
-      <Show when={props.count || props.order}>
-        <Canvas label={t().count}>
-          <span class="gw-tool">
-            <Show when={props.count}>
-              {(count) => (
-                <span class="gw-count">
-                  <Show when={count().shown !== count().total} fallback={number(count().total)}>
-                    <b>{number(count().shown)}</b> {t().ofTotal({ total: number(count().total) })}
-                  </Show>
-                </span>
-              )}
-            </Show>
-            <Show when={props.count && (props.columns || props.order)}>
-              <span class="gw-sep" aria-hidden="true" />
-            </Show>
-            {props.columns}
-            {props.order}
-          </span>
-        </Canvas>
-      </Show>
-      <Show when={props.kind}>
-        {(kind) => (
-          <Canvas label={t().kindGroup}>
-            <KindSwitch
-              kind={kind()}
-              href={props.href}
-              labels={{ group: t().kindGroup, table: t().kindTable, tiles: t().kindTiles, calendar: t().kindCalendar }}
-            />
-          </Canvas>
-        )}
-      </Show>
-    </>
-  );
-}
+/** A view's count in the page's words, for `ViewCount`. */
+export const countWords = (count: { shown: number; total: number } | undefined, locale: string) => {
+  if (!count) return undefined;
+  const number = (value: number) => new Intl.NumberFormat(locale).format(value);
+  return { shown: number(count.shown), total: number(count.total), filtered: count.shown !== count.total };
+};
 
 export type ColumnsMenuProps = {
   query: TableQuery;
@@ -167,7 +125,24 @@ export default function ViewBar(props: ViewBarProps) {
       }
       end={
         <>
-          <ViewTools count={props.count} order={props.order} kind={props.kind} href={props.paths.kind} />
+          {/* count and order, then the kind switch: the mockup's drawings (`ViewCount`, `KindSwitch`) */}
+          {/* the order stays where the count is not known (a state that could not be read) */}
+          <Show when={props.count || props.order}>
+            <Canvas label={t().count}>
+              <ViewCount count={countWords(props.count, locale())} ofTotal={(total) => t().ofTotal({ total })} order={props.order} />
+            </Canvas>
+          </Show>
+          <Show when={props.kind}>
+            {(kind) => (
+              <Canvas label={t().kindGroup}>
+                <KindSwitch
+                  kind={kind()}
+                  href={props.paths.kind}
+                  labels={{ group: t().kindGroup, table: t().kindTable, tiles: t().kindTiles, calendar: t().kindCalendar }}
+                />
+              </Canvas>
+            )}
+          </Show>
           <Button variant="ghost" icon="settings" label={t().tableSettings} href={props.paths.settings} />
           <Button variant="primary" icon="plus" href={props.paths.newRecord} floats>
             {props.record}

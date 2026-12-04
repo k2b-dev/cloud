@@ -17,7 +17,7 @@ import type { TileRecord } from "../tiles/tiles-model";
 import { ViewsApiError, viewsApi } from "./api";
 import { type Board, type BoardCard, type BoardColumn, boardOf, COLUMN_CARDS, cardOf, moved, sumText, withMore } from "./board";
 import { viewMessages } from "./messages";
-import ViewBar, { ColumnsMenu, ViewTools } from "./ViewBar";
+import ViewBar, { ColumnsMenu } from "./ViewBar";
 import { viewAddress } from "./view-address";
 import { kindIcon, type ViewKind, type ViewSummary } from "./view-kind";
 import type { V2Display } from "./view-model";
@@ -494,16 +494,14 @@ export default function ViewScreen(props: ViewScreenProps) {
           head={viewBar()}
           // count, order and kind at the end of the filters' line, as the table view: a quiet head holds them beside
           // "+ Filter", and set filters take their row with them
-          end={
-            <ViewTools
-              // the count of a state that could not be read is not known
-              count={failed() === undefined ? { shown: matching(), total: total() } : undefined}
-              columns={<ColumnsMenu query={list()} state={state()} onChange={order} />}
-              order={<ListOrder query={list()} state={state()} onChange={order} grouping={false} />}
-              kind="tiles"
-              href={kindHref}
-            />
-          }
+          tools={{
+            // the count of a state that could not be read is not known
+            count: failed() === undefined ? { shown: matching(), total: total() } : undefined,
+            kind: "tiles",
+            href: kindHref,
+          }}
+          columns={<ColumnsMenu query={list()} state={state()} onChange={order} />}
+          order={<ListOrder query={list()} state={state()} onChange={order} grouping={false} />}
           table={{ name: props.table.label, record, total: total() }}
           view={props.view || "alle"}
           newRecord={paths.newRecord}
