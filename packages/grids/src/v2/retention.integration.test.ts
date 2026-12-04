@@ -330,7 +330,11 @@ describe("Grids v2 retention foundations", () => {
       const target = await host.open(backup);
       await target.transaction(
         shape === "missing"
-          ? [{ sql: "DROP TABLE grids_table_lifetimes" }, { sql: "DELETE FROM grids_meta WHERE key = 'table_lifetimes'" }]
+          ? [
+              { sql: "DROP TRIGGER grids_table_lifetimes_schema" },
+              { sql: "DROP TABLE grids_table_lifetimes" },
+              { sql: "DELETE FROM grids_meta WHERE key = 'table_lifetimes'" },
+            ]
           : [{ sql: "UPDATE grids_meta SET value = '0' WHERE key = 'table_lifetimes'" }],
       );
       const held = { ...holdInput(), scope: { type: "table" as const, table: "entry", tableId } };
