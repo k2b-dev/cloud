@@ -319,10 +319,11 @@ export default function Layout(props: LayoutProps) {
     ? { providers, provider: panelState.provider ?? providers[0]?.id, context: pageContext, consent: c.get("panelConsent") }
     : undefined;
   const cloudOrigin = settings?.app?.url ? publicCloudOrigin(settings.app.url) : undefined;
+  const keyboard = requestKeyboardPlatform(c.req.raw.headers);
   const shellData: ShellData = {
     ...(cloudOrigin ? { cloudOrigin } : {}),
     ...(panel ? { panel } : {}),
-    platform: requestKeyboardPlatform(c.req.raw.headers),
+    platform: keyboard,
     apps: allApps,
     ...(user
       ? {
@@ -376,7 +377,7 @@ export default function Layout(props: LayoutProps) {
     const focusContent: ShellContentState = { workspaceNavigation: false, ownTitle: false, pageMenu: false };
     return (
       <LocaleProvider locale={lang}>
-        <KeyboardPlatformProvider platform={shellData.platform}>
+        <KeyboardPlatformProvider platform={keyboard}>
           <div
             class="cloud-app-canvas relative flex h-dvh w-full overflow-hidden"
             style={canvasStyle}
@@ -450,7 +451,7 @@ export default function Layout(props: LayoutProps) {
   // toolbar, and would let a viewport-bound page scroll by that difference.
   return (
     <LocaleProvider locale={lang}>
-      <KeyboardPlatformProvider platform={shellData.platform}>
+      <KeyboardPlatformProvider platform={keyboard}>
         <div
           class={`cloud-app-canvas relative flex w-full ${fullPage && !swap ? "h-dvh overflow-hidden" : "min-h-dvh md:h-dvh md:overflow-hidden"}`}
           style={canvasStyle}
