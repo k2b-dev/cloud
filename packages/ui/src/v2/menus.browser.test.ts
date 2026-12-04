@@ -245,6 +245,10 @@ test("context menu: a right-click on a row opens the row's menu at the pointer; 
   await withPage(async (page) => {
     // no wrapper: the rows are still the list's children
     expect(await page.locator(".k2-list > .k2-row").count()).toBe(3);
+    // A closed context menu adds nothing to the page: its layer at the end of the page comes when it opens. One for every
+    // row, added as the page went live, moved the rows and restyled the page once per row (#5605).
+    const rowMenuLayers = () => page.evaluate(() => [...document.body.children].filter((layer) => layer.matches(".k2-ui:empty")).length);
+    expect(await rowMenuLayers()).toBe(0);
     const row = page.locator(".k2-list > .k2-row").nth(1);
     const r = await box(row);
     await page.mouse.click(r.x + 200, r.y + 10, { button: "right" });
@@ -259,6 +263,7 @@ test("context menu: a right-click on a row opens the row's menu at the pointer; 
     expect(await page.locator(".k2-list > *").count()).toBe(3);
     await page.getByRole("menuitem", { name: "Duplizieren" }).click();
     await closed(page, menu);
+    expect(await rowMenuLayers()).toBe(0);
     expect(await deeds(page)).toEqual(["duplicate:A-1043"]);
     // the "…" at the end of the row opens the same deeds under its button
     await page.getByRole("button", { name: "Aktionen für Regal Archiv" }).click();

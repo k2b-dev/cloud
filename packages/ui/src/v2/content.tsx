@@ -376,21 +376,31 @@ const keepPlace = (list: HTMLElement) => {
       previous: isRow(previous) ? placeOf(previous) : undefined,
     };
   };
+  // With no place held, the next one is read with the next frame's own layout. Read at once, it would lay out the whole
+  // page a second time while it is first drawn: a list mounts with its page, and its rows come in right after (in WebKit
+  // about 180 ms for Mail's mailbox, #5605).
+  let frame = 0;
+  const holdNextFrame = () => {
+    frame ||= requestAnimationFrame(() => {
+      frame = 0;
+      hold();
+    });
+  };
   const changed = (records: MutationRecord[]) => {
     if (!records.some((record) => [...record.addedNodes, ...record.removedNodes].some(isRow))) return;
     const place = [held?.place, held?.next, held?.previous].find((each) => each?.row.isConnected);
-    if (place) {
-      const moved = place.row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - place.top;
-      if (Math.abs(moved) >= 1) scroller.scrollTop += moved;
-    }
+    if (!place) return holdNextFrame();
+    const moved = place.row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - place.top;
+    if (Math.abs(moved) >= 1) scroller.scrollTop += moved;
     hold();
   };
   const rows = new MutationObserver(changed);
   rows.observe(list, { childList: true });
   scroller.addEventListener("scroll", hold, { passive: true });
   scroller.addEventListener("focusin", hold);
-  hold();
+  holdNextFrame();
   onCleanup(() => {
+    cancelAnimationFrame(frame);
     rows.disconnect();
     scroller.removeEventListener("scroll", hold);
     scroller.removeEventListener("focusin", hold);
