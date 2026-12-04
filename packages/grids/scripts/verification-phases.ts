@@ -22,6 +22,7 @@ export const verificationPhases = async (root: string): Promise<VerificationPhas
     "src/service/evidence-exports.integration.test.ts",
     "src/service/workflow-schedule-cleanup.integration.test.ts",
     "src/v2/file-sweep.integration.test.ts",
+    "src/v2/file-capabilities.integration.test.ts",
   );
   const transfers = grids("src/v2/transfers.integration.test.ts");
   const bundleChecks = grids("src/frontend/_components/dialogs/AuditPolicyDialog.bundle.test.ts");
