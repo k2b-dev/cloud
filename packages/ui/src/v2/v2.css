@@ -6078,9 +6078,12 @@
 .k2-ui .k2-frow > .k2-field > :is(.k2-field-label, .k2-field-action) {
   align-self: end;
 }
+/* its parts stand at its top: a grid that stretches the field (a neighbour with a hint is taller) never moves its
+   control down */
 .k2-ui .k2-field {
   display: grid;
   grid-template-rows: minmax(20px, auto) auto auto;
+  align-content: start;
   row-gap: 4px;
   min-width: 0;
 }
