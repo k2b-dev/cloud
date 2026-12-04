@@ -74,6 +74,11 @@ const MOVE_MS_PER_MESSAGE = 5;
 // 15-second connection timeout, before the attempt fails.
 const UNREACHABLE_TIMEOUT_MS = 5_000;
 
+// Both entry points share body hydration: 11 fixed statements per turn, then
+// 26 per body after #5522 bundled blob/projection writes (previously 46).
+// Includes transport fencing, individual commits, conversation state and live invalidation.
+const HYDRATION_SQL_STATEMENTS = { perTurn: 11, perBody: 26 };
+
 const connectTimeout = () => Object.assign(new Error("Failed to establish connection in required time"), { code: "CONNECT_TIMEOUT" });
 
 type StoredMessage = { messageId: string; subject: string; internalDate: Date };
@@ -1776,9 +1781,32 @@ suite("mail provider lease fairness", () => {
         ).toEqual({ hydrated: true });
       });
       console.info("IMAP_HYDRATION_READABLE_STATEMENTS", count, statements.length);
-      // 11 fixed per turn + 26 per body (46 before bundled blob/projection writes).
-      // Includes transport fencing, individual commits, conversation state and live invalidation.
-      expect(statements).toHaveLength(11 + 26 * count);
+      expect(statements, JSON.stringify(statements)).toHaveLength(
+        HYDRATION_SQL_STATEMENTS.perTurn + HYDRATION_SQL_STATEMENTS.perBody * count,
+      );
+    } finally {
+      await meter.close();
+    }
+  });
+
+  test.each([1, 20])("a direct hydration batch of %s bodies keeps its SQL cost pinned", async (count) => {
+    const mailbox = await connect(`direct-hydration-sql-${count}`);
+    await deliverAndSync(mailbox, count, `direct-hydration-sql-${count}`);
+    const [target] = await sql<{ id: string }[]>`SELECT id FROM mail.message_contents
+      WHERE mailbox_id = ${mailbox.mailboxId}::uuid ORDER BY internal_date, id DESC LIMIT 1`;
+    if (!target) throw new Error("Missing direct hydration target");
+    const meter = await meterSql();
+    try {
+      const statements = await meter.during(async () => {
+        expect(await hydrateMessageBatch({ input: { messageId: target.id }, heartbeat: async () => {}, resubmit: () => {} })).toEqual({
+          hydrated: true,
+        });
+      });
+      console.info("IMAP_DIRECT_HYDRATION_STATEMENTS", count, statements.length);
+      expect(statements, JSON.stringify(statements)).toHaveLength(
+        HYDRATION_SQL_STATEMENTS.perTurn + HYDRATION_SQL_STATEMENTS.perBody * count,
+      );
+      expect(consumedPerBatch.at(-1)?.count, "the direct request fills its bounded batch").toBe(count);
     } finally {
       await meter.close();
     }

@@ -132,6 +132,14 @@ const mapRow = (row: DbLogRow): LogEntry => ({
 // Core: Write + Logger
 // ==========================
 
+const pendingWrites = new Set<Promise<void>>();
+
+/** Internal barrier for SQL-meter windows and pool rebinding. Waits only for
+ * writes already started; later logs keep their ordinary asynchronous delivery. */
+export const flushLogWrites = async (): Promise<void> => {
+  await Promise.all(pendingWrites);
+};
+
 /** Fire-and-forget write — mirrors to console, then inserts to DB async. */
 function write(params: WriteParams): void {
   const safeMetadata = params.metadata ? (redactMetadata(params.metadata) as Record<string, unknown>) : undefined;
@@ -152,7 +160,10 @@ function write(params: WriteParams): void {
     )
     `;
   };
-  void persist().catch((err: Error) => console.error("[logging] DB write failed:", err.message));
+  const pending = persist()
+    .catch((err: Error) => console.error("[logging] DB write failed:", err.message))
+    .finally(() => pendingWrites.delete(pending));
+  pendingWrites.add(pending);
 }
 
 /**

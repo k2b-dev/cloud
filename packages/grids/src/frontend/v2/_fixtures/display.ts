@@ -47,6 +47,7 @@ export const DISPLAY_CONFIGS: Record<string, TableConfig> = {
     rules: 2,
     fields: partFields,
     versions: [],
+    examples: {},
   },
   auftraege: {
     id: "auftraege",
@@ -59,6 +60,7 @@ export const DISPLAY_CONFIGS: Record<string, TableConfig> = {
     rules: 3,
     fields: orderFields,
     versions: [],
+    examples: {},
   },
 };
 
