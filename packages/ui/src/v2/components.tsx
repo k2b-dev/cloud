@@ -1506,9 +1506,11 @@ export type Step = {
   | {
       /**
        * Done (grey with a tick), the one running now (a blue ring), still to come (empty), or partly done (half
-       * filled, such as a part payment: say how much in `meta`, "312,00 von 412,00 €").
+       * filled, such as a part payment: say how much in `meta`, "312,00 von 412,00 €"). For a run of a workflow, where
+       * a step fails and the steps after it do not happen: failed (red with a cross) and skipped (a quiet dash, its
+       * words quiet).
        */
-      state: "done" | "now" | "next" | "partial";
+      state: "done" | "now" | "next" | "partial" | "failed" | "skipped";
       reason?: never;
     }
   | {
@@ -1528,13 +1530,18 @@ export type Step = {
 
 /**
  * A way of a few steps: done grey, running blue, next empty, partly done half filled, late amber and ended dark, both
- * with their reason in words.
+ * with their reason in words; in a run, failed red and skipped quiet.
  */
 export type StepsProps = {
   /** The steps in their order. */
   items: readonly Step[];
   /** The name of the way, such as "Weg der Einlieferung", for assistive technology. */
   label: string;
+  /**
+   * The way runs down at every width, each step's `meta` (a time, "2,3 s · Vorlage Rechnung") on a quiet line under
+   * its words: the steps of a run. Without it the way runs across and goes down on the phone.
+   */
+  vertical?: boolean;
 };
 
 export const Steps = (props: StepsProps) => {
@@ -1544,6 +1551,7 @@ export const Steps = (props: StepsProps) => {
       class="k2-steps"
       data-k2-part="Steps"
       data-k2-figure=""
+      data-vertical={props.vertical ? "" : undefined}
       aria-label={props.label}
       style={custom({ "--k2-steps": String(props.items.length) })}
     >
@@ -1557,6 +1565,12 @@ export const Steps = (props: StepsProps) => {
               </Show>
               <Show when={step.state === "late"}>
                 <Icon name="exclamation-mark" />
+              </Show>
+              <Show when={step.state === "failed"}>
+                <Icon name="x" />
+              </Show>
+              <Show when={step.state === "skipped"}>
+                <Icon name="minus" />
               </Show>
             </span>
             <span class="k2-step-label">{step.label}</span>

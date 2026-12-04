@@ -9648,6 +9648,51 @@
   max-width: 100%;
   overflow-wrap: anywhere;
 }
+/* a run's step that failed: red with a cross, its words in the ink of the text; one skipped after it: a quiet dash */
+.k2-ui .k2-step[data-state="failed"] > .k2-step-mark {
+  background: var(--k2-bad);
+  border-color: var(--k2-bad);
+  color: var(--k2-white);
+}
+.k2-ui .k2-step[data-state="failed"] > .k2-step-label {
+  color: var(--k2-text);
+  font-weight: 500;
+}
+.k2-ui .k2-step[data-state="skipped"] > .k2-step-mark {
+  color: var(--k2-subtle);
+}
+/* the steps of a run (Steps vertical): the way runs down at every width, the words beside the circle and the meta on
+   a quiet line under them; the line joins the circles across the gap */
+.k2-ui .k2-steps[data-vertical] {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.k2-ui .k2-steps[data-vertical] > .k2-step {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  column-gap: 10px;
+  row-gap: 0;
+  align-items: start;
+  padding-right: 0;
+}
+.k2-ui .k2-steps[data-vertical] > .k2-step > .k2-step-mark {
+  grid-row: 1 / span 2;
+}
+.k2-ui .k2-steps[data-vertical] > .k2-step > :not(.k2-step-mark) {
+  grid-column: 2;
+}
+.k2-ui .k2-steps[data-vertical] > .k2-step > .k2-step-label {
+  margin-top: 0;
+}
+.k2-ui .k2-steps[data-vertical] > .k2-step::before {
+  top: 20px;
+  bottom: -12px;
+  left: 9px;
+  right: auto;
+  width: 1px;
+  height: auto;
+  background: var(--k2-n400);
+}
 
 /* ── Overlays: they float above the content; 8 px, the one shadow. Behaviour (focus, Escape, placement) comes from
    the behaviour layer; these are their shapes. ── */

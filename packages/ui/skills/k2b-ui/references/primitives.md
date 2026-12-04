@@ -1550,8 +1550,12 @@ screens. Compact buttons keep 28 px.
   A head whose start holds only a quiet `Text` (a list's count, "12
   Gruppen") beside its search gives way on the phone in the same way.
 - `Steps`: `label`, `items: { label, meta?, href?, onNavigate?, state: "done" | "now" |
-  "next" | "partial" | "late" | "ended" }[]`; a way of a few steps, such as a
-  delivery's way inside its `Group`.
+  "next" | "partial" | "late" | "ended" | "failed" | "skipped" }[]`,
+  `vertical?`; a way of a few steps, such as a delivery's way inside its
+  `Group`. `vertical` makes it the steps of a run (a workflow): down at
+  every width, each `meta` (its time, "2,3 s · Vorlage") on a quiet line
+  under its words; a `failed` step is red with a cross, the ones `skipped`
+  after it a quiet dash.
   A `late` step requires `reason`: visible words such as “14 days overdue”,
   also read by assistive technology. Its mark is an amber warning, never a
   completion tick; only `now` has `aria-current="step"`. `partial` is done in
