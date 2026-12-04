@@ -941,6 +941,44 @@ describe("Mail on the v2", () => {
         onTop: true,
         scrollHeight: height,
       });
+      // the reply's foot holds only at the bottom (Send while writing): at the top it goes with its band, under the
+      // line and away, and nothing of the band stays under the line's edge once the band is past
+      const place = (into: "half" | "past") =>
+        page.evaluate(
+          ({ pane, into }) => {
+            const root = document.querySelector<HTMLElement>(pane)!;
+            const scroll = root.querySelector<HTMLElement>(":scope > .k2-scroll")!;
+            const edge = root.querySelector<HTMLElement>(".k2-ohead-line")!.getBoundingClientRect().bottom;
+            const band = root.querySelector<HTMLElement>(".mail-rp .reply")!;
+            const box = band.getBoundingClientRect();
+            const before = scroll.scrollTop;
+            scroll.scrollTop += into === "half" ? box.top + box.height / 2 - edge : box.bottom - edge + 24;
+            const foot = band.querySelector<HTMLElement>(".k2-composer-foot")!.getBoundingClientRect();
+            const under = document.elementFromPoint(foot.right - 40, edge + 4);
+            return {
+              moved: Math.round(scroll.scrollTop - before),
+              band: Math.round(band.getBoundingClientRect().bottom - edge),
+              foot: { top: Math.round(foot.top - edge), bottom: Math.round(foot.bottom - edge) },
+              underEdge: Boolean(under && band.contains(under)),
+            };
+          },
+          { pane, into },
+        );
+      const half = await place("half");
+      await settled(page);
+      if (shots) await page.screenshot({ path: `${shots}/head-reply-half-light-1440.png` });
+      // half in sight, the foot stands whole under the line, inside its band
+      expect(half.foot.top).toBeGreaterThanOrEqual(0);
+      expect(half.foot.bottom).toBeLessThanOrEqual(half.band);
+      // at 900 px high the short demo thread ends while the foot is still half under the line (the column's end, not a
+      // foot that holds); a lower window leaves room to scroll the band past
+      await page.setViewportSize({ width: 1440, height: 640 });
+      const past = await place("past");
+      await settled(page);
+      // past, the foot went exactly as far as the page, and nothing of the band reaches below the line's edge
+      expect(past.foot.top).toBe(half.foot.top - past.moved);
+      expect(past.band).toBeLessThanOrEqual(-24);
+      expect(past.underEdge).toBe(false);
       if (shots) await page.screenshot({ path: `${shots}/head-scrolled-light-1440.png` });
       expect(errorsOf.get(page)).toEqual([]);
     } finally {
