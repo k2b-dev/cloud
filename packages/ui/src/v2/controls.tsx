@@ -1632,7 +1632,7 @@ export const ColorInput = (incoming: ColorInputProps) => {
                   const input = event.currentTarget;
                   if (!(input instanceof HTMLInputElement)) return;
                   // the keys that end a composition (an IME's Enter) belong to the composition
-                  if (event.isComposing || event.keyCode === 229) return;
+                  if (isComposingKey(event)) return;
                   if (event.key === "Enter") takeCode(input, true);
                   // Escape cancels an edit and goes no further (a dialog stays open); on an empty field it is the
                   // overlay's, as in core's code field
