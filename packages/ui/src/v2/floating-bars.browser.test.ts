@@ -2,7 +2,6 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import postcss from "postcss";
 import { shippedV2Css } from "../../scripts/v2-island-css";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
@@ -258,47 +257,9 @@ for (const theme of ["light", "dark"] as const)
       });
   }, 60_000);
 
-// The shipped sheet (island wrappers, scripts/v2-island-css.ts) and a browser without `@scope` (Firefox before 146):
-// the bars' colours stand in their scopes, so without it every bar is the page's surface with the page's words, and
-// each word on it still reads; a bar whose root crosses an island wrapper still starts its scope.
+// The shipped sheet (island wrappers, scripts/v2-island-css.ts): a bar whose root crosses an island wrapper still holds
+// its own controls.
 const shipped = shippedV2Css(css);
-const unscoped = (() => {
-  const root = postcss.parse(shipped);
-  root.walkAtRules("scope", (scope) => void scope.remove());
-  return root.toString();
-})();
-
-for (const theme of ["light", "dark"] as const)
-  test(`1440 ${theme}: without @scope every floating bar is the page's surface, its words and symbols readable`, async () => {
-    for (const app of ["#0f766e", "#eab308"])
-      await open(
-        1440,
-        theme,
-        app,
-        async (page) => {
-          for (const one of await read(page)) {
-            const surface = await page.evaluate(() => {
-              const probe = document.createElement("span");
-              probe.style.background = "var(--k2-surface)";
-              document.querySelector(".k2-ui")!.append(probe);
-              const value = getComputedStyle(probe).backgroundColor;
-              probe.remove();
-              return value;
-            });
-            expect({ app, theme, bar: one.bar, ground: one.look[0] }).toEqual({ app, theme, bar: one.bar, ground: surface });
-            expect({ app, theme, bar: one.bar, words: one.words >= 4.5, marks: one.marks >= 3, filled: (one.filled ?? 9) >= 4.5 }).toEqual({
-              app,
-              theme,
-              bar: one.bar,
-              words: true,
-              marks: true,
-              filled: true,
-            });
-          }
-        },
-        unscoped,
-      );
-  }, 60_000);
 
 // A browser with relative colours but without `sign()` (Chromium 119 to 137) passes no query of the app colour's block:
 // read here as a sheet whose query asks for a function no browser knows. Its bars keep C, with their light ink.

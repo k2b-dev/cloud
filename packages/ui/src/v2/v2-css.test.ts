@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import postcss, { type Rule } from "postcss";
 import selectorParser from "postcss-selector-parser";
-import { splitTopLevel } from "../styles/css-contract-test-helpers";
 import { heights, radii, textEdge, typeRoles } from "./tokens";
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
@@ -215,24 +214,6 @@ test("v2.css stays in its namespace below .k2-ui, beside v1", () => {
       }
       return;
     }
-    // In a donut scope (`@scope (root) to (limit)`) a rule names its root as `:scope`: it stands where its root stands.
-    let scope: postcss.Node | undefined = rule.parent;
-    while (scope && !(scope instanceof postcss.AtRule && scope.name === "scope")) scope = scope.parent;
-    if (scope instanceof postcss.AtRule) {
-      const params = scope.params;
-      let depth = 0;
-      let end = 0;
-      for (let index = 0; index < params.length; index++) {
-        if (params[index] === "(") depth += 1;
-        if (params[index] === ")" && --depth === 0) {
-          end = index;
-          break;
-        }
-      }
-      for (const root of splitTopLevel(params.slice(params.indexOf("(") + 1, end), ","))
-        for (const selector of rule.selectors) problems.push(...namespaceProblems(selector.replace(":scope", root.trim())));
-      return;
-    }
     problems.push(...namespaceProblems(rule.selector));
   });
   expect(problems).toEqual([]);
@@ -323,33 +304,33 @@ test("an empty state's sign has a tone for wrong and for waiting, in the tints o
   expect(css).toMatch(/\.k2-sign\[data-tone="warn"\]\s*\{[^}]*--k2-warn-tint[^}]*--k2-warn-ink/);
 });
 
-test("the floating bars take their colours only where the browser has @scope, C without relative colours", () => {
+test("the floating bars take their colours in plain rules, C without relative colours", () => {
   // @k2b/ui's own bars, an app's floating toolbar (`k2-floatbar`) and a toast that is no error alike
   const list = '.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"])';
-  // outside a scope the bar is the page's: its surface and words, so plain v2 buttons read on it (no @scope)
-  const plain = declarations(`.k2-ui :is(${list})`);
-  expect([plain.get("--k2-bar-bg"), plain.get("--k2-bar-ink")]).toEqual(["var(--k2-surface)", "var(--k2-text)"]);
-  // in the bars' scope, without relative colours: the light bar is variant C's neutral one, with its own safe ink;
-  // with them: the app's colour darkened under white ink, or n800 for yellow, ochre and brown
-  const inScope: string[] = [];
+  // No `@scope`: a scope's root rule names no class, so WebKit tried it on every element of a page (#5621).
+  const scopes: string[] = [];
   root.walkAtRules("scope", (scope) => {
-    if (!scope.params.startsWith(`(.k2-ui :is(${list}))`)) return;
-    scope.walkRules((rule) => {
-      if (rule.selector !== `:scope:is(${list})`) return;
-      const where = rule.parent?.type === "atrule" ? (rule.parent as postcss.AtRule) : undefined;
-      const supports = where?.name === "supports" ? `${where.params} ` : "";
-      rule.walkDecls("--k2-bar-bg", (declaration) => void inScope.push(`${supports}${declaration.value}`));
-    });
+    scopes.push(scope.params);
   });
-  expect(inScope).toEqual([
+  expect(scopes).toEqual([]);
+  // without relative colours the light bar is variant C's neutral one, with its own safe ink; with them the app's
+  // colour darkened under white ink, or n800 for yellow, ochre and brown
+  const surfaces: string[] = [];
+  root.walkRules((rule) => {
+    if (rule.selector !== `.k2-ui :is(${list})`) return;
+    const where = rule.parent?.type === "atrule" ? (rule.parent as postcss.AtRule) : undefined;
+    const supports = where?.name === "supports" ? `${where.params} ` : "";
+    rule.walkDecls("--k2-bar-bg", (declaration) => void surfaces.push(`${supports}${declaration.value}`));
+  });
+  expect(surfaces).toEqual([
     "var(--k2-n800)",
     "(color: oklch(from red l c h / sign(h))) and (color: color(from red srgb-linear r g b)) color(from color-mix(in srgb, var(--k2-bar-dark) 99.9%, var(--k2-n800)) srgb r g b / 1)",
   ]);
   // the query asks for every part the app colour's surface is reckoned with, so a browser without one keeps C instead
   // of an invalid, transparent surface under white words (Chromium 119 to 137 has relative colours but not `sign()`)
   const used = ["oklch(from", "srgb-linear", "sign("];
-  for (const part of used) expect(inScope[1]!.split(") color(")[0]).toContain(part);
-  // the app's colour is never taken outside `@supports` within the scope
+  for (const part of used) expect(surfaces[1]!.split(") color(")[0]).toContain(part);
+  // the app's colour is never taken outside `@supports`
   let outside = 0;
   root.walkDecls(/^--k2-bar-/, (declaration) => {
     const parent = declaration.parent?.parent;
