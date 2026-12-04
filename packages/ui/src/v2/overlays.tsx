@@ -194,20 +194,31 @@ const DialogRoot = (incoming: DialogProps) => {
       dialog.style.marginTop = `${Math.max(32, Math.min(top, view - 32 - frame - height))}px`;
       dialog.style.marginBottom = "auto";
     };
-    keeping = new ResizeObserver((entries) => {
+    keeping = new ResizeObserver((entries, observer) => {
       for (const entry of entries) heights.set(entry.target, entry.borderBoxSize[0]?.blockSize ?? 0);
       const footNow = heights.get(bar);
       const box = dialogOf();
       if (!body || !box || props.stage || footNow === undefined) return;
+      const content = body;
       const grown = rest ? footNow - rest.foot : 0;
       if (rest && Math.abs(grown) >= 0.5 && (kept || words() !== rest.words)) {
+        // the content's size is set here while the status is kept: it is not watched meanwhile, so setting it is no
+        // new size to report within the same round of the observer
+        if (!kept) observer.unobserve(content);
         kept = true;
-        fit(body, box, rest, grown);
+        fit(content, box, rest, grown);
         return;
       }
-      // the status takes its first room again: the dialog and its content get their own height back
-      if (kept) return release();
-      rest = { dialog: box.offsetHeight, foot: footNow, body: heights.get(body) ?? 0, words: words() };
+      // the status takes its first room again: the dialog and its content get their own height back, and the content
+      // is watched again from the next frame on
+      if (kept) {
+        release();
+        requestAnimationFrame(() => {
+          if (keeping === observer && !kept) observer.observe(content);
+        });
+        return;
+      }
+      rest = { dialog: box.offsetHeight, foot: footNow, body: heights.get(content) ?? 0, words: words() };
     });
     if (body) keeping.observe(body);
     keeping.observe(bar);
