@@ -47,7 +47,7 @@ export function createFolderDeeds(place: () => DeedsPlace, onChanged: (entry: Fi
       if (!response.ok) await apiFailure(response, t().downloadFailed);
       downloadArchive(await response.json());
     } catch {
-      toast(f().downloadFailed, { status: "bad", retry: () => download(entry) });
+      toast(f().downloadNotStarted, { status: "bad", retry: () => download(entry) });
     }
   };
 
