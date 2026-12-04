@@ -6,9 +6,21 @@ declare global {
   interface Window {
     __k2Mounted?: boolean;
     /** Which page the test opens: the small lists and tables, a virtual list, a virtual table, or a phone table. */
-    __rowFocusScene?: "main" | "virtual" | "table-virtual" | "phone-virtual" | "phone-paging" | "unkeyed-virtual" | "unkeyed-paging";
+    __rowFocusScene?:
+      | "main"
+      | "virtual"
+      | "table-virtual"
+      | "phone-virtual"
+      | "phone-paging"
+      | "unkeyed-virtual"
+      | "unkeyed-paging"
+      | "copies"
+      | "copies-virtual"
+      | "copies-paging";
     /** Takes rows away at once, as a delete, a filter or a live update does. */
     __rowFocus?: (list: Lists, keys: string[]) => void;
+    /** Loads the vessels again as new, equal objects, without the one named, as a refresh after a delete does. */
+    __rowFocusCopies?: (without?: string) => void;
     /** Switches the words the app draws in its rows ("Löschen" or "Delete"). */
     __rowFocusLanguage?: (language: "de" | "en") => void;
     /** How many pages the paging table loaded. */
@@ -30,6 +42,9 @@ const signals = {
   receipts: createSignal(["Angebot", "Löschen", "Mahnung"]),
   orders: createSignal(["Angebot", "Rechnung"]),
   plain: createSignal(["A", "B", "C", "D"]),
+  notes: createSignal(["Eins", "Zwei", "Drei"]),
+  pieces: createSignal(["Eiche", "Buche", "Ahorn"]),
+  media: createSignal(["Foto", "Video", "Ton"]),
   // the first of two pages; the second comes when the list reaches its end
   paged: createSignal(many("Artikel").slice(0, 60)),
 };
@@ -103,6 +118,34 @@ const unkeyed = (windowed: "virtual" | "paging") => (
     ]}
   />
 );
+// rows as objects without `rowKey`, which a refresh loads again as equal copies
+type Vessel = { name: string };
+const [vessels, setVessels] = createSignal<Vessel[]>(["Kiste", "Korb", "Kanne", "Krug"].map((name) => ({ name })));
+window.__rowFocusCopies = (without) => setVessels((now) => now.filter((each) => each.name !== without).map((each) => ({ ...each })));
+const copies = (windowed?: "virtual" | "paging") => (
+  <Table
+    label="Gefäße"
+    rows={vessels()}
+    open={(row) => ({ href: `#${row.name}` })}
+    virtual={windowed === "virtual" ? { restoreKey: "row-focus-copies" } : undefined}
+    paging={
+      windowed === "paging" ? { hasMore: () => false, loadingMore: () => false, error: () => null, loadMore: async () => {} } : undefined
+    }
+    columns={[
+      { title: "Name", cell: (row) => row.name },
+      { title: "Tat", cell: () => <button type="button">Löschen</button> },
+    ]}
+  />
+);
+// an icon button named by an element beside it (`aria-labelledby`), as a row's symbol deeds are
+const icon = (row: string, words: string, onClick?: () => void) => [
+  <span id={`${row}-${words}`} hidden>
+    {words}
+  </span>,
+  <button type="button" aria-labelledby={`${row}-${words}`} onClick={onClick}>
+    <span class="ti" />
+  </button>,
+];
 const words = { de: { delete: "Löschen", edit: "Bearbeiten" }, en: { delete: "Delete", edit: "Edit" } };
 const scenes: Record<NonNullable<Window["__rowFocusScene"]>, () => JSX.Element> = {
   main: () => (
@@ -152,8 +195,34 @@ const scenes: Record<NonNullable<Window["__rowFocusScene"]>, () => JSX.Element> 
           }}
         </For>
       </List>
+      {/* rows that open nothing: two deeds of one name in each row of the list, a deed named by its row in the table */}
+      <List label="Notizen">
+        <For each={rows("notes")}>{(name) => <Row lines={[name]} end={[button("notes", name), button("notes", name)]} />}</For>
+      </List>
+      <Table
+        label="Hölzer"
+        rows={rows("pieces")}
+        rowKey={(row) => row}
+        columns={[
+          { title: "Name", cell: (row) => row },
+          { title: "Tat", cell: (row) => button("pieces", row, `${row} entfernen`) },
+        ]}
+      />
+      {/* symbol deeds: "Foto" has [Löschen], "Video" has [Bearbeiten, Löschen], "Ton" has [Bearbeiten] */}
+      <List label="Medien">
+        <For each={rows("media")}>
+          {(name) => {
+            const del = icon(name, "Löschen", () => remove("media", [name]));
+            const edit = icon(name, "Bearbeiten");
+            return <Row lines={[name]} href={`#${name}`} end={name === "Foto" ? del : name === "Video" ? [...edit, ...del] : edit} />;
+          }}
+        </For>
+      </List>
     </>
   ),
+  copies: () => copies(),
+  "copies-virtual": () => copies("virtual"),
+  "copies-paging": () => copies("paging"),
   "unkeyed-virtual": () => unkeyed("virtual"),
   "unkeyed-paging": () => unkeyed("paging"),
   virtual: () => (

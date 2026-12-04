@@ -3282,6 +3282,12 @@
 .k2-ui .k2-row-open:focus-visible::after {
   box-shadow: inset 0 0 0 2px var(--k2-blue);
 }
+/* a row without a link to open takes the focus itself when the row beside it went (keepRowFocus): the same ring,
+   drawn inside, so nothing moves */
+.k2-ui .k2-row[tabindex]:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--k2-blue);
+}
 /* in a row the open element holds nothing and lies over the whole row, outside its grid */
 .k2-ui .k2-row > .k2-row-open {
   position: absolute;
@@ -4071,19 +4077,21 @@
   position: relative;
   padding-left: calc(var(--k2-edge) + 24px + min(var(--k2-tree-level, 1) - 1, 8) * var(--k2-level-step));
 }
-.k2-ui .k2-table tr[data-tree-row] {
+/* a row of a tree, and a row without a link to open that takes the focus itself when the row beside it went
+   (keepRowFocus): the ring lies on its cells, inside, so nothing moves */
+.k2-ui .k2-table tr:is([data-tree-row], [tabindex]) {
   outline: none;
 }
-.k2-ui .k2-table tr[data-tree-row]:focus-visible > td {
+.k2-ui .k2-table tr:is([data-tree-row], [tabindex]):focus-visible > td {
   box-shadow: inset 0 2px 0 var(--k2-blue), inset 0 -2px 0 var(--k2-blue);
 }
-.k2-ui .k2-table tr[data-tree-row]:focus-visible > td:first-child {
+.k2-ui .k2-table tr:is([data-tree-row], [tabindex]):focus-visible > td:first-child {
   box-shadow: inset 2px 2px 0 var(--k2-blue), inset 0 -2px 0 var(--k2-blue);
 }
-.k2-ui .k2-table tr[data-tree-row]:focus-visible > td:last-child {
+.k2-ui .k2-table tr:is([data-tree-row], [tabindex]):focus-visible > td:last-child {
   box-shadow: inset -2px 2px 0 var(--k2-blue), inset 0 -2px 0 var(--k2-blue);
 }
-.k2-ui .k2-table tr[data-tree-row]:focus-visible > td:only-child {
+.k2-ui .k2-table tr:is([data-tree-row], [tabindex]):focus-visible > td:only-child {
   box-shadow: inset 0 0 0 2px var(--k2-blue);
 }
 .k2-ui .k2-tree-chev {
