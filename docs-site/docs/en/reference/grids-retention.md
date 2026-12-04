@@ -103,7 +103,7 @@ IDs and empty values, and replaces the foreign key in the same schema
 transaction. If an ID is absent from the new table, the whole change is
 refused with `SCHEMA_REFERENCE` (409); references are never cleared by
 `clearFailing`. Finalised reference values refuse retargeting too. Non-empty
-references in the source table’s trash block retargeting with `TRASH_SCHEMA`
+references in the source table’s trash block retargeting with `SCHEMA_TRASH_SCHEMA`
 (409) until those records are restored or removed. The preview reports their
 count, missing target IDs and duplicates in a new self-reference. Retargeting
 writes no record audit rows or events; history resolves old IDs against the new target.

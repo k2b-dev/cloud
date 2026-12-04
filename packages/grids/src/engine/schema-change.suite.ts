@@ -71,6 +71,7 @@ export function schemaChangeSuite(host: Host) {
         orders.fields[1]!,
       ]);
       const [indexBefore] = await base.store.query("SELECT rowid FROM sqlite_schema WHERE name = ?", ["grids_orders_updated_at"]);
+      expect(indexBefore).toBeDefined();
       const result = await apply(base, withTables(1, customers, suppliers, nextOrders, shipments));
       const [indexAfter] = await base.store.query("SELECT rowid FROM sqlite_schema WHERE name = ?", ["grids_orders_updated_at"]);
       expect(indexAfter).toEqual(indexBefore);
