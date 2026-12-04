@@ -161,7 +161,7 @@ test(`the head's own "…" with the focus hands it to the deed it held in the li
         await settled(page);
       }
       expect({ head: (await folds(".k2-ohead-top")) > 0, line: await folds(".k2-ohead-line") }).toEqual({ head: true, line: 0 });
-      const held = (await row(page, ".k2-ohead-top")).folded[0];
+      const [held = ""] = (await row(page, ".k2-ohead-top")).folded;
       const more = page.locator(".k2-ohead-top > .k2-ohead-end > .k2-bar-fold .k2-btn");
       await more.focus();
       const focus = () =>
