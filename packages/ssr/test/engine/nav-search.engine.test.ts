@@ -289,6 +289,9 @@ for (const [kind, next, what, words] of [
   ["search", "form", "a page whose field at the same place has another name", ""],
   ["secret", "secret", "a password field", "geheim"],
   ["off", "off", "a field with autocomplete off", "geheim"],
+  // the opt-out on one side is enough
+  ["off", "search", "a field with autocomplete off before a page without it", "geheim"],
+  ["search", "off", "a page whose field of the same name has autocomplete off", "geheim"],
   // only its place would tie it to the field of the next page
   ["unnamed", "unnamed", "a field without a name", "geheim"],
 ] as const)
