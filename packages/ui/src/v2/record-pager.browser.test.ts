@@ -178,7 +178,7 @@ test("arrows on a tab, a choice of addresses, a field or an open listbox never p
     await page.getByText("Zwei Listen sind fertig").click();
     await page.keyboard.press("ArrowRight");
     expect(await pages(page)).toEqual([]);
-    await unseen.evaluate((style) => style.remove());
+    await unseen.evaluate((style) => style.parentNode?.removeChild(style));
     await page.addStyleTag({ content: ".k2-pager { display: none !important; }" });
     await page.getByText("Zwei Listen sind fertig").click();
     await page.keyboard.press("ArrowRight");
