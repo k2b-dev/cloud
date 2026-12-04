@@ -346,13 +346,19 @@ describe("Grids v2 › bases", () => {
         await choice.getByRole("radio", { name: /^Rechnungen/ }).check();
         expect(await dialog.innerText()).toContain("3 Kunden, 4 Rechnungen und 2 Zahlungen");
         await shoot(tab, `bases-new-invoices-light-${view.name}`);
+        // a template the server does not have yet (the mockup's Inventar) asks nothing and says it failed, as the
+        // server's 400 would
         await choice.getByRole("radio", { name: /^Inventar/ }).check();
+        await dialog.getByRole("button", { name: "Anlegen" }).click();
+        await dialog.getByText("Die Base ließ sich nicht anlegen.").waitFor();
+        expect(calls).toEqual([]);
+        await choice.getByRole("radio", { name: /^Rechnungen/ }).check();
         await dialog.getByText("Mit Beispieldaten").click();
         expect(await examples.isChecked()).toBe(false);
         await dialog.getByRole("button", { name: "Anlegen" }).click();
         await tab.waitForURL(`${origin}${EMPTY}`);
         expect(calls).toEqual([
-          { method: "POST", path: "/api/grids/v2/bases", body: { name: "Werkstatt-Lager", template: "inventar", examples: false } },
+          { method: "POST", path: "/api/grids/v2/bases", body: { name: "Werkstatt-Lager", template: "rechnungen", examples: false } },
         ]);
         expect(errors).toEqual([]);
       } finally {

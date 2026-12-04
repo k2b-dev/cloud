@@ -1,6 +1,6 @@
 import { Button, Check, Choice, Dialog, Facts, Field, Icon, Input, useLocale, usePhone } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, on, Show } from "solid-js";
-import type { TemplateSummary } from "../../../v2/templates/summaries";
+import { AVAILABLE_TEMPLATE_IDS, type TemplateSummary } from "../../../v2/templates/summaries";
 import { v2Paths } from "../paths";
 import { basesApi } from "./api";
 import { baseColor } from "./identity";
@@ -48,14 +48,17 @@ export default function CreateBaseDialog(props: {
   const create = async () => {
     if (saving()) return;
     if (!name().trim()) return setError(t().nameMissing);
+    const picked = template();
+    // the server offers only templates it has; one it does not have fails as the server would answer it (400)
+    const offered = picked && AVAILABLE_TEMPLATE_IDS.find((id) => id === picked.id);
+    if (picked && !offered) return setError(t().createFailed);
     setSaving(true);
     setError(undefined);
-    const picked = template();
     try {
       const base = await basesApi.create(
         name().trim(),
         { failed: t().createFailed, needsManage: t().createFailed },
-        picked ? { template: picked.id, examples: examples() } : undefined,
+        offered ? { template: offered, examples: examples() } : undefined,
       );
       location.assign(v2Paths.base(base.id));
     } catch (failure) {
