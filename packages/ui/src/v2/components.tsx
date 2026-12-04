@@ -40,6 +40,7 @@ import { PaneFloatContext, type StatusSelection } from "./pane-float";
 import { type RecordPager, RecordPagerControls } from "./record-pager";
 import { safeProps } from "./safe-props";
 import { useStatusToolbar } from "./status-toolbar";
+import { useStepsMessages } from "./steps-messages";
 import type { Action, FourActions, OnNavigate, Person, Status, TwoActions } from "./types";
 
 // Layer 2: components made only of the primitives. They exist where a form must be the same everywhere.
@@ -1492,17 +1493,38 @@ export type Step = {
   label: string;
   /** A quiet line under the step, such as a date or "10 von 18". */
   meta?: string;
+  /** Makes `meta` a link, such as a document number that opens the document ("AB-2611-00004"). */
+  href?: string;
+  /** Opens `href` in place, where the app does that. */
+  onNavigate?: OnNavigate;
 } & (
-  | { state: "done" | "now" | "next"; reason?: never }
   | {
-      /** Late or overdue: an amber warning instead of a completion tick. */
-      state: "late";
-      /** Why it is late, in words, such as "14 days overdue". Visible and read by assistive technology. */
+      /**
+       * Done (grey with a tick), the one running now (a blue ring), still to come (empty), or partly done (half
+       * filled, such as a part payment: say how much in `meta`, "312,00 von 412,00 €").
+       */
+      state: "done" | "now" | "next" | "partial";
+      reason?: never;
+    }
+  | {
+      /**
+       * Late or overdue: an amber warning instead of a completion tick. Ended: the way stopped here and goes no
+       * further, such as a cancelled or refused delivery (a dark ring with a square); leave out the steps it never
+       * reaches.
+       */
+      state: "late" | "ended";
+      /**
+       * In words: why it is late, such as "14 days overdue", or how it ended and by whom, such as "Storniert von der
+       * Kundin am 2. Sep.". Visible and read by assistive technology.
+       */
       reason: string;
     }
 );
 
-/** A way of a few steps: done grey, running blue, next empty, and late amber with its reason in words. */
+/**
+ * A way of a few steps: done grey, running blue, next empty, partly done half filled, late amber and ended dark, both
+ * with their reason in words.
+ */
 export type StepsProps = {
   /** The steps in their order. */
   items: readonly Step[];
@@ -1510,35 +1532,50 @@ export type StepsProps = {
   label: string;
 };
 
-export const Steps = (props: StepsProps) => (
-  <ol
-    class="k2-steps"
-    data-k2-part="Steps"
-    data-k2-figure=""
-    aria-label={props.label}
-    style={custom({ "--k2-steps": String(props.items.length) })}
-  >
-    <For each={props.items}>
-      {(step) => (
-        <li class="k2-step" data-state={step.state} aria-current={step.state === "now" ? "step" : undefined}>
-          <span class="k2-step-mark">
-            <Show when={step.state === "done"}>
-              <Icon name="check" />
+export const Steps = (props: StepsProps) => {
+  const t = useStepsMessages();
+  return (
+    <ol
+      class="k2-steps"
+      data-k2-part="Steps"
+      data-k2-figure=""
+      aria-label={props.label}
+      style={custom({ "--k2-steps": String(props.items.length) })}
+    >
+      <For each={props.items}>
+        {(step) => (
+          <li class="k2-step" data-state={step.state} aria-current={step.state === "now" ? "step" : undefined}>
+            {/* the state in words for assistive technology; the running step is aria-current as well */}
+            <span class="k2-step-mark" role="img" aria-label={t()[step.state]}>
+              <Show when={step.state === "done"}>
+                <Icon name="check" />
+              </Show>
+              <Show when={step.state === "late"}>
+                <Icon name="exclamation-mark" />
+              </Show>
+            </span>
+            <span class="k2-step-label">{step.label}</span>
+            <Show when={step.meta}>
+              {(meta) => (
+                <Dynamic
+                  component={linkOr(step.href, "span")}
+                  class={step.href === undefined ? "k2-t-meta" : "k2-t-meta k2-link"}
+                  href={step.href}
+                  onNavigate={step.onNavigate}
+                >
+                  {meta()}
+                </Dynamic>
+              )}
             </Show>
-            <Show when={step.state === "late"}>
-              <Icon name="exclamation-mark" />
+            <Show when={step.state === "late" || step.state === "ended" ? step.reason : undefined}>
+              {(reason) => <span class="k2-t-meta">{reason()}</span>}
             </Show>
-          </span>
-          <span class="k2-step-label">{step.label}</span>
-          <Show when={step.meta}>
-            <span class="k2-t-meta">{step.meta}</span>
-          </Show>
-          <Show when={step.state === "late" ? step.reason : undefined}>{(reason) => <span class="k2-t-meta">{reason()}</span>}</Show>
-        </li>
-      )}
-    </For>
-  </ol>
-);
+          </li>
+        )}
+      </For>
+    </ol>
+  );
+};
 
 // ── RecordHead ───────────────────────────────────────────────────────────────────────────────────────────────────
 

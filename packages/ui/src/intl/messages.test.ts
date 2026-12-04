@@ -96,6 +96,7 @@ const catalogs = {
   V2Selection: (await import("../v2/selection-messages")).checkSelectionMessages,
   V2Progress: (await import("../v2/progress-messages")).checkProgressMessages,
   V2Pager: (await import("../v2/pager-messages")).checkPagerMessages,
+  V2Steps: (await import("../v2/steps-messages")).checkStepsMessages,
 };
 
 describe("@k2b/ui message catalogs", () => {
