@@ -15,7 +15,13 @@ and grants. Removing a draft from trash keeps its historical audit contents
 and backups; include them in capacity planning. Finalized
 individual records require a reversal; a whole base can retain finalized
 records in its trash. The [trash contract](/en/docs/reference/grids-trash)
-defines permissions and the internal services for recovery and purge.
+defines permissions, HTTP routes and services for recovery and purge.
+
+The v2 base sidebar opens **Trash** for deleted drafts. **Deleted bases**
+opens base recovery and remains reachable from the empty Grids start page.
+Restore requires Write for drafts and Manage for bases; removal from trash
+requires Manage and confirmation. A missing purge guard leaves the entry
+visible and returns 503; the UI offers a retry without claiming deletion.
 
 Apply the Grids directory migration before starting code that reads the new
 deletion columns. Earlier v2 preview files receive the SQLite trash guards
