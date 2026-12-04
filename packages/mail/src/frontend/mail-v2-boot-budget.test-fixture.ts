@@ -31,6 +31,26 @@ afterAll(async () => {
 
 const median = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]!;
 
+/**
+ * Pins only the page's Date to the server's frozen instant, so the server and the page count on the same day (#5605).
+ * A fake clock would stop `performance.now()`, which this measures with, and the timers.
+ */
+const pinPageClock = (at: number) => {
+  const RealDate = Date;
+  const offset = at - RealDate.now(); // real clock: the page's distance to the pinned instant
+  class PinnedDate extends RealDate {
+    constructor(...args: ConstructorParameters<DateConstructor> | []) {
+      if (args.length === 0)
+        super(RealDate.now() + offset); // real clock: flows from the pinned instant
+      else super(...(args as ConstructorParameters<DateConstructor>));
+    }
+    static override now() {
+      return RealDate.now() + offset; // real clock: flows from the pinned instant
+    }
+  }
+  globalThis.Date = PinnedDate as DateConstructor;
+};
+
 test("Mail v2 boots in every state, measured", async () => {
   const server = await startMailV2Server({ now: () => Date.parse(MAIL_V2_NOW), islands: "production" });
   try {
@@ -40,7 +60,7 @@ test("Mail v2 boots in every state, measured", async () => {
       for (let boot = 0; boot < BOOTS; boot++) {
         const page = await mailV2Page(browser, server, { viewport: { width: 1440, height: 900 } });
         // the server renders on the fixture's day; the page counts on the same day, or a mark the server drew goes away
-        await page.clock.setFixedTime(MAIL_V2_NOW);
+        await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
         // the moment the page marks itself ready, on the page's own clock from its start
         await page.addInitScript(() => {
           new MutationObserver((_, observer) => {
@@ -70,7 +90,8 @@ test("Mail v2 boots in every state, measured", async () => {
         medians,
       })}`,
     );
-    expect(Object.keys(medians)).toEqual(Object.keys(STATES));
+    // a measurement, not a budget: each boot took time, and less than the wait for it allows
+    expect(Object.values(medians).filter((ms) => ms > 0 && ms < 30_000)).toHaveLength(Object.keys(STATES).length);
   } finally {
     await server.stop();
   }
