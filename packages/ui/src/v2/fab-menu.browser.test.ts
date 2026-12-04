@@ -5,7 +5,7 @@ import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-fab-menu.client";
-import { measureV2Layout } from "./testing";
+import { describeV2Page, measureV2Layout } from "./testing";
 
 // The page's main action with entries (`Workspace primary` with `items`, test/v2-fab-menu.client.tsx), such as "Neu" in
 // a folder: on the phone the floating button opens them as its menu, a sheet, and an entry does what it says. Before,
@@ -69,6 +69,10 @@ test("390: the floating 'Neu' opens its entries as a menu, and an entry does wha
     });
     expect(at).toEqual({ right: 16, bottom: 16 });
     expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+    // the outline names it as the Workspace's primary, as a floating action without entries, not as a lone Button
+    const outline = await describeV2Page(page, "#root");
+    expect(outline).toContain('primary "Neu"');
+    expect(outline.includes("Problems (") ? outline : "").toBe("");
     await fab.tap();
     const menu = page.getByRole("menu").filter({ visible: true });
     await menu.getByRole("menuitem", { name: "Neuer Ordner" }).waitFor();
