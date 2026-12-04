@@ -114,12 +114,15 @@ export const keepRowFocus = <Mark = never>(scope: HTMLElement, options: RowFocus
     const itself = () => {
       if (row.hasAttribute("tabindex")) return takes(row) ? row : undefined;
       const open = ready.find((each) => slotOf(each, row) === "open");
-      if (open || !takes(row)) return open;
-      // a row with no link to open (a plain Row, a table row without `open`) takes the focus itself, for as long as it
-      // holds it; v2.css draws its ring inside, so nothing moves
-      row.tabIndex = -1;
-      row.addEventListener("blur", () => row.removeAttribute("tabindex"), { once: true });
-      return row;
+      if (open) return open;
+      // A row with no link to open (a plain Row, a table row without `open`) takes the focus itself, for as long as it
+      // holds it; v2.css draws its ring inside, so nothing moves. In a list's window the row stands in a wrapper.
+      const own = row.matches(".k2-row, tr") ? row : row.querySelector<HTMLElement>(":scope > :is(.k2-row, tr)");
+      if (!own || !takes(own)) return undefined;
+      if (own.hasAttribute("tabindex")) return own;
+      own.tabIndex = -1;
+      own.addEventListener("blur", () => own.removeAttribute("tabindex"), { once: true });
+      return own;
     };
     if (!control) return itself();
     const slot = slotOf(control, was);
@@ -128,10 +131,9 @@ export const keepRowFocus = <Mark = never>(scope: HTMLElement, options: RowFocus
     const named = name === undefined ? [] : ready.filter((each) => !slotOf(each, row) && nameOf(each) === name);
     return (named.length === 1 ? named[0] : undefined) ?? itself();
   };
-  let stopped = false;
   const handOn = (was: Held) => {
     const active = document.activeElement;
-    if (stopped || (active && active !== document.body && active.isConnected)) return;
+    if (active && active !== document.body && active.isConnected) return;
     // null: no row is left
     let row = options.data && was.mark !== undefined ? options.data.neighbour(was.mark) : undefined;
     if (row === undefined) {
@@ -173,14 +175,20 @@ export const keepRowFocus = <Mark = never>(scope: HTMLElement, options: RowFocus
     held = undefined;
     // The app may still put the focus back in its own update, as a list that draws its rows anew after a move does:
     // the focus is handed on once this task is over, and only when it still lies on the page.
-    setTimeout(() => handOn(was));
+    const wait = setTimeout(() => {
+      waits.delete(wait);
+      handOn(was);
+    });
+    waits.add(wait);
   };
+  const waits = new Set<ReturnType<typeof setTimeout>>();
   const watch = new MutationObserver(changed);
   watch.observe(scope, { childList: true, subtree: true });
   scope.addEventListener("focusin", arrived);
   scope.addEventListener("focusout", departed);
   return () => {
-    stopped = true;
+    for (const wait of waits) clearTimeout(wait);
+    waits.clear();
     watch.disconnect();
     scope.removeEventListener("focusin", arrived);
     scope.removeEventListener("focusout", departed);

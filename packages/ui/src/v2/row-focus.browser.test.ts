@@ -254,6 +254,38 @@ test("rows that open nothing: with no deed of the same name left, the neighbour 
   });
 });
 
+test("rows that open nothing in a window: the row inside the window's wrapper takes the focus, ringed", async () => {
+  await withPage("virtual-plain", async (page) => {
+    await deed(page, "Notizen", "Notiz 3").first().focus();
+    await page.keyboard.press("Enter");
+    expect(await focus(page)).toBe("Notiz 4 · row");
+    await settled(page);
+    expect(await ringed(page)).toBe("true true");
+  });
+});
+
+test("rows that open nothing: in forced colours the row that took the focus stands in a frame inside its edge", async () => {
+  /** The outline of the focused element, which forced colours keep where they drop a shadow. */
+  const framed = (page: Page) =>
+    page.evaluate(() => {
+      const active = document.activeElement;
+      return active ? `${getComputedStyle(active).outlineStyle} ${getComputedStyle(active).outlineOffset}` : "none";
+    });
+  await withPage("main", async (page) => {
+    await page.emulateMedia({ forcedColors: "active" });
+    await deed(page, "Notizen", "Eins").first().focus();
+    await page.keyboard.press("Enter");
+    expect(await focus(page)).toBe("Zwei · row");
+    await settled(page);
+    expect(await framed(page)).toBe("solid -2px");
+    await deed(page, "Hölzer", "Eiche", "Eiche entfernen").focus();
+    await page.keyboard.press("Enter");
+    expect(await focus(page)).toBe("Buche · row");
+    await settled(page);
+    expect(await framed(page)).toBe("solid -2px");
+  });
+});
+
 test("symbol deeds named by aria-labelledby: the deed of the same name, and no deed when the neighbour has none of that name", async () => {
   await withPage("main", async (page) => {
     // "Foto" [Löschen] → "Video" [Bearbeiten, Löschen]
