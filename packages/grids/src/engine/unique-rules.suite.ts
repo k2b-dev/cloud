@@ -112,6 +112,29 @@ export function uniqueRulesSuite(host: Host) {
       expect(await base.audit("entries", first)).toEqual(history);
     });
 
+    test("unrelated updates do not compile uniqueness probes, but condition and key updates do", async () => {
+      const base = await fresh(conditional);
+      await base.insert(anna, "entries", { supplier: "A" });
+      // Inspect the installed physical schema without committing an EXPLAIN writer statement in Bun's transaction wrapper.
+      const file = Database.deserialize(await base.store.exportFile());
+      try {
+        for (const [field, guarded] of [
+          ["number", false],
+          ["supplier", true],
+          ["returned", true],
+        ] as const) {
+          const statement = file.query<{ p4: string | null }, []>(`EXPLAIN UPDATE entries SET ${field}=NULL WHERE id=1`);
+          try {
+            expect(statement.all().some((row) => row.p4?.includes("grids_unique_trigger_entries_update"))).toBe(guarded);
+          } finally {
+            statement.finalize();
+          }
+        }
+      } finally {
+        file.close();
+      }
+    });
+
     test("preview counts excess tuples; save refuses and a late conflict rolls back the schema transaction", async () => {
       const base = await fresh({});
       await base.insert(anna, "entries", { supplier: "A", number: "1" });

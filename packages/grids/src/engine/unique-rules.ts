@@ -1,4 +1,4 @@
-import { conditionSql } from "./formula";
+import { conditionRefs, conditionSql } from "./formula";
 import type { Table, TableRules } from "./model";
 
 type UniqueRule = NonNullable<TableRules["unique"]>[number];
@@ -18,6 +18,7 @@ export const uniqueRuleIndexes = (table: Table): string[] =>
 export function uniqueRuleTriggers(table: Table): { name: string; sql: string }[] {
   const rules = table.rules.unique ?? [];
   if (!rules.length) return [];
+  const fields = [...new Set([...rules.flatMap((rule) => [...rule.fields, ...(rule.when ? conditionRefs(rule.when) : [])]), "state"])];
   // Flat statements keep expression depth and schema-change statement count independent of the number of rules.
   return ["INSERT", "UPDATE"].map((op) => {
     const name = `grids_unique_trigger_${table.name}_${op.toLowerCase()}`;
@@ -27,7 +28,10 @@ export function uniqueRuleTriggers(table: Table): { name: string; sql: string }[
         return `SELECT RAISE(ABORT, ${refusal}) WHERE ${uniqueRuleConflict(table, rule, "NEW", op === "UPDATE" ? "OLD.id" : undefined)};`;
       })
       .join(" ");
-    return { name, sql: `CREATE TRIGGER ${q(name)} BEFORE ${op} ON ${q(table.name)} BEGIN ${body} END` };
+    return {
+      name,
+      sql: `CREATE TRIGGER ${q(name)} BEFORE ${op}${op === "UPDATE" ? ` OF ${fields.map(q).join(", ")}` : ""} ON ${q(table.name)} BEGIN ${body} END`,
+    };
   });
 }
 
