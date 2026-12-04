@@ -11828,15 +11828,21 @@
   }
   /* the page leaves room under its end for what floats there, so the last row stays readable when scrolled to the end:
      the floating main action (16 + 48 + 16 px) or the fixed foot (`--k2-foot-room`, above). The outermost pane of the
-     workspace ends in a spacer, and so does the last pane of a split that stands in its place that the phone shows
-     (the empty place of a detail is not there); a sheet that holds the fixed foot scrolls on its own and ends in one
-     too, wherever it stands. */
+     workspace ends in a spacer, and so does the last pane of a split that stands in its place that the phone shows:
+     the empty place of a detail is not there, and beside an open detail (`data-detail-open`) the phone shows only the
+     detail, so the columns before and after it do not count. A sheet that holds the fixed foot scrolls on its own and
+     ends in one too, wherever it stands. */
   .k2-ui .k2-ws:is(:has(> .k2-fab), :has(.k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *))) > .k2-ws-main > .k2-pane > .k2-scroll::after,
   .k2-ui
     .k2-ws:is(:has(> .k2-fab), :has(.k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *)))
     > .k2-ws-main
     > .k2-split
-    > .k2-pane:not([data-detail-empty], [hidden], :has(~ .k2-pane:not([data-detail-empty], [hidden])))
+    > .k2-pane:not(
+      [data-detail-empty],
+      [hidden],
+      .k2-split[data-detail-open] > :not([data-detail]),
+      :has(~ .k2-pane:not([data-detail-empty], [hidden], .k2-split[data-detail-open] > :not([data-detail])))
+    )
     > .k2-scroll::after,
   .k2-ui .k2-pane[data-phone="sheet"] > .k2-scroll:has(> [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *))::after {
     content: "";

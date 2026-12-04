@@ -85,6 +85,23 @@ const read = async (page: Page) => {
   return { feet, workspace };
 };
 
+/**
+ * Scrolled to the end, what stands between the end of the content that shows and the fixed foot: everything that
+ * scrolls goes to its end first.
+ */
+const clearance = (page: Page) =>
+  page.evaluate(() => {
+    for (const element of document.querySelectorAll<HTMLElement>("[data-k2-workspace], [data-k2-workspace] *"))
+      if (element.scrollHeight > element.clientHeight + 1) element.scrollTop = element.scrollHeight;
+    const foot = [...document.querySelectorAll<HTMLElement>('[data-slot="foot"]')].find(
+      (each) => getComputedStyle(each).position === "fixed",
+    )!;
+    const parts = [
+      ...document.querySelectorAll("[data-k2-workspace] :is(.k2-band, .k2-field, .k2-row, [data-slot='foot'] .k2-btn)"),
+    ].filter((part) => part.getClientRects().length > 0 && !foot.contains(part));
+    return Math.round(foot.getBoundingClientRect().top - Math.max(...parts.map((part) => part.getBoundingClientRect().bottom)));
+  });
+
 test("the server's page has no script", async () => {
   await open(390, "two", async (page) => {
     expect(await page.locator("script").count()).toBe(0);
@@ -169,6 +186,9 @@ test("on the phone a marked foot beside an open detail gives way to the detail's
       expect.objectContaining({ main: "Verlauf speichern", shown: false, position: "static" }),
     ]);
     expect(workspace.fab).toBe(false);
+    // round 4: the side column the phone hides after the detail does not take the room under the page's end, the
+    // detail does: its last field stands 24 px above the fixed foot
+    expect(await clearance(page)).toBe(24);
   });
 });
 
