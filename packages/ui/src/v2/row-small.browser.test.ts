@@ -193,13 +193,13 @@ const cut = (link: Locator) =>
 
 for (const width of [1440, 390])
   for (const dark of [false, true])
-    test(`${width} px${dark ? ", dark" : ""}: a link in a row's title keeps its whole focus ring, in rows of one, two and three lines, longer than its line, after words and beside a second link, and nothing moves`, async () => {
+    test(`${width} px${dark ? ", dark" : ""}: a link in a row's title keeps its whole focus ring, in rows of one, two and three lines, longer than its line, after words (also with a line break in them) and beside a second link, and nothing moves`, async () => {
       await withScene(
         width,
         "record",
         async (page) => {
-          // the long ones: alone in the line, after "Von ", and two in one line ("Beleg A und Beleg B")
-          const longOnes = ["Beleg 2026-122", "Kunde", "Beleg A", "Beleg B"];
+          // the long ones: alone in the line, after "Von ", after "Von\nImport ", and two in one line ("Beleg A und Beleg B")
+          const longOnes = ["Beleg 2026-122", "Kunde", "Lieferant", "Beleg A", "Beleg B"];
           // in the order of the page, as the focus moves through them with Tab
           const names = ["Beleg 2026-119", "Beleg 2026-120", "Beleg 2026-121", ...longOnes, "Beleg 2026-124", "Herrn Ott"];
           for (const name of names) {
@@ -248,6 +248,23 @@ for (const width of [1440, 390])
         expect([slot, row]).toEqual([height, height]);
         if (index > 0) expect(top).toBe(before[index - 1]![0]! + height);
       }
+      // the words before the link of a second line ("Von ", in the long rows "Von\nImport " with a line break) stay on one
+      // line, and each second line is as high as the first row's: nothing runs out of its slot
+      const seconds = await page.evaluate(() =>
+        [...document.querySelectorAll(".k2-virtual-item")].slice(0, 6).map((slot) => {
+          const line = slot.querySelector(".k2-row-l2")!;
+          let text = line.querySelector("a")!.previousSibling;
+          while (text && text.nodeType !== Node.TEXT_NODE) text = text.previousSibling;
+          const words = document.createRange();
+          words.setStart(text!, 0);
+          words.setEnd(text!, text!.textContent!.trimEnd().length);
+          return {
+            height: line.getBoundingClientRect().height,
+            lines: new Set([...words.getClientRects()].map((rect) => Math.round(rect.top))).size,
+          };
+        }),
+      );
+      for (const second of seconds) expect(second).toEqual({ height: seconds[0]!.height, lines: 1 });
       // row v1 is the first long one: its title, and its second line, where the link follows "Von "
       for (const name of [/^Beleg v0$/, /^Kasse v0$/, /^Beleg v1 /, /^Kasse v1 /]) {
         const link = page.getByRole("link", { name });
@@ -263,7 +280,7 @@ for (const width of [1440, 390])
   });
 
 for (const width of [1440, 390])
-  test(`${width} px: title, the words of each link in it (whatever their type role) and time share a baseline, the space before a link stays, and a record's head, its steps and its rows start at one edge`, async () => {
+  test(`${width} px: title, the words of each link in it (whatever their type role) and time share a baseline, words before a link stay on one line a space's width before it (also with a line break in them), and a record's head, its steps and its rows start at one edge`, async () => {
     await withScene(width, "record", async (page) => {
       const measured = await page.evaluate(() => {
         const base = (element: Element) => {
@@ -283,24 +300,51 @@ for (const width of [1440, 390])
             off: Math.round((base(part) - time) * 100) / 100,
           }));
         });
-        // "Von " before its link: the space between the word and the link is still there
-        const von = document.querySelector('a[href="#von"]')!;
-        const word = document.createRange();
-        word.setStart(von.previousSibling!, 0);
-        word.setEnd(von.previousSibling!, "Von".length);
+        // the words before a link ("Von ", and "Von\nImport " with a line break in them): one line, a space's width in
+        // the line's own type before the link, and the row as high as without the break
+        const space = (line: Element) => {
+          const probe = document.createElement("span");
+          probe.style.cssText = "position:absolute;visibility:hidden;white-space:pre";
+          line.append(probe);
+          probe.textContent = "a a";
+          const wide = probe.getBoundingClientRect().width;
+          probe.textContent = "aa";
+          const narrow = probe.getBoundingClientRect().width;
+          probe.remove();
+          return wide - narrow;
+        };
+        const before = (href: string) => {
+          const link = document.querySelector(`a[href="${href}"]`)!;
+          const text = link.previousSibling!;
+          const words = document.createRange();
+          words.setStart(text, 0);
+          words.setEnd(text, text.textContent!.trimEnd().length);
+          const gap = link.getBoundingClientRect().left - words.getBoundingClientRect().right;
+          return {
+            lines: new Set([...words.getClientRects()].map((rect) => Math.round(rect.top))).size,
+            gap: Math.round((gap - space(link.parentElement!)) * 100) / 100,
+            row: link.closest(".k2-row")!.getBoundingClientRect().height,
+          };
+        };
         const left = (selector: string) => document.querySelector(selector)!.getBoundingClientRect().left;
         return {
           rows: rows.length,
           links: off.length - rows.length,
           off: off.filter((entry) => Math.abs(entry.off) > 0.01),
-          space: von.getBoundingClientRect().left - word.getBoundingClientRect().right,
+          prefixes: [before("#von"), before("#import")],
           edges: [left('[data-k2-part="RecordHead"] .k2-mk'), left(".k2-step > :first-child"), left(".k2-row-lead > *")],
         };
       });
-      expect(measured.rows).toBe(16);
-      expect(measured.links).toBe(9);
+      expect(measured.rows).toBe(17);
+      expect(measured.links).toBe(10);
       expect(measured.off).toEqual([]);
-      expect(measured.space).toBeGreaterThan(2);
+      const [von, imported] = measured.prefixes;
+      // `gap` is the gap less a space: within a pixel of none
+      for (const prefix of measured.prefixes) {
+        expect(prefix.lines).toBe(1);
+        expect(Math.abs(prefix.gap)).toBeLessThanOrEqual(1);
+      }
+      expect(imported!.row).toBe(von!.row);
       const edge = width < 768 ? 16 : 21;
       expect(measured.edges).toEqual([edge, edge, edge]);
     });

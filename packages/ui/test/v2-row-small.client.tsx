@@ -8,10 +8,12 @@ import { defineListQuery, field, type ListQueryStateOf } from "../src/v2/list-qu
 // screen each (`__k2RowScene`, set before the script runs):
 // - "record": a record's head, its steps and its rows one under the other (their left edges); rows with "…" at the
 //   end, alone and after a second symbol (their fingers' areas at the row's edge and between them), rows whose title is
-//   a link, in rows of one, two and three lines and longer than its cut line (its focus ring), and rows with a time
-//   (the baseline of title and time);
+//   a link, in rows of one, two and three lines and longer than its cut line, after words (one with a line break in
+//   them) and beside a second link (its focus ring, the row's height), and rows with a time (the baseline of title and
+//   time);
 // - "virtual": rows of two lines in a VirtualList (cut by the slot's own rules, not by a three-line row's), links in their
-//   title and second line, short and longer than the line (slots, cut lines and the focus ring);
+//   title and second line, short and longer than the line, after "Von " or words with a line break (slots, cut lines
+//   and the focus ring);
 // - "tabs": the views of a list in its head (the height of the tabs' row on the phone);
 // - "block": the same with the list's filters, one block with the tabs.
 
@@ -112,6 +114,18 @@ const Rows = () => (
       icon="receipt"
       lines={[
         <>
+          {"Von\nImport "}
+          <Text href="#import">{`Lieferant ${LONG}`}</Text>
+        </>,
+        "Kasse 3",
+        "Anzahlung",
+      ]}
+      time="Gestern"
+    />
+    <Row
+      icon="receipt"
+      lines={[
+        <>
           <Text href="#erst">{`Beleg A ${SENTENCE}`}</Text> und <Text href="#zweit">{`Beleg B ${SENTENCE}`}</Text>
         </>,
         "Kasse 3",
@@ -158,7 +172,8 @@ const Virtual = () => (
           lines={[
             <Text href={`#${receipt.id}`}>{`Beleg ${receipt.id}${receipt.long ? ` ${LONG}` : ""}`}</Text>,
             <>
-              Von <Text href={`#${receipt.id}-kasse`}>{`Kasse ${receipt.id}${receipt.long ? ` ${LONG}` : ""}`}</Text>
+              {receipt.long ? "Von\nImport " : "Von "}
+              <Text href={`#${receipt.id}-kasse`}>{`Kasse ${receipt.id}${receipt.long ? ` ${LONG}` : ""}`}</Text>
             </>,
           ]}
           time="Gestern"
