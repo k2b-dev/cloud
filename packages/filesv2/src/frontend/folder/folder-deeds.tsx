@@ -1,11 +1,14 @@
+import { cloudIdMessages, useCloudIdCopy } from "@k2b/cloud/browser/cloud-id";
 import { downloadArchive } from "@k2b/filegate/utils";
 import { mutation } from "@k2b/stdlib/solid";
+import { useLocale } from "@k2b/ui";
 import { Button, confirm, Dialog, Field, Input, type MenuEntry, useToast } from "@k2b/ui/v2";
 import { createSignal, type JSX, onCleanup, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { FileEntry } from "../../contracts";
 import { useBrowserMessages } from "../browser-messages";
-import { apiFailure, contentLease } from "../file-preview";
+import { ENTRY_TYPE, entryRefId } from "../../resource-ref";
+import { apiFailure, contentLease, FilesApiError } from "../file-preview";
 import { useFilesMessages } from "../messages";
 import { activityUrl } from "../urls";
 import { useFolderMessages } from "./folder-messages";
@@ -17,8 +20,9 @@ const parentOf = (path: string) => path.split("/").slice(0, -1).join("/");
 
 /**
  * The deeds of a thing in a folder (cloud-dev/files-v2-mockup v4, image 05 right), the row's menu: open it, download
- * it, rename it (F2), duplicate it, its history, and move it to the trash (Delete). What changes the folder reloads its
- * list, or the open level it lies in (`onChanged`); a failure says so in a toast.
+ * it, mark it as a favorite or no longer, rename it (F2), duplicate it, its history, copy its Cloud ID, and move it to the
+ * trash (Delete). What changes the folder reloads its list, or the open level it lies in (`onChanged`); a failure says
+ * so in a toast.
  */
 export function createFolderDeeds(place: () => DeedsPlace, onChanged: (entry: FileEntry) => void) {
   const b = useBrowserMessages();
@@ -91,18 +95,50 @@ export function createFolderDeeds(place: () => DeedsPlace, onChanged: (entry: Fi
     }
   };
 
+  /** Marks the thing as a favorite, or no longer; the list then shows it so (its listing facts). */
+  const mark = async (entry: FileEntry, favorite: boolean) => {
+    const { baseId } = place();
+    try {
+      const response = await apiClient.bases[":baseId"].favorite.$post({ param: { baseId }, json: { path: entry.path, favorite } });
+      if (!response.ok) await apiFailure(response, t().unavailable);
+      toast(favorite ? f().favorited(entry.name) : f().unfavorited(entry.name), { status: "ok" });
+      onChanged(entry);
+    } catch (error) {
+      // the API says why it refused, such as a full list of favorites
+      const why = error instanceof FilesApiError ? error.message : f().favoriteFailed(entry.name);
+      toast(why, { status: "bad", retry: () => mark(entry, favorite) });
+    }
+  };
+
+  const cloudId = useCloudIdCopy();
+  const locale = useLocale();
+  /** The Cloud ID of the thing: its stable one where the storage has it, else one of its place. */
+  const ref = (entry: FileEntry) => {
+    const id = entry.resourceId ?? entryRefId(place().baseId, entry.path);
+    return id ? { type: ENTRY_TYPE, id } : null;
+  };
+
   /** The row's menu, in the mockup's order; what the person may not do with the thing is left out. */
   const menu = (entry: FileEntry, open: string): MenuEntry[] => {
     const movable = entry.actions?.move !== false;
+    const favorite = entry.facts?.favorite === true;
+    const id = cloudId.available() ? ref(entry) : null;
     return [
       { label: b().open, icon: entry.directory ? "folder-open" : "eye", href: open },
       { label: t().download, icon: "download", onClick: () => download(entry) },
+      favorite
+        ? { label: f().unfavorite, icon: "star-off", onClick: () => mark(entry, false) }
+        : { label: f().favorite, icon: "star", onClick: () => mark(entry, true) },
       "separator",
       ...(movable ? [{ label: b().rename, icon: "pencil", keys: "F2", key: "F2", onClick: () => setRenaming(entry) }] : []),
       { label: b().duplicate, icon: "copy", onClick: () => duplicate(entry) },
       { label: f().history, icon: "history", href: activityUrl({ baseId: place().baseId, path: entry.path, scope: entry.directory ? "folder" : "item" }) },
+      ...(id ? [{ label: cloudIdMessages.resolve([locale()]).t.copy, icon: "id", onClick: () => cloudId.copy(id) }] : []),
       ...(movable
-        ? [{ label: b().trashSelection, icon: "trash", danger: true, keys: f().deleteKey, key: "Delete", onClick: () => trash(entry) }]
+        ? [
+            "separator" as const,
+            { label: b().trashSelection, icon: "trash", danger: true, keys: f().deleteKey, key: "Delete", onClick: () => trash(entry) },
+          ]
         : []),
     ];
   };

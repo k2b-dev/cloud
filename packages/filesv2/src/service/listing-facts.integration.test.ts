@@ -9,6 +9,7 @@ import { testActor, testCall } from "../../test/files-call";
 import { assertPrivateDatabase } from "../../test/private-database";
 import type { ActivityCandidate } from "../data/activity-reader";
 import { bindings } from "../data/bases";
+import { favorites } from "../data/marks";
 import { shares } from "../data/shares";
 import { migrate } from "../migrate";
 import { withActivityReadBudget } from "./activity-read-budget";
@@ -35,7 +36,7 @@ suite("Files listing facts in one batched page read", () => {
     await migrate();
   });
   beforeEach(async () => {
-    await sql`TRUNCATE filesv2.activity,filesv2.bases,filesv2.shares,auth.users CASCADE`.simple();
+    await sql`TRUNCATE filesv2.activity,filesv2.bases,filesv2.shares,filesv2.favorites,auth.users CASCADE`.simple();
     await sql`INSERT INTO auth.users(id,uid,display_name) VALUES(${actorId}::uuid,'alice','Live Alice'),(${otherId}::uuid,'bob','Live Bob')`;
     await sql`INSERT INTO filesv2.bases ${sql(historyBinding)}`;
   });
@@ -135,6 +136,17 @@ suite("Files listing facts in one batched page read", () => {
     expect((await f.reader(call, page)).get("new")?.links).toBe(1);
     f.setAdmin(true);
     expect((await f.reader(call, page)).get("new")?.links).toBe(1);
+  });
+
+  test("an entry is a favorite only for the reader who marked it, in this storage and at this path", async () => {
+    const mark = (user_id: string, path: string) => favorites.add({ user_id, base_id: historyBinding.id, path, name: path, directory: true });
+    const f = fixture();
+    expect((await f.reader(call, page)).get("new")?.favorite).toBeUndefined();
+    await mark(otherId, "new");
+    await mark(actorId, "new/below");
+    expect((await f.reader(call, page)).get("new")?.favorite).toBeUndefined();
+    await mark(actorId, "new");
+    expect((await f.reader(call, page)).get("new")?.favorite).toBe(true);
   });
 
   test("path matching distinguishes nested search hits beyond a shared 400-character Unicode prefix", async () => {

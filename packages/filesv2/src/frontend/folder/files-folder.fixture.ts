@@ -14,7 +14,7 @@ const entry = (
   name: string,
   modified: string,
   author: keyof typeof people,
-  options: { size?: number; directory?: boolean; links?: number; in?: string } = {},
+  options: { size?: number; directory?: boolean; links?: number; in?: string; favorite?: boolean } = {},
 ): FileEntry => ({
   name,
   path: `${options.in ?? folder}/${name}`,
@@ -22,7 +22,11 @@ const entry = (
   size: options.size ?? 0,
   modified,
   revision: `r-${name}`,
-  facts: { author: { userId: `u-${author}`, name: people[author] }, links: options.links ?? 0 },
+  facts: {
+    author: { userId: `u-${author}`, name: people[author] },
+    links: options.links ?? 0,
+    ...(options.favorite ? { favorite: true } : {}),
+  },
 });
 export const folderEntries: FileEntry[] = [
   entry("Aufmaß", "2026-12-02T07:10:00Z", "felix", { directory: true }),
@@ -32,7 +36,7 @@ export const folderEntries: FileEntry[] = [
   entry("Angebot 2026-118.pdf", "2026-12-02T07:31:00Z", "mira", { size: 312_000, links: 1 }),
   entry("Aufmaß Küche Lindqvist.dxf", "2026-12-01T16:05:00Z", "felix", { size: 1_800_000 }),
   entry("Bestand Küche vorher.jpg", "2026-12-01T14:20:00Z", "jonas", { size: 5_600_000 }),
-  entry("Materialliste.xlsx", "2026-12-01T10:48:00Z", "sami", { size: 48_000 }),
+  entry("Materialliste.xlsx", "2026-12-01T10:48:00Z", "sami", { size: 48_000, favorite: true }),
   entry("Muster Arbeitsplatte Granit.jpg", "2026-11-22T10:00:00Z", "felix", { size: 3_100_000 }),
   entry("Fenster Nordseite.jpg", "2026-11-19T10:00:00Z", "jonas", { size: 2_700_000 }),
   entry("Skizze Hochschrank.png", "2026-11-22T11:00:00Z", "mira", { size: 640_000 }),

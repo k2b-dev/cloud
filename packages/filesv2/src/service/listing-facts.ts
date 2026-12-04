@@ -70,6 +70,7 @@ export function createListingFactsReader(deps: Dependencies) {
             {
               author: row.author_id && name !== undefined ? { userId: row.author_id, name } : null,
               links: Number(row.links),
+              ...(row.favorite ? { favorite: true } : {}),
               ...(end && !Number.isNaN(end.getTime()) ? { linksEnd: { at: end.toISOString(), count: Number(row.links_ending ?? 0) } } : {}),
             },
           ];

@@ -9,6 +9,8 @@ export type ListingFactRow = {
   /** Of those links, how many end, and the first end among them (null when none ends). */
   links_ending?: number;
   links_end?: Date | string | null;
+  /** The reader marked the entry as a favorite. */
+  favorite?: boolean;
 };
 export type ListingFactsInput = {
   bindingId: string;
@@ -20,7 +22,7 @@ export type ListingFactsInput = {
   items: ListingFactTarget[];
 };
 
-/** One statement per Filegate page; neither activity nor link readers run once per entry. */
+/** One statement per Filegate page; neither activity, link nor favorite readers run once per entry. */
 export function readListingFacts(input: ListingFactsInput) {
   return sql<ListingFactRow[]>`WITH page AS (
     SELECT * FROM unnest(
@@ -37,7 +39,9 @@ export function readListingFacts(input: ListingFactsInput) {
       AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now())
   )
   SELECT page.path, author.actor_user_id AS author_id, links.count::integer AS links,
-    links.ending::integer AS links_ending, links.ends AS links_end
+    links.ending::integer AS links_ending, links.ends AS links_end,
+    EXISTS (SELECT 1 FROM filesv2.favorites f
+      WHERE f.user_id=${input.userId}::uuid AND f.base_id=${input.bindingId}::uuid AND f.path=page.path) AS favorite
   FROM page
   LEFT JOIN LATERAL (
     -- Separate branches keep the stable-ID and destination (coalesce(root_after,root),left(path_after,400)) indexes

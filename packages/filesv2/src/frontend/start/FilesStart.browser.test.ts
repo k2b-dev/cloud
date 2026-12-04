@@ -280,6 +280,18 @@ const open = async (state: string, width: number, height: number) => {
         entries: [],
       });
     }
+    // a favorite, or no longer; "Muster" finds the list full
+    if (/^\/api\/filesv2\/bases\/[^/]+\/favorite$/.test(path)) {
+      const body = JSON.parse(route.request().postData() ?? "{}") as { path: string; favorite: boolean };
+      calls.push(`favorite:${body.path}=${body.favorite}`);
+      if (body.path.endsWith("/Muster Arbeitsplatte Granit.jpg"))
+        return route.fulfill({
+          status: 409,
+          contentType: "application/json",
+          body: JSON.stringify({ code: "favorites_full", message: "Du hast die größte Zahl an Favoriten erreicht." }),
+        });
+      return json({ favorite: body.favorite });
+    }
     if (/^\/api\/filesv2\/bases\/[^/]+\/search$/.test(path)) {
       calls.push(`search?${url.searchParams}`);
       const after = url.searchParams.get("after");
@@ -818,15 +830,17 @@ test("a row's deeds: its '…' and F2 rename it, Duplizieren copies it beside it
     await row.locator("td[data-row-menu] > .k2-btn").click();
     const menu = page.getByRole("menu").filter({ visible: true });
     await menu.getByRole("menuitem", { name: "Umbenennen" }).waitFor();
-    // as in the mockup: open and download, then what changes it, the trash last
+    // as in the mockup: open, download and mark it, then what changes it, the trash last on its own
     expect((await menu.getByRole("menuitem").allInnerTexts()).map((entry) => entry.replace(/\s+/g, " ").trim())).toEqual([
       "Öffnen",
       "Herunterladen",
+      "Zu Favoriten",
       "Umbenennen F2",
       "Duplizieren",
       "Verlauf",
       "In den Papierkorb Entf",
     ]);
+    expect(await menu.getByRole("separator").count()).toBe(2);
     await shoot(page, "page-zeilenmenue", 1440);
     await menu.getByRole("menuitem", { name: "Umbenennen" }).click();
     const dialog = page.getByRole("dialog", { name: "Umbenennen" });
@@ -869,6 +883,70 @@ test("a row's deeds: its '…' and F2 rename it, Duplizieren copies it beside it
       `copy:${at}`,
       `delete:${at}`,
     ]);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+test("a row's menu marks a thing as a favorite or no longer, says why a full list refuses, and copies its Cloud ID", async () => {
+  const { page, context, errors } = await liveFolder("ordner");
+  try {
+    // the page knows its Cloud's address (as the shell's data gives it), so a Cloud ID can be copied
+    await page.evaluate(() => {
+      const data = document.createElement("script");
+      data.id = "cloud-shell-data";
+      data.type = "application/json";
+      data.textContent = JSON.stringify({ cloudOrigin: "https://files.test" });
+      document.body.append(data);
+      const copied: string[] = [];
+      Object.assign(window, { __copied: copied });
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: {
+          writeText: async (text: string) => void copied.push(text),
+          write: async (items: ClipboardItem[]) => {
+            for (const item of items)
+              if (item.types.includes("text/plain")) copied.push(await (await item.getType("text/plain")).text());
+          },
+        },
+      });
+    });
+    const menuOf = async (name: string) => {
+      const row = page.locator("table tbody tr").filter({ hasText: name });
+      await row.hover();
+      await row.locator("td[data-row-menu] > .k2-btn").click();
+      const menu = page.getByRole("menu").filter({ visible: true });
+      await menu.getByRole("menuitem").first().waitFor();
+      return menu;
+    };
+    const at = (name: string) => `${folders.folderPath}/${name}`;
+
+    let menu = await menuOf("Angebot 2026-118.pdf");
+    expect(await menu.getByRole("menuitem", { name: "Cloud-ID kopieren" }).count()).toBe(1);
+    const relisted = page.waitForRequest((request) => new URL(request.url()).pathname.endsWith("/entries"));
+    await menu.getByRole("menuitem", { name: "Zu Favoriten" }).click();
+    await page.getByText("„Angebot 2026-118.pdf“ ist ein Favorit").waitFor();
+    await relisted;
+    // a favorite offers the way back
+    menu = await menuOf("Materialliste.xlsx");
+    await menu.getByRole("menuitem", { name: "Aus Favoriten" }).click();
+    await page.getByText("„Materialliste.xlsx“ ist kein Favorit mehr").waitFor();
+    // a full list: the toast says why, in the API's words
+    menu = await menuOf("Muster Arbeitsplatte Granit.jpg");
+    await menu.getByRole("menuitem", { name: "Zu Favoriten" }).click();
+    await page.getByText("Du hast die größte Zahl an Favoriten erreicht.").waitFor();
+    expect(calls.filter((call) => call.startsWith("favorite:"))).toEqual([
+      `favorite:${at("Angebot 2026-118.pdf")}=true`,
+      `favorite:${at("Materialliste.xlsx")}=false`,
+      `favorite:${at("Muster Arbeitsplatte Granit.jpg")}=true`,
+    ]);
+    // the Cloud ID: the address that opens the thing in this Cloud
+    menu = await menuOf("Angebot 2026-118.pdf");
+    await menu.getByRole("menuitem", { name: "Cloud-ID kopieren" }).click();
+    await page.waitForFunction(() => ((window as unknown as { __copied: string[] }).__copied ?? []).length > 0);
+    const copied = await page.evaluate(() => (window as unknown as { __copied: string[] }).__copied);
+    expect(copied.some((text) => text.startsWith("https://files.test/"))).toBe(true);
     expect(errors).toEqual([]);
   } finally {
     await context.close();

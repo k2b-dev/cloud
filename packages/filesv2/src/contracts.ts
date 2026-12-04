@@ -68,13 +68,15 @@ export type FileEntry = {
   actions?: { write: boolean; move: boolean; share: boolean };
   /**
    * Listing facts, where a listing asks for them (`facts`): who last changed the content, where the history shows it to
-   * this reader, and how many of the reader's own active download links share the entry.
+   * this reader, how many of the reader's own active download links share the entry, and whether the reader marked it.
    */
   facts?: {
     author: { userId: string; name: string } | null;
     links: number;
     /** Of those links, how many end, and the first end among them; absent when none of them ends. */
     linksEnd?: { at: string; count: number };
+    /** The reader marked the entry as a favorite. */
+    favorite?: boolean;
   };
 };
 /** Present when an administrator configured Collabora; the browser then offers editing and new documents. */
@@ -336,7 +338,7 @@ export const BrowseQuerySchema = BrowseOptionsSchema.extend({
 });
 /** The folder listing of the browser: `facts=1` gives each entry its listing facts (one more read per page). */
 export const FolderQuerySchema = BrowseQuerySchema.extend({
-  facts: z.enum(["1"]).optional().describe("1: each entry carries its listing facts (last content author, own active download links)."),
+  facts: z.enum(["1"]).optional().describe("1: each entry carries its listing facts (last content author, own active download links, own favorite)."),
 });
 export const DownloadInputSchema = z.object({ path: z.string().min(1).max(4096) });
 /**
@@ -416,7 +418,7 @@ export const SearchQuerySchema = SearchQueryFields.superRefine(checkSearch);
 export type SearchQuery = z.infer<typeof SearchQuerySchema>;
 /** The browser's search below a folder: `facts=1` gives each hit its listing facts, as the folder listing does. */
 export const FolderSearchQuerySchema = SearchQueryFields.extend({
-  facts: z.enum(["1"]).optional().describe("1: each hit carries its listing facts (last content author, own active download links)."),
+  facts: z.enum(["1"]).optional().describe("1: each hit carries its listing facts (last content author, own active download links, own favorite)."),
 }).superRefine(checkSearch);
 export const searchSort = (input: { q?: string; sort?: SearchSort }): SearchSort => input.sort ?? (input.q ? "relevance" : "name");
 export const AdminQuerySchema = z.object({
