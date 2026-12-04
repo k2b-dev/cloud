@@ -50,45 +50,35 @@ const composerChunk = (url: string) => {
   }
 };
 
-/** Opens the page and records, in the page's own clock, when it was ready and when each island chunk was asked for. */
+/**
+ * Counts the requests for the composer's chunk as they start (not as their answers arrive), so a request that starts
+ * too early counts at once, also when its answer is slow.
+ */
+const watchComposer = (page: Page) => {
+  let started = 0;
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.startsWith("/_ssr/") && composerChunk(request.url())) started += 1;
+  });
+  return () => started;
+};
+
+/** Waits until the composer's chunk was asked for; false when it was not within five seconds. */
+const composerComes = async (page: Page, started: () => number) => {
+  for (let tries = 0; tries < 100 && started() === 0; tries += 1) await page.waitForTimeout(50);
+  return started() > 0;
+};
+
+/** Opens the page with a recorder of the composer's requests. */
 const open = async (query: string, options: { holdIdle?: boolean } = {}) => {
   const page = await mailV2Page(browser, server, { viewport: { width: 1440, height: 900 } });
   const errors = pageErrors(page);
+  const started = watchComposer(page);
   await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
   // a held idle time: only a gesture or the conversation's own draft may load the composer
   if (options.holdIdle) await page.addInitScript(() => Object.assign(window, { requestIdleCallback: () => 0 }));
-  await page.addInitScript(() => {
-    new MutationObserver((_, observer) => {
-      if (document.documentElement.dataset.mailV2Ready !== "true") return;
-      observer.disconnect();
-      Object.assign(window, { __readyAt: performance.now() });
-    }).observe(document, { subtree: true, attributes: true, attributeFilter: ["data-mail-v2-ready"] });
-  });
   await page.goto(`${server.url}${MAIL_V2_PATH}${query}`);
   await waitForMailV2(page);
-  return { page, errors };
-};
-
-/** When the composer's chunk was asked for, relative to ready (or to the navigation before it); null while it was not. */
-const composerAsked = async (page: Page) => {
-  const { readyAt, chunks } = await page.evaluate(() => ({
-    readyAt: (window as unknown as { __readyAt?: number }).__readyAt,
-    chunks: (performance.getEntriesByType("resource") as PerformanceResourceTiming[])
-      .filter((entry) => entry.name.includes("/_ssr/"))
-      .map((entry) => ({ url: entry.name, start: entry.startTime })),
-  }));
-  const asked = chunks.filter((chunk) => composerChunk(chunk.url));
-  // before ready: when it was asked for after the navigation began
-  return asked.length ? Math.min(...asked.map((chunk) => chunk.start)) - (readyAt ?? 0) : null;
-};
-
-const waitForComposer = async (page: Page) => {
-  for (let tries = 0; tries < 100; tries += 1) {
-    const asked = await composerAsked(page);
-    if (asked !== null) return asked;
-    await page.waitForTimeout(50);
-  }
-  return null;
+  return { page, errors, started };
 };
 
 describe("Mail v2: the composer loads after the mailbox stands", () => {
@@ -102,7 +92,16 @@ describe("Mail v2: the composer loads after the mailbox stands", () => {
     let heldFonts = 0;
     const page = await mailV2Page(browser, server, { viewport: { width: 1440, height: 900 } });
     const errors = pageErrors(page);
+    const started = watchComposer(page);
     try {
+      // the composer's answer comes late: a request that starts too early must count, not only one that finished
+      await page.route(
+        (url) => url.pathname.startsWith("/_ssr/") && composerChunk(url.href),
+        async (route) => {
+          await Bun.sleep(2000);
+          await route.fallback();
+        },
+      );
       await page.route("**/*.woff2", async (route) => {
         heldFonts += 1;
         await released;
@@ -123,10 +122,10 @@ describe("Mail v2: the composer loads after the mailbox stands", () => {
       await page.waitForTimeout(1000);
       expect(heldFonts).toBeGreaterThan(0);
       expect(await page.evaluate(() => document.fonts.status)).toBe("loading");
-      expect(await composerAsked(page)).toBeNull();
+      expect(started()).toBe(0);
       release();
       await waitForMailV2(page);
-      expect(await waitForComposer(page)).not.toBeNull();
+      expect(await composerComes(page, started)).toBe(true);
       expect(errors).toEqual([]);
     } finally {
       release();
@@ -135,14 +134,14 @@ describe("Mail v2: the composer loads after the mailbox stands", () => {
   }, 60_000);
 
   test("pointing at the resting reply loads the composer's code at once, also while the browser is never idle", async () => {
-    const { page, errors } = await open("?conversation=Demo01", { holdIdle: true });
+    const { page, errors, started } = await open("?conversation=Demo01", { holdIdle: true });
     try {
       const resting = page.locator(".reply.resting");
       await resting.waitFor();
       await page.waitForTimeout(500);
-      expect(await composerAsked(page)).toBeNull();
+      expect(started()).toBe(0);
       await resting.hover();
-      expect(await waitForComposer(page)).not.toBeNull();
+      expect(await composerComes(page, started)).toBe(true);
       expect(errors).toEqual([]);
     } finally {
       await page.close();
@@ -150,14 +149,14 @@ describe("Mail v2: the composer loads after the mailbox stands", () => {
   }, 60_000);
 
   test("focusing the resting reply from the keyboard loads the composer's code at once", async () => {
-    const { page, errors } = await open("?conversation=Demo01", { holdIdle: true });
+    const { page, errors, started } = await open("?conversation=Demo01", { holdIdle: true });
     try {
       const resting = page.locator(".reply.resting");
       await resting.waitFor();
       await page.waitForTimeout(500);
-      expect(await composerAsked(page)).toBeNull();
+      expect(started()).toBe(0);
       await resting.locator("button").first().focus();
-      expect(await waitForComposer(page)).not.toBeNull();
+      expect(await composerComes(page, started)).toBe(true);
       expect(errors).toEqual([]);
     } finally {
       await page.close();
@@ -165,10 +164,10 @@ describe("Mail v2: the composer loads after the mailbox stands", () => {
   }, 60_000);
 
   test("a conversation that opens with its reply draft loads the composer as before, without waiting for idle time", async () => {
-    const { page } = await open("?conversation=Demo01&drafts=1", { holdIdle: true });
+    const { page, started } = await open("?conversation=Demo01&drafts=1", { holdIdle: true });
     try {
       await page.locator(".reply:not(.resting)").waitFor();
-      expect(await waitForComposer(page)).not.toBeNull();
+      expect(await composerComes(page, started)).toBe(true);
     } finally {
       await page.close();
     }
