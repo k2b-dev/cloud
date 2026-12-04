@@ -216,6 +216,22 @@ test("of two page targets the innermost active one takes a drop; one that is off
   });
 });
 
+test("the page takes a drop on an editor inside it before the editor reads it; with no target on the editor has it", async () => {
+  await withPage(false, async (page) => {
+    await drag(page, ".zz-editor", [image]);
+    await settled(page);
+    expect(await received(page)).toEqual(["page:Foto.jpg"]);
+    await page.evaluate(() => {
+      window.__k2Files.length = 0;
+      window.__k2Off.page(true);
+      window.__k2Off.box(true);
+    });
+    await drag(page, ".zz-editor", [image]);
+    await settled(page);
+    expect(await received(page)).toEqual(["editor:Foto.jpg"]);
+  });
+});
+
 test("a target that takes folders gets a dropped folder's files with their paths, every folder, and what it could not read", async () => {
   await withPage(false, async (page) => {
     // a drop as the browser hands it over: entries of folders and files, read later (Playwright cannot drag a folder)
