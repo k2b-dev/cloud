@@ -48,8 +48,9 @@ export const PageLayer = (props: { from: () => Element | undefined; children: JS
       };
       copy();
       // the scope's theme also comes from around it (a `.dark` page, a `data-theme` above it, as the system's theme
-      // switches it): the attributes of the scope and of the few elements around it, up to the page
-      watch(source, copy, { attributes: true }, true);
+      // switches it): the attributes that give a theme or a colour, of the scope and of the few elements around it, up
+      // to the page; a busy mark or a label that changes there costs nothing
+      watch(source, copy, { attributeFilter: ["class", "data-theme", "style"] }, true);
     });
   };
   return (

@@ -595,11 +595,26 @@ test("an open row menu follows the theme the page gives its scope, as the system
       await row(page, "Angebot").click({ button: "right", position: { x: 300, y: 10 } });
       await menu(page).getByRole("menuitem", { name: "Umbenennen" }).waitFor();
       await theme("light");
+      // an attribute that gives no theme or colour, on the scope or the page, reads nothing again
+      await page.evaluate(() => {
+        const read = window.getComputedStyle;
+        const counted = window as unknown as { __reads: number };
+        counted.__reads = 0;
+        window.getComputedStyle = (element, pseudo) => {
+          if (element instanceof Element && element.hasAttribute("data-scope")) counted.__reads++;
+          return read.call(window, element, pseudo);
+        };
+        document.documentElement.setAttribute("aria-busy", "true");
+        document.querySelector("[data-scope]")?.setAttribute("aria-label", "Dateien");
+      });
+      await settled(page);
+      expect(await page.evaluate(() => (window as unknown as { __reads: number }).__reads)).toBe(0);
       // the page turns dark while the menu is open, and light again: the menu follows
       await page.evaluate(() => document.documentElement.classList.add("dark"));
       await theme("dark");
       await page.evaluate(() => document.documentElement.classList.remove("dark"));
       await theme("light");
+      expect(await page.evaluate(() => (window as unknown as { __reads: number }).__reads)).toBeGreaterThan(0);
       // closed, the layer watches nothing: the scope and the page around it share one watcher
       await page.keyboard.press("Escape");
       await menu(page).waitFor({ state: "hidden" });
@@ -685,7 +700,10 @@ test("a layer watches its scope only while a popup in it is open: closed, after 
       expect(await look()).toEqual(dark);
       await close();
 
-      // unmounted: the layers go, nobody watches, and a new look of the scope touches nothing
+      // unmounted while its menu is open: the layers go, nobody watches, and a new look of the scope touches nothing
+      await row(page, "Angebot").click({ button: "right", position: { x: 300, y: 10 } });
+      await menu(page).getByRole("menuitem", { name: "Umbenennen" }).waitFor();
+      expect(await watchers()).toBe(1);
       await page.evaluate(() => window.__files?.unmount());
       await settled(page);
       expect(await page.locator("[data-outer], [data-inner]").count()).toBe(0);
