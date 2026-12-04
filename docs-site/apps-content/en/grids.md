@@ -552,8 +552,10 @@ account's current access.
 
 Renaming the base updates its Code account's title and keeps its handle and
 grants. Moving the base to trash preserves its Code; the missing owner prevents
-runs while it is in trash. Permanently purging the base reports deletion to
-Core, which removes its Code and account through the normal cleanup process.
+runs while it is in trash. Code may be paused as "owner not found"; after
+restoring the base, someone must activate it again. Permanently purging the
+base reports deletion to Core, which removes its Code and account through the
+normal cleanup process.
 
 ### Control record changes
 

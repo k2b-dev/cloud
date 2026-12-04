@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { open, stat, statfs, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import {
   AUDIT_ID,
   bootstrap,
@@ -573,7 +574,15 @@ export class GridsBase {
     const row = this.encode(t, this.computeRow(t, { ...userFields, ...patch }));
     const seq = t.rules.finalise?.sequenceField;
     // Equal values do not create a revision (or another event for an automation that writes them back).
-    const cols = Object.keys(row).filter((c) => c !== seq && row[c] !== before[c]);
+    const cols = Object.keys(row).filter((c) => {
+      if (c === seq || row[c] === before[c]) return false;
+      // JSON objects are unordered; list/person array order remains part of the stored value.
+      const next = row[c];
+      const prev = before[c];
+      if (jsonField(t.fields.find((f) => f.name === c)) && typeof next === "string" && typeof prev === "string")
+        return !isDeepStrictEqual(JSON.parse(next), JSON.parse(prev));
+      return true;
+    });
     if (!opts.finalize && cols.length === 0) {
       // Still enter the guarded turn: a stale schema, retired generation or intervening write must refuse this too.
       const [result] = await this.write(GRIDS, actor, [

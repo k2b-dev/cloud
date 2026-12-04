@@ -110,6 +110,20 @@ export function writePathsSuite(host: Host) {
       expect(await code(gone.update(anna, "invoice", invoice, {}))).toBe("not_found");
     });
 
+    test("an unchanged JSON update ignores object key order but preserves list order and changed values", async () => {
+      const { base, invoice } = await fresh();
+      const before = await base.get("invoice", invoice);
+      const history = await base.audit("invoice", invoice);
+      const reordered = sampleLines.map((line) => Object.fromEntries(Object.entries(line).reverse()));
+      await base.update(ben, "invoice", invoice, { lines: reordered });
+      expect(await base.get("invoice", invoice)).toEqual(before);
+      expect(await base.audit("invoice", invoice)).toEqual(history);
+      await base.update(ben, "invoice", invoice, { lines: reordered.toReversed() });
+      expect((await base.get("invoice", invoice))?.revision).toBe(1);
+      await base.update(ben, "invoice", invoice, { lines: sampleLines.map((line) => ({ ...line, description: "Changed" })) });
+      expect((await base.get("invoice", invoice))?.revision).toBe(2);
+    });
+
     test("an unchanged update still refuses an obsolete schema or retired generation", async () => {
       const { base, invoice } = await fresh();
       const old = new GridsBase(base.store, base.schema, frozenClock());
