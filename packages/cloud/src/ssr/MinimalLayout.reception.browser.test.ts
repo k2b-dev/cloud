@@ -116,7 +116,8 @@ beforeAll(async () => {
     cwd: islandRoot,
     componentRoots: [import.meta.dir],
     outdir: join(root, "islands"),
-    dev: false,
+    // Solid's development build, which warns about a computation without an owner (the launcher's guard, #5338)
+    dev: true,
     verbose: false,
   });
   browser = await launchBrowser();

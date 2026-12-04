@@ -10,9 +10,65 @@ updated: 2026-12-03
 
 # Grids v2 trash contract
 
-The Grids v2 delete endpoints move drafts and bases to the trash. Explicit
-trash reads, recovery and removal from trash use the internal services below;
-this page does not announce additional HTTP routes or UI controls.
+The Grids v2 delete endpoints move drafts and bases to the trash. Open
+**Trash** in the base sidebar to list deleted drafts, choose their table and
+restore them. The **Drafts** and **Deleted bases** tabs switch between the
+two lists. The drafts tab keeps table selection in a menu below it.
+**Deleted bases** remains reachable when no active base remains; the drafts tab
+is then hidden. Each entry names who deleted it and
+when. Manage grants access to **Remove from trash** for drafts and
+**Delete permanently** for bases. Both require confirmation and a working
+retention guard. Removing a draft prevents trash restoration; its audit
+images and backups remain. Erasing those contents requires a separate
+retention selection, an elapsed table period, hold checks and administrator
+confirmation. Expiration alone never erases them; audit metadata stays.
+
+## HTTP routes
+
+All routes below are relative to `/api/grids/v2/trash`, require authentication
+and return 404 when `grids.v2_preview` is disabled. Normal resource readers
+continue to exclude deleted entries.
+
+| Method and path | Permission | Input |
+| --- | --- | --- |
+| `GET /bases` | Read on each returned base | `after`, `limit` query |
+| `GET /bases/:id` | Read | — |
+| `POST /bases/:id/restore` | Manage | JSON `{ deletionId }` |
+| `DELETE /bases/:id` | Manage | `deletionId` query |
+| `GET /bases/:id/tables/:table/records` | Read | `after`, `limit` query |
+| `GET /bases/:id/tables/:table/records/:record` | Read | — |
+| `POST /bases/:id/tables/:table/records/:record/restore` | Write | JSON `{ revision }` |
+| `DELETE /bases/:id/tables/:table/records/:record` | Manage | `revision` query |
+
+Lists return `{ entries, next }`. Base pages also return a batched `people`
+map; record entries include their actor names. `next` is an exclusive opaque
+cursor. The UI requests at most 100 entries per page and keeps the selected
+table and cursor in its URL. Draft trash lives at
+`/app/grids/v2/:id/-/papierkorb`; the `-` segment cannot be a table name.
+Deleted bases live at `/app/grids/v2/papierkorb`; the optional `base` and
+`table` queries preserve the drafts tab's return destination. That destination
+enforces its own access checks.
+Mutation inputs come from the displayed entry;
+a stale revision or deletion UUID returns 409. Authentication returns 401,
+insufficient access 403, unavailable entries 404 and unavailable storage or
+purge guards 503. Restoration can return a rule refusal with its current
+record or field details.
+
+Action results appear as toasts without shifting the list. A successful
+restore offers a link to the entry. Rule refusals (400) show the configured rule
+message unchanged, or a localized explanation when the message is missing or
+contains only a code or SQLite diagnostic. They offer **Adjust table rules**, which opens the table settings; they offer
+no retry. Retry is available for unavailable storage (503), network failures,
+`PURGE_GUARD_UNAVAILABLE` and `PURGE_PENDING`. Changed, missing or forbidden
+entries offer a list refresh. Pending base or record removal uses a localized
+explanation; unknown refusal codes use a neutral localized fallback.
+The UI reads the authorized page again after each action. Read failures with
+existing data appear inline with a retry action. Pending draft removal hides
+restoration and offers **Continue removal**. After a successful action removes a
+row, focus moves to the same action on the next row, then the previous row, or
+the list when no matching control remains. An interrupted base purge
+returns `PURGE_PENDING` (409): continue with the same deletion UUID; once
+purging has started the base cannot be restored.
 
 ## Delete and recover
 
@@ -80,7 +136,7 @@ view/display metadata operations cannot set lifecycle markers.
 | `v2/bases.ts` | `restoreTrashedBase(baseId, input, caller)`, `purgeBase(baseId, input, caller)` | `input: { deletionId: string }` |
 
 Functions return the existing `Result<T, ServiceError>` shape. A record result
-contains `record`, `deletion` and resolved `people`; a base result contains
+contains `record`, `deletion`, resolved `people` and nullable `purgeStartedAt`; a base result contains
 `base`, `deletion`, `permission` and nullable `purgeStartedAt`. `deletion` is
 `{ deletionId, deletedAt, deletedBy }`. Lists return `{ entries, next }` and
 accept `{ after?, limit? }`; use `next` unchanged as `after`. A cursor remains
@@ -92,10 +148,11 @@ returns 404; an insufficient grant on a visible entry returns 403.
 
 Removal from trash requires the internal purge guard, current Manage access,
 the expected revision or deletion UUID and a currently deleted object. An
-active object cannot be purged. The guard checks base and record holds and
-the applicable retention policy; no retention duration is invented here.
-Holds return `PURGE_HELD` (409), unmet retention returns `RETENTION_ACTIVE`
-(409), and an absent or unavailable guard returns
+active object cannot be purged. The record guard checks active base and
+matching-table holds and the table retention policy. Holds return
+`PURGE_HELD` (409), a missing or disabled policy returns
+`RETENTION_POLICY_REQUIRED` (409), and a period that has not ended returns
+`RETENTION_PENDING` (409). A failed guard evaluation returns
 `PURGE_GUARD_UNAVAILABLE` (503). Refusal before accepting an intent leaves
 the trash entry intact. A later storage or completion failure leaves the
 intent retryable; rsql may already have removed the snapshot.
@@ -120,25 +177,43 @@ snapshot. An unavailable guard preserves it. If an earlier rsql commit already
 removed the snapshot, retry only records completion; no further content is
 removed. Completed retries return success in the same generation.
 
-The retention module binds `installPurgeGuard` from `v2/trash-contracts.ts`
-during startup. Its `PurgeGuard` receives a base target with `kind: "base"`,
-`baseId` and the paginated `contents` reader, or a record target
+At startup, Grids binds the record-retention decision through
+`installRecordPurgeGuard` and the schema Hold decision through
+`installSchemaHoldGuard`, both from `v2/trash-contracts.ts`. The record target is
 `{ kind: "record", baseId, table, tableId, recordId, revision, deletion }`.
-It also receives `{ tx, caller? }`, and
-returns `Promise<Result<void, ServiceError>>`. Base operations distinguish
+The decision also receives `{ tx, caller? }` and returns
+`Promise<Result<void, ServiceError>>`. A record's `tableId` is its engine
+incarnation UUID, not the route name.
+
+The separate `PurgeGuard` contract receives a base target with `kind: "base"`,
+`baseId` and the paginated `contents` reader. Base operations distinguish
 `backup_restore` and `backup_cleanup`; an omitted operation means purge.
 Base purge also carries the checked deletion stamp. All base operations
 provide the paginated contents inventory described in
-[table incarnations](./grids-table-incarnations.md). A record's `tableId` is
-its engine incarnation UUID, not the route name. The guard consumes inventory
-readers while the same transaction holds the lock; incomplete provenance
-cannot authorize destruction.
-Background cleanup has no request caller and an installed guard still checks
-holds. A missing caller never bypasses an installed guard. When the retention
-module has not installed a guard, backup restoration and cleanup remain
-available; base and record purge remain refused.
-It uses that transaction rather than opening a second connection. Hold
-mutations lock `grids.v2_bases` first and reject non-null `purge_started_at`.
+[table incarnations](./grids-table-incarnations.md). Background cleanup has
+no request caller. Base purge returns `PURGE_GUARD_UNAVAILABLE` (503) when
+its authorization check cannot approve the removal.
+
+Backup restore checks active preservation holds under the base-row lock.
+Any active hold returns `PURGE_HELD` (409). With no active hold, restoration
+continues through its version and backup checks.
+
+Schema changes that remove tables, fields or list columns, or convert stored
+field values, require an effective guard before taking a backup or
+changing data. Their target is
+`{ kind: "schema", baseId, version, tables: [{ table, tableId, fields }] }`.
+`fields: null` means the whole table; a list field covers its columns.
+Identities come from the engine catalog in one bounded query under the same
+base-row lock. Label edits and additions do not need this content-removal
+check. A failed guard evaluation refuses destructive schema changes
+with `PURGE_GUARD_UNAVAILABLE` (503), leaving the schema, records and backups
+unchanged. The production `installSchemaHoldGuard` binding checks active base
+Holds and every affected table incarnation; a Hold returns `PURGE_HELD` (409).
+Schema changes do not authorize erasing retained audit images or backups.
+
+The schema decision uses that transaction rather than opening a second
+connection. Hold mutations lock `grids.v2_bases` first and reject non-null
+`purge_started_at`.
 An initial purge checks the guard; a retry of the same committed base-purge
 intent continues the removal. Restore returns `BASE_PURGING` (409) once that
 intent exists. After base removal completes, another base purge returns 404.
@@ -152,11 +227,8 @@ durable change delivery. A purge never releases a record ID for reuse. Exports
 include trash; importing a snapshot must preserve its deleted state. Removing
 one trash entry does not also erase old audit images or existing backups.
 History remains readable with ordinary Read access and retains previous
-values after removal from trash. Those values and their referenced
-attachments are erased only by the retention mechanism after the configured
-period, hold checks and administrator confirmation; expiration alone erases
-nothing. Audit-image erasure is a separate, still open retention slice.
-Audit metadata remains.
+values and their referenced attachments after removal from trash.
+Expiration alone erases nothing. Audit metadata remains.
 
 History keeps its existing `op` and adds `action: "trash" | "restore" |
 "purge"` for these transitions. A trash marker carries only `id`, `revision`
