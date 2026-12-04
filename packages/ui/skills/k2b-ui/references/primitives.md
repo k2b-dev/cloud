@@ -1567,7 +1567,8 @@ screens. Compact buttons keep 28 px.
   Measures and picture: [Steps in the look](look.md#steps-a-things-way).
 - `Notice`: `tone` `note`, `neutral`, `ai`, `bad`, `warn` (`note` is
   yellow and asks for care; `neutral` is grey with a quiet sign, for words
-  that are no warning, such as an internal note); `title`, `meta`, `icon`,
+  that are no warning, such as an internal note; the words are the row's
+  type in every tone); `title`, `meta`, `icon`,
   `actions` (≤ 2 text buttons; `disabled` on one that cannot be taken
   now, and the sentence says why), `primary` (the one thing to do, such as
   "Neu laden": a framed button after one quiet text button at most; it is
