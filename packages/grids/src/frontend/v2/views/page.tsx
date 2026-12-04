@@ -208,7 +208,7 @@ export async function viewScreen<E extends AuthContext>(c: Context<E>, opened: O
     const boardQuery = { ...listed, group: columns.name, perGroup: COLUMN_CARDS, limit: PAGE_MAX };
     const page = await tablePage(opened.engine, opened.table.name, boardQuery);
     const named = await people(personIds(opened.table, page.rows));
-    const board = boardOf(page, context(page, named), boardQuery, { without: (field) => t.without({ field }) });
+    const board = boardOf(page, context(page, named), boardQuery, { without: (field) => t.without({ field }), year: new Date().getFullYear() });
     return () => (
       <Layout c={c} fullWidth ui="v2" headTitle="page" title={opened.table.label}>
         <ViewScreen

@@ -188,7 +188,7 @@ export default function ViewScreen(props: ViewScreenProps) {
     signal?.addEventListener("abort", () => controller.abort());
     const page = await viewsApi.page(props.base.id, props.table.name, query, t().loadFailed, controller.signal);
     if (controller.signal.aborted) return;
-    setBoard(boardOf(page, context(page.people, page.titles), query, { without }));
+    setBoard(boardOf(page, context(page.people, page.titles), query, { without, year: new Date().getFullYear() }));
     setMatching(page.matching);
     setColumnsLoading(new Set<string>());
     setFailed(undefined);
@@ -209,7 +209,7 @@ export default function ViewScreen(props: ViewScreenProps) {
       const ctx = context(page.people, page.titles);
       const last = page.rows.at(-1);
       const next = last && page.rows.length === COLUMN_CARDS ? cursorOf(query, last) : undefined;
-      const cards = page.rows.map((row) => cardOf(row, ctx, query));
+      const cards = page.rows.map((row) => cardOf(row, ctx, query, new Date().getFullYear()));
       setBoard(
         (shown) =>
           shown && { ...shown, columns: shown.columns.map((entry) => (entry.key === column.key ? withMore(entry, cards, next) : entry)) },

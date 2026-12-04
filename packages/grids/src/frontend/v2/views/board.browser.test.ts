@@ -61,7 +61,7 @@ describe("a board of tiles", () => {
           "Barrierefreiheit der Startseite prüfen",
         ]);
         const first = column(tab, "Offen").locator(".gb-card").first();
-        expect(words(await first.locator(".gb-km").evaluate(parts))).toBe("12.12.2026 Kundenportal AK");
+        expect(words(await first.locator(".gb-km").evaluate(parts))).toBe("12.12. Kundenportal AK");
         expect(await column(tab, "Offen").locator(".gb-card").nth(1).locator(".gb-nobody").getAttribute("aria-label")).toBe("Niemand");
         // 20 cards of a column at first, the others behind "N weitere"; an empty column stays, as a place to drop
         expect(await column(tab, "Erledigt").locator(".gb-card").count()).toBe(20);
@@ -163,7 +163,7 @@ describe("a board of tiles", () => {
     try {
       await tab.locator(".gb-card").first().waitFor();
       // the column's sum over all its records, its long name cut with its whole name as the hint, the board scrolls on
-      expect(await head(tab, "Neu")).toMatch(/^Neu 8 [\d.]+,00 €$/);
+      expect(await head(tab, "Neu")).toBe("Neu 8 33.100 €");
       const long = column(tab, "Angebot verschickt, wartet auf Rückmeldung des Einkaufs").locator(".gb-cn");
       expect(await long.getAttribute("title")).toBe("Angebot verschickt, wartet auf Rückmeldung des Einkaufs");
       expect(await long.evaluate((name) => name.scrollWidth > name.clientWidth)).toBe(true);

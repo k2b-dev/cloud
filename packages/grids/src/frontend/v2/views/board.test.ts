@@ -47,24 +47,27 @@ const deal = (id: number, phase: string | null, wert: number, extra: Row = {}): 
 });
 const words = (text: string | undefined) => (text ?? "").replace(/\s+/g, " ").trim();
 const without = (field: string) => `Ohne ${field}`;
+const labels = { without, year: 2026 };
 
 describe("a board's card", () => {
   test("shows the record's title, its tile fields in one line and its person at the end", () => {
-    const card = cardOf(deal(7, "Neu", 520000, { betreuer: "account:ak", abschluss: "2026-12-12" }), ctx, query);
+    const card = cardOf(deal(7, "Neu", 520000, { betreuer: "account:ak", abschluss: "2026-12-12" }), ctx, query, 2026);
     expect(card).toMatchObject({ id: "7", href: "/app/grids/v2/vertrieb/deals/7", title: "Deal 7", revision: 3, key: "Neu" });
     expect(card.parts.map((part) => [part.kind, words(part.text)])).toEqual([
-      ["date", "12.12.2026"],
-      ["number", "5.200,00 €"],
+      ["date", "12.12."],
+      ["number", "5.200 €"],
       ["text", "Bäckerei Kranz"],
     ]);
     expect(card.person).toBe("Anja Krüger");
+    const other = cardOf(deal(7, "Neu", 520050, { abschluss: "2027-01-08" }), ctx, query, 2026);
+    expect(other.parts.slice(0, 2).map((part) => words(part.text))).toEqual(["08.01.2027", "5.200,50 €"]);
     expect(card.amount).toBe(520000);
     expect(card.sort).toBe(520000);
     expect(card.locked).toBe(false);
   });
 
   test("names nobody as an empty person, a finalised record is locked, a record without a title is its number", () => {
-    const card = cardOf(deal(8, null, 0, { titel: null, state: "final" }), ctx, query);
+    const card = cardOf(deal(8, null, 0, { titel: null, state: "final" }), ctx, query, 2026);
     expect(card.title).toBe("#8");
     expect(card.person).toBe("");
     expect(card.key).toBeNull();
@@ -81,7 +84,7 @@ describe("a board from a page of groups", () => {
       { key: null, count: 1, sums: { wert: 50 } },
     ],
   };
-  const board = boardOf(page, ctx, query, { without });
+  const board = boardOf(page, ctx, query, labels);
 
   test("has a column for each option in their order, then values no option names, then the records without one", () => {
     expect(board.field).toBe("phase");
@@ -106,14 +109,15 @@ describe("a board from a page of groups", () => {
   });
 
   test("words a column's sum through the sum field, and has no sums without one", () => {
-    expect(words(sumText(ctx, 4000))).toBe("40,00 €");
+    expect(words(sumText(ctx, 4000))).toBe("40 €");
+    expect(words(sumText(ctx, 4050))).toBe("40,50 €");
     const plain = { ...ctx, display: { ...ctx.display, tiles: { ...ctx.display.tiles, sum: null } } };
-    expect(boardOf(page, plain, query, { without }).columns.every((column) => column.sum === undefined)).toBe(true);
+    expect(boardOf(page, plain, query, labels).columns.every((column) => column.sum === undefined)).toBe(true);
   });
 
   test("adds a column's next cards without one twice, and forgets the cursor at its end", () => {
     const column = board.columns[0]!;
-    const more = [cardOf(deal(2, "Neu", 500), ctx, query), cardOf(deal(9, "Neu", 400), ctx, query)];
+    const more = [cardOf(deal(2, "Neu", 500), ctx, query, 2026), cardOf(deal(9, "Neu", 400), ctx, query, 2026)];
     const longer = withMore(column, more, undefined);
     expect(longer.cards.map((card) => card.id)).toEqual(["1", "2", "9"]);
     expect(longer.next).toBeUndefined();
@@ -128,7 +132,7 @@ describe("a moved card", () => {
       { key: "Verhandlung", count: 3, sums: { wert: 1100 } },
     ],
   };
-  const board = boardOf(page, ctx, query, { without });
+  const board = boardOf(page, ctx, query, labels);
   const card = (id: string): BoardCard => board.columns.flatMap((column) => column.cards).find((entry) => entry.id === id)!;
 
   test("leaves its column and stands in the new one at its place in the order, with counts and sums", () => {

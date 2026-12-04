@@ -4,6 +4,7 @@ import { MemoryHost } from "../../../engine/memory-store";
 import type { BaseSchema } from "../../../engine/model";
 import { PAGE_MAX, type PageQuery, tablePage } from "../../../engine/page";
 import { GridsDbError } from "../../../engine/store";
+import { FIXTURE_NOW } from "../_harness/lane-b.browser-page";
 import type { Base } from "../model";
 import { viewTable } from "../record-values";
 import { pageQueryOf, tableQuery } from "../table/query";
@@ -278,7 +279,8 @@ export async function boardProps(engine: GridsBase, table: "aufgaben" | "deals",
   const query: PageQuery & { group: string } = { ...listed, group: listed.group, perGroup: COLUMN_CARDS, limit: PAGE_MAX };
   const page = await tablePage(engine, table, query);
   const { t: words } = viewMessages.resolve(["de"]);
-  const board = boardOf(page, context, query, { without: (field) => words.without({ field }) });
+  // the year of the page's pinned clock, as the island's own reads see it
+  const board = boardOf(page, context, query, { without: (field) => words.without({ field }), year: new Date(FIXTURE_NOW).getUTCFullYear() });
   return {
     ...common,
     views: common.views.map((view, index) => (index === 0 ? { ...view, count: page.matching } : view)),

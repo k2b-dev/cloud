@@ -1,5 +1,5 @@
 import type { Row } from "../../../engine/base";
-import type { Field } from "../../../engine/model";
+import { type Field, scaleOf } from "../../../engine/model";
 import { cursorOf, type Page, type PageCursor, type PageQuery } from "../../../engine/page";
 import { v2Paths } from "../paths";
 import { CHOICE_COLORS, choiceColor, type RecordsContext, valueText } from "./view-records";
@@ -61,8 +61,26 @@ const fieldOf = (ctx: Pick<RecordsContext, "table">, name: string | null) =>
 const AMOUNT = new Set<Field["type"]>(["integer", "decimal", "money", "sum", "refsum"]);
 const NO_COLOR = "#71717a";
 
-/** A record as a card: its title, then the display's tile fields in one line, a person at its end. */
-export function cardOf(row: Row, ctx: RecordsContext, query: Pick<PageQuery, "sort" | "group">): BoardCard {
+/**
+ * A value on a card or in a column's head, as dense as the mockup writes it: a day of this year without its year
+ * ("12.12."), a whole amount without its cents ("4.800 €"); every other value as the page writes it.
+ */
+const cardText = (f: Field, value: unknown, ctx: RecordsContext, year: number): string => {
+  if (f.type === "date" && typeof value === "string" && value.length === 10 && value.startsWith(`${year}-`))
+    return new Intl.DateTimeFormat(ctx.locale, { day: "2-digit", month: "2-digit", timeZone: "UTC" }).format(new Date(`${value}T00:00:00Z`));
+  const scale = scaleOf(f);
+  if (typeof value === "number" && scale > 0 && value % 10 ** scale === 0) {
+    if (f.type === "decimal" || f.type === "money" || f.type === "sum" || f.type === "refsum")
+      return valueText({ ...f, scale: 0 }, value / 10 ** scale, ctx);
+  }
+  return valueText(f, value, ctx);
+};
+
+/**
+ * A record as a card: its title, then the display's tile fields in one line, a person at its end. `year`: this year,
+ * whose days a card writes without it.
+ */
+export function cardOf(row: Row, ctx: RecordsContext, query: Pick<PageQuery, "sort" | "group">, year: number): BoardCard {
   const title = fieldOf(ctx, ctx.display.title);
   const sumField = fieldOf(ctx, ctx.display.tiles.sum);
   const parts: CardPart[] = [];
@@ -70,7 +88,7 @@ export function cardOf(row: Row, ctx: RecordsContext, query: Pick<PageQuery, "so
   for (const name of ctx.display.tiles.fields) {
     const f = fieldOf(ctx, name);
     if (!f) continue;
-    const text = valueText(f, row[f.name], ctx);
+    const text = cardText(f, row[f.name], ctx, year);
     if (f.type === "person") {
       if (person === undefined) person = text;
       continue;
@@ -111,7 +129,7 @@ export function boardOf(
   page: Pick<Page, "rows" | "groups">,
   ctx: RecordsContext,
   query: PageQuery & { group: string },
-  labels: { without: (field: string) => string },
+  labels: { without: (field: string) => string; year: number },
 ): Board {
   const field = fieldOf(ctx, query.group);
   const options = field?.type === "select" ? field.options : [];
@@ -122,7 +140,7 @@ export function boardOf(
     ...[...counted.keys()].filter((key): key is string => key !== null && !options.includes(key)),
     ...(counted.has(null) ? [null] : []),
   ];
-  const cards = page.rows.map((row) => ({ row, card: cardOf(row, ctx, query) }));
+  const cards = page.rows.map((row) => ({ row, card: cardOf(row, ctx, query, labels.year) }));
   return {
     field: query.group,
     columns: keys.map((key) => {
@@ -180,8 +198,8 @@ export function moved(board: Board, card: BoardCard, key: string | null, directi
   };
 }
 
-/** A column's sum in the page's words, through its field. */
+/** A column's sum in the page's words, through its field, as dense as its cards ("12.400 €"). */
 export const sumText = (ctx: RecordsContext, sum: number | undefined) => {
   const f = fieldOf(ctx, ctx.display.tiles.sum);
-  return f && sum !== undefined ? valueText(f, sum, ctx) || valueText(f, 0, ctx) : undefined;
+  return f && sum !== undefined ? cardText(f, sum, ctx, 0) || cardText(f, 0, ctx, 0) : undefined;
 };
