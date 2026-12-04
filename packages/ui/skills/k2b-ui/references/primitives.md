@@ -364,7 +364,9 @@ The head of a page whose question is a number ("311 Serverfehler",
 them, `status`), `figures`
 (up to three `{ label, value, unit?, status?, link?, wide? }` at the end,
 24 px each side of a line; `wide` leaves in a pane under 1180 px; in a
-pane under 600 px the rest share equal columns under the main figure). Only where the figure answers
+pane under 600 px the rest share equal columns under the main figure; a
+value too long for its column breaks between its words, the state's dot
+before the first). Only where the figure answers
 the page's question, once per screen, at the top; never decoration.
 `href` and `onNavigate` on `Figures` or a side figure make the number a quiet
 “›” target. A side figure with `status` stays plain. A number's `href` takes
@@ -858,6 +860,13 @@ the status row (K1 holds for a one-line title).
 In a column it is a block with the text edge; in a bar or row it runs
 inline. Emphasis is a weight, never a size.
 
+`Hit` marks a search's hit inside words, such as the matching letters of
+a row's title and line: `<Row lines={[<>Holz<Hit>werk</Hit> Brandt</>,
+…]} />`. A quiet tint of the app's colour behind it; ink, weight and place
+stay, so rows with their hits marked stand exactly as without. The app
+knows where its hits are and wraps each one (recipe `conversations`,
+state `searched`). Never use it for emphasis or a state.
+
 ### Prose
 
 Reading text (14/22, measure 720): `markdown` (rendered safely: no images,
@@ -931,6 +940,12 @@ hours (`from`, `to`, `now` from the server, `spans` with `start`, `end`,
 - `Progress`: `value`, `of`, `label` ("Arbeitstag 5 von 22"), `status`
   (`warn` almost full, `bad` full: the bar says it in colour too, beside the
   chip or words that say why).
+- Data palette: a colour the person gives a thing (a base, a choice, a
+  card) is one of `dataColors` by name; store the name, style with
+  `dataColor(name)` (a token: tone on light, light step on dark, chip text
+  4.5:1 in both), name it with `useDataColorNames()`, read old values (a
+  name or a tone's hex) with `dataColorOf`. Never own hex lists or own
+  dark steps.
 - `Mark`: what a thing looks like. `icon` + `color` (its data colour, or
   the colour of its kind: table, form, PDF), `image` (a thumbnail over the
   symbol; while it loads and when it fails the symbol shows), `kind` (the
@@ -1125,11 +1140,14 @@ screens. Compact buttons keep 28 px.
   `rows` lines at least, 3 by default, or the lines of its value from the
   server's page on, and grows with its words up to ten lines, then scrolls), `min`, `max`, `onInput`; `label` when it stands without a `Field` (a search).
   `onKeyDown` (Enter to search, Escape to clear; while
-  `event.isComposing`, Enter belongs to the input method and must not
-  search), `ref` (the text field, to focus it), `end` (a symbol or a ghost
+  `isComposingKey(event)` from `@k2b/stdlib/browser` is true, Enter
+  belongs to the input method and must not search), `ref` (the text field, to focus it), `end` (a symbol or a ghost
   icon button, such as the filter of a search), `disabled` (a grey well
   that takes no input; the browser leaves it out of a sent form).
   `align="end"` puts an amount at the end with tabular figures; `end="€"` adds a quiet unit without changing ordinary inputs.
+  `amount` is the one amount of a dialog (a payment's sum): 24 px figures
+  at the end of a field of 48 px at every width, the unit (`end="€"`)
+  quiet in 18 px; once per dialog, other amounts keep `align="end"`.
   A search the server answers takes `name` and `send={{ action, params,
   onSearch }}`: the field is its own GET form, so Enter loads `action`
   with the text and `params` (the rest of the address) also without
@@ -1200,7 +1218,10 @@ screens. Compact buttons keep 28 px.
   `custom={false}`: the colour is one of `swatches` (a space's colour):
   only the row of square swatches (22 px, 6 px apart), after `preview` (what the colour marks,
   tinted by the caller: `<Mark icon color={value} />`), named by its field, one Tab stop, the arrows
-  move and Enter or Space picks, the chosen one carries its ring.
+  move and Enter or Space picks, the chosen one carries its ring. A swatch
+  that is a palette tone (`dataColorTones[name].light`) is named by its
+  colour ("Smaragd") with that name as its tip and drawn in its light step
+  on a dark page; an own colour brings its name as `{ value, label }`.
 - `DangerZone`: `label`, `items: { title, text, action }[]`; the deeds of a
   settings page that cannot be taken back, framed at its end with a thin
   edge in the colour of wrong, a row per deed, its button in that colour at
@@ -1460,7 +1481,9 @@ screens. Compact buttons keep 28 px.
   also read by assistive technology. Its mark is an amber warning, never a
   completion tick; only `now` has `aria-current="step"`.
   Measures and picture: [Steps in the look](look.md#steps-a-things-way).
-- `Notice`: `tone` `note`, `ai`, `bad`, `warn`; `title`, `meta`, `icon`,
+- `Notice`: `tone` `note`, `neutral`, `ai`, `bad`, `warn` (`note` is
+  yellow and asks for care; `neutral` is grey with a quiet sign, for words
+  that are no warning, such as an internal note); `title`, `meta`, `icon`,
   `actions` (≤ 2 text buttons; `disabled` on one that cannot be taken
   now, and the sentence says why), `primary` (the one thing to do, such as
   "Neu laden": a framed button after one quiet text button at most; it is

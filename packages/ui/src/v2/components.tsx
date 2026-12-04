@@ -15,6 +15,7 @@ import {
   onMount,
   children as resolveChildren,
   Show,
+  sharedConfig,
   untrack,
   useContext,
 } from "solid-js";
@@ -1206,8 +1207,11 @@ export const StatusRow = (incoming: StatusRowProps) => {
 // ── Notice ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 type NoticeBase = {
-  /** What it is: a note of a person, a summary by AI, something wrong, something waiting. */
-  tone: "note" | "ai" | "bad" | "warn";
+  /**
+   * What it is: a note of a person that asks for care (`note`, yellow), words to read that are no warning such as an
+   * internal note (`neutral`, grey), a summary by AI, something wrong, something waiting.
+   */
+  tone: "note" | "neutral" | "ai" | "bad" | "warn";
   /**
    * A symbol other than the one of the tone, such as a pin for a pinned note; `false` for none, such as an internal note
    * as a card (`inset`) whose title says what it is: its words then start at the notice's inner edge.
@@ -1258,7 +1262,7 @@ export type NoticeProps = NoticeBase &
     deeds?: FourActions;
   };
 
-const toneIcon = { note: "note", ai: "sparkles", bad: "alert-circle", warn: "alert-triangle" } as const;
+const toneIcon = { note: "note", neutral: "info-circle", ai: "sparkles", bad: "alert-circle", warn: "alert-triangle" } as const;
 
 let warnedDeedsBeside = false;
 
@@ -1575,7 +1579,10 @@ export type RecordNote = {
 };
 
 export type RecordHeadProps = {
-  /** The name of the record, the page's heading. One line, cut with "…" where the head has no room. */
+  /**
+   * The name of the record, the page's heading. One line, cut with "…" where the head has no room; as a pane's `head`
+   * on the phone two lines, then "…". Its hint on hover says it whole.
+   */
   name: string;
   /**
    * As a pane's `head` (the record's own page): its deeds at the end of the name's line. Buttons with a symbol keep
@@ -1705,9 +1712,11 @@ const useHeadFold = (parts: FoldParts, deeds: () => JSX.Element) => {
       waiting.delete(trigger);
     };
   };
+  // the server drew the row (hydration): its name keeps the height of that page (bar-fold.ts)
+  const served = sharedConfig.context !== undefined;
   onMount(() => {
     if (!row) return;
-    const fold = watchFold(row, (entries, menu) => batch(() => (setFolded(entries), setHost(menu))), parts);
+    const fold = watchFold(row, (entries, menu) => batch(() => (setFolded(entries), setHost(menu))), parts, served);
     watch = fold;
     for (const trigger of waiting.keys()) waiting.set(trigger, fold.offer(trigger));
     onCleanup(() => {
@@ -1821,7 +1830,11 @@ const RecordHeadBlock = (
 ) => {
   // its own deeds, made once (#5378); where they do not fit beside the whole name, they fold into "…"
   const head = useHeadFold(
-    { start: ":scope > :is(.k2-av, .k2-mk, .k2-ohead-name, .k2-chip)", end: ":scope > .k2-ohead-end" },
+    {
+      start: ":scope > :is(.k2-av, .k2-mk, .k2-ohead-name, .k2-chip)",
+      end: ":scope > .k2-ohead-end",
+      name: ":scope > .k2-ohead-name > .k2-record-title",
+    },
     () => props.actions,
   );
   const actions = head.deeds;
@@ -1831,7 +1844,9 @@ const RecordHeadBlock = (
         <Show when={props.avatar}>{(person) => <Avatar {...person()} decorative />}</Show>
         <Show when={props.mark}>{(mark) => <RecordMark {...mark()} />}</Show>
         <div class="k2-ohead-name">
-          <h1 class="k2-record-title">{props.name}</h1>
+          <h1 class="k2-record-title" title={props.name}>
+            {props.name}
+          </h1>
           <Show when={props.meta}>
             <span class="k2-ohead-meta">{props.meta}</span>
           </Show>

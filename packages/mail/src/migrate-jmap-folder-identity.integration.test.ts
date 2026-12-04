@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { lazySync, sql } from "@k2b/cloud";
+import { CONCURRENT_INDEX_BUILD_MUTEX_OPTIONS } from "@k2b/cloud/services/concurrent-index";
 import { suiteFor } from "../../../scripts/fixtures/test-infra";
 import { buildFolderIdentityIndexes, migrate } from "./migrate";
 import baseline from "./schema.sql" with { type: "text" };
@@ -19,7 +20,7 @@ const thirdFolderId = "00000000-0000-4000-8000-000000000308";
 const fourthFolderId = "00000000-0000-4000-8000-000000000309";
 const messageId = "00000000-0000-4000-8000-000000000307";
 const evidence: JmapScopeEvidence = { version: 1, kind: "jmap", origin: "https://mail.example.invalid", accountId: "account_1" };
-const indexMutex = lazySync((sync) => sync.mutex({ id: "mail:index-build", ttlMs: 60_000, retry: { maxAttempts: 1 } }));
+const indexMutex = lazySync((sync) => sync.mutex(CONCURRENT_INDEX_BUILD_MUTEX_OPTIONS));
 const folder = (mailboxId: string, name = "Same", parentMailboxId: string | null = null): JmapRemoteFolder => ({
   mailboxId,
   parentMailboxId,
@@ -208,7 +209,7 @@ suite("JMAP folder identity", () => {
       await sql`CREATE UNIQUE INDEX CONCURRENTLY binding_folder_refs_imap_path_idx
         ON mail.binding_folder_refs (binding_id, remote_path) WHERE remote_folder_id IS NULL`.simple();
       const mutex = indexMutex();
-      const lease = await mutex.acquire({ resource: "mail-indexes" });
+      const lease = await mutex.acquire({ resource: "mail:indexes" });
       if (!lease) throw new Error("upgrade: could not acquire test index lease");
       try {
         expect(await buildFolderIdentityIndexes(), "upgrade: second index busy").toBe("busy");
