@@ -374,8 +374,17 @@ describe("the service pages of Observability on v2", () => {
         const pane = tab.locator(".k2-pane[data-detail][data-head-scrolls]");
         await tab.locator(".k2-pane[data-detail][data-head-watched]").waitFor({ state: "attached" });
         if (shots) await tab.screenshot({ path: join(shots, `alert-head-${view.name}.png`) });
+        const back = view === phone ? await pane.locator(":scope > .k2-pane-back").boundingBox() : null;
         await pane.locator(":scope > .k2-scroll").evaluate((column) => column.scrollTo(0, column.scrollHeight));
-        await tab.locator(".k2-pane[data-detail][data-head-rolled]").waitFor({ state: "attached" });
+        // wide the line comes; on the phone the head goes whole and no line comes (@k2b/ui Pane headScrolls)
+        if (view === phone) {
+          await tab.waitForFunction(() => {
+            const record = document.querySelector(".k2-pane[data-detail]")!;
+            const column = record.querySelector(":scope > .k2-scroll")!.getBoundingClientRect();
+            return record.querySelector(".k2-ohead")!.getBoundingClientRect().bottom <= column.top + 1;
+          });
+          expect(await pane.getAttribute("data-head-rolled")).toBeNull();
+        } else await tab.locator(".k2-pane[data-detail][data-head-rolled]").waitFor({ state: "attached" });
         await settled(tab);
         const where = await pane.evaluate((element) => {
           const column = element.querySelector(":scope > .k2-scroll")!;
@@ -386,8 +395,9 @@ describe("the service pages of Observability on v2", () => {
             line: Boolean(document.elementFromPoint(name.left + name.width / 2, name.top + name.height / 2)?.closest(".k2-ohead-line")),
           };
         });
-        // the phone keeps its way back; whether a line comes there belongs to @k2b/ui
+        // the phone keeps its way back where it stood, and no line comes there (no name to find on top)
         expect(view === phone ? { ...where, line: true } : where).toEqual({ scrolled: true, gone: true, line: true });
+        if (view === phone) expect(await pane.locator(":scope > .k2-pane-back").boundingBox()).toEqual(back);
         if (view === desktop) {
           // the save stays in reach in the line
           await tab.locator(".k2-ohead-line").getByRole("button", { name: "Speichern" }).waitFor();
