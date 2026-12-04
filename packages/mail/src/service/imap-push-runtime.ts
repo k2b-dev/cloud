@@ -172,7 +172,7 @@ type ImapPushRuntimeDependencies = {
   loadRuntime: typeof loadProviderConnectionRuntimeSnapshot;
   listen: NonNullable<typeof imapSmtpConnector.listenForChanges>;
   /** `pushed`: the server announced a change of the folder, so its sync ranks ahead of folder checks. */
-  enqueueFolder(folderId: string, options?: { pushed?: boolean }): Promise<void>;
+  enqueueFolder(folderId: string, options?: { pushed?: boolean; remoteResourceId?: string }): Promise<void>;
   enqueueReconciliation(folderId: string, fromUid: number, options?: { pushed?: boolean }): Promise<void>;
   enqueueRediscovery(bindingId: string): Promise<void>;
   loadReconnectBudget(plan: ImapPushBindingPlan): Promise<ImapReconnectBudget>;
@@ -523,7 +523,7 @@ export const applyImapPushHints = async (params: {
   hints: readonly ConnectorChangeHint[];
   assertLeaseActive(): Promise<void>;
   loadPlan(bindingId: string): Promise<ImapPushBindingPlan | null>;
-  enqueueFolder(folderId: string, options?: { pushed?: boolean }): Promise<void>;
+  enqueueFolder(folderId: string, options?: { pushed?: boolean; remoteResourceId?: string }): Promise<void>;
   enqueueReconciliation(folderId: string, fromUid: number, options?: { pushed?: boolean }): Promise<void>;
   enqueueRediscovery(bindingId: string): Promise<void>;
   loadReconnectBudget(plan: ImapPushBindingPlan): Promise<ImapReconnectBudget>;
@@ -548,7 +548,7 @@ export const applyImapPushHints = async (params: {
   if (batch.reconcileFromUid != null) {
     await params.enqueueReconciliation(current.folderId, batch.reconcileFromUid, { pushed });
   } else if (batch.folderChanged) {
-    await params.enqueueFolder(current.folderId, { pushed });
+    await params.enqueueFolder(current.folderId, { pushed, remoteResourceId: current.remoteResourceId });
   }
   await params.assertLeaseActive();
   if (batch.rediscover) await params.enqueueRediscovery(current.bindingId);
@@ -1085,7 +1085,9 @@ const defaultDependencies: ImapPushRuntimeDependencies = {
   updateHealth,
   loadRuntime: loadProviderConnectionRuntimeSnapshot,
   listen: imapSmtpConnector.listenForChanges!,
-  enqueueFolder: (folderId, options) => enqueueFolderSync(folderId, { trigger: "push", pushed: options?.pushed }),
+  enqueueFolder: async (folderId, options) => {
+    await enqueueFolderSync(folderId, { ...options, trigger: "push" });
+  },
   enqueueReconciliation: (folderId, fromUid, options) => enqueueFolderReconciliation(folderId, fromUid, options),
   enqueueRediscovery: enqueueBindingRediscovery,
   loadReconnectBudget,

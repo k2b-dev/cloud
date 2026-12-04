@@ -25,22 +25,17 @@ const transition = (run: () => Promise<void>) => {
 type SweepContext = { signal: AbortSignal; heartbeat(): Promise<void> };
 
 /** One base at a time; each engine turn uses its default hash page and the installation's file-size byte budget. */
-export async function sweepBaseFiles(
-  store: BaseStore,
-  context: SweepContext,
-  input: { olderThan: string; maxBytes: number; maxBaseBytes: number },
-) {
+export async function sweepBaseFiles(store: BaseStore, context: SweepContext, input: { olderThan: string; maxBytes: number }) {
   context.signal.throwIfAborted();
   const base = await GridsBase.open(store, () => new Date().toISOString());
-  let maxBytes = Math.min(input.maxBytes, input.maxBaseBytes);
+  let maxBytes = input.maxBytes;
   const turn = async <T>(run: (bytes: number) => Promise<T>): Promise<T> => {
     try {
       return await run(maxBytes);
     } catch (error) {
-      if (!(error instanceof FileMaintenanceBudgetError) || error.requiredBytes <= maxBytes || error.requiredBytes > input.maxBaseBytes)
-        throw error;
+      if (!(error instanceof FileMaintenanceBudgetError) || error.requiredBytes <= maxBytes) throw error;
       context.signal.throwIfAborted();
-      // Old files can exceed a newly lowered upload limit. Retry this page once, never beyond the base budget.
+      // These bytes already exist in this base. New-base quotas must not strand them after a settings change.
       maxBytes = error.requiredBytes;
       return run(maxBytes);
     }
@@ -64,10 +59,9 @@ export async function sweepBaseFiles(
 export async function sweepV2Files(context: SweepContext, now = new Date(), slot = now): Promise<void> {
   context.signal.throwIfAborted();
   const maxBytes = await getMaxFileSizeBytes();
-  const maxBaseBytes = Number(await app.settings.get("grids.v2_base_bytes"));
-  const input = { maxBytes, maxBaseBytes, olderThan: new Date(now.getTime() - FILE_STAGING_IDLE_MS).toISOString() };
+  const input = { maxBytes, olderThan: new Date(now.getTime() - FILE_STAGING_IDLE_MS).toISOString() };
   // Opening existing objects needs no quota lookup; no create/import is performed by maintenance.
-  const host = new PlatformHost(async () => maxBaseBytes);
+  const host = new PlatformHost(async () => Number(await app.settings.get("grids.v2_base_bytes")));
   const start = await fileSweepStart(slot, context.signal);
   const ranges = [{ after: start, through: undefined }, ...(start ? [{ after: undefined, through: start }] : [])];
   for (const range of ranges) {

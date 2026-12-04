@@ -42,7 +42,7 @@ import { type BaseSchema, type Field, type ListField, readTime, stored, type Tab
 import { type OwnOperation, ownStatement } from "./own";
 import { parseSchema } from "./schema";
 import { type BaseStore, GRIDS_QUERY_BYTES, GridsDbError, type Host, type Statement } from "./store";
-import { backfillTableLifetimes, beginTableLifetime, tableLifetimeDdl } from "./table-lifetimes";
+import { backfillTableLifetimes, beginTableLifetime, tableLifetimeDdl, tableLifetimeSchemaGuard } from "./table-lifetimes";
 import { decodeTrash, type TrashedRow, trashFileRefs, trashInstallGuard, trashTables } from "./trash";
 
 export type Actor = { id: string };
@@ -99,7 +99,7 @@ export class GridsBase {
   /** Open an existing base: its schema is read from the file and checked like any schema from outside. */
   static async open(store: BaseStore, clock: () => string) {
     const [row] = await store.query(
-      "SELECT value, (SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name IN ('grids_context_schema', 'grids_context_retired')) = 2 AS guarded, (SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name GLOB 'grids_*_record_id') AS identities, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'retired') AS retired, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'files' AND value = '3') AS files, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'trash' AND value = '3') AS trash, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'trashed') AS trashed, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'table_lifetimes') AS lifetimes FROM grids_meta WHERE key = 'schema'",
+      "SELECT value, (SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name IN ('grids_context_schema', 'grids_context_retired')) = 2 AS guarded, (SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name GLOB 'grids_*_record_id') AS identities, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'retired') AS retired, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'files' AND value = '3') AS files, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'file_install') AS file_install, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'trash' AND value = '3') AS trash, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'trash_install') AS trash_install, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'trashed') AS trashed, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'table_lifetimes') AS lifetimes, EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'grids_table_lifetimes_schema') AS lifetime_guard, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'identity_install') AS identity_install FROM grids_meta WHERE key = 'schema'",
     );
     if (!row) throw new GridsDbError("not a Grids base", "not_found");
     if (row.trashed) throw new GridsDbError("the base is in the trash", "trashed");
@@ -114,11 +114,15 @@ export class GridsBase {
       // rsql accepts at most 100 statements in one transaction.
       for (let at = 0; at < guards.length; at += 100) await store.transaction(guards.slice(at, at + 100));
     }
-    if (!row.files) {
+    // A stale cold opener can commit its fence after another opener finishes installation.
+    // Resume even with a version marker: otherwise a crash can leave writers fenced forever.
+    if (!row.files || row.file_install) {
       await store.transaction([
         { sql: fileInstallGuard.replace("CREATE TRIGGER ", "CREATE TRIGGER IF NOT EXISTS ") },
         { sql: "INSERT INTO grids_meta (key, value) VALUES ('file_install', '1') ON CONFLICT (key) DO NOTHING" },
       ]);
+      const [current] = await store.query("SELECT value FROM grids_meta WHERE key = 'schema'");
+      schema = parseSchema(JSON.parse(String(current?.value)));
       for (const sql of fileTables.filter((sql) => sql.startsWith("CREATE TABLE")))
         await store.transaction([{ sql: sql.replace("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ") }]);
       const installed = await store.query(
@@ -175,12 +179,14 @@ export class GridsBase {
         { sql: "DELETE FROM grids_meta WHERE key = 'file_install'" },
       ]);
     }
-    if (!row.trash) {
+    if (!row.trash || row.trash_install) {
       // Fence older engine handles throughout the bounded, resumable trigger installation.
       await store.transaction([
         { sql: trashInstallGuard.replace("CREATE TRIGGER ", "CREATE TRIGGER IF NOT EXISTS ") },
         { sql: "INSERT INTO grids_meta (key, value) VALUES ('trash_install', '1') ON CONFLICT (key) DO NOTHING" },
       ]);
+      const [current] = await store.query("SELECT value FROM grids_meta WHERE key = 'schema'");
+      schema = parseSchema(JSON.parse(String(current?.value)));
       await store.transaction([
         { sql: "DROP TRIGGER IF EXISTS grids_trash_purge" },
         ...trashTables(AUDIT_ID).map((sql) => ({ sql: sql.replace(/^CREATE (TABLE|INDEX|TRIGGER) /, "CREATE $1 IF NOT EXISTS ") })),
@@ -206,7 +212,7 @@ export class GridsBase {
         { sql: "DELETE FROM grids_meta WHERE key = 'trash_install'" },
       ]);
     }
-    if (!row.lifetimes) {
+    if (!row.lifetimes || row.identity_install) {
       await store.transaction([
         { sql: tableLifetimeDdl.at(-1)!.replace("CREATE TRIGGER ", "CREATE TRIGGER IF NOT EXISTS ") },
         { sql: "INSERT INTO grids_meta (key, value) VALUES ('identity_install', '1') ON CONFLICT (key) DO NOTHING" },
@@ -222,6 +228,9 @@ export class GridsBase {
       const [current] = await store.query("SELECT value FROM grids_meta WHERE key = 'schema'");
       schema = parseSchema(JSON.parse(String(current?.value)));
     }
+    // Existing catalog versions also acquire the mixed-version schema fence.
+    if (row.lifetimes && !row.lifetime_guard)
+      await store.transaction([{ sql: tableLifetimeSchemaGuard.replace("CREATE TRIGGER ", "CREATE TRIGGER IF NOT EXISTS ") }]);
     return new GridsBase(store, schema, clock);
   }
 
@@ -1189,6 +1198,9 @@ export async function rebuildImport(
         }
         if (activeNames.size !== schema.tables.length || schema.tables.some((table) => !activeNames.has(table.name)))
           throw new GridsDbError("imported active table incarnations do not match the schema", "import");
+        // An upload's internally consistent catalog is not proof of its historical origin.
+        // Only our own backup/restore paths can retain complete provenance.
+        out.run("UPDATE grids_meta SET value = 'partial' WHERE key = 'table_lifetimes'");
         if (src.query("SELECT name FROM sqlite_schema WHERE name = 'grids_trash'").get()) {
           copy("grids_trash", ["table_name", "row_id", "deletion_id", "deleted_at", "deleted_by", "revision", "record"]);
           for (const row of out.query<Row, []>("SELECT * FROM grids_trash").iterate()) {

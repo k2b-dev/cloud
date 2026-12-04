@@ -358,7 +358,7 @@ describe("Grids v2 trash services", () => {
       },
     );
     const legacy = await engine.store.duplicate("catalog_legacy");
-    await legacy.transaction([{ sql: "DROP TABLE grids_table_lifetimes" }]);
+    await legacy.transaction([{ sql: "DROP TRIGGER grids_table_lifetimes_schema" }, { sql: "DROP TABLE grids_table_lifetimes" }]);
     const found = [];
     for (let cursor: string | null | undefined; cursor !== null; ) {
       const page = await host.contents(id, "2026-12-03T12:00:00.000Z", { after: cursor, limit: 1 });

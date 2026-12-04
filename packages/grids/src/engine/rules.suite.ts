@@ -318,7 +318,10 @@ export function rulesSuite(host: Host) {
 
       const copy = await importBase(host, `imp${n++}`, file, frozenClock(), { bytes: 64 * 1024 * 1024 });
       for (const t of ["customer", "invoice", "grids_audit", "grids_sequences", "grids_meta"]) {
-        expect(await copy.store.query(`SELECT * FROM ${t} ORDER BY 1`)).toEqual(await base.store.query(`SELECT * FROM ${t} ORDER BY 1`));
+        const source = await base.store.query(`SELECT * FROM ${t} ORDER BY 1`);
+        expect(await copy.store.query(`SELECT * FROM ${t} ORDER BY 1`)).toEqual(
+          source.map((row) => (t === "grids_meta" && row.key === "table_lifetimes" ? { ...row, value: "partial" } : row)),
+        );
       }
       expect(await code(copy.update(anna, "invoice", a, { order_ref: "x" }))).toBe("locked");
       await issue(copy, b);

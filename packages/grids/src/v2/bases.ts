@@ -16,7 +16,7 @@ import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import { app } from "../config";
 import { GridsBase } from "../engine/base";
-import type { Table } from "../engine/model";
+import { titleSql } from "../engine/page";
 import { continueAuditAfter, RESTORE_HEAD_SQL, recordRestore, retire, schemaVersions, unretire } from "../engine/schema-change";
 import { type BaseStore, GridsDbError } from "../engine/store";
 import type { DeletionStamp } from "../engine/trash";
@@ -84,8 +84,6 @@ export type V2Activity = {
   title?: string;
 };
 
-/** A record's title: its table's first text or running-number field, until a table names its own (slice 8). */
-const titleField = (t: Table) => t.fields.find((f) => f.type === "text" || f.type === "sequence")?.name;
 const lit = (value: string) => `'${value.replace(/'/g, "''")}'`;
 
 /** Entries of the base's activity on its home; the full history is the record's Verlauf (slice 7). */
@@ -318,10 +316,11 @@ async function baseHome(
         since === undefined ? [] : tables.map(() => new Date(since).toISOString()),
       )
     : [];
-  // The title comes from the row image the audit keeps, so a write names its record without another read.
+  // The title comes from the row image the audit keeps, so a write names its record without another read; a text title
+  // comes cut (`titleSql`), as a record's text may be larger than the whole answer may be.
   const titled = tables.flatMap((t) => {
-    const field = titleField(t);
-    return field ? [`WHEN ${lit(t.name)} THEN json_extract(after, ${lit(`$."${field}"`)})`] : [];
+    const title = titleSql(t, (field) => `json_extract(after, ${lit(`$."${field}"`)})`);
+    return title ? [`WHEN ${lit(t.name)} THEN ${title}`] : [];
   });
   const title = titled.length ? `CASE table_name ${titled.join(" ")} END` : "NULL";
   const writes =
@@ -825,7 +824,16 @@ export const restoreBackup = async (
     return restored;
   } catch (error) {
     if (attempt) await letGo(id, attempt, token);
-    if (error instanceof GridsDbError) return fail(err.unavailable("The backup could not be brought back. Try again."));
+    if (error instanceof GridsDbError) {
+      log.warn("Backup restore failed", {
+        baseId: id,
+        before: input.before,
+        version: input.version,
+        code: error.code,
+        error: error.message,
+      });
+      return fail(err.unavailable("The backup could not be brought back. Try again."));
+    }
     throw error;
   } finally {
     // The next generation a stopped restore built, and the backup a finished one replaced, go best effort.
