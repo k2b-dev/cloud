@@ -36,19 +36,20 @@ rotation needs no persistent cursor and moves later bases to the front even
 when deployments repeatedly interrupt a pass.
 
 Each engine transaction considers at most 100 file hashes. Its initial byte
-budget is the smaller of `grids.max_file_size_mb` MiB and `grids.v2_base_bytes`.
+budget is `grids.max_file_size_mb` MiB.
 If an old file exceeds a lowered upload limit, the engine reports its required
-bytes. The job retries that page once with the required bytes, never beyond
-`grids.v2_base_bytes`, and keeps that larger budget for the rest of the base.
+bytes. The job retries that page once with the required bytes and keeps that
+larger budget for the rest of the base. This budget covers existing blocks;
+`grids.v2_base_bytes` only sets the quota of new bases and does not cap cleanup
+of older bases that retain a larger quota.
 It continues through
 byte-limited staging batches and published-file pages with lease heartbeats.
 Locked files and references in records or retained audit images stay.
 Audit-referenced attachments follow audit-image retention.
 
 A failed base logs a warning with its base ID; the pass continues with the next
-base and tries the failed one at the next hourly slot. A file larger than the
-configured base storage budget cannot fit the cleanup budget and produces this
-warning. Start and stop are serialized, so shutdown during scheduler provisioning
+base and tries the failed one at the next hourly slot. Start and stop are
+serialized, so shutdown during scheduler provisioning
 finishes draining startup before a later restart. Maintenance quiesce and shutdown
 stop the worker and cancel its
 in-flight directory and rsql requests before dependencies close. Cleanup never
