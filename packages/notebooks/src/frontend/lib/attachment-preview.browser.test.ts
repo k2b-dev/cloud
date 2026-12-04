@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { launchBrowser } from "../../../../ui/test/browser";
+import { browserTestConditions, launchBrowser } from "../../../../ui/test/browser";
 import type { Attachment } from "../[id]/_components/editor/attachments-client";
 
 // Focus rings, stepping and the phone layout need a real browser, so the real attachments overview runs there with
@@ -15,7 +15,7 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [new URL("./attachment-preview.browser-harness.tsx", import.meta.url).pathname],
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "solid-notebook-attachments-test",

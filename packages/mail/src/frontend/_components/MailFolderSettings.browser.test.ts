@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { launchBrowser } from "../../../../ui/test/browser";
+import { browserTestConditions, launchBrowser } from "../../../../ui/test/browser";
 import type { FolderDisplay } from "../../contracts";
 import type { MailAdminFolderView } from "../../service/folders";
 import type { FolderSettingsHarnessOptions } from "./MailFolderSettings.browser-harness";
@@ -17,7 +17,7 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [new URL("./MailFolderSettings.browser-harness.tsx", import.meta.url).pathname],
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "solid-mail-folder-settings-test",

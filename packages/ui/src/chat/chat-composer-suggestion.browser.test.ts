@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { launchBrowser, settled } from "../../test/browser";
+import { browserTestConditions, launchBrowser, settled } from "../../test/browser";
 
 // A suggested next message stands in the empty assistant prompt, wraps like text and grows the field. Whether the
 // conversation above keeps its distance to the composer, whether accepting or the first typed character changes the
@@ -74,7 +74,7 @@ const build = await Bun.build({
   entrypoints: [entry],
   files: { [entry]: fixture },
   target: "browser",
-  conditions: ["browser"],
+  conditions: browserTestConditions,
   format: "iife",
 });
 if (!build.success) throw new AggregateError(build.logs, "Could not bundle the composer suggestion fixture.");

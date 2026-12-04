@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, settled } from "../../../ui/test/browser";
+import { browserTestConditions, launchBrowser, settled } from "../../../ui/test/browser";
 
 // The dialog's layout and its marks depend on the real layout engine: rows must not move when a change is staged.
 let browser: Browser;
@@ -23,7 +23,7 @@ const buildHarness = async () => {
     entrypoints: [resolve(import.meta.dir, "AccessDialog.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "solid-access-dialog-test",

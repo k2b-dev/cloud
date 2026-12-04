@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { CloudResourcePickerItem } from "@k2b/cloud/browser/resource-picker";
 import type { Browser, Page } from "playwright";
-import { browserName, launchBrowser } from "../../../ui/test/browser";
+import { browserName, browserTestConditions, launchBrowser } from "../../../ui/test/browser";
 
 // Where the slash list, its scope heading, the picker and the inserted reference end up is real layout and real
 // focus, so this runs the Assistant's Insert rows in a browser against a server that answers the picker's search.
@@ -18,7 +18,7 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [resolve(import.meta.dir, "composer-insert.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "solid-composer-insert-test",

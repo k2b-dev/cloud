@@ -8,7 +8,7 @@ import { mkdir } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { launchBrowser, settled } from "../../../../../../ui/test/browser";
+import { browserTestConditions, launchBrowser, settled } from "../../../../../../ui/test/browser";
 import type { PageTemplateSummary } from "../../../../lib/page-templates";
 import type { NotebookContext } from "../sidebar/types";
 
@@ -23,7 +23,7 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [resolve(import.meta.dir, "page-templates.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "solid-page-templates-test",

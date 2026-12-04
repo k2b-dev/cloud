@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { renderCloudShell } from "../../../../../../tests/fixtures/cloud-shell";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../ui/test/browser";
+import { browserTestConditions, launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../ui/test/browser";
 import { FIXTURE_NOW, FIXTURE_REVISION, type FixtureVariant, switcherBasesFixture } from "./frame.browser-fixture";
 
 // The bases overview and a base home on v2, in a real browser: the address holds what is open and narrowed, the
@@ -29,7 +29,7 @@ const buildHarness = async (): Promise<{ entry: string; scripts: Map<string, str
     splitting: true,
     // the page parses and runs the whole harness before it shows anything: minified, as an app's islands ship
     minify: true,
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "solid-grids-frame-test",

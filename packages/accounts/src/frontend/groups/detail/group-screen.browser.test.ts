@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, BrowserContext, Page } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../ui/test/browser";
+import { browserTestConditions, launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../ui/test/browser";
 import "../../../../../ui/test/solid-ssr-preload";
 import { accountsMessages } from "../../messages";
 import { relationsMessages } from "../relations/relations-messages";
@@ -50,7 +50,7 @@ const buildHarness = async (): Promise<string> => {
     // minified as the islands ship, so the huge group's timing measures the screen, not the parsing of test code
     minify: true,
     define: { "process.env.NODE_ENV": '"production"' },
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "solid-group-screen-test",

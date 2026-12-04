@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, pageErrors } from "../../../ui/test/browser";
+import { browserTestConditions, launchBrowser, pageErrors } from "../../../ui/test/browser";
 import { fixture as assets } from "./Pagination.browser-fixture";
 import type { DirectoryView, WorkspaceSnapshot } from "./workspace-state";
 
@@ -15,7 +15,7 @@ const build = await Bun.build({
   entrypoints: [new URL("./SidebarFrames.browser-harness.tsx", import.meta.url).pathname],
   target: "browser",
   format: "iife",
-  conditions: ["browser"],
+  conditions: browserTestConditions,
   plugins: [
     {
       name: "solid-sidebar-frames-test",

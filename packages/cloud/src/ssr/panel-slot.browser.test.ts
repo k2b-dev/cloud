@@ -6,7 +6,7 @@ import { transformAsync } from "@babel/core";
 import typescript from "@babel/preset-typescript";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
-import { browserName, launchBrowser, pageErrors, settled, storedCookie } from "../../../ui/test/browser";
+import { browserName, browserTestConditions, launchBrowser, pageErrors, settled, storedCookie } from "../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 
 const root = mkdtempSync(resolve(tmpdir(), "cloud-panel-browser-"));
@@ -41,7 +41,7 @@ beforeAll(async () => {
       entrypoints: [entry],
       files: { [entry]: contents },
       target: "browser",
-      conditions: ["browser"],
+      conditions: browserTestConditions,
       format: "iife",
       plugins: [
         {

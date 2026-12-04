@@ -4,7 +4,7 @@ import { basename, resolve } from "node:path";
 import type { AiConversation } from "@k2b/cloud/ai";
 import type { Browser } from "playwright";
 import { chatDoneFact, chatDoneMessage } from "../../../../scripts/fixtures/chat-done";
-import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { browserTestConditions, launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 import { emptySidebarSnapshot } from "./AssistantChatSidebar.fixture";
 
 // Full Assistant workspace: the activity arrives through its live invalidation, and its link uses real navigation.
@@ -59,7 +59,7 @@ beforeAll(async () => {
     format: "esm",
     splitting: true,
     minify: true,
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
     plugins: [
       {

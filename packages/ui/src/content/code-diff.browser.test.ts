@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type axeCore from "axe-core";
 import type { Browser, Page } from "playwright";
-import { hoverInPlace, launchBrowser, settled } from "../../test/browser";
+import { browserTestConditions, hoverInPlace, launchBrowser, settled } from "../../test/browser";
 
 // Fold and mark geometry, sideways scrolling inside the component's own width, focus after revealing rows, and contrast are results
 // of layout and paint, so a real engine renders the shipped stylesheet. Fixtures are fictional.
@@ -66,7 +66,7 @@ const build = await Bun.build({
   entrypoints: [entry],
   files: { [entry]: fixture },
   target: "browser",
-  conditions: ["browser"],
+  conditions: browserTestConditions,
   format: "iife",
 });
 if (!build.success) throw new AggregateError(build.logs, "Could not bundle the CodeDiff fixture for the browser.");
@@ -407,7 +407,7 @@ const annotatedBuild = await Bun.build({
   entrypoints: [annotatedEntry],
   files: { [annotatedEntry]: annotatedFixture },
   target: "browser",
-  conditions: ["browser"],
+  conditions: browserTestConditions,
   format: "iife",
 });
 if (!annotatedBuild.success) throw new AggregateError(annotatedBuild.logs, "Could not bundle the annotated CodeDiff fixture.");

@@ -15,33 +15,13 @@ import { settled } from "../src/v2/testing/settled";
 import { launchBudgetMs, launchHookMs } from "./browser-budget";
 import { ownerlessGuard } from "./ownerless-guard";
 
-/** Whether a bundle builds for the browser out of scripts only (no stylesheet entry, no measured production build). */
-const guardedScripts = (config: Bun.BuildConfig): boolean => {
-  const conditions = config.conditions === undefined ? [] : [config.conditions].flat();
-  return (
-    (config.target === undefined || config.target === "browser") &&
-    !conditions.includes("production") &&
-    config.entrypoints.every((entry) => /\.[cm]?[jt]sx?$/.test(entry))
-  );
-};
-
 /**
- * Every browser test bundle that this process builds (an app's harness, an island that `@k2b/ssr` builds for a page)
- * takes Solid's development build and starts with `ownerlessGuard`: a memo or an effect made outside any owner, such as
- * an app's condition in a JSX prop that a handler reads, becomes a page error that `pageErrors` reports (follow-up of
- * #5338, which guarded only @k2b/ui's own bundles). A build that names the `production` condition, such as a size
- * measurement, stays as it is. Loaded with this module, which every browser test imports for `launchBrowser`.
+ * The conditions of a browser test bundle: Solid's development build, which warns about a memo or an effect made
+ * outside any owner. The launcher turns that warning into a page error (`ownerlessGuard`), so `pageErrors` fails the
+ * test (follow-up of #5338). Pass them in a harness's `Bun.build`; a build that measures size keeps
+ * `["browser", "production"]`.
  */
-const build = Bun.build;
-Bun.build = ((config: Bun.BuildConfig) => {
-  if (!guardedScripts(config)) return build(config);
-  const conditions = config.conditions === undefined ? ["browser"] : [config.conditions].flat();
-  return build({
-    ...config,
-    conditions: conditions.includes("development") ? conditions : [...conditions, "development"],
-    banner: `${ownerlessGuard}${config.banner ?? ""}`,
-  });
-}) as typeof Bun.build;
+export const browserTestConditions = ["browser", "development"];
 
 /**
  * The engine that Playwright tests run in, chosen with `TEST_BROWSER`:
@@ -596,6 +576,8 @@ const wrapContext = async (
 ): Promise<BrowserContext> => {
   tolerateKilledBrowserOnClose(context);
   if (!servesShellCatalog) await context.addInitScript(answerShellCatalog);
+  // before the page's own scripts: Solid's warning about a computation without an owner becomes a page error
+  await context.addInitScript(ownerlessGuard);
   const watch = (page: Page) => {
     page.once("crash", () => crashed(page));
     explainNavigations(page);
@@ -727,6 +709,7 @@ export const launchBrowser = async ({
       await contextReady(started, page.context());
       // The first document exists before the init script, so it gets the answer directly.
       if (!serveShellCatalog) await page.evaluate(answerShellCatalog);
+      await page.addScriptTag({ content: ownerlessGuard });
       return explainNavigations(page);
     });
   };

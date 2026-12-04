@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { launchBrowser, settled } from "../../test/browser";
+import { browserTestConditions, launchBrowser, settled } from "../../test/browser";
 
 // The conversation pill: one row while the text fits beside "Aa", emoji and microphone; once it does not, the text takes
 // the pill's whole width, so its scrollbar sits at the pill's edge, and the tools stand over a row of their own below it,
@@ -47,7 +47,7 @@ const build = await Bun.build({
   entrypoints: [entry],
   files: { [entry]: fixture },
   target: "browser",
-  conditions: ["browser"],
+  conditions: browserTestConditions,
   format: "iife",
 });
 if (!build.success) throw new AggregateError(build.logs, "Could not bundle the composer field fixture.");

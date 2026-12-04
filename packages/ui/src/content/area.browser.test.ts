@@ -4,7 +4,7 @@ import type { Browser, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { areaFixture } from "../../test/area-fixture";
-import { launchBrowser, settled } from "../../test/browser";
+import { browserTestConditions, launchBrowser, settled } from "../../test/browser";
 
 let browser: Browser, bundle: string, css: string;
 const ssr: string[] = [];
@@ -17,7 +17,7 @@ beforeAll(async () => {
     entrypoints: [resolve(import.meta.dir, "../../test/area.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "area-dom",

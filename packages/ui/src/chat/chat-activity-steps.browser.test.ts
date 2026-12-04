@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { launchBrowser, settled } from "../../test/browser";
+import { browserTestConditions, launchBrowser, settled } from "../../test/browser";
 import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
 
 const root = mkdtempSync(resolve(tmpdir(), "k2b-ui-chat-activity-steps-"));
@@ -32,7 +32,7 @@ beforeAll(async () => {
     entrypoints: [resolve(import.meta.dir, "../../test/chat-activity-steps.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "chat-activity-steps-dom",

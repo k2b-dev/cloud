@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page, Route } from "playwright";
 import { appHostCss } from "../../../ui/test/app-host-fixture";
-import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { browserTestConditions, launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 
 // The real Browser with its selection pill and PDF actions, on invented files; the pill, the dialogs and the rows of
 // files in the making need a layout engine and pdf.js.
@@ -20,7 +20,7 @@ const buildHarness = async (): Promise<Map<string, [string, Buffer]>> => {
     format: "esm",
     splitting: true,
     naming: { entry: "harness.js", chunk: "chunk-[hash].js", asset: "[name]-[hash].[ext]" },
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     define: { "process.env.NODE_ENV": '"production"' },
     plugins: [
       {

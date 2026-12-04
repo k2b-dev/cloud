@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { browserName, hoverInPlace, launchBrowser, settled } from "../../test/browser";
+import { browserName, browserTestConditions, hoverInPlace, launchBrowser, settled } from "../../test/browser";
 
 // Whether a row keeps its height, whether hover moves anything, and what a link really is are results of layout,
 // paint, and the DOM in a real engine. The rows run inside VirtualFeed, as in a conversation.
@@ -197,7 +197,7 @@ const build = await Bun.build({
   entrypoints: [entry],
   files: { [entry]: fixtureSource },
   target: "browser",
-  conditions: ["browser"],
+  conditions: browserTestConditions,
   format: "iife",
 });
 if (!build.success) throw new AggregateError(build.logs, "Could not bundle the MessageRow fixture for the browser.");

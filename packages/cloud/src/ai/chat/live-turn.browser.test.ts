@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
-import { hoverInPlace, launchBrowser, pageErrors } from "../../../../ui/test/browser";
+import { browserTestConditions, hoverInPlace, launchBrowser, pageErrors } from "../../../../ui/test/browser";
 import { chartToolResult } from "../gustav-views";
 import type { AiWireEvent } from "../protocol";
 import { capabilityResultView } from "../result-view";
@@ -24,7 +24,7 @@ const buildHarness = async (): Promise<string> => {
     target: "browser",
     // MapView's lazy worker uses import.meta; keep the shared chat harness a module.
     format: "esm",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "solid-live-turn-test",

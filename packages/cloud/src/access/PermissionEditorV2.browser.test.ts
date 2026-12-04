@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../ui/test/browser";
+import { browserTestConditions, launchBrowser, launchHookMs, pageErrors, settled } from "../../../ui/test/browser";
 
 // The permission editor on v2: a level change applies at once, a removal asks first, the last manager keeps Manage, a
 // failed change says so in its row and tries again, a group shows its members. Invented people only.
@@ -21,7 +21,7 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [resolve(import.meta.dir, "PermissionEditorV2.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "solid-permissions-v2-test",

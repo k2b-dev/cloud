@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { browserName, launchBrowser } from "../../test/browser";
+import { browserName, browserTestConditions, launchBrowser } from "../../test/browser";
 
 // Faces, the link count, the calendar's own detail, and the to-do check need a real engine and the shipped CSS.
 const packageRoot = resolve(import.meta.dir, "../..");
@@ -33,7 +33,7 @@ const build = await Bun.build({
   entrypoints: [entry],
   files: { [entry]: fixture },
   target: "browser",
-  conditions: ["browser"],
+  conditions: browserTestConditions,
   format: "iife",
 });
 if (!build.success) throw new AggregateError(build.logs, "Could not bundle the event fields fixture.");

@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { type Browser, type BrowserContextOptions, devices } from "playwright";
-import { browserName, launchBrowser, pageErrors, settled } from "../../test/browser";
+import { browserName, browserTestConditions, launchBrowser, pageErrors, settled } from "../../test/browser";
 import type {} from "../../test/text-editor-browser-harness";
 
 let browser: Browser;
@@ -15,7 +15,7 @@ beforeAll(async () => {
   const build = await Bun.build({
     entrypoints: [new URL("../../test/text-editor-browser-harness.ts", import.meta.url).pathname],
     target: "browser",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     format: "iife",
   });
   if (!build.success) throw new AggregateError(build.logs, "Editor harness build failed");

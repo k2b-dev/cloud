@@ -5,7 +5,7 @@ import type { AiConversation } from "@k2b/cloud/ai";
 import { CodeVersionCardSnapshotSchema } from "@k2b/cloud/contracts/code-version-cards";
 import { codePageFixture } from "@k2b/cloud/ssr/code-page/code-page.fixture";
 import type { Browser, Page, Route } from "playwright";
-import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { browserTestConditions, launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 import type { CodeVersionPreview } from "./code-activation";
 
 // Gustav in the Assistant workspace: the renamed footer, "My apps & automations" with the person's own Code, and the
@@ -403,7 +403,7 @@ beforeAll(async () => {
     files: { [entry]: entrySource, [fakeLive]: fakeLiveSource },
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
     plugins: [
       {

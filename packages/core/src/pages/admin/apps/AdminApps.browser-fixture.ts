@@ -8,6 +8,7 @@ import { Hono } from "hono";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { checkFixtureSessionOrigin } from "../../../../../../scripts/fixtures/session-origin";
+import { browserTestConditions } from "../../../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
 import { adminShellAsset, adminShellRuntime } from "../admin-v2.shell-fixture";
 import {
@@ -89,7 +90,7 @@ export async function adminAppsBrowserFixture(options: { port?: number } = {}) {
   const bundle = await Bun.build({
     entrypoints: [resolve(import.meta.dir, "AdminApps.browser-harness.tsx")],
     target: "browser",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     format: "iife",
     plugins: [
       {

@@ -5,6 +5,7 @@ import type { CloudRuntime, User } from "@k2b/cloud/contracts";
 import { loadShellAssets, openShellPage, type ShellAssets } from "@k2b/cloud/ssr/shell-page.test-fixture";
 import type { Browser, Page } from "playwright";
 import { cloudShellSheets } from "../../../../../../scripts/fixtures/cloud-shell-sheets";
+import { browserTestConditions } from "../../../../../ui/test/browser";
 
 // What the browser tests of Personen and Gruppen share: the person at the screen, the apps of the shell, the screens
 // alive inside the real page, and what axe and the layout say about it.
@@ -66,7 +67,7 @@ export const buildHarness = async (): Promise<string> => {
     entrypoints: [resolve(import.meta.dir, "directory.shell-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "solid-directory-shell",

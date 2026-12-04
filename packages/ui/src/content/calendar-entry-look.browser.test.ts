@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser } from "playwright";
-import { browserName, launchBrowser, settled } from "../../test/browser";
+import { browserName, browserTestConditions, launchBrowser, settled } from "../../test/browser";
 
 // An entry of the day and week views is its tinted box in its colour with a fine edge in the same hue, never an
 // accent stripe at its start; free time is a quiet tinted pill with its text only. The shipped stylesheet decides.
@@ -39,7 +39,7 @@ render(
 `,
   },
   target: "browser",
-  conditions: ["browser"],
+  conditions: browserTestConditions,
   format: "iife",
 });
 if (!build.success) throw new AggregateError(build.logs, "Could not bundle the calendar entry fixture.");

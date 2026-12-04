@@ -7,7 +7,7 @@ import { withCoreStylesheet } from "@k2b/cloud/ssr/testing";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import { createComponent, type JSX } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../ui/test/browser";
+import { browserTestConditions, launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../ui/test/browser";
 import { paintedContrast } from "../../../../../ui/test/painted-contrast";
 import "../../ssr-test-plugin";
 import { app } from "../../../config";
@@ -119,7 +119,7 @@ const buildIsland = async (): Promise<string> => {
     entrypoints: [resolve(import.meta.dir, "feedback/guest-feedback.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "solid-venue-guest-feedback-test",

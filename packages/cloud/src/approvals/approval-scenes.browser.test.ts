@@ -4,7 +4,7 @@ import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
-import { browserName, launchBrowser, settled } from "../../../ui/test/browser";
+import { browserName, browserTestConditions, launchBrowser, settled } from "../../../ui/test/browser";
 import { FIXTURE_AT } from "../ai/chat/action-question.fixtures";
 
 // The approval in each of its states and places, painted by a real layout engine at desktop and phone width.
@@ -24,7 +24,7 @@ const buildHarness = async (
     entrypoints: [entrypoint],
     target: "browser",
     format: "esm",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     // Every test opens the page anew through a route: a minified bundle reaches and runs in the page in a fraction of
     // the time, so opening a scene stays well inside a test's five seconds on a busy machine.
     minify: true,

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { browserName, hoverInPlace, launchBrowser, settled } from "../../test/browser";
+import { browserName, browserTestConditions, hoverInPlace, launchBrowser, settled } from "../../test/browser";
 
 // Arranging panes: the Arrange menu and its presets, the same menu on a tab, keyboard moves, boundary resizing
 // and reset, a narrow container's projection, and tabs that never change width.
@@ -36,7 +36,7 @@ const build = await Bun.build({
   entrypoints: [entry],
   files: { [entry]: source },
   target: "browser",
-  conditions: ["browser"],
+  conditions: browserTestConditions,
   format: "iife",
 });
 if (!build.success) throw new AggregateError(build.logs, "Could not bundle the Panes arrange fixture.");

@@ -4,6 +4,7 @@ import { appAccentStyle } from "@k2b/cloud/ssr/app-appearance";
 import { createConfig } from "@k2b/ssr";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
+import { browserTestConditions } from "../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 
 /**
@@ -30,7 +31,8 @@ const buildIslands = () =>
       entrypoints: [entry],
       files: { [entry]: "export {};" },
       outdir: join(root, "islands"),
-      plugins: [createConfig({ dev: false, verbose: false, rootDir: root, componentRoots: [import.meta.dir] }).plugin()],
+      // Solid's development build, which warns about a computation without an owner (the launcher's guard, #5338)
+      plugins: [createConfig({ dev: true, verbose: false, rootDir: root, componentRoots: [import.meta.dir] }).plugin()],
     });
     if (!build.success) throw new AggregateError(build.logs, "Mail v2 islands failed");
     return join(root, "islands", "_ssr");
@@ -82,7 +84,7 @@ export const startMailV2Server = async (options: { port?: number; hostname?: str
     files: { [shellEntry]: 'import { installPageSwap } from "@k2b/ssr/nav"; installPageSwap();' },
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
   });
   if (!shellBuild.success) throw new AggregateError(shellBuild.logs, "Mail v2 shell failed");
   const shell = await shellBuild.outputs[0]!.text();

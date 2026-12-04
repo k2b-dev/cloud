@@ -7,6 +7,7 @@ import tailwind from "bun-plugin-tailwind";
 import { Hono } from "hono";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
+import { browserTestConditions } from "../../../../../ui/test/browser";
 import { plexPreloads } from "../../../../../ui/test/plex-preloads";
 import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
 import { adminShellAsset, adminShellRuntime } from "../admin-v2.shell-fixture";
@@ -56,7 +57,7 @@ export async function codeAreaBrowserFixture(options: { port?: number } = {}) {
   const bundle = await Bun.build({
     entrypoints: [resolve(import.meta.dir, "CodeArea.browser-harness.tsx")],
     target: "browser",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     format: "iife",
     plugins: [
       {

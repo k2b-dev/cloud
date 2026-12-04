@@ -13,7 +13,7 @@ import { transformAsync } from "@babel/core";
 import typescript from "@babel/preset-typescript";
 import solid from "babel-preset-solid";
 import tailwind from "bun-plugin-tailwind";
-import { browserName, launchBrowser, settled, slowRunnerError } from "./browser";
+import { browserName, browserTestConditions, launchBrowser, settled, slowRunnerError } from "./browser";
 import { startMapDialogFixture } from "./map-dialog-fixture";
 
 if (Bun.argv.includes("--help")) {
@@ -28,7 +28,7 @@ const script = await Bun.build({
   entrypoints: [resolve(import.meta.dir, "browser-warmup.browser-harness.tsx")],
   target: "browser",
   format: "iife",
-  conditions: ["browser"],
+  conditions: browserTestConditions,
   plugins: [
     {
       name: "browser-warmup-dom",

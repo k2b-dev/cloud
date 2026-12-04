@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Locator, Page } from "playwright";
-import { launchBrowser } from "../../../../../../ui/test/browser";
+import { browserTestConditions, launchBrowser } from "../../../../../../ui/test/browser";
 import type { DetailPanelHarness } from "./detail-panel.browser-harness";
 
 // Each fixture types its browser window locally; other harnesses use the same property.
@@ -288,7 +288,7 @@ beforeAll(async () => {
   const build = await Bun.build({
     entrypoints: [resolve(import.meta.dir, "detail-panel.browser-harness.tsx")],
     target: "browser",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     // The PDF dialog includes MapLibre's import.meta worker URLs.
     format: "esm",
     plugins: [

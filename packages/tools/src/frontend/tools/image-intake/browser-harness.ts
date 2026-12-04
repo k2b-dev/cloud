@@ -1,5 +1,7 @@
 // Shared by the two browser suites; no running Cloud stack is needed.
 export const uiRoot = new URL("../../../../../ui/", import.meta.url).pathname;
+
+import { browserTestConditions } from "../../../../../ui/test/browser";
 export async function buildHarness(entrypoint: URL): Promise<string> {
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", uiRoot));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", uiRoot))).default;
@@ -8,7 +10,7 @@ export async function buildHarness(entrypoint: URL): Promise<string> {
     entrypoints: [entrypoint.pathname],
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "solid-image-intake-test",

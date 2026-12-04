@@ -6,7 +6,7 @@ import type { ServerWebSocket } from "bun";
 import type { Browser, Page } from "playwright";
 import { Awareness, encodeAwarenessUpdate } from "y-protocols/awareness";
 import * as Y from "yjs";
-import { launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
+import { browserTestConditions, launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
 import type { DraftEditableContent, MailDraft } from "../../contracts";
 import { createDraftDocument, DRAFT_BODY, readDraftDocument, writeLocalDraftHeaders } from "../../lib/draft-document";
 import { mailDraftDocumentMessages, mailDraftDocumentRequestSchema } from "../../lib/draft-document-protocol";
@@ -111,7 +111,7 @@ const buildHarness = async () => {
     format: "esm",
     splitting: true,
     naming: { entry: "harness.js", chunk: "[name]-[hash].js" },
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "mail-shared",

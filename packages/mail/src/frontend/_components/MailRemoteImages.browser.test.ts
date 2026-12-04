@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { launchBrowser, settled } from "../../../../ui/test/browser";
+import { browserTestConditions, launchBrowser, settled } from "../../../../ui/test/browser";
 import type { RemoteContentAllowRule } from "../../service/remote-content";
 import type {} from "./MailMessageBody.browser-harness";
 
@@ -18,7 +18,7 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [new URL("./MailMessageBody.browser-harness.ts", import.meta.url).pathname],
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "solid-mail-remote-images-test",

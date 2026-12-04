@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { browserName, launchBrowser, settled } from "../../test/browser";
+import { browserName, browserTestConditions, launchBrowser, settled } from "../../test/browser";
 
 // In a v2 screen the calendar is the content of its Canvas: it lies flat, without an edge or rounded corners of its own,
 // so the lines of the structure around it stand once (no box in a box). Outside a Canvas, as on v1 pages, it stays a card.
@@ -35,7 +35,7 @@ const build = await Bun.build({
   entrypoints: [entry],
   files: { [entry]: fixture },
   target: "browser",
-  conditions: ["browser"],
+  conditions: browserTestConditions,
   format: "iife",
 });
 if (!build.success) throw new AggregateError(build.logs, "Could not bundle the flat calendar fixture.");

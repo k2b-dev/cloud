@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { launchBrowser, pageErrors, settled } from "../../test/browser";
+import { browserTestConditions, launchBrowser, pageErrors, settled } from "../../test/browser";
 import { prepareChartSnapshot } from "./core/snapshot";
 
 const root = resolve(import.meta.dir, "../..");
@@ -39,7 +39,7 @@ beforeAll(async () => {
   const build = await Bun.build({
     entrypoints: ["calendar-panel"],
     target: "browser",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     format: "iife",
     plugins: [
       {
@@ -253,7 +253,7 @@ for (const emptySnapshot of [false, true])
     const build = await Bun.build({
       entrypoints: ["calendar-first-load"],
       target: "browser",
-      conditions: ["browser"],
+      conditions: browserTestConditions,
       format: "iife",
       plugins: [
         {

@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { renderCloudShell } from "../../../../../../tests/fixtures/cloud-shell";
-import { launchBrowser, pageErrors, settled } from "../../../../../ui/test/browser";
+import { browserTestConditions, launchBrowser, pageErrors, settled } from "../../../../../ui/test/browser";
 
 // The page of a browser test of lane B's Grids v2 screens: the real Cloud shell (icon rail, page title, phone bar)
 // around the screen, Cloud's and Grids' styles compiled as they ship, the real type (Onest) and icons, and the
@@ -35,7 +35,7 @@ const buildHarness = async (): Promise<{ entry: string; scripts: Map<string, str
     format: "esm",
     splitting: true,
     minify: true,
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "solid-grids-v2-lane-b",

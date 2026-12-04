@@ -9,7 +9,7 @@ import { measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import { Hono } from "hono";
 import type { Browser } from "playwright";
-import { launchBrowser, pageErrors, settled, storedCookie } from "../../../../ui/test/browser";
+import { browserTestConditions, launchBrowser, pageErrors, settled, storedCookie } from "../../../../ui/test/browser";
 import { plexPreloads } from "../../../../ui/test/plex-preloads";
 import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
 import { authMessages } from "./messages";
@@ -461,7 +461,7 @@ test("email-link completion remembers email and a later app approval remembers t
     entrypoints: [resolve(import.meta.dir, "remembered-credential.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "remembered-credential",

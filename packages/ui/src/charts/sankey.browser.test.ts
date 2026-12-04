@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { hoverInPlace, launchBrowser, pageErrors, settled } from "../../test/browser";
+import { browserTestConditions, hoverInPlace, launchBrowser, pageErrors, settled } from "../../test/browser";
 import { renderSankeySvg } from "./core/sankey";
 
 const root = resolve(import.meta.dir, "../..");
@@ -26,7 +26,7 @@ test("Sankey SSR, calm hover, keyboard, touch, scroll, theme and fixed host stat
   const build = await Bun.build({
     entrypoints: ["sankey-fixture"],
     target: "browser",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     format: "iife",
     plugins: [
       {

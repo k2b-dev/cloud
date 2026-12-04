@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { browserName, launchBrowser } from "../../test/browser";
+import { browserName, browserTestConditions, launchBrowser } from "../../test/browser";
 
 // What a view transition paints exists only in a real engine, so the built package runs in one: the pages of a shell,
 // and transitions between them slowed to a minute, so the test can photograph one while it runs.
@@ -59,7 +59,7 @@ const build = await Bun.build({
   entrypoints: [entry],
   files: { [entry]: fixture },
   target: "browser",
-  conditions: ["browser"],
+  conditions: browserTestConditions,
   format: "iife",
 });
 if (!build.success) throw new AggregateError(build.logs, "Could not bundle the MobileShell view transition fixture for the browser.");

@@ -5,7 +5,7 @@ import { loadShellAssets, type ShellAssets } from "@k2b/cloud/ssr/shell-page.tes
 import { describeV2Page, measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { cloudShellSheets } from "../../../../../scripts/fixtures/cloud-shell-sheets";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
+import { browserTestConditions, launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
 import { FAKE_SECRET, fixtureClient, NORMAL } from "./oauth-fixture-data";
 
 // OAuth on v2, from invented clients: the screen keeps the v2 layout rules at desktop, tablet and phone width with
@@ -25,7 +25,7 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [resolve(import.meta.dir, "OAuthScreen.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "solid-oauth-test",

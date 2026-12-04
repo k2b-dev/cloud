@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { browserName, launchBrowser } from "../../test/browser";
+import { browserName, browserTestConditions, launchBrowser } from "../../test/browser";
 
 // The drag events, the top layer, and modal dialogs only behave like this in a real engine. The page fakes a drag
 // from outside the browser with the events and the DataTransfer an engine hands the page for one.
@@ -151,7 +151,7 @@ const build = await Bun.build({
   entrypoints: [entry],
   files: { [entry]: fixtureSource },
   target: "browser",
-  conditions: ["browser"],
+  conditions: browserTestConditions,
   format: "iife",
 });
 if (!build.success) throw new AggregateError(build.logs, "Could not bundle the FileDropTarget fixture for the browser.");

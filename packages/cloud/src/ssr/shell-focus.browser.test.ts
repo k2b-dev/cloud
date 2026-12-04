@@ -6,7 +6,7 @@ import { transformAsync } from "@babel/core";
 import typescript from "@babel/preset-typescript";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
-import { browserName, hoverInPlace, launchBrowser, settled, storedCookie } from "../../../ui/test/browser";
+import { browserName, browserTestConditions, hoverInPlace, launchBrowser, settled, storedCookie } from "../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 
 const root = mkdtempSync(resolve(tmpdir(), "cloud-shell-focus-browser-"));
@@ -123,7 +123,7 @@ render(() => createComponent(ShellRuntime, { focus: true, commands: { searchReso
 `,
     },
     target: "browser",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     format: "iife",
     plugins: [
       {

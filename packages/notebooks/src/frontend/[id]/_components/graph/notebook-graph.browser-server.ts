@@ -4,6 +4,7 @@ import { LocaleProvider } from "@k2b/ui";
 import tailwind from "bun-plugin-tailwind";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
+import { browserTestConditions } from "../../../../../../ui/test/browser";
 import type { NoteGraph } from "../../../../service/links";
 import type { BookTreeNode } from "../book/BookNavigator.island";
 import { bookNavigationState } from "../sidebar/sidebar-tree.test-fixture";
@@ -43,7 +44,7 @@ export async function startGraphServer() {
   const build = await Bun.build({
     entrypoints: [resolve(import.meta.dir, "notebook-graph.browser-harness.tsx")],
     target: "browser",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     format: "iife",
     plugins: [
       {

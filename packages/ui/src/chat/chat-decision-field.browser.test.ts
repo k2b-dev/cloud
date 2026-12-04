@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { launchBrowser, settled } from "../../test/browser";
+import { browserTestConditions, launchBrowser, settled } from "../../test/browser";
 import type { FieldState } from "../../test/chat-decision-field.browser-harness";
 
 // Geometry of a question that asks for one value: no state moves anything, the eye is 44 px on touch, and on a phone
@@ -30,7 +30,7 @@ beforeAll(async () => {
     entrypoints: [resolve(import.meta.dir, "../../test/chat-decision-field.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "chat-decision-field-dom",

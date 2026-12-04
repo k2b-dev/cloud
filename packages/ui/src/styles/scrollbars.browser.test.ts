@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { browserName, launchBrowser, settled } from "../../test/browser";
+import { browserName, browserTestConditions, launchBrowser, settled } from "../../test/browser";
 
 // The one shared scrollbar (index.css) must never move content: not when a scroller starts or stops overflowing,
 // not when its thumb widens under the pointer. Whether a scrollbar takes room is a question of real rendering, so a
@@ -84,7 +84,7 @@ const build = await Bun.build({
   entrypoints: [entry],
   files: { [entry]: fixture },
   target: "browser",
-  conditions: ["browser"],
+  conditions: browserTestConditions,
   format: "iife",
 });
 if (!build.success) throw new AggregateError(build.logs, "Could not bundle the scrollbar fixture for the browser.");

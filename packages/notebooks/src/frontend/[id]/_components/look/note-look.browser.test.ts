@@ -7,7 +7,7 @@ import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { hoverInPlace, launchBrowser, settled } from "../../../../../../ui/test/browser";
+import { browserTestConditions, hoverInPlace, launchBrowser, settled } from "../../../../../../ui/test/browser";
 
 setDefaultTimeout(30_000);
 const ui = `${resolve(import.meta.dir, "../../../../../../ui")}/`;
@@ -21,7 +21,7 @@ const buildHarness = async () => {
     entrypoints: [resolve(import.meta.dir, "note-look.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "solid-note-look-test",

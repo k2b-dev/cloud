@@ -16,6 +16,7 @@ import type { Annotation, AnnotationProjection } from "../../../../lib/annotatio
 import { notebooksYjs } from "../../../../lib/yjs";
 import type NoteEditor from "../editor/NoteEditor";
 import "../detail/ssr-test-plugin";
+import { browserTestConditions } from "../../../../../../ui/test/browser";
 
 const { default: NotePreview } = await import("../editor/NotePreview");
 
@@ -249,7 +250,7 @@ export const startCommentsServer = async () => {
   const build = await Bun.build({
     entrypoints: [resolve(import.meta.dir, "comments.browser-harness.ts")],
     target: "browser",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     format: "iife",
     plugins: [
       {

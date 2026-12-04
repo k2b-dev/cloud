@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { hoverInPlace, launchBrowser, pageErrors, settled } from "../../test/browser";
+import { browserTestConditions, hoverInPlace, launchBrowser, pageErrors, settled } from "../../test/browser";
 import { renderParetoSvg } from "./core/pareto";
 import { renderTreemapSvg } from "./core/treemap";
 
@@ -41,7 +41,7 @@ for (const spec of cases)
     const build = await Bun.build({
       entrypoints: ["distribution-fixture"],
       target: "browser",
-      conditions: ["browser"],
+      conditions: browserTestConditions,
       format: "iife",
       plugins: [
         {

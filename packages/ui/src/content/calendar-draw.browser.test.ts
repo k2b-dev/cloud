@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { browserName, launchBrowser, settled } from "../../test/browser";
+import { browserName, browserTestConditions, launchBrowser, settled } from "../../test/browser";
 
 // Drawing a new entry on free time with the mouse, a finger, or the keyboard: the range it gives, the ghost while it
 // is drawn, and the quick create it opens are layout and input results, so a real engine renders the shipped
@@ -48,7 +48,7 @@ const build = await Bun.build({
   entrypoints: [entry],
   files: { [entry]: fixture },
   target: "browser",
-  conditions: ["browser"],
+  conditions: browserTestConditions,
   format: "iife",
 });
 if (!build.success) throw new AggregateError(build.logs, "Could not bundle the calendar draw fixture for the browser.");

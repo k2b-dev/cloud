@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { browserName, launchBrowser, settled } from "../../test/browser";
+import { browserName, browserTestConditions, launchBrowser, settled } from "../../test/browser";
 import { overflowFixture, testCalendarOverflow } from "./calendar-overflow.browser-suite";
 
 // A day with 30 entries that overlap many deep (the worst week and day of Spaces, W3): in the day and week views a
@@ -58,7 +58,7 @@ const build = await Bun.build({
   entrypoints: [entry],
   files: { [entry]: fixture },
   target: "browser",
-  conditions: ["browser"],
+  conditions: browserTestConditions,
   format: "iife",
 });
 if (!build.success) throw new AggregateError(build.logs, "Could not bundle the crowded calendar fixture.");

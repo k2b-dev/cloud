@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type axeCore from "axe-core";
 import type { Browser, Page } from "playwright";
-import { browserName, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { browserName, browserTestConditions, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 
 declare global {
   interface Window {
@@ -45,7 +45,7 @@ render(() => createComponent(Calendar, {
 `,
   },
   target: "browser",
-  conditions: ["browser"],
+  conditions: browserTestConditions,
   format: "iife",
 });
 if (!build.success) throw new AggregateError(build.logs, "Could not bundle the calendar accessibility fixture.");

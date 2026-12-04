@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser, BrowserContext, Page } from "playwright";
-import { launchBrowser, pageErrors } from "../../../../ui/test/browser";
+import { browserTestConditions, launchBrowser, pageErrors } from "../../../../ui/test/browser";
 import { type DraftEditableContent, type DraftRecoveryCopy, draftEditableContentInputSchema, type MailDraft } from "../../contracts";
 import type {} from "./MailComposerEditor.browser-harness";
 
@@ -14,7 +14,7 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [new URL("./MailComposerEditor.browser-harness.tsx", import.meta.url).pathname],
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "solid-composer-editor-test",

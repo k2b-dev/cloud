@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { AiConversation, AiStoredMessage } from "@k2b/cloud/ai";
 import type { Browser, Page, Route } from "playwright";
-import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { browserTestConditions, launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 import type { AssistantPlaceView } from "./assistant-place";
 
 // Gustav at a place in the side panel: the place bar, following the page (O1), the empty chat with starters, "Start
@@ -242,7 +242,7 @@ beforeAll(async () => {
     files: { [entry]: entrySource, [fakeLive]: fakeLiveSource },
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
     plugins: [
       {

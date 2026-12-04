@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describeV2Page } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Locator, Page } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../ui/test/browser";
+import { browserTestConditions, launchBrowser, launchHookMs, pageErrors, settled } from "../../../ui/test/browser";
 
 // The access dialog on v2: a person adds someone, changes a level, removes and undoes, switches General, saves in
 // order after confirming a removal, and leaves with staged changes only after confirming. Invented people only.
@@ -24,7 +24,7 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [resolve(import.meta.dir, "AccessDialogV2.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "solid-sharing-v2-test",

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { validateNetworkAllowlist } from "@k2b/cloud/services/settings/validation";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { launchBrowser, pageErrors } from "../../../../ui/test/browser";
+import { browserTestConditions, launchBrowser, pageErrors } from "../../../../ui/test/browser";
 
 // The settings dialog needs real layout for its phone and desktop states, so it runs in a browser with the shipped
 // stylesheets against a served settings API.
@@ -15,7 +15,7 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [new URL("./AdminNotebooksAppSettings.browser-harness.tsx", import.meta.url).pathname],
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "solid-notebooks-admin-settings-test",

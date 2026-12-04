@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Browser, Page } from "playwright";
-import { launchBrowser } from "../../../ui/test/browser";
+import { browserTestConditions, launchBrowser } from "../../../ui/test/browser";
 
 // Scrolling depends on real layout, so this runs the note editor's arrangement in a real browser.
 type Cursor = { clearBelow: number; clearAbove: number; bottomFade: number; topFade: number; scrollTop: number; maxScrollTop: number };
@@ -19,7 +19,7 @@ beforeAll(async () => {
   const build = await Bun.build({
     entrypoints: [new URL("./fade-scroll-margins.browser-harness.ts", import.meta.url).pathname],
     target: "browser",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     format: "iife",
   });
   if (!build.success) throw new AggregateError(build.logs, "Could not bundle the editor harness.");

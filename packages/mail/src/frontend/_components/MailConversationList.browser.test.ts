@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { appAccentStyle } from "@k2b/cloud/ssr/app-appearance";
 import { appColors } from "@k2b/cloud/ssr/app-color";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { launchBrowser, settled } from "../../../../ui/test/browser";
+import { browserTestConditions, launchBrowser, settled } from "../../../../ui/test/browser";
 import type { MailConversationPreview } from "../../contracts";
 import type { MailFolderView } from "../../service/messages";
 import type { MailListHarnessOptions } from "./MailConversationList.browser-harness";
@@ -20,7 +20,7 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [new URL("./MailConversationList.browser-harness.tsx", import.meta.url).pathname],
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "solid-mail-list-test",

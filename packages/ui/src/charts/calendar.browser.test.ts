@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { hoverInPlace, launchBrowser, pageErrors, settled } from "../../test/browser";
+import { browserTestConditions, hoverInPlace, launchBrowser, pageErrors, settled } from "../../test/browser";
 import { renderCalendarSvg } from "./core/calendar";
 
 // Resolve the CSS length in the SVG's query-container context, not in the host.
@@ -34,7 +34,7 @@ test("Calendar SSR, calm hover, keyboard, touch, scroll, theme and fixed host st
   const build = await Bun.build({
     entrypoints: ["calendar-fixture"],
     target: "browser",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     format: "iife",
     plugins: [
       {

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser } from "playwright";
-import { launchBrowser, settled } from "../../test/browser";
+import { browserTestConditions, launchBrowser, settled } from "../../test/browser";
 
 const ui = resolve(import.meta.dir, "../..");
 const entry = resolve(import.meta.dir, "slider-layout.fixture.ts");
@@ -30,7 +30,7 @@ beforeAll(async () => {
     files: { [entry]: fixture },
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
   });
   if (!build.success) throw new AggregateError(build.logs, "Could not build Slider layout fixture");
   script = await build.outputs[0]!.text();

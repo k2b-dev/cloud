@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, pageErrors, settled } from "../../test/browser";
+import { browserTestConditions, launchBrowser, pageErrors, settled } from "../../test/browser";
 import { measureV2Layout } from "../v2/testing";
 import { textEdge, typeRoles } from "../v2/tokens";
 
@@ -23,7 +23,7 @@ beforeAll(async () => {
     entrypoints: [resolve(import.meta.dir, "../../test/charts-in-v2.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "charts-in-v2-dom",

@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, pageErrors } from "../../../../../../ui/test/browser";
+import { browserTestConditions, launchBrowser, pageErrors } from "../../../../../../ui/test/browser";
 import { HANDBOOK_IDS } from "./graph.fixtures";
 
 const ui = `${resolve(import.meta.dir, "../../../../../../ui")}/`;
@@ -16,7 +16,7 @@ beforeAll(async () => {
   const build = await Bun.build({
     entrypoints: [resolve(import.meta.dir, "graph-workspace.browser-harness.tsx")],
     target: "browser",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     format: "esm",
     plugins: [
       {

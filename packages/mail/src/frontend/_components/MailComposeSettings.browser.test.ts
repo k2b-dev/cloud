@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { launchBrowser } from "../../../../ui/test/browser";
+import { browserTestConditions, launchBrowser } from "../../../../ui/test/browser";
 import type { ComposeSettingsHarnessOptions } from "./MailComposeSettings.browser-harness";
 
 // Whether the logo keeps its box while the image loads, and whether a state change moves the controls around it, is
@@ -15,7 +15,7 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [new URL("./MailComposeSettings.browser-harness.tsx", import.meta.url).pathname],
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "solid-compose-settings-test",

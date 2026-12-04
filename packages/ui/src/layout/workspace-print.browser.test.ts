@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser } from "playwright";
-import { launchBrowser } from "../../test/browser";
+import { browserTestConditions, launchBrowser } from "../../test/browser";
 
 const ui = resolve(import.meta.dir, "../..");
 let browser: Browser;
@@ -35,7 +35,7 @@ render(() => createComponent(AppWorkspace, {
     },
     target: "browser",
     // Solid's browser build: an SSR plugin that another test file registers must not change it.
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     format: "iife",
   });
   if (!build.success) throw new AggregateError(build.logs, "Workspace print fixture");

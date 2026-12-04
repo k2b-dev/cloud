@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { transformAsync } from "@babel/core";
 import typescript from "@babel/preset-typescript";
 import type { BunPlugin } from "bun";
-import { launchBrowser } from "../../../ui/test/browser";
+import { browserTestConditions, launchBrowser } from "../../../ui/test/browser";
 import { html, installCompactShellHarness, ipadPortrait, open, phone } from "./compact-shell.browser-harness";
 
 installCompactShellHarness(launchBrowser);
@@ -74,7 +74,7 @@ window.mountShell = () => {
     },
     plugins: [compile],
     target: "browser",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     format: "iife",
   });
   if (!bundle.success) throw new AggregateError(bundle.logs, "Could not compile the real shell islands");

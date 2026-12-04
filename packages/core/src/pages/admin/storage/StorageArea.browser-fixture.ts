@@ -14,6 +14,7 @@ import {
 } from "@k2b/cloud/contracts/storage-buckets";
 import tailwind from "bun-plugin-tailwind";
 import { Hono } from "hono";
+import { browserTestConditions } from "../../../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
 import { adminShellRuntime } from "../admin-v2.shell-fixture";
 import type { SettingFieldDef } from "../settings/_components/setting-field";
@@ -198,7 +199,7 @@ export async function storageAreaBrowserFixture(options: { port?: number } = {})
   const bundle = await Bun.build({
     entrypoints: [resolve(import.meta.dir, "StorageArea.browser-harness.tsx")],
     target: "browser",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     format: "iife",
     plugins: [
       {

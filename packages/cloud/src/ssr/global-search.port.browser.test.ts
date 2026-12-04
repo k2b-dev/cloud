@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Locator, Page } from "playwright";
 import { measureV2Layout } from "../../../ui/src/v2/testing";
-import { launchBrowser, settled, storedCookie } from "../../../ui/test/browser";
+import { browserTestConditions, launchBrowser, settled, storedCookie } from "../../../ui/test/browser";
 import type { SearchItem, SearchStreamLine } from "../api/search/schemas";
 import {
   bergerMails,
@@ -32,7 +32,7 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [resolve(import.meta.dir, "global-search.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "solid-global-search-test",

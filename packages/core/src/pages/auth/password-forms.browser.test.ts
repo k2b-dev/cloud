@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, settled } from "../../../../ui/test/browser";
+import { browserTestConditions, launchBrowser, settled } from "../../../../ui/test/browser";
 import { authMessages } from "./messages";
 
 // Setting a password on the sign-in page signs this browser in and ends every other sign-in.
@@ -38,7 +38,7 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [resolve(import.meta.dir, "password-forms.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "solid-password-forms-test",

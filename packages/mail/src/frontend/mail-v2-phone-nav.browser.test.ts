@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
 import { resolve } from "node:path";
 import type {} from "@k2b/cloud/ssr/workspace-navigation";
 import type { Browser } from "playwright";
-import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { browserTestConditions, launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 import { MAIL_V2_NOW } from "./mail-v2.browser-clock";
 import { mailV2Page, waitForMailV2 } from "./mail-v2-ready.test-fixture";
 
@@ -27,7 +27,7 @@ beforeAll(async () => {
     entrypoints: [resolve(import.meta.dir, "mail-v2-phone-menu.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "mail-v2-phone-menu",

@@ -9,7 +9,7 @@ import tailwind from "bun-plugin-tailwind";
 import { Hono } from "hono";
 import type { Browser, Frame, Page } from "playwright";
 import { stubConnections } from "../../../../scripts/fixtures/platform";
-import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { browserTestConditions, launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 import { plexPreloads } from "../../../ui/test/plex-preloads";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 
@@ -236,7 +236,7 @@ render(() => createComponent(Bridge, props), island);`;
     entrypoints: [entry],
     files: { [entry]: fixture },
     target: "browser",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     format: "iife",
     plugins: [
       {

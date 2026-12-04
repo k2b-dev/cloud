@@ -4,7 +4,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { browserTestConditions, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { resolveSolidDev } from "../../test/solid-test-plugin";
 import type {} from "../../test/v2-behavior/button-condition.demo";
 import { contractCss, demoBundle, openDemo } from "../../test/v2-behavior/harness";
 
@@ -27,29 +28,38 @@ test("a memo outside any owner before the mount fails the test", async () => {
   }
 }, 20_000);
 
-// The apps build their harnesses with `Bun.build` and a plugin of their own, without the development condition or the
-// guard; the browser test module gives every such browser bundle both.
-test("an app's own browser bundle, built with a plain Bun.build, fails the test on a memo outside any owner", async () => {
-  const built = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../test/ownerless-app.entry.ts")], target: "browser" });
-  if (!built.success) throw new AggregateError(built.logs, "the app entry did not build");
-  const script = await built.outputs[0]!.text();
-  // a size measurement keeps its production build and no guard
-  const measured = await Bun.build({
-    entrypoints: [resolve(import.meta.dir, "../../test/ownerless-app.entry.ts")],
-    target: "browser",
-    conditions: ["browser", "production"],
-  });
-  expect(await measured.outputs[0]!.text()).not.toContain("__k2OwnerlessGuard");
+// The apps build their harnesses with `Bun.build` and a plugin of their own. They pass `browserTestConditions`, and a
+// build that resolves Solid itself takes `resolveSolidDev`; the launcher puts the guard before the page's scripts.
+const entry = resolve(import.meta.dir, "../../test/ownerless-app.entry.ts");
+const ownerless = async (script: string) => {
   const page = await browser.newPage();
   const errors = pageErrors(page);
   try {
     await page.setContent("<!doctype html><html><body></body></html>");
     await page.addScriptTag({ content: script });
     await settled(page);
-    expect(errors.some((error) => error.includes("computations created outside a createRoot"))).toBe(true);
+    return errors.some((error) => error.includes("computations created outside a createRoot"));
   } finally {
     await page.close();
   }
+};
+const built = async (config: Omit<Bun.BuildConfig, "entrypoints">) => {
+  const result = await Bun.build({ entrypoints: [entry], target: "browser", ...config });
+  if (!result.success) throw new AggregateError(result.logs, "the app entry did not build");
+  return result.outputs[0]!.text();
+};
+
+test("an app's harness bundle with browserTestConditions fails the test on a memo outside any owner", async () => {
+  expect(await ownerless(await built({ conditions: browserTestConditions }))).toBe(true);
+}, 20_000);
+
+test("a build that resolves Solid itself through resolveSolidDev fails the test too", async () => {
+  const script = await built({ plugins: [{ name: "own-solid", setup: (build) => resolveSolidDev(build) }] });
+  expect(await ownerless(script)).toBe(true);
+}, 20_000);
+
+test("a size measurement's production build stays as it is: no development warning, no page error", async () => {
+  expect(await ownerless(await built({ conditions: ["browser", "production"] }))).toBe(false);
 }, 20_000);
 
 for (const presses of [1, 3])

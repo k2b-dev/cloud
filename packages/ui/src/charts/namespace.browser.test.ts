@@ -1,14 +1,14 @@
 import { expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
-import { launchBrowser, pageErrors, settled } from "../../test/browser";
+import { browserTestConditions, launchBrowser, pageErrors, settled } from "../../test/browser";
 import { chartFixtures } from "../../test/charts/fixtures";
 
 test("named charts preserve browser output and reactive data at desktop and phone widths", async () => {
   const build = await Bun.build({
     entrypoints: ["chart-namespace-fixture"],
     target: "browser",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     format: "iife",
     plugins: [
       {

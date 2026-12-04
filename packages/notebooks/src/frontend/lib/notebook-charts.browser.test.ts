@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, BrowserContextOptions, Locator, Page } from "playwright";
-import { browserName, launchBrowser } from "../../../../ui/test/browser";
+import { browserName, browserTestConditions, launchBrowser } from "../../../../ui/test/browser";
 import { renderNotebookBook } from "../../lib/book-renderer";
 
 const longTitle = "Umsatz und Kosten im Vergleich mit einem sehr langen Titel, der auf einem Telefon auf mehrere Zeilen umbricht";
@@ -77,7 +77,7 @@ beforeAll(async () => {
   const build = await Bun.build({
     entrypoints: [resolve(import.meta.dir, "notebook-charts.browser-harness.tsx")],
     target: "browser",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     format: "iife",
     plugins: [
       {

@@ -8,7 +8,8 @@ import { basename, join, resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { transform } from "../../../ssr/src/transform";
 import { transparentIslands } from "../../scripts/v2-island-css";
-import { launchBrowser, launchHookMs, pageErrors, settled, storedCookie } from "../../test/browser";
+import { browserTestConditions, launchBrowser, launchHookMs, pageErrors, settled, storedCookie } from "../../test/browser";
+import { resolveSolidDev } from "../../test/solid-test-plugin";
 import type {} from "../../test/v2-behavior/frame.entry";
 import type {} from "../../test/v2-behavior/frame-live.entry";
 import { demoBundle, serverMarkup } from "../../test/v2-behavior/harness";
@@ -51,7 +52,7 @@ const splitBuild = async (demo: string, marker: string): Promise<Split> => {
     entrypoints: [entry],
     outdir: directory,
     target: "browser",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     splitting: true,
     metafile: true,
     naming: { entry: "[name].js", chunk: "chunk-[hash].js" },
@@ -59,10 +60,7 @@ const splitBuild = async (demo: string, marker: string): Promise<Split> => {
       {
         name: "frame-split-solid",
         setup(build) {
-          build.onResolve({ filter: /^solid-js(?:\/(?:web|store))?$/ }, (args) => {
-            const module = args.path === "solid-js" ? "solid" : args.path.slice("solid-js/".length);
-            return { path: Bun.resolveSync(`${args.path}/dist/${module}.js`, import.meta.dir) };
-          });
+          resolveSolidDev(build);
           build.onLoad({ filter: /\.tsx$/ }, async ({ path }) => ({
             contents: await transform(await Bun.file(path).text(), path, "dom"),
             loader: "js",

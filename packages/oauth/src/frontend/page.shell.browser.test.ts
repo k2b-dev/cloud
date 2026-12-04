@@ -11,7 +11,7 @@ import { Hono } from "hono";
 import type { Browser } from "playwright";
 import { cloudShellSheets } from "../../../../scripts/fixtures/cloud-shell-sheets";
 import { stubRailSnapshot } from "../../../../tests/fixtures/rail-snapshot";
-import { launchBrowser, launchHookMs, settled } from "../../../ui/test/browser";
+import { browserTestConditions, launchBrowser, launchHookMs, settled } from "../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import { oauthService } from "../service";
 import {
@@ -127,7 +127,7 @@ const buildShellHarness = async (): Promise<string> => {
     entrypoints: [resolve(import.meta.dir, "_components/OAuthScreen.shell-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "solid-oauth-shell",

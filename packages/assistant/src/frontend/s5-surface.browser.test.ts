@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:
 import { mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { browserTestConditions, launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 import { FIXTURE_NOW } from "./code-overview.fixture";
 
 // Automationen als Code v5, section 7, with the shipped Assistant CSS: nothing runs wider than a phone, the data line
@@ -24,7 +24,7 @@ beforeAll(async () => {
     target: "browser",
     format: "esm",
     minify: true,
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
     plugins: [
       {

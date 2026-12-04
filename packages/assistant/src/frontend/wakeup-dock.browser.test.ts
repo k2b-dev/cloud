@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { AiWakeup } from "@k2b/cloud/ai";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { browserTestConditions, launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 
 // Gustav's alarms above the field (Gustav alarms v1, F1 A) are layout first: their row lies on the timeline's free end
 // like "Queued", alone or as a chip beside "Queued" and "Waiting for you", so it never moves the field or the
@@ -102,7 +102,7 @@ beforeAll(async () => {
     files: { [entry]: entrySource },
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
     plugins: [
       {

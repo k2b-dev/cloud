@@ -7,6 +7,7 @@ import tailwind from "bun-plugin-tailwind";
 import { Hono } from "hono";
 import { createComponent } from "solid-js";
 import { Dynamic, renderToString } from "solid-js/web";
+import { browserTestConditions } from "../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import type { CloudRuntime } from "../contracts/app";
 import {
@@ -100,7 +101,7 @@ export async function maintenanceNoticeBrowserFixture() {
   const bundle = await Bun.build({
     entrypoints: [resolve(import.meta.dir, "maintenance-notice.browser-harness.tsx")],
     target: "browser",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     format: "iife",
     plugins: [
       {

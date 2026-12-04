@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { hoverInPlace, launchBrowser, settled } from "../../test/browser";
+import { browserTestConditions, hoverInPlace, launchBrowser, settled } from "../../test/browser";
 
 const topLegendFixture = `
 import { createChartCursor } from "../src/content/chart-cursor";
@@ -34,7 +34,7 @@ beforeAll(async () => {
     entrypoints: [resolve(import.meta.dir, "../../test/chart-tooltips.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "chart-tooltips-dom",

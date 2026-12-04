@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { brotliDecompressSync } from "node:zlib";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { launchBrowser, pageErrors, settled } from "../../test/browser";
+import { browserTestConditions, launchBrowser, pageErrors, settled } from "../../test/browser";
 import { chartFixtures } from "../../test/charts/fixtures";
 import legacyDemoSvg from "../../test/charts/legacy-demo-svg.json";
 import { lineCompatibilitySpecs } from "../../test/charts/line-compatibility-specs";
@@ -23,7 +23,7 @@ const buildFixture = async (contents: string, hydratable = false) => {
   const build = await Bun.build({
     entrypoints: ["chart-parity-fixture"],
     target: "browser",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     format: "iife",
     plugins: [
       {

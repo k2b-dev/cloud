@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions } from "playwright";
-import { launchBrowser, settled } from "../../../../ui/test/browser";
+import { browserTestConditions, launchBrowser, settled } from "../../../../ui/test/browser";
 
 // Whether two choice labels fit beside each other in the small dialog, or have to stack, depends on real text
 // metrics, which only a real engine has.
@@ -14,7 +14,7 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [new URL("./MailDraftCollaborationDialog.browser-harness.tsx", import.meta.url).pathname],
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "solid-draft-collaboration-test",

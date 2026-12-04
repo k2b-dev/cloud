@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import type { CloudResourceRef } from "@k2b/cloud/contracts";
 import type { Server, ServerWebSocket } from "bun";
 import { z } from "zod";
-import { recordTestServer } from "../../../ui/test/browser";
+import { browserTestConditions, recordTestServer } from "../../../ui/test/browser";
 import {
   AddMembersSchema,
   type AttachmentView,
@@ -143,7 +143,7 @@ const buildHarness = async () => {
       splitting: true,
       outdir: outputDirectory,
       naming: { entry: "harness.js", chunk: "[name]-[hash].[ext]" },
-      conditions: ["browser"],
+      conditions: browserTestConditions,
       plugins: [
         {
           name: "solid-chat-workspace-test",

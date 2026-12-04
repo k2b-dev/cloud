@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { launchBrowser } from "../../../ui/test/browser";
+import { browserTestConditions, launchBrowser } from "../../../ui/test/browser";
 
 // Ellipsis, row height and hover stability need a real layout engine.
 const ui = new URL("../../../ui/", import.meta.url).pathname;
@@ -17,7 +17,7 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [new URL("./FileList.browser-harness.tsx", import.meta.url).pathname],
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "solid-file-list-test",

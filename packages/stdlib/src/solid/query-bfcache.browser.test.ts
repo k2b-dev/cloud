@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { browserName, launchBrowser, launchHookMs, pageErrors, waitInPage } from "../../../ui/test/browser";
+import { browserName, browserTestConditions, launchBrowser, launchHookMs, pageErrors, waitInPage } from "../../../ui/test/browser";
 import type {} from "../../test/query-bfcache.client";
 
 let browser: Awaited<ReturnType<typeof launchBrowser>> | undefined;
@@ -12,7 +12,7 @@ beforeAll(async () => {
   const build = await Bun.build({
     entrypoints: [new URL("../../test/query-bfcache.client.ts", import.meta.url).pathname],
     target: "browser",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
   });
   if (!build.success) throw new AggregateError(build.logs, "Query fixture build failed");
   const client = await build.outputs[0]!.text();

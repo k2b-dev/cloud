@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import type { AiConversation, AiOpenQuestions, AiStoredMessage } from "@k2b/cloud/ai";
 import { aiQuoteModelText } from "@k2b/cloud/ai/browser";
 import type { Browser, Page, Route } from "playwright";
-import { hoverInPlace, launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { browserTestConditions, hoverInPlace, launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 import { emptySidebarSnapshot } from "./AssistantChatSidebar.fixture";
 
 // Quoting in Gustav's chat: text selected in a finished answer or in the person's own message offers "Quote"; the passage
@@ -187,7 +187,7 @@ beforeAll(async () => {
     files: { [entry]: entrySource, [fakeLive]: fakeLiveSource },
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
     plugins: [
       {

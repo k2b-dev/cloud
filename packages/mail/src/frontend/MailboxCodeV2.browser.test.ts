@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../ui/test/browser";
+import { browserTestConditions, launchBrowser, launchHookMs, pageErrors, settled } from "../../../ui/test/browser";
 import { renderMailCodeShell } from "./mail-code-shell.browser-fixture";
 
 // The mailbox's Code page on v2 (mockup cloud-dev/m-mail-v2 v2, "06-code") at 1920, 1440, 1024 and 390 px: no part
@@ -27,7 +27,7 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [resolve(import.meta.dir, "MailboxCodeV2.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "solid-mail-code-v2-test",

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Browser } from "playwright";
-import { hoverInPlace, launchBrowser, pageErrors, settled } from "../../test/browser";
+import { browserTestConditions, hoverInPlace, launchBrowser, pageErrors, settled } from "../../test/browser";
 import { funnelListFixtures } from "../../test/chart-funnel-list-fixtures";
 import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
 import { renderBarChartSvg } from "../charts/core/bar-render";
@@ -21,7 +21,7 @@ beforeAll(async () => {
     entrypoints: [resolve(import.meta.dir, "../../test/chart-funnel-list.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "bars-dom",

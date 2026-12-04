@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser } from "playwright";
-import { launchBrowser } from "../../../ui/test/browser";
+import { browserTestConditions, launchBrowser } from "../../../ui/test/browser";
 import type {} from "./for-you-api.browser-harness";
 
 let browser: Browser;
@@ -31,7 +31,7 @@ beforeAll(async () => {
     entrypoints: [new URL("./for-you-api.browser-harness.ts", import.meta.url).pathname],
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
   });
   if (!bundle.success) throw new AggregateError(bundle.logs, "For you API harness build failed");
   const script = await bundle.outputs[0]!.text();

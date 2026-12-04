@@ -6,7 +6,7 @@ import { type PersonAvatar, robotAvatarFromSeed } from "@k2b/cloud/contracts/ava
 import { renderAvatarSvg } from "@k2b/cloud/shared";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, settled } from "../../../../ui/test/browser";
+import { browserTestConditions, launchBrowser, settled } from "../../../../ui/test/browser";
 import "../../../../ui/test/solid-ssr-preload";
 import { accountMessages } from "./messages";
 
@@ -49,7 +49,7 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [resolve(import.meta.dir, "ProfilePicture.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "solid-profile-picture-test",

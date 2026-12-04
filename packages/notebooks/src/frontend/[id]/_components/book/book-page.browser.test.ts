@@ -7,7 +7,7 @@ import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Locator, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { launchBrowser, pageErrors, settled } from "../../../../../../ui/test/browser";
+import { browserTestConditions, launchBrowser, pageErrors, settled } from "../../../../../../ui/test/browser";
 import { renderNotebookBook } from "../../../../lib/book-renderer";
 import { bookNavigationState } from "../sidebar/sidebar-tree.test-fixture";
 import "../detail/ssr-test-plugin";
@@ -245,7 +245,7 @@ beforeAll(async () => {
   const build = await Bun.build({
     entrypoints: [resolve(import.meta.dir, "book-page.browser-harness.ts")],
     target: "browser",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     format: "esm",
     plugins: [
       {

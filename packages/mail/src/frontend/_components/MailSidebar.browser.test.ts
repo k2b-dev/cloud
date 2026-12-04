@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
+import { browserTestConditions, launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
 import type { MailSidebarHarnessOptions } from "./MailSidebar.browser-harness";
 
 // The mailbox list's quiet rows: Hidden, and the Mailboxes menu with New mailbox and Deleted mailboxes. Set
@@ -18,7 +18,7 @@ const buildHarness = async (): Promise<string> => {
     entrypoints: [new URL("./MailSidebar.browser-harness.tsx", import.meta.url).pathname],
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "solid-mail-sidebar-test",

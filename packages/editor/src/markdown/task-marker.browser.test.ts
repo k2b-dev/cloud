@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Browser, Page } from "playwright";
-import { launchBrowser } from "../../../ui/test/browser";
+import { browserTestConditions, launchBrowser } from "../../../ui/test/browser";
 
 // A native checkbox paints its own corners and computes to a 0px radius, so only a real engine shows the difference.
 const ui = await Bun.file(new URL("../../../ui/dist/styles.css", import.meta.url)).text();
@@ -13,7 +13,7 @@ beforeAll(async () => {
   const build = await Bun.build({
     entrypoints: [new URL("./task-marker.browser-harness.ts", import.meta.url).pathname],
     target: "browser",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     format: "iife",
   });
   if (!build.success) throw new AggregateError(build.logs, "Could not bundle the editor harness.");

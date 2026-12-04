@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page, Route } from "playwright";
 import { receptionStylesheet, renderReceptionFrame } from "../../../../../tests/fixtures/reception-frame";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
+import { browserTestConditions, launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
 import { fixtureNow, publicHouse } from "./public-fixtures";
 
 // The approved visitor states in the real SSR reception frame, with real controls and fonts.
@@ -42,7 +42,7 @@ const buildHarness = async (): Promise<{ entry: string; scripts: Map<string, str
     // lazily-read Cloud contract unset when Grids read it through the barrel)
     format: "esm",
     splitting: true,
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "solid-grids-public-test",

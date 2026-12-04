@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
-import { browserName, launchBrowser } from "../../../../../../ui/test/browser";
+import { browserName, browserTestConditions, launchBrowser } from "../../../../../../ui/test/browser";
 import { bookNavigationState } from "../sidebar/sidebar-tree.test-fixture";
 import type { BookNavigatorProps } from "./BookNavigator.island";
 import { BOOK_SNAPSHOT_EVENT, type BookMetadata } from "./book-state";
@@ -23,7 +23,7 @@ beforeAll(async () => {
   const build = await Bun.build({
     entrypoints: [resolve(import.meta.dir, "book-edit-entry.browser-harness.tsx")],
     target: "browser",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     format: "iife",
     plugins: [
       {

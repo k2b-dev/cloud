@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type axeCore from "axe-core";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { browserName, launchBrowser } from "../../test/browser";
+import { browserName, browserTestConditions, launchBrowser } from "../../test/browser";
 import type { TimelineController } from "./Timeline";
 
 // Axis choice, lanes, scrolling, and the reading position are layout results, so a real engine renders the shipped
@@ -144,7 +144,7 @@ const build = await Bun.build({
   entrypoints: [entry],
   files: { [entry]: fixture },
   target: "browser",
-  conditions: ["browser"],
+  conditions: browserTestConditions,
   format: "iife",
 });
 if (!build.success) throw new AggregateError(build.logs, "Could not bundle the Timeline fixture for the browser.");

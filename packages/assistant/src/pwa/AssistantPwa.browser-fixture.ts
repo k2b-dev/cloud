@@ -4,6 +4,7 @@
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { browserTestConditions } from "../../../ui/test/browser";
 
 const ui = resolve(import.meta.dir, "../../../ui");
 const cloud = resolve(import.meta.dir, "../../../cloud");
@@ -38,7 +39,7 @@ export async function startAssistantPwaHarness(options: { port?: number; accent?
       entrypoints: [resolve(import.meta.dir, "AssistantPwa.browser-harness.tsx")],
       target: "browser",
       format: "esm",
-      conditions: ["browser"],
+      conditions: browserTestConditions,
       plugins: [
         {
           name: "solid-assistant-pwa-harness",

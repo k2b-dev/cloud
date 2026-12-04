@@ -7,7 +7,7 @@ import tailwind from "bun-plugin-tailwind";
 import type { Browser } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { launchBrowser, settled } from "../../../ui/test/browser";
+import { browserTestConditions, launchBrowser, settled } from "../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import type { AccessEntry } from "../contracts/shared";
 
@@ -65,7 +65,7 @@ const buildHarness = async () => {
     entrypoints: [resolve(import.meta.dir, "PermissionEditor.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "solid-permission-editor-test",

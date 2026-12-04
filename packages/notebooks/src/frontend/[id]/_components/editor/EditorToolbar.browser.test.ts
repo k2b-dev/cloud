@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { readFloatingBars } from "@k2b/ui/v2/testing";
 import { type Browser, type BrowserContextOptions, type Page, devices as playwrightDevices } from "playwright";
-import { browserName, hoverInPlace, launchBrowser, settled } from "../../../../../../ui/test/browser";
+import { browserName, browserTestConditions, hoverInPlace, launchBrowser, settled } from "../../../../../../ui/test/browser";
 
 const indentLabel = "Indent";
 const outdentLabel = "Outdent";
@@ -20,7 +20,7 @@ const buildHarness = async () => {
     entrypoints: [resolve(import.meta.dir, "EditorToolbar.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "solid-editor-toolbar-test",

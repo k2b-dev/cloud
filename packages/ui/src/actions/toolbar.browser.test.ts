@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, settled } from "../../test/browser";
+import { browserTestConditions, launchBrowser, settled } from "../../test/browser";
 import { expectCompactPills, measurePills, PILL_HEIGHT } from "../../test/pill";
 import type {} from "../../test/toolbar.browser-harness";
 
@@ -16,7 +16,7 @@ beforeAll(async () => {
     entrypoints: [resolve(import.meta.dir, "../../test/toolbar.browser-harness.tsx")],
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    conditions: browserTestConditions,
     plugins: [
       {
         name: "toolbar-dom",
