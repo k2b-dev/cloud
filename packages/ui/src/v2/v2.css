@@ -8089,7 +8089,7 @@
 }
 /* Notice deeds (approved Notebooks proposal A of 03.12.): up to four deeds on a line of their own under the words, on
    their edge, of one size (a small framed first, quiet text after it on its baseline), wrapping two to a line on a
-   phone; the band then has as much room above and below as at its side, and room before what follows. */
+   phone, side by side; the band then has as much room above and below as at its side, and room before what follows. */
 .k2-ui .k2-notice[data-deeds] {
   padding-block: var(--k2-edge);
   margin-bottom: 16px;
@@ -8135,11 +8135,12 @@
 .k2-ui .k2-notice[data-bare] > .k2-notice-deeds {
   grid-column: 1 / -1;
 }
-/* on a phone two to a line, in two columns, whatever the length of their names */
+/* on a phone two to a line, in two columns as wide as their deeds: the second stands one gap beside the first, as on
+   a wide screen, and two long names share the line, each as much as it needs */
 @media not all and (min-width: 768px) {
   .k2-ui .k2-notice > .k2-notice-deeds {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, max-content));
     justify-items: start;
     /* a deed of two lines makes its line taller; the deed beside it keeps its own height */
     align-items: start;
@@ -8553,8 +8554,31 @@
   }
 }
 
+/* A task for a wide screen only (`Pane wideOnly`, `Button wideOnly`), such as setting up a table: on the phone the column
+   shows one sentence in place of its content, under its head, and such a deed is not there. Server and phone draw the
+   same; only this stylesheet chooses, so nothing moves when the page comes alive. */
+/* the sentence stands beside the column, so the column keeps its own order (its last part, a centred start) */
+.k2-ui .k2-pane > .k2-wide-note {
+  display: none;
+}
+@media not all and (min-width: 768px) {
+  /* the whole column gives way, its loose words too */
+  .k2-ui .k2-pane[data-wide-only] > .k2-scroll {
+    display: none;
+  }
+  .k2-ui .k2-pane[data-wide-only] > .k2-wide-note {
+    display: block;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .k2-ui .k2-btn[data-wide-only] {
+    display: none;
+  }
+}
+
 /* A head that scrolls away (`Pane headScrolls`; mockup warenfluss/waren-app-grob v46, approved as a v2 pattern on
-   03.12.): the record's head stands first in the column and scrolls with it; its line (56 px, 44 on the phone) stands
+   03.12.): the record's head stands first in the column and scrolls with it; on a wide screen its line (56 px) stands
    over the pane's top, unseen and out of reach until no more of the head is in sight than the line covers
    (`data-head-rolled`, pane-head-scroll.ts), and then fades in, 140 ms, without moving anything; the head's tabs stick
    under the line.
@@ -8719,13 +8743,24 @@
 .k2-ui .k2-pane[data-wide-back] .k2-ohead-line-back {
   display: contents;
 }
+/* On the phone the head scrolls away whole, its tabs with it, and no line comes (Valentin 03.12.: "am Handy muss der
+   Header beim Scrollen einfach ganz wegscrollen"). A pane with a way back keeps it standing, and the way back carries
+   the head's deeds at its end as their symbols, from the first render on: the line's own copy of them (pane-head-scroll.ts
+   keeps it within reach there), while the head's own give way, so each deed is there once and nothing moves while the
+   head scrolls. Without a way back the deeds go with the head. */
 @media not all and (min-width: 768px) {
   .k2-ui .k2-pane[data-head-scrolls] {
     --k2-head-line: var(--k2-h-tabs);
-  }
-  /* on the phone the line takes the place of the way back: one bar, never two */
-  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) {
     --k2-head-stick: 0px;
+    /* the deeds at the way back's end: two symbols and "…" (pane-head-scroll.ts warns of more while developing) */
+    --k2-back-deeds: calc(3 * var(--k2-h-control) + 2 * 6px);
+  }
+  .k2-ui .k2-pane[data-head-scrolls] > .k2-scroll,
+  .k2-ui .k2-pane[data-head-scrolls] > .k2-scroll:has(> [data-slot="head"] > .k2-ohead-tabs) {
+    scroll-padding-top: 0;
+  }
+  .k2-ui .k2-ohead-tabs[data-sticks] {
+    position: static;
   }
   .k2-ui .k2-ohead:has(+ .k2-ohead-tabs[data-sticks]) {
     padding-bottom: 12px;
@@ -8734,21 +8769,65 @@
     padding-left: var(--k2-edge);
   }
   .k2-ui .k2-ohead-line {
-    gap: 4px;
-    padding-left: 4px;
-    box-shadow: inset 0 -1px var(--k2-line);
-  }
-  .k2-ui .k2-ohead-line > :is(.k2-av, .k2-mk, .k2-ohead-line-facts) {
     display: none;
   }
-  .k2-ui .k2-ohead-line-name {
-    max-width: none;
+  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line {
+    display: flex;
+    inset: 0 0 auto auto;
+    padding: 0 var(--k2-edge) 0 0;
+    background: none;
+    box-shadow: none;
+    visibility: visible;
+    opacity: 1;
+    pointer-events: none;
+    transition: none;
   }
-  .k2-ui .k2-ohead-line-back {
-    display: contents;
+  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > :is(.k2-ohead-line-back, .k2-av, .k2-mk, .k2-ohead-line-name, .k2-ohead-line-facts) {
+    display: none;
   }
-  /* one way back: the line's close × gives way to its way back, as the head's does */
+  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end {
+    pointer-events: auto;
+  }
+  /* at the way back's end every deed is a symbol without a frame, as the "…" beside it: one look for one role */
+  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end .k2-btn {
+    background: transparent;
+  }
+  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end .k2-btn:not(:focus-visible) {
+    border-color: transparent;
+  }
+  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end .k2-btn:not([aria-pressed="true"]) {
+    color: var(--k2-muted);
+  }
+  /* and square, as an icon button: its words stay its name, a menu's chevron goes, so two deeds and "…" fit the room */
+  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end .k2-btn:has(> .k2-icon:first-child) {
+    width: var(--k2-h-control);
+    padding: 0;
+  }
+  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end .k2-btn:has(> .k2-icon:first-child) > .k2-icon:not(:first-child) {
+    display: none;
+  }
+  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead > .k2-ohead-top > .k2-ohead-end {
+    display: none;
+  }
+  /* the way back's name ends before the deeds */
+  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end) > .k2-pane-back {
+    padding-right: calc(var(--k2-edge) + var(--k2-back-deeds));
+  }
+  /* a column's fade (a mask) cuts what it covers to the column's box, and Chromium cuts a scroll-driven one there even
+     with "no-clip": it would take the deeds away that stand above the column, at the way back's end */
+  .k2-ui .k2-split > .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  /* one way back: the close × among the deeds gives way to it, as the head's does */
   .k2-ui .k2-pane:has(> .k2-pane-back) .k2-ohead-line-end > [data-closes] {
+    display: none;
+  }
+}
+/* A record's fact for a wide screen only (`RecordFact.wideOnly`), as a deed (`Button wideOnly` above): on the phone it is
+   not there, where the app keeps it elsewhere, such as in its "…". */
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-ohead-fact[data-wide-only] {
     display: none;
   }
 }
@@ -10675,6 +10754,199 @@
   border-color: var(--k2-danger-line);
 }
 
+/* ProgressTray: work that runs on while the person goes on (an upload), as a floating card at the end of its pane: the
+   surface with its edge and the float shadow of the floating bars, concentric (14 px: the 32 px buttons in its corner
+   with 6 px around them, the radius of a card), at the bottom right on a wide screen. While entries are chosen it stands
+   above the SelectionBar (22 + 44 + 8 px), never on it; on the phone across the pane, above the floating main action
+   or the SelectionBar. It floats over the list and moves nothing in it. */
+.k2-ui .k2-pane:has(> .k2-scroll > .k2-tray) {
+  position: relative;
+}
+.k2-ui .k2-tray {
+  /* the room of a floating layer under it, with the gap between them */
+  --k2-tray-under: 0px;
+  position: absolute;
+  z-index: 3;
+  right: 16px;
+  bottom: calc(22px + var(--k2-tray-under));
+  width: min(380px, calc(100% - 32px));
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  max-height: min(420px, calc(100% - 44px));
+  border-radius: var(--k2-r-card);
+  background: var(--k2-surface);
+  color: var(--k2-text);
+  box-shadow: 0 0 0 1px var(--k2-line), var(--k2-float);
+  overflow: hidden;
+  font: var(--k2-t-row);
+}
+.k2-ui :is(.k2-scroll:has(> .k2-selbar[data-on]), .k2-scroll:has(> .k2-unsaved)) > .k2-tray {
+  --k2-tray-under: calc(44px + 8px);
+}
+.k2-ui .k2-tray-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+  padding: 6px 6px 6px 14px;
+  min-height: 56px;
+  box-sizing: border-box;
+}
+.k2-ui .k2-tray-words {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.k2-ui :is(.k2-tray-title, .k2-tray-summary, .k2-tray-name, .k2-tray-detail, .k2-tray-left) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.k2-ui .k2-tray-title {
+  font-weight: 600;
+}
+.k2-ui :is(.k2-tray-summary, .k2-tray-detail, .k2-tray-left) {
+  font: var(--k2-t-meta);
+  color: var(--k2-muted);
+}
+.k2-ui .k2-tray-meter {
+  flex: none;
+  height: 3px;
+  background: var(--k2-line);
+}
+/* how far the work is (0 to 1, set by the tray on the line itself): the line grows from the start, by transform */
+.k2-ui .k2-tray-meter > span {
+  --k2-tray-done: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--k2-app, var(--k2-blue));
+  transform: scaleX(var(--k2-tray-done));
+  transform-origin: left;
+  transition: transform 0.2s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .k2-ui .k2-tray-meter > span {
+    transition: none;
+  }
+}
+/* the list scrolls inside the card without a scroll bar of its own, as a pane's column does: its rows reach both
+   edges of the card */
+.k2-ui .k2-tray-rows {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.k2-ui .k2-tray-rows::-webkit-scrollbar {
+  display: none;
+}
+.k2-ui .k2-tray-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  padding: 0 14px;
+  border-bottom: var(--k2-hairline-subtle);
+}
+.k2-ui .k2-tray-row > .k2-mk {
+  flex: none;
+}
+/* the name takes the row; a quiet note keeps its words at the end. A failed row says its reason in a line of its own
+   under the name (two lines before "…"), and "Erneut" stays beside the name's line. */
+.k2-ui .k2-tray-name {
+  flex: 1;
+}
+.k2-ui .k2-tray-detail {
+  flex: none;
+}
+.k2-ui .k2-tray-row[data-state="failed"] {
+  height: auto;
+  min-height: 40px;
+  align-items: flex-start;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  box-sizing: border-box;
+}
+.k2-ui .k2-tray-row[data-state="failed"] > :is(.k2-mk, .k2-btn) {
+  margin-top: 0;
+}
+.k2-ui .k2-tray-text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.k2-ui .k2-tray-error {
+  font: var(--k2-t-meta);
+  color: var(--k2-bad);
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.k2-ui .k2-tray-row > .k2-btn {
+  flex: none;
+  height: auto;
+  padding: 0;
+}
+.k2-ui .k2-tray-row[data-state="done"] > .k2-icon {
+  color: var(--k2-ok);
+}
+.k2-ui .k2-tray-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+  min-height: 40px;
+  padding: 0 14px;
+}
+.k2-ui .k2-tray-left {
+  flex: 1;
+}
+@media not all and (min-width: 768px) {
+  /* across the pane, 12 px from its edges, on the stack of the floating layers (the bar, the floating main action; see
+     `--k2-stack-bar`), so it stands above both, never on one; and above an open on-screen keyboard (`--keyboard-inset`,
+     which the tray writes from the visible part of the window). The keyboard covers the bar and the action, so the
+     stack under the tray is the higher of the two, not their sum. Its height is what the pane leaves above that stack,
+     less the room of the toasts above it (their height, which their region writes as `--k2-stack-toasts`, and 8 + 16
+     px around them; 72 px at least, for one toast that comes), so the toasts stay in sight, and less what of the pane
+     stands above the part of the window on screen (`--k2-tray-panned`, while iOS pans the page down to a field, which
+     the tray writes). However little is left,
+     its head and line (56 + 3 px) stay whole: the list gives way first, then the foot, and then the head alone may
+     cover the pane above it. */
+  .k2-ui .k2-tray {
+    --k2-tray-bottom: calc(
+      16px +
+        max(var(--k2-stack-bar, 0px) + var(--k2-stack-fab, 0px) + env(safe-area-inset-bottom, 0px), var(--keyboard-inset, 0px))
+    );
+    left: 12px;
+    right: 12px;
+    width: auto;
+    bottom: var(--k2-tray-bottom);
+    max-height: max(
+      56px + 3px,
+      min(
+        360px,
+        calc(100% - var(--k2-tray-bottom) - var(--k2-tray-panned, 0px) - max(72px, var(--k2-stack-toasts, 0px) + 24px))
+      )
+    );
+  }
+  .k2-ui .k2-tray-foot {
+    flex: 0 0.001 40px;
+    min-height: 0;
+    overflow: hidden;
+  }
+}
+
 /* the main action floats on the phone only (K12) */
 .k2-ui .k2-fab {
   display: none;
@@ -10963,6 +11235,16 @@
   }
   .k2-ui .k2-ws-main:has(> .k2-split > .k2-pane[data-detail]) > [data-slot="top"] {
     display: none;
+  }
+  /* ... and while a detail is the page, its own column scrolls again, as without a top: its way back stays, and its
+     head scrolls away with that column (`Pane headScrolls` watches it) */
+  .k2-ui .k2-ws-main:has(> .k2-slot:where([data-slot="top"])):has(> .k2-split > .k2-pane[data-detail]) {
+    overflow: hidden;
+  }
+  .k2-ui .k2-ws-main:has(> .k2-slot:where([data-slot="top"])):has(> .k2-split > .k2-pane[data-detail]) > .k2-split {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden auto;
   }
   .k2-ui .k2-split > .k2-seam {
     width: auto;
@@ -11413,6 +11695,26 @@
     box-shadow: var(--k2-float);
     z-index: 4;
   }
+  /* The floating layers at the bottom of a phone's page stand on each other in one order, from the bottom up: a bar of
+     a pane (the UnsavedBar, or the SelectionBar, which the floating main action gives way to), the floating main
+     action, then the toasts; each 8 px above the layer under it, never on its controls. The room each layer takes is
+     a variable of the workspace (`--k2-stack-bar`, `--k2-stack-fab`), so a layer that floats there reads the one
+     stack and stands where it belongs. A bar stands above the safe area; `--k2-stack-edge` carries it to what stands
+     on the bar. */
+  .k2-ui .k2-ws:has(.k2-scroll > .k2-unsaved) {
+    --k2-stack-bar: calc(44px + 8px);
+    --k2-stack-edge: env(safe-area-inset-bottom, 0px);
+  }
+  .k2-ui .k2-ws:has(.k2-selbar[data-on]) {
+    --k2-stack-bar: calc(56px + 8px);
+    --k2-stack-edge: env(safe-area-inset-bottom, 0px);
+  }
+  .k2-ui .k2-ws:has(> .k2-fab):not(:has(.k2-selbar[data-on])) {
+    --k2-stack-fab: calc(48px + 8px);
+  }
+  .k2-ui .k2-ws > .k2-fab {
+    bottom: calc(16px + var(--k2-stack-bar, 0px) + var(--k2-stack-edge, 0px));
+  }
   /* the page leaves room under its end for the floating main action (16 + 48 + 16 px), so the last row stays readable
      when scrolled to the end: the outermost pane of a workspace with that action ends in a spacer, and so does the
      last pane of a split that stands in its place that the phone shows (the empty place of a detail is not there) */
@@ -11422,9 +11724,24 @@
     flex: none;
     height: 80px;
   }
-  /* a toast stands where the floating main action leaves room (16 + 48 + 8 px), never on it */
+  /* a toast stands on the stack of the floating layers (above, and a ProgressTray, which writes its height as
+     `--k2-stack-tray`), never on one of them, and at least where the floating main action leaves room (16 + 48 + 8
+     px): a sheet's foot and the deeds at the bottom of a page stay free. An open keyboard covers the bar and the
+     action, so only what of them stands above it counts. However high the stack, the toasts stay within the part of
+     the window on screen (`--visual-viewport-height`, which core writes on the region with the keyboard's inset; iOS
+     may pan the page down to a field, so its top is not the window's), 8 px below its top (their height is
+     `--k2-stack-toasts`), and may then cover the tray. */
   .k2-ui .k2-toasts {
-    --k2-toasts-bottom: 72px;
+    --k2-toasts-bottom: min(
+      max(
+        72px,
+        calc(16px + max(0px, var(--k2-stack-bar, 0px) + var(--k2-stack-fab, 0px) - var(--keyboard-inset, 0px)) + var(--k2-stack-tray, 0px))
+      ),
+      calc(
+        var(--visual-viewport-height, calc(100dvh - var(--keyboard-inset, 0px))) - env(safe-area-inset-bottom, 0px) -
+          var(--k2-stack-toasts, 0px) - 8px
+      )
+    );
   }
   .k2-ui .k2-notice {
     grid-template-columns: 16px minmax(0, 1fr);

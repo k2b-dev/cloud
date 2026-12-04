@@ -1,5 +1,5 @@
 import { Composer } from "@k2b/editor/composer";
-import { Button, Icon, Menu, type MenuEntry, Text } from "@k2b/ui/v2";
+import { Button, Icon, Menu, type MenuEntry, phoneQuery, Text } from "@k2b/ui/v2";
 import { createEffect, createSignal, onCleanup, onMount, Show, untrack } from "solid-js";
 import type { MailReplyFrameChoice, MailReplyFrameParts } from "../mail-reply-frame";
 import type { MailV2Text } from "./mail-v2-messages";
@@ -23,7 +23,7 @@ export function MailReplyFrameV2(props: {
   // On the phone the head has no room to spare: "Groß schreiben" gives way to "More", as the reader's head buttons do.
   const [phone, setPhone] = createSignal(false);
   onMount(() => {
-    const media = window.matchMedia("(max-width: 767px)");
+    const media = window.matchMedia(phoneQuery);
     const update = () => setPhone(media.matches);
     update();
     media.addEventListener("change", update);

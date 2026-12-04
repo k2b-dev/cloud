@@ -8,14 +8,16 @@ import {
   SEQUENCES_KEEP,
   searchDdl,
   searchExpr,
+  storedColumns,
   tableDdl,
   tableIndexes,
   tableTriggers,
 } from "./ddl";
 import { formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, scaleOf, stored, type Table } from "./model";
-import { parseSchema } from "./schema";
+import { checkSchemaGrowth, checkTypeChangeCapacity, parseSchema } from "./schema";
 import { type BaseStore, GridsDbError, type Statement } from "./store";
+import { beginTableLifetime } from "./table-lifetimes";
 
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
 const NOW = "(SELECT now FROM grids_context WHERE id = 1)";
@@ -38,6 +40,8 @@ export type SchemaPreview = {
   destructive: boolean;
   /** Finalised records whose values the change would touch: the change cannot be made. */
   blocked: { table: string; field?: string; finalised: number }[];
+  /** Tables must keep their trash until it has been restored or explicitly purged. */
+  trashed: { table: string; records: number }[];
   /** A text field that becomes a number: how many values convert, and the first that do not. */
   conversions: {
     table: string;
@@ -106,6 +110,7 @@ const conversion = (field: string, to: Extract<Field, { type: "integer" | "decim
  */
 export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Plan {
   const next = parseSchema({ ...requested, version: current.version + 1 });
+  checkSchemaGrowth(next, current);
   const before = new Map(current.tables.map((t) => [t.name, t]));
   const after = new Map(next.tables.map((t) => [t.name, t]));
   const steps: SchemaStep[] = [];
@@ -129,6 +134,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
     destructive = true;
     if (old.fields.some((f) => f.type === "refsum")) ddl.push({ sql: `DROP TABLE ${q(`grids_sums_${name}`)}` });
     ddl.push(
+      { sql: `UPDATE grids_table_lifetimes SET last_audit_id = ${AUDIT_ID} - 1 WHERE name = ? AND last_audit_id IS NULL`, params: [name] },
       { sql: `DROP TABLE ${q(name)}` },
       // The table's running numbers go with it. Finalised records block the removal above, so these numbers name
       // nothing issued; the guard against deleting them steps aside for this one statement of the change.
@@ -145,7 +151,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
     if (!old) {
       steps.push({ kind: "add_table", table: name });
       structural.add(name);
-      ddl.push({ sql: tableDdl(t) });
+      ddl.push(beginTableLifetime(name, AUDIT_ID), { sql: tableDdl(t) });
       const refsums = t.fields.filter((f) => f.type === "refsum");
       if (refsums.length)
         ddl.push({
@@ -157,6 +163,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
     const was = fieldsOf(old);
     const is = fieldsOf(t);
     const T = q(name);
+    let columns = storedColumns(old).length;
     for (const [fname, f] of was) {
       if (is.has(fname)) continue;
       if (f.type === "reference") throw new GridsDbError(`removing the reference field ${fname} is not available yet`, "schema");
@@ -165,7 +172,10 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
       touches.push({ table: name, field: fname });
       destructive = true;
       if (f.type === "refsum") ddl.push(...dropSideColumn(old, t, fname));
-      else if (stored(old, f)) ddl.push({ sql: `ALTER TABLE ${T} DROP COLUMN ${q(fname)}` });
+      else if (stored(old, f)) {
+        ddl.push({ sql: `ALTER TABLE ${T} DROP COLUMN ${q(fname)}` });
+        columns--;
+      }
     }
     for (const [fname, f] of is) {
       const prev = was.get(fname);
@@ -174,6 +184,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
         structural.add(name);
         if (f.type === "refsum") ddl.push(...addSideColumn(old, t, f));
         else if (stored(t, f)) {
+          columns++;
           ddl.push({ sql: `ALTER TABLE ${T} ADD COLUMN ${columnDef(f, t)}` });
           if (computed(t, f)) {
             touches.push({ table: name, field: fname });
@@ -183,6 +194,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
         continue;
       }
       if (prev.type !== f.type) {
+        checkTypeChangeCapacity(old, columns);
         if (prev.type !== "text" || (f.type !== "integer" && f.type !== "decimal"))
           throw new GridsDbError(`changing ${fname} from ${prev.type} to ${f.type} is not available yet`, "schema");
         if (prev.unique) throw new GridsDbError(`${fname} is unique; it cannot change its type`, "schema");
@@ -235,7 +247,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
     if (!sameShape(old.rules, t.rules)) steps.push({ kind: "edit_rules", table: name });
     if (!sameShape({ ...old, fields: [], rules: {} }, { ...t, fields: [], rules: {} }) || !sameShape([...was.keys()], [...is.keys()]))
       steps.push({ kind: "edit_table", table: name });
-    recheck.push(t);
+    if (!sameShape(old.fields, t.fields) || !sameShape(old.rules, t.rules)) recheck.push(t);
   }
 
   // Generated objects: drop what differs or goes, create what differs or comes.
@@ -361,6 +373,12 @@ const violationSql = (t: Table, draft = false) => {
 export async function previewSchema(base: GridsBase, requested: BaseSchema): Promise<SchemaPreview> {
   const plan = planSchemaChange(base.schema, requested);
   const blocked: SchemaPreview["blocked"] = [];
+  const trashed: SchemaPreview["trashed"] = [];
+  for (const step of plan.steps)
+    if (step.kind === "remove_table") {
+      const [row] = await read(base, "SELECT count(*) AS n FROM grids_trash WHERE table_name = ?", [step.table]);
+      if (Number(row!.n)) trashed.push({ table: step.table, records: Number(row!.n) });
+    }
   for (const { touch, sql } of finalisedTouches(base.schema, plan)) {
     const [row] = await read(base, `SELECT ${sql} AS n`);
     if ((row!.n as number) > 0) blocked.push({ ...touch, finalised: row!.n as number });
@@ -417,7 +435,16 @@ export async function previewSchema(base: GridsBase, requested: BaseSchema): Pro
       }
     }
   }
-  return { version: plan.next.version, steps: plan.steps, destructive: plan.destructive, blocked, conversions, violations, duplicates };
+  return {
+    version: plan.next.version,
+    steps: plan.steps,
+    destructive: plan.destructive,
+    blocked,
+    trashed,
+    conversions,
+    violations,
+    duplicates,
+  };
 }
 
 /**
@@ -439,6 +466,8 @@ export async function applySchema(
   base.schema = current;
   const plan = planSchemaChange(base.schema, requested);
   const preview = await previewSchema(base, requested);
+  if (preview.trashed.length)
+    throw new GridsDbError("Restore or permanently delete this table's trashed records before removing it.", "trash_schema");
   if (preview.blocked.length) throw new GridsDbError("finalised records hold values this change would touch", "blocked");
   if (!opts.clearFailing && preview.conversions.some((c) => c.failingCount > 0))
     throw new GridsDbError("values cannot be converted", "conversion");

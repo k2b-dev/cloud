@@ -14,6 +14,10 @@ export const recordsMessages = i18n.define({
       state: "State",
       stateDraft: "Not finalised",
       stateFinal: "Finalised",
+      // a reversal names the original it cancels, a cancelled original the reversal (mockup v19, part 1)
+      reversalOf: "Reversal of",
+      reversed: "Reversed",
+      reversedBy: ({ number }: { number: string }) => `by ${number}`,
       without: ({ field }: { field: string }) => `Without ${field}`,
       // filters and order
       contains: "contains",
@@ -45,7 +49,8 @@ export const recordsMessages = i18n.define({
       // deleting
       deleteRecord: "Delete",
       deleteQuestion: ({ name }: { name: string }) => `Delete ${name}?`,
-      deleteDetail: "This cannot be undone.",
+      deleteDetail:
+        "It goes to the trash and can be restored until an administrator removes it. History keeps the previous values until they are erased separately after the retention period, hold checks and administrator confirmation.",
       deleted: ({ name }: { name: string }) => `${name} deleted`,
       deleteFailed: "The record could not be deleted",
       changedBeforeDelete: "Not deleted: someone changed it meanwhile",
@@ -88,6 +93,7 @@ export const recordsMessages = i18n.define({
       changedMeanwhile: "Someone changed this record meanwhile. Reload the page to see their change.",
       schemaChanged: "The table's fields changed meanwhile. Reload the page and try again.",
       lockedWords: "The record is finalised and can no longer be changed.",
+      finalDeleteRefused: "Finalised records cannot be deleted. Create a reversal or counter-entry instead.",
       restoring: "The base is being restored right now. Try again in a moment.",
       needsWrite: "Changing records needs Write on the base.",
       saveFailed: "The record could not be saved. Try again.",
@@ -132,6 +138,9 @@ export const recordsMessages = i18n.define({
       state: "Zustand",
       stateDraft: "Nicht finalisiert",
       stateFinal: "Finalisiert",
+      reversalOf: "Storno zu",
+      reversed: "Storniert",
+      reversedBy: ({ number }: { number: string }) => `durch ${number}`,
       without: ({ field }: { field: string }) => `Ohne ${field}`,
       contains: "enthält",
       created: "Angelegt",
@@ -160,7 +169,8 @@ export const recordsMessages = i18n.define({
       retry: "Erneut versuchen",
       deleteRecord: "Löschen",
       deleteQuestion: ({ name }: { name: string }) => `${name} löschen?`,
-      deleteDetail: "Das lässt sich nicht rückgängig machen.",
+      deleteDetail:
+        "Der Datensatz kommt in den Papierkorb und lässt sich zurückholen, bis ein Administrator ihn daraus entfernt. Die Historie behält frühere Werte bis zur gesonderten Löschung nach Fristablauf, Sperrprüfung und Admin-Bestätigung.",
       deleted: ({ name }: { name: string }) => `${name} gelöscht`,
       deleteFailed: "Der Datensatz konnte nicht gelöscht werden",
       changedBeforeDelete: "Nicht gelöscht: inzwischen von jemandem geändert",
@@ -203,6 +213,7 @@ export const recordsMessages = i18n.define({
       changedMeanwhile: "Jemand hat diesen Datensatz inzwischen geändert. Lade die Seite neu, um die Änderung zu sehen.",
       schemaChanged: "Die Felder der Tabelle haben sich inzwischen geändert. Lade die Seite neu und versuche es noch einmal.",
       lockedWords: "Der Datensatz ist finalisiert und lässt sich nicht mehr ändern.",
+      finalDeleteRefused: "Finalisierte Datensätze lassen sich nicht löschen. Erstelle stattdessen einen Storno oder eine Gegenbuchung.",
       restoring: "Die Base wird gerade wiederhergestellt. Versuche es gleich noch einmal.",
       needsWrite: "Datensätze ändern braucht Bearbeiten-Rechte auf der Base.",
       saveFailed: "Der Datensatz konnte nicht gespeichert werden. Versuche es noch einmal.",

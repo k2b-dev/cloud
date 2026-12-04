@@ -147,6 +147,32 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
           description: "Einen grids.v2_base ref lesen: Name und eigene Berechtigung.",
           input: { id: "ID der Base." },
         },
+        "v2.records.list": {
+          title: "Grids-v2-Datensätze auflisten",
+          description:
+            "Eine Seite der Datensätze einer Grids-v2-Tabelle mit allen Feldern lesen, die neuesten zuerst, sofern nicht sortiert; höchstens 50 je Aufruf. matching zählt alle Datensätze, die die Suche findet: mit offset weiterlesen.",
+          input: {
+            table: "Name der Tabelle in der Base, wie ihre Adresse ihn hat.",
+            search: "In den durchsuchbaren Feldern der Tabelle suchen.",
+            sort: "Reihenfolge der Datensätze; ohne sie die neuesten zuerst.",
+            "sort.field": "Name des Felds, nach dem sortiert wird.",
+            "sort.direction": "asc aufsteigend, desc absteigend.",
+            limit: "Datensätze auf dieser Seite, 1 bis 50.",
+            offset: "Zu überspringende Datensätze: offset der vorigen Seite plus ihre Zeilen.",
+          },
+        },
+        "v2.record.read": {
+          title: "Grids-v2-Datensatz lesen",
+          description:
+            "Einen Datensatz einer Grids-v2-Tabelle mit allen Feldern lesen, mit seiner Revision für eine Änderung und den Namen der Personen, die er nennt.",
+          input: { table: "Name der Tabelle in der Base, wie ihre Adresse ihn hat.", record: "ID des Datensatzes." },
+        },
+        "v2.record.next-number": {
+          title: "Nächste Grids-v2-Nummer ansehen",
+          description:
+            "Die Nummer lesen, die das nächste Finalisieren der Tabelle vergibt, ohne sie zu reservieren; als expectNumber an v2.record.finalize übergeben. Braucht Schreibrecht.",
+          input: { table: "Name der Tabelle in der Base, wie ihre Adresse ihn hat." },
+        },
         "v2_base.managers": {
           title: "Verwaltende ermitteln",
           description: "Eine begrenzte Seite von Personen mit aktuellen Verwaltungsrechten ermitteln.",
@@ -268,6 +294,40 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
         },
       },
       actions: {
+        "v2.record.create": {
+          title: "Grids-v2-Datensatz anlegen",
+          description:
+            "Einen Datensatz in einer Grids-v2-Tabelle mit Werten nach Feldnamen anlegen; die Regeln der Tabelle prüfen sie. Gibt ID und Revision zurück. Den Idempotenzschlüssel nur wiederverwenden, um dieselbe Anlage zu wiederholen.",
+          input: {
+            table: "Name der Tabelle in der Base, wie ihre Adresse ihn hat.",
+            values: "Feldwerte nach Feldnamen; nur die genannten Felder ändern sich. Die Regeln der Tabelle prüfen sie.",
+          },
+        },
+        "v2.record.update": {
+          title: "Grids-v2-Datensatz ändern",
+          description:
+            "Die genannten Felder eines Datensatzes bei der Revision aus v2.record.read ändern; ein seitdem geänderter Datensatz wird abgelehnt (RECORD_CHANGED): neu lesen. Ein finalisierter Datensatz ändert sich nicht mehr.",
+          input: {
+            table: "Name der Tabelle in der Base, wie ihre Adresse ihn hat.",
+            record: "ID des Datensatzes.",
+            revision:
+              "Revision des Datensatzes, von der die Änderung ausgeht, aus v2.record.read; ein seitdem geänderter Datensatz wird abgelehnt.",
+            values: "Feldwerte nach Feldnamen; nur die genannten Felder ändern sich. Die Regeln der Tabelle prüfen sie.",
+          },
+        },
+        "v2.record.finalize": {
+          title: "Grids-v2-Datensatz finalisieren",
+          description:
+            "Einen Entwurf bei seiner Revision finalisieren: Er erhält die nächste Nummer der Tabelle und wird endgültig gesperrt; eine Korrektur ist danach ein Storno. expectNumber aus v2.record.next-number übergeben. Fragt immer nach.",
+          input: {
+            table: "Name der Tabelle in der Base, wie ihre Adresse ihn hat.",
+            record: "ID des Datensatzes.",
+            revision:
+              "Revision des Datensatzes, von der die Änderung ausgeht, aus v2.record.read; ein seitdem geänderter Datensatz wird abgelehnt.",
+            values: "Feldwerte, die sich im selben Schritt ändern; das Finalisieren prüft sie mit dem Rest.",
+            expectNumber: "Die Nummer aus v2.record.next-number; abgelehnt, wenn der Datensatz eine andere erhielte.",
+          },
+        },
         "record.atomic": {
           title: "Datensätze atomar ändern",
           description:

@@ -281,7 +281,9 @@ suite("JMAP account scan", () => {
     expect(await startScan(), "start: committed").toMatchObject({ status: "committed", stats: { folders: 6, memberships: 0 } });
     const started = await state();
     expect(started, "start: checkpoint from the start reads").toEqual({
-      version: 2,
+      version: 4,
+      foldersRepairedAt: null,
+      foldersRepairCount: 0,
       emailState: "Email:1",
       mailboxState: "Mailbox:1",
       scan: {

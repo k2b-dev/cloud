@@ -3,8 +3,8 @@ import { usePopover } from "./behavior/overlays";
 import { Icon } from "./marks";
 import { EntryFace, edgeRoom, type MenuPanel, type MenuPanelEntryProps } from "./menu";
 import { useOverlayMessages } from "./overlay-messages";
-import { usePhone } from "./overlays";
 import { PageLayer } from "./page-layer";
+import { usePhone } from "./phone";
 
 // A menu entry that opens a panel (a calendar) as its next step. It lives here, not in `menu.tsx`, so a menu without a
 // panel loads none of its code: the app brings it with `menuPanel`.

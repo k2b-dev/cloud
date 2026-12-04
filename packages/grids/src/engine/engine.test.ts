@@ -8,17 +8,21 @@ import { recipeSuite } from "./recipe.suite";
 import { rulesSuite } from "./rules.suite";
 import { schemaChangeSuite } from "./schema-change.suite";
 import { sumsSuite } from "./sums.suite";
+import { tableLifetimesSuite } from "./table-lifetimes.suite";
+import { trashSuite } from "./trash.suite";
 import { writePathsSuite } from "./write-paths.suite";
 
 // The engine against SQLite in process; engine.integration.test.ts runs the same suites against rsql.
 const host = new MemoryHost();
 rulesSuite(host);
 sumsSuite(host);
+tableLifetimesSuite(host);
 propertySuite(host);
 recipeSuite(host);
 automationSuite(host);
 integritySuite(host);
 filesSuite(host);
+trashSuite(host);
 schemaChangeSuite(host);
 pageSuite(host);
 writePathsSuite(host);

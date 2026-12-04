@@ -32,7 +32,7 @@ import { MarkCheck } from "./controls";
 import { HeadScrollsContext } from "./head-scrolls";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./marks";
-import { BarFold, Menu, type MenuEntry, type MenuItem } from "./menu";
+import { BarFold, FabMenu, Menu, type MenuEntry, type MenuItem } from "./menu";
 import { noMemo } from "./no-memo";
 import { useOverlayMessages } from "./overlay-messages";
 import { createPaneFloat, PaneFloatContext } from "./pane-float";
@@ -229,7 +229,10 @@ export type WorkspaceProps = {
    * the page, and while a detail is the page it gives way, as the list does.
    */
   top?: JSX.Element;
-  /** The main action; on the phone it floats at the bottom right. `onClick` needs the Workspace in an island. */
+  /**
+   * The main action; on the phone it floats at the bottom right. With `items` it opens them as its menu there, as its
+   * twin in the sidebar or the head does. `onClick` and `items` need the Workspace in an island.
+   */
   primary?: Action;
   /**
    * A detail opens beside the columns at times (a reader beside a list), and keeps at least this width (`true`:
@@ -544,23 +547,35 @@ export const Workspace = (incoming: WorkspaceProps) => {
       </Show>
       <Show when={props.primary}>
         {(action) => (
-          // a disabled link is an anchor without an address, as in `Button`
-          <Dynamic
-            component={action().disabled && action().href !== undefined ? "a" : linkOr(action().href, "button")}
-            type={action().href !== undefined ? undefined : "button"}
-            class="k2-btn k2-fab"
-            data-variant="primary"
-            href={noMemo(() => (action().disabled ? undefined : action().href))}
-            onNavigate={noMemo(() => (action().href !== undefined && !action().disabled ? action().onNavigate : undefined))}
-            disabled={noMemo(() => (action().href === undefined ? action().disabled : undefined))}
-            aria-disabled={action().href !== undefined && action().disabled ? "true" : undefined}
-            onClick={() => {
-              if (!action().disabled) action().onClick?.();
-            }}
+          <Show
+            when={action().items}
+            fallback={
+              // a disabled link is an anchor without an address, as in `Button`
+              <Dynamic
+                component={action().disabled && action().href !== undefined ? "a" : linkOr(action().href, "button")}
+                type={action().href !== undefined ? undefined : "button"}
+                class="k2-btn k2-fab"
+                data-variant="primary"
+                href={noMemo(() => (action().disabled ? undefined : action().href))}
+                onNavigate={noMemo(() => (action().href !== undefined && !action().disabled ? action().onNavigate : undefined))}
+                disabled={noMemo(() => (action().href === undefined ? action().disabled : undefined))}
+                aria-disabled={action().href !== undefined && action().disabled ? "true" : undefined}
+                onClick={() => {
+                  if (!action().disabled) action().onClick?.();
+                }}
+              >
+                <Show when={action().icon}>{(name) => <Icon name={name()} />}</Show>
+                {action().label}
+              </Dynamic>
+            }
           >
-            <Show when={action().icon}>{(name) => <Icon name={name()} />}</Show>
-            {action().label}
-          </Dynamic>
+            {/* further choices, such as what "Neu" makes: the floating button opens them as its menu, a sheet on the phone */}
+            {(items) => (
+              <FabMenu icon={action().icon} disabled={action().disabled} items={items()}>
+                {action().label}
+              </FabMenu>
+            )}
+          </Show>
         )}
       </Show>
       {/* the page's one live region: `announce` says its news here, also from another island */}
@@ -668,10 +683,12 @@ export type PaneProps = {
   /**
    * The head scrolls away with the column: for a record's page whose `RecordHead` (the pane's `head`) is tall, with its
    * facts. The full head stands first in the column and scrolls like the rest; once no more of it is in sight than its
-   * line, that line fades in over the pane's top (56 px; 44 px on the phone, in the place of the way back): its sign,
-   * its name (whole: the facts give way first), its facts as far as they fit beside it (from the
-   * first) and the same deeds. The head's `tabs`
-   * stick under the line. Nothing changes its height, so nothing moves while it scrolls. The server draws the full head
+   * line, that line fades in over the pane's top (56 px): its sign, its name (whole: the facts give way first; no sign
+   * of a problem or a note beside it), its facts as far as they fit beside it (from the first) and the same deeds. The
+   * head's `tabs` stick under the line. On the phone the head scrolls away whole, its tabs with it, and no line comes:
+   * the way back (`back`) stays and carries the head's deeds at its end, room for two and "…" (`Button wideOnly` leaves one
+   * out there); without a way back the deeds go with the head.
+   * Nothing changes its height, so nothing moves while it scrolls. The server draws the full head
    * and the line unseen and out of reach; while it shows, its deeds are there to press and to reach with the Tab key,
    * and what repeats the head is hidden from assistive technology. A fact repeats in the line only with a text or a
    * number as its value. Not for a pane whose content scrolls itself (a large table), and not in a phone's sheet
@@ -718,6 +735,13 @@ export type PaneProps = {
    * line and no box of its own, and it is CSS alone, so the server's first render already stands there.
    */
   center?: boolean;
+  /**
+   * A task for a wide screen only, such as setting up a table, which is done on a computer: on the phone the column
+   * shows this one sentence (`Empty` with a screen's sign) in place of its content, under its head and its way back.
+   * Server and phone draw the same; the stylesheet chooses, so nothing moves when the page comes alive. Its head stays
+   * above the column (`headScrolls` does not apply), so the phone keeps it while the column gives way.
+   */
+  wideOnly?: string;
   /**
    * This column is what the page prints, such as the open conversation of a reader: on paper the column alone at its
    * full length, with its head's title and its content, and without the page around it or its controls (buttons,
@@ -832,7 +856,8 @@ export const Pane = (incoming: PaneProps) => {
       </PaneFloatContext.Provider>
     );
   });
-  const rolls = () => scrolling() && Boolean(head());
+  // a task for a wide screen keeps its head above the column: on the phone the column gives way to its sentence
+  const rolls = () => scrolling() && Boolean(head()) && !props.wideOnly;
   // The head and its status, above the column or, for a head that scrolls away, first in it. A head with a toolbar in
   // its bar is one block; any other status keeps its own place under the head (the bar that told the block takes it
   // back when it goes).
@@ -916,6 +941,7 @@ export const Pane = (incoming: PaneProps) => {
       data-side={props.side ? "" : undefined}
       data-wide-back={props.wideBack && props.back ? "" : undefined}
       data-center={props.center ? "" : undefined}
+      data-wide-only={props.wideOnly ? "" : undefined}
       data-head-scrolls={rolls() ? "" : undefined}
       data-print-region={props.print ? "" : undefined}
       style={custom({
@@ -952,6 +978,14 @@ export const Pane = (incoming: PaneProps) => {
         <Show when={rolls()}>{slots()}</Show>
         {content()}
       </div>
+      {/* beside the column, not in it: the column's own order (its last part, a centred start) stays as it is */}
+      <Show when={props.wideOnly}>
+        {(sentence) => (
+          <div class="k2-wide-note">
+            <Empty icon="device-desktop" text={sentence()} />
+          </div>
+        )}
+      </Show>
     </section>
   );
 };

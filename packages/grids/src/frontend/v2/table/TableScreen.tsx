@@ -149,17 +149,14 @@ export default function TableScreen(props: TableScreenProps) {
             }
             end={
               <>
-                {/* a table is set up on a computer: on the phone its settings are not offered (k2b-ui gap: see DesktopOnly.port.tsx) */}
-                <Canvas label={t().configureTable}>
-                  <span class="gv-desk-deed">
-                    <Button
-                      variant="ghost"
-                      icon="settings"
-                      label={t().configureTable}
-                      href={v2Paths.config(props.base.id, props.table.id)}
-                    />
-                  </span>
-                </Canvas>
+                {/* a table is set up on a computer: on the phone its settings are not offered */}
+                <Button
+                  variant="ghost"
+                  icon="settings"
+                  label={t().configureTable}
+                  href={v2Paths.config(props.base.id, props.table.id)}
+                  wideOnly
+                />
                 <Show when={props.table.canWrite}>
                   <Button variant="primary" icon="plus" href={newRecord()} floats>
                     {props.table.recordName}
@@ -280,6 +277,7 @@ export default function TableScreen(props: TableScreenProps) {
                 rows={rows()}
                 sample={first().rows}
                 groups={first().groups}
+                reversals={Object.assign({}, ...pages().map((page) => page.reversals))}
                 grouped={state().group === undefined ? undefined : nameOf(state().group!)}
                 sorted={nameOf(state().sort.field)}
                 descending={state().sort.direction === "desc"}

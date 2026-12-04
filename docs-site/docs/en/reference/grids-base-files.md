@@ -55,7 +55,7 @@ the upload bytes and calls these methods on its open `GridsBase`:
 - `sweepStagedFiles(actor, { olderThan, maxBytes, limit? })` removes a batch of expired,
   unpublished upload hashes and their blocks, returning the removed hash count.
 - `collectUnusedFiles(actor, { olderThan, maxBytes, after?, limit? })` examines one page of published
-  hashes and removes only unlocked files with no record or retained audit
+  hashes and removes only unlocked files with no active record, trash record or retained audit
   reference whose creation and latest claim both precede the cutoff.
   It returns `{ after, removed }`; continue with `after` until null.
   Both maintenance methods default to 100 hashes and allow at most 1,000.
@@ -63,7 +63,8 @@ the upload bytes and calls these methods on its open `GridsBase`:
   next file exceeding the budget throws `FileMaintenanceBudgetError` with code
   `file_budget`, `requiredBytes` and `details.bytes`, without deleting it. Both
   byte fields name the required maintenance budget. A maintenance service
-  can retry that page with the required bytes, capped by its base storage budget.
+  can retry that page with the required bytes. These bytes are already stored;
+  a quota setting for newly created bases must not cap their cleanup.
   Each complete hash is removed
   atomically, and the budget applies across all selected hashes in that turn.
 
@@ -75,7 +76,7 @@ this context with direct storage writes.
 The engine exports `FILE_CHUNK` from `engine/files.ts`: 393,216 bytes.
 It also exports `FILE_STAGING_IDLE_MS`, the 48-hour inactivity window for
 unfinished uploads. The Grids scheduler derives its cutoff from this constant;
-upload services use the same constant when enforcing a staging lifetime.
+upload services must use the same constant when enforcing a staging lifetime.
 Hex encoding fits one chunk inside the 1 MiB RSQL request and 4 MiB response
 limits. All blocks except the last are full. An empty file has one empty
 block. A partial upload can leave blocks without a published header; those
@@ -84,8 +85,11 @@ protects published files in the same transaction. The upload service coordinates
 cancellation and cleanup for its hash. The service chooses `olderThan` from its
 upload lifetime and excludes active uploads; the engine does not choose a timeout.
 Published headers leave the staged-upload age index. Collection uses keyset pages,
-an indexed audit-reference catalog and per-field record indexes. References in
-retained audit images keep their files, including after fields or tables disappear;
+an indexed audit-reference catalog and per-field record indexes. Trash
+snapshots have their own indexed reference catalog, independent of audit images;
+restore and purge remove only that snapshot's derived references. Import and
+preview upgrades rebuild these references from the retained snapshots. References
+in retained audit images keep their files, including after fields or tables disappear;
 these contents belong to audit-image retention, not unused-file collection.
 Publication and deduplicated claims reserve a service-defined interval before
 the first record save. Choose `olderThan` to preserve this interval; a claim is

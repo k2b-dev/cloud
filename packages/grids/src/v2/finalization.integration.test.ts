@@ -133,7 +133,21 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
     await applySchema(
       engine,
       { id: "account:fixture" },
-      { version: 1, tables: [entries, { name: "notes", label: "Notizen", fields: [{ name: "title", type: "text" }], rules: {} }] },
+      {
+        version: 1,
+        tables: [
+          entries,
+          {
+            name: "notes",
+            label: "Notizen",
+            fields: [
+              { name: "title", type: "text" },
+              { name: "body", type: "longtext" },
+            ],
+            rules: {},
+          },
+        ],
+      },
       { expectVersion: made.schemaVersion, backupName: "v2" },
     );
     for (const [principal, permission] of [
@@ -177,11 +191,11 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
     const final = must(await update({ document: one })).record;
     expect(final).toMatchObject({ state: "final", number: "N-0001", document: one, revision: 1 });
     expect(must(await nextRecordNumber(id, "entries", manager)).number).toBe("N-0002");
-    for (const result of [
-      await updateRecord(id, "entries", record, { revision: 1, values: { title: "changed" } }, manager),
-      await deleteRecord(id, "entries", record, { revision: 1 }, manager),
-    ])
-      expect(!result.ok && result.error.code).toBe("LOCKED");
+    const locked = await updateRecord(id, "entries", record, { revision: 1, values: { title: "changed" } }, manager);
+    expect(!locked.ok && locked.error.code).toBe("LOCKED");
+    const deleted = await deleteRecord(id, "entries", record, { revision: 1 }, manager);
+    expect(!deleted.ok && deleted.error.code).toBe("FINAL_RECORD");
+    expect(!deleted.ok && deleted.error.message).toContain("reversal");
     expect(must(await recordHistory(id, "entries", record, {}, manager)).entries).toHaveLength(2);
   });
 
@@ -270,6 +284,19 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
     expect(must(await getRecord(id, "entries", record, manager)).record.number).toBe("N-0001");
   });
 
+  finalTest("Read can retrieve history snapshots larger than 512 KiB, oldest and newest first", async () => {
+    const id = await base();
+    const body = "x".repeat(540 * 1024);
+    const row = must(await createRecord(id, "notes", { title: "Large note", body }, manager)).record;
+    const record = idOf(row);
+    const first = must(await recordHistory(id, "notes", record, { limit: 1 }, reader));
+    expect(first.entries[0]!.after?.body).toBe(body);
+    must(await updateRecord(id, "notes", record, { revision: 0, values: { body: "short" } }, manager));
+    const last = must(await recordHistory(id, "notes", record, { order: "newest", limit: 1 }, reader));
+    expect(last.entries[0]!.before?.body).toBe(body);
+    expect(last.entries[0]!.after?.body).toBe("short");
+  });
+
   finalTest("history uses an exclusive bounded cursor, remains after deletion and resolves a page of names once", async () => {
     const id = await base();
     const row = must(await createRecord(id, "notes", { title: "First" }, manager)).record;
@@ -284,7 +311,8 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
     const last = must(await recordHistory(id, "notes", record, { after: first.next!, limit: 2 }, reader));
     expect(last.entries.map((entry) => entry.op)).toEqual(["delete"]);
     expect(last.next).toBeNull();
-    expect(last.entries[0]!.after).toBeNull();
+    expect(last.entries[0]!.action).toBe("trash");
+    expect(last.entries[0]!.after?._trash).toBeDefined();
     expect(status(await recordHistory(id, "notes", record, { limit: 1001 }, reader))).toBe(400);
     expect(status(await recordHistory(id, "notes", record, {}, outsider))).toBe(404);
     expect(status(await nextRecordNumber(id, "entries", reader))).toBe(403);
@@ -387,6 +415,19 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
     expect(z.object({ record: z.object({ finalised_by: z.string() }) }).parse(await issued.json()).record.finalised_by).toBe(
       `service_account:${accountId}`,
     );
+    const refusedDelete = await call(id, "DELETE", `${path}?revision=1`);
+    expect(refusedDelete.status).toBe(409);
+    expect(z.object({ code: z.string() }).parse(await refusedDelete.json()).code).toBe("FINAL_RECORD");
+    const other = must(await createRecord(id, "entries", values, manager)).record;
+    expect((await call(id, "DELETE", `/${idOf(other)}?revision=0`)).status).toBe(200);
+    const deletedHistory = await call(id, "GET", `/${idOf(other)}/history`, undefined, readToken);
+    expect(deletedHistory.status).toBe(200);
+    expect(
+      z
+        .object({ entries: z.array(z.object({ action: z.string().optional() })) })
+        .parse(await deletedHistory.json())
+        .entries.at(-1)?.action,
+    ).toBe("trash");
     expect((await call(id, "GET", `${path}/history?limit=1`, undefined, readToken)).status).toBe(200);
     expect((await call(id, "GET", `${path}/history?limit=1001`)).status).toBe(400);
     const changed = await call(id, "POST", `${path}/reversal`, { revision: 0 });

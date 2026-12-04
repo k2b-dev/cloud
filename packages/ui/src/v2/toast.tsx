@@ -1,9 +1,10 @@
-import { onCleanup, Show } from "solid-js";
+import { onCleanup, onMount, Show } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { type ToasterParts, type ToastKind, useToaster } from "./behavior/toast";
 import { Icon } from "./marks";
 import { type OverlayMessages, useOverlayMessages } from "./overlay-messages";
 import { hostKey, pageToaster } from "./toast-host";
+import { measureToasts } from "./tray-stack";
 
 export type ToastOptions = {
   /** Takes the deed back: the toast offers "Undo" and runs this when pressed. */
@@ -67,6 +68,11 @@ const linkOf = (href: string | undefined) => (href === undefined ? undefined : {
 /** The toasts of one owner at the bottom in the middle, newest on top, at most three; nothing moves when one comes. */
 const ToastRegion = (props: { parts: ToasterParts; host?: (element: HTMLElement) => void }) => {
   const { Region, Toast, Title, Action } = props.parts;
+  let region: HTMLElement | undefined;
+  // its height is room the phone's tray leaves above itself (tray-stack.ts)
+  onMount(() => {
+    if (region) onCleanup(measureToasts(region));
+  });
   return (
     <Region
       class="k2-toasts"
@@ -75,6 +81,7 @@ const ToastRegion = (props: { parts: ToasterParts; host?: (element: HTMLElement)
       ref={(element: HTMLElement) => {
         props.host?.(element);
         openWhileShowing(element);
+        region = element;
       }}
       side="bottom"
       align="center"

@@ -2,7 +2,7 @@ import type { Page as Tab } from "playwright";
 import { GridsBase, type Row } from "../../../engine/base";
 import { MemoryHost } from "../../../engine/memory-store";
 import type { BaseSchema, TableRules } from "../../../engine/model";
-import { type PageQuery, tablePage } from "../../../engine/page";
+import { type PageQuery, tablePage, tableTitles } from "../../../engine/page";
 import { applySchema, previewSchema } from "../../../engine/schema-change";
 import { GridsDbError } from "../../../engine/store";
 import { checkFileRefs, fileOfRecord, readUpload, storeFile, type UploadClaims } from "../../../v2/files";
@@ -188,14 +188,18 @@ export async function werkstattEngine(
   const ids = new Map<string, number>();
   for (const invoice of [...INVOICES].reverse()) {
     now = `${invoice.date}T09:00:00.000Z`;
-    const id = await engine.insert(anna, "rechnungen", {
-      kunde: customers.get(invoice.customer.id)!,
-      datum: invoice.date,
-      zustaendig: ["account:anna"],
-      positionen: LINES[invoice.id] ?? [
-        { bezeichnung: "Werkstattleistung", menge: 1_000, einzelpreis: invoice.net * 100, ust_satz: 1_900 },
-      ],
-    });
+    // a reversal is made from its original, as the record page makes it (mockup: 00211 cancels 00209)
+    const original = invoice.state === "reversal" ? ids.get(`re-${invoice.link}`) : undefined;
+    const id = original
+      ? await engine.reverse(anna, "rechnungen", original, { datum: invoice.date })
+      : await engine.insert(anna, "rechnungen", {
+          kunde: customers.get(invoice.customer.id)!,
+          datum: invoice.date,
+          zustaendig: ["account:anna"],
+          positionen: LINES[invoice.id] ?? [
+            { bezeichnung: "Werkstattleistung", menge: 1_000, einzelpreis: invoice.net * 100, ust_satz: 1_900 },
+          ],
+        });
     ids.set(invoice.id, id);
     if (invoice.state === "draft" || invoice.gross === undefined) continue;
     const net = Number((await engine.get("rechnungen", id))!.netto);
@@ -332,6 +336,10 @@ async function answer(
       return { status: 200, json: { ...page, people } };
     }
     if (method === "GET" && record === "next-number") return { status: 200, json: { number: await engine.nextNumber(table) } };
+    if (method === "GET" && record === "titles") {
+      const query = { search: search.get("search") ?? undefined, limit: search.has("limit") ? Number(search.get("limit")) : undefined };
+      return { status: 200, json: { items: await tableTitles(engine, table, query) } };
+    }
     const revision = Number((body as { revision?: number })?.revision ?? search.get("revision"));
     if (method === "POST" && deed === "reversal") {
       const id = await engine.reverse(writer, table, Number(record), values, { expectRevision: revision });
