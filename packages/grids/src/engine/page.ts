@@ -307,8 +307,8 @@ export type ListProduct = { list: string; column: string; factors: [string, stri
  * One statement for all of them, none for a table without such a column. The products are rows of one JSON argument, not
  * arguments of a call, and one `CASE` with a branch per list picks each product's list column: no call and no compound
  * select grows with the schema. Every product takes its first fitting rows: the records' order is their key, so the
- * search stops at the `count`-th fitting row and reads all rows of the page only for a product without examples. The
- * answer holds at most `count` pairs per product.
+ * search stops at the `count`-th fitting row and reads all rows of the page only for a product with fewer than `count`
+ * examples. The answer holds at most `count` pairs per product.
  */
 export async function listProducts(base: GridsBase, table: string, count: number): Promise<ListProduct[]> {
   const t = base.schema.tables.find((x) => x.name === table) ?? refuse(`unknown table ${table}`);
