@@ -16,6 +16,7 @@ import type { TileRecord } from "../tiles/tiles-model";
 import { viewsApi } from "./api";
 import { viewMessages } from "./messages";
 import ViewBar from "./ViewBar";
+import { viewAddress } from "./view-address";
 import { kindIcon, type ViewKind, type ViewSummary } from "./view-kind";
 import type { V2Display } from "./view-model";
 import { entryOf, legendOf, movedValues, type RecordsContext, tileOf } from "./view-records";
@@ -49,7 +50,6 @@ export type ViewScreenProps = {
   };
 };
 
-const ART: Record<ViewKind, string> = { table: "tabelle", tiles: "kacheln", calendar: "kalender" };
 /** Entries one week shows at most, loaded in steps of one request: the bound of a week's picture. */
 export const WEEK_MAX = 2000;
 /** Entries one request of a week reads, as the server's first one. */
@@ -87,14 +87,8 @@ export default function ViewScreen(props: ViewScreenProps) {
    * The address of a state of this view: it names the view and holds the whole state (`stand=eigen`), so a reload,
    * back and forward show the same, also with every filter removed; `art` stays while the view shows another kind.
    */
-  const address = (next: TableListState, extra: Record<string, string> = {}, kind: ViewKind = props.kind) => {
-    const params = list().serialize({ ...next, ...(props.view ? { view: props.view } : {}) });
-    if (props.view) params.set("stand", "eigen");
-    if (kind !== savedKind()) params.set("art", ART[kind]);
-    for (const [name, value] of Object.entries(extra)) params.set(name, value);
-    const text = params.toString();
-    return text ? `${tablePath}?${text}` : tablePath;
-  };
+  const address = (next: TableListState, extra: Record<string, string> = {}, kind: ViewKind = props.kind) =>
+    viewAddress(list(), next, { path: tablePath, view: props.view, savedKind: savedKind(), kind, extra });
   const viewHref = (id: string) => (id ? `${tablePath}?view=${id}` : tablePath);
   const kindHref = (kind: ViewKind) => address(state(), {}, kind);
 

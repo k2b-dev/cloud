@@ -77,7 +77,10 @@ export async function resolveView<E extends AuthContext>(c: Context<E>): Promise
   const locale = getLocale(c);
   const { views, display } = await readTableViews(engine.data, table);
   const params = new URL(c.req.url).searchParams;
-  const view = views.find((entry) => entry.id === params.get("view")) ?? views[0] ?? null;
+  // a view the address names must be one of this table's; only an address that names none opens the first
+  const named = params.get("view");
+  const view = named ? views.find((entry) => entry.id === named) : (views[0] ?? null);
+  if (view === undefined) return ssr.error(c, 404);
   const asked = KIND_OF_ART[params.get("art") ?? ""];
   // a calendar needs a begin; without one the view shows as a table
   const wanted = asked ?? view?.kind ?? "table";

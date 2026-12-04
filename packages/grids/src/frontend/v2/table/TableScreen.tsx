@@ -11,7 +11,8 @@ import { RecordsApiError, recordsApi } from "../records-api";
 import { recordsMessages } from "../records-messages";
 import KindSwitch from "../views/KindSwitch";
 import { viewMessages } from "../views/messages";
-import { kindIcon, type ViewSummary } from "../views/view-kind";
+import { viewAddress } from "../views/view-address";
+import { kindIcon, type ViewKind, type ViewSummary } from "../views/view-kind";
 import { nameOf, pageQueryOf, type TableListState, tableQuery } from "./query";
 import RecordsTable from "./RecordsTable.port";
 
@@ -86,10 +87,11 @@ export default function TableScreen(props: TableScreenProps) {
   });
   const number = (value: number) => value.toLocaleString(locale());
   const tablePath = v2Paths.table(props.base.id, props.table.id);
-  const href = (next: TableListState) => {
-    const text = listQuery().serialize(next).toString();
-    return text ? `${tablePath}?${text}` : tablePath;
-  };
+  // the kind the open saved view was made with; the table shows it as a table while the address says `art=tabelle`
+  const savedKind = (): ViewKind => props.views?.tabs.find((view) => view.id === props.views?.open)?.kind ?? "table";
+  /** Every link of the page keeps the open view, its own state (`stand=eigen`) and the kind it shows. */
+  const href = (next: TableListState, kind: ViewKind = "table") =>
+    viewAddress(listQuery(), next, { path: tablePath, view: props.views?.open, savedKind: savedKind(), kind });
   // "Zurücksetzen" returns to the open view's own query, and keeps naming the view
   const base = (): TableListState =>
     props.views?.open
@@ -241,11 +243,7 @@ export default function TableScreen(props: TableScreenProps) {
                     kind="table"
                     // tiles always, a calendar once the table chose a begin (Darstellung)
                     unavailable={props.views ? (props.views.calendar ? [] : ["calendar"]) : ["tiles", "calendar"]}
-                    href={(kind) =>
-                      kind === "table"
-                        ? href(state())
-                        : `${href(state())}${href(state()).includes("?") ? "&" : "?"}art=${kind === "tiles" ? "kacheln" : "kalender"}`
-                    }
+                    href={(kind) => href(state(), kind)}
                     labels={{ group: k().kindGroup, table: k().kindTable, tiles: k().kindTiles, calendar: k().kindCalendar }}
                   />
                 </Canvas>
