@@ -858,6 +858,13 @@ the status row (K1 holds for a one-line title).
 In a column it is a block with the text edge; in a bar or row it runs
 inline. Emphasis is a weight, never a size.
 
+`Hit` marks a search's hit inside words, such as the matching letters of
+a row's title and line: `<Row lines={[<>Holz<Hit>werk</Hit> Brandt</>,
+…]} />`. A quiet tint of the app's colour behind it; ink, weight and place
+stay, so rows with their hits marked stand exactly as without. The app
+knows where its hits are and wraps each one (recipe `conversations`,
+state `searched`). Never use it for emphasis or a state.
+
 ### Prose
 
 Reading text (14/22, measure 720): `markdown` (rendered safely: no images,

@@ -470,6 +470,22 @@
   text-decoration-color: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 60%, var(--k2-surface));
   text-underline-offset: 3px;
 }
+/* Hit: a search's hit inside words, a quiet tint of the app's colour behind it; ink, weight and place stay, so marking
+   the hits of a list moves nothing. Forced colours show it as the system's own mark. */
+.k2-ui .k2-hit {
+  color: inherit;
+  background: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 18%, transparent);
+  border-radius: 2px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+@media (forced-colors: active) {
+  .k2-ui .k2-hit {
+    forced-color-adjust: none;
+    background: Mark;
+    color: MarkText;
+  }
+}
 /* a link that leads with its mark (a shortcut to a place) is a thing to press, not a word in a sentence: its mark
    says it is a link, so no line runs under it; the line comes with the pointer and the focus */
 .k2-ui .k2-link:has(> .k2-mk:first-child) {
