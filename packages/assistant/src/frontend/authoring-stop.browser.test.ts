@@ -24,7 +24,6 @@ beforeAll(async () => {
     format: "esm",
     minify: true,
     conditions: ["browser"],
-    define: { "process.env.NODE_ENV": JSON.stringify("production") },
     plugins: [
       {
         name: "assistant-authoring-stop",

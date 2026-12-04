@@ -5,6 +5,7 @@ import { basename, join, resolve } from "node:path";
 import type { Browser, Page, Route } from "playwright";
 import { transform } from "../../../ssr/src/transform";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { resolveSolidDev } from "../../test/solid-test-plugin";
 
 // The tip with the reason of a box loads apart from the page. Built with its chunks as in production, so a test can hold
 // the chunk back or let it fail: what asked before it is there gets its answer when it comes.
@@ -29,10 +30,7 @@ beforeAll(async () => {
       {
         name: "mark-reason-solid",
         setup(builder) {
-          builder.onResolve({ filter: /^solid-js(?:\/(?:web|store))?$/ }, (args) => {
-            const module = args.path === "solid-js" ? "solid" : args.path.slice("solid-js/".length);
-            return { path: Bun.resolveSync(`${args.path}/dist/${module}.js`, import.meta.dir) };
-          });
+          resolveSolidDev(builder);
           builder.onLoad({ filter: /\.(tsx|jsx)$/ }, async ({ path }) => ({
             contents: await transform(await Bun.file(path).text(), path, "dom"),
             loader: "js",
