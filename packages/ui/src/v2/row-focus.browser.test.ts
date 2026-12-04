@@ -234,16 +234,20 @@ test("rows that open nothing: with no deed of the same name left, the neighbour 
     await deed(page, "Notizen", "Eins").first().focus();
     await page.keyboard.press("Enter");
     expect(await focus(page)).toBe("Zwei · row");
+    await settled(page);
     expect(await ringed(page)).toBe("true true");
     const box = await page.locator('[aria-label="Notizen"] .k2-row').first().boundingBox();
     // the focus moves on: the row gives its stop back
     await page.keyboard.press("Tab");
+    await settled(page);
+    // all-forms: no row keeps a stop, whether it shows or not
     expect(await page.locator('[aria-label="Notizen"] .k2-row[tabindex]').count()).toBe(0);
     expect(await page.locator('[aria-label="Notizen"] .k2-row').first().boundingBox()).toEqual(box);
     // a table row whose deed bears its own name: the next row has no "Eiche entfernen"
     await deed(page, "Hölzer", "Eiche", "Eiche entfernen").focus();
     await page.keyboard.press("Enter");
     expect(await focus(page)).toBe("Buche · row");
+    await settled(page);
     expect(await ringed(page)).toBe("true true");
   });
 });

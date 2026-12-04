@@ -37,7 +37,8 @@ const nameOf = (element: HTMLElement) => {
     const labels = by.split(/\s+/).map((id) => byId(element, id));
     name = labels.every((label) => label !== null) ? labels.map((label) => label.textContent).join(" ") : undefined;
   } else {
-    name = [element.getAttribute("aria-label"), element.textContent, element.getAttribute("title")].find((each) => each?.trim()) ?? undefined;
+    name =
+      [element.getAttribute("aria-label"), element.textContent, element.getAttribute("title")].find((each) => each?.trim()) ?? undefined;
   }
   name = name?.trim();
   return name ? `${element.tagName}:${element.getAttribute("role") ?? ""}:${name}` : undefined;
