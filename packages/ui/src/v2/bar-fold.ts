@@ -208,13 +208,25 @@ const measure = (entry: Watched, tabsMore: number): Found => {
   const moreWidth = host
     ? 0
     : (more?.getBoundingClientRect().width ?? Math.max(control, ...controls.map((part) => part.getBoundingClientRect().height)));
-  // the start's parts with the gap after each (the last one's before the end)
-  const startBox = starts.reduce((sum, part) => sum + part.getBoundingClientRect().width + gap, 0);
+  // A bar's start: its parts with the gap after each (the last one's before the end). A record's head: the room before
+  // its deeds as laid out while measured (v2.css), so the sign's margins, the facts, every gap and the deeds' own margin
+  // count as they stand; where it draws no start (the deeds at the way back's end on the phone), none.
+  const startBox =
+    parts === barParts
+      ? starts.reduce((sum, part) => sum + part.getBoundingClientRect().width + gap, 0)
+      : starts.length === 0
+        ? 0
+        : style.direction === "rtl"
+          ? bar.getBoundingClientRect().right -
+            (Number.parseFloat(style.borderRightWidth) || 0) -
+            (Number.parseFloat(style.paddingRight) || 0) -
+            endBox.right
+          : endBox.left - bar.getBoundingClientRect().left - bar.clientLeft - (Number.parseFloat(style.paddingLeft) || 0);
   let used = rings + beside + startBox + widths.reduce((sum, width) => sum + width, 0) + gaps.reduce((sum, width) => sum + width, 0);
   const folded: HTMLElement[] = [];
   // A trend gives way before a word of the start is cut: it goes, the last first, while the start's whole words (not
   // its least, which a status row measures at 40 %) do not fit beside the end. A status row's lead so wins over its spark.
-  let whole = used - startBox + starts.reduce((sum, part) => sum + Math.max(part.getBoundingClientRect().width, part.scrollWidth) + gap, 0);
+  let whole = used + starts.reduce((sum, part) => sum + Math.max(0, part.scrollWidth - part.getBoundingClientRect().width), 0);
   for (let index = controls.length - 1; index >= 0 && whole > room; index--) {
     const part = controls[index]!;
     if (!part.matches(yieldsFirst)) continue;
@@ -315,6 +327,8 @@ const fold = (bars: Iterable<Watched>) => {
       entry.shown = shown;
       entry.show(entries, host);
     }
+    // the menu that holds the folded buttons says so, for a twin of a folded button to find it (pane-head-scroll.ts)
+    for (const offered of entry.hosts) offered.toggleAttribute("data-k2-fold-host", offered === host);
     if (focused) (host ?? own()?.querySelector<HTMLElement>(".k2-btn"))?.focus();
     // once the "…" is gone (it goes with the update that `show` starts), the focus would fall to the page
     if (leaving)

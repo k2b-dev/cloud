@@ -33,7 +33,7 @@ afterAll(async () => {
 const long = "Gateway antwortet nicht: Zeitüberschreitung bei der Verbindung zum Speicher im Lager Nord";
 const middle = "Gateway antwortet nicht: Zeitüberschreitung beim Speicher";
 
-const withPage = async (width: number, name: string, run: (page: Page) => Promise<void>, back = false, fitted = true) => {
+const withPage = async (width: number, name: string, run: (page: Page) => Promise<void>, back = false, fitted = true, menu = true) => {
   const page = await browser.newPage({ viewport: { width, height: 800 } });
   page.setDefaultTimeout(3000);
   const errors = pageErrors(page);
@@ -42,11 +42,12 @@ const withPage = async (width: number, name: string, run: (page: Page) => Promis
       `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}.ti{display:inline-block;width:1em;height:1em}${icons()}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
     await page.evaluate(
-      ({ name, back }) => {
+      ({ name, back, menu }) => {
         window.__foldName = name;
         window.__foldBack = back;
+        window.__foldNoMenu = !menu;
       },
-      { name, back },
+      { name, back, menu },
     );
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
@@ -125,6 +126,69 @@ test("1440: the line of a head that scrolled away folds its own deeds beside a l
     if (line.shown.length > 1) expect(line.cut).toBe(false);
   });
 });
+
+test("1100 to 1500: the head and its line cut the name only when no more deed can fold, at every width", async () => {
+  await withPage(1440, long, async (page) => {
+    await page.locator(".k2-pane[data-head-scrolls] > .k2-scroll").evaluate((column) => column.scrollTo(0, 600));
+    await page.waitForFunction(() => document.querySelector(".k2-pane[data-head-rolled]") !== null);
+    // the line counts its sign's margins, its facts and the deeds' own margin: a few pixels too few cut the name beside
+    // a deed that could still fold
+    const cut: string[] = [];
+    for (let width = 1100; width <= 1500; width += 6) {
+      await page.setViewportSize({ width, height: 800 });
+      await settled(page);
+      for (const selector of [".k2-ohead-top", ".k2-ohead-line"] as const) {
+        const found = await row(page, selector);
+        if (found.cut && found.shown.length > 1) cut.push(`${width} ${selector}: ${found.shown.join(", ")}`);
+      }
+    }
+    expect(cut).toEqual([]);
+  });
+}, 30_000);
+
+test(`the head's own "…" with the focus hands it to the deed it held in the line, and that one back to the "…"`, async () => {
+  await withPage(
+    1440,
+    middle,
+    async (page) => {
+      // a width where the head folds and its line, of smaller type, holds every deed
+      const folds = (selector: string) =>
+        page.evaluate((selector) => document.querySelectorAll(`${selector} > .k2-ohead-end > [data-k2-folded]`).length, selector);
+      let width = 1440;
+      while (width > 700 && ((await folds(".k2-ohead-top")) === 0 || (await folds(".k2-ohead-line")) > 0)) {
+        width -= 8;
+        await page.setViewportSize({ width, height: 800 });
+        await settled(page);
+      }
+      expect({ head: (await folds(".k2-ohead-top")) > 0, line: await folds(".k2-ohead-line") }).toEqual({ head: true, line: 0 });
+      const held = (await row(page, ".k2-ohead-top")).folded[0];
+      const more = page.locator(".k2-ohead-top > .k2-ohead-end > .k2-bar-fold .k2-btn");
+      await more.focus();
+      const focus = () =>
+        page.evaluate(() => {
+          const focused = document.activeElement as HTMLElement | null;
+          return {
+            where: focused?.closest(".k2-ohead-line") ? "line" : focused?.closest(".k2-ohead-top") ? "head" : focused?.tagName,
+            name: (focused?.getAttribute("aria-label") ?? focused?.textContent ?? "").trim(),
+            more: Boolean(focused?.closest(".k2-bar-fold")),
+          };
+        });
+      const column = page.locator(".k2-pane[data-head-scrolls] > .k2-scroll");
+      await column.evaluate((column) => column.scrollTo(0, 600));
+      await page.waitForFunction(() => document.querySelector(".k2-pane[data-head-rolled]") !== null);
+      await settled(page);
+      expect(await focus()).toEqual({ where: "line", name: held, more: false });
+      // the deed is folded in the head: the head's "…" takes the focus back
+      await column.evaluate((column) => column.scrollTo(0, 0));
+      await page.waitForFunction(() => document.querySelector(".k2-pane[data-head-rolled]") === null);
+      await settled(page);
+      expect(await focus()).toMatchObject({ where: "head", more: true });
+    },
+    false,
+    true,
+    false,
+  );
+}, 30_000);
 
 test("390: with a way back, the deeds stand at its end and nothing folds there: the app keeps more for a wide screen", async () => {
   await withPage(

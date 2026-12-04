@@ -8,6 +8,8 @@ declare global {
     __foldName: string;
     /** The record is a detail with its way back, as on a list's page. */
     __foldBack?: boolean;
+    /** The deeds without a menu of their own: the head and its line each show a "…" of their own for what folds. */
+    __foldNoMenu?: boolean;
   }
 }
 
@@ -35,7 +37,7 @@ render(
                 <Button icon="bell-off">Stummschalten</Button>
                 <Button icon="share">Teilen</Button>
                 <Button icon="pencil">Bearbeiten</Button>
-                <Menu label="Weitere Aktionen" items={[{ label: "Löschen", icon: "trash" }]} />
+                {window.__foldNoMenu ? null : <Menu label="Weitere Aktionen" items={[{ label: "Löschen", icon: "trash" }]} />}
               </>
             }
           />
