@@ -1545,8 +1545,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* The target grows into the surrounding air, leaving the approved line boxes unchanged. */
-.k2-ui .k2-figure > dd > b:has(> .k2-number-link) {
+/* The target grows into the surrounding air, leaving the approved line boxes unchanged; a value held unseen under a
+   refresh's bar (`.k2-held`, no box of its own) keeps the same limit. */
+.k2-ui .k2-figure > dd > b:has(> .k2-number-link, > .k2-held > .k2-number-link) {
   min-width: 0;
   max-width: 100%;
 }

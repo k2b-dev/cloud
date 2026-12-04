@@ -6,7 +6,8 @@ import { Canvas, Figures, Pane, Section, Text, Workspace } from "../src/v2";
 // with a state) and a statement's own `Figures.List`, first with their values, then refreshing (`__k2SetLoading`), so a
 // test sees that nothing moves; `__k2FiguresFresh` set before the script shows values not there yet (empty), each a
 // short bar of its line, the quiet line too; `__k2Fill` then brings the values, and `__k2Change` newer ones: the
-// value of a side figure that breaks into two lines on the phone (as #5551) and a quiet line of several lines. The
+// value of a side figure that breaks into two lines on the phone (as #5551), a linked value longer than its column
+// (it ends in "…", also while it is held under a bar) and a quiet line of several lines. The
 // middle column of 320 px holds "1.248" in the test's fallback font; a longer word that cannot break is #5551's limit.
 
 declare global {
@@ -56,7 +57,7 @@ render(
           figures={[
             { label: "Apps online", value: value(10, 11), unit: "von 12" },
             { label: "Anfragen", value: value("3 neu", "1.248 warten"), status: "warn", link: { label: "prüfen", href: "#anfragen" } },
-            { label: "Läufe", value: value("3.482", "3.519"), href: "#laeufe" },
+            { label: "Läufe", value: value("3.482", "3.519 von 12.480 geprüft"), href: "#laeufe" },
           ]}
         />
         <Section title="Fehlerhafte Routen" count="5">

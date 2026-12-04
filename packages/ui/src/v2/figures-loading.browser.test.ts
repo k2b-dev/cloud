@@ -199,6 +199,14 @@ for (const width of [320, 390])
         const during = await read(page);
         expect(during.boxes).toEqual(shown.boxes);
         expect(during.bars.every((bar) => bar.over && bar.covers)).toBe(true);
+        // a linked value held under its bar keeps its column's limit: it ends where its figure ends
+        expect(
+          await page.evaluate(() =>
+            [...document.querySelectorAll(".k2-figure > dd > b")].every(
+              (value) => value.getBoundingClientRect().right <= value.parentElement!.getBoundingClientRect().right + 0.5,
+            ),
+          ),
+        ).toBe(true);
         await page.evaluate(() => window.__k2SetLoading!(false));
         await settled(page);
         expect((await read(page)).boxes).toEqual(shown.boxes);
@@ -224,6 +232,13 @@ for (const width of [320, 390])
         }),
       );
       expect(lines.every((count) => count >= 2)).toBe(true);
+      // the linked value is longer than its column: it ends in "…" inside it
+      expect(
+        await page.evaluate(() => {
+          const words = document.querySelector<HTMLElement>(".k2-figure > dd > b .k2-number-link-value")!;
+          return words.scrollWidth > words.clientWidth;
+        }),
+      ).toBe(true);
       await refreshMovesNothing();
     });
   }, 20_000);
