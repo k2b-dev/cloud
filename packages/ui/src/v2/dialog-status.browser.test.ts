@@ -107,12 +107,15 @@ for (const width of [1440, 390])
       // the grown foot takes its room from the content, which scrolls: the dialog, the content's top, the field and
       // the buttons stay where they were, so the dialog is not centred again while a person types
       expect(wrapped.kept).toEqual(short.kept);
-      expect((await measureV2Layout(page)).problems).toEqual([]);
+      // the content gave its room and scrolls: the foot draws the hairline that says more lies above it
+      expect(await page.locator(".k2-dialog").getAttribute("data-more")).toBe("below");
       // back to a short one: the foot is a head's height again, and still nothing moved
       await page.evaluate(() => window.__k2SetStatus!("Restbetrag 0,00 €"));
       await settled(page);
       const again = await read(page);
       expect(again.foot).toBe(short.foot);
       expect(again.kept).toEqual(short.kept);
+      expect(await page.locator(".k2-dialog").getAttribute("data-more")).toBeNull();
+      expect((await measureV2Layout(page)).problems).toEqual([]);
     });
   }, 20_000);

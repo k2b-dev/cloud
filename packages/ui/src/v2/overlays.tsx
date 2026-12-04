@@ -142,35 +142,41 @@ const DialogRoot = (incoming: DialogProps) => {
     watching = { sizes, parts };
     queueMicrotask(() => measure(element));
   };
-  // A foot that grows or shrinks while the dialog is open, such as a status that needs a line of its own as a person
-  // types, takes its room from the content or gives it back: the content then scrolls, and the dialog keeps its box,
-  // the content its top and the buttons their place. A stage has one fixed size anyway.
+  // A status that changes while the dialog is open and so needs more or fewer lines, such as what is left of a payment
+  // as a person types, takes its room from the content or gives it back: the content then scrolls, and the dialog keeps
+  // its box, the content its top and the buttons their place. Anything else that changes the dialog's size (its
+  // content, its styles arriving) still does, as before. A stage has one fixed size anyway.
   const keepBox = (element: HTMLDivElement) => {
     foot = element;
     keeping?.disconnect();
+    // the slot draws no box of its own (`display: contents`): its bar is the foot's box
+    const bar = element.firstElementChild ?? element;
+    const words = () => bar.querySelector(".k2-dialog-status")?.textContent ?? null;
     // layout heights, as the observer reports them: an opening dialog's scale does not change them
     const heights = new Map<Element, number>();
-    let footAtOpen: number | undefined;
-    let bodyAtRest = 0;
+    // the foot, the content and the status's words while no status change is kept
+    let rest: { foot: number; body: number; words: string | null } | undefined;
     let kept = false;
     keeping = new ResizeObserver((entries) => {
       for (const entry of entries) heights.set(entry.target, entry.borderBoxSize[0]?.blockSize ?? 0);
-      const footNow = heights.get(element);
+      const footNow = heights.get(bar);
       if (!body || props.stage || footNow === undefined) return;
-      footAtOpen ??= footNow;
-      const grown = footNow - footAtOpen;
-      if (Math.abs(grown) < 0.5) {
-        if (kept) body.style.height = "";
-        kept = false;
-        // the content's own height while the foot is as it opened: it may change then, and the dialog with it
-        bodyAtRest = heights.get(body) ?? 0;
+      const grown = rest ? footNow - rest.foot : 0;
+      if (rest && Math.abs(grown) >= 0.5 && (kept || words() !== rest.words)) {
+        kept = true;
+        body.style.height = `${Math.max(0, rest.body - grown)}px`;
         return;
       }
-      kept = true;
-      body.style.height = `${Math.max(0, bodyAtRest - grown)}px`;
+      if (kept) {
+        // the status takes its first room again: the content gets its own height back
+        kept = false;
+        body.style.height = "";
+        return;
+      }
+      rest = { foot: footNow, body: heights.get(body) ?? 0, words: words() };
     });
     if (body) keeping.observe(body);
-    keeping.observe(element);
+    keeping.observe(bar);
   };
   return (
     <dialog.Popup
