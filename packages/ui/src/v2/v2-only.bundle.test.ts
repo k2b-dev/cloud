@@ -123,8 +123,10 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // reserve stays.
 // A hosted "…" (`Menu hosted`) opens from the host's own "…" (`hostedMenus`): every `Menu` can be one, so its registry,
 // its hand-over of the focus as it leaves the head, and its open against the host's button with the focus returned there
-// (also after a press on the backdrop) load with it. MEASURE_PENDING
-const leanBudget = Math.ceil(64_453 * 1.1) + 305 /* head block, measured 28.11.2026 on 1574c0a269 */ + 1_601 + 683 + 457 + 56 + 827 + 1_041 + 500;
+// (also after a press on the backdrop) load with it. Measured 04.12.2026 on main 9df43779bb: 75 282 bytes, with it
+// 76 323 (1 041 more, as on 72b1fbab75 before #5565); the reserve stays.
+const leanBudget =
+  Math.ceil(64_453 * 1.1) + 305 /* head block, measured 28.11.2026 on 1574c0a269 */ + 1_601 + 683 + 457 + 56 + 827 + 1_041 + 500;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);
