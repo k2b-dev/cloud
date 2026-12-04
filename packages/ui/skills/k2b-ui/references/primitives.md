@@ -1463,7 +1463,9 @@ screens. Compact buttons keep 28 px.
   square and a required `reason` that says how and by whom ("Storniert von
   der Kundin am 2. Sep."); leave out the steps it never reaches. `href`
   makes `meta` a link, such as a settlement's number. A way that continues
-  in another document is its own `Steps` with its own `label` below.
+  in another document is its own `Steps` with its own `label` below. Each
+  mark says its state in words (`steps-messages.ts`); forced colours keep
+  the half fill, the square and the dot in system colours.
   Recipe `record-groups`, state `ways`.
   Measures and picture: [Steps in the look](look.md#steps-a-things-way).
 - `Notice`: `tone` `note`, `ai`, `bad`, `warn`; `title`, `meta`, `icon`,
