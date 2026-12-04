@@ -6,8 +6,8 @@
 - **Guard:** `keepRowFocus` (`packages/ui/src/v2/row-focus.ts`) watches the rows of `List`, `VirtualList` and `Table`, desktop and phone.
   - **Where the focus goes:** to the same control of the next row, else of the previous one.
     - The neighbours are taken as they stood before the change.
-    - The control is found first by its kind and name, then by its place.
-    - A windowed list or table takes the neighbour from its data and mounts it.
+    - The control is found by the slot that the primitive gives its own controls (`data-k2-slot`: `open`, `select`, `tick`, and the row's `action`). A control the app draws counts only when its name matches exactly one control of the neighbour. Otherwise the row itself takes the focus.
+    - A windowed list or table takes the neighbour from its data and mounts it. A table without `rowKey` knows its rows by their objects.
     - A table watches from the element it stands in, so its `empty` state can take the focus when it replaces the table.
     - With no row left, the list, table or empty state takes the focus and announces it.
   - **The first version missed five cases, which the review found:**
@@ -16,6 +16,11 @@
     - It lost the focus when the table turned into its empty state.
     - It ignored the phone table's windowed rows.
     - It chose the next row in view, not the next row in the data.
-  - **Tests:** `row-focus.browser.test.ts` covers each of the five cases, plus the deletion of a middle, last and only row and a live removal elsewhere. It runs in Chromium and WebKit.
-    - With the first version, the five new cases fail.
+  - **A second review found the name matching itself to be the weak point:**
+    - An open button with the same words took the focus.
+    - Words in another language matched nothing, and the place then chose the wrong deed.
+    - An unkeyed table took a row's place for its identity.
+    - The slot and the row's object are right by construction, so the name decides only for the app's own controls, and only when it is unique.
+  - **Tests:** `row-focus.browser.test.ts` covers each of these cases, plus the deletion of a middle, last and only row, a live removal elsewhere, and a paging table that loads its second page. It runs in Chromium and WebKit.
+    - With the version before each fix, its new cases fail.
     - A WebKit run of the `restoreKey` test caught a version that scrolled.
