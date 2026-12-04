@@ -1,7 +1,7 @@
-import { createSignal, For, type JSX, children as resolveChildren, Show, useContext } from "solid-js";
+import { createMemo, createSignal, For, type JSX, children as resolveChildren, Show, untrack, useContext } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { useDisclosure } from "./behavior/files";
-import { Button } from "./button";
+import { ActionButton } from "./button";
 import { linkOr } from "./link";
 import { custom, Icon } from "./marks";
 import { noMemo } from "./no-memo";
@@ -9,23 +9,18 @@ import { safeProps } from "./safe-props";
 import { SectionLevel } from "./section-level";
 import type { Action, TwoActions } from "./types";
 
+// An action of a head is the same `Action` as anywhere: `ActionButton` gives it its menu (`items`), its progress
+// (`busy`) and its words as the hint, which stay its name where the phone shows only its symbol. Keyed by its words, as
+// `Notice`'s deeds: rebuilt action data (busy, then done) keeps the button and its focus.
 const HeadActions = (props: { actions?: TwoActions }) => (
-  <For each={props.actions}>
-    {(action) => (
-      <Button
-        variant="text"
-        icon={action.icon}
-        // on the phone the head keeps only the symbol: the words stay the button's name and hint
-        title={action.icon ? action.label : undefined}
-        forward={action.forward}
-        href={action.href}
-        onNavigate={action.onNavigate}
-        onClick={() => action.onClick?.()}
-        disabled={action.disabled}
-      >
-        {action.label}
-      </Button>
-    )}
+  <For each={(props.actions ?? []).map((action) => action.label)}>
+    {(_, index) => {
+      const action = createMemo<Action>(
+        (previous) => props.actions?.[index()] ?? previous,
+        untrack(() => props.actions![index()]!),
+      );
+      return <ActionButton action={action()} variant="text" titled />;
+    }}
   </For>
 );
 
@@ -48,7 +43,10 @@ export type SectionProps = {
    * the quiet ink; where the line has no room it is cut with "…" before the deeds, which keep their place.
    */
   meta?: string;
-  /** At most two text buttons in the head; on the phone they keep only their symbol. */
+  /**
+   * At most two text buttons in the head; on the phone they keep only their symbol. As any `Action`, one with `items`
+   * opens them as its menu and one `busy` shows its progress.
+   */
   actions?: TwoActions;
   /**
    * A search of the section's rows in its head: a `SectionSearch`, a magnifier at the start of the head's end whose
@@ -200,9 +198,12 @@ export type GroupProps = {
   meta?: JSX.Element;
   /** A state at the end of the head, such as `<Text weight="medium"><Icon name="gavel" /> Läuft</Text>` or an amount. */
   state?: JSX.Element;
-  /** More deeds of the group behind one "…" button. (The menu opens with the behaviour layer.) */
+  /** More deeds of the group behind one "…" button: its `items` open as its menu. */
   menu?: Action;
-  /** At most two text buttons at the end of the head; more deeds go into `menu`. */
+  /**
+   * At most two text buttons at the end of the head; more deeds go into `menu`. As any `Action`, one with `items` opens
+   * them as its menu and one `busy` shows its progress.
+   */
   actions?: TwoActions;
   /**
    * Starts as only the head with its result; the content is hidden, and the chevron at the end opens and closes it
@@ -249,17 +250,7 @@ export const Group = (props: GroupProps) => {
           <span class="k2-gh-end">
             {state()}
             <Show when={props.menu}>
-              {(menu) => (
-                <Button
-                  variant="ghost"
-                  icon={menu().icon ?? "dots"}
-                  label={menu().label}
-                  href={menu().href}
-                  onNavigate={menu().onNavigate}
-                  onClick={() => menu().onClick?.()}
-                  disabled={menu().disabled}
-                />
-              )}
+              {(menu) => <ActionButton action={{ ...menu(), icon: menu().icon ?? "dots" }} variant="ghost" iconOnly />}
             </Show>
             <HeadActions actions={props.actions} />
             <Show when={props.folded}>
