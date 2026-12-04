@@ -5861,8 +5861,8 @@
   color: var(--k2-pressed);
 }
 /* Busy: the sign turns over the label, which keeps its place unseen, so the button keeps its width; the button keeps
-   its look (it is not off, its deed is under way). */
-.k2-ui .k2-btn[data-busy] {
+   its look (it is not off, its deed is under way). The floating main action is placed already (absolute), and stays so. */
+.k2-ui .k2-btn[data-busy]:not(.k2-fab) {
   position: relative;
 }
 .k2-ui .k2-btn[data-busy] > :not(.k2-btn-busy) {
@@ -12389,6 +12389,14 @@
     border-radius: var(--k2-r-round);
     box-shadow: var(--k2-float);
     z-index: 4;
+  }
+  /* a floating main action that cannot be taken now stays opaque over the page (a dimmed one let the rows show through):
+     the quiet surface and ink, its shadow kept; its reason, if any, is its tip */
+  .k2-ui .k2-btn.k2-fab:is(:disabled, [aria-disabled="true"]:not([aria-busy])) {
+    opacity: 1;
+    background: var(--k2-n100);
+    border-color: var(--k2-n100);
+    color: var(--k2-subtle);
   }
   /* The floating layers at the bottom of a phone's page stand on each other in one order, from the bottom up: a bar of
      a pane (the UnsavedBar, or the SelectionBar, which the floating main action gives way to), the floating main
