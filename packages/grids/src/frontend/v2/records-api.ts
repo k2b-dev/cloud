@@ -4,6 +4,7 @@ import { z } from "zod";
 import type v2RecordsApi from "../../api/v2-records";
 import type { Row } from "../../engine/base";
 import type { PageQuery } from "../../engine/page";
+import type { V2RecordChanges } from "../../v2/record-views";
 import type { V2RecordPage } from "../../v2/records";
 import { fileHref } from "./file-href";
 
@@ -64,6 +65,23 @@ export const recordsApi = {
     return (await response.json()).record;
   },
   /** The number the next finalised record of the table takes, without taking it. */
+  /** A page of a record's writes as summaries, newest first; `before` is the cursor of the page shown last. */
+  changes: async (
+    base: string,
+    table: string,
+    record: string,
+    page: { before?: number; limit: number; signal?: AbortSignal },
+  ): Promise<V2RecordChanges> => {
+    const response = await client(base, table)[":record"].changes.$get(
+      {
+        param: { id: base, table, record },
+        query: { limit: String(page.limit), ...(page.before === undefined ? {} : { before: String(page.before) }) },
+      },
+      { init: { signal: page.signal } },
+    );
+    if (!response.ok) return failed(response);
+    return response.json();
+  },
   nextNumber: async (base: string, table: string): Promise<string> => {
     const response = await client(base, table)["next-number"].$get({ param: { id: base, table } });
     if (!response.ok) return failed(response);
@@ -104,7 +122,7 @@ export const recordsApi = {
   download: (base: string, table: string, record: string, field: string) => fileHref(base, { table, record, field }),
   /**
    * Records of `table` whose title field holds `search`, ordered by it, as a reference filter or picker offers them;
-   * a table without a title field offers its newest records by number.
+   * a table without a title field offers its newest records by number. The server sends only their titles, cut.
    */
   titles: async (
     base: string,
@@ -114,14 +132,15 @@ export const recordsApi = {
     signal?: AbortSignal,
   ): Promise<LookupItem[]> => {
     const { table, title } = target;
-    const query: PageQuery = title
-      ? {
-          ...(search.trim() ? { filters: [{ field: title, contains: search.trim() }] } : {}),
-          sort: { field: title, direction: "asc" },
-          limit,
-        }
-      : { limit };
-    const page = await recordsApi.page(base, table, query, signal);
-    return page.rows.map((row) => ({ value: String(row.id), label: title && row[title] ? String(row[title]) : `#${row.id}` }));
+    const response = await client(base, table).titles.$get(
+      { param: { id: base, table }, query: { ...(title && search.trim() ? { search: search.trim() } : {}), limit: String(limit) } },
+      { init: { signal } },
+    );
+    if (!response.ok) return failed(response);
+    const { items } = await response.json();
+    return items.map((item) => ({
+      value: String(item.id),
+      label: item.title !== null && item.title !== "" ? String(item.title) : `#${item.id}`,
+    }));
   },
 };

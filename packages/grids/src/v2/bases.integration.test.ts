@@ -27,8 +27,9 @@ import { acknowledgeChanges, publishStoreChanges } from "./change-delivery";
 import { CHANGE_BATCH, deliverChanges, startV2Changes, stopV2Changes, sweepPage } from "./changes";
 import { people } from "./people";
 import { attemptObject, PlatformHost } from "./platform-store";
-import { createRecord, deleteRecord, getRecord, recordPage, updateRecord } from "./records";
+import { createRecord, deleteRecord, getRecord, recordPage, recordTitles, updateRecord } from "./records";
 import { addTable, changeFields, previewFields, removeTable, renameTable, setGroups, tableConfig } from "./tables";
+import { installPurgeGuard } from "./trash-contracts";
 
 const baseTest = testFor("database", "valkey", "rsql");
 /** A base that never restored lives in generation 0, in the object named by its id. */
@@ -67,6 +68,7 @@ describe("Grids v2 base directory", () => {
   beforeAll(async () => {
     if (!testInfra.database || !testInfra.rsql) return;
     database = await useMigratedDatabase("grids_v2_bases");
+    installPurgeGuard();
     clearProcessApplicationId();
     bindProcessApplicationId("grids");
     createAppEventTestHarness("grids", gridsCapabilities);
@@ -180,9 +182,10 @@ describe("Grids v2 base directory", () => {
     ).toEqual([{ transfer_id: transfers[2]! }]);
     expect((await getBase(base.data.id, anna.caller)).ok).toBe(false);
     const [left] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM auth.access WHERE id IN ${sql(grants)}`;
-    expect(left!.n).toBe(0);
+    expect(left!.n).toBe(grants.length);
     const store = await new PlatformHost(async () => 1_048_576).open(base.data.id);
-    await expect(store.query("SELECT 1")).rejects.toThrow();
+    expect(await store.query("SELECT 1 AS n")).toEqual([{ n: 1 }]);
+    await expect(GridsBase.open(store, frozenClock())).rejects.toMatchObject({ code: "trashed" });
   });
 
   baseTest("backup copies: every one is known, cleanups converge to one, and a lost reply after the commit is no failure", async () => {
@@ -290,14 +293,16 @@ describe("Grids v2 base directory", () => {
     await host.cleanBackups(id, firstPlacement(id));
     expect(await host.copies(id)).toEqual([kept!]);
 
-    // Deleting the base goes through every copy the platform knows, also more than a page of them.
-    for (let n = 0; n < 205; n++)
-      await sql`INSERT INTO rsql.namespaces(app_id, object_id, namespace, server_url)
-        SELECT 'grids', ${`${id}:backup:lost-${String(n).padStart(3, "0")}`}, ${`lost_${id.slice(0, 8)}_${n}`}, server_url
-        FROM rsql.namespaces WHERE app_id = 'grids' AND object_id = ${id}`;
+    // Trashing the base preserves every known copy, including more than a page of them.
+    await sql`INSERT INTO rsql.namespaces(app_id, object_id, namespace, server_url)
+      SELECT 'grids', ${`${id}:backup:lost-`} || lpad(fixture.n::text, 3, '0'),
+        ${`lost_${id.slice(0, 8)}_`} || fixture.n::text, source.server_url
+      FROM rsql.namespaces source CROSS JOIN generate_series(0, 204) AS fixture(n)
+      WHERE source.app_id = 'grids' AND source.object_id = ${id}`;
     expect((await host.copies(id)).length).toBe(206);
     expect((await deleteBase(id, anna.caller)).ok).toBe(true);
-    expect(await host.copies(id)).toEqual([]);
+    expect((await host.copies(id)).length).toBe(206);
+    await host.remove(id);
   });
 
   baseTest("a key that may only read creates no base; someone whose account expired grants nothing", async () => {
@@ -808,8 +813,9 @@ describe("Grids v2 base directory", () => {
     expect(await currentBackup(await current())).toBe(first);
     expect(await host.copies(id)).toEqual([first, await object()]);
     await expect((await host.open(id)).query("SELECT 1")).rejects.toThrow();
+    const retained = await host.copies(id);
     expect((await deleteBase(id, anna.caller)).ok).toBe(true);
-    expect(await host.copies(id)).toEqual([]);
+    expect(await host.copies(id)).toEqual(retained);
   });
 
   baseTest("a write meets a restore that stops after it fenced the base: refused with a reason, never taken and lost", async () => {
@@ -970,7 +976,7 @@ describe("Grids v2 base directory", () => {
     expect((await deleteBase(id, anna.caller)).ok).toBe(true);
   });
 
-  baseTest("deleting a base waits for a restore and then removes every object; an orphan without a directory row goes", async () => {
+  baseTest("trashing a base waits for a restore and preserves its objects; an orphan without a directory row goes", async () => {
     const { id, must, version, host } = await restorable("Löschen");
     let release!: () => void;
     let reached!: () => void;
@@ -1000,7 +1006,7 @@ describe("Grids v2 base directory", () => {
     release();
     must(await restoring);
     expect((await deleting).ok).toBe(true);
-    expect(await host.copies(id)).toEqual([]);
+    expect((await host.copies(id)).length).toBeGreaterThan(0);
 
     // An object whose base has no directory row (a restore that lost its lock after the base was deleted) is swept.
     const orphan = await createBase({ name: "Verwaist" }, anna.caller);
@@ -1212,6 +1218,155 @@ describe("Grids v2 base directory", () => {
     expect((await deleteBase(id, anna.caller)).ok).toBe(true);
   });
 
+  baseTest(
+    "records with long titles: the base home and a page that points to them read, each title cut to what a title holds",
+    async () => {
+      const created = await createBase({ name: "Lange Titel" }, anna.caller);
+      if (!created.ok) throw new Error(created.error.message);
+      const id = created.data.id;
+      const must = <T>(result: { ok: true; data: T } | { ok: false; error: { message: string } }): T => {
+        if (!result.ok) throw new Error(result.error.message);
+        return result.data;
+      };
+      let version = must(await addTable(id, { version: created.data.schemaVersion, name: "Notizen" }, anna.caller)).schemaVersion;
+      version = must(await addTable(id, { version, name: "Aufgaben" }, anna.caller)).schemaVersion;
+      version = must(
+        await changeFields(id, "notizen", { version, fields: [{ id: "titel", name: "Titel", type: "text", required: true }] }, anna.caller),
+      ).schemaVersion;
+      must(
+        await changeFields(
+          id,
+          "aufgaben",
+          { version, fields: [{ id: "notiz", name: "Notiz", type: "reference", table: "Notizen" }] },
+          anna.caller,
+        ),
+      );
+      // Five titles of 215 KiB each: whole, the base's latest writes and a page of their references are more than one
+      // answer may hold (1 MiB), as the base GR-UI met in #5463.
+      const long = (n: number) => `Notiz ${n} `.padEnd(215 * 1024, "x");
+      const notes = [];
+      for (const n of [1, 2, 3, 4, 5]) notes.push(must(await createRecord(id, "notizen", { titel: long(n) }, anna.caller)).record);
+      for (const note of notes) must(await createRecord(id, "aufgaben", { notiz: Number(note.id) }, anna.caller));
+      // the five latest writes of the base are the notes again, each with its long title
+      for (const [i, note] of notes.entries())
+        must(
+          await updateRecord(
+            id,
+            "notizen",
+            String(note.id),
+            { revision: Number(note.revision), values: { titel: long(11 + i) } },
+            anna.caller,
+          ),
+        );
+
+      // the base home names its latest writes, each by its title cut to 500 characters
+      const base = must(await getBase(id, anna.caller));
+      expect(base.activity.map((write) => [write.table, write.title?.length, write.title?.slice(0, 8)])).toEqual([
+        ["notizen", 500, "Notiz 15"],
+        ["notizen", 500, "Notiz 14"],
+        ["notizen", 500, "Notiz 13"],
+        ["notizen", 500, "Notiz 12"],
+        ["notizen", 500, "Notiz 11"],
+      ]);
+      // the table page reads, and its references are named by their cut titles
+      const page = must(await recordPage(id, "aufgaben", {}, anna.caller));
+      expect(
+        Object.entries(page.titles.notiz ?? {})
+          .sort(([a], [b]) => Number(a) - Number(b))
+          .map(([, title]) => [title.length, title.slice(0, 8)]),
+      ).toEqual([
+        [500, "Notiz 11"],
+        [500, "Notiz 12"],
+        [500, "Notiz 13"],
+        [500, "Notiz 14"],
+        [500, "Notiz 15"],
+      ]);
+      // a reference picker reads only the titles, cut, where it read whole records before
+      const offered = must(await recordTitles(id, "notizen", { search: "notiz 1", limit: 50 }, anna.caller));
+      expect(offered.items.map((item) => [String(item.title).length, String(item.title).slice(0, 8)])).toEqual([
+        [500, "Notiz 11"],
+        [500, "Notiz 12"],
+        [500, "Notiz 13"],
+        [500, "Notiz 14"],
+        [500, "Notiz 15"],
+      ]);
+      expect((await deleteBase(id, anna.caller)).ok).toBe(true);
+    },
+  );
+
+  baseTest(
+    "many long titles: a page grouped by a reference, a long page and a picker take only the titles one answer holds",
+    async () => {
+      const created = await createBase({ name: "Viele Titel" }, anna.caller);
+      if (!created.ok) throw new Error(created.error.message);
+      const id = created.data.id;
+      const must = <T>(result: { ok: true; data: T } | { ok: false; error: { message: string } }): T => {
+        if (!result.ok) throw new Error(result.error.message);
+        return result.data;
+      };
+      let version = must(await addTable(id, { version: created.data.schemaVersion, name: "Notizen" }, anna.caller)).schemaVersion;
+      version = must(await addTable(id, { version, name: "Aufgaben" }, anna.caller)).schemaVersion;
+      version = must(
+        await changeFields(id, "notizen", { version, fields: [{ id: "titel", name: "Titel", type: "text", required: true }] }, anna.caller),
+      ).schemaVersion;
+      must(
+        await changeFields(
+          id,
+          "aufgaben",
+          { version, fields: [{ id: "notiz", name: "Notiz", type: "reference", table: "Notizen" }] },
+          anna.caller,
+        ),
+      );
+      // 400 notes whose titles are 500 times "<", which rsql writes as six bytes each: their cut titles alone are
+      // about 1.2 MB, more than one answer holds (1 MiB), and one task points to each note
+      const COUNT = 400;
+      const batch = async (n: number, write: (i: number) => Promise<unknown>) => {
+        for (let from = 0; from < n; from += 50)
+          await Promise.all(Array.from({ length: Math.min(50, n - from) }, (_, i) => write(from + i)));
+      };
+      const notes: number[] = [];
+      await batch(COUNT, async (i) => {
+        notes[i] = Number(
+          must(await createRecord(id, "notizen", { titel: `${String(i).padStart(3, "0")}${"<".repeat(600)}` }, anna.caller)).record.id,
+        );
+      });
+      await batch(COUNT, async (i) => must(await createRecord(id, "aufgaben", { notiz: notes[i]! }, anna.caller)));
+      const named = (page: { titles: Record<string, Record<string, string>> }) => Object.entries(page.titles.notiz ?? {});
+
+      // grouped by the reference: every group's key may want its title, the page's one row first
+      const grouped = must(await recordPage(id, "aufgaben", { group: "notiz", limit: 1 }, anna.caller));
+      expect(grouped.groups.length).toBe(COUNT);
+      const row = String(grouped.rows[0]?.notiz);
+      expect(named(grouped).length).toBeGreaterThan(0);
+      expect(named(grouped).length).toBeLessThan(COUNT);
+      expect(grouped.titles.notiz?.[row]?.length).toBe(500);
+      // a long page without groups: its rows' titles, as many as the answer holds
+      const long = must(await recordPage(id, "aufgaben", { limit: 1000 }, anna.caller));
+      expect(long.rows.length).toBe(COUNT);
+      expect(named(long).length).toBeGreaterThan(0);
+      expect(named(long).length).toBeLessThan(COUNT);
+      expect(named(long).every(([, title]) => title.length === 500)).toBe(true);
+      // a picker: the titles in their order, as many as the answer holds
+      const offered = must(await recordTitles(id, "notizen", { limit: 1000 }, anna.caller)).items;
+      expect(offered.length).toBeGreaterThan(0);
+      expect(offered.length).toBeLessThan(COUNT);
+      expect(offered.slice(0, 2).map((item) => String(item.title).slice(0, 4))).toEqual(["000<", "001<"]);
+      // Postgres per picker search: the same statements for one title as for as many as the answer holds
+      const meter = await meterSql();
+      try {
+        const count = async (work: () => Promise<unknown>) => (await meter.during(work)).length;
+        const few = await count(() => recordTitles(id, "notizen", { search: "001", limit: 5 }, anna.caller));
+        const many = await count(() => recordTitles(id, "notizen", { limit: 1000 }, anna.caller));
+        expect(few).toBeGreaterThan(0);
+        expect(many).toBe(few);
+      } finally {
+        await meter.close();
+      }
+      expect((await deleteBase(id, anna.caller)).ok).toBe(true);
+    },
+    120_000,
+  );
+
   baseTest("records over the API: a read-only key queries, an empty record is made, a value of the wrong kind is a 400", async () => {
     const created = await createBase({ name: "Über die API" }, anna.caller);
     if (!created.ok) throw new Error(created.error.message);
@@ -1265,7 +1420,7 @@ describe("Grids v2 base directory", () => {
     await sql`DELETE FROM auth.service_accounts WHERE id = ${accountId}::uuid`;
   });
 
-  baseTest("every change cleans copies best effort; a copy that cannot go keeps the base until it can", async () => {
+  baseTest("every change cleans copies best effort; an unreachable copy does not block trash", async () => {
     const created = await createBase({ name: "Aufräumen" }, anna.caller);
     if (!created.ok) throw new Error(created.error.message);
     const id = created.data.id;
@@ -1284,12 +1439,13 @@ describe("Grids v2 base directory", () => {
       VALUES ('grids', ${`${id}:backup:unreachable`}, ${`unreachable_${id.slice(0, 8)}`}, 'http://elsewhere.test')`;
     version = must(await changeFields(id, "kunden", { version, fields: [name, note] }, anna.caller)).schemaVersion;
     expect((await host.copies(id)).sort()).toEqual([`${id}:backup:unreachable`, `${id}:backup:v${version - 1}`].sort());
-    // Deleting the base cannot remove it either: the base stays, ready for another try.
-    const blocked = await deleteBase(id, anna.caller);
-    expect(blocked.ok ? 200 : blocked.error.status).toBe(503);
-    expect((await getBase(id, anna.caller)).ok).toBe(true);
-    await sql`DELETE FROM rsql.namespaces WHERE app_id = 'grids' AND object_id = ${`${id}:backup:unreachable`}`;
+    // Trashing only fences the current file; the unreachable copy remains retained.
+    const retained = await host.copies(id);
     expect((await deleteBase(id, anna.caller)).ok).toBe(true);
+    expect((await getBase(id, anna.caller)).ok).toBe(false);
+    expect(await host.copies(id)).toEqual(retained);
+    await sql`DELETE FROM rsql.namespaces WHERE app_id = 'grids' AND object_id = ${`${id}:backup:unreachable`}`;
+    await host.remove(id);
     expect(await host.copies(id)).toEqual([]);
   });
 
@@ -1394,7 +1550,7 @@ describe("Grids v2 base directory", () => {
         ["grids.v2_record.saved", { table: "kunden", record: Number(mia.id), revision: 0, created: true, change: 1 }],
         ["grids.v2_record.saved", { table: "kunden", record: Number(tom.id), revision: 0, created: true, change: 2 }],
         ["grids.v2_record.saved", { table: "kunden", record: Number(mia.id), revision: 1, created: false, change: 3 }],
-        ["grids.v2_record.deleted", { table: "kunden", record: Number(tom.id), change: 4 }],
+        ["grids.v2_record.deleted", { table: "kunden", record: Number(tom.id), change: 4, action: "trash" }],
       ];
       expect(await events()).toEqual(sent);
       expect(await deliverChanges(id)).toBe(0);

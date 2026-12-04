@@ -2,7 +2,6 @@ import { protectUnsavedInput, refreshCurrentPath } from "@k2b/ssr/nav";
 import { Button, Canvas, Check, createDraft, Dialog, Input, Menu, Pane, Select, TagsInput, UnsavedBar, useLocale } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
 import type { TableRules } from "../../../engine/model";
-import DesktopOnly from "../_frame/DesktopOnly.port";
 import GridsV2Frame from "../_frame/GridsV2Frame";
 import { v2Messages } from "../messages";
 import type { Base, Field, TableConfig } from "../model";
@@ -322,254 +321,252 @@ export default function RulesScreen(props: RulesScreenProps) {
             }
       }
     >
-      <Pane label={title()} scrollKey="grids-config-regeln">
+      {/* a table is set up on a computer: on the phone one sentence stands in place of the editor */}
+      <Pane label={title()} scrollKey="grids-config-regeln" wideOnly={recordsMessages.resolve([locale()]).t.configOnDesktop}>
         <Canvas label={title()}>
-          {/* a table is set up on a computer: on the phone one sentence stands in place of the editor */}
-          <DesktopOnly hint={recordsMessages.resolve([locale()]).t.configOnDesktop}>
-            <div class="gv-cfg">
-              <ConfigHead
-                locale={locale()}
-                base={props.base}
-                table={{ ...props.config, schemaVersion: version(), rules: checks().length, fields: props.config.fields.length }}
-                tab="regeln"
-                // the button keeps its place while a check is in the making (no layout shift), only pressable then
-                actions={
-                  <Button icon="plus" disabled={editing() !== undefined} onClick={startNew}>
-                    {t().addRule}
-                  </Button>
-                }
-              />
-              <div class="gs-tset gr-tset">
-                <div class="gs-content">
-                  <Show when={problem()}>
-                    <p class="gr-problem" role="alert">
-                      <i class="ti ti-alert-circle" aria-hidden="true" />
-                      {problem()}
-                    </p>
-                  </Show>
-                  <section class="gr-sec" aria-labelledby={id("checks")}>
-                    <div class="gr-shead">
-                      <h2 id={id("checks")}>
-                        {t().checks} <em>{number(checks().length)}</em>
-                      </h2>
-                    </div>
-                    <div class="gr-body">
-                      <Show when={checks().length === 0 && editing() === undefined}>
-                        <p class="gr-none">{t().noRules}</p>
-                      </Show>
-                      <ul class="gr-list">
-                        <For each={checks()}>
-                          {(check) => (
-                            <Show when={editing()?.name !== check.name}>
-                              <li class="gr-rule">
-                                <span class="gv-mark gv-m24" aria-hidden="true">
-                                  <i class="ti ti-checkbox" />
-                                </span>
-                                <div class="gr-main">
-                                  <b>{check.message}</b>
-                                  <span class="gr-meta gr-sentence">{sentence(check.when, fields(), words())}</span>
-                                  <Show when={!draftOf(check.when)}>
-                                    <span class="gr-meta">{t().notHere}</span>
-                                  </Show>
-                                </div>
-                                <div class="gr-end">
-                                  {/* the base refuses a record that breaks a check: every stored record meets each of them */}
-                                  <span class="gr-tiny">
-                                    {t().allMeet({ count: number(props.config.records), table: props.config.name })}
-                                  </span>
-                                  <Menu
-                                    label={t().ruleActions({ message: check.message })}
-                                    items={[
-                                      ...(draftOf(check.when)
-                                        ? [{ label: t().edit, icon: "pencil", onClick: () => startEdit(check.name) }]
-                                        : []),
-                                      { label: t().remove, icon: "trash", onClick: () => void remove(check.name, check.message) },
-                                    ]}
-                                  />
-                                </div>
-                              </li>
-                            </Show>
-                          )}
-                        </For>
-                      </ul>
-                      <Show when={editing()}>
-                        {(open) => (
-                          <div class="gr-edit" role="group" aria-label={open().isNew ? t().createRule : t().saveRule}>
-                            <Show
-                              when={open().draft.when}
-                              fallback={
-                                <div class="gr-clause">
-                                  <Button
-                                    variant="ghost"
-                                    icon="plus"
-                                    onClick={() => setDraft({ when: { field: ruleFields(fields())[0]?.id ?? "", op: "empty" } })}
-                                  >
-                                    {t().onlyWhen}
-                                  </Button>
-                                </div>
-                              }
-                            >
-                              {(when) => (
-                                <div class="gr-when-row">
-                                  <ClauseRow label={t().when} clause={when()} onChange={(clause) => setDraft({ when: clause })} />
-                                  <Button variant="ghost" icon="x" label={t().dropWhen} onClick={() => setDraft({ when: undefined })} />
-                                </div>
-                              )}
-                            </Show>
-                            <ClauseRow
-                              label={open().draft.when ? t().then : t().rule}
-                              clause={open().draft.then}
-                              onChange={(clause) => setDraft({ then: clause })}
-                            />
-                            <div class="gr-clause">
-                              <span class="gr-word">{t().message}</span>
-                              <span class="gr-grow">
-                                <Input
-                                  label={t().message}
-                                  placeholder={t().messageHint}
-                                  value={open().draft.message}
-                                  onInput={(message) => setDraft({ message })}
-                                />
+          <div class="gv-cfg">
+            <ConfigHead
+              locale={locale()}
+              base={props.base}
+              table={{ ...props.config, schemaVersion: version(), rules: checks().length, fields: props.config.fields.length }}
+              tab="regeln"
+              // the button keeps its place while a check is in the making (no layout shift), only pressable then
+              actions={
+                <Button icon="plus" disabled={editing() !== undefined} onClick={startNew}>
+                  {t().addRule}
+                </Button>
+              }
+            />
+            <div class="gs-tset gr-tset">
+              <div class="gs-content">
+                <Show when={problem()}>
+                  <p class="gr-problem" role="alert">
+                    <i class="ti ti-alert-circle" aria-hidden="true" />
+                    {problem()}
+                  </p>
+                </Show>
+                <section class="gr-sec" aria-labelledby={id("checks")}>
+                  <div class="gr-shead">
+                    <h2 id={id("checks")}>
+                      {t().checks} <em>{number(checks().length)}</em>
+                    </h2>
+                  </div>
+                  <div class="gr-body">
+                    <Show when={checks().length === 0 && editing() === undefined}>
+                      <p class="gr-none">{t().noRules}</p>
+                    </Show>
+                    <ul class="gr-list">
+                      <For each={checks()}>
+                        {(check) => (
+                          <Show when={editing()?.name !== check.name}>
+                            <li class="gr-rule">
+                              <span class="gv-mark gv-m24" aria-hidden="true">
+                                <i class="ti ti-checkbox" />
                               </span>
-                            </div>
-                            {/* the dry run's answer, then the deeds (mockup: "2 Rechnungen erfüllen … Zeigen · Abbrechen · Regel anlegen") */}
-                            <div class="gr-foot">
-                              <span class="gr-run" aria-live="polite">
-                                <Show
-                                  when={typeof dryRun() === "object" ? (dryRun() as { failing: number; ids: number[] }) : undefined}
-                                  fallback={<Show when={dryRun() === "checking"}>{t().checking}</Show>}
-                                >
-                                  {(run) => (
-                                    <Show
-                                      when={run().failing > 0}
-                                      fallback={
-                                        <span class="gr-ok">
-                                          <i class="ti ti-circle-check" aria-hidden="true" />
-                                          {t().allMeet({ count: number(props.config.records), table: props.config.name })}
-                                        </span>
-                                      }
-                                    >
-                                      <span class="gr-bad">
-                                        <i class="ti ti-alert-triangle" aria-hidden="true" />
-                                        {t().someFail({ count: number(run().failing), table: props.config.name })}{" "}
-                                        <Show when={run().ids[0]}>
-                                          {(first) => (
-                                            <a href={v2Paths.record(props.base.id, props.config.id, String(first()))}>{t().show}</a>
-                                          )}
-                                        </Show>
-                                      </span>
-                                    </Show>
-                                  )}
+                              <div class="gr-main">
+                                <b>{check.message}</b>
+                                <span class="gr-meta gr-sentence">{sentence(check.when, fields(), words())}</span>
+                                <Show when={!draftOf(check.when)}>
+                                  <span class="gr-meta">{t().notHere}</span>
                                 </Show>
-                              </span>
-                              <span class="gr-sp" />
-                              <Button onClick={() => setEditing(undefined)}>{t().cancel}</Button>
-                              <Button
-                                variant="primary"
-                                busy={saving()}
-                                disabled={
-                                  !ready() ||
-                                  !open().draft.message.trim() ||
-                                  typeof dryRun() !== "object" ||
-                                  (dryRun() as { failing: number }).failing > 0
-                                }
-                                onClick={() => void commit()}
-                              >
-                                {open().isNew ? t().createRule : t().saveRule}
-                              </Button>
-                            </div>
+                              </div>
+                              <div class="gr-end">
+                                {/* the base refuses a record that breaks a check: every stored record meets each of them */}
+                                <span class="gr-tiny">
+                                  {t().allMeet({ count: number(props.config.records), table: props.config.name })}
+                                </span>
+                                <Menu
+                                  label={t().ruleActions({ message: check.message })}
+                                  items={[
+                                    ...(draftOf(check.when)
+                                      ? [{ label: t().edit, icon: "pencil", onClick: () => startEdit(check.name) }]
+                                      : []),
+                                    { label: t().remove, icon: "trash", onClick: () => void remove(check.name, check.message) },
+                                  ]}
+                                />
+                              </div>
+                            </li>
+                          </Show>
+                        )}
+                      </For>
+                    </ul>
+                    <Show when={editing()}>
+                      {(open) => (
+                        <div class="gr-edit" role="group" aria-label={open().isNew ? t().createRule : t().saveRule}>
+                          <Show
+                            when={open().draft.when}
+                            fallback={
+                              <div class="gr-clause">
+                                <Button
+                                  variant="ghost"
+                                  icon="plus"
+                                  onClick={() => setDraft({ when: { field: ruleFields(fields())[0]?.id ?? "", op: "empty" } })}
+                                >
+                                  {t().onlyWhen}
+                                </Button>
+                              </div>
+                            }
+                          >
+                            {(when) => (
+                              <div class="gr-when-row">
+                                <ClauseRow label={t().when} clause={when()} onChange={(clause) => setDraft({ when: clause })} />
+                                <Button variant="ghost" icon="x" label={t().dropWhen} onClick={() => setDraft({ when: undefined })} />
+                              </div>
+                            )}
+                          </Show>
+                          <ClauseRow
+                            label={open().draft.when ? t().then : t().rule}
+                            clause={open().draft.then}
+                            onChange={(clause) => setDraft({ then: clause })}
+                          />
+                          <div class="gr-clause">
+                            <span class="gr-word">{t().message}</span>
+                            <span class="gr-grow">
+                              <Input
+                                label={t().message}
+                                placeholder={t().messageHint}
+                                value={open().draft.message}
+                                onInput={(message) => setDraft({ message })}
+                              />
+                            </span>
                           </div>
-                        )}
-                      </Show>
-                    </div>
-                  </section>
-                  <section class="gr-sec" aria-labelledby={id("finalise")}>
-                    <div class="gr-shead">
-                      <h2 id={id("finalise")}>{t().finalise}</h2>
-                      <p class="gr-desc">{t().finaliseIntro}</p>
-                    </div>
-                    <div class="gr-body">
-                      <SetRow
-                        label={t().allowFinalise}
-                        hint={finaliseFixed() ? t().finaliseStays : sequences().length ? undefined : t().noSequence}
-                      >
-                        <Check
-                          label={t().allowFinalise}
-                          labelHidden
-                          checked={finalise() !== null}
-                          disabled={finaliseFixed() || !sequences().length}
-                          onChange={(on) => draft.set("finalise", on ? { sequenceField: sequences()[0]!.id, requires: [] } : null)}
-                        />
-                      </SetRow>
-                      <Show when={finalise()}>
-                        {(on) => (
-                          <>
-                            <SetRow label={t().number} hint={finaliseFixed() ? t().numberStays : t().numberHint}>
-                              <Select
-                                label={t().number}
-                                options={sequences().map((entry) => ({ value: entry.id, label: entry.name }))}
-                                disabled={finaliseFixed()}
-                                value={on().sequenceField}
-                                onChange={(sequenceField) => draft.set("finalise", { ...on(), sequenceField })}
-                              />
-                              <Show when={props.nextNumber && on().sequenceField === props.rules.finalise?.sequenceField}>
-                                <span class="gr-next">{t().nextNumber({ number: props.nextNumber ?? "" })}</span>
-                              </Show>
-                            </SetRow>
-                            <SetRow label={t().requires}>
-                              <TagsInput
-                                label={t().requires}
-                                value={namesOf(on().requires ?? [])}
-                                suggestions={requirable().map((entry) => entry.name)}
-                                placeholder={t().pickField}
-                                onChange={(names) => draft.set("finalise", { ...on(), requires: idsOf(names, requirable()) })}
-                              />
-                            </SetRow>
-                            <SetRow label={t().reversal} hint={canReverse() ? t().reversalHint : t().noReversalField}>
-                              <TagsInput
-                                label={t().reversal}
-                                value={namesOf(reversal()?.negate ?? [])}
-                                suggestions={negatable().map((entry) => entry.name)}
-                                placeholder={t().pickField}
-                                disabled={!canReverse()}
-                                onChange={(names) => setReversal(idsOf(names, negatable()))}
-                              />
-                            </SetRow>
-                            <Show when={canReverse() && reversal()}>
-                              {(turned) => (
-                                <SetRow label={t().reversalRows} hint={t().reversalRowsHint}>
-                                  <Select
-                                    label={t().reversalRows}
-                                    options={rowColumns()}
-                                    value={`${turned().invert.list}:${turned().invert.column}`}
-                                    onChange={(invert) => setReversal(turned().negate, invert)}
-                                  />
-                                </SetRow>
-                              )}
-                            </Show>
-                          </>
-                        )}
-                      </Show>
-                      {/* records the new settings would refuse, named before the save, with the way to the first */}
-                      <Show when={blocking()}>
-                        {(run) => (
-                          <p class="gr-run" role="alert">
-                            <span class="gr-bad">
-                              <i class="ti ti-alert-triangle" aria-hidden="true" />
-                              {t().settingsFail({ count: number(run().failing), table: props.config.name })}{" "}
-                              <Show when={run().first}>
-                                {(first) => <a href={v2Paths.record(props.base.id, props.config.id, String(first()))}>{t().show}</a>}
+                          {/* the dry run's answer, then the deeds (mockup: "2 Rechnungen erfüllen … Zeigen · Abbrechen · Regel anlegen") */}
+                          <div class="gr-foot">
+                            <span class="gr-run" aria-live="polite">
+                              <Show
+                                when={typeof dryRun() === "object" ? (dryRun() as { failing: number; ids: number[] }) : undefined}
+                                fallback={<Show when={dryRun() === "checking"}>{t().checking}</Show>}
+                              >
+                                {(run) => (
+                                  <Show
+                                    when={run().failing > 0}
+                                    fallback={
+                                      <span class="gr-ok">
+                                        <i class="ti ti-circle-check" aria-hidden="true" />
+                                        {t().allMeet({ count: number(props.config.records), table: props.config.name })}
+                                      </span>
+                                    }
+                                  >
+                                    <span class="gr-bad">
+                                      <i class="ti ti-alert-triangle" aria-hidden="true" />
+                                      {t().someFail({ count: number(run().failing), table: props.config.name })}{" "}
+                                      <Show when={run().ids[0]}>
+                                        {(first) => (
+                                          <a href={v2Paths.record(props.base.id, props.config.id, String(first()))}>{t().show}</a>
+                                        )}
+                                      </Show>
+                                    </span>
+                                  </Show>
+                                )}
                               </Show>
                             </span>
-                          </p>
-                        )}
-                      </Show>
-                    </div>
-                  </section>
-                </div>
+                            <span class="gr-sp" />
+                            <Button onClick={() => setEditing(undefined)}>{t().cancel}</Button>
+                            <Button
+                              variant="primary"
+                              busy={saving()}
+                              disabled={
+                                !ready() ||
+                                !open().draft.message.trim() ||
+                                typeof dryRun() !== "object" ||
+                                (dryRun() as { failing: number }).failing > 0
+                              }
+                              onClick={() => void commit()}
+                            >
+                              {open().isNew ? t().createRule : t().saveRule}
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+                    </Show>
+                  </div>
+                </section>
+                <section class="gr-sec" aria-labelledby={id("finalise")}>
+                  <div class="gr-shead">
+                    <h2 id={id("finalise")}>{t().finalise}</h2>
+                    <p class="gr-desc">{t().finaliseIntro}</p>
+                  </div>
+                  <div class="gr-body">
+                    <SetRow
+                      label={t().allowFinalise}
+                      hint={finaliseFixed() ? t().finaliseStays : sequences().length ? undefined : t().noSequence}
+                    >
+                      <Check
+                        label={t().allowFinalise}
+                        labelHidden
+                        checked={finalise() !== null}
+                        disabled={finaliseFixed() || !sequences().length}
+                        onChange={(on) => draft.set("finalise", on ? { sequenceField: sequences()[0]!.id, requires: [] } : null)}
+                      />
+                    </SetRow>
+                    <Show when={finalise()}>
+                      {(on) => (
+                        <>
+                          <SetRow label={t().number} hint={finaliseFixed() ? t().numberStays : t().numberHint}>
+                            <Select
+                              label={t().number}
+                              options={sequences().map((entry) => ({ value: entry.id, label: entry.name }))}
+                              disabled={finaliseFixed()}
+                              value={on().sequenceField}
+                              onChange={(sequenceField) => draft.set("finalise", { ...on(), sequenceField })}
+                            />
+                            <Show when={props.nextNumber && on().sequenceField === props.rules.finalise?.sequenceField}>
+                              <span class="gr-next">{t().nextNumber({ number: props.nextNumber ?? "" })}</span>
+                            </Show>
+                          </SetRow>
+                          <SetRow label={t().requires}>
+                            <TagsInput
+                              label={t().requires}
+                              value={namesOf(on().requires ?? [])}
+                              suggestions={requirable().map((entry) => entry.name)}
+                              placeholder={t().pickField}
+                              onChange={(names) => draft.set("finalise", { ...on(), requires: idsOf(names, requirable()) })}
+                            />
+                          </SetRow>
+                          <SetRow label={t().reversal} hint={canReverse() ? t().reversalHint : t().noReversalField}>
+                            <TagsInput
+                              label={t().reversal}
+                              value={namesOf(reversal()?.negate ?? [])}
+                              suggestions={negatable().map((entry) => entry.name)}
+                              placeholder={t().pickField}
+                              disabled={!canReverse()}
+                              onChange={(names) => setReversal(idsOf(names, negatable()))}
+                            />
+                          </SetRow>
+                          <Show when={canReverse() && reversal()}>
+                            {(turned) => (
+                              <SetRow label={t().reversalRows} hint={t().reversalRowsHint}>
+                                <Select
+                                  label={t().reversalRows}
+                                  options={rowColumns()}
+                                  value={`${turned().invert.list}:${turned().invert.column}`}
+                                  onChange={(invert) => setReversal(turned().negate, invert)}
+                                />
+                              </SetRow>
+                            )}
+                          </Show>
+                        </>
+                      )}
+                    </Show>
+                    {/* records the new settings would refuse, named before the save, with the way to the first */}
+                    <Show when={blocking()}>
+                      {(run) => (
+                        <p class="gr-run" role="alert">
+                          <span class="gr-bad">
+                            <i class="ti ti-alert-triangle" aria-hidden="true" />
+                            {t().settingsFail({ count: number(run().failing), table: props.config.name })}{" "}
+                            <Show when={run().first}>
+                              {(first) => <a href={v2Paths.record(props.base.id, props.config.id, String(first()))}>{t().show}</a>}
+                            </Show>
+                          </span>
+                        </p>
+                      )}
+                    </Show>
+                  </div>
+                </section>
               </div>
             </div>
-          </DesktopOnly>
+          </div>
         </Canvas>
         <UnsavedBar draft={draft} onSave={saveFinalise} />
       </Pane>

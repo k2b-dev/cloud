@@ -89,7 +89,7 @@ export function writePathsSuite(host: Host) {
       const first = await base.insert(anna, "portion", { share: 1 });
       const last = await base.insert(anna, "portion", { share: 2 });
       await base.delete(anna, "portion", last);
-      const history = await base.audit("portion", last);
+      let history = await base.audit("portion", last);
       const insert = `INSERT INTO portion (id, share, created_at, created_by, updated_at, updated_by) VALUES (?, 3, ${STAMPS})`;
       expect(await raw(base, insert, [last])).toBe("record_id");
       expect(await raw(base, `INSERT INTO portion (share, created_at, created_by, updated_at, updated_by) VALUES (3, ${STAMPS})`)).toBe(
@@ -102,6 +102,9 @@ export function writePathsSuite(host: Host) {
         "ok",
       );
 
+      // A table with trash must explicitly purge it first. Audit still reserves its identities.
+      await base.purge(anna, "portion", last, { expectRevision: 1 });
+      history = await base.audit("portion", last);
       // The guard is regenerated with the table; its historical identities remain reserved.
       for (const tables of [numbers.tables.filter((table) => table.name !== "portion"), numbers.tables]) {
         const next = { ...base.schema, tables };

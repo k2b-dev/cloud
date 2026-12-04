@@ -415,7 +415,8 @@ With `grids.v2_preview` enabled, a table that has a finalization rule accepts
 
 The fields and finalization commit together. Required fields and table rules
 must pass; a refusal changes nothing and consumes no number. A final record
-cannot be changed or deleted. Changing records and finalizing require Write
+cannot be changed or deleted. A delete returns `FINAL_RECORD` (409), with a
+request to create a reversal or counter-entry. Changing records and finalizing require Write
 on the base. The request's identity supplies the audit attribution; its access
 subject supplies grants.
 
@@ -432,7 +433,8 @@ negates the configured amounts and points to the immutable original. Values
 may supply a title or a replacement document; they cannot change that link or
 break the reversal rule. Finalize the draft separately to assign its own
 number. A draft cannot be reversed, and an original can have only one reversal.
-Deleting a reversal draft frees the original for a new reversal.
+Moving a reversal draft to the trash frees the original for a new reversal.
+Restoring that draft fails if another active reversal has already taken its place.
 A page of records (`POST …/records/query`) names both sides of each finalized
 reversal in `reversals`, keyed by record ID: a reversal maps to its original's
 number, and a reversed original maps to its reversal's number. The table view
@@ -450,6 +452,31 @@ newest first: pass `before=42` for the next page, and `after` is refused there
 1–1000; `next: null` marks the end. A full final page may supply a cursor whose
 following page is empty. A request exceeding the base's response-size budget
 returns HTTP 413; retry with a smaller limit.
+
+`GET …/records/:record/changes` reads the same writes as summaries, newest
+first, without stored values, so a page stays small whatever the record holds.
+It requires Read and remains available after deletion. It returns
+`{ "entries": [...], "people": {...}, "next": 42 }`; pass `before=42` for the
+next page. `limit` defaults to 50 and permits 1–100; `next: null` marks the
+end. Each entry has its ID, timestamp, actor (`by`, named in `people`),
+operation, `finalised` and, for an update, the columns it changed in `changed`.
+`changed` names at most 8 columns and `more` counts the rest. Columns that
+every write changes, such as the revision, and the state are not among them.
+`finalised` is true for the update that finalised the record, a reversal draft
+included, however many columns it changed; it is derived from the state before
+and after the write.
+
+`GET …/records/titles?search=…&limit=…` requires Read and returns
+`{ "items": [{ "id": 12, "title": "Lindqvist" }] }`: the records whose title
+contains `search` (1–200 characters, ignoring case), ordered by title. A table
+without a title field returns its newest records and refuses `search`. `limit`
+defaults to 100 and permits 1–1000. A text title is cut to 500 characters, a
+running number stays a number, and a record without a title has `title: null`.
+Titles that do not fit the base's response-size budget are left out, so fewer
+items than `limit` may return. A page of records (`POST …/records/query`) names
+the records its references point to under `titles` in the same way; a title
+left out there appears as `#12`.
+
 Record IDs are not reused after deletion, after removing and recreating a
 table with the same name, or after a backup restore. A restore keeps the IDs of
 records it brings back and reserves every ID issued by the generation it
@@ -458,11 +485,62 @@ New records may therefore skip numbers; these IDs are independent of the
 gapless numbers assigned on finalization. Retained history stays attached to
 its original ID, and an old record link cannot identify a different new record.
 Removing a v2 table also removes its saved views and display settings. A new
-table with that name starts without those settings.
+table with that name starts without those settings. A table with records in
+its trash must first restore or explicitly purge those entries; removing it
+otherwise returns `SCHEMA_TRASH_SCHEMA` (409), and preview lists its trash count.
 SQL inserts that duplicate a live ID return `unique`; attempting to reuse a
 historical ID returns `record_id`, including after a preview file is reopened.
 
+### Work with v2 records from the terminal and capabilities (preview)
+
+While `grids.v2_preview` is enabled, `cld grids v2 records` calls the v2
+records API with the CLI's credentials. Every command takes the base ID and the
+table name:
+
+```bash
+cld grids v2 records ls <base> rechnungen --search Werkstatt --sort -betrag --limit 20
+cld grids v2 records show <base> rechnungen 12
+cld grids v2 records create <base> rechnungen --body '{"titel":"Werkstatt Mai"}'
+cld grids v2 records update <base> rechnungen 12 --revision 3 --body '{"betrag":12500}'
+cld grids v2 records next-number <base> rechnungen
+cld grids v2 records finalize <base> rechnungen 12 --revision 4 --expect-number R-0042 --yes
+cld grids v2 records history <base> rechnungen 12 --limit 20
+```
+
+`ls` reads one page (default 50, at most 1,000) and names the `--offset` of
+the next. A `--sort` field with a leading `-` sorts descending. `update` and
+`finalize` require the record's current `--revision`; `finalize` also
+requires `--yes` and accepts the `--expect-number` from `next-number`.
+`history` lists entries newest first; pass the printed `--before` cursor for
+the next page. Values come from `--body`, `--body-file` or standard input as
+one JSON object keyed by field name. `--json` prints the API response.
+
+The capabilities target one `grids.v2_base`; chat and MCP tools call this
+field `v2_base`. Each input names the table and, where needed, the record:
+
+- `v2.records.list` reads up to 50 records per call, with `search`, `sort`,
+  `limit` and `offset`, plus `matching` and `total`.
+- `v2.record.read` returns one record with its revision.
+- `v2.record.next-number` previews the number a finalization would assign and
+  requires Write.
+- `v2.record.create` and `v2.record.update` use a silent shared policy and
+  require an idempotency key. An update names the revision it changes.
+- `v2.record.finalize` always asks and cannot be undone. It accepts optional
+  `values` and `expectNumber`.
+
+Writes return the record's ID, revision and state; read the record for its
+values. Refusals keep the API's codes, such as `RECORD_CHANGED`,
+`NUMBER_CHANGED` and `LOCKED`. While the preview is switched off, every call
+finds no base.
+
 ### Control record changes
+
+The [Grids v2 trash contract](/en/docs/reference/grids-trash) describes the
+preview's draft-only record trash, base recovery and guarded permanent deletion.
+Removing a record from trash leaves its previous values readable in history.
+Audit-image erasure is a separate retention step: it requires the configured
+period, hold checks and administrator confirmation; expiration alone erases
+nothing. Referenced files remain with those retained images.
 
 For Assistant discovery, `grids.gql.context` keeps the `fields` catalog compact. Request `kind: "list-columns"` with the parent `tableId` and `fieldId` to read an object list's column IDs, scalar settings, required flags and calculations. Follow the returned cursor; `data.list` contains its effective minimum and maximum row counts. Results use the same table permissions and byte budget as other context pages. An individual column that exceeds the result budget returns `BAD_INPUT`, not a silently truncated configuration. An optional `fieldId` also filters `kind: "fields"` to one field.
 

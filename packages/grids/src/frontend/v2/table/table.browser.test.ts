@@ -236,6 +236,27 @@ describe("Tabelle", () => {
     }
   }, 60_000);
 
+  test("a record's face leads its one line at 24 px on a wide screen and its two lines at 32 px on the phone", async () => {
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await open(ALLE, view);
+      try {
+        await rows(tab).first().waitFor();
+        // the face in sight in each record's first cell: one per record, of one size
+        const sizes = await tab
+          .locator(".gv-c-lead .k2-av")
+          .evaluateAll((faces) => [
+            ...new Set(
+              faces.filter((face) => face.getClientRects().length > 0).map((face) => Math.round(face.getBoundingClientRect().width)),
+            ),
+          ]);
+        expect({ view: view.name, sizes }).toEqual({ view: view.name, sizes: [view === phone ? 32 : 24] });
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
   test("a table is set up on a computer: no settings on the phone, and its configuration says so there", async () => {
     for (const view of [wide, phone]) {
       const { context, tab, errors } = await open(ALLE, view);

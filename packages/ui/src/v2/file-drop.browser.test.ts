@@ -216,6 +216,158 @@ test("of two page targets the innermost active one takes a drop; one that is off
   });
 });
 
+test("a target that takes folders gets a dropped folder's files with their paths, every folder, and what it could not read", async () => {
+  await withPage(false, async (page) => {
+    // a drop as the browser hands it over: entries of folders and files, read later (Playwright cannot drag a folder)
+    const dropTree = (size: "fits" | "too many") =>
+      page.evaluate((size) => {
+        type Fake = { name: string; isFile: boolean; isDirectory: boolean };
+        const file = (name: string): Fake & { file: (ok: (file: File) => void) => void } => ({
+          name,
+          isFile: true,
+          isDirectory: false,
+          file: (ok) => ok(new File(["x"], name, { type: "image/jpeg" })),
+        });
+        const folder = (name: string, children: Fake[], fails = false) => ({
+          name,
+          isFile: false,
+          isDirectory: true,
+          createReader: () => {
+            let given = false;
+            return {
+              readEntries: (ok: (entries: Fake[]) => void, bad: (error: DOMException) => void) => {
+                if (fails) return bad(new DOMException("Not readable", "NotReadableError"));
+                ok(given ? [] : children);
+                given = true;
+              },
+            };
+          },
+        });
+        const tree = folder("Fotos", [
+          folder("Vorher", [file("1.jpg")]),
+          folder("Nachher", []),
+          file("2.jpg"),
+          folder("System", [], true),
+          ...(size === "too many" ? [file("3.jpg")] : []),
+        ]);
+        const drop = new DragEvent("drop", { bubbles: true, cancelable: true });
+        Object.defineProperty(drop, "dataTransfer", {
+          value: { types: ["Files"], files: [], items: [{ kind: "file", webkitGetAsEntry: () => tree }] },
+        });
+        document.querySelector(".zz-box")!.dispatchEvent(drop);
+      }, size);
+    await dropTree("fits");
+    await page.waitForFunction(() => window.__k2Files.length >= 2);
+    // the files as a folder dialog gives them, every folder (the empty one too), and the one it could not read
+    expect(await received(page)).toEqual([
+      "box:Fotos/Vorher/1.jpg,Fotos/2.jpg",
+      "box-folders:Fotos,Fotos/Vorher,Fotos/Nachher,Fotos/System|Fotos/System",
+    ]);
+    // more entries than the budget: nothing is taken, and the target says so
+    await page.evaluate(() => {
+      window.__k2Files.length = 0;
+    });
+    await dropTree("too many");
+    await page.waitForFunction(() => window.__k2Files.length >= 1);
+    expect(await received(page)).toEqual(["box-too-many"]);
+  });
+});
+
+/**
+ * Drops a tree of made-up entries on `selector`, as the browser hands a folder drop over: `tree` describes it as nested
+ * arrays (`[name, children]` a folder, a string a file), read back in batches of `batch` names; a folder named "slow"
+ * answers after 300 ms, one named "silent" only when the test calls `window.__k2Late`.
+ */
+const dropFolders = (page: Page, selector: string, tree: unknown, batch: number) =>
+  page.evaluate(
+    ({ selector, tree, batch }) => {
+      type Node = string | [string, Node[]];
+      const make = (node: Node): object => {
+        if (typeof node === "string")
+          return {
+            name: node,
+            isFile: true,
+            isDirectory: false,
+            file: (ok: (file: File) => void) => ok(new File(["x"], node, { type: "image/jpeg" })),
+          };
+        const [name, children] = node;
+        return {
+          name,
+          isFile: false,
+          isDirectory: true,
+          createReader: () => {
+            let at = 0;
+            return {
+              readEntries: (ok: (entries: object[]) => void) => {
+                if (name === "silent") {
+                  window.__k2Late = () => ok(children.map(make));
+                  return;
+                }
+                const next = children.slice(at, at + batch).map(make);
+                at += batch;
+                if (name === "slow") setTimeout(() => ok(next), 300);
+                else ok(next);
+              },
+            };
+          },
+        };
+      };
+      const drop = new DragEvent("drop", { bubbles: true, cancelable: true });
+      Object.defineProperty(drop, "dataTransfer", {
+        value: { types: ["Files"], files: [], items: [{ kind: "file", webkitGetAsEntry: () => make(tree as Node) }] },
+      });
+      document.querySelector(selector)!.dispatchEvent(drop);
+    },
+    { selector, tree, batch },
+  );
+
+test("a folder of 120 files in three folders, read in batches, comes whole; one more than the budget takes nothing", async () => {
+  await withPage(false, async (page) => {
+    const folder = (name: string, count: number) => [name, Array.from({ length: count }, (_, index) => `${name}-${index + 1}.jpg`)];
+    // 1 + 3 folders and 120 files: 124 entries of the page's 150, each folder read in batches of 25 names
+    await dropFolders(page, ".k2-pane > .k2-scroll > .k2-text", ["Archiv", [folder("A", 40), folder("B", 40), folder("C", 40)]], 25);
+    await page.waitForFunction(() => window.__k2Files.length >= 2);
+    const [files, folders] = await received(page);
+    expect(files!.split(",")).toHaveLength(120);
+    expect(files!.startsWith("page:Archiv/A/A-1.jpg,")).toBe(true);
+    expect(folders).toBe("page-folders:Archiv,Archiv/A,Archiv/B,Archiv/C|");
+    await page.evaluate(() => {
+      window.__k2Files.length = 0;
+    });
+    // 1 + 3 folders and 147 files: 151 entries, one more than the budget
+    await dropFolders(page, ".k2-pane > .k2-scroll > .k2-text", ["Archiv", [folder("A", 49), folder("B", 49), folder("C", 49)]], 25);
+    await page.waitForFunction(() => window.__k2Files.length >= 1);
+    expect(await received(page)).toEqual(["page-too-many"]);
+  });
+}, 30_000);
+
+test("a target that leaves the page while a folder drop is read hands nothing over", async () => {
+  await withPage(false, async (page) => {
+    await dropFolders(page, ".zz-box", ["slow", ["1.jpg"]], 25);
+    await page.evaluate(() => window.__k2Off.removeBox());
+    await page.waitForTimeout(600);
+    expect(await received(page)).toEqual([]);
+  });
+});
+
+test("a folder that does not answer counts as unreadable after the read's deadline, the rest comes, and its late answer is ignored", async () => {
+  await withPage(false, async (page) => {
+    // the page's own clock, so the 10 s of the deadline pass at once
+    await page.clock.install();
+    await dropFolders(page, ".k2-pane > .k2-scroll > .k2-text", ["Fotos", ["1.jpg", ["silent", ["2.jpg"]]]], 25);
+    await page.clock.runFor(9_000);
+    expect(await received(page)).toEqual([]);
+    await page.clock.runFor(1_001);
+    await page.waitForFunction(() => window.__k2Files.length >= 2);
+    expect(await received(page)).toEqual(["page:Fotos/1.jpg", "page-folders:Fotos,Fotos/silent|Fotos/silent"]);
+    // the answer comes after all: nothing more is handed over
+    await page.evaluate(() => window.__k2Late?.());
+    await page.clock.runFor(1_000);
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    expect(await received(page)).toEqual(["page:Fotos/1.jpg", "page-folders:Fotos,Fotos/silent|Fotos/silent"]);
+  });
+});
+
 test("the page's target rejects the kinds it does not take, wholly or in part", async () => {
   await withPage(false, async (page) => {
     // the box is off, so the page takes what lands on the page
