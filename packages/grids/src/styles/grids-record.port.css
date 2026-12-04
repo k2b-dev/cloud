@@ -163,8 +163,10 @@
   align-items: center;
   height: var(--gv-refv-row);
 }
+/* a long word breaks where the page's language splits it (hyphens), anywhere only where its dictionary cannot */
 .gv-fl dd.gv-refv > .gv-ref {
   min-width: 0;
+  hyphens: auto;
   overflow-wrap: anywhere;
   padding-block: calc((var(--gv-refv-row) - 1lh) / 2);
 }

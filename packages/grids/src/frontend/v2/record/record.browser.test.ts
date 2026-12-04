@@ -153,9 +153,13 @@ describe("Datensatz", () => {
               lines: new Set(lines.map((line) => Math.round(line.top))).size,
               lineHeight: words ? getComputedStyle(words).lineHeight : "",
               inside: dd.scrollWidth <= dd.clientWidth,
+              // a long word is split by the page's language first: German, with hyphens
+              lang: words?.closest("[lang]")?.getAttribute("lang") ?? "",
+              hyphens: words ? getComputedStyle(words).hyphens : "",
             };
           }, label);
-          console.log(view.name, field, JSON.stringify(parts));
+          expect(parts.lang).toStartWith("de");
+          expect(parts.hyphens).toBe("auto");
           const { face, words: name, pencil, firstLine } = parts;
           expect(face && name && pencil && firstLine !== undefined).toBe(true);
           if (!face || !name || !pencil || firstLine === undefined) continue;
