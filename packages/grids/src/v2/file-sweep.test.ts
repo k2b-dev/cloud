@@ -10,7 +10,7 @@ import { PlatformHost } from "./platform-store";
 
 const now = new Date("2026-12-03T12:00:00Z");
 const old = "2026-11-30T12:00:00.000Z";
-const input = { olderThan: "2026-12-01T12:00:00.000Z", maxBytes: 1, maxBaseBytes: 64 * 1024 * 1024 };
+const input = { olderThan: "2026-12-01T12:00:00.000Z", maxBytes: 1 };
 const actor = { id: "account:fixture" };
 afterEach(() => {
   mock.restore();
@@ -34,7 +34,6 @@ test("resuming an old upload refreshes inactivity without changing its publicati
     {
       olderThan: "2026-11-30T12:01:00.000Z",
       maxBytes: 1,
-      maxBaseBytes: 64 * 1024 * 1024,
     },
   );
   expect(await base.readFileUpload(block.sha256)).toMatchObject({ uploadId: marker!.uploadId, startedAt: at });
@@ -54,29 +53,26 @@ test("lowering the upload limit does not strand previously stored staging or pub
     chunks: 1,
     uploadId: (await base.readFileUpload(sha256))!.uploadId,
   });
-  const lowered = { ...input, maxBytes: 1, maxBaseBytes: 3 };
+  const lowered = { ...input, maxBytes: 1 };
   await sweepBaseFiles(base.store, { signal: new AbortController().signal, heartbeat: async () => {} }, lowered);
   expect(await base.store.query("SELECT sha256 FROM grids_file_uploads")).toEqual([]);
   expect(await base.store.query("SELECT sha256 FROM grids_file_chunks")).toEqual([]);
   expect(await base.store.query("SELECT sha256 FROM grids_files")).toEqual([]);
 });
 
-test("a required-byte retry never exceeds the base storage budget", async () => {
-  const base = await GridsBase.create(new MemoryHost(), "capped", { version: 1, tables: [] }, () => old);
-  await base.stageFileChunk(actor, { sha256: "d".repeat(64), n: 0, bytes: new Uint8Array([1, 2, 3]), maxBytes: 3 });
-  const write = spyOn(base.store, "transaction");
-  await expect(
-    sweepBaseFiles(
-      base.store,
-      { signal: new AbortController().signal, heartbeat: async () => {} },
-      {
-        ...input,
-        maxBaseBytes: 2,
-      },
-    ),
-  ).rejects.toMatchObject({ code: "file_budget", requiredBytes: 3 });
-  expect(write).toHaveBeenCalledTimes(1);
-  expect(await base.readStagedFileChunk("d".repeat(64), 0)).toEqual(new Uint8Array([1, 2, 3]));
+test("a lower quota for new bases does not strand existing files in an older base", async () => {
+  const base = await GridsBase.create(new MemoryHost(), "existing-budget", { version: 1, tables: [] }, () => old);
+  const sha256 = "d".repeat(64);
+  await base.stageFileChunk(actor, { sha256, n: 0, bytes: new Uint8Array([1, 2, 3]), maxBytes: 3 });
+  spyOn(app.settings, "get").mockResolvedValue(2);
+  spyOn(limits, "getMaxFileSizeBytes").mockResolvedValue(1);
+  spyOn(directory, "fileSweepBasePage")
+    .mockResolvedValueOnce([{ id: "existing-budget", object: "existing-budget" }])
+    .mockResolvedValue([]);
+  spyOn(PlatformHost.prototype, "open").mockResolvedValue(base.store);
+  await sweepV2Files({ signal: new AbortController().signal, heartbeat: async () => {} }, now);
+  expect(await base.readStagedFileChunk(sha256, 0)).toBeNull();
+  expect(await base.readFileUpload(sha256)).toBeNull();
 });
 
 test("slot rotation wraps once around its anchor instead of restarting at the first base", async () => {
