@@ -442,8 +442,9 @@ at its end: "Felix · vor 2 Min") and `trend` (a `Spark` at the top end, in
 the card's colour), `preview` (a glance of what it holds across its top,
 112 px, 84 px on the phone: `{ table: { columns, rows } }` as a small
 table of words (a column `{ label, align: "end" }` for amounts), two columns on the phone, `{ page: { title, text? } }`, or
-`{ icon }` for a thing that holds nothing yet; it is a picture, the card
-keeps its name; keep its values short, about 12 characters a cell, so
+`{ icon }` for a thing that holds nothing yet, on a tint of the tile's
+`color` in its ink when it has one (a template), neutral without; it is a picture, the card
+keeps its name; a card with a `preview` wraps its `meta` instead of cutting it; keep its values short, about 12 characters a cell, so
 nothing is cut at 1440 or on the phone: leave out what does not fit; the
 phone shows a table's first two columns, so an amount comes second). The whole card opens its `href`. `create` adds the last
 card that makes a new thing: dashed, `title`, `meta`, `href` or `onClick`,
@@ -1308,7 +1309,13 @@ screens. Compact buttons keep 28 px.
   of a week, a chosen one in the accent (tint and edge): each option can give a `short` form
   ("Mo") while its `label` ("Montag") names it. The row wraps on a narrow
   column; the chips stay checkboxes for keys, forms and assistive
-  technology.
+  technology. `cards` (one to choose) shows options that need a line each
+  to tell them apart, such as the template of a new base, as cards two to
+  a row: an option adds `mark` (`{ icon, color }`, 28 px) and `meta` (a
+  quiet line that wraps, never cut); the point stands at the card's end and
+  the chosen card has the accent's edge. On the phone the cards are one
+  list of 56 px rows, the chosen row tinted. They stay radio points: one Tab
+  stop, arrows move, the form sends the value.
   A Field's `error` also describes each Choice input and marks its checkbox or radio invalid, with a red border until the error clears.
 - `SegmentedControl`: two to five short values side by side in one frame,
   one chosen (a format, a unit): `options: { value, label, icon? }[]`,
@@ -1672,7 +1679,9 @@ For a button whose only deed is its menu, use `Menu` with words or an
   primary), children (fields, a notice, text; they scroll). 480 px in the
   middle; `wide` makes it 720 px for a list, a table or settings in
   sections (all chats of a project). Below 768 px a sheet from the bottom
-  that a swipe down closes, `wide` or not.
+  that a swipe down closes, `wide` or not. Fields that Enter should send
+  may stand in one `<form>` directly in the dialog: it lays them out as the
+  dialog does, with the same gap and edge.
   `stage` is a whole task in columns, such as choosing files (places, a
   folder, the file in focus): 1120 × 720 px within the window, one fixed
   size so nothing moves while a folder opens or a preview loads. A column
