@@ -3,7 +3,6 @@ packages/assistant/src/frontend/AssistantChatSidebar.browser.test.ts
 packages/assistant/src/frontend/code-version-card.browser.test.ts
 packages/assistant/src/frontend/composer-insert.browser.test.ts
 packages/assistant/src/frontend/v2/AssistantV2.browser.test.ts
-packages/assistant/src/pwa/AssistantPwa.browser.test.ts
 packages/assistant/src/pwa/AssistantPwa.more.browser.test.ts
 packages/chat/src/frontend/ChatAttachments.browser.test.ts
 packages/chat/src/frontend/ChatPersonal.browser.test.ts
@@ -30,7 +29,6 @@ packages/filesv2/src/frontend/Pagination.browser.test.ts
 packages/filesv2/src/frontend/Search.browser.test.ts
 packages/filesv2/src/frontend/Selection.browser.test.ts
 packages/filesv2/src/frontend/SidebarFrames.browser.test.ts
-packages/mail/src/frontend/MailboxCode.browser.test.ts
 packages/mail/src/frontend/_components/MailComposerEditor.browser.test.ts
 packages/mail/src/frontend/_components/MailRemoteImages.browser.test.ts
 packages/mail/src/frontend/_components/MailboxDetails.browser.test.ts
