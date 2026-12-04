@@ -755,6 +755,15 @@ then 44 px, as the mockup's lists), its
 decoration; where they say only when, it carries the name for screen readers); `phone(row)`
 takes a `mark` as well.
 
+`menu(row) => MenuEntry[]` gives each row its deeds (Files' "Umbenennen",
+"In den Papierkorb"): a "…" at the row's end in a column of its own that
+keeps its room, shown only under the pointer or with the focus in the row
+(as `Row endOnHover`), no Tab stop; a right-click or a long press on the
+row and Shift+F10 where the focus is in it open the same menu. An entry's
+`key` ("F2", "Delete") runs it on that row; name it in `meta` ("Entf").
+The phone's rows open it with a long press. Not a `Menu` in a cell of its
+own: that stands on every row and reaches neither keys nor long press.
+
 A large table (Grids, a work list) adds, all optional: `rowKey(row)` (needed
 for the next three), `select: { selected, onChange, all, row, unavailable? }` (a box
 column; pair it with a `SelectionBar`), `current` (the open row's key,
@@ -1682,7 +1691,9 @@ For a button whose only deed is its menu, use `Menu` with words or an
   `disabled`, `color` (the data colour of what it stands for, such as an
   area of a notebook: a dot in the symbol's place, or the symbol in that
   colour; a hex colour is kept at 3:1, `oklch()` and `var()` stand as
-  given, anything else leaves the entry neutral), `meta` (a quiet hint at the end, such as a key), `description`
+  given, anything else leaves the entry neutral), `meta` (a quiet hint at the end, such as a key), `key`
+  (in a `Table menu`: the named key that runs it on the focused row, such as "F2" or "Delete"; no letter, arrow,
+  Enter, Tab or Escape, never with a modifier, never in a field), `description`
   (one quiet sentence under the words, such as what a level of access allows or
   why a disabled entry cannot be chosen; the entry grows to two lines), `checked`
   (an entry that toggles; `onClick` flips it, the tick stands at the end),

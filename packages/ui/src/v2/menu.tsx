@@ -60,6 +60,13 @@ export type MenuItem = {
   /** A quiet hint at the end, such as the key that does the same ("⌘ D"). */
   meta?: string;
   /**
+   * The key that runs the entry while the focus is in the thing the menu belongs to (a `Table` row's menu), as
+   * `KeyboardEvent.key` names it, such as "F2" or "Delete"; name it in `meta` too ("Entf"). Only a named key without
+   * Ctrl, Alt, Cmd or Shift, never one that moves or opens (arrows, Home, End, Page Up and Down, Enter, Tab, Escape) nor
+   * a letter, which stays the page's (such as "U"); not while a field or an editor has the focus. It runs `onClick`.
+   */
+  key?: string;
+  /**
    * One quiet sentence under the words that says what the entry means, such as what a level of access allows
    * ("Sieht den Inhalt."), or why a disabled entry cannot be chosen now. The entry grows to two lines.
    */
@@ -145,6 +152,41 @@ export type MenuSection = MenuGroupSection | MenuChoiceSection;
 export type MenuEntry = MenuItem | MenuSection | "separator";
 
 const isSection = (entry: MenuEntry): entry is MenuSection => entry !== "separator" && "title" in entry;
+
+/** Keys a table or a list moves or opens with: an entry's `key` never takes them. */
+const movingKeys = new Set([
+  "ArrowUp",
+  "ArrowDown",
+  "ArrowLeft",
+  "ArrowRight",
+  "Home",
+  "End",
+  "PageUp",
+  "PageDown",
+  "Enter",
+  "Tab",
+  "Escape",
+]);
+
+/**
+ * Internal to @k2b/ui: runs the entry whose `key` was pressed on the thing the entries belong to (see `MenuItem key`);
+ * the key does nothing else then.
+ */
+export const runEntryKey = (event: KeyboardEvent, entries: readonly MenuEntry[] | undefined) => {
+  if (!entries || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+  if (event.key.length === 1 || movingKeys.has(event.key)) return;
+  if (
+    event.target instanceof Element &&
+    event.target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false']), [role=menu]")
+  )
+    return;
+  const entry = entries
+    .flatMap((each): readonly MenuItem[] => (each === "separator" ? [] : isSection(each) ? each.items : [each]))
+    .find((each) => each.key === event.key && !each.disabled && each.onClick);
+  if (!entry) return;
+  event.preventDefault();
+  void entry.onClick?.();
+};
 
 type Variant = "primary" | "secondary" | "ghost" | "text";
 

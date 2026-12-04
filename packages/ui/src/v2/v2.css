@@ -3222,15 +3222,18 @@
 .k2-ui .k2-row-badge > .k2-icon {
   font-size: 11px;
 }
-/* an end that shows on hover (Row endOnHover): it keeps its place unseen until the pointer is over the row, the focus
-   is in it or its menu is open; a touch screen does not draw it (the row's deeds are a long press away) */
+/* an end that shows on hover (Row endOnHover, and a Table row's "…", Table menu): it keeps its place unseen until the
+   pointer is over the row, the focus is in it or its menu is open; a touch screen does not draw it (the row's deeds are
+   a long press away) */
 @media (hover: hover) {
-  .k2-ui .k2-row[data-end-hover]:not(:hover, :focus-within, :has(> .k2-row-end [aria-expanded="true"])) > .k2-row-end {
+  .k2-ui .k2-row[data-end-hover]:not(:hover, :focus-within, :has(> .k2-row-end [aria-expanded="true"])) > .k2-row-end,
+  .k2-ui .k2-table tr:not(:hover, :focus-within, :has(> td[data-row-menu] [aria-expanded="true"])) > td[data-row-menu] > * {
     opacity: 0;
   }
 }
 @media (hover: none) {
-  .k2-ui .k2-row[data-end-hover] > .k2-row-end {
+  .k2-ui .k2-row[data-end-hover] > .k2-row-end,
+  .k2-ui .k2-table td[data-row-menu] > * {
     display: none;
   }
   /* the end is not drawn there, so the second line takes its column too (as in a row without an end) */
@@ -3427,6 +3430,29 @@
 }
 .k2-ui .k2-table [data-align="end"] {
   text-align: right;
+}
+/* the column of the rows' "…" (Table menu): as wide on every row, so nothing moves when one shows; its button stands
+   in the middle of the row and reaches into its padding instead of growing it, its icon on the table's edge */
+.k2-ui .k2-table col[data-row-menu] {
+  width: 44px;
+}
+.k2-ui .k2-table :is(td, th)[data-row-menu] {
+  width: 44px;
+  box-sizing: border-box;
+  padding: 0 calc(var(--k2-edge) - 10px) 0 0;
+  vertical-align: middle;
+  text-align: right;
+}
+/* its head is the head row's end: the head's line runs on under it (also where its row is the last, `tr:last-child td`) */
+.k2-ui .k2-table > thead > tr > td[data-row-menu] {
+  height: var(--k2-h-columns);
+  border-bottom: var(--k2-hairline);
+}
+.k2-ui .k2-table td[data-row-menu] > .k2-btn {
+  /* a block of its own, so the cell centres its box, not a line of text around it */
+  display: flex;
+  margin: -8px 0 -8px auto;
+  color: var(--k2-subtle);
 }
 .k2-ui .k2-table tr:last-child td {
   border-bottom: 0;
