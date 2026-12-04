@@ -76,6 +76,12 @@ record revision to finish. Hold writers must reject pending affected intents
 under the base lock. Completion failures after rsql committed can be retried
 without a second removal event or audit.
 
+Grids installs the record-retention guard at runtime startup. Removing a draft
+requires a table retention period that has elapsed since its deletion and no
+active base or matching-table Hold. A missing or disabled policy returns
+`RETENTION_POLICY_REQUIRED` (409), an unelapsed period `RETENTION_PENDING`
+(409), and a Hold `PURGE_HELD` (409). Expiry never schedules removal.
+
 An installed guard checks holds for backup restoration and cleanup while the
 base lock is held, including cleanup without a request caller. Before the
 retention module installs a guard, those backup operations keep working;
