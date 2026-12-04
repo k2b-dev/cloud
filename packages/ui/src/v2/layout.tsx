@@ -517,7 +517,7 @@ export const Workspace = (incoming: WorkspaceProps) => {
         </aside>
         <PaneSeam grip={sideGrip()} />
       </Show>
-      <div class="k2-ws-main" data-k2-column="">
+      <div class="k2-ws-main" data-k2-column="" data-primary={sidebar() && props.primary ? "" : undefined}>
         <Show when={head() || sidebar()}>
           <div class="k2-slot" data-slot="head" data-toggle-only={head() ? undefined : ""}>
             <Show when={sidebar()}>
@@ -532,6 +532,15 @@ export const Workspace = (incoming: WorkspaceProps) => {
               >
                 <Icon name="layout-sidebar" />
               </button>
+              {/* the main action beside it while the sidebar is a drawer, as it stands in the sidebar's name row: from
+                  768 px no floating button, and the drawer would hide it (the phone floats it instead) */}
+              <Show when={props.primary}>
+                {(action) => (
+                  <span class="k2-ws-primary">
+                    <ActionButton action={{ ...action(), icon: action().icon ?? "plus" }} variant="ghost" iconOnly />
+                  </span>
+                )}
+              </Show>
             </Show>
             {head()}
           </div>
