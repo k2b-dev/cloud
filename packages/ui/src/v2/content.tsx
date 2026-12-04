@@ -23,6 +23,7 @@ import {
 import { Dynamic, isServer } from "solid-js/web";
 import { renderSafeMarkdown } from "../content/MarkdownView";
 import { useLocale } from "../intl/locale";
+import { useUiMessages } from "../intl/messages";
 import { announce } from "./announce";
 import { useBehaviorMessages } from "./behavior/messages";
 import { useGrip } from "./behavior/resize";
@@ -35,6 +36,7 @@ import { linkOr } from "./link";
 import { Avatar, custom, Dot, Icon, Mark, type MarkProps } from "./marks";
 import { noMemo } from "./no-memo";
 import { carry } from "./row-drag";
+import { keepRowFocus } from "./row-focus";
 import { safeProps } from "./safe-props";
 import { Empty, type EmptyProps, Loading, LoadingStatus, PlaceholderRows, PlaceholderValue } from "./states";
 import type { TypeRole } from "./tokens";
@@ -377,8 +379,11 @@ const keepPlace = (list: HTMLElement) => {
 /** Rows one under the other. (Selection, keyboard and drag come with the behaviour layer.) */
 export const List = (props: ListProps) => {
   let list: HTMLDivElement | undefined;
+  const t = useUiMessages();
   onMount(() => {
-    if (list) keepPlace(list);
+    if (!list) return;
+    keepPlace(list);
+    onCleanup(keepRowFocus(list, ".k2-row", () => t().noEntriesLeft));
   });
   return (
     <div
@@ -1142,6 +1147,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     onCleanup(() => observer.disconnect());
   };
   const t = useTreeMessages();
+  const ui = useUiMessages();
   const said = useBehaviorMessages();
   const grid = () => selection() !== undefined || props.sticky === true;
   // A touch on the head gives its column grips a target of a fingertip until a touch or a click lands elsewhere; a tap
@@ -2053,6 +2059,15 @@ export const Table = <T,>(incoming: TableProps<T>) => {
             ref={(element) => {
               body = element;
               setDesktopRoot(element);
+              // a row's focus goes to its neighbour when the row goes; none left: to the table
+              onCleanup(
+                keepRowFocus(
+                  element,
+                  "tr:not(.k2-virtual-gap, [data-loading], [data-more], [data-group])",
+                  () => ui().noEntriesLeft,
+                  () => element.closest("table"),
+                ),
+              );
               onCleanup(() => {
                 if (body === element) {
                   body = undefined;

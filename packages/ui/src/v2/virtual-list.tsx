@@ -1,8 +1,10 @@
-import { type Accessor, createMemo, createSignal, DEV, For, type JSX, Show, untrack } from "solid-js";
+import { type Accessor, createMemo, createSignal, DEV, For, type JSX, onCleanup, onMount, Show, untrack } from "solid-js";
+import { useUiMessages } from "../intl/messages";
 import { useVirtualPaging, useVirtualRows, type VirtualOptions, type VirtualPaging, virtualTailHeight } from "./behavior/virtual";
 import { chooseInRange } from "./content";
 import { Failed } from "./failed";
 import { ListGroupHead, type ListGroupProps } from "./list-group";
+import { keepRowFocus } from "./row-focus";
 import { safeProps } from "./safe-props";
 import { Loading } from "./states";
 import { useVirtualMessages } from "./virtual-messages";
@@ -128,6 +130,12 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
   const [measuredHeight, setMeasuredHeight] = createSignal<number>();
   const height = () => measuredHeight() ?? (props.lines === 3 ? 73 : props.lines === 2 ? 53 : props.marked ? 44 : 40);
   let root: HTMLDivElement | undefined;
+  const ui = useUiMessages();
+  // a row's focus goes to its neighbour when the row leaves the data; a row the window drops never holds it (the
+  // window keeps the focused row)
+  onMount(() => {
+    if (root) onCleanup(keepRowFocus(root, ".k2-virtual-item[data-virtual-key]", () => ui().noEntriesLeft));
+  });
   const windowed = useVirtualRows({
     count: () => entries().length,
     key: (index) => {

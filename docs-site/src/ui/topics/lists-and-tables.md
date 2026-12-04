@@ -71,6 +71,8 @@ A row that can be chosen (`select`) shows its box under the pointer and with the
 
 Set `Row select.unavailable` to the reason a row cannot be selected. Its disabled checkbox appears under the same conditions as other selection boxes, with the reason as its tip and accessible description: on hover, on the keyboard focus of the box or its row, and on a tap. The row still opens. Space leaves it alone and Shift+arrow skips it. The app also skips unavailable rows when applying a range. For a table, `select.unavailable(row)` returns that reason or `undefined`; select-all replaces the selection with the eligible visible keys; clearing it clears the selection, also while no row or only unavailable rows show. If a selected row becomes unavailable, the app must remove its key from the controlled selection.
 
+When a row that holds the focus goes away (deleted, moved to the trash, filtered out, removed by a live update), the focus does not fall to the page. It goes to the same control of the next row, such as its "Delete" or its link, else of the previous row. When no row is left, it goes to the list or table itself (`tabindex="-1"`), which announces "No entries left." in the page's language. A row that goes while the focus is elsewhere moves nothing, and focus that the app already placed stays where it is. `List`, `VirtualList` and the desktop and phone `Table` do this for rows that stand directly in them, without scrolling; the app moves no focus itself.
+
 <Props of="List" />
 
 A long list in parts of one kind, such as an activity by day or the members of a group as people and agents, takes `ListGroup` between its rows: a head in the row's type with its count quiet beside it ("Heute 20"), the clear line and 16 px of air above it, no line under it, so groups part more strongly than rows and no two lines meet. The count is a number in the page's language. Optional `action` adds one quiet text action at the end of the head's line, on the same baseline. The head supplies its small size, as `Tools` does; no size prop is needed. Parts that are read on their own, with their own head and deeds, are `Section`s; the groups of a table are its `group`.
@@ -214,6 +216,7 @@ Reorder by dragging. Until it ships, use the nearest part and write `// k2b-ui g
 - Open entries with `onClick` when they have an address.
 - Put `Failed` beside rows that stay; a `Notice` with a retry says that a refresh or the next page failed.
 - Shrink columns on the phone; `drop` them.
+- Move the focus yourself after a row is deleted; the list hands it to the neighbouring row.
 
 ## Next
 
