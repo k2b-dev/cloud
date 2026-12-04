@@ -267,6 +267,8 @@ type MenuRootProps = MenuProps & {
   side?: "left" | "right";
   /** The grouping of a list's order (`ListOrder`): on the phone it waits in the filter line's "Ansicht" (v2.css). */
   grouping?: boolean;
+  /** The floating main action of the phone (`Workspace primary` with `items`): its button, its entries its menu. */
+  fab?: boolean;
 };
 
 /**
@@ -849,11 +851,17 @@ const MenuRoot = (incoming: MenuRootProps) => {
           // A sheet can cover its trigger before release; open on click so that release cannot dismiss it.
           if (phone() && event.button === 0 && event.pointerType !== "touch") event.preventDefault();
         }}
-        class="k2-btn"
+        class={props.fab ? "k2-btn k2-fab" : "k2-btn"}
         data-k2-part="Button"
-        data-variant={(props.variant ?? (iconOnly() ? "ghost" : "secondary")) === "secondary" ? undefined : (props.variant ?? "ghost")}
+        data-variant={
+          props.fab
+            ? "primary"
+            : (props.variant ?? (iconOnly() ? "ghost" : "secondary")) === "secondary"
+              ? undefined
+              : (props.variant ?? "ghost")
+        }
         data-icon-only={iconOnly() ? "" : undefined}
-        data-menu={iconOnly() ? undefined : ""}
+        data-menu={iconOnly() || props.fab ? undefined : ""}
         data-floats={props.floats ? "" : undefined}
         data-wide-only={props.wideOnly ? "" : undefined}
         data-hosted={props.hosted ? "" : undefined}
@@ -867,7 +875,7 @@ const MenuRoot = (incoming: MenuRootProps) => {
           icon={props.icon ?? (iconOnly() ? "dots" : undefined)}
           label={words()}
           iconOnly={iconOnly()}
-          chevron={!iconOnly()}
+          chevron={!iconOnly() && !props.fab}
           prefix={props.name}
           reserve={reserve()}
         />
@@ -1029,8 +1037,9 @@ export const RowsMenu = (props: {
   onOpen: (key: string | undefined) => void;
   /** The rows that run a deed a key started, for their look (`data-pending`). */
   onPending: (keys: ReadonlySet<string>) => void;
+  /** The toast's words when a deed a key started fails (the table's, so an island without a table loads none). */
+  failed: (deed: string) => string;
 }) => {
-  const t = useOverlayMessages();
   const toast = useToast();
   const [aimed, setAimed] = createSignal<string>();
   const [open, setOpen] = createSignal(false);
@@ -1059,7 +1068,7 @@ export const RowsMenu = (props: {
   const run = (row: string, entry: MenuItem, key: string) => {
     const busy = running.get(row) ?? new Set<string>();
     if (busy.has(key)) return;
-    const failed = () => void toast(t().deedFailed({ deed: entry.label }), { status: "bad" });
+    const failed = () => void toast(props.failed(entry.label), { status: "bad" });
     let result: unknown;
     try {
       result = entry.onClick?.();
@@ -1175,6 +1184,9 @@ export const Menu = Object.assign(PublicMenu, { Context: MenuContext });
 
 /** The menu of an `Action` with `items` (internal to `ActionButton`): a bar's "…" takes it in as a submenu. */
 export const ActionMenu = (props: MenuProps) => <MenuRoot {...props} folds />;
+
+/** The floating main action of the phone that opens a menu (internal to `Workspace`, its `primary` with `items`). */
+export const FabMenu = (props: MenuProps) => <MenuRoot {...props} fab />;
 
 /** The menu of a fold beside the rail (internal to `Nav`). */
 export const RailMenu = (props: MenuProps & { side: "left" | "right" }) => <MenuRoot {...props} />;

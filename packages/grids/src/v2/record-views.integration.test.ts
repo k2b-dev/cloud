@@ -5,6 +5,7 @@ import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { TITLE_CHARS } from "../engine/page";
 import { applySchema } from "../engine/schema-change";
 import { testUuid } from "../integration-test-utils";
 import type { BaseCaller } from "./access";
@@ -174,6 +175,8 @@ describe("Grids v2 table and record pages", () => {
     created.push(base.id);
     // two tables with more columns than a write names: files with their title first, and invoices that finalise
     const columns = Array.from({ length: CHANGED_SHOWN + 4 }, (_, at) => `feld_${at + 1}`);
+    // and a record that points five times to a file
+    const links = Array.from({ length: 5 }, (_, at) => `akte_${at + 1}`);
     const engine = must(await openEngine(base.id));
     await applySchema(
       engine,
@@ -196,6 +199,12 @@ describe("Grids v2 table and record pages", () => {
               { name: "nummer", type: "sequence", prefix: "R-", width: 4 },
             ],
             rules: { finalise: { sequenceField: "nummer" } },
+          },
+          {
+            name: "verweise",
+            label: "Verweise",
+            fields: links.map((name) => ({ name, type: "reference" as const, table: "akten" })),
+            rules: {},
           },
         ],
       },
@@ -241,6 +250,12 @@ describe("Grids v2 table and record pages", () => {
       );
     // one write of every column names the first `CHANGED_SHOWN` and counts the others
     must(await updateRecord(base.id, "akten", id, { revision, values: every("text", big("g")) }, anna.caller));
+
+    // a record's page names the records it points to by their titles, each cut to what a title holds: five whole
+    // titles of 215 KiB would be more than one SQL response may carry
+    const linking = must(await createRecord(base.id, "verweise", Object.fromEntries(links.map((name) => [name, Number(id)])), anna.caller));
+    const view = must(await recordView(base.id, "verweise", String(linking.record.id), anna.caller));
+    expect(view.titles).toEqual(Object.fromEntries(links.map((name) => [name, "g".repeat(TITLE_CHARS)])));
 
     const all = must(await recordChanges(base.id, "akten", id, {}, anna.caller));
     expect(all.entries.map((entry) => entry.op)).toEqual(["update", "update", "update", "update", "update", "update", "insert"]);

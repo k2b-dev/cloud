@@ -25,14 +25,34 @@ export const InBarStart = createContext(false);
 
 export type FoldShow = (entries: MenuItem[], host: HTMLElement | undefined) => void;
 
+/**
+ * Where a row's parts stand: its start (one part or several, such as a record's sign, name and kinds) and its end,
+ * as selectors from the row. A `Bar` by default; a record's head (`RecordHead`) names its own.
+ */
+export type FoldParts = {
+  start: string;
+  end: string;
+  /**
+   * The start's words that may take more lines before they are cut, such as a record's name on the phone: as many as
+   * the stylesheet gives them in `--k2-name-lines`. They need no more room than the least width in which they fit.
+   */
+  name?: string;
+};
+const barParts: FoldParts = { start: ":scope > .k2-bar-start", end: ":scope > .k2-bar-end" };
+
 type Watched = {
   bar: HTMLElement;
+  parts: FoldParts;
   show: FoldShow;
   folded: HTMLElement[];
   /** What the menu shows now, as words and states: it is drawn again only when they change. */
   shown: string;
   /** The icon-only menus of the end that can take the folded buttons as their first section. */
   hosts: Set<HTMLElement>;
+  /** Drawn by the server and not measured yet: the page shows the row as the server drew it. */
+  first: boolean;
+  /** The row's width and the name's words while the name keeps the height the server drew it in (`parts.name`). */
+  kept?: { width: number; words: string };
 };
 
 /**
@@ -121,9 +141,13 @@ const least = (start: HTMLElement | null, more: number, control: number) => {
 
 /** What one bar folds, read while it is measured: the buttons from the end, until the end fits beside the whole start. */
 const measure = (entry: Watched, tabsMore: number): Found => {
-  const { bar } = entry;
-  const start = bar.querySelector<HTMLElement>(":scope > .k2-bar-start");
-  const end = bar.querySelector<HTMLElement>(":scope > .k2-bar-end");
+  const { bar, parts } = entry;
+  // a record's head counts only the parts it draws (on the phone its line is the deeds at the way back's end alone)
+  const starts = [...bar.querySelectorAll<HTMLElement>(parts.start)].filter(
+    (part) => parts === barParts || part.getClientRects().length > 0,
+  );
+  const start = starts[0] ?? null;
+  const end = bar.querySelector<HTMLElement>(parts.end);
   if (!end) return { folded: [], host: undefined };
   const style = getComputedStyle(bar);
   // A bar that wraps (a line of things in a narrow column) has the room of its lines; a record's head (`RecordHead`)
@@ -190,23 +214,31 @@ const measure = (entry: Watched, tabsMore: number): Found => {
   // own), takes the folded buttons: nothing new stands beside it, and nothing after the ×
   const last = [...controls].reverse().find((control) => entry.hosts.has(control) || submenus.has(control) || !control.matches(neverFolds));
   const host = last && entry.hosts.has(last) ? last : undefined;
-  const more = bar.querySelector<HTMLElement>(":scope > .k2-bar-end > .k2-bar-fold .k2-btn");
+  const more = end.querySelector<HTMLElement>(":scope > .k2-bar-fold .k2-btn");
   // the bar's own "…" is a button of the bar's own height for controls, as square as an icon button
   // before it is drawn, as wide as a control of the bar (`--k2-h-control`), not as low a chip as the end may hold
   const moreWidth = host
     ? 0
     : (more?.getBoundingClientRect().width ?? Math.max(control, ...controls.map((part) => part.getBoundingClientRect().height)));
-  let used =
-    rings +
-    beside +
-    (start ? start.getBoundingClientRect().width + gap : 0) +
-    widths.reduce((sum, width) => sum + width, 0) +
-    gaps.reduce((sum, width) => sum + width, 0);
+  // A bar's start: its parts with the gap after each (the last one's before the end). A record's head: the room before
+  // its deeds as laid out while measured (v2.css), so the sign's margins, the facts, every gap and the deeds' own margin
+  // count as they stand; where it draws no start (the deeds at the way back's end on the phone), none.
+  const startBox =
+    parts === barParts
+      ? starts.reduce((sum, part) => sum + part.getBoundingClientRect().width + gap, 0)
+      : starts.length === 0
+        ? 0
+        : style.direction === "rtl"
+          ? bar.getBoundingClientRect().right -
+            (Number.parseFloat(style.borderRightWidth) || 0) -
+            (Number.parseFloat(style.paddingRight) || 0) -
+            endBox.right
+          : endBox.left - bar.getBoundingClientRect().left - bar.clientLeft - (Number.parseFloat(style.paddingLeft) || 0);
+  let used = rings + beside + startBox + widths.reduce((sum, width) => sum + width, 0) + gaps.reduce((sum, width) => sum + width, 0);
   const folded: HTMLElement[] = [];
   // A trend gives way before a word of the start is cut: it goes, the last first, while the start's whole words (not
   // its least, which a status row measures at 40 %) do not fit beside the end. A status row's lead so wins over its spark.
-  const startBox = start?.getBoundingClientRect().width ?? 0;
-  let whole = used - startBox + (start ? Math.max(startBox, start.scrollWidth) : 0);
+  let whole = used + starts.reduce((sum, part) => sum + Math.max(0, part.scrollWidth - part.getBoundingClientRect().width), 0);
   for (let index = controls.length - 1; index >= 0 && whole > room; index--) {
     const part = controls[index]!;
     if (!part.matches(yieldsFirst)) continue;
@@ -214,8 +246,32 @@ const measure = (entry: Watched, tabsMore: number): Found => {
     used -= widths[index]! + gaps[index]!;
     whole -= widths[index]! + gaps[index]!;
   }
+  // A name of more lines is over only where its whole words do not fit them in the room the rest leaves it: tried at that
+  // width (measured, one line at its whole width, before), so a deed folds only for a name that would be cut.
+  const name = parts.name ? bar.querySelector<HTMLElement>(parts.name) : null;
+  const lines = name ? Number.parseFloat(getComputedStyle(name).getPropertyValue("--k2-name-lines")) || 1 : 1;
+  const line = name?.getBoundingClientRect();
+  // one try for each room a fold leaves, and none for a part that does not fold; v2.css stops the words after one line
+  // more than they have, so a try lays out no more than that
+  let tried = Number.NaN;
+  let tall = false;
+  const over = () => {
+    if (!name || !line || lines <= 1 || used <= room) return used > room;
+    if (used === tried) return tall;
+    tried = used;
+    const width = room - (used - line.width);
+    if (width <= 0) {
+      tall = true;
+      return tall;
+    }
+    name.style.width = `${width}px`;
+    // more lines than it has, or a word wider than the room (v2.css breaks none while measured)
+    tall = name.getBoundingClientRect().height > lines * line.height + 0.5 || name.scrollWidth > width + 1;
+    name.style.removeProperty("width");
+    return tall;
+  };
   // not a fraction over: the start would give that fraction, and a tab of it would hide
-  for (let index = controls.length - 1; index >= 0 && used > room; index--) {
+  for (let index = controls.length - 1; index >= 0 && over(); index--) {
     const part = controls[index]!;
     if (folded.includes(part)) continue;
     const entry = folds(part);
@@ -275,8 +331,16 @@ const fold = (bars: Iterable<Watched>) => {
   const list = all.filter((entry) => !inner.includes(entry));
   // the tabs' "Mehr" as it stands now: while measured the start shows every tab and no "Mehr"
   const mores = list.map(
-    (entry) => entry.bar.querySelector<HTMLElement>(":scope > .k2-bar-start .k2-tab[data-k2-more]")?.getBoundingClientRect().width ?? 0,
+    (entry) => entry.bar.querySelector<HTMLElement>(`${entry.parts.start} .k2-tab[data-k2-more]`)?.getBoundingClientRect().width ?? 0,
   );
+  // A name of more lines that the server drew keeps the height it had on that page (before any fold) while the row
+  // keeps its width and the name its words: a fold that frees room for a line less never moves what stands below (no
+  // layout shift). A new width or new words let it go. A row made in the browser is measured before it is first
+  // painted, so it keeps nothing.
+  const names = list.map((entry) => (entry.parts.name ? entry.bar.querySelector<HTMLElement>(entry.parts.name) : null));
+  const drawn = list.map((entry, index) => (entry.first ? names[index]?.getBoundingClientRect().height : undefined));
+  const widths = list.map((entry) => entry.bar.clientWidth);
+  const words = names.map((name) => name?.textContent ?? "");
   for (const entry of list) entry.bar.setAttribute("data-k2-measuring", "");
   const found = list.map((entry, index) => measure(entry, mores[index] ?? 0));
   for (const entry of list) entry.bar.removeAttribute("data-k2-measuring");
@@ -289,13 +353,24 @@ const fold = (bars: Iterable<Watched>) => {
     // a button that folds while it has the focus hands it to the "…" that now holds it, once that is drawn
     const focused = next.find((control) => control === document.activeElement && !entry.folded.includes(control));
     // the bar's own "…" that holds the focus and goes (every button has room again) hands it to the last button
-    const leaving = next.length === 0 && !!entry.bar.querySelector(":scope > .k2-bar-end > .k2-bar-fold")?.contains(document.activeElement);
+    const own = () => entry.bar.querySelector<HTMLElement>(`${entry.parts.end} > .k2-bar-fold`);
+    const leaving = next.length === 0 && !!own()?.contains(document.activeElement);
     if (!same) {
       for (const control of entry.folded) if (!next.includes(control)) control.removeAttribute("data-k2-folded");
       for (const control of next) control.setAttribute("data-k2-folded", "");
       entry.folded = next;
     }
     entry.bar.setAttribute("data-k2-fitted", "");
+    const name = names[index];
+    const height = drawn[index];
+    if (name && height !== undefined) {
+      name.style.minHeight = `${height}px`;
+      entry.kept = { width: widths[index]!, words: words[index]! };
+    } else if (name && entry.kept && (entry.kept.width !== widths[index] || entry.kept.words !== words[index])) {
+      name.style.removeProperty("min-height");
+      entry.kept = undefined;
+    }
+    entry.first = false;
     // the words or the state of a button may have changed while it stayed folded
     const entries = next.filter(folds).map(entryOf);
     const shown = JSON.stringify([
@@ -306,12 +381,14 @@ const fold = (bars: Iterable<Watched>) => {
       entry.shown = shown;
       entry.show(entries, host);
     }
-    if (focused) (host ?? entry.bar.querySelector<HTMLElement>(":scope > .k2-bar-end > .k2-bar-fold .k2-btn"))?.focus();
+    // the menu that holds the folded buttons says so, for a twin of a folded button to find it (pane-head-scroll.ts)
+    for (const offered of entry.hosts) offered.toggleAttribute("data-k2-fold-host", offered === host);
+    if (focused) (host ?? own()?.querySelector<HTMLElement>(".k2-btn"))?.focus();
     // once the "…" is gone (it goes with the update that `show` starts), the focus would fall to the page
     if (leaving)
       queueMicrotask(() => {
-        if (entry.bar.querySelector(":scope > .k2-bar-end > .k2-bar-fold")?.contains(document.activeElement)) return;
-        [...entry.bar.querySelectorAll<HTMLElement>(`:scope > .k2-bar-end :is(${foldable})`)]
+        if (own()?.contains(document.activeElement)) return;
+        [...entry.bar.querySelectorAll<HTMLElement>(`${entry.parts.end} :is(${foldable})`)]
           .filter((control) => !control.closest(`.k2-bar-fold, ${neverFolds}`) && control.getClientRects().length > 0)
           .at(-1)
           ?.focus();
@@ -357,10 +434,10 @@ export type Fold = {
 
 /**
  * Watches one bar from its first moment in the browser: its size, the size of its end, and the words, buttons and
- * states in it.
+ * states in it. `served`: the server drew it, and the page shows it before it is first measured.
  */
-export const watchFold = (bar: HTMLElement, show: FoldShow): Fold => {
-  const entry: Watched = { bar, show, folded: [], shown: "", hosts: new Set() };
+export const watchFold = (bar: HTMLElement, show: FoldShow, parts = barParts, served = false): Fold => {
+  const entry: Watched = { bar, parts, show, folded: [], shown: "", hosts: new Set(), first: served };
   watched.add(entry);
   byElement.set(bar, entry);
   watchFonts();
@@ -371,7 +448,7 @@ export const watchFold = (bar: HTMLElement, show: FoldShow): Fold => {
     }
   });
   sizes.observe(bar);
-  const ends = () => bar.querySelector(":scope > .k2-bar-end");
+  const ends = () => bar.querySelector(parts.end);
   let end = ends();
   if (end) {
     byElement.set(end, entry);

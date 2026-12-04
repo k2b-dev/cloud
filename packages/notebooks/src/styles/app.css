@@ -638,20 +638,6 @@
     display: block;
   }
 }
-/* The text style menu shows the current style. All labels share one grid cell and only the current one is visible,
-   so the widest label sets the width and moving the caret never moves a button. */
-.k2b-ui .notebooks-editor-toolbar__style {
-  display: inline-grid;
-  justify-items: start;
-  font-variant-numeric: tabular-nums;
-}
-.k2b-ui .notebooks-editor-toolbar__style > span {
-  grid-area: 1 / 1;
-  visibility: hidden;
-}
-.k2b-ui .notebooks-editor-toolbar__style > span[data-current] {
-  visibility: visible;
-}
 
 /* The areas' colours belong to the notebook, not to the drawing: rows and the list outside the graph mark a note with
    its area, as the graph colours it. */

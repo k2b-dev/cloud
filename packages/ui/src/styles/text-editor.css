@@ -8,6 +8,9 @@
 .k2b-ui .k2b-ste-host .cm-selectionBackground, .k2b-ui .k2b-ste-host .cm-focused .cm-selectionBackground { background: var(--k2b-selected) !important; }
 /* accent-stripes: allow the caret of a text cursor */
 .k2b-ui .k2b-ste-host .cm-cursor { border-left: 2px solid var(--k2b-action); }
+/* CodeMirror restarts its caret blink on every selection change through inline styles, but only a focused editor
+   blinks endlessly: an unfocused one would run a 1.2 s animation of a hidden caret each time. */
+.k2b-ui :is(.k2b-ste-host, .k2b-ste-app-host) .cm-editor:not(.cm-focused) > .cm-scroller > .cm-cursorLayer { animation-name: none !important; }
 
 .k2b-ui .k2b-ste-formatted .k2b-ste-h { font-weight: 650; letter-spacing: -0.01em; }
 .k2b-ui .k2b-ste-formatted .k2b-ste-h1 { font-size: 1.45em; line-height: 1.35; }

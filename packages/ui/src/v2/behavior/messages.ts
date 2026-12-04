@@ -28,6 +28,7 @@ const behaviorMessages = i18n.define({
       ontoGrab: ({ label, target, index, total }: { label: string; target: string; index: number; total: number }) =>
         `${label} grabbed. Target: ${target}, ${index} of ${total}. Arrow keys choose the target, Enter drops, Escape cancels.`,
       ontoGrabPointer: ({ label }: { label: string }) => `${label} grabbed. Release over a target.`,
+      deedFailed: ({ deed }: { deed: string }) => `"${deed}" did not work.`,
       ontoTarget: ({ target, index, total }: { target: string; index: number; total: number }) => `${target}, ${index} of ${total}.`,
       ontoDrop: ({ label, target }: { label: string; target: string }) => `${label} moved to ${target}.`,
       ontoCancel: "Canceled, nothing changed.",
@@ -57,6 +58,7 @@ const behaviorMessages = i18n.define({
       ontoGrab: ({ label, target, index, total }: { label: string; target: string; index: number; total: number }) =>
         `${label} aufgenommen. Ziel: ${target}, ${index} von ${total}. Pfeiltasten wählen das Ziel, Enter legt ab, Escape bricht ab.`,
       ontoGrabPointer: ({ label }: { label: string }) => `${label} aufgenommen. Über einem Ziel loslassen.`,
+      deedFailed: ({ deed }: { deed: string }) => `„${deed}“ hat nicht geklappt.`,
       ontoTarget: ({ target, index, total }: { target: string; index: number; total: number }) => `${target}, ${index} von ${total}.`,
       ontoDrop: ({ label, target }: { label: string; target: string }) => `${label} verschoben nach ${target}.`,
       ontoCancel: "Abgebrochen, nichts geändert.",

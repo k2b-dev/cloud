@@ -1,6 +1,14 @@
 import { createRenderEffect, createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { setLayerOrigin } from "./behavior/layer-origin";
+import { darkScopes } from "./colors";
+
+/** Calls `seen` on the changes `options` names in `target` (an attribute filter alone means attributes), until the owner ends. */
+const watch = (target: Node, seen: () => void, options: MutationObserverInit) => {
+  const observer = new MutationObserver(seen);
+  observer.observe(target, options);
+  onCleanup(() => observer.disconnect());
+};
 
 /**
  * Popups that belong to a thing rather than to a place: the context menu of a row, the tip of a button. Rendered
@@ -22,29 +30,21 @@ export const PageLayer = (props: { from: () => Element | undefined; children: JS
     // that changes its theme or colour meanwhile (`data-theme`, `class`, `style`). A closed layer watches nothing and
     // keeps the last look, so a closing popup does not change it.
     const [open, setOpen] = createSignal(false);
-    const popups = new MutationObserver(() => setOpen(layer.querySelector("[data-open]") !== null));
-    popups.observe(layer, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-open"] });
-    onCleanup(() => popups.disconnect());
+    watch(layer, () => setOpen(!!layer.querySelector("[data-open]")), { subtree: true, childList: true, attributeFilter: ["data-open"] });
     createRenderEffect(() => {
-      if (!open()) return;
-      const source = props.from()?.closest(".k2-ui");
-      if (!source?.isConnected) return;
+      const source = open() && props.from()?.closest(".k2-ui");
+      if (!source || !source.isConnected) return;
       const copy = () => {
-        const theme = source.getAttribute("data-theme");
-        if (theme !== layer.getAttribute("data-theme")) {
-          if (theme) layer.setAttribute("data-theme", theme);
-          else layer.removeAttribute("data-theme");
-        }
+        // the theme the scope has, however it got it (its own `.dark` or `data-theme`, or the page's), named on the
+        // layer: under body it would else take the page's
+        const theme = source.matches(darkScopes) ? "dark" : "light";
+        if (theme !== layer.dataset.theme) layer.dataset.theme = theme;
         const app = getComputedStyle(source).getPropertyValue("--k2-app").trim();
-        if (app !== layer.style.getPropertyValue("--k2-app")) {
-          if (app) layer.style.setProperty("--k2-app", app);
-          else layer.style.removeProperty("--k2-app");
-        }
+        // an empty value removes the property
+        if (app !== layer.style.getPropertyValue("--k2-app")) layer.style.setProperty("--k2-app", app);
       };
       copy();
-      const scope = new MutationObserver(copy);
-      scope.observe(source, { attributes: true, attributeFilter: ["data-theme", "class", "style"] });
-      onCleanup(() => scope.disconnect());
+      watch(source, copy, { attributeFilter: ["data-theme", "class", "style"] });
     });
   };
   return (

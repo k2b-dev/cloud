@@ -1,4 +1,4 @@
-import { createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { Tooltip } from "../feedback/Tooltip";
 
 /**
@@ -32,11 +32,13 @@ export function SidebarRailHint(props: {
   /** Called once the hint takes over; the entry stops rendering its native `title`. */
   onArm?: () => void;
 }): JSX.Element {
+  // read in the component, not in its handlers: a label written as a condition (`title ?? hint`) is a memo per read
+  const label = createMemo(() => props.label);
   const needed = () => {
     const target = props.target();
     if (inSidebarRail(target)) return true;
     const visible = target?.querySelector(props.labelSelector);
-    return clipped(visible) || (visible?.textContent?.trim() ?? "") !== props.label?.trim();
+    return clipped(visible) || (visible?.textContent?.trim() ?? "") !== label()?.trim();
   };
   // A long sidebar carries no hint for entries nobody points at: the hint
   // mounts on the first hover or focus that needs it (or that would show a
@@ -62,7 +64,7 @@ export function SidebarRailHint(props: {
     });
   });
   return (
-    <Show when={armed() && props.label}>
+    <Show when={armed() && label()}>
       {(label) => (
         <Tooltip
           target={props.target}
