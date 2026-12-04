@@ -24,7 +24,7 @@ import { useRating } from "./behavior/controls";
 import { useFilePick } from "./behavior/files";
 import { useListbox } from "./behavior/lists";
 import { usePopover } from "./behavior/overlays";
-import { useColor, useRange } from "./behavior/pickers";
+import { colorCode, useColor, useRange } from "./behavior/pickers";
 import { type ChoiceItem, useCombobox } from "./behavior/select";
 import { hourCycleOf, readTime, timeExample } from "./behavior/time-text";
 import { ActionButton, Button } from "./button";
@@ -1373,7 +1373,8 @@ export type ColorInputProps = {
   /**
    * `true`: "no colour" is a choice of its own, the first of the swatches (an empty swatch with a slash), named and
    * reached by the arrows as the others. While `value` is empty or left out it is the chosen one; picking it calls
-   * `onChange("")` and `onCommit("")`, and a form gets "" for the colour. With `swatches`.
+   * `onChange("")` and `onCommit("")`, and a form gets "" for the colour; a form's reset brings back the colour the
+   * picker began with, or none. With `swatches`.
    */
   none?: boolean;
   /**
@@ -1391,6 +1392,8 @@ export type ColorInputProps = {
 
 /** The key of "no colour" among the swatches (`ColorInput` `none`); a swatch is a colour, so none is this word. */
 const NO_COLOUR = "none";
+/** The opaque colour core holds to edit from while a `ColorInput` with `none` has no colour. */
+const BASE_COLOUR = "#000000";
 
 /**
  * The swatches of a colour that may be none: "no colour" first, then the colours, one row with one Tab stop; the arrows
@@ -1408,6 +1411,24 @@ const SwatchChoice = (props: {
   const t = useControlMessages();
   const selected = () =>
     props.chosen ? (props.swatches.find((swatch) => swatch.toLowerCase() === props.chosen.toLowerCase()) ?? null) : NO_COLOUR;
+  // a disabled <fieldset> around the swatches disables them as it disables the form's inputs (its legend aside), also
+  // when it is switched later: a listbox is no form control, so the browser does not do it for it
+  let root: HTMLElement | undefined;
+  const [inDisabledFieldset, setInDisabledFieldset] = createSignal(false);
+  onMount(() => {
+    const element = root;
+    if (!element) return;
+    const check = () => {
+      let off = false;
+      for (let node = element.parentElement; node; node = node.parentElement)
+        if (node instanceof HTMLFieldSetElement && node.disabled && !node.querySelector(":scope > legend")?.contains(element)) off = true;
+      setInDisabledFieldset(off);
+    };
+    const observer = new MutationObserver(check);
+    for (let node = element.parentElement; node; node = node.parentElement) observer.observe(node, { attributeFilter: ["disabled"] });
+    check();
+    onCleanup(() => observer.disconnect());
+  });
   const list = useListbox(() => ({
     value: selected(),
     onValueChange: (next) => {
@@ -1416,10 +1437,17 @@ const SwatchChoice = (props: {
     orientation: "horizontal",
     // moving does not pick: a pick may close the panel the swatches stand on
     activation: "manual",
-    disabled: props.disabled,
+    disabled: props.disabled || inDisabledFieldset(),
   }));
   return (
-    <list.Root class="k2-color-swatches" aria-labelledby={props.labelledby} aria-label={props.label}>
+    <list.Root
+      class="k2-color-swatches"
+      ref={(element: HTMLElement) => {
+        root = element;
+      }}
+      aria-labelledby={props.labelledby}
+      aria-label={props.label}
+    >
       <list.Item class="k2-color-preset" data-none="" value={NO_COLOUR} label={t().noColor} aria-label={t().noColor} title={t().noColor} />
       <For each={props.swatches}>
         {(swatch) => (
@@ -1455,13 +1483,14 @@ export const ColorInput = (incoming: ColorInputProps) => {
   const code = field?.control ?? createUniqueId();
   // the colour now: the caller's while it holds it, else the picker's own; with `none`, "" is no colour, a state of this
   // picker and never a colour of core's, so core always holds an opaque colour to edit from
-  const [own, setOwn] = createSignal(props.value ?? "");
+  const initial = props.value ?? "";
+  const [own, setOwn] = createSignal(initial);
   const chosen = () => (props.onChange ? (props.value ?? "") : own());
   const none = () => props.none === true && !chosen();
   const formName = () => props.name ?? field?.name;
   const color = useColor(() => ({
     ...(props.none
-      ? { value: chosen() || "#000000" }
+      ? { value: chosen() || BASE_COLOUR }
       : props.onChange
         ? { value: props.value ?? "#000000" }
         : { defaultValue: props.value ?? "#000000" }),
@@ -1479,11 +1508,34 @@ export const ColorInput = (incoming: ColorInputProps) => {
     props.onChange?.(next);
     props.onCommit?.(next);
   };
+  // Without a colour, core holds BASE_COLOUR to edit from, so a typed BASE_COLOUR changes nothing in core: taking the
+  // typed colour here (before core reads it on Enter or leaving) makes it the colour all the same. Only typed text
+  // counts: the code shows BASE_COLOUR while there is none, and passing through the field picks nothing.
+  let typed = false;
+  const onCodeCommit = (event: Event) => {
+    const input = event.currentTarget;
+    if (!typed || !(input instanceof HTMLInputElement)) return;
+    typed = false;
+    if (none() && colorCode(input.value) === BASE_COLOUR) pick(BASE_COLOUR);
+  };
+  // a form's reset brings back the colour the picker began with (or none); core holds a value it is given and keeps it,
+  // so the picker's own state takes it back here
+  let root: HTMLElement | undefined;
+  onMount(() => {
+    const onReset = (event: Event) => {
+      if (props.none && !props.onChange && event.target instanceof HTMLFormElement && root && event.target.contains(root)) setOwn(initial);
+    };
+    document.addEventListener("reset", onReset);
+    onCleanup(() => document.removeEventListener("reset", onReset));
+  });
   // the swatches alone are the control: the field's label names them (else the picker's own name)
   const named = () => props.custom === false && field?.label && !props.label;
   return (
     <color.Root
       class="k2-color"
+      ref={(element: HTMLElement) => {
+        root = element;
+      }}
       data-k2-part="ColorInput"
       data-disabled={props.disabled ? "" : undefined}
       data-swatches-only={props.custom === false ? "" : undefined}
@@ -1496,7 +1548,20 @@ export const ColorInput = (incoming: ColorInputProps) => {
             <color.Swatch class="k2-color-fill" aria-hidden="true" />
           </picker.Trigger>
           <span class="k2-input" data-disabled={props.disabled ? "" : undefined}>
-            <color.Input id={code} aria-label={t().colorCode} aria-describedby={field?.described} />
+            <color.Input
+              id={code}
+              aria-label={t().colorCode}
+              aria-describedby={field?.described}
+              onInput={() => {
+                typed = true;
+              }}
+              onKeyDown={(event: KeyboardEvent) => {
+                if (event.key === "Enter") onCodeCommit(event);
+                // Escape puts the code back
+                if (event.key === "Escape") typed = false;
+              }}
+              onFocusOut={onCodeCommit}
+            />
           </span>
         </span>
         <picker.Popup class="k2-pop k2-color-pop" data-k2-part="Popover" side="bottom" align="start" sideOffset={4} collisionPadding={8}>

@@ -201,3 +201,88 @@ test("`none` with the picker of an own colour: editing starts from an opaque col
     expect(await none.getAttribute("aria-selected")).toBe("true");
   });
 }, 20_000);
+
+test("`none` with the picker of an own colour: a typed colour equal to the one core edits from is a colour, not none", async () => {
+  await withPage(1440, async (page) => {
+    // the palette has no black, and core edits from black while there is no colour
+    const code = page.getByRole("textbox", { name: "Farbcode" });
+    const none = page.getByRole("listbox", { name: "Farbcode" }).getByRole("option", { name: "Keine Farbe" });
+    const sent = () => page.evaluate(() => new FormData(document.getElementById("colours") as HTMLFormElement).getAll("hintergrund"));
+    // passing through the code picks nothing
+    await code.focus();
+    await page.keyboard.press("Tab");
+    await settled(page);
+    expect(await page.evaluate(() => window.__k2Background)).toEqual([]);
+    expect(await none.getAttribute("aria-selected")).toBe("true");
+    // typing #000000 and Enter takes it
+    await code.fill("#000000");
+    await page.keyboard.press("Enter");
+    await settled(page);
+    expect(await page.evaluate(() => window.__k2Background)).toEqual(["#000000"]);
+    expect(await none.getAttribute("aria-selected")).toBe("false");
+    expect(await sent()).toEqual(["#000000"]);
+    // back to none, then "black" and leaving the field takes it too
+    await none.click();
+    await settled(page);
+    expect(await sent()).toEqual([""]);
+    await code.fill("black");
+    await code.blur();
+    await settled(page);
+    expect(await page.evaluate(() => window.__k2Background?.at(-1))).toBe("#000000");
+    expect(await none.getAttribute("aria-selected")).toBe("false");
+    expect(await sent()).toEqual(["#000000"]);
+  });
+}, 20_000);
+
+test("`none` the picker keeps itself: a form's reset brings back none, or the colour it began with", async () => {
+  await withPage(1440, async (page) => {
+    const sent = () =>
+      page.evaluate(() => {
+        const data = new FormData(document.getElementById("own") as HTMLFormElement);
+        return { schatten: data.getAll("schatten"), linie: data.getAll("linie") };
+      });
+    const selected = (name: string) => page.getByRole("listbox", { name }).locator("[aria-selected='true']").getAttribute("aria-label");
+    expect(await sent()).toEqual({ schatten: [""], linie: ["#dc2626"] });
+    // none → a colour, a colour → none
+    await page.getByRole("listbox", { name: "Schatten" }).getByRole("option").nth(1).click();
+    await page.getByRole("listbox", { name: "Linie" }).getByRole("option", { name: "Keine Farbe" }).click();
+    await settled(page);
+    expect(await sent()).toEqual({ schatten: ["#2563eb"], linie: [""] });
+    await page.evaluate(() => (document.getElementById("own") as HTMLFormElement).reset());
+    await settled(page);
+    expect(await sent()).toEqual({ schatten: [""], linie: ["#dc2626"] });
+    expect(await selected("Schatten")).toBe("Keine Farbe");
+    expect(await selected("Linie")).toBe("Farbe #dc2626");
+  });
+}, 20_000);
+
+test("`none` in a disabled fieldset: the swatches are disabled with it, also when it is switched later", async () => {
+  await withPage(1440, async (page) => {
+    const list = page.getByRole("listbox", { name: "Kante" });
+    const sent = () => page.evaluate(() => new FormData(document.getElementById("own") as HTMLFormElement).getAll("kante"));
+    const switchTo = (disabled: boolean) =>
+      page.evaluate((off) => {
+        (document.getElementById("gesperrt") as HTMLFieldSetElement).disabled = off;
+      }, disabled);
+    await switchTo(true);
+    await settled(page);
+    // disabled as a listbox, out of the Tab order, and a press picks nothing
+    expect(await list.getAttribute("aria-disabled")).toBe("true");
+    expect(
+      await list.getByRole("option").evaluateAll((items) => items.filter((item) => item.getAttribute("tabindex") === "0").length),
+    ).toBe(0);
+    await list.getByRole("option").nth(1).click({ force: true });
+    await list.getByRole("option").first().dispatchEvent("keydown", { key: "Enter" });
+    await settled(page);
+    expect(await page.evaluate(() => window.__k2Edge)).toEqual([]);
+    expect(await sent()).toEqual([]);
+    // enabled again, it picks
+    await switchTo(false);
+    await settled(page);
+    expect(await list.getAttribute("aria-disabled")).toBeNull();
+    await list.getByRole("option").nth(1).click();
+    await settled(page);
+    expect(await page.evaluate(() => window.__k2Edge)).toEqual(["#2563eb"]);
+    expect(await sent()).toEqual(["#2563eb"]);
+  });
+}, 20_000);

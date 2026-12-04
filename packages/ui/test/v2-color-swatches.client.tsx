@@ -14,6 +14,7 @@ declare global {
     __k2AccentCommits?: string[];
     __k2SetAccent?: (value: string) => void;
     __k2Background?: string[];
+    __k2Edge?: string[];
   }
 }
 
@@ -28,6 +29,9 @@ window.__k2SetAccent = setAccent;
 // a colour that may be none and may be any colour (`none` with the picker of an own colour)
 const [background, setBackground] = createSignal("");
 window.__k2Background = [];
+// a colour inside a fieldset the test disables and enables again
+const [edge, setEdge] = createSignal("");
+window.__k2Edge = [];
 
 const root = document.getElementById("root");
 if (!root) throw new Error("color-swatches: #root is missing");
@@ -48,7 +52,7 @@ render(
               }}
             />
           </Field>
-          <form id="colours">
+          <form id="colours" onSubmit={(event) => event.preventDefault()}>
             <Field label="Akzent">
               <ColorInput
                 custom={false}
@@ -78,6 +82,30 @@ render(
             <Field label="Rahmen">
               <ColorInput custom={false} none disabled name="rahmen" swatches={colours} value="" onChange={() => {}} />
             </Field>
+          </form>
+          {/* colours the picker keeps itself (no onChange): a form's reset brings back where each began */}
+          <form id="own">
+            <Field label="Schatten">
+              <ColorInput custom={false} none name="schatten" swatches={colours} />
+            </Field>
+            <Field label="Linie">
+              <ColorInput custom={false} none name="linie" swatches={colours} value="#dc2626" />
+            </Field>
+            <fieldset id="gesperrt">
+              <Field label="Kante">
+                <ColorInput
+                  custom={false}
+                  none
+                  name="kante"
+                  swatches={colours}
+                  value={edge()}
+                  onChange={(next) => {
+                    setEdge(next);
+                    window.__k2Edge?.push(next);
+                  }}
+                />
+              </Field>
+            </fieldset>
           </form>
         </Section>
       </Pane>
