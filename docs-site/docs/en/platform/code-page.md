@@ -338,8 +338,9 @@ missing root title as **Home page**, and otherwise display the path. At most
 for the remaining entries; do not loop through reads during SSR.
 
 Core checks the current owner through its canonical reader and the caller's
-Code permission. Owner administrators and explicit Code readers or editors
-can receive links. Guests and callers without Code rights receive no links.
+Code permission. Owner administrators, explicit Code readers or editors, and
+Cloud administrators who may read the owner can receive links. Guests and
+callers without Code rights receive no links.
 Missing Code, a deleted or unreadable owner, an inactive or policy-paused Code,
 a revoked version or an invalid manifest returns an empty list. A manual
 automation pause keeps pages available. Discovery never runs page handlers:
@@ -355,8 +356,10 @@ cld --profile example capabilities query core code.owner.pages \
   --input '{"owner":{"type":"inventory.store","id":"store-1"}}'
 ```
 
-The helper throws if Core or the owner provider cannot answer; show a load
-failure with a way to reload instead of presenting it as an empty group.
+The helper shares `loadCodeAttention`'s 800 ms budget and respects request
+cancellation. It throws if that budget expires or Core or the owner provider
+cannot answer; show a load failure with a way to reload instead of presenting
+it as an empty group.
 
 ## Show the feat/code brand
 

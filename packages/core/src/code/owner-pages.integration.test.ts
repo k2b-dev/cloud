@@ -27,7 +27,7 @@ const person = (n: number) =>
     uid: `owner-pages-${n}`,
     provider: "local",
     profile: n === 4 ? "guest" : "user",
-    roles: ["user"],
+    roles: n === 5 ? ["admin"] : ["user"],
     givenname: "Page",
     sn: "Reader",
     displayName: "Page Reader",
@@ -44,7 +44,8 @@ const person = (n: number) =>
 const manager = person(1),
   reader = person(2),
   outsider = person(3),
-  guest = person(4);
+  guest = person(4),
+  cloudAdmin = person(5);
 const context = (user = manager): CodeContext => ({
   authority: { actor: { kind: "user", user }, accessSubject: { type: "user", userId: user.id }, credentialKind: "session", scopes: [] },
   signal: AbortSignal.timeout(10_000),
@@ -69,14 +70,16 @@ suiteFor(
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
   const spies: Array<{ mockRestore(): void }> = [];
   const alive = new Set<string>();
+  const forbidden = new Set<string>();
   let ordinal = 0,
     ownerReads = 0;
   let unavailable = false;
   beforeAll(async () => {
     setSystemTime(new Date("2026-12-04T10:00:00Z"));
     database = await useMigratedDatabase("code_owner_pages");
-    for (const user of [manager, reader, outsider, guest])
-      await sql`INSERT INTO auth.users(id,uid,provider,profile) VALUES(${user.id}::uuid,${user.uid},'local',${user.profile})`;
+    for (const user of [manager, reader, outsider, guest, cloudAdmin])
+      await sql`INSERT INTO auth.users(id,uid,provider,profile,admin)
+        VALUES(${user.id}::uuid,${user.uid},'local',${user.profile},${user.roles.includes("admin")})`;
     spies.push(
       spyOn(capabilities, "getCapabilityCatalogApp").mockResolvedValue({ ok: true, data: codeOwnerCatalogFixture("inventory", "item") }),
     );
@@ -87,6 +90,7 @@ suiteFor(
           ownerReads++;
           if (unavailable) return { ok: false, error: { code: "INTERNAL_ERROR", message: "Owner unavailable", status: 500 } };
           const input = codeOwnerPages.input.shape.owner.pick({ id: true }).parse(invocation.input);
+          if (forbidden.has(input.id)) return { ok: false, error: { code: "FORBIDDEN", message: "No owner access", status: 403 } };
           if (!alive.has(input.id)) return { ok: false, error: { code: "NOT_FOUND", message: "Gone", status: 404 } };
           const subject = options?.authority?.accessSubject;
           const admin = subject?.type === "user" && subject.userId === manager.id;
@@ -163,6 +167,22 @@ suiteFor(
     ]);
     expect((await readCodeOwnerPages({ owner: f.owner }, context())).pages.map((page) => page.path)).toEqual(["/"]);
   });
+  test("Cloud administrators need no Code share but still need a readable owner", async () => {
+    const f = await fixture([route("/")]);
+    expect((await readCodeOwnerPages({ owner: f.owner }, context(cloudAdmin))).pages).toHaveLength(1);
+    forbidden.add(f.owner.id);
+    for (const user of [manager, reader, cloudAdmin])
+      expect(await readCodeOwnerPages({ owner: f.owner }, context(user))).toEqual({ pages: [], hasMore: false });
+  });
+  test("an explicit reader gets a visible error when the owner provider is unavailable", async () => {
+    const f = await fixture([route("/")]);
+    unavailable = true;
+    try {
+      await expect(readCodeOwnerPages({ owner: f.owner }, context(reader))).rejects.toThrow("Code owner reader unavailable");
+    } finally {
+      unavailable = false;
+    }
+  });
   test("deleted owners disappear before cleanup, including Code with an explicit share", async () => {
     const f = await fixture([route("/")]);
     alive.delete(f.owner.id);
@@ -185,8 +205,11 @@ suiteFor(
     expect((await readCodeOwnerPages({ owner: f.owner }, context())).pages).toEqual([]);
     const invalid = await fixture([route("/")], true);
     expect((await readCodeOwnerPages({ owner: invalid.owner }, context())).pages).toEqual([]);
+    const draft = await fixture([route("/")]);
+    await sql`UPDATE code.codes SET state='draft',active_version_id=NULL WHERE id=${draft.codeId}`;
+    expect(await readCodeOwnerPages({ owner: draft.owner }, context())).toEqual({ pages: [], hasMore: false });
   });
-  test("DATA-13: one owner read and three Core statements regardless of page count, bounded by the existing Code list budget", async () => {
+  test("DATA-13: three Core statements plus app-admission checks and one owner read, independent of page count", async () => {
     for (const count of [1, 3, CODE_LIST_MAX_ITEMS + 1]) {
       const f = await fixture(Array.from({ length: count }, (_, n) => route(n === 0 ? "/" : `/page-${n}`)));
       const meter = await meterSql();
@@ -197,6 +220,8 @@ suiteFor(
           expect(result.pages).toHaveLength(Math.min(count, CODE_LIST_MAX_ITEMS));
           expect(result.hasMore).toBe(count > CODE_LIST_MAX_ITEMS);
         });
+        // The catalog fixture bypasses canUseApp's app-admission checks. Production adds those statements,
+        // plus the owner provider's own SQL; this pin covers Core's metadata and share reads only.
         expect(statements).toHaveLength(3);
         expect(ownerReads).toBe(1);
       } finally {
@@ -251,6 +276,38 @@ suiteFor(
       expect(await (await failed.request("https://cloud.test/")).text()).toBe("recoverable");
     } finally {
       unavailable = false;
+      invoke.mockImplementation(previous);
+    }
+  });
+  test("SSR bounds a hung read by the attention budget and propagates request cancellation", async () => {
+    let forwarded: AbortSignal | undefined;
+    const invoke = spyOn(capabilities, "invokeCapabilityWithDataSchema");
+    const previous = invoke.getMockImplementation()!;
+    invoke.mockImplementation((_invocation, _schema, options) => {
+      forwarded = options?.signal;
+      // Even a transport that ignores cancellation must not hold the host's SSR response open.
+      return new Promise<never>(() => {});
+    });
+    const owner = { type: "inventory.item", id: "timeout" };
+    const app = new Hono();
+    app.get("/", async (c) => {
+      await expect(loadCodeOwnerPages(c, owner)).rejects.toMatchObject({ name: "TimeoutError" });
+      return c.json({ state: "failed", reload: "/" });
+    });
+    try {
+      expect(await (await app.request("https://cloud.test/")).json()).toEqual({ state: "failed", reload: "/" });
+      expect(forwarded?.aborted).toBe(true);
+      const aborted = new Hono();
+      aborted.get("/", async (c) => {
+        const read = loadCodeOwnerPages(c, owner);
+        controller.abort(new Error("request-cancelled"));
+        await expect(read).rejects.toThrow("request-cancelled");
+        return c.text("cancelled");
+      });
+      const controller = new AbortController();
+      expect(await (await aborted.request(new Request("https://cloud.test/", { signal: controller.signal }))).text()).toBe("cancelled");
+      expect(forwarded?.aborted).toBe(true);
+    } finally {
       invoke.mockImplementation(previous);
     }
   });
