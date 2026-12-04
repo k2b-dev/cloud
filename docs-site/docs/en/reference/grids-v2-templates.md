@@ -29,8 +29,10 @@ is created. The response is the ordinary base response, including its tables
 and the caller's permission.
 
 The base becomes visible when installation is complete. A failed installation
-returns 503 and removes its unpublished base. Template changes apply to new
-bases; existing bases keep their configuration and records.
+returns 503 and removes its unpublished base. If the account may no longer
+create bases when installation is published, the call returns 403 and removes
+the base. Template changes apply to new bases; existing bases keep their
+configuration and records.
 
 ## Invoice template
 
@@ -64,7 +66,7 @@ The application owns the typed TypeScript declarations in
 and optional examples. Example references name an earlier example key; the
 installer resolves the actual record ID. A template installs without example
 records by default. Each template's acceptance suite exercises Memory and
-rsql, its rules, one-query view reads and export/import.
+rsql, its rules, single-query table pages and export/import.
 
 `summaries.ts` exports `TemplateId`, `TemplateSummary` and
 `templateSummaries(locale)`. The browser-safe module offers only implemented

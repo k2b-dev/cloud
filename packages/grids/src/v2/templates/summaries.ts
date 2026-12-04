@@ -2,6 +2,8 @@ import { i18n } from "@k2b/stdlib";
 import type { BaseColor } from "../bases";
 
 export type TemplateId = "rechnungen" | "inventar" | "belege" | "termine" | "projekte" | "crm";
+/** Available in both the picker and the create-base transport contract. */
+export const AVAILABLE_TEMPLATE_IDS = ["rechnungen"] as const satisfies readonly TemplateId[];
 export type TemplateSummary = {
   id: TemplateId;
   title: string;
@@ -47,6 +49,9 @@ const messages = i18n.define({
       reverses: "Reversal of",
       amount: "Amount",
       note: "Note",
+      exampleWork: "Workshop service",
+      examplePayment: "Example payment",
+      exampleOrder: ({ number }: { number: number }) => `EXAMPLE-${number}`,
       totalsRule: "Gross is net plus VAT.",
       datesRule: "The due date cannot be before the invoice date.",
       finalRule: "Finalized invoices are locked and receive a consecutive number.",
@@ -83,6 +88,9 @@ const messages = i18n.define({
       reverses: "Storno zu",
       amount: "Betrag",
       note: "Notiz",
+      exampleWork: "Werkstattleistung",
+      examplePayment: "Beispielzahlung",
+      exampleOrder: ({ number }) => `BEISPIEL-${number}`,
       totalsRule: "Brutto ist Netto plus USt.",
       datesRule: "Die Fälligkeit darf nicht vor dem Rechnungsdatum liegen.",
       finalRule: "Finalisierte Rechnungen sind gesperrt und erhalten eine fortlaufende Nummer.",
@@ -96,8 +104,8 @@ export const invoiceTexts = (locale: string) => messages.resolve([locale]).t;
 /** Only installed templates are offered; later templates do not appear as placeholders. */
 export function templateSummaries(locale: string): TemplateSummary[] {
   const t = invoiceTexts(locale);
-  return [
-    {
+  const summaries: Record<(typeof AVAILABLE_TEMPLATE_IDS)[number], TemplateSummary> = {
+    rechnungen: {
       id: "rechnungen",
       title: t.invoices,
       tables: [t.customers, t.invoices, t.payments],
@@ -113,5 +121,6 @@ export function templateSummaries(locale: string): TemplateSummary[] {
       ],
       sign: { icon: "receipt", color: "blue" },
     },
-  ];
+  };
+  return AVAILABLE_TEMPLATE_IDS.map((id) => summaries[id]);
 }
