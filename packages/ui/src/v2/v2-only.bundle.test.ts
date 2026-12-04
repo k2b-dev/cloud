@@ -116,7 +116,11 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // A foot for the phone only (`Pane footPhoneOnly`) is one attribute every `Pane` writes, read once as the pane is made
 // (as a reactive attribute it cost 132). Measured 04.12.2026 on main 36d124deaf: 74 399 bytes, with it 74 455 (56
 // more); the reserve stays.
-const leanBudget = Math.ceil(64_453 * 1.1) + 305 /* head block, measured 28.11.2026 on 1574c0a269 */ + 1_601 + 683 + 457 + 56 + 500;
+// A hosted "…" (`Menu hosted`) opens from the host's own "…" (`hostedMenus`): every `Menu` can be one, so its registry,
+// its hand-over of the focus as it leaves the head, and its open against the host's button with the focus returned there
+// (also after a press on the backdrop) load with it. Measured 04.12.2026 on main 72b1fbab75: 74 455 bytes, with it
+// 75 496 (1 041 more); the reserve stays.
+const leanBudget = Math.ceil(64_453 * 1.1) + 305 /* head block, measured 28.11.2026 on 1574c0a269 */ + 1_601 + 683 + 457 + 56 + 1_041 + 500;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);
