@@ -560,11 +560,17 @@ describe("Grids v2 transfers", () => {
     await runTransfer(imported.id, 1, context());
     expect((await loadTransfer(imported.id))?.status).toBe("queued");
     const completion = spyOn(PlatformHost.prototype, "finishErasure");
+    const timeouts = spyOn(AbortSignal, "timeout");
+    const cancellation = new AbortController();
     try {
-      await runTransfer(imported.id, 2, context());
+      await runTransfer(imported.id, 2, { ...context(), signal: cancellation.signal });
       expect(completion).toHaveBeenCalledTimes(1);
+      expect(timeouts.mock.calls.map(([ms]) => ms)).toContain(GRIDS_RSQL_BUDGETS.exportMs);
+      cancellation.abort();
+      expect(completion.mock.calls[0]![1].aborted).toBe(true);
     } finally {
       completion.mockRestore();
+      timeouts.mockRestore();
     }
     const ready = await getTransfer(imported.id, caller);
     expect(ready.ok && ready.data.status).toBe("ready");

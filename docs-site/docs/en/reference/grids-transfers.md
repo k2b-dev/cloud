@@ -73,11 +73,14 @@ does not publish a partially installed base. Resuming publication checks the
 storage cleanup again.
 
 Each index and its three search triggers are recreated and refilled atomically.
-A turn contains at most 11 indexes (99 statements), derived from RSQL's 100-statement transaction
-limit. Refills run inside SQLite without loading records into the application.
-Rebuilding and cleanup share the existing two-minute export budget and the
-import job's cancellation signal; individual statements retain their 30-second
-deadline. This step adds index-writing work to import. It does not erase retained
+Each transaction refills one index in nine statements, within RSQL's
+100-statement transaction limit and 30-second transaction deadline. Refills
+run inside SQLite without loading records into the application. The protected
+index rebuild and storage cleanup have a combined 120-second deadline within
+the existing 210-second installation deadline, which also covers namespace
+creation, streaming import, configuration and verification. Resumed publication
+gives cleanup a 120-second deadline too. All requests retain the import job's
+cancellation signal. This step adds index-writing work to import. It does not erase retained
 audit images or authorize retention destruction.
 
 Unreadable metadata and malformed schema JSON report `import`; they never
@@ -171,8 +174,8 @@ one job. A durable dispatch slot selects the least recently served owner,
 then that owner's oldest job. One owner cannot queue all its jobs ahead of
 other owners.
 
-A lease lasts 240 seconds, derived from the longest stage: the 120-second
-import request plus three 30-second RSQL operations and a 30-second margin.
+A lease lasts 240 seconds, derived from the longest stage's 210-second
+installation deadline plus a 30-second RSQL-operation margin.
 An independent heartbeat renews Postgres and NATS every 80 seconds. SQLite
 validation/rebuilding has a 120-second subprocess deadline; installation has a
 210-second deadline. Three stale takeovers leave a visible `failed` result

@@ -13,8 +13,7 @@ import type { ContentObjectPage } from "./trash-contracts";
  */
 export const GRIDS_RSQL_BUDGETS = { statementMs: 30_000, resultBytes: GRIDS_QUERY_BYTES, exportMs: 120_000 } as const;
 
-// rsql's transaction route accepts at most 100 statements, including DDL and trigger changes.
-const RSQL_TRANSACTION_STATEMENTS = 100;
+const q = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
 type Database = Awaited<ReturnType<ReturnType<typeof connectRsql>["database"]>>;
 
@@ -151,30 +150,22 @@ export class PlatformHost implements Host {
         const ddl = searchDdl(table);
         const expression = searchExpr(table);
         if (!ddl || !expression) return [];
-        // parseSchema validates table identifiers before they reach generated SQL.
-        const index = `"${table.name}_search"`;
+        const index = q(`${table.name}_search`);
         const triggers = searchTriggers(table);
         // rsql validates the schema after every DDL statement, including DROP TABLE. Remove dependent triggers
         // first, then restore them in the same transaction so every intermediate schema is valid.
         return [
           [
-            ...triggers.map((trigger) => ({ sql: `DROP TRIGGER "${trigger.name}"` })),
+            ...triggers.map((trigger) => ({ sql: `DROP TRIGGER ${q(trigger.name)}` })),
             { sql: `DROP TABLE ${index}` },
             { sql: ddl },
             ...triggers.map(({ sql }) => ({ sql })),
-            { sql: `INSERT INTO ${index}(rowid, body) SELECT r.id, ${expression("r")} FROM "${table.name}" r` },
+            { sql: `INSERT INTO ${index}(rowid, body) SELECT r.id, ${expression("r")} FROM ${q(table.name)} r` },
           ],
         ];
       });
-      let batch: Statement[] = [];
-      for (const group of groups) {
-        if (batch.length + group.length > RSQL_TRANSACTION_STATEMENTS) {
-          await store.transaction(batch);
-          batch = [];
-        }
-        batch.push(...group);
-      }
-      if (batch.length) await store.transaction(batch);
+      // One full-table refill per 30-second transaction, as in schema changes.
+      for (const group of groups) await store.transaction(group);
       await store.transaction([
         {
           sql: "INSERT INTO grids_meta (key, value) VALUES ('snapshot_at', ?), ('snapshot_of', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",

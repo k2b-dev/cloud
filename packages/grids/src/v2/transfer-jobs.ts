@@ -14,9 +14,9 @@ import { sweepTransferFiles, withTransferFiles } from "./transfer-scratch";
 import { loadTransfer, publishImportedBase, type TransferRow, transferReadPermission } from "./transfers";
 
 const log = logger("grids:v2-transfers");
-/** Create, stream import, configure and reopen/verify are bounded separately. */
-const INSTALL_MS = GRIDS_RSQL_BUDGETS.exportMs + 3 * GRIDS_RSQL_BUDGETS.statementMs;
-export const TRANSFER_CLAIM_MS = Math.max(REBUILD_MS, INSTALL_MS) + GRIDS_RSQL_BUDGETS.statementMs;
+/** Overall install: create, stream import, configure, protected search rebuild/completion and reopen/verify. */
+export const IMPORT_INSTALL_MS = GRIDS_RSQL_BUDGETS.exportMs + 3 * GRIDS_RSQL_BUDGETS.statementMs;
+export const TRANSFER_CLAIM_MS = Math.max(REBUILD_MS, IMPORT_INSTALL_MS) + GRIDS_RSQL_BUDGETS.statementMs;
 const CLAIM_MS = TRANSFER_CLAIM_MS;
 const delivery = { ackWaitMs: CLAIM_MS, maxAttempts: 3, maxInFlight: 1, backoffMs: [1000, 5000] };
 const transferJob = lazySync((sync) => sync.job<{ id: string; attempt: number }>({ id: "grids:v2-transfer", delivery }));
@@ -212,7 +212,7 @@ async function importTransfer(row: TransferRow, token: string, signal: AbortSign
   if (row.stage === "publish" && row.candidate) {
     await checkpoint("publish");
     await verify(await GridsBase.open(await host.open(row.candidate), () => row.created_at.toISOString()));
-    await host.finishErasure(row.candidate, signal);
+    await host.finishErasure(row.candidate, AbortSignal.any([signal, AbortSignal.timeout(GRIDS_RSQL_BUDGETS.exportMs)]));
     await checkpoint();
     await publishImportedBase(row, token);
     return;
@@ -254,7 +254,7 @@ async function importTransfer(row: TransferRow, token: string, signal: AbortSign
     ]);
     const candidate = `${row.target_base_id}:g0.${token}`;
     await sql`UPDATE grids.v2_transfers SET candidate=${candidate} WHERE id=${row.id}::uuid AND run_token=${token}::uuid AND status='running'`;
-    const installSignal = AbortSignal.any([signal, AbortSignal.timeout(INSTALL_MS)]);
+    const installSignal = AbortSignal.any([signal, AbortSignal.timeout(IMPORT_INSTALL_MS)]);
     const installHost = new PlatformHost(async () => Number(row.max_bytes), installSignal);
     const imported = await GridsBase.open(await installHost.importFile(candidate, Bun.file(output).stream()), () =>
       row.created_at.toISOString(),

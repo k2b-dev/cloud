@@ -295,7 +295,7 @@ describe("Grids v2 base directory", () => {
   });
 
   baseTest(
-    "imported search rebuilds stay inside the 100-statement limit and complete without search tables too",
+    "imported search rebuilds use one atomic index per turn and complete without search tables too",
     async () => {
       const id = testUuid();
       const imported = `${id}:g0.import`;
@@ -330,7 +330,7 @@ describe("Grids v2 base directory", () => {
         const base = await GridsBase.create(host, id, schema, frozenClock());
         for (const table of ["search0", "search11", "plain"]) await base.insert(engineAnna, table, { text: "preserved" });
         const store = await host.importFile(imported, await base.store.exportFile());
-        expect(turns).toEqual([99, 9, 1]); // 11 × (3 trigger drops, DROP/CREATE, 3 trigger creates, refill), one more index, then the stamp.
+        expect(turns).toEqual([...Array(12).fill(9), 1]); // One index per turn: 3 trigger drops, DROP/CREATE, 3 trigger creates, refill; then the stamp.
         expect(completion).toHaveBeenCalledTimes(1);
         const copy = await GridsBase.open(store, frozenClock());
         for (const table of ["search0", "search11"]) {
