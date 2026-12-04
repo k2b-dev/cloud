@@ -110,7 +110,7 @@ export const Field = /* @__PURE__ */ Object.assign((props: FieldProps) => <Field
    * A form whose labels stand in one column of 132 px beside their controls, as a dialog's form reads: the controls
    * start on one edge, a hint or error stands under its control. By its own width, not the window's: narrower than
    * 428 px it stacks its fields as `Field`s stand anywhere. A control that names itself (`Check`) stands under the
-   * controls. A `Dialog` around it is 520 px wide instead of 480.
+   * controls. A `Dialog` around it is 560 px wide instead of 480.
    */
   Beside: (props: {
     /** The `Field`s, one under the other. */

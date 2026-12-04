@@ -6007,8 +6007,10 @@
   align-self: stretch;
   justify-self: stretch;
 }
+/* the values fill the track: each as wide as its words, and the rest shared in equal parts, so a long value keeps its
+   words whole beside short ones */
 .k2-ui .k2-seg[data-wide] > .k2-seg-item {
-  flex: 1 1 0;
+  flex: 1 1 auto;
   justify-content: center;
 }
 .k2-ui .k2-seg-item:focus-visible {
@@ -9421,11 +9423,11 @@
 .k2-ui .k2-dialog[data-wide]:not([data-presentation="sheet"]) {
   width: 720px;
 }
-/* a dialog whose form puts its labels beside the controls (`Field.Beside`) is 520 px wide, as the Files share dialog:
-   the label column takes room from the controls, and these 40 px give a control the width a selection's five short
-   values need. No app chooses it; the sheet keeps the phone's width, and its fields stack. */
+/* a dialog whose form puts its labels beside the controls (`Field.Beside`) is 560 px wide: the label column takes 148 px
+   from the controls, and these 80 px give them back the room a selection's five short values need (the Files share
+   dialog). No app chooses it; the sheet keeps the phone's width, and its fields stack. */
 .k2-ui .k2-dialog:has(.k2-fbeside):not([data-wide], [data-stage], [data-presentation="sheet"]) {
-  width: 520px;
+  width: 560px;
 }
 /* A dialog that is a whole task in columns (choosing files: places, a folder, what is open beside it). One fixed size,
    so a folder that opens or a preview that loads moves nothing; the content lays out its columns and fills the body,

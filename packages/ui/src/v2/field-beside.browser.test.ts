@@ -176,6 +176,7 @@ test("a group inside the group is one more run of fields on the same edges, at 6
       inner.append(fields[3]!, fields[4]!);
       group.append(inner);
     });
+    await settled(page);
     for (const content of [600, 428]) {
       await page
         .locator(".k2-fbeside")
@@ -242,10 +243,10 @@ test("right to left: the labels stand on the right, a field's deed on the labels
   }
 });
 
-// test/v2-field-beside-dialog.client.tsx: a dialog whose form puts its labels beside the controls is 520 px wide by that
+// test/v2-field-beside-dialog.client.tsx: a dialog whose form puts its labels beside the controls is 560 px wide by that
 // alone, one of labels over controls keeps 480 px; the phone's sheet is the same for both, its fields stacked. Every
 // width the dialog has from its first frame on is its last: opening moves nothing.
-const openDialog = async (phone: boolean, name: string) => {
+const openDialog = async (phone: boolean, name: string, english = false) => {
   const context = await browser.newContext(
     phone ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : { viewport: { width: 1440, height: 900 } },
   );
@@ -255,6 +256,7 @@ const openDialog = async (phone: boolean, name: string) => {
     await page.setContent(
       `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
+    if (english) await page.addScriptTag({ content: "window.__k2English = true;" });
     await page.addScriptTag({ content: dialogs });
     await page.waitForFunction(() => window.__k2Mounted === true);
     await settled(page);
@@ -305,10 +307,13 @@ const openDialog = async (phone: boolean, name: string) => {
 };
 
 for (const phone of [false, true]) {
-  test(`${phone ? 390 : 1440} px: a dialog of labels beside its controls is ${phone ? "the same sheet, stacked" : "520 px wide, one without 480"}, from its first frame on`, async () => {
+  test(`${phone ? 390 : 1440} px: a dialog of labels beside its controls is ${phone ? "the same sheet, stacked" : "560 px wide, one without 480"}, from its first frame on`, async () => {
     const share = await openDialog(phone, "Teilen");
     const rename = await openDialog(phone, "Umbenennen");
-    // all five values of a selection fit, beside the labels and on the phone
+    const english = await openDialog(phone, "Teilen", true);
+    if (!english.segFits) console.info("segments, English", JSON.stringify(english.segItems));
+    expect(english.segFits).toBe(true);
+    // all five values of a selection fit, each in its segment, beside the labels and on the phone, in German and English
     if (!share.segFits) console.info("segments", JSON.stringify(share.segItems));
     expect(share.segFits).toBe(true);
     expect(rename.beside).toBe(false);
@@ -316,7 +321,7 @@ for (const phone of [false, true]) {
       expect(share.width).toBe(rename.width);
       expect(share.beside).toBe(false);
     } else {
-      expect(share.width).toBe(520);
+      expect(share.width).toBe(560);
       expect(rename.width).toBe(480);
       expect(share.beside).toBe(true);
     }

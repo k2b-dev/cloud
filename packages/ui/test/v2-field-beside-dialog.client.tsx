@@ -4,16 +4,19 @@ import { LocaleProvider } from "../src/intl/locale";
 import { Button, Dialog, Field, Input, Pane, SegmentedControl, Text, Workspace } from "../src/v2";
 
 // Two dialogs over a page (test of src/v2/field-beside.browser.test.ts): "Teilen" holds a form of labels beside its
-// controls (`Field.Beside`) and is 520 px wide by that alone, "Umbenennen" holds one field over its control and keeps the
-// dialog's 480 px. The buttons on the page open them.
+// controls (`Field.Beside`) and is 560 px wide by that alone, "Umbenennen" holds one field over its control and keeps the
+// dialog's 480 px. The buttons on the page open them. `window.__k2English` names the durations in English.
 
 declare global {
   interface Window {
     __k2Mounted?: boolean;
+    __k2English?: boolean;
   }
 }
 
-const durations = ["1 Tag", "7 Tage", "30 Tage", "90 Tage", "Ohne Ende"].map((label) => ({ value: label, label }));
+const durations = (
+  window.__k2English ? ["1 day", "7 days", "30 days", "90 days", "No expiry"] : ["1 Tag", "7 Tage", "30 Tage", "90 Tage", "Ohne Ende"]
+).map((label) => ({ value: label, label }));
 const root = document.getElementById("root");
 if (!root) throw new Error("field beside dialog: #root is missing");
 const [open, setOpen] = createSignal<"share" | "rename" | null>(null);
@@ -37,7 +40,7 @@ render(
                 <Input value="Angebot 2026-118" />
               </Field>
               <Field label="Gültig">
-                <SegmentedControl options={durations} value="7 Tage" onChange={() => {}} wide />
+                <SegmentedControl options={durations} value={durations[1]!.value} onChange={() => {}} wide />
               </Field>
             </Field.Beside>
           </Dialog>

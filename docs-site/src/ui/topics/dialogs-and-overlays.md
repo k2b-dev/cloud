@@ -42,7 +42,7 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 ### Dialog
 
-The one dialog: 480 px in the middle of the window (520 px by itself when its form puts the labels beside the controls with `Field.Beside`; 720 px with `wide`, for a list, a table or settings in sections; 1120 × 720 px with `stage`, for a whole task in columns such as choosing files, one size that never moves), a sheet from the bottom below 768 px, with a grip on its top edge (a swipe down closes it) and its close button in the head. Head, content and foot are parts of one thing; the content scrolls, and a hairline shows where more of it lies. `status` puts one quiet line before the buttons of the foot, such as how much of a limit a choice takes.
+The one dialog: 480 px in the middle of the window (560 px by itself when its form puts the labels beside the controls with `Field.Beside`; 720 px with `wide`, for a list, a table or settings in sections; 1120 × 720 px with `stage`, for a whole task in columns such as choosing files, one size that never moves), a sheet from the bottom below 768 px, with a grip on its top edge (a swipe down closes it) and its close button in the head. Head, content and foot are parts of one thing; the content scrolls, and a hairline shows where more of it lies. `status` puts one quiet line before the buttons of the foot, such as how much of a limit a choice takes.
 
 <Props of="Dialog" />
 

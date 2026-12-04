@@ -24,7 +24,7 @@ A new appointment, opened from the Nav's "+" ("Neuer Termin") as a `Pane detail`
 
 ## A form in a dialog
 
-Sharing a file: "Öffentlich teilen" opens a dialog with a short form. `Field.Beside` sets its labels in one column of 132 px beside their controls, so the controls start on one edge and the form reads down it; a hint or an error stands under its control. The group decides by its own width, not by the window's: below 428 px, as in the phone's sheet, its labels stand over their controls as in every `Field`. The dialog takes the label column's room by itself: 520 px instead of 480, so the five values of how long the link holds fit. What the link will allow stands quiet in the dialog's foot, beside its one primary. Switch the state: the dialog open, and open after the password was refused.
+Sharing a file: "Öffentlich teilen" opens a dialog with a short form. `Field.Beside` sets its labels in one column of 132 px beside their controls, so the controls start on one edge and the form reads down it; a hint or an error stands under its control. The group decides by its own width, not by the window's: below 428 px, as in the phone's sheet, its labels stand over their controls as in every `Field`. The dialog takes the label column's room by itself: 560 px instead of 480, so the five values of how long the link holds fit. What the link will allow stands quiet in the dialog's foot, beside its one primary. Switch the state: the dialog open, and open after the password was refused.
 
 <Example recipe="dialog-form" height="560" default="Folder" />
 
@@ -71,7 +71,7 @@ The positions of an offer: each row is one box in field height, quiet vertical l
 - Two to five short values side by side, such as the format of an image ("JPEG", "PNG", "WebP") or a unit.
 - A choice of a value, never a way between views: views are `Tabs`.
 - Takes one line; the values are words, not sentences.
-- A value the page is about, such as the kind of account above a sign-in form, is an address of its own: give every option an `href`, and each value is a link, the chosen one current, so reload and back keep it. `wide` lets the values share the whole width.
+- A value the page is about, such as the kind of account above a sign-in form, is an address of its own: give every option an `href`, and each value is a link, the chosen one current, so reload and back keep it. `wide` lets the values fill the whole width, each as wide as its words and the rest shared in equal parts.
 
 ### Select
 
