@@ -33,6 +33,12 @@ export type PageQuery = {
    * (inclusive) until `until` (exclusive), such as the week a calendar shows.
    */
   window?: { field: string; from: string; until: string };
+  /**
+   * With `group`: at most this many records of each group, the first of each in the order (a board's columns), so one
+   * statement reads the start of every group beside their counts and sums. With `after`, the page continues the one
+   * group the cursor names. Not with `offset`.
+   */
+  perGroup?: number;
   limit?: number;
 };
 
@@ -82,6 +88,8 @@ export type Page = {
 /** The platform's page sizes and the bounds that keep one page one cheap statement. */
 const PAGE = 100;
 export const PAGE_MAX = 1000;
+/** The most records of each group a page reads at once: one table page. */
+export const PER_GROUP_MAX = PAGE;
 const FILTERS_MAX = 20;
 const VALUES_MAX = 200;
 const OFFSET_MAX = 100_000;
@@ -217,6 +225,12 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
   const limit = Math.min(Math.max(1, Math.trunc(query.limit ?? PAGE)), PAGE_MAX);
   const offset = Math.trunc(query.offset ?? 0);
   if (!Number.isSafeInteger(offset) || offset < 0 || offset > OFFSET_MAX) refuse(`an offset lies between 0 and ${OFFSET_MAX}`);
+  const perGroup = query.perGroup;
+  if (perGroup !== undefined) {
+    if (!group) refuse("records per group need a grouping");
+    if (!Number.isSafeInteger(perGroup) || perGroup < 1 || perGroup > PER_GROUP_MAX) refuse(`a group shows 1 to ${PER_GROUP_MAX} records`);
+    if (query.offset) refuse("a page of groups continues after a record, not at an offset");
+  }
 
   // Empty values stand last in either direction, in groups as in the order, so a cursor's place is always defined.
   const keys: { expr: string; asc: boolean; value: Scalar }[] = [];
@@ -235,6 +249,8 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
     key(sortColumn.name, direction === "ASC", after.sort);
     keys.push({ expr: "id", asc: direction === "ASC", value: after.id });
   }
+  // a page of groups after a record continues that record's group only
+  if (perGroup !== undefined && after !== undefined && group) where.push(`${q(group.name)} IS ${bind(after.group ?? null)}`);
   const continues = keys.length
     ? `(${keys
         .map((k, i) =>
@@ -285,8 +301,13 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
     ? `, tt AS (SELECT field, id, title, sum(${wire(`json_quote(field) || json_quote(CAST(id AS TEXT)) || json_quote(title) || ':,{}'`)}) OVER (ORDER BY rank, field, id ROWS UNBOUNDED PRECEDING) AS used FROM (${titled.join(" UNION ALL ")}))`
     : "";
   // rsql's SQLite drops the JSON mark of a value that comes out of a subquery; json(…) sets it again, so the parts nest.
+  // the first records of each group (`perGroup`): numbered within their group in the page's order
+  const source =
+    perGroup !== undefined && group
+      ? `(SELECT * FROM (SELECT *, row_number() OVER (PARTITION BY ${q(group.name)} ORDER BY (${q(sortColumn.name)} IS NULL), ${q(sortColumn.name)} ${direction}, id ${direction}) AS grids_nth FROM f${continues ? ` WHERE ${continues}` : ""}) WHERE grids_nth <= ${bind(perGroup)})`
+      : `f${continues ? ` WHERE ${continues}` : ""}`;
   const sql = `WITH b AS (${base.selectSql(table)}), f AS (SELECT * FROM b${where.length ? ` WHERE ${where.join(" AND ")}` : ""}),
-    pg AS (SELECT * FROM f${continues ? ` WHERE ${continues}` : ""} ORDER BY ${order} LIMIT ${bind(limit)} OFFSET ${bind(offset)}),
+    pg AS (SELECT * FROM ${source} ORDER BY ${order} LIMIT ${bind(limit)} OFFSET ${bind(offset)}),
     head AS (SELECT json_object(
       'total', (SELECT count(*) FROM ${q(table)}),
       'matching', (SELECT count(*) FROM f),

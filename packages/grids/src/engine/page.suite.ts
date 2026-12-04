@@ -183,6 +183,51 @@ export function pageSuite(host: Host) {
       expect(await code(tablePage(base, "part", { sort, after: { ...cursor, id: 0 } }))).toBe("query");
     });
 
+    test("a page of groups reads the first records of every group, with every group's count and sums", async () => {
+      const base = await parts();
+      const query: PageQuery = { sort: { field: "qty", direction: "asc" }, group: "kind" };
+      const whole = await tablePage(base, "part", { ...query, limit: 100 });
+      const board = await tablePage(base, "part", { ...query, perGroup: 2, limit: 100 });
+      // each group's first two in the order, the groups in the order of their values, the empty group last
+      const firstTwo = (key: unknown) => whole.rows.filter((row) => row.kind === key).slice(0, 2);
+      expect(board.rows.map((row) => row.id)).toEqual([...firstTwo("a"), ...firstTwo("b"), ...firstTwo(null)].map((row) => row.id));
+      // counts and sums cover every record of a group, not only those read
+      expect(board.groups.map((g) => [g.key, g.count, g.sums.qty])).toEqual([
+        ["a", 4, 8],
+        ["b", 3, 4],
+        [null, 2, 1],
+      ]);
+      expect(board.matching).toBe(9);
+    });
+
+    test("a page of groups after a record continues that record's group only, until it ends", async () => {
+      const base = await parts();
+      const query: PageQuery = { sort: { field: "qty", direction: "desc" }, group: "kind" };
+      const whole = await tablePage(base, "part", { ...query, limit: 100 });
+      for (const key of ["a", "b", null]) {
+        const column = whole.rows.filter((row) => row.kind === key).map((row) => row.id);
+        const seen: unknown[] = [];
+        let page = await tablePage(base, "part", { ...query, perGroup: 1, limit: 100 });
+        let last = page.rows.find((row) => row.kind === key);
+        while (last) {
+          seen.push(last.id);
+          page = await tablePage(base, "part", { ...query, perGroup: 1, after: cursorOf(query, last) });
+          expect(page.rows.every((row) => row.kind === key)).toBe(true);
+          last = page.rows[0];
+        }
+        expect(seen).toEqual(column);
+      }
+    });
+
+    test("records per group need a grouping, a bound and no offset", async () => {
+      const base = await parts();
+      const group = { group: "kind" } as const;
+      expect(await code(tablePage(base, "part", { ...group, perGroup: 100 }))).toBe("ok");
+      expect(await code(tablePage(base, "part", { perGroup: 2 }))).toBe("query");
+      for (const perGroup of [0, 101, 1.5]) expect(await code(tablePage(base, "part", { ...group, perGroup }))).toBe("query");
+      expect(await code(tablePage(base, "part", { ...group, perGroup: 2, offset: 2 }))).toBe("query");
+    });
+
     test("a window bounds a date field beside the filters, from inclusive until exclusive", async () => {
       const base = await GridsBase.create(
         host,
