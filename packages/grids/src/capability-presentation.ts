@@ -322,6 +322,10 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
           input: {
             table: "Name der Tabelle in der Base, wie ihre Adresse ihn hat.",
             field: "Name des Dateifelds in dieser Tabelle.",
+            file: "Metadaten der hochzuladenden Datei; anschließend ihre Bytes über den vorbereiteten Stream senden.",
+            "file.name": "Dateiname einschließlich Dateiendung.",
+            "file.mediaType": "MIME-Typ der Datei.",
+            "file.size": "Exakte Dateigröße in Bytes; die Dateigrößengrenze der Installation gilt.",
           },
         },
         "v2.record.finalize": {
