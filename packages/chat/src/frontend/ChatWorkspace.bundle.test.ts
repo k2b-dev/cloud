@@ -17,9 +17,9 @@ const STATIC_BUDGET = 1280 * 1024;
 // where the one v2 island measured 1,644,789 bytes, the page measured 1,657,439 (+12,650) and the panel 1,654,101
 // (+9,312); the virtual list, its paging and its states make that. A small margin as above; each island stays within
 // it on its own. On 04.12.2026 (#5538, Bun 1.4.4) a list hands the focus of a removed row to its neighbour, in
-// `List` and `VirtualList`, which Chat draws: on the same main the page measured 1,668,960 bytes and 1,673,215 with
-// it (+4,255), the panel 1,665,236 and 1,669,491 (+4,255); row-focus.js 3,453, virtual-list.js 635, content.js 225 and
-// messages.js 71 of it.
+// `List` and `VirtualList`, which Chat draws: on the same main (30116f1730) the page measured 1,670,090 bytes and
+// 1,674,402 with it (+4,312), the panel 1,666,366 and 1,670,678 (+4,312). Per module, measured on main a71877fc34:
+// row-focus.js 3,453, virtual-list.js 635, content.js 225, and 71 for its words, which now live in row-focus.ts.
 const V2_STATIC_BUDGET = 1640 * 1024;
 
 for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx", "ChatPanelV2.island.tsx"])
