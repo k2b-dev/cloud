@@ -81,6 +81,8 @@ render(() => {
                 value: String(row.stock + place),
               }))}
             />
+            {/* Facts shows a few warehouses; many more stand for long details, such as a long text */}
+            <div style={{ height: `${Math.max(0, row.places - 9) * 28}px` }} />
             <button type="button">Reorder {row.name}</button>
           </>
         ),

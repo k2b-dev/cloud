@@ -1420,27 +1420,28 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     // would resize boxes the list observes above the details, and those would stay undelivered. The details stand in
     // the flow meanwhile, so the rows after them are already where they belong.
     let frame = 0;
-    // Details that shrink at the end of the scroll have already let the browser pull its offset back by the time
-    // they are seen; the room and the offset from before that are put back here, before the frame is painted.
+    // Details that shrink at the end of the scroll let the browser pull its offset back. The scroll that pull makes
+    // comes before the observer in the same frame, so both look: when the details are lower than they were and the
+    // offset went back, the room takes the lost height and the offset goes back to where it was, before the paint.
     let scroller: Element | undefined;
     let lastTop = 0;
     let lastHeight: number | undefined;
-    const scrolled = () => {
-      if (scroller) lastTop = scroller.scrollTop;
+    const look = () => {
+      if (!scroller || element.getClientRects().length === 0) return;
+      const seen = element.getBoundingClientRect().height;
+      if (lastHeight !== undefined && seen < lastHeight - 0.5 && scroller.scrollTop < lastTop - 0.5) {
+        keepRoom(scroller, lastTop - scroller.scrollTop);
+        scroller.scrollTop = lastTop;
+      }
+      lastHeight = seen;
+      lastTop = scroller.scrollTop;
     };
     const observer = new ResizeObserver(() => {
-      if (element.getClientRects().length > 0) {
-        const seen = element.getBoundingClientRect().height;
-        if (!scroller) {
-          scroller = scrollerOf(element);
-          lastTop = scroller?.scrollTop ?? 0;
-          if (scroller) scrollsOf(scroller).addEventListener("scroll", scrolled, { passive: true });
-        } else if (lastHeight !== undefined && seen < lastHeight && scroller.scrollTop < lastTop - 0.5) {
-          keepRoom(scroller, lastTop - scroller.scrollTop);
-          scroller.scrollTop = lastTop;
-        }
-        lastHeight = seen;
+      if (!scroller && element.getClientRects().length > 0) {
+        scroller = scrollerOf(element);
+        if (scroller) scrollsOf(scroller).addEventListener("scroll", look, { passive: true });
       }
+      look();
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         if (element.getClientRects().length === 0) return;
@@ -1452,7 +1453,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     onCleanup(() => {
       cancelAnimationFrame(frame);
       observer.disconnect();
-      if (scroller) scrollsOf(scroller).removeEventListener("scroll", scrolled);
+      if (scroller) scrollsOf(scroller).removeEventListener("scroll", look);
     });
   };
   // the form on the screen: the phone list or the table
@@ -1481,28 +1482,9 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   };
   // Where the open row stood among the rows, kept while it is open: once it is gone, its place still says which rows
   // came after it.
-  let openAt = 0;
-  createComputed(() => {
-    const open = openKey();
-    if (open !== undefined) openAt = rowIndices().get(open) ?? openAt;
-  });
-  /**
-   * The row whose chevron takes a focus that was in details that went with their row, or whose row has none now: the
-   * next row with details, else the one before. Read from the rows, not from the page, which holds only those in view.
-   */
-  const focusHeir = (gone: string) => {
-    const rows = shownRows();
-    const still = rowIndices().get(gone);
-    const from = still === undefined ? openAt : still + 1;
-    const unfolds = (index: number) => !rows[index]!.tree && expandable(rows[index]!.row);
-    for (let index = from; index < rows.length; index++) if (unfolds(index)) return key(rows[index]!.row, index);
-    for (let index = Math.min(from, rows.length) - 1; index >= 0; index--)
-      if (index !== still && unfolds(index)) return key(rows[index]!.row, index);
-    return undefined;
-  };
-  // When the details go (closed, their row gone, or no details for it now), they keep the end's room, and a focus that
-  // was in them goes to their row's chevron, else to the next or the previous row's (`focusHeir`), else to the table
-  // itself. Read before the details leave the page.
+  // When the details go, they keep the end's room. A focus that was in them stays with their row while the row stays:
+  // on its chevron while it still unfolds (the app closed it), else on the row itself (it has no details now). A row
+  // that went hands its focus on by the rule for rows that go, not here. Read before the details leave the page.
   createComputed(
     on(
       openKey,
@@ -1513,16 +1495,17 @@ export const Table = <T,>(incoming: TableProps<T>) => {
         if (!item || item.getClientRects().length === 0) return;
         const scroller = scrollerOf(item);
         if (scroller) keepRoom(scroller, item.getBoundingClientRect().height);
-        if (!item.contains(document.activeElement)) return;
+        if (!item.contains(document.activeElement) || !rowsByKey().has(before)) return;
+        // the details follow their row directly
+        const holder = item.previousElementSibling;
+        const row = phone && !holder?.matches(".k2-row") ? holder?.querySelector<HTMLElement>(".k2-row") : holder;
         queueMicrotask(() => {
           if (document.activeElement && document.activeElement !== document.body) return;
-          if (focusChevron(before, phone)) return;
-          const heir = focusHeir(before);
-          if (heir !== undefined && focusChevron(heir, phone)) return;
-          const whole = phone ? phoneBody : body?.closest("table");
-          if (!whole) return;
-          whole.tabIndex = -1;
-          whole.focus({ preventScroll: true });
+          if (focusChevron(before, phone) || !(row instanceof HTMLElement) || !row.isConnected) return;
+          const opens = row.querySelector<HTMLElement>(".k2-row-open");
+          if (opens) return opens.focus({ preventScroll: true });
+          row.tabIndex = -1;
+          row.focus({ preventScroll: true });
         });
       },
       { defer: true },
@@ -2424,7 +2407,9 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                                 role="region"
                                 aria-labelledby={`${detailId}-chevron ${detailId}-name`}
                               >
-                                <Show when={row()}>{(open) => expandConfig()?.content(open())}</Show>
+                                <Show when={row()} keyed>
+                                  {(open) => expandConfig()?.content(open)}
+                                </Show>
                               </div>
                             </td>
                           </tr>
@@ -2695,7 +2680,9 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                                     role="region"
                                     aria-labelledby={`${phoneDetailId}-chevron ${phoneDetailId}-name`}
                                   >
-                                    <Show when={row()}>{(open) => expandConfig()?.content(open())}</Show>
+                                    <Show when={row()} keyed>
+                                      {(open) => expandConfig()?.content(open)}
+                                    </Show>
                                   </div>
                                 </div>
                               );

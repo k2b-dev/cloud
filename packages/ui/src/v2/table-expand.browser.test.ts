@@ -378,17 +378,10 @@ for (const width of [1440, 390]) {
     });
   });
 
-  test(`expandable Table at ${width}: when the open row goes or loses its details, the focus in them goes to the next chevron`, async () => {
+  // A row that goes hands its focus on by the rule for rows that go (the same deed of the next row); a row that stays
+  // keeps it.
+  test(`expandable Table at ${width}: when the open row stays without details, the focus in them goes to the row`, async () => {
     await withPage(width, {}, async (page) => {
-      // the open row leaves: the focus in its details goes to the next row's chevron
-      await chevron(page, "a5").click();
-      await settled(page);
-      await page.locator(`${root} .k2-row-detail button`).focus();
-      await page.evaluate(() => window.__expandTable.remove("a5"));
-      await settled(page);
-      expect(await detail(page)).toEqual({ count: 0 });
-      expect(await focused(page)).toBe("a6");
-      // the open row stays without details (`when` turns false): the same
       await chevron(page, "a6").click();
       await settled(page);
       await page.locator(`${root} .k2-row-detail button`).focus();
@@ -396,7 +389,31 @@ for (const width of [1440, 390]) {
       await settled(page);
       expect(await detail(page)).toEqual({ count: 0 });
       expect(await chevron(page, "a6").count()).toBe(0);
-      expect(await focused(page)).toBe("a7");
+      expect(
+        await page.evaluate((root) => {
+          const active = document.activeElement;
+          const row = active?.closest(`${root} tr, ${root} .k2-row`);
+          return { onRow: active === row || active?.matches(".k2-row-open"), name: row?.textContent?.includes("Article 6") };
+        }, root),
+      ).toEqual({ onRow: true, name: true });
+    });
+  });
+
+  // The window counts its spare rows in entries, so the row right before details in view is always made, and the
+  // details' name (on that row) stays.
+  test(`expandable Table at ${width}: tall details keep their name while their row is far out of view`, async () => {
+    await withPage(width, {}, async (page) => {
+      await chevron(page, "a5").click();
+      await settled(page);
+      await page.evaluate(() => window.__expandTable.places("a5", 200));
+      await settled(page);
+      // the end of the details in view, their row far above
+      const box = await page.locator(`${root} .k2-row-detail`).evaluate((region) => region.getBoundingClientRect());
+      const at = await page.locator(scroller).evaluate((element) => element.scrollTop);
+      expect(box.height).toBeGreaterThan(3000);
+      await scrollTo(page, at + box.bottom - 400);
+      expect(await page.getByRole("region", { name: "Details of Article 5", exact: true }).count()).toBe(1);
+      expect(await chevron(page, "a5").count()).toBe(1);
     });
   });
 
@@ -427,26 +444,6 @@ for (const width of [1440, 390]) {
       await settled(page);
       expect(await detail(page)).toMatchObject({ count: 1, key: "a4" });
       expect(await page.evaluate(() => window.__expandTable.opened)).toEqual(["a4"]);
-    });
-  });
-
-  test(`expandable Table at ${width}: at the list end the focus of details that went goes to the row before`, async () => {
-    await withPage(width, {}, async (page) => {
-      await scrollTo(page, 10_000_000);
-      // the last row (a9999) has no details: when a9998 goes, its focus goes back to a9997
-      await chevron(page, "a9998").click();
-      await settled(page);
-      await page.locator(`${root} .k2-row-detail button`).focus();
-      await page.evaluate(() => window.__expandTable.remove("a9998"));
-      await settled(page);
-      expect(await detail(page)).toEqual({ count: 0 });
-      expect(await focused(page)).toBe("a9997");
-      await chevron(page, "a9997").click();
-      await settled(page);
-      await page.locator(`${root} .k2-row-detail button`).focus();
-      await page.evaluate(() => window.__expandTable.hide("a9997"));
-      await settled(page);
-      expect(await focused(page)).toBe("a9996");
     });
   });
 }
