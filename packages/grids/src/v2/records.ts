@@ -534,6 +534,14 @@ export const purgeRecord = async (
           tx,
           caller,
         );
+        if (!allowed.ok && allowed.error.status === 409) {
+          // The matching tombstone still exists: a refused retry must permit preservation and restore.
+          // A technical refusal (503) or storage exception keeps the intent for retry.
+          await tx`DELETE FROM grids.v2_record_purges
+            WHERE base_id=${baseId}::uuid AND generation=${directory!.generation}
+              AND table_name=${table} AND row_id=${record}::bigint AND revision=${input.revision}
+              AND deletion_id=${intent.deletion_id}::uuid AND completed_at IS NULL`;
+        }
         if (!allowed.ok) return allowed;
         await opened.data.purge({ id: actorIdOf(caller.actor) }, table, Number(record), { expectRevision: input.revision });
       } // No tombstone: a previous attempt committed in SQLite before its PG completion failed.
