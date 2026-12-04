@@ -1257,9 +1257,9 @@ function EditorInstance(
           toast.success(
             t().imageResizedDescription({
               name: file.name,
-              before: formatBytes(file.size),
-              after: formatBytes(shrunk.size),
-              limit: formatBytes(MAX_ATTACHMENT_SIZE_BYTES),
+              before: formatBytes(file.size, locale()),
+              after: formatBytes(shrunk.size, locale()),
+              limit: formatBytes(MAX_ATTACHMENT_SIZE_BYTES, locale()),
             }),
             { title: t().imageResized, iconClass: "ti ti-photo-edit" },
           );
