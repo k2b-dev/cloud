@@ -30,6 +30,7 @@ const REVIEWED = [
   ":dir(ltr),.b",
   ":is(th,#a\u000b),td",
   "th,#a\u000b,td",
+  ':is(th,#a[x="\n]"]\n,td),td',
 ];
 
 /** A small deterministic generator (mulberry32). */
@@ -48,7 +49,23 @@ const from = <T>(list: readonly T[], valid: number): T => (sound && !chance(0.03
 
 const IDENTS = ["a", "b-c", "_x", "--v", "-w", "x1", "A", "1a", "-1", "-", "--", "a\\62", "\\31 a", "é", "a/**/b"];
 const HEADS = ["th", "td", "div", "-x", "*", "TH", "--x", "ns|a", "*|a", "|a", "*|*", "1a", "a\\62"];
-const VALUES = [...IDENTS.slice(0, 7), '"v"', "'v'", '""', '"a b"', ...IDENTS.slice(7), '"a\\"b"', "'a\\'b'", "1", "-1", "0.5"];
+const VALUES = [
+  ...IDENTS.slice(0, 7),
+  '"v"',
+  "'v'",
+  '""',
+  '"a b"',
+  ...IDENTS.slice(7),
+  '"a\nb"',
+  "'a\rb'",
+  '"a\r\nb"',
+  "'a\fb'",
+  '"a\\"b"',
+  "'a\\'b'",
+  "1",
+  "-1",
+  "0.5",
+];
 const OPERATORS = ["", "=", "~=", "|=", "^=", "$=", "*=", "!=", "=="];
 const MODIFIERS = ["", "", "", " i", " I", " s", "s", "  i", " i/**/", "i", " \\69"];
 const PSEUDOS = [

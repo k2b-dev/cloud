@@ -102,6 +102,14 @@ describe("dropVendorAnyCopies", () => {
       "#a\u00a0,.b",
       ".a,\ufeff.b",
       ".a\u2003,.b",
+      // a line break in a quoted value: a bad string the browser drops from `:is()`
+      ':is(th,#a[x="\n]"]\n,td),td',
+      '[x="a\nb"],.b',
+      "[x='a\rb'],.b",
+      '[x="a\r\nb"],.b',
+      "[x='a\fb'],.b",
+      // `--` alone: an identifier only since a later change to CSS Syntax
+      ".--,.b",
       ":focus-visible-x,.b",
       "ns|a,.b",
       "*|a,.b",
