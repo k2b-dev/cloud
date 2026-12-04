@@ -1,5 +1,3 @@
-import { useControlMessages } from "./control-messages";
-
 /**
  * The named data palette: the colours an app gives its own things by name, such as a base, a choice of a field or a
  * card (the same nine names as Cloud's resource colours). Each name has its tone on a light page and its light step on
@@ -41,10 +39,4 @@ export const dataColorOf = (value: string | undefined): DataColor | undefined =>
   const plain = value.trim().toLowerCase();
   if (isDataColor(plain)) return plain;
   return dataColors.find((name) => dataColorTones[name].light === plain);
-};
-
-/** The colour names in the inherited locale ("Smaragd", "Emerald"), for a picker, a select or a swatch's name. */
-export const useDataColorNames = (): ((name: DataColor) => string) => {
-  const t = useControlMessages();
-  return (name) => t().dataColor({ color: name });
 };

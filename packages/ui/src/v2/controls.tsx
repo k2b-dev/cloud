@@ -35,7 +35,8 @@ import { DatePicker } from "./date-picker";
 import { Ends } from "./ends";
 import { Avatar, Chip, custom, Icon } from "./marks";
 import { PageLayer } from "./page-layer";
-import { dataColorOf, useDataColorNames } from "./palette";
+import { dataColorOf } from "./palette";
+import { useDataColorNames } from "./palette-names";
 import { safeProps } from "./safe-props";
 import { useSettingMessages } from "./setting-messages";
 import { textEdge } from "./tokens";
@@ -1420,7 +1421,7 @@ export const ColorInput = (incoming: ColorInputProps) => {
     (props.swatches ?? []).map((swatch) => {
       const value = typeof swatch === "string" ? swatch : swatch.value;
       const palette = dataColorOf(value);
-      return { value, palette, label: typeof swatch === "string" ? (palette && colorNames(palette)) : swatch.label };
+      return { value, palette, label: typeof swatch === "string" ? palette && colorNames(palette) : swatch.label };
     }),
   );
   // one tip for all swatches: each says its name in its own label, so the tip only shows it

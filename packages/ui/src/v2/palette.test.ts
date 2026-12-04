@@ -30,7 +30,7 @@ describe("the data palette", () => {
   });
 
   test("v2.css holds each colour's light tone on the page and its light step in the dark block", () => {
-    const dark = css.slice(css.indexOf("  .k2-ui[data-theme=\"dark\"] {"));
+    const dark = css.slice(css.indexOf('  .k2-ui[data-theme="dark"] {'));
     for (const name of dataColors) {
       expect(css).toContain(`\n  --k2-data-${name}: ${dataColorTones[name].light};`);
       expect(dark).toContain(`\n    --k2-data-${name}: ${dataColorTones[name].dark};`);
