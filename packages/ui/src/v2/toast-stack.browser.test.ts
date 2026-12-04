@@ -40,9 +40,11 @@ const open = async (
     );
     await page.evaluate((hash) => (window.location.hash = hash), hash);
     if (still) {
-      // playwright clock: the toasts' five seconds stand still, so a slow runner loses none of them during a long
-      // sweep; the page gets the browser's real animation frames back, in which the region measures
-      await page.clock.install();
+      // playwright clock: the toasts' five seconds stand still (installed, its time still flows; paused, it stands),
+      // so a slow runner loses none of them during a long sweep; the page gets the browser's real animation frames
+      // back, in which the region measures
+      await page.clock.install({ time: new Date("2026-03-02T09:00:00Z") });
+      await page.clock.pauseAt(new Date("2026-03-02T09:00:01Z"));
       await page.evaluate(() => {
         const builtins: unknown = Reflect.get(globalThis, "__pwClock")?.builtins;
         if (!builtins || typeof builtins !== "object") throw new Error("toast-stack: Playwright's clock keeps no builtins");
