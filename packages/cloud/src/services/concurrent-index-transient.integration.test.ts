@@ -1,11 +1,13 @@
 import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
+import { createSync } from "@k2b/sync";
 import { SQL } from "bun";
-import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
+import { connectTestNats, databaseSuite, natsSuite, testSyncNamespace, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
+import { bindProcessSync, unbindProcessSync } from "../_internal/process-sync";
 import { sql } from "../runtime/clients";
-import { buildConcurrentIndexesInBackground, settleBackgroundIndexBuilds } from "./concurrent-index";
+import { buildConcurrentIndexesInBackground, ensureConcurrentIndexes, settleBackgroundIndexBuilds } from "./concurrent-index";
 import { logger } from "./logging";
 import { MIGRATION_LOCK_WAIT_MS } from "./migration-ddl";
-import { processQuiesce } from "./runtime-quiesce";
+import { backgroundWork, processQuiesce } from "./runtime-quiesce";
 
 const index = { name: "repair_idx", table: "index_retry.items", definition: "(index_retry.index_value(id))" };
 // The private schema intentionally has no platform logging tables; the warning is spied below.
@@ -89,7 +91,8 @@ databaseSuite()("transient concurrent index failures", () => {
       expect(await buildConcurrentIndexesInBackground([index], { log, purpose: "cleanup retry" })).toBe("built");
       expect(await valid()).toBe(true);
       const delays = warn.mock.calls.flatMap(([, metadata]) => (typeof metadata?.retryInMs === "number" ? [metadata.retryInMs] : []));
-      expect(delays).toEqual([MIGRATION_LOCK_WAIT_MS, MIGRATION_LOCK_WAIT_MS * 2]);
+      // The failed scan's immediate cleanup fails too; both share the first attempt's single backoff.
+      expect(delays).toEqual([MIGRATION_LOCK_WAIT_MS, MIGRATION_LOCK_WAIT_MS]);
     } finally {
       warn.mockRestore();
       await sql`DROP EVENT TRIGGER index_retry_cleanup`.simple();
@@ -100,12 +103,21 @@ databaseSuite()("transient concurrent index failures", () => {
     await sql`UPDATE index_retry.failure SET state='40P01', attempts=1`;
     const db = new SQL(database.url, { max: 1 });
     const log = testLogger();
-    const failed = Promise.withResolvers<void>();
-    const warn = spyOn(log, "warn").mockImplementation(() => failed.resolve());
+    const quiet = Promise.withResolvers<void>();
+    const waiting = Promise.withResolvers<void>();
+    const onChange = backgroundWork.onChange;
+    const subscribe = spyOn(backgroundWork, "onChange").mockImplementation((listener) => {
+      waiting.resolve();
+      return onChange(listener);
+    });
+    // Pause synchronously at the failure, before the backoff starts; no assumption about quiesce taking <2 s.
+    const warn = spyOn(log, "warn").mockImplementation(() => {
+      void processQuiesce.quiesce().then(() => quiet.resolve(), quiet.reject);
+    });
     const build = buildConcurrentIndexesInBackground([index], { db, log, purpose: "paused retry" });
     try {
-      await failed.promise;
-      await processQuiesce.quiesce();
+      await quiet.promise;
+      await waiting.promise;
       const available = await Promise.race([
         db`SELECT 1`.then(() => true),
         // fixed wait: a deadline to detect a pool held by the retry while resume itself needs that connection.
@@ -113,6 +125,9 @@ databaseSuite()("transient concurrent index failures", () => {
       ]);
       expect(available).toBe(true);
       expect(await valid()).toBe(false);
+      // Cleanup must finish before the pause: the next attempt might find another build and return busy.
+      const [remaining] = await sql<{ index: string | null }[]>`SELECT to_regclass('index_retry.repair_idx') AS index`;
+      expect(remaining?.index).toBeNull();
       await processQuiesce.resume();
       expect(await build).toBe("built");
       expect(await valid()).toBe(true);
@@ -120,9 +135,58 @@ databaseSuite()("transient concurrent index failures", () => {
       if (processQuiesce.quiesced) await processQuiesce.resume();
       await build;
       warn.mockRestore();
+      subscribe.mockRestore();
       await db.close();
     }
   }, 30_000);
+
+  natsSuite()("lease after maintenance", () => {
+    test("a retry that lost its lease returns busy without touching the index", async () => {
+      await sql`UPDATE index_retry.failure SET state='40P01', attempts=1`;
+      const connection = await connectTestNats();
+      const sync = createSync({
+        connection,
+        namespace: testSyncNamespace("index-retry"),
+        application: "index-retry-test",
+        defaults: { replicas: 1 },
+      });
+      const lease = sync.mutex({ id: "cloud:concurrent-index-build", ttlMs: 60_000, retry: { maxAttempts: 1 } });
+      const mutex = spyOn(sync, "mutex").mockReturnValue(lease);
+      const extend = spyOn(lease, "extend").mockResolvedValue(false);
+      bindProcessSync(sync);
+      const log = testLogger();
+      const waiting = Promise.withResolvers<void>();
+      const onChange = backgroundWork.onChange;
+      const subscribe = spyOn(backgroundWork, "onChange").mockImplementation((listener) => {
+        waiting.resolve();
+        return onChange(listener);
+      });
+      const quiet = Promise.withResolvers<void>();
+      const warn = spyOn(log, "warn").mockImplementation(() => {
+        void processQuiesce.quiesce().then(() => quiet.resolve(), quiet.reject);
+      });
+      const build = ensureConcurrentIndexes([index], { log, purpose: "lost lease" });
+      try {
+        await quiet.promise;
+        await waiting.promise;
+        await processQuiesce.resume();
+        expect(await build).toBe("busy");
+        expect(extend).toHaveBeenCalled();
+        expect(await attempts()).toBe(1);
+        expect(await valid()).toBe(false);
+      } finally {
+        if (processQuiesce.quiesced) await processQuiesce.resume();
+        await build;
+        warn.mockRestore();
+        subscribe.mockRestore();
+        extend.mockRestore();
+        mutex.mockRestore();
+        unbindProcessSync();
+        await sync.drain();
+        await connection.drain();
+      }
+    }, 30_000);
+  });
 
   test("persistent deadlocks stop after three attempts and leave no invalid index or pending retry", async () => {
     await sql`UPDATE index_retry.failure SET state='40P01', attempts=3`;

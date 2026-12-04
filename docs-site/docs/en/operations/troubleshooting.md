@@ -154,9 +154,18 @@ warning names the index and includes `retryInMs`; a successful build logs
 `Built the … index`.
 
 If the log says `transient retry budget exhausted`, or reports another SQL
-error, inspect the reported cause. Resolve the conflicting migration or
-database error before restarting the affected service to request a new build.
-Other SQL errors do not receive these transient retries.
+error, inspect the reported cause and resolve the conflicting migration or
+database error. The next attempt can build the index: a later retention sweep,
+a chained request, or the next service start for a startup-only build. Other
+SQL errors do not receive these transient retries. The two delays are a
+heuristic for short collisions; they do not cover the competing migration’s
+entire retry window of about 40 seconds.
+
+During maintenance, a retry waits for background work to resume and then
+rechecks its table lease before touching the index. If a tracked retention
+sweep is waiting there, its maintenance drain can reach the 30-second deadline;
+the pending work still counts as in flight until resume. Check the maintenance
+drain diagnostics before treating the service as quiet.
 
 ## Postgres requires pg_textsearch
 

@@ -39,9 +39,9 @@ export type ConcurrentIndexOptions = {
 const IDENTIFIER = /^[a-z_][a-z0-9_]*$/;
 // Long enough for a renewal every third of it; a crashed holder frees the table after it.
 const LEASE_MS = 60_000;
-// Let the competing migration progress for its existing lock-wait window (longer than Postgres's deadlock
-// detector), then allow one doubled window for another collision. Three attempts per index, 6 s of backoff in all;
-// this repairs a startup race without adopting the ten-minute budget for a build running on another replica.
+// A heuristic for short startup collisions: reuse one migration lock-wait interval, then double it once.
+// Three attempts per index, 6 s of backoff in all; this does not cover withTableLock's entire ~40 s retry window
+// or guarantee recovery. Exhaustion stays visible rather than adopting the ten-minute busy-build budget.
 const TRANSIENT_RETRY_MS = [MIGRATION_LOCK_WAIT_MS, MIGRATION_LOCK_WAIT_MS * 2] as const;
 
 /** One build per table across every replica of every app: two builds on one table wait for each other. */
@@ -103,17 +103,28 @@ const buildIndex = async (
     const next = retry
       ? "retrying after a transient lock error"
       : transient
-        ? "transient retry budget exhausted; queries run without it until the next start"
+        ? "transient retry budget exhausted; queries run without it until the next attempt"
         : "queries run without it until the next attempt";
     options.log.warn(`The ${options.purpose} index was not built; ${next}`, {
       index: index.name,
       error: message(error),
       ...(retry ? { retryInMs } : {}),
     });
-    // The next attempt cleans up first, under this table's lease, so a lock error during cleanup can retry too.
-    if (retry) return "retry";
-    if (after.present) await dropIndex(db, index);
-    return "failed";
+    // Clean up before waiting: a different build may occupy this table on the next attempt, which must then
+    // return busy without touching its indexes. A transient cleanup error uses the remaining retry budget too.
+    if (after.present) {
+      try {
+        await dropIndex(db, index);
+      } catch (cleanupError) {
+        if (!retry || !transientLockError(cleanupError)) throw cleanupError;
+        options.log.warn(`The ${options.purpose} invalid index cleanup waits for the next attempt`, {
+          index: index.name,
+          error: message(cleanupError),
+          retryInMs,
+        });
+      }
+    }
+    return retry ? "retry" : "failed";
   }
   // IF NOT EXISTS skips the build when another one created the index meanwhile; it counts only once valid.
   if (!(await readIndex(db, index)).valid) return "busy";
@@ -209,6 +220,9 @@ const buildTable = async (
         if (built !== "retry") break;
         await pause(wait);
         await untilResumed();
+        // Maintenance can outlast the lease, and interval renewals may have failed while it was paused.
+        // A stale holder must never drop or rebuild an index after another replica acquired this table.
+        if (lease && held && !(await lease.extend(held).catch(() => false))) return "busy";
         built = await attempt(TRANSIENT_RETRY_MS[retry + 1]);
       }
       if (built === "busy" || built === "failed" || built === "retry") return built === "retry" ? "failed" : built;
