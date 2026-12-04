@@ -16,6 +16,7 @@ import { fetchJmapSession, JMAP_CORE, jmapBasicAuthorization } from "./connector
 import type { JmapEmailSnapshot } from "./connectors/jmap-email";
 import { createJmapFixture, fixtureEmail } from "./connectors/jmap-fixture";
 import type { JmapTransportDependencies } from "./connectors/jmap-transport";
+import { HYDRATION_PROBE_SIZE } from "./hydration-candidates";
 import { loadJmapAccountAccess } from "./jmap-account-access";
 import * as accountFailure from "./jmap-account-failure";
 import { hydrateJmapSource } from "./jmap-hydration";
@@ -269,6 +270,47 @@ suite("JMAP body hydration", () => {
       expect(await s.messageOf(first), `${label}: refs keep their message`).toBe(firstId);
       expect(await s.messageOf(second), `${label}: refs keep their message`).toBe(secondId);
     }
+  }, 30_000);
+
+  test("candidate window: direct requests and mailbox continuations reach old readable bodies across folders", async () => {
+    const s = await setup("bounded fill");
+    const emails = Array.from({ length: 21 }, (_, index) =>
+      s.email(`readable-${index}`, rfc822(`bounded-${index}-${suffix}`), index % 2 === 0 ? { a: true } : { c: true }),
+    );
+    await s.arrive(emails);
+    const unreadableFolder = s.folderIds.get("b");
+    if (!unreadableFolder) throw new Error("window: unreadable folder missing");
+    await sql`UPDATE mail.binding_folder_refs SET effective_rights = ARRAY[]::text[]
+      WHERE binding_id = ${s.bindingId}::uuid AND folder_id = ${unreadableFolder}::uuid`;
+    await sql`INSERT INTO mail.message_contents (short_id, mailbox_id, subject, internal_date, content_hash, hydration_status)
+      SELECT 'W' || lpad(item::text, 5, '0'), ${s.mailboxId}::uuid, 'Unreadable', ${at}::timestamptz - make_interval(secs => item),
+        md5('window' || item::text) || md5(item::text), 'envelope'
+      FROM generate_series(0, ${2 * HYDRATION_PROBE_SIZE - 1}) AS item`;
+    await sql`INSERT INTO mail.remote_message_refs (folder_id, message_id, remote_id)
+      SELECT ${unreadableFolder}::uuid, id, 'E' || short_id FROM mail.message_contents
+      WHERE mailbox_id = ${s.mailboxId}::uuid AND subject = 'Unreadable'`;
+    const target = await s.messageOf("readable-20");
+    expect(await s.hydrate({ messageId: target }), "direct: target outside prefix still loads").toEqual({ hydrated: true });
+    expect(s.downloads(), "direct: no unbounded fill behind unreadable prefix").toEqual(["blob-readable-20"]);
+    type Input = Parameters<typeof syncRuntime.hydrateMessageBatch>[0]["input"];
+    let input: Input | undefined = { mailboxId: s.mailboxId };
+    for (let turn = 0; input && turn < 4; turn++) {
+      let continuation: Input | undefined;
+      await syncRuntime.hydrateMessageBatch(
+        {
+          input,
+          heartbeat: noHeartbeat,
+          resubmit: (options) => {
+            continuation = options?.input;
+          },
+        },
+        { jmapTransport: s.f.dependencies },
+      );
+      input = continuation;
+    }
+    expect(s.downloads().length, "mailbox: old readable bodies remain reachable").toBe(emails.length);
+    expect(new Set(s.downloads()).size, "mailbox: each Email downloaded once").toBe(emails.length);
+    for (const email of emails) expect((await stateOf(await s.messageOf(email.id)))?.hydration_status, "body complete").toBe("complete");
   }, 30_000);
 
   test("identity: a stale JMAP reference on the candidate or on the hydrated message still prevents a merge", async () => {
@@ -901,7 +943,7 @@ suite("JMAP body hydration", () => {
 
   // Last in the file. Its 160,000 bodies live in mailboxes the afterAll keeps: the runner discards
   // this file's database, and deleting them would cascade through every body and reference.
-  test("candidate plan: each status probe follows the hydration queue index among 160,000 pending bodies", async () => {
+  test("candidate plan: bounded batch fill among 160,000 pending bodies, even behind unreadable or exhausted rows", async () => {
     const limit = 20;
     const statuses = 4;
     const fill = async (s: Fixture, prefix: string, folderPrefix: string) => {
@@ -939,11 +981,6 @@ suite("JMAP body hydration", () => {
       takesRetries: false,
       limit,
     };
-    const rows = await syncRuntime.jmapHydrationCandidatesQuery(sql, params);
-    expect(
-      rows.map((row) => row.email_id),
-      "plan: the newest bodies, the target first",
-    ).toEqual(Array.from({ length: limit }, (_, index) => `EP${String(index).padStart(5, "0")}`));
     type Plan = {
       "Node Type": string;
       "Actual Rows"?: number;
@@ -951,90 +988,81 @@ suite("JMAP body hydration", () => {
       "Rows Removed by Filter"?: number;
       "Relation Name"?: string;
       "Index Name"?: string;
+      "Shared Hit Blocks"?: number;
+      "Shared Read Blocks"?: number;
       Plans?: Plan[];
     };
     const nodes = (plan: Plan): Plan[] => [plan, ...(plan.Plans ?? []).flatMap(nodes)];
-    const [explained] = await sql<{ "QUERY PLAN": [{ Plan: Plan; "Execution Time": number }] }[]>`
-      EXPLAIN (ANALYZE, FORMAT JSON) ${syncRuntime.jmapHydrationCandidatesQuery(sql, params)}`;
-    const plan = explained?.["QUERY PLAN"][0];
-    if (!plan) throw new Error("plan: missing");
-    const all = nodes(plan.Plan);
-    const perLoop = (node: Plan) => (node["Actual Rows"] ?? 0) + (node["Rows Removed by Filter"] ?? 0);
-    const read = (relation: string) =>
-      all.filter((node) => node["Relation Name"] === relation).reduce((sum, node) => sum + perLoop(node) * (node["Actual Loops"] ?? 1), 0);
-    const label = (node: Plan) =>
-      node["Node Type"] + (node["Index Name"] ? `(${node["Index Name"]})` : node["Relation Name"] ? `(${node["Relation Name"]})` : "");
-    const probes = all.filter((node) => node["Index Name"] === "message_contents_hydration_queue_idx");
-    const rowsRead = {
-      message_contents: read("message_contents"),
-      remote_message_refs: read("remote_message_refs"),
-      folders: read("folders"),
-      binding_folder_refs: read("binding_folder_refs"),
-      provider_bindings: read("provider_bindings"),
+    const meter = await meterSql();
+    const measure = async (label: string, input: typeof params & { candidateIds?: string[] }, expected: string[]) => {
+      let emails: string[] = [];
+      const statements = await meter.during(async () => {
+        emails = (await syncRuntime.jmapHydrationCandidatesQuery(sql, input)).map((row) => row.email_id);
+      });
+      expect(statements.length, `${label}: one statement, independent of unreadable backlog`).toBe(1);
+      const [explained] = await sql<{ "QUERY PLAN": [{ Plan: Plan; "Execution Time": number }] }[]>`
+        EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${syncRuntime.jmapHydrationCandidatesQuery(sql, input)}`;
+      const plan = explained?.["QUERY PLAN"][0];
+      if (!plan) throw new Error(`${label}: missing plan`);
+      const all = nodes(plan.Plan);
+      const read = (relation: string) =>
+        all
+          .filter((node) => node["Relation Name"] === relation)
+          .reduce(
+            (sum, node) => sum + ((node["Actual Rows"] ?? 0) + (node["Rows Removed by Filter"] ?? 0)) * (node["Actual Loops"] ?? 1),
+            0,
+          );
+      const bodyReads = read("message_contents");
+      const refReads = read("remote_message_refs");
+      const buffers = (plan.Plan["Shared Hit Blocks"] ?? 0) + (plan.Plan["Shared Read Blocks"] ?? 0);
+      console.info(
+        "JMAP_HYDRATION_CANDIDATE_PLAN",
+        JSON.stringify({ label, bodyReads, refReads, buffers, executionMs: plan["Execution Time"] }),
+      );
+      // A direct request bounds four status prefixes; a mailbox batch reuses its discovery
+      // window. Both include the explicit target independently. No timing threshold under load.
+      const bodyWindow = input.candidateIds?.length ?? statuses * limit;
+      expect(bodyReads + refReads, `${label}: bounded work before checking rights`).toBeLessThanOrEqual((bodyWindow + 1) * 2);
+      // Observed 222–232 blocks for direct prefixes and 2,023–2,582 for deep windows.
+      // Allow twice those maxima, rounded up; the row bound remains the primary guard.
+      expect(buffers, `${label}: bounded buffer work`).toBeLessThan(input.candidateIds ? 5_200 : 500);
+      for (const relation of ["message_contents", "remote_message_refs"])
+        expect(
+          all.some((node) => node["Node Type"] === "Seq Scan" && node["Relation Name"] === relation),
+          `${label}: no full ${relation} scan`,
+        ).toBeFalse();
+      if (!input.candidateIds)
+        expect(
+          all.some((node) => node["Index Name"] === "message_contents_hydration_queue_idx"),
+          `${label}: queue index`,
+        ).toBeTrue();
+      expect(emails, `${label}: target first, rights enforced inside the bounded window`).toEqual(expected);
     };
-    // One line for the driver; no expectation on time.
-    console.info(
-      "JMAP_HYDRATION_PLAN",
-      JSON.stringify({
-        nodes: all.map(label),
-        seqScans: all
-          .filter((node) => node["Node Type"] === "Seq Scan")
-          .map((node) => `${label(node)}:${perLoop(node) * (node["Actual Loops"] ?? 1)}`),
-        probeRowsPerLoop: probes.map(perLoop),
-        probeLoops: probes.map((node) => node["Actual Loops"] ?? 1),
-        rowsRead,
-        rows: plan.Plan["Actual Rows"],
-        executionMs: plan["Execution Time"],
-      }),
-    );
-    expect(plan.Plan["Actual Rows"] ?? Number.POSITIVE_INFINITY, "plan: at most one batch of rows").toBeLessThanOrEqual(limit);
-    for (const relation of ["message_contents", "remote_message_refs"])
-      expect(
-        all.some((node) => node["Node Type"] === "Seq Scan" && node["Relation Name"] === relation),
-        `plan: no sequential scan of ${relation}`,
-      ).toBeFalse();
-    expect(probes.length, "plan: the hydration queue index").toBeGreaterThan(0);
-    for (const probe of probes) expect(perLoop(probe), "plan: each status probe reads about one batch").toBeLessThanOrEqual(4 * limit);
-    // The small folder tables do not count against the bound; they are in the line above.
-    expect(
-      rowsRead.message_contents + rowsRead.remote_message_refs,
-      "plan: bodies and references read for about one batch",
-    ).toBeLessThanOrEqual(4 * limit * statuses);
-
-    const unreadableFolder = s.folderIds.get("b");
-    const readableFolder = s.folderIds.get("a");
-    if (!unreadableFolder || !readableFolder) throw new Error("plan: candidate folders missing");
-    await sql`UPDATE mail.binding_folder_refs SET effective_rights = ARRAY[]::text[]
-      WHERE binding_id = ${s.bindingId}::uuid AND folder_id = ${unreadableFolder}::uuid`;
-    await sql`UPDATE mail.remote_message_refs SET folder_id = ${unreadableFolder}::uuid
-      WHERE folder_id = ${readableFolder}::uuid AND remote_id < 'EP79980'`;
-    await sql`ANALYZE mail.remote_message_refs`;
-    const sparseRows = await syncRuntime.jmapHydrationCandidatesQuery(sql, params);
-    expect(
-      sparseRows.map((row) => row.email_id),
-      "plan: skip unreadable bodies and still find the older readable batch",
-    ).toEqual(Array.from({ length: limit }, (_, index) => `EP${String(79980 + index).padStart(5, "0")}`));
-    const [sparseExplained] = await sql<{ "QUERY PLAN": [{ Plan: Plan; "Execution Time": number }] }[]>`
-      EXPLAIN (ANALYZE, FORMAT JSON) ${syncRuntime.jmapHydrationCandidatesQuery(sql, params)}`;
-    const sparsePlan = sparseExplained?.["QUERY PLAN"][0];
-    if (!sparsePlan) throw new Error("plan: unreadable-majority plan missing");
-    const sparseNodes = nodes(sparsePlan.Plan);
-    console.info(
-      "JMAP_HYDRATION_UNREADABLE_PLAN",
-      JSON.stringify({
-        unreadable: 79980,
-        rows: sparsePlan.Plan["Actual Rows"],
-        rowsRead: Object.fromEntries(
-          ["message_contents", "remote_message_refs", "folders", "binding_folder_refs"].map((relation) => [
-            relation,
-            sparseNodes
-              .filter((node) => node["Relation Name"] === relation)
-              .reduce((sum, node) => sum + perLoop(node) * (node["Actual Loops"] ?? 1), 0),
-          ]),
-        ),
-        nodes: sparseNodes.map(label),
-        executionMs: sparsePlan["Execution Time"],
-      }),
-    );
+    try {
+      const batch = (from: number) => Array.from({ length: limit }, (_, index) => `EP${String(from + index).padStart(5, "0")}`);
+      await measure("readable prefix", params, batch(0));
+      const unreadableFolder = s.folderIds.get("b");
+      const readableFolder = s.folderIds.get("a");
+      if (!unreadableFolder || !readableFolder) throw new Error("plan: candidate folders missing");
+      await sql`UPDATE mail.binding_folder_refs SET effective_rights = ARRAY[]::text[]
+        WHERE binding_id = ${s.bindingId}::uuid AND folder_id = ${unreadableFolder}::uuid`;
+      await sql`UPDATE mail.remote_message_refs SET folder_id = ${unreadableFolder}::uuid
+        WHERE folder_id = ${readableFolder}::uuid AND remote_id < 'EP79980'`;
+      await sql`ANALYZE mail.remote_message_refs`;
+      // The old query read all 80k bodies and references here instead of returning a bounded prefix.
+      await measure("unreadable prefix", params, []);
+      const tail = await sql<{ id: string }[]>`SELECT id FROM mail.message_contents
+        WHERE mailbox_id = ${s.mailboxId}::uuid AND short_id >= 'P79800' ORDER BY internal_date DESC, id`;
+      const [readable] = await sql<{ id: string }[]>`SELECT id FROM mail.message_contents WHERE short_id = 'P79980'`;
+      if (!readable) throw new Error("plan: readable target missing");
+      await measure("direct target behind unreadable prefix", { ...params, targetId: readable.id }, ["EP79980"]);
+      // The shared deep cursor discovers this window without restarting the account-wide probe.
+      await measure("deep mailbox window", { ...params, targetId: readable.id, candidateIds: tail.map((row) => row.id) }, batch(79980));
+      // Exhausted or already-tried rows must not move filtering ahead of the window LIMIT either.
+      await sql`UPDATE mail.message_contents SET hydration_attempt = 5 WHERE mailbox_id = ${s.mailboxId}::uuid AND short_id < 'P79980'`;
+      await measure("exhausted unreadable prefix", { ...params, targetId: readable.id }, ["EP79980"]);
+    } finally {
+      await meter.close();
+    }
   }, 120_000);
 });
