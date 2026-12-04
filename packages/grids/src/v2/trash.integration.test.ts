@@ -659,6 +659,7 @@ describe("Grids v2 trash services", () => {
       expect(code(await purgeRecord(id, "entries", record, { revision: 1 }, manager))).toBe("PURGE_HELD");
       expect(noRemoval).not.toHaveBeenCalled();
       expect(must(await getTrashedRecord(id, "entries", record, manager)).record.title).toBe("Preserved history");
+      expect(await sql`SELECT 1 FROM grids.v2_record_purges WHERE base_id=${id}::uuid`).toHaveLength(0);
     } finally {
       noRemoval.mockRestore();
     }
@@ -668,7 +669,8 @@ describe("Grids v2 trash services", () => {
       await tx`SELECT id FROM grids.v2_bases WHERE id=${id}::uuid FOR UPDATE`;
       expect(code(await checkHoldAdmission(id, tx))).toBe("ok");
     });
-    expect(await sql`SELECT 1 FROM audit.events WHERE target_id=${id} AND action='grids.v2_record.purge'`).toHaveLength(1);
+    // The Hold cancelled the first intent; a later confirmation records a new authorization.
+    expect(await sql`SELECT 1 FROM audit.events WHERE target_id=${id} AND action='grids.v2_record.purge'`).toHaveLength(2);
   });
 
   trashTest(

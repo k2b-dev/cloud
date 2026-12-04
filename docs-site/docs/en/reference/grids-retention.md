@@ -32,8 +32,8 @@ destruction; see [Table incarnations](grids-table-incarnations.md).
 A table has one minimum period of 1–36,500 days. There is no default. An
 absent policy or `minimumDays: null` means destruction must stay blocked.
 Changing a policy requires its current revision; a stale revision returns
-409. Disabling a policy keeps its revision, so an older request cannot
-overwrite a later disable/re-enable cycle.
+409. Disabling a policy keeps the row and increments its revision, so an older
+request cannot overwrite a later disable/re-enable cycle.
 
 Policy DTOs include `tableId` and the stored table name. Reads address the
 UUID; policy mutations also supply the route name and verify their match
@@ -118,3 +118,8 @@ two Postgres statements; ordinary live delivery adds no SQL.
 Existing Grids retention data is not copied into these v2 tables. Exported
 SQLite files contain neither these policies nor holds, and importing a file
 does not recreate protection held outside that file.
+
+If a retry is refused by the current policy or a hold (409), the service
+removes its pending intent under the base lock only after verifying that the
+same revision and deletion UUID still exist in the trash. Hold admission and
+restoration are then available again. Storage failures keep the intent for retry.

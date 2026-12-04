@@ -20,7 +20,7 @@ import { testUuid } from "../integration-test-utils";
 import { type BaseCaller, grantBaseAccess } from "./access";
 import { createBase, deleteBase, openBase, restoreBackup } from "./bases";
 import { GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
-import { createRecord, deleteRecord, getTrashedRecord, purgeRecord, recordHistory } from "./records";
+import { createRecord, deleteRecord, getTrashedRecord, purgeRecord, recordHistory, restoreRecord } from "./records";
 import { createHold, getRetentionPolicy, listHolds, listRetentionPolicies, releaseHold, setRetentionPolicy } from "./retention";
 import type { RetentionPolicyInput } from "./retention-contracts";
 import { retentionPurgeGuard } from "./retention-guard";
@@ -243,14 +243,30 @@ describe("Grids v2 retention foundations", () => {
           ok: false,
           error: { code: "RETENTION_PENDING" },
         });
-        expect((await setPolicy(id, "entry", { revision: 2, minimumDays: null }, caller)).ok).toBe(true);
-        expect(await purgeRecord(id, "entry", record, { revision: 1 }, caller)).toMatchObject({
+        expect(await sql`SELECT 1 FROM grids.v2_record_purges WHERE base_id=${id}::uuid`).toHaveLength(0);
+        const held = await createHold(id, holdInput(), caller);
+        expect(held.ok).toBe(true);
+        expect((await restoreRecord(id, "entry", record, { revision: 1 }, caller)).ok).toBe(true);
+        if (!held.ok) throw new Error(held.error.message);
+        expect((await releaseHold(id, held.data.id, { reason: "Continue the test" }, caller)).ok).toBe(true);
+        expect((await deleteRecord(id, "entry", record, { revision: 2 }, caller)).ok).toBe(true);
+        expect((await setPolicy(id, "entry", { revision: 2, minimumDays: 1 }, caller)).ok).toBe(true);
+        setSystemTime(new Date("2026-01-05T12:00:00Z"));
+        const secondFailure = spyOn(GridsBase.prototype, "purge").mockRejectedValueOnce(new GridsDbError("Storage offline", "unavailable"));
+        try {
+          expect(await purgeRecord(id, "entry", record, { revision: 3 }, caller)).toMatchObject({ ok: false, error: { status: 503 } });
+        } finally {
+          secondFailure.mockRestore();
+        }
+        expect((await setPolicy(id, "entry", { revision: 3, minimumDays: null }, caller)).ok).toBe(true);
+        expect(await purgeRecord(id, "entry", record, { revision: 3 }, caller)).toMatchObject({
           ok: false,
           error: { code: "RETENTION_POLICY_REQUIRED" },
         });
         expect((await getTrashedRecord(id, "entry", record, caller)).ok).toBe(true);
-        const [intent] = await sql`SELECT completed_at FROM grids.v2_record_purges WHERE base_id=${id}::uuid`;
-        expect(intent!.completed_at).toBe(null);
+        expect(await sql`SELECT 1 FROM grids.v2_record_purges WHERE base_id=${id}::uuid`).toHaveLength(0);
+        expect((await createHold(id, holdInput(), caller)).ok).toBe(true);
+        expect((await restoreRecord(id, "entry", record, { revision: 3 }, caller)).ok).toBe(true);
         await sql.begin(async (tx) => {
           await tx`SELECT id FROM grids.v2_bases WHERE id=${id}::uuid FOR UPDATE`;
           const target = { kind: "base" as const, baseId: id, contents: async () => ({ entries: [], next: null }) };
@@ -654,8 +670,14 @@ describe("Grids v2 retention foundations", () => {
     expect(all.ok && all.data.entries.map((hold) => hold.id)).toEqual([ids[0]!, ids[2]!, ids[1]!]);
     const indexes = await sql<{ indexname: string; indexdef: string }[]>`SELECT indexname,indexdef FROM pg_indexes
       WHERE schemaname='grids' AND tablename='v2_preservation_holds' AND indexname<>'v2_preservation_holds_pkey' ORDER BY indexname`;
-    expect(indexes.map((index) => index.indexname)).toEqual(["v2_holds_active_created", "v2_holds_created"]);
-    expect(indexes.every((index) => index.indexdef.includes("(base_id, created_at, id)"))).toBe(true);
+    expect(indexes.map((index) => index.indexname)).toEqual(["v2_holds_active_created", "v2_holds_active_scope", "v2_holds_created"]);
+    expect(
+      indexes
+        .filter((index) => index.indexname !== "v2_holds_active_scope")
+        .every((index) => index.indexdef.includes("(base_id, created_at, id)")),
+    ).toBe(true);
+    expect(indexes[1]?.indexdef).toContain("(base_id, table_id)");
+    expect(indexes[1]?.indexdef).toContain("WHERE (released_at IS NULL)");
     expect(indexes[0]?.indexdef).toContain("WHERE (released_at IS NULL)");
   });
 

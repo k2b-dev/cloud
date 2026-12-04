@@ -31,5 +31,6 @@ export async function defineRetentionSchema(db: SQL): Promise<void> {
   await createIndexes(db, "grids.v2_preservation_holds", [
     { name: "v2_holds_created", definition: "(base_id,created_at,id)" },
     { name: "v2_holds_active_created", definition: "(base_id,created_at,id) WHERE released_at IS NULL" },
+    { name: "v2_holds_active_scope", definition: "(base_id,table_id) WHERE released_at IS NULL" },
   ]);
 }
