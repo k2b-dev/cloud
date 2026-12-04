@@ -16,8 +16,11 @@ const STATIC_BUDGET = 1280 * 1024;
 // on demand). Since 03.12.2026 each draws the chats as a `VirtualList` and loads only its own frame: on the same base,
 // where the one v2 island measured 1,644,789 bytes, the page measured 1,657,439 (+12,650) and the panel 1,654,101
 // (+9,312); the virtual list, its paging and its states make that. A small margin as above; each island stays within
-// it on its own.
-const V2_STATIC_BUDGET = 1632 * 1024;
+// it on its own. On 04.12.2026 (#5538, Bun 1.4.4) a list hands the focus of a removed row to its neighbour, in
+// `List` and `VirtualList`, which Chat draws: on the same main the page measured 1,668,960 bytes and 1,673,215 with
+// it (+4,255), the panel 1,665,236 and 1,669,491 (+4,255); row-focus.js 3,453, virtual-list.js 635, content.js 225 and
+// messages.js 71 of it.
+const V2_STATIC_BUDGET = 1640 * 1024;
 
 for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx", "ChatPanelV2.island.tsx"])
   test(`Chat keeps dialogs, subpages, YAML and dictation outside the initial JS of ${island}`, async () => {

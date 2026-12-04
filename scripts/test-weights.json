@@ -600,6 +600,7 @@
     "@k2b/ui src/v2/filter-bar.browser.test.ts": 41.7,
     "@k2b/ui src/v2/filter-head-ssr.browser.test.ts": 11.5,
     "@k2b/ui src/v2/filter-head.browser.test.ts": 19.1,
+    "@k2b/ui src/v2/floating-bars.browser.test.ts": 71.9,
     "@k2b/ui src/v2/form-controls.browser.test.ts": 32.9,
     "@k2b/ui src/v2/fragment-jump.browser.test.ts": 3.9,
     "@k2b/ui src/v2/grip-touch.browser.test.ts": 3.1,
