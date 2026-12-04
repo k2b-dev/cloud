@@ -57,6 +57,30 @@ export const measureToasts = (region: HTMLElement): (() => void) => {
   return measure(region, root, toasts, "--k2-stack-toasts", 0);
 };
 
+/**
+ * How far the inside of a toast region's workspace ends above the window's bottom, as `--k2-ws-below` on the
+ * workspace: its edge, and the room a shell leaves under its card. The toasts stand on the window's bottom and the bars
+ * of a column on the workspace's, so a wide screen's stack adds it (v2.css). Returns what stops it.
+ */
+export const measureWorkspaceBelow = (region: HTMLElement): (() => void) => {
+  const workspace = region.closest<HTMLElement>(".k2-ws");
+  const view = region.ownerDocument.defaultView;
+  if (!workspace || !view || typeof ResizeObserver === "undefined") return () => {};
+  const write = () => {
+    const edge = Number.parseFloat(view.getComputedStyle(workspace).borderBottomWidth) || 0;
+    const below = view.innerHeight - workspace.getBoundingClientRect().bottom + edge;
+    workspace.style.setProperty("--k2-ws-below", `${Math.max(0, Math.round(below))}px`);
+  };
+  const observer = new ResizeObserver(write);
+  observer.observe(workspace);
+  view.addEventListener("resize", write);
+  return () => {
+    observer.disconnect();
+    view.removeEventListener("resize", write);
+    workspace.style.removeProperty("--k2-ws-below");
+  };
+};
+
 /** Places one tray; returns what takes it back. A tray placed already stays as it is. */
 export const placeTray = (tray: HTMLElement): (() => void) => {
   if (Reflect.get(tray, placed)) return () => {};
