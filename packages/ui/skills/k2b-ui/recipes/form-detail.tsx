@@ -1,5 +1,7 @@
-// Recipe: a form beside a list. Creating stands as the Nav's "+" ("Neuer Termin"), the page's one primary, which
-// opened the form; the form saves with a default button in its own footer bar. On the phone the form is the page, with one way back.
+// Recipe: a form beside a list. Creating stands as the Nav's "+" ("Neuer Termin"), which opened the form, and floats on
+// the phone while the list is the page. The open form's main action is the page's one primary, in the pane's `foot`:
+// at the form's end beside the list, fixed at the bottom of the phone's window, where the form is the page with one
+// way back and the floating "Neuer Termin" gives way to it.
 import {
   Band,
   Bar,
@@ -79,6 +81,15 @@ export default function NewAppointment(props: Props) {
           detail
           label="Neuer Termin"
           back={{ label: "Termine", href: "#termine" }}
+          footFixed
+          foot={
+            <>
+              <Button href="#termine">Abbrechen</Button>
+              <Button variant="primary" type="submit" icon="check" busy={props.saving}>
+                Termin anlegen
+              </Button>
+            </>
+          }
           head={
             <Bar
               start={<Text type="lead">Neuer Termin</Text>}
@@ -113,17 +124,6 @@ export default function NewAppointment(props: Props) {
             {/* a choice that cannot be taken now is dimmed, and its words say why */}
             <Check name="remind-sms" label="Per SMS erinnern (keine Handynummer hinterlegt)" disabled />
           </Band>
-          <Bar
-            end={
-              <>
-                <Button href="#termine">Abbrechen</Button>
-                {/* a default button: the page's one primary is creating, the Nav's "+" (floating on the phone) */}
-                <Button type="submit" icon="check" busy={props.saving}>
-                  Termin anlegen
-                </Button>
-              </>
-            }
-          />
         </Pane>
       </Pane.Split>
     </Workspace>
