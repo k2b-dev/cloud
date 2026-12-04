@@ -75,7 +75,12 @@ const FigureList = (props: FigureListProps) => (
           <dd data-status={figure.status}>
             <b>
               <Loaded loading={props.loading} empty={figure.value === ""}>
-                <NumberValue value={figure.value} href={figure.status ? undefined : figure.href} onNavigate={figure.onNavigate} label={figure.label} />
+                <NumberValue
+                  value={figure.value}
+                  href={figure.status ? undefined : figure.href}
+                  onNavigate={figure.onNavigate}
+                  label={figure.label}
+                />
               </Loaded>
             </b>
             <Show when={figure.unit}>

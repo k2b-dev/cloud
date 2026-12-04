@@ -74,12 +74,16 @@ const read = (page: Page) =>
         height: Math.round(bar.getBoundingClientRect().height),
         line: Math.round(Number.parseFloat(getComputedStyle(bar).lineHeight)),
       })),
-      labels: [...document.querySelectorAll<HTMLElement>(".k2-figures-label, .k2-figure > dt")].every((label) => label.checkVisibility({ visibilityProperty: true })),
+      labels: [...document.querySelectorAll<HTMLElement>(".k2-figures-label, .k2-figure > dt")].every((label) =>
+        label.checkVisibility({ visibilityProperty: true }),
+      ),
       hidden: [...document.querySelectorAll<HTMLElement>(".k2-figures-trend, .k2-figure-unit, .k2-figure-link")].map((part) =>
         part.checkVisibility({ visibilityProperty: true }),
       ),
       // a number's target is out of reach while it loads: it keeps its room unseen
-      links: [...document.querySelectorAll<HTMLElement>(".k2-number-link")].filter((link) => link.checkVisibility({ visibilityProperty: true })).length,
+      links: [...document.querySelectorAll<HTMLElement>(".k2-number-link")].filter((link) =>
+        link.checkVisibility({ visibilityProperty: true }),
+      ).length,
       said: [...document.querySelectorAll(":is(.k2-figures, .k2-figures-list) .k2-hidden-text")].map((words) => words.textContent),
       busy: [...document.querySelectorAll("[aria-busy='true']")].map((element) => element.className),
     };

@@ -32,10 +32,16 @@ render(
           href="#fehler"
           label="Serverfehler"
           meta="0,68 % von 45.530 Anfragen"
-          trend={{ values: [2, 3, 1, 2, 4, 9, 18, 26, 9, 4, 5, 7], label: "Serverfehler je Stunde", from: "Fr. 15:00", to: "jetzt", status: "bad" }}
+          trend={{
+            values: [2, 3, 1, 2, 4, 9, 18, 26, 9, 4, 5, 7],
+            label: "Serverfehler je Stunde",
+            from: "Fr. 15:00",
+            to: "jetzt",
+            status: "bad",
+          }}
           figures={[
             { label: "Apps online", value: value(10), unit: "von 12" },
-            { label: "Anfragen", value: value("3 warten"), status: "warn", link: { label: "prüfen", href: "#anfragen" } },
+            { label: "Anfragen", value: value("3 neu"), status: "warn", link: { label: "prüfen", href: "#anfragen" } },
             { label: "Läufe", value: value("3.482"), href: "#laeufe" },
           ]}
         />
