@@ -46,9 +46,10 @@
  * - **pixel:** no box is moved by a transform by a fraction of a device pixel, such as a bar or a toast centred with
  *   `translate: -50%` at a width with a fraction: its frame and its words would smear over two pixels. Layout places
  *   boxes on fractions too (equal columns, `margin: auto`), but the engines paint those on whole pixels and then add
- *   the move as it is, so only the move counts, read from the computed `transform` and `translate`. A box that draws
- *   no box or picture (itself and all it holds: words alone stand on fractions anyway), a turn, a scale and a box that
- *   is moving are left out. Nothing is written.
+ *   the move as it is, so only the move counts, read from the computed `transform` and `translate` (a percentage of
+ *   the box its `transform-box` names). A box that shows no box, outline or picture (itself and all it holds that
+ *   shows: words alone stand on fractions anyway), a turn, a scale and a box that is moving are left out. Nothing is
+ *   written.
  *
  * ```ts
  * import { measureV2Layout } from "@k2b/ui/v2/testing";
@@ -317,17 +318,22 @@ function measureInPage(options: InPage): DomResult {
     // move's add up to a whole pixel, and a whole move does not, also from a fraction of layout (Chromium at DPR 1 and
     // 2, checked against the screen's pixels; WebKit puts a move of a half pixel at DPR 1 on whole pixels). So the
     // move counts, read from the box's computed transform and translate (nothing is written), times the DPR. Only a plain
-    // move counts (a turn or a scale is a drawing of its own), only a box that holds still, and only one that draws a
-    // box or a picture, itself or what it holds: words stand on fractions of a pixel anyway (a list's marker moved by
-    // its own width). What stands in a box already found is moved with it.
+    // move counts (a turn or a scale is a drawing of its own), only a box that holds still, and only one that shows a
+    // box, an outline or a picture, itself or what it holds that shows: words stand on fractions of a pixel anyway (a
+    // list's marker moved by its own width). What stands in a box already found is moved with it.
     const pixel: string[] = [];
     const moved: Element[] = [];
     const scale = window.devicePixelRatio;
     const offGrid = (value: number) => Math.abs(value * scale - Math.round(value * scale)) > 0.02;
+    // Only what shows counts (a part with `display: none`, a hidden input or a hidden part draws nothing), and an outline
+    // is a frame too.
     const paints = (element: Element) =>
-      [element, ...Array.from(element.querySelectorAll("*"))].some(
-        (part) => draws(getComputedStyle(part)) || /^(img|svg|canvas|video|input|textarea|select)$/.test(part.localName),
-      );
+      [element, ...Array.from(element.querySelectorAll("*"))].some((part) => {
+        const style = getComputedStyle(part);
+        if (style.visibility !== "visible" || part.getClientRects().length === 0) return false;
+        const outline = style.outlineStyle !== "none" && Number.parseFloat(style.outlineWidth) > 0 && !clear(style.outlineColor);
+        return draws(style) || outline || /^(img|svg|canvas|video|input|textarea|select)$/.test(part.localName);
+      });
     // `translate` keeps its percentages when computed: a length and percentages of the box's own size, also in `calc()`
     const length = (value: string, size: number) =>
       [...value.matchAll(/([+-])?\s*(\d*\.?\d+(?:e[+-]?\d+)?)(px|%)/g)].reduce(
@@ -361,11 +367,15 @@ function measureInPage(options: InPage): DomResult {
         dy += matrix.f;
       }
       if (style.translate !== "none") {
-        // without a turn or a scale the box's size is its layout size
+        // without a turn or a scale the box's size is its layout size; percentages count from the box `transform-box`
+        // names: its content box for `content-box` and `fill-box`, its border box otherwise
         const r = element.getBoundingClientRect();
+        const inner = style.transformBox === "content-box" || style.transformBox === "fill-box";
+        const inside = (...sides: string[]) =>
+          inner ? sides.reduce((sum, side) => sum + Number.parseFloat(style.getPropertyValue(side)), 0) : 0;
         const [x = "0px", y = "0px"] = parts(style.translate);
-        dx += length(x, r.width);
-        dy += length(y, r.height);
+        dx += length(x, r.width - inside("padding-left", "padding-right", "border-left-width", "border-right-width"));
+        dy += length(y, r.height - inside("padding-top", "padding-bottom", "border-top-width", "border-bottom-width"));
       }
       if (!offGrid(dx) && !offGrid(dy)) continue;
       if (!paints(element)) continue;

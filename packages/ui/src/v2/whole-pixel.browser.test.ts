@@ -74,6 +74,11 @@ const controls = [
   { probe: "centred-odd", style: "left: 50%; top: 260px; width: 41px; translate: -50%" },
   { probe: "centred-even", style: "left: 50%; top: 300px; width: 40px; translate: -50%" },
   { probe: "wrapper-half", style: "left: 100px; top: 340px; translate: 0.5px 0.5px", wrapper: true },
+  // half of a content box 39 px wide (42 less its frame and a 1 px padding): the border box would give a whole 21
+  {
+    probe: "content-box-half",
+    style: "left: 100px; top: 380px; width: 42px; padding-right: 1px; transform-box: content-box; translate: -50%",
+  },
 ] as const;
 
 for (const deviceScaleFactor of [1, 2])
@@ -89,8 +94,16 @@ for (const deviceScaleFactor of [1, 2])
             : `<div data-probe="${control.probe}" data-paint style="${frame}; ${control.style}"></div>`,
         )
         .join("");
-      // a moved box that paints nothing, with a transition of its own written as one longhand, and moved words alone
-      const blank = `<div data-probe="blank" style="position: absolute; left: 200px; top: 20px; width: 20px; height: 20px; translate: 0.5px; transition-duration: 200ms"></div><span data-probe="words" style="position: absolute; left: 200px; top: 60px; translate: -50%">1.</span>`;
+      // Never named: a moved box that paints nothing (with a transition of its own written as one longhand), moved words
+      // alone, and moved words whose framed part and input are not shown. Always named: a moved box that draws only an
+      // outline, and one whose part draws it.
+      const blank = [
+        `<div data-probe="blank" data-extra style="position: absolute; left: 200px; top: 20px; width: 20px; height: 20px; translate: 0.5px; transition-duration: 200ms"></div>`,
+        `<span data-probe="words" data-extra style="position: absolute; left: 200px; top: 60px; translate: -50%">1.</span>`,
+        `<span data-probe="hidden-frame" data-extra style="position: absolute; left: 200px; top: 100px; translate: 0.25px">Text<span style="display: none; border: 1px solid #000">x</span><input type="hidden" name="h"></span>`,
+        `<div data-probe="outline" data-extra style="position: absolute; left: 260px; top: 20px; width: 20px; height: 10px; translate: 0.25px; outline: 1px solid #000"></div>`,
+        `<div data-probe="outline-part" data-extra style="position: absolute; left: 260px; top: 60px; width: 20px; height: 10px; translate: 0.25px"><span style="outline: 1px solid #000">a</span></div>`,
+      ].join("");
       await page.setContent(
         `<!doctype html><html><head><style>${css}</style><style>html, body { margin: 0; background: #fff; }</style></head><body class="k2-ui">${boxes}${blank}</body></html>`,
       );
@@ -103,7 +116,13 @@ for (const deviceScaleFactor of [1, 2])
       const named: string[] = controls
         .map((control) => control.probe)
         .filter((probe) => pixel.some((line) => line.includes(`[data-probe="${probe}"]`)));
-      expect(pixel.filter((line) => line.includes('"blank"') || line.includes('"words"'))).toEqual([]);
+      const names = (probe: string) => pixel.some((line) => line.includes(`[data-probe="${probe}"]`));
+      expect(["blank", "words", "hidden-frame"].filter(names)).toEqual([]);
+      expect(["outline", "outline-part"].filter(names)).toEqual(["outline", "outline-part"]);
+      // an engine that knows `transform-box: content-box` moves that box by half its content box
+      const contentBox = await page.evaluate(
+        () => getComputedStyle(document.querySelector('[data-probe="content-box-half"]')!).transformBox === "content-box",
+      );
       const png = (await page.screenshot({ scale: "device" })).toString("base64");
       const smeared = await page.evaluate(
         async ({ png, scale }) => {
@@ -121,7 +140,7 @@ for (const deviceScaleFactor of [1, 2])
             const red = context.getImageData(x, y, 1, 1).data[0]!;
             return red > 40 && red < 215;
           };
-          return [...document.querySelectorAll("[data-probe]:not([data-probe='blank'], [data-probe='words'])")]
+          return [...document.querySelectorAll("[data-probe]:not([data-extra])")]
             .filter((probe) => {
               const box = (probe.matches("[data-paint]") ? probe : probe.querySelector("[data-paint]"))!.getBoundingClientRect();
               const across = (from: number) => Array.from({ length: 6 * scale }, (_, step) => Math.floor((from - 3) * scale) + step);
@@ -138,7 +157,16 @@ for (const deviceScaleFactor of [1, 2])
       if (browserName === "chromium") expect(named).toEqual(smeared);
       else expect(smeared.filter((probe) => !named.some((name) => name === probe))).toEqual([]);
       expect(named).toEqual(
-        deviceScaleFactor === 1 ? ["move-half", "layout-half-move-half", "move-quarter", "centred-odd", "wrapper-half"] : ["move-quarter"],
+        deviceScaleFactor === 1
+          ? [
+              "move-half",
+              "layout-half-move-half",
+              "move-quarter",
+              "centred-odd",
+              "wrapper-half",
+              ...(contentBox ? ["content-box-half"] : []),
+            ]
+          : ["move-quarter"],
       );
     } finally {
       await context.close();
