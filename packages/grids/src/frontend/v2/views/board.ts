@@ -67,7 +67,9 @@ const NO_COLOR = "#71717a";
  */
 const cardText = (f: Field, value: unknown, ctx: RecordsContext, year: number): string => {
   if (f.type === "date" && typeof value === "string" && value.length === 10 && value.startsWith(`${year}-`))
-    return new Intl.DateTimeFormat(ctx.locale, { day: "2-digit", month: "2-digit", timeZone: "UTC" }).format(new Date(`${value}T00:00:00Z`));
+    return new Intl.DateTimeFormat(ctx.locale, { day: "2-digit", month: "2-digit", timeZone: "UTC" }).format(
+      new Date(`${value}T00:00:00Z`),
+    );
   const scale = scaleOf(f);
   if (typeof value === "number" && scale > 0 && value % 10 ** scale === 0) {
     if (f.type === "decimal" || f.type === "money" || f.type === "sum" || f.type === "refsum")

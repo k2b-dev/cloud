@@ -46,7 +46,7 @@ export const viewMessages = i18n.define({
       addIn: ({ column }: { column: string }) => `New record in ${column}`,
       changeField: ({ field }: { field: string }) => `Change ${field}`,
       refused: ({ title, column, reason }: { title: string; column: string; reason: string }) => `“${title}” stays in ${column}: ${reason}`,
-      changedMeanwhile: ({ title }: { title: string }) => `Someone else changed “${title}” meanwhile. The board shows it as it is now.`,
+      changedMeanwhile: ({ title }: { title: string }) => `Someone else changed “${title}” meanwhile, and the board shows it as it is now.`,
       open: "Open",
       finalised: "Finalised: it does not move",
       nobody: "Nobody",
@@ -101,7 +101,7 @@ export const viewMessages = i18n.define({
       refused: ({ title, column, reason }: { title: string; column: string; reason: string }) =>
         `„${title}“ bleibt in ${column}: ${reason}`,
       changedMeanwhile: ({ title }: { title: string }) =>
-        `„${title}“ hat inzwischen jemand anderes geändert. Das Board zeigt den neuen Stand.`,
+        `„${title}“ hat inzwischen jemand anderes geändert, das Board zeigt den neuen Stand.`,
       open: "Öffnen",
       finalised: "Finalisiert: lässt sich nicht verschieben",
       nobody: "Niemand",

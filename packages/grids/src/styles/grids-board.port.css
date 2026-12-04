@@ -34,7 +34,6 @@
   align-items: flex-start;
   overflow-x: auto;
   overscroll-behavior-x: contain;
-  scrollbar-width: thin;
 }
 .gb-board[data-fade] {
   mask-image: linear-gradient(90deg, #000 92%, transparent);
@@ -244,7 +243,8 @@
 .gb-card.gb-lift {
   rotate: -1.5deg;
   border-color: var(--k2-line-control);
-  --stdlib-dnd-ghost-shadow: 0 14px 30px -10px rgb(9 9 11 / 0.25);
+  /* v2's one shadow of things that float */
+  --stdlib-dnd-ghost-shadow: var(--k2-float-large);
   cursor: grabbing;
 }
 

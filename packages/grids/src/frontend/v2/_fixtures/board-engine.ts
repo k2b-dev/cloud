@@ -280,7 +280,10 @@ export async function boardProps(engine: GridsBase, table: "aufgaben" | "deals",
   const page = await tablePage(engine, table, query);
   const { t: words } = viewMessages.resolve(["de"]);
   // the year of the page's pinned clock, as the island's own reads see it
-  const board = boardOf(page, context, query, { without: (field) => words.without({ field }), year: new Date(FIXTURE_NOW).getUTCFullYear() });
+  const board = boardOf(page, context, query, {
+    without: (field) => words.without({ field }),
+    year: new Date(FIXTURE_NOW).getUTCFullYear(),
+  });
   return {
     ...common,
     views: common.views.map((view, index) => (index === 0 ? { ...view, count: page.matching } : view)),

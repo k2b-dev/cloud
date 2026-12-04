@@ -195,7 +195,7 @@ describe("a board of tiles", () => {
     try {
       await tab.locator(".gb-card").first().waitFor();
       await drag(tab, "Navigation umbauen", "Prüfung");
-      await tab.getByText("„Navigation umbauen“ hat inzwischen jemand anderes geändert. Das Board zeigt den neuen Stand.").waitFor();
+      await tab.getByText("„Navigation umbauen“ hat inzwischen jemand anderes geändert, das Board zeigt den neuen Stand.").waitFor();
       await tab.waitForFunction(() => document.querySelector('.gb-col[aria-label="In Arbeit"] .gb-colh em')?.textContent === "4");
       expect(await head(tab, "Prüfung")).toBe("Prüfung 3");
       expect(await head(tab, "Erledigt")).toBe("Erledigt 25");
