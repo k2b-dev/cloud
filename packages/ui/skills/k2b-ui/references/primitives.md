@@ -10,14 +10,14 @@ its "…"), `Width = { min, default }` (px), `Status =
 Tabler names without `ti-` (`plus`, `package`).
 
 `Action busy` uses the shared Button's busy state for Notice actions and
-primary, Row actions, Empty actions, StatusRow deeds and other actions
-rendered as buttons. Keep the label and icon unchanged while it runs: the
+primary, Row actions, Empty actions, StatusRow deeds, `Section.actions`,
+`Group.actions`, `Group.menu` and other actions rendered as buttons. Keep the label and icon unchanged while it runs: the
 button keeps its dimensions, name and focus, says `aria-busy="true"`, and
 takes no second press without becoming natively disabled. Reduced motion
 leaves the progress sign still. An action folded into a bar's menu is
 unavailable while its button is busy; the folded entry shows no spinner.
-`busy` is not supported on an action with `items`, `Workspace.primary`,
-`Section.actions`, `Group.actions`, `Group.menu` or `Section.more`. Menu entries
+`busy` is not supported on an action with `items` (also in a head),
+`Workspace.primary` or `Section.more`. Menu entries
 use their existing returned-Promise progress, rather than `Action.busy`.
 `Failed.onRetry` is a compact fallback outside Action: replace it with
 Loading for the retry, or use a kept Notice beside existing content.
