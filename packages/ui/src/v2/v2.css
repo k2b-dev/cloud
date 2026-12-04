@@ -1724,6 +1724,11 @@
 .k2-ui :is(.k2-figures-meta, .k2-figure > dd > b) > .k2-skel:not([data-over]) {
   width: 48px;
 }
+/* a side figure's short bar stands in the value's line, after a state's dot, not on a line of its own under it */
+.k2-ui .k2-figure > dd > b > .k2-skel:not([data-over]) {
+  display: inline-block;
+  vertical-align: top;
+}
 .k2-ui .k2-figures[aria-busy="true"] .k2-figures-trend,
 .k2-ui .k2-figures-list[aria-busy="true"] :is(.k2-figure-unit, .k2-figure-link) {
   visibility: hidden;
