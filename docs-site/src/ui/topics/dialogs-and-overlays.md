@@ -19,7 +19,7 @@ Everything above the page keeps these rules:
 - **Destroying says so.** A question before a deed that cannot be taken back, such as "Endgültig löschen", passes `danger: true` to `Dialog.confirm`: its agreeing button is red.
 - **The focus returns.** When it closes, the focus goes back to the button that opened it.
 - **Dismissible.** A press outside and a swipe down on the sheet close a dialog. With `dismissible={false}` they do not, so nothing is lost by a stray touch (a secret shown once); Escape, the close button and the buttons of the foot still close it. `Dialog.confirm` never closes on a press outside.
-- **No stacking surprises.** One dialog at a time, with its own one primary. Toasts stand above any dialog, at the bottom in the middle, at most three, the newest on top, and nothing on the page moves when one comes. At every width they stand 8 px above what stands at the bottom of a column (a pane's `foot`, a `SelectionBar` with entries chosen, an `UnsavedBar`), never on it, and 16 px above the window's bottom without one. The app sets no offset for this.
+- **No stacking surprises.** One dialog at a time, with its own one primary. Toasts stand above any dialog, at the bottom in the middle, at most three, the newest on top, and nothing on the page moves when one comes. They stand 16 px above the window's bottom. At every width they never stand on what stands at the bottom of a column (a pane's `foot`, a `SelectionBar` with entries chosen, an `UnsavedBar`): when it reaches into their place, they rise to 8 px above it, as it is drawn, also in a narrow column, with several toasts, and while the page scrolls. The app sets no offset for this.
 
 ## Dialog or a page of its own?
 
