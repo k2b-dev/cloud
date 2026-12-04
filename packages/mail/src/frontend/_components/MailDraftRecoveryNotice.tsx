@@ -1,6 +1,6 @@
 import { mutation, query } from "@k2b/stdlib/solid";
 import { prompts, useLocale } from "@k2b/ui";
-import { Button, Notice } from "@k2b/ui/v2";
+import { Notice } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { DraftRecoveryCopy, MailDraft } from "../../contracts";
@@ -102,17 +102,18 @@ export default function MailDraftRecoveryNotice(props: {
   // response arrives. Keep the pending action and any retry error mounted.
   return (
     <Show when={openedSource() !== props.draftId && (props.available !== false || inProgress() || error())}>
-      <Notice tone={error() ? "bad" : "note"} icon="history">
-        <span role={error() ? "alert" : "status"}>{error() || t().closedRecoveryAvailable}</span>{" "}
-        <Button
-          mutation={open}
-          failed={false}
-          action={() =>
-            open.failure()?.retry() ?? open.mutate({ mailboxId: props.mailboxId, draftId: props.draftId, revision: props.revision })
-          }
-        >
-          {t().openRecoveryAsNew}
-        </Button>
+      <Notice
+        tone={error() ? "bad" : "note"}
+        icon="history"
+        primary={{
+          label: t().openRecoveryAsNew,
+          busy: inProgress(),
+          disabled: inProgress(),
+          onClick: () =>
+            void (open.failure()?.retry() ?? open.mutate({ mailboxId: props.mailboxId, draftId: props.draftId, revision: props.revision })),
+        }}
+      >
+        <span role={error() ? "alert" : "status"}>{error() || t().closedRecoveryAvailable}</span>
       </Notice>
     </Show>
   );
