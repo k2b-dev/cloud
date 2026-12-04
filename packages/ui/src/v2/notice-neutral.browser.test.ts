@@ -85,7 +85,14 @@ for (const width of [1440, 390])
           notices: notices.map(read),
         };
       });
-      const neutral = { tone: "neutral", role: "note", ground: found.n100, frame: found.line, sign: "info-circle", signColour: found.subtle };
+      const neutral = {
+        tone: "neutral",
+        role: "note",
+        ground: found.n100,
+        frame: found.line,
+        sign: "info-circle",
+        signColour: found.subtle,
+      };
       expect(found.notices.slice(0, 3).map(({ words: _words, ...rest }) => rest)).toEqual([neutral, neutral, neutral]);
       // its words read as a note's: the row's type, not the meta type of a warning
       expect(found.notices.map((notice) => notice.words)).toEqual(Array.from({ length: 4 }, () => found.rowSize));
