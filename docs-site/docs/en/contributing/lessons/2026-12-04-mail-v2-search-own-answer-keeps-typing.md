@@ -1,0 +1,6 @@
+### A search field's own answer never overwrites what was typed since
+
+- **What happened:** In Mail on UI v2, a person sent a search with Enter and kept typing while the answer was on its way, as people do on a slow phone. When the answer arrived, the field went back to the sent words: the letters typed since were lost and the caret jumped to the end. An input method that was composing lost its pending space.
+- **Root cause:** The field copied every new route query into its text. It did not tell its own search's answer from a route that someone else started, such as Back, a folder or a view, so the answer to its own older search counted as newer intent.
+- **Error class:** A controlled input echoes the answer to its own earlier request back into its value and overwrites newer user input.
+- **Guard:** `mail-v2-search-phone.browser.test.ts` types key by key at 390 px with touch, in Chromium with four times CPU throttling and in WebKit. It checks focus, element identity, value and caret after every key while answers arrive late and out of order, while live mail reloads the list, and while an input method composes. The field now remembers the query it sent. Only the arrival of that query keeps the typed words. Every other route still sets the field.
