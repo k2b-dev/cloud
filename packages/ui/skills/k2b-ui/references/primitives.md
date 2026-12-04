@@ -1174,8 +1174,10 @@ screens. Compact buttons keep 28 px.
   (`label`, `onFiles`, `onReject`, `accept`, `disabled`, `folders`), such as a note
   that inserts them at the caret; only while files are dragged over the
   window its place (the nearest positioned part) shows a dashed edge with
-  `label` in a pill. A drop a `FileDrop` took goes to no target; of two
-  targets the innermost that may take it does; one that is disabled, inert
+  `label` in a pill. A drop on a `FileDrop` goes to no target; of two
+  targets the innermost that may take it does, before anything inside its
+  place hears the drop (an editor such as CodeMirror never reads the files
+  as text); one that is disabled, inert
   or behind a modal dialog takes nothing. Escape, a drag that ends
   elsewhere or leaves the window, and a hidden page end the edge. With
   `folders: { maxEntries, onTooMany? }` it takes whole folders: their files
