@@ -122,6 +122,17 @@
   /* a data colour turns into ink by mixing towards this: black on light, white on dark */
   --k2-ink-mix: #000000;
 
+  /* the named data palette (palette.ts): a base, a choice, a card by name; dark turns each to its light step */
+  --k2-data-blue: #2563eb;
+  --k2-data-emerald: #047857;
+  --k2-data-violet: #7c3aed;
+  --k2-data-orange: #c2410c;
+  --k2-data-red: #dc2626;
+  --k2-data-amber: #b45309;
+  --k2-data-zinc: #52525b;
+  --k2-data-cyan: #0e7490;
+  --k2-data-rose: #e11d48;
+
   /* the four type roles and three weights */
   --k2-font: "Onest", "Onest Fallback", system-ui, sans-serif;
   --k2-font-emoji: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
@@ -195,6 +206,16 @@
     --k2-sticky-edge: rgb(0 0 0 / 0.45);
     --k2-card-edge: rgb(255 255 255 / 0.08);
     --k2-ink-mix: #ffffff;
+
+    --k2-data-blue: #60a5fa;
+    --k2-data-emerald: #34d399;
+    --k2-data-violet: #a78bfa;
+    --k2-data-orange: #fb923c;
+    --k2-data-red: #f87171;
+    --k2-data-amber: #fbbf24;
+    --k2-data-zinc: #a1a1aa;
+    --k2-data-cyan: #22d3ee;
+    --k2-data-rose: #fb7185;
 
     --k2-float: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px -12px rgb(0 0 0 / 0.7);
     --k2-float-large: 0 2px 4px rgb(0 0 0 / 0.4), 0 24px 64px -16px rgb(0 0 0 / 0.75);
@@ -469,6 +490,22 @@
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 60%, var(--k2-surface));
   text-underline-offset: 3px;
+}
+/* Hit: a search's hit inside words, a quiet tint of the app's colour behind it; ink, weight and place stay, so marking
+   the hits of a list moves nothing. Forced colours show it as the system's own mark. */
+.k2-ui .k2-hit {
+  color: inherit;
+  background: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 18%, transparent);
+  border-radius: 2px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+@media (forced-colors: active) {
+  .k2-ui .k2-hit {
+    forced-color-adjust: none;
+    background: Mark;
+    color: MarkText;
+  }
 }
 /* a link that leads with its mark (a shortcut to a place) is a thing to press, not a word in a sentence: its mark
    says it is a link, so no line runs under it; the line comes with the pointer and the focus */
@@ -1675,15 +1712,22 @@
 .k2-ui .k2-figure > dd > b {
   font: var(--k2-t-lead);
 }
-/* a figure with a state: its value in the state's ink after its dot; the words carry the meaning */
+/* a figure with a state: its value in the state's ink after its dot; the words carry the meaning. The dot stands in a
+   room of its own before the first word (8 px and 6 px), in the middle of the first line, so a value that breaks
+   between its words in a narrow column keeps it before its first word; the next line starts at the column's edge and
+   has the whole width for its word (#5551) */
+.k2-ui .k2-figure > dd[data-status] > b {
+  position: relative;
+  text-indent: 14px;
+}
 .k2-ui .k2-figure > dd[data-status] > b::before {
   content: "";
-  display: inline-block;
+  position: absolute;
+  inset-inline-start: 0;
+  top: 8px;
   width: 8px;
   height: 8px;
-  margin-inline-end: 6px;
   border-radius: var(--k2-r-round);
-  vertical-align: middle;
   background: var(--k2-state-dot);
 }
 .k2-ui .k2-figure > dd[data-status="ok"] {
@@ -1764,6 +1808,10 @@
     flex-wrap: wrap;
     column-gap: 6px;
     row-gap: 0;
+  }
+  /* a value too long for its column breaks between its words, never inside one (#5551) */
+  .k2-ui .k2-figure > dd > b {
+    white-space: normal;
   }
 }
 
@@ -5991,6 +6039,21 @@
   text-align: end;
   font-variant-numeric: tabular-nums;
 }
+/* Input amount: the one amount of a dialog, such as the sum of a payment. Its value in 24 px figures in a field
+   of 48 px, at every width (also on the phone, where fields are 44 px and their values 16 px); its unit at the end
+   quiet in the lead's 18/24 beside it, a button there keeps its own size. */
+.k2-ui .k2-input[data-amount] {
+  --k2-h-control: 48px;
+  height: var(--k2-h-control);
+}
+.k2-ui .k2-input[data-amount] > input {
+  font: 500 24px/32px var(--k2-font);
+  font-variant-numeric: tabular-nums;
+}
+.k2-ui .k2-input[data-amount] > .k2-input-end {
+  font: var(--k2-t-lead);
+  font-weight: 400;
+}
 /* A text of several lines shows `rows` lines at least (3: 80 px) and grows with its text up to ten lines, then it
    scrolls. The browser sizes it to its text (`field-sizing`); where it cannot, Input sets its height as you type. */
 .k2-ui .k2-input[data-multiline] {
@@ -6078,9 +6141,12 @@
 .k2-ui .k2-frow > .k2-field > :is(.k2-field-label, .k2-field-action) {
   align-self: end;
 }
+/* its parts stand at its top: a grid that stretches the field (a neighbour with a hint is taller) never moves its
+   control down */
 .k2-ui .k2-field {
   display: grid;
   grid-template-rows: minmax(20px, auto) auto auto;
+  align-content: start;
   row-gap: 4px;
   min-width: 0;
 }
@@ -6743,6 +6809,34 @@
   border-radius: 50%;
   border: var(--k2-hairline);
   background: var(--color-picker-color);
+}
+/* a tone of the data palette is drawn as its token, so a dark page shows the light step its chips show */
+.k2-ui .k2-color-preset[data-k2-data="blue"] {
+  background: var(--k2-data-blue);
+}
+.k2-ui .k2-color-preset[data-k2-data="emerald"] {
+  background: var(--k2-data-emerald);
+}
+.k2-ui .k2-color-preset[data-k2-data="violet"] {
+  background: var(--k2-data-violet);
+}
+.k2-ui .k2-color-preset[data-k2-data="orange"] {
+  background: var(--k2-data-orange);
+}
+.k2-ui .k2-color-preset[data-k2-data="red"] {
+  background: var(--k2-data-red);
+}
+.k2-ui .k2-color-preset[data-k2-data="amber"] {
+  background: var(--k2-data-amber);
+}
+.k2-ui .k2-color-preset[data-k2-data="zinc"] {
+  background: var(--k2-data-zinc);
+}
+.k2-ui .k2-color-preset[data-k2-data="cyan"] {
+  background: var(--k2-data-cyan);
+}
+.k2-ui .k2-color-preset[data-k2-data="rose"] {
+  background: var(--k2-data-rose);
 }
 .k2-ui .k2-color-preset[data-selected] {
   box-shadow: 0 0 0 2px var(--k2-surface), 0 0 0 4px var(--k2-blue);
@@ -8093,6 +8187,7 @@
   grid-column: 2 / -1;
 }
 .k2-ui .k2-notice[data-tone="note"] .k2-notice-text,
+.k2-ui .k2-notice[data-tone="neutral"] .k2-notice-text,
 .k2-ui .k2-notice[data-tone="ai"] .k2-notice-text {
   font: var(--k2-t-row);
 }
@@ -8208,6 +8303,13 @@
 .k2-ui .k2-notice[data-tone="note"] > .k2-icon {
   color: var(--k2-note-ink);
 }
+/* neutral: words to read that are no warning, such as an internal note; a quiet grey ground and a quiet sign */
+.k2-ui .k2-notice[data-tone="neutral"] {
+  background: var(--k2-n100);
+}
+.k2-ui .k2-notice[data-tone="neutral"] > .k2-icon {
+  color: var(--k2-subtle);
+}
 /* A notice as a card in a reading column (Notice inset): on the text edges, framed all round by a thin edge in its tone
    over its tint, rounded like a control; no line of a band under it. */
 .k2-ui .k2-notice[data-inset] {
@@ -8230,6 +8332,10 @@
 .k2-ui .k2-notice[data-tone="note"] {
   --k2-notice-ink: var(--k2-note-ink);
 }
+/* a neutral card's frame is the line of the page, not a tone */
+.k2-ui .k2-notice[data-tone="neutral"][data-inset] {
+  border-color: var(--k2-line);
+}
 /* An untitled notice has one text row. Its sign and adjacent deeds follow the first line, rather than centring
    across an empty second row or a wrapped paragraph. Negative deed margins keep their control height out of the
    text track; the band's minimum and an inset's deed minimum still reserve the same outer height. */
@@ -8239,7 +8345,7 @@
   align-content: center;
   align-items: start;
 }
-.k2-ui .k2-notice:not([data-title]):is([data-tone="note"], [data-tone="ai"]) {
+.k2-ui .k2-notice:not([data-title]):is([data-tone="note"], [data-tone="neutral"], [data-tone="ai"]) {
   --k2-notice-line: 20px;
 }
 .k2-ui .k2-notice:not([data-title]):has(> .k2-notice-end > .k2-btn:not([data-variant="text"])) {
@@ -8443,6 +8549,16 @@
 .k2-ui .k2-ohead-top[data-k2-measuring] > .k2-ohead-name > .k2-ohead-meta {
   display: none;
 }
+/* a name of two lines (the phone) is measured as lines of whole words, not cut: bar-fold.ts tries the width that a
+   fold leaves it, and a word is broken only where no deed is left to fold */
+.k2-ui .k2-ohead-top[data-k2-measuring] > .k2-ohead-name > .k2-record-title {
+  /* one line more than the phone's two, so a try never lays out a long name whole */
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow-wrap: normal;
+  /* not the height it keeps from its first drawing (bar-fold.ts sets it on the element) */
+  min-height: 0 !important;
+}
 /* the deeds stand right after what they need beside them, so the room before them is what it takes: no free room
    before the block's deeds, and the line's facts at their least */
 .k2-ui .k2-ohead-top[data-k2-measuring] > .k2-ohead-end {
@@ -8593,6 +8709,17 @@
   }
   .k2-ui .k2-ohead-fact > dd {
     white-space: normal;
+  }
+  /* a long name takes a second line before it ends in "…", as a deed's words do; its title says it whole. Its deeds
+     fold into "…" before it is cut (bar-fold.ts, which reads the lines here) */
+  .k2-ui .k2-ohead-name > .k2-record-title {
+    --k2-name-lines: 2;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: break-word;
   }
   .k2-ui .k2-ohead-tabs {
     margin: 12px 0 -15px;

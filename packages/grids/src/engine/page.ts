@@ -81,7 +81,7 @@ export type Page = {
 
 /** The platform's page sizes and the bounds that keep one page one cheap statement. */
 const PAGE = 100;
-const PAGE_MAX = 1000;
+export const PAGE_MAX = 1000;
 const FILTERS_MAX = 20;
 const VALUES_MAX = 200;
 const OFFSET_MAX = 100_000;

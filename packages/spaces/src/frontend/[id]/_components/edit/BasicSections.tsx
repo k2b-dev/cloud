@@ -1,5 +1,6 @@
 import { navigateTo } from "@k2b/ssr/nav";
 import { i18n } from "@k2b/stdlib";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Button, Chip, Choice, ColorInput, confirm, createDraft, DangerZone, Facts, Input, Mark, Select, Text, useToast } from "@k2b/ui/v2";
@@ -104,7 +105,7 @@ export function GeneralSection(props: { form: IdentityForm }) {
           placeholder={m.spaceNamePlaceholder}
           onInput={(next) => draft.set("name", next)}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.isComposing) void props.form.saveNow();
+            if (event.key === "Enter" && !isComposingKey(event)) void props.form.saveNow();
           }}
         />
       </PortRow>

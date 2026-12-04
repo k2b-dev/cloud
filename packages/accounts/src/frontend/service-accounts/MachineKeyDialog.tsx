@@ -1,5 +1,6 @@
 import { coreClient } from "@k2b/cloud/clients/core";
 import { dates } from "@k2b/stdlib";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import { Button, Choice, DateInput, Dialog, Facts, Field, Input, Notice } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
@@ -143,7 +144,7 @@ export default function MachineKeyDialog(props: {
                 disabled={locked()}
                 onInput={setName}
                 onKeyDown={(event) => {
-                  if (event.key === "Enter" && !event.isComposing) void create();
+                  if (event.key === "Enter" && !isComposingKey(event)) void create();
                 }}
               />
             </Field>

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { applyChange, GridsBase, importBase, verify } from "./base";
-import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
+import { GridsBase, importBase, verify } from "./base";
+import { anna, ben, convertField, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
 import { type BaseSchema, type Field, stored, type Table } from "./model";
 import { VIEWS_PER_TABLE } from "./own";
 import { tablePage } from "./page";
@@ -290,6 +290,32 @@ export function schemaChangeSuite(host: Host) {
       ]);
       // another table keeps its own bound
       expect(made(await base.writeOwn(anna, [{ ...view("Bestellungen"), table: "orders" }]))).toBe(1);
+    });
+
+    test("a destructive change reuses its locked preview with one conversion scan and one sample query", async () => {
+      const { base } = await seeded();
+      const statements: string[] = [];
+      const store: BaseStore = {
+        name: base.store.name,
+        query: (sql, params) => base.store.query(sql, params),
+        transaction: (batch) => {
+          statements.push(...batch.map((statement) => statement.sql));
+          return base.store.transaction(batch);
+        },
+        exportFile: () => base.store.exportFile(),
+        duplicate: (target) => base.store.duplicate(target),
+      };
+      const watched = new GridsBase(store, base.schema, frozenClock());
+      const next = withTables(base.schema.version, customers, withFields(orders, [orders.fields[0]!, { name: "note", type: "integer" }]));
+      const preview = await previewSchema(watched, next);
+      expect(preview.destructive).toBe(true);
+      await applySchema(watched, anna, next, { expectVersion: base.schema.version, backupName: "once", preview });
+      expect(statements.filter((sql) => sql.startsWith("SELECT count(*) AS rows"))).toHaveLength(1);
+      expect(statements.filter((sql) => sql.startsWith('SELECT id, "note" AS value'))).toHaveLength(1);
+      expect((await watched.get("orders", 1))?.note).toBe(12);
+      expect(await code(applySchema(watched, anna, next, { expectVersion: watched.schema.version, backupName: "stale", preview }))).toBe(
+        "changed",
+      );
     });
 
     test("schema rechecks read changed tables only in preview and commit", async () => {
@@ -684,7 +710,7 @@ export function schemaChangeSuite(host: Host) {
       expect(await imported.audit("customer", 1)).toEqual([]);
     });
 
-    test("audit changes continue above a restore floor when the direct conversion writes first", async () => {
+    test("audit changes continue above a restore floor when a schema conversion writes first", async () => {
       const base = await empty();
       await apply(
         base,
@@ -693,7 +719,7 @@ export function schemaChangeSuite(host: Host) {
       await base.insert(anna, "meter", { value: "12" });
       await base.insert(anna, "meter", { value: "34" });
       await continueAuditAfter(base.store, 50, 0);
-      await applyChange(
+      await convertField(
         base,
         anna,
         { op: "change_type", table: "meter", field: "value", to: { name: "value", type: "integer" } },
