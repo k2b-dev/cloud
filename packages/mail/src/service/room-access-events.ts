@@ -1,4 +1,8 @@
-import { sql } from "@k2b/cloud";
+import type { sql } from "@k2b/cloud";
+import { logger } from "@k2b/cloud/services";
+import { type ConcurrentIndex, ensureConcurrentIndexes } from "@k2b/cloud/services/concurrent-index";
+
+import { MAIL_INDEX_SERIALIZATION_KEY } from "../index-build-serialization";
 
 /** Mail's existing live topic also carries grant and restricted-membership invalidations. */
 export const migrateRoomAccessEvents = async (tx: typeof sql): Promise<void> => {
@@ -70,16 +74,18 @@ export const migrateRoomAccessEvents = async (tx: typeof sql): Promise<void> => 
     EXECUTE FUNCTION mail.enqueue_room_access_changed()`.simple();
 };
 
-/** Startup builds this outside the migration transaction, without blocking ordinary draft writes. */
-export const migrateRoomAccessIndexes = async (): Promise<void> => {
-  const [index] = await sql<{ valid: boolean; building: boolean }[]>`SELECT
-    coalesce((SELECT indisvalid FROM pg_index WHERE indexrelid = to_regclass('mail.drafts_shared_derived_message_idx')), false) AS valid,
-    EXISTS (SELECT 1 FROM pg_stat_progress_create_index
-      WHERE index_relid = to_regclass('mail.drafts_shared_derived_message_idx')) AS building`;
-  if (index?.valid) return;
-  if (index?.building) throw new Error("Mail draft index is being built by another startup; retry startup when it completes");
-  // Retry an interrupted concurrent build on startup.
-  await sql`DROP INDEX CONCURRENTLY IF EXISTS mail.drafts_shared_derived_message_idx`.simple();
-  await sql`CREATE INDEX CONCURRENTLY drafts_shared_derived_message_idx ON mail.drafts (derived_from_message_id)
-    WHERE edit_mode = 'shared' AND state = 'draft'`.simple();
-};
+export const ROOM_ACCESS_INDEXES = [
+  {
+    name: "drafts_shared_derived_message_idx",
+    table: "mail.drafts",
+    definition: "(derived_from_message_id) WHERE edit_mode = 'shared' AND state = 'draft'",
+  },
+] as const satisfies readonly ConcurrentIndex[];
+
+/** Await only from background maintenance or tests; lifecycle.setup starts the shared background builder. */
+export const migrateRoomAccessIndexes = () =>
+  ensureConcurrentIndexes(ROOM_ACCESS_INDEXES, {
+    log: logger("mail:migrate"),
+    purpose: "Mail room access",
+    serializationKey: MAIL_INDEX_SERIALIZATION_KEY,
+  });

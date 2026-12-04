@@ -4,7 +4,12 @@ import { SQL } from "bun";
 import { connectTestNats, databaseSuite, natsSuite, testSyncNamespace, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
 import { bindProcessSync, unbindProcessSync } from "../_internal/process-sync";
 import { sql } from "../runtime/clients";
-import { buildConcurrentIndexesInBackground, ensureConcurrentIndexes, settleBackgroundIndexBuilds } from "./concurrent-index";
+import {
+  buildConcurrentIndexesInBackground,
+  CONCURRENT_INDEX_BUILD_MUTEX_OPTIONS,
+  ensureConcurrentIndexes,
+  settleBackgroundIndexBuilds,
+} from "./concurrent-index";
 import { logger } from "./logging";
 import { MIGRATION_LOCK_WAIT_MS } from "./migration-ddl";
 import { backgroundWork, processQuiesce } from "./runtime-quiesce";
@@ -150,7 +155,7 @@ databaseSuite()("transient concurrent index failures", () => {
         application: "index-retry-test",
         defaults: { replicas: 1 },
       });
-      const lease = sync.mutex({ id: "cloud:concurrent-index-build", ttlMs: 60_000, retry: { maxAttempts: 1 } });
+      const lease = sync.mutex(CONCURRENT_INDEX_BUILD_MUTEX_OPTIONS);
       const mutex = spyOn(sync, "mutex").mockReturnValue(lease);
       const extend = spyOn(lease, "extend").mockResolvedValue(false);
       bindProcessSync(sync);
