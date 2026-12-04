@@ -2637,7 +2637,12 @@ export const draftSchema = z.object({
   lastEditedBy: draftActorRefSchema,
   lastEditedByDisplayName: z.string().min(1),
   recoveryCopyCount: z.number().int().nonnegative(),
-  refusedRecoveryCopyCount: z.number().int().nonnegative().optional(),
+  refusedRecoveryCopyCount: z
+    .number()
+    .int()
+    .nonnegative()
+    .optional()
+    .describe("Unresolved refused-input copies created by the requesting actor."),
   consolidatedCount: z.number().int().nonnegative().optional(),
   creationOutcome: z.enum(["created", "existing", "suggestion_skipped"]).optional(),
   revision: z.number().int().positive(),

@@ -11,6 +11,8 @@ export default function MailDraftRecoveryNotice(props: {
   mailboxId: string;
   draftId: string;
   revision: number;
+  currentActor: { kind: "user" | "service_account"; id: string };
+  available?: boolean;
   onOpen: (draft: MailDraft) => void;
 }) {
   const locale = useLocale();
@@ -39,7 +41,17 @@ export default function MailDraftRecoveryNotice(props: {
         );
         if (!response.ok) throw new Error(await readApiError(response, t().recoveryCopiesFailed));
         const copies: DraftRecoveryCopy[] = await response.json();
-        const eligible = copies.filter((copy) => copy.refusedDeviceInput && !copy.restoredAt);
+        const eligible = copies.filter((copy) => {
+          const creator = copy.createdBy;
+          return (
+            copy.refusedDeviceInput &&
+            !copy.restoredAt &&
+            ((creator.kind === "user" && props.currentActor.kind === "user" && creator.userId === props.currentActor.id) ||
+              (creator.kind === "service_account" &&
+                props.currentActor.kind === "service_account" &&
+                creator.serviceAccountId === props.currentActor.id))
+          );
+        });
         let copy = eligible[0];
         if (!copy) throw new Error(t().noRecoveryCopies);
         if (eligible.length > 1) {
@@ -86,8 +98,10 @@ export default function MailDraftRecoveryNotice(props: {
       if (!controller.signal.aborted) setBusy(false);
     }
   };
+  // A committed copy can disappear from the unresolved count before its
+  // response arrives. Keep the pending action and any retry error mounted.
   return (
-    <Show when={openedSource() !== props.draftId}>
+    <Show when={openedSource() !== props.draftId && (props.available !== false || busy() || error())}>
       <Notice
         tone={error() ? "bad" : "note"}
         icon="history"

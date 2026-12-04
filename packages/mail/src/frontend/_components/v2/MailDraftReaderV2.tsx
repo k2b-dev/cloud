@@ -50,7 +50,7 @@ export type MailDraftReaderData = {
   body: { html: string } | { text: string } | null;
   attachments: ReaderAttachment[];
   deed?: MailDraftDeed;
-  recovery?: { revision: number };
+  recovery?: { revision: number; currentActor: { kind: "user" | "service_account"; id: string } };
   /** What waits for a decision on this draft (the platform's approvals), before its text. */
   approvals?: { link: string; initial: ApprovalPage };
   /** A review whose version is gone: one sentence in the draft's place and the way to the draft as it is now. */
@@ -177,6 +177,7 @@ export function MailDraftReaderV2(props: { draft: MailDraftReaderData; mailboxId
               mailboxId={props.mailboxId}
               draftId={d().draftId}
               revision={recovery().revision}
+              currentActor={recovery().currentActor}
               onOpen={(opened) => openDraftWindow(opened.id, { mailboxId: props.mailboxId, initialDraft: opened, fresh: true })}
             />
           )}

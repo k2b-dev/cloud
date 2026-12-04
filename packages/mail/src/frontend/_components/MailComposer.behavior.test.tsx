@@ -1021,6 +1021,7 @@ describe("MailComposer robustness", () => {
       seed?: MailDraftSeed;
       templates?: { id: string; name: string }[];
       canShareAttachments?: boolean;
+      canCreateMessage?: boolean;
       ready?: boolean;
       /** Mounts the draft as the reply box (Mail v5) with these signals. */
       box?: { suspended?: () => boolean; hold?: () => boolean };
@@ -1046,6 +1047,7 @@ describe("MailComposer robustness", () => {
             returnHref="/app/mail/Box001"
             popout={options.popout}
             canShareAttachments={options.canShareAttachments}
+            canCreateMessage={options.canCreateMessage}
             dateConfig={{ locale: "en", timeZone: "UTC" }}
             host={
               options.host
@@ -1098,6 +1100,82 @@ describe("MailComposer robustness", () => {
   const sendShortcut = (target: Element) =>
     target.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true }));
   const sent = () => requests.some((request) => request.endsWith("/commands"));
+
+  test.each(["Usr001", "Usr002"])(
+    "a saved-input action on %s's draft survives live refresh and keeps a failure visible",
+    async (author) => {
+      const closed: MailDraft = {
+        ...initialDraft,
+        state: "scheduled",
+        refusedRecoveryCopyCount: 1,
+        createdBy: { kind: "user", userId: author },
+      };
+      const serve = globalThis.fetch;
+      const response = Promise.withResolvers<Response>();
+      let openingSignal: AbortSignal | undefined;
+      let reads = 0;
+      globalThis.fetch = Object.assign(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const request = input instanceof Request ? input : new Request(new URL(String(input), "http://localhost"), init);
+          const path = new URL(request.url).pathname;
+          if (path.endsWith("/recovery-copies"))
+            return Response.json([
+              {
+                id: "10000000-0000-4000-8000-000000000001",
+                content: closed,
+                refusedDeviceInput: true,
+                restoredAt: null,
+                createdBy: { kind: "user", userId: "Usr001" },
+              },
+            ]);
+          if (path.endsWith("/restore")) {
+            openingSignal = request.signal;
+            return response.promise;
+          }
+          if (path.endsWith("/drafts/Draft1") && request.method === "GET") {
+            reads++;
+            return Response.json({
+              ...closed,
+              revision: closed.revision + reads,
+              lastEditedByDisplayName: `Refresh ${reads}`,
+              refusedRecoveryCopyCount: 0,
+            });
+          }
+          return serve(request);
+        },
+        { preconnect: originalFetch.preconnect },
+      );
+      try {
+        await mount({ draft: closed, host: true, ready: false, canCreateMessage: true });
+        const action = () =>
+          Array.from(dom.root.querySelectorAll<HTMLButtonElement>("button")).find((button) =>
+            button.textContent?.includes("Open as a new draft"),
+          );
+        action()!.click();
+        await waitFor(() => Boolean(openingSignal));
+        const socket = OfflineWebSocket.instances.at(-1)!;
+        socket.open();
+        socket.message({ t: "ready", id: "1", cursor: "s6t.mail.4" });
+        socket.message({ t: "event", id: "1", cursor: "s6t.mail.5", data: { conversationId: null } });
+        await waitFor(() => dom.root.textContent?.includes("Refresh 1") ?? false);
+        expect(openingSignal!.aborted).toBe(false);
+        response.resolve(Response.json({ message: "Saved copy is still available" }, { status: 503 }));
+        await waitFor(() => dom.root.querySelector('[role="alert"]')?.textContent?.includes("Saved copy is still available") ?? false);
+        expect(action()?.disabled).toBe(false);
+        const previousReads = reads;
+        socket.message({ t: "event", id: "1", cursor: "s6t.mail.6", data: { conversationId: null } });
+        await waitFor(() => dom.root.textContent?.includes(`Refresh ${previousReads + 1}`) ?? false);
+        expect(dom.root.querySelector('[role="alert"]')?.textContent).toContain("Saved copy is still available");
+      } finally {
+        response.resolve(Response.json(closed));
+      }
+    },
+  );
+
+  test("an assigned-scope contributor has no new-draft recovery action", async () => {
+    await mount({ draft: { ...initialDraft, state: "scheduled", refusedRecoveryCopyCount: 1 }, ready: false, canCreateMessage: false });
+    expect(dom.root.textContent).not.toContain("Open as a new draft");
+  });
 
   const sendSurfaces = [
     { name: "composer", host: false, popout: false, window: false },

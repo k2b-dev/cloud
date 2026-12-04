@@ -246,6 +246,8 @@ export default function MailComposer(props: {
   liveDictation?: boolean;
   /** Lets the composer open the mailbox's sender settings when no verified sender can send. */
   canManageMailbox?: boolean;
+  /** Mailbox-wide write access, required to open saved input as a new message. */
+  canCreateMessage?: boolean;
   currentUserEmail?: string | null;
 }) {
   const locale = useLocale();
@@ -465,24 +467,24 @@ export default function MailComposer(props: {
     props.host
       ? props.host.openDraft(draftId)
       : leaveTo(mailDraftHref(props.mailboxId, draftId, props.returnHref, { popout: props.popout }));
-  const savedInputNotice = () => {
+  const savedInputDraftId = () => {
     const current = draft();
-    if (!current || current.state === "draft" || !current.refusedRecoveryCopyCount) return null;
-    const author = current.createdBy;
-    const own =
-      (author.kind === "user" && props.currentActor.kind === "user" && author.userId === props.currentActor.id) ||
-      (author.kind === "service_account" &&
-        props.currentActor.kind === "service_account" &&
-        author.serviceAccountId === props.currentActor.id);
-    return own ? (
-      <MailDraftRecoveryNotice
-        mailboxId={props.mailboxId}
-        draftId={current.id}
-        revision={current.revision}
-        onOpen={(opened) => openOtherDraft(opened.id)}
-      />
-    ) : null;
+    return props.canCreateMessage && current && current.state !== "draft" ? current.id : undefined;
   };
+  const SavedInputNotice = () => (
+    <Show when={savedInputDraftId()} keyed>
+      {(id) => (
+        <MailDraftRecoveryNotice
+          mailboxId={props.mailboxId}
+          draftId={id}
+          revision={draft()?.revision ?? 0}
+          currentActor={props.currentActor}
+          available={Boolean(draft()?.refusedRecoveryCopyCount)}
+          onOpen={(opened) => openOtherDraft(opened.id)}
+        />
+      )}
+    </Show>
+  );
   const sharedT = () => mailSharedDraftMessages.resolve([locale()]).t;
   /** Where the device's unsent text went, as the server answered. */
   const restNoticeText = () => {
@@ -2363,7 +2365,7 @@ export default function MailComposer(props: {
             </Show>
           </div>
         </Show>
-        {savedInputNotice()}
+        <SavedInputNotice />
       </>
     );
     if (host.box) {
@@ -4144,7 +4146,7 @@ export default function MailComposer(props: {
           </Button>
         </div>
       </Show>
-      {savedInputNotice()}
+      <SavedInputNotice />
 
       <Show when={props.popout}>
         <div class="flex shrink-0 items-center bg-[var(--ui-surface-subtle)] px-3 py-1.5">

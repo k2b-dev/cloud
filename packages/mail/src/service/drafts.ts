@@ -196,8 +196,7 @@ type DbDraft = {
   rest_source_draft_id: string | null;
   state: MailDraft["state"];
   attachments: DraftAttachment[] | string;
-  recovery_copy_count: string | number;
-  refused_recovery_copy_count: string | number;
+  recovery_counts: { total: number; refused: number } | string;
   consolidated_count: number;
   created_at: Date | string;
   updated_at: Date | string;
@@ -232,7 +231,9 @@ type DbConversationDraftSummary = {
 const DRAFT_BODY_PREVIEW_SOURCE_LENGTH = 1_024;
 const DRAFT_BODY_PREVIEW_LENGTH = 240;
 
-const draftColumns = () => sql`
+const draftColumns = (context: MailRequestContext) => {
+  const actor = mutableActor(context);
+  return sql`
   d.id,
   d.short_id,
   d.mailbox_id,
@@ -289,16 +290,19 @@ const draftColumns = () => sql`
     '[]'::jsonb
   ) AS attachments,
   (
-    SELECT COUNT(*)::int
+    SELECT jsonb_build_object(
+      'total', COUNT(*)::int,
+      'refused', (COUNT(*) FILTER (WHERE recovery.refused_device_input
+        AND recovery.creator_kind = ${actor?.kind ?? null}
+        AND recovery.creator_id = ${actor ? actorId(actor) : null}::uuid))::int
+    )
     FROM mail.draft_recovery_copies recovery
     WHERE recovery.draft_id = d.id AND recovery.restored_at IS NULL
-  ) AS recovery_copy_count,
-  (SELECT COUNT(*)::int FROM mail.draft_recovery_copies recovery
-    WHERE recovery.draft_id = d.id AND recovery.restored_at IS NULL AND recovery.refused_device_input
-  ) AS refused_recovery_copy_count,
+  ) AS recovery_counts,
   d.created_at,
   d.updated_at
 `;
+};
 
 const recoveryColumns = () => sql`
   recovery.id,
@@ -386,8 +390,8 @@ const mapDraft = (row: DbDraft): MailDraft => ({
         : row.last_editor_kind === "workflow"
           ? "Workflow"
           : "Mail provider"),
-  recoveryCopyCount: Number(row.recovery_copy_count),
-  refusedRecoveryCopyCount: Number(row.refused_recovery_copy_count ?? 0),
+  recoveryCopyCount: parseRecord(row.recovery_counts).total,
+  refusedRecoveryCopyCount: parseRecord(row.recovery_counts).refused,
   consolidatedCount: row.consolidated_count,
   revision: Number(row.revision),
   editMode: row.edit_mode,
@@ -620,6 +624,7 @@ const copyForwardAttachments = async (params: {
 export const __test = {
   copyForwardAttachments: (params: Parameters<typeof copyForwardAttachments>[0]) => copyForwardAttachments(params),
   prepareSourceAttachments: (db: typeof sql, sourceMessageId: string) => prepareSourceAttachments(db, sourceMessageId),
+  storeRecoveryCopy: (params: Parameters<typeof storeRecoveryCopy>[0]) => storeRecoveryCopy(params),
 };
 
 const storeRecoveryCopy = async (params: {
@@ -631,6 +636,10 @@ const storeRecoveryCopy = async (params: {
   includeAttachments?: boolean;
   refusedDeviceInput?: true;
 }): Promise<void> => {
+  // Attachment snapshots and refused device text have separate provenance.
+  // A marker upgrade must never take another snapshot of today's attachments.
+  if (params.includeAttachments && params.refusedDeviceInput)
+    throw new Error("Recovery attachment snapshots and refused input must be stored separately");
   const contentHash = sha256Json(quoteHashContent(params.content));
   const [stored] = await params.db<{ id: string }[]>`
     INSERT INTO mail.draft_recovery_copies (
@@ -913,7 +922,9 @@ const insertComposeDraftInTransaction = async (params: {
   if (params.prepared.intent !== "new" && params.prepared.conversationId) {
     const occupied = await lockConversationReplyDraft(params.db, params.prepared.conversationId);
     const [existing] = occupied
-      ? await params.db<DbDraft[]>`SELECT ${draftColumns()} FROM mail.drafts d WHERE d.id = ${occupied.id}::uuid AND d.origin = 'user'`
+      ? await params.db<
+          DbDraft[]
+        >`SELECT ${draftColumns(params.context)} FROM mail.drafts d WHERE d.id = ${occupied.id}::uuid AND d.origin = 'user'`
       : [];
     if (existing) {
       const access = await requireDraftAccess(params.context, params.mailboxId, existing.id, "write", params.db);
@@ -1005,7 +1016,7 @@ const insertComposeDraftInTransaction = async (params: {
       ${params.materializationRequestHash ?? null},
       ${params.content.signatureTemplateId ?? null}::uuid, ${params.content.quoteSource !== null}, ${params.content.quoteSource?.locale ?? "en"}, ${params.content.quoteSource?.timeZone ?? "UTC"}
     )
-    RETURNING ${draftColumns()}
+    RETURNING ${draftColumns(params.context)}
   `,
   );
   const [row] = rows;
@@ -1037,7 +1048,7 @@ const insertComposeDraftInTransaction = async (params: {
     attachmentCount += 1;
   }
   const [created] = await params.db<DbDraft[]>`
-    SELECT ${draftColumns()}
+    SELECT ${draftColumns(params.context)}
     FROM mail.drafts d
     WHERE d.id = ${row.id}::uuid
   `;
@@ -1125,7 +1136,7 @@ export const copyDraftAsNew = async (params: {
       const lockKey = [params.targetMailboxId, actor.kind, actorId(actor), "materialization", params.idempotencyKey].join(":");
       await db`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
       const [existing] = await db<(DbDraft & { request_hash: string })[]>`
-        SELECT ${draftColumns()}, d.materialization_request_hash AS request_hash
+        SELECT ${draftColumns(params.context)}, d.materialization_request_hash AS request_hash
         FROM mail.drafts d
         WHERE d.author_kind = ${actor.kind} AND d.author_id = ${actorId(actor)}::uuid
           AND d.materialization_key = ${params.idempotencyKey}
@@ -1143,7 +1154,7 @@ export const copyDraftAsNew = async (params: {
         return access.ok ? ok(mapDraft(existing)) : access;
       }
       const [source] = await db<(DbDraft & { doc_seq: string | null; doc_history_complete: boolean })[]>`
-        SELECT ${draftColumns()}, d.doc_seq, d.doc_history_complete
+        SELECT ${draftColumns(params.context)}, d.doc_seq, d.doc_history_complete
         FROM mail.drafts d
         WHERE d.id = ${params.draftId}::uuid AND d.mailbox_id = ${params.mailboxId}::uuid AND d.origin = 'user'
         FOR UPDATE OF d
@@ -1382,7 +1393,7 @@ const insertDerivedDraftInTransaction = async (params: {
       ${params.content.subject}, ${params.content.body}, ${params.content.format},
       ${params.content.priority}, ${params.content.requestDeliveryReceipt}, ${params.content.requestReadReceipt}
     )
-    RETURNING ${draftColumns()}
+    RETURNING ${draftColumns(params.context)}
   `,
   );
   const [created] = createdRows;
@@ -1399,7 +1410,7 @@ const insertDerivedDraftInTransaction = async (params: {
     attachmentCount = copied.data;
   }
   const [loaded] = await params.db<DbDraft[]>`
-    SELECT ${draftColumns()}
+    SELECT ${draftColumns(params.context)}
     FROM mail.drafts d
     WHERE d.id = ${created.id}::uuid
   `;
@@ -1549,7 +1560,7 @@ export const materializeDraftSeed = async (params: {
         parsed.data.origin.kind === "derive"
           ? (
               await tx<(DbDraft & { request_hash: string })[]>`
-                SELECT ${draftColumns()}, d.derivation_request_hash AS request_hash
+                SELECT ${draftColumns(params.context)}, d.derivation_request_hash AS request_hash
                 FROM mail.drafts d
                 WHERE d.mailbox_id = ${params.mailboxId}::uuid
                   AND d.author_kind = ${actor.kind}
@@ -1559,7 +1570,7 @@ export const materializeDraftSeed = async (params: {
             )[0]
           : (
               await tx<(DbDraft & { request_hash: string })[]>`
-                SELECT ${draftColumns()}, COALESCE(request.request_hash, d.materialization_request_hash) AS request_hash
+                SELECT ${draftColumns(params.context)}, COALESCE(request.request_hash, d.materialization_request_hash) AS request_hash
                 FROM mail.drafts d
                 LEFT JOIN mail.draft_suggestion_requests request ON request.draft_id = d.id
                   AND request.mailbox_id = ${params.mailboxId}::uuid
@@ -1712,7 +1723,7 @@ export const deriveDraftFromMessage = async (params: {
       const derivationLockKey = [params.mailboxId, actor.kind, actorId(actor), "derive", parsed.data.idempotencyKey].join(":");
       await tx`SELECT pg_advisory_xact_lock(hashtextextended(${derivationLockKey}, 0))`;
       const [existing] = await tx<(DbDraft & { derivation_request_hash: string })[]>`
-        SELECT ${draftColumns()}, d.derivation_request_hash
+        SELECT ${draftColumns(params.context)}, d.derivation_request_hash
         FROM mail.drafts d
         WHERE d.mailbox_id = ${params.mailboxId}::uuid
           AND d.author_kind = ${actor.kind}
@@ -1827,7 +1838,7 @@ export const createDeliveryRecoveryDraft = async (params: {
       const lockKey = [params.mailboxId, actor.kind, actorId(actor), "delivery-recovery", parsed.data.idempotencyKey].join(":");
       await tx`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
       const [existing] = await tx<(DbDraft & { derivation_request_hash: string })[]>`
-        SELECT ${draftColumns()}, d.derivation_request_hash
+        SELECT ${draftColumns(params.context)}, d.derivation_request_hash
         FROM mail.drafts d
         WHERE d.mailbox_id = ${params.mailboxId}::uuid
           AND d.author_kind = ${actor.kind}
@@ -1949,7 +1960,7 @@ export const previewDraftIntent = async (params: {
   sql.begin(async (tx) => {
     const allowed = await requireDraftAccess(params.context, params.mailboxId, params.draftId, "write", tx);
     if (!allowed.ok) return allowed;
-    const [row] = await tx<DbDraft[]>`SELECT ${draftColumns()} FROM mail.drafts d
+    const [row] = await tx<DbDraft[]>`SELECT ${draftColumns(params.context)} FROM mail.drafts d
       WHERE d.id = ${params.draftId}::uuid AND d.mailbox_id = ${params.mailboxId}::uuid`;
     if (!row) return fail(err.notFound("Draft"));
     if (row.intent === "new" || row.state !== "draft" || Number(row.revision) !== params.expectedRevision)
@@ -1995,7 +2006,7 @@ export const switchDraftIntent = async (params: {
     const result = await withDraftDocumentReplacement(params.draftId, async (tx, replace) => {
       const allowed = await requireDraftAccess(params.context, params.mailboxId, params.draftId, "write", tx);
       if (!allowed.ok) return allowed;
-      let [row] = await tx<DbDraft[]>`SELECT ${draftColumns()} FROM mail.drafts d
+      let [row] = await tx<DbDraft[]>`SELECT ${draftColumns(params.context)} FROM mail.drafts d
         WHERE d.id = ${params.draftId}::uuid AND d.mailbox_id = ${params.mailboxId}::uuid AND d.origin = 'user' FOR UPDATE OF d`;
       if (!row) return fail(err.notFound("Draft"));
       if (row.state !== "draft" || row.intent === "new") return conflict("Only an editable reply draft can change mode");
@@ -2014,7 +2025,7 @@ export const switchDraftIntent = async (params: {
         if (!projected.ok) return projected;
         // Pending browser edits must be saved before the person retries the structural edit.
         if (projected.data.revision !== params.expectedRevision) return conflict("Draft changed before its mode could be switched");
-        [row] = await tx<DbDraft[]>`SELECT ${draftColumns()} FROM mail.drafts d WHERE d.id = ${params.draftId}::uuid`;
+        [row] = await tx<DbDraft[]>`SELECT ${draftColumns(params.context)} FROM mail.drafts d WHERE d.id = ${params.draftId}::uuid`;
         if (!row) return fail(err.notFound("Draft"));
       }
       if (row.intent === params.intent) return ok(mapDraft(row));
@@ -2072,7 +2083,7 @@ export const switchDraftIntent = async (params: {
       await recordDraftDocumentRevision({ ...params, db: tx });
       await queueDraftProjectionInTransaction({ db: tx, draftId: row.id });
       await enqueueMailInvalidation(tx, { mailboxId: params.mailboxId, conversationId: row.conversation_id });
-      const [saved] = await tx<DbDraft[]>`SELECT ${draftColumns()} FROM mail.drafts d WHERE d.id = ${row.id}::uuid`;
+      const [saved] = await tx<DbDraft[]>`SELECT ${draftColumns(params.context)} FROM mail.drafts d WHERE d.id = ${row.id}::uuid`;
       return saved ? ok(mapDraft(saved)) : fail(err.internal("Draft mode update returned no row"));
     });
     if (result.ok) mailLive.wake();
@@ -2137,7 +2148,7 @@ export const moveDraft = async (params: {
         const allowed = await requireMailboxPermission(params.context, mailboxId, "write", tx);
         if (!allowed.ok) return allowed;
       }
-      let [row] = await tx<DbDraft[]>`SELECT ${draftColumns()} FROM mail.drafts d
+      let [row] = await tx<DbDraft[]>`SELECT ${draftColumns(params.context)} FROM mail.drafts d
         WHERE d.id = ${params.draftId}::uuid AND d.origin = 'user' FOR UPDATE OF d`;
       if (!row) return fail(err.notFound("Draft"));
       if (moved(row)) return ok(mapDraft(row));
@@ -2162,7 +2173,7 @@ export const moveDraft = async (params: {
         // Pending browser edits must be saved before the person retries the move.
         if (projected.data.revision !== params.expectedRevision)
           return revisionConflict("Draft changed before it could move", projected.data.revision);
-        [row] = await tx<DbDraft[]>`SELECT ${draftColumns()} FROM mail.drafts d WHERE d.id = ${params.draftId}::uuid`;
+        [row] = await tx<DbDraft[]>`SELECT ${draftColumns(params.context)} FROM mail.drafts d WHERE d.id = ${params.draftId}::uuid`;
         if (!row) return fail(err.notFound("Draft"));
       }
       // The target mailbox's people must not receive what a policy keeps closed in the source mailbox.
@@ -2264,7 +2275,7 @@ export const moveDraft = async (params: {
       await queueDraftProjectionInTransaction({ db: tx, draftId: row.id });
       await enqueueMailInvalidation(tx, { mailboxId: params.mailboxId, conversationId: null });
       await enqueueMailInvalidation(tx, { mailboxId: params.targetMailboxId, conversationId: null });
-      const [saved] = await tx<DbDraft[]>`SELECT ${draftColumns()} FROM mail.drafts d WHERE d.id = ${row.id}::uuid`;
+      const [saved] = await tx<DbDraft[]>`SELECT ${draftColumns(params.context)} FROM mail.drafts d WHERE d.id = ${row.id}::uuid`;
       return saved ? ok(mapDraft(saved)) : fail(err.internal("Draft move returned no row"));
     });
     if (result.ok) mailLive.wake();
@@ -2288,7 +2299,7 @@ export const acknowledgeDraftConsolidation = async (params: {
     if (!allowed.ok) return allowed;
     const [row] = await tx<DbDraft[]>`UPDATE mail.drafts d SET consolidated_count = 0
       WHERE d.id = ${params.draftId}::uuid AND d.mailbox_id = ${params.mailboxId}::uuid AND d.state IN ('draft', 'scheduled', 'sending')
-      RETURNING ${draftColumns()}`;
+      RETURNING ${draftColumns(params.context)}`;
     if (!row) return conflict("Only an open draft can acknowledge consolidation");
     await enqueueMailInvalidation(tx, { mailboxId: params.mailboxId, conversationId: row.conversation_id });
     return ok(mapDraft(row));
@@ -2403,7 +2414,7 @@ export const updateDraft = async (params: {
           );
         }
         if (merged.data.status === "pendingPersistence") return pending();
-        const [saved] = await tx<DbDraft[]>`SELECT ${draftColumns()} FROM mail.drafts d WHERE d.id = ${draftId}::uuid`;
+        const [saved] = await tx<DbDraft[]>`SELECT ${draftColumns(params.context)} FROM mail.drafts d WHERE d.id = ${draftId}::uuid`;
         return saved ? ok(mapDraft(saved)) : pending();
       }
       const staleRecovery = async () => {
@@ -2430,7 +2441,7 @@ export const updateDraft = async (params: {
       // A successful PUT may lose its response. Confirm identical input under
       // the row lock before enforcing the revision; never replay it as a new edit.
       const [unchanged] = await tx<DbDraft[]>`
-        SELECT ${draftColumns()} FROM mail.drafts d
+        SELECT ${draftColumns(params.context)} FROM mail.drafts d
         WHERE d.id = ${draftId}::uuid AND d.revision >= ${params.expectedRevision}
           AND d.sender_identity_id = ${parsed.data.senderIdentityId}::uuid
           AND d.quote_source = ${parsed.data.quoteSource !== null}
@@ -2466,7 +2477,7 @@ export const updateDraft = async (params: {
           last_editor_id = ${actorId(actor)}::uuid,
           revision = revision + 1
         WHERE d.id = ${draftId}::uuid AND d.origin = 'user'
-        RETURNING ${draftColumns()}
+        RETURNING ${draftColumns(params.context)}
       `;
       if (row) await queueDraftProjectionInTransaction({ db: tx, draftId: row.id });
       return row ? ok(mapDraft(row)) : fail(err.internal("Draft update returned no row"));
@@ -2481,7 +2492,7 @@ export const listDrafts = async (context: MailRequestContext, mailboxId: string,
   const allowed = await requireMailboxAccess(context, mailboxId, "read");
   if (!allowed.ok) return allowed;
   const rows = await sql<DbDraft[]>`
-    SELECT ${draftColumns()}
+    SELECT ${draftColumns(context)}
     FROM mail.drafts d
     WHERE ${draftVisibleTo(allowed.data, sql`d`)}
       AND d.mailbox_id = ${mailboxId}::uuid AND d.origin = 'user' AND d.state IN ('draft', 'scheduled', 'sending')
@@ -2661,11 +2672,6 @@ export const listDraftFolder = async (params: {
 export const getDraft = async (context: MailRequestContext, mailboxId: string, draftId: string): Promise<Result<MailDraft>> => {
   const result = await readDraft(context, mailboxId, draftId);
   if (!result.ok) return result;
-  const author = result.data.createdBy;
-  const actor = mutableActor(context);
-  const own =
-    (actor?.kind === "user" && author.kind === "user" && actor.userId === author.userId) ||
-    (actor?.kind === "service_account" && author.kind === "service_account" && actor.serviceAccountId === author.serviceAccountId);
   const label = await codeAuthorLabels({
     mailboxId,
     locale: context.locale,
@@ -2673,7 +2679,6 @@ export const getDraft = async (context: MailRequestContext, mailboxId: string, d
   });
   return ok({
     ...result.data,
-    refusedRecoveryCopyCount: own ? result.data.refusedRecoveryCopyCount : 0,
     suggestedBy: label(result.data.suggestedBy) ?? null,
     lastEditedByDisplayName: label(result.data.lastEditedByDisplayName) ?? result.data.lastEditedByDisplayName,
   });
@@ -2685,7 +2690,7 @@ const readDraft = async (context: MailRequestContext, mailboxId: string, draftId
     if (!allowed.ok) return allowed;
     const load = () => db<(DbDraft & { stored_signature_template_id: string | null })[]>`
     SELECT
-      ${draftColumns()},
+      ${draftColumns(context)},
       d.signature_template_id AS stored_signature_template_id,
       lifecycle.conversation_id AS lifecycle_conversation_id,
       CASE d.last_editor_kind
@@ -2766,15 +2771,14 @@ const openDraftRecoveryCopyAsNew = async (params: {
   if (!Number.isInteger(params.expectedRevision) || params.expectedRevision < 1) return fail(err.badInput("Invalid draft revision"));
   try {
     const result = await sql.begin(async (db) => {
-      const access = await requireDraftAccess(params.context, params.mailboxId, params.draftId, "write", db);
-      if (!access.ok) return access;
-      const [source] = await db<{ state: string; revision: string | number; author_kind: string; author_id: string | null }[]>`
-        SELECT state, revision, author_kind, author_id FROM mail.drafts
+      // Schedule cancellation and command creation take this lock before the
+      // draft row. Preparation below must never request it in reverse order.
+      await db`SELECT id FROM mail.mailboxes WHERE id = ${params.mailboxId}::uuid FOR SHARE`;
+      const [source] = await db<{ state: string; revision: string | number }[]>`
+        SELECT state, revision FROM mail.drafts
         WHERE id = ${params.draftId}::uuid AND mailbox_id = ${params.mailboxId}::uuid AND origin = 'user' FOR UPDATE
       `;
       if (!source) return fail(err.notFound("Draft"));
-      if (source.author_kind !== actor.kind || source.author_id !== actorId(actor))
-        return fail(err.forbidden("Only the draft's author can open its refused input as a new draft"));
       const currentAccess = await requireDraftAccess(params.context, params.mailboxId, params.draftId, "write", db);
       if (!currentAccess.ok) return currentAccess;
       if (currentAccess.data.scope === "assigned") return fail(err.forbidden("New conversations require mailbox-wide write access"));
@@ -2783,8 +2787,10 @@ const openDraftRecoveryCopyAsNew = async (params: {
         WHERE recovery.id = ${params.recoveryCopyId}::uuid AND recovery.draft_id = ${params.draftId}::uuid FOR UPDATE
       `;
       if (!copy || !copy.refused_device_input) return fail(err.notFound("Refused-input recovery copy"));
+      if (copy.creator_kind !== actor.kind || copy.creator_id !== actorId(actor))
+        return fail(err.forbidden("Only the person who wrote this refused input can open it as a new draft"));
       if (copy.opened_draft_id) {
-        const [opened] = await db<DbDraft[]>`SELECT ${draftColumns()} FROM mail.drafts d
+        const [opened] = await db<DbDraft[]>`SELECT ${draftColumns(params.context)} FROM mail.drafts d
           WHERE d.id = ${copy.opened_draft_id}::uuid AND d.mailbox_id = ${params.mailboxId}::uuid AND d.origin = 'user'`;
         if (!opened) return conflict("The recovery draft is no longer in this mailbox");
         const allowed = await requireDraftAccess(params.context, opened.mailbox_id, opened.id, "read", db);
@@ -2898,7 +2904,7 @@ export const restoreDraftRecoveryCopy = async (params: {
         if (!signature.ok) return signature;
         // Read before shared admission can project new content, but retain this
         // version only once replacement input has actually been accepted.
-        const [previous] = await tx<DbDraft[]>`SELECT ${draftColumns()} FROM mail.drafts d WHERE d.id = ${draftId}::uuid`;
+        const [previous] = await tx<DbDraft[]>`SELECT ${draftColumns(params.context)} FROM mail.drafts d WHERE d.id = ${draftId}::uuid`;
         if (!previous) return fail(err.notFound("Draft"));
         let pendingPersistence = false;
         if (draft.edit_mode === "shared") {
@@ -2994,7 +3000,7 @@ export const restoreDraftRecoveryCopy = async (params: {
         }
         const [updated] =
           draft.edit_mode === "shared"
-            ? await tx<DbDraft[]>`SELECT ${draftColumns()} FROM mail.drafts d WHERE d.id = ${draftId}::uuid`
+            ? await tx<DbDraft[]>`SELECT ${draftColumns(params.context)} FROM mail.drafts d WHERE d.id = ${draftId}::uuid`
             : await tx<DbDraft[]>`
         UPDATE mail.drafts d
         SET
@@ -3015,7 +3021,7 @@ export const restoreDraftRecoveryCopy = async (params: {
           last_editor_id = ${actorId(actor)}::uuid,
           revision = revision + 1
         WHERE d.id = ${draftId}::uuid AND d.origin = 'user'
-        RETURNING ${draftColumns()}
+        RETURNING ${draftColumns(params.context)}
       `;
         if (!updated) return fail(err.internal("Draft recovery returned no row"));
         await tx`
@@ -3039,7 +3045,7 @@ export const restoreDraftRecoveryCopy = async (params: {
         });
         await queueDraftProjectionInTransaction({ db: tx, draftId: updated.id });
         const [refreshed] = await tx<DbDraft[]>`
-        SELECT ${draftColumns()}
+        SELECT ${draftColumns(params.context)}
         FROM mail.drafts d
         WHERE d.id = ${draftId}::uuid AND d.origin = 'user'
       `;
@@ -3106,7 +3112,7 @@ export const removeDraftAttachment = async (params: {
         SELECT removed_at FROM mail.draft_attachments WHERE id = ${attachmentId}::uuid AND draft_id = ${draftId}::uuid
       `;
       if (attachment?.removed_at && params.expectedRevision <= Number(draft.revision)) {
-        const [current] = await tx<DbDraft[]>`SELECT ${draftColumns()} FROM mail.drafts d WHERE d.id = ${draftId}::uuid`;
+        const [current] = await tx<DbDraft[]>`SELECT ${draftColumns(params.context)} FROM mail.drafts d WHERE d.id = ${draftId}::uuid`;
         return current ? ok(mapDraft(current)) : fail(err.notFound("Draft"));
       }
       if (Number(draft.revision) !== params.expectedRevision) return conflict("Draft changed before the attachment could be removed");
@@ -3125,7 +3131,7 @@ export const removeDraftAttachment = async (params: {
           last_editor_kind = ${actor.kind},
           last_editor_id = ${actorId(actor)}::uuid
         WHERE d.id = ${draftId}::uuid AND d.origin = 'user'
-        RETURNING ${draftColumns()}
+        RETURNING ${draftColumns(params.context)}
       `;
       if (!updated) return fail(err.internal("Draft attachment removal returned no draft"));
       await recordDraftDocumentRevision({ db: tx, context: params.context, mailboxId: params.mailboxId, draftId });
@@ -3230,7 +3236,7 @@ export const discardDraft = async (params: {
           AND d.origin = 'user'
           AND d.state = 'draft'
           AND d.revision = ${params.expectedRevision}
-        RETURNING ${draftColumns()}
+        RETURNING ${draftColumns(params.context)}
       `;
       if (!updated) {
         const [current] = await tx<{ revision: string | number; state: string }[]>`
@@ -3283,7 +3289,7 @@ export const inspectDraftQuarantine = async (params: {
   if (!allowed.ok) return allowed;
   return sql.begin(async (db) => {
     await lockDraftDocumentCoverage(db);
-    const [row] = await db<QuarantinedDraft[]>`SELECT ${draftColumns()}, d.doc_state, d.doc_cursor,
+    const [row] = await db<QuarantinedDraft[]>`SELECT ${draftColumns(params.context)}, d.doc_state, d.doc_cursor,
       d.doc_seq, d.doc_idle_through, d.doc_history_complete, d.doc_frozen_cursor,
       EXISTS(SELECT 1 FROM mail.commands WHERE mailbox_id = ${params.mailboxId}::uuid AND kind = 'send'
         AND target->>'draftId' = d.id::text AND state IN ('queued', 'executing', 'ambiguous')) AS send_pending
@@ -3335,7 +3341,7 @@ export const recoverQuarantinedDraft = async (params: {
       await lockDraftDocumentCoverage(db);
       const access = await requireMailboxPermission(params.context, params.mailboxId, "admin", db);
       if (!access.ok) return access;
-      const [row] = await db<QuarantinedDraft[]>`SELECT ${draftColumns()}, d.doc_state, d.doc_cursor,
+      const [row] = await db<QuarantinedDraft[]>`SELECT ${draftColumns(params.context)}, d.doc_state, d.doc_cursor,
         d.doc_seq, d.doc_idle_through, d.doc_history_complete, d.doc_frozen_cursor
         FROM mail.drafts d WHERE d.id = ${params.draftId}::uuid AND d.mailbox_id = ${params.mailboxId}::uuid
           AND d.origin = 'user' FOR UPDATE OF d`;
@@ -3348,7 +3354,7 @@ export const recoverQuarantinedDraft = async (params: {
       if (previous) {
         if (Number(previous.quarantine_revision) !== input.expectedRevision)
           return conflict("This recovery request already refers to a different source revision; inspect the draft again");
-        const [saved] = await db<DbDraft[]>`SELECT ${draftColumns()} FROM mail.drafts d
+        const [saved] = await db<DbDraft[]>`SELECT ${draftColumns(params.context)} FROM mail.drafts d
           WHERE d.id = ${previous.rest_draft_id ?? row.id}::uuid AND d.mailbox_id = ${params.mailboxId}::uuid`;
         return saved
           ? ok({
@@ -3520,7 +3526,7 @@ export const recoverQuarantinedDraft = async (params: {
       });
       await queueDraftProjectionInTransaction({ db, draftId: targetId });
       await enqueueMailInvalidation(db, { mailboxId: params.mailboxId, conversationId: row.conversation_id });
-      const [saved] = await db<DbDraft[]>`SELECT ${draftColumns()} FROM mail.drafts d WHERE d.id = ${targetId}::uuid`;
+      const [saved] = await db<DbDraft[]>`SELECT ${draftColumns(params.context)} FROM mail.drafts d WHERE d.id = ${targetId}::uuid`;
       if (!saved) throw new Error("Recovered draft is missing");
       return ok({
         outcome: proof ? ("original_repaired" as const) : ("recovery_copy" as const),
@@ -3623,7 +3629,7 @@ export const recoverDraftDocumentRest = async (params: {
         `;
       };
       const answer = async (status: "kept" | "recovered", draftId: string): Promise<Result<RestOutcome>> => {
-        const [draft] = await db<DbDraft[]>`SELECT ${draftColumns()} FROM mail.drafts d WHERE d.id = ${draftId}::uuid`;
+        const [draft] = await db<DbDraft[]>`SELECT ${draftColumns(params.context)} FROM mail.drafts d WHERE d.id = ${draftId}::uuid`;
         if (!draft) throw new Error("Recovery draft was not retained");
         return ok({ status, draft: mapDraft(draft), durableSourceState: params.state });
       };
@@ -3645,7 +3651,7 @@ export const recoverDraftDocumentRest = async (params: {
         if (!access.ok) return access;
         // only a draft that is still in this mailbox answers the retry; one moved elsewhere since is not shown here
         const [draft] = await db<DbDraft[]>`
-          SELECT ${draftColumns()} FROM mail.drafts d WHERE d.id = ${target}::uuid AND d.mailbox_id = ${params.mailboxId}::uuid
+          SELECT ${draftColumns(params.context)} FROM mail.drafts d WHERE d.id = ${target}::uuid AND d.mailbox_id = ${params.mailboxId}::uuid
         `;
         return draft
           ? ok({
