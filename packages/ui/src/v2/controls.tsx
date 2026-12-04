@@ -318,6 +318,12 @@ type InputBase = {
   type?: "text" | "email" | "number" | "search" | "tel" | "url" | "password";
   /** An amount at the end of the field, with tabular figures; pair with `end` for its unit. */
   align?: "end";
+  /**
+   * `large`: the one amount a dialog or form is for, such as the sum of a payment: its value in 24 px figures in a field
+   * of 48 px, its `end` (a unit such as "€") quiet beside it. Pair with `align="end"`. One per dialog; every other
+   * field keeps its size. A field of several lines ignores it.
+   */
+  size?: "large";
   /** A Tabler icon before the text, such as `search`. */
   icon?: string;
   /** A text of several lines: it shows `rows` lines at least and grows with its words up to ten lines, then scrolls. */
@@ -562,6 +568,7 @@ export const Input = (incoming: InputProps) => {
       data-disabled={props.disabled ? "" : undefined}
       data-multiline={props.multiline ? "" : undefined}
       data-align={props.align}
+      data-size={props.multiline ? undefined : props.size}
       data-search={props.type === "search" ? "" : undefined}
       style={props.multiline && props.rows !== undefined ? custom({ "--k2-rows": String(props.rows) }) : undefined}
     >
