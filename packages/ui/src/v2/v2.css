@@ -5991,6 +5991,21 @@
   text-align: end;
   font-variant-numeric: tabular-nums;
 }
+/* Input amount: the one amount of a dialog, such as the sum of a payment. Its value in 24 px figures in a field
+   of 48 px, at every width (also on the phone, where fields are 44 px and their values 16 px); its unit at the end
+   quiet in the lead's 18/24 beside it, a button there keeps its own size. */
+.k2-ui .k2-input[data-amount] {
+  --k2-h-control: 48px;
+  height: var(--k2-h-control);
+}
+.k2-ui .k2-input[data-amount] > input {
+  font: 500 24px/32px var(--k2-font);
+  font-variant-numeric: tabular-nums;
+}
+.k2-ui .k2-input[data-amount] > .k2-input-end {
+  font: var(--k2-t-lead);
+  font-weight: 400;
+}
 /* A text of several lines shows `rows` lines at least (3: 80 px) and grows with its text up to ten lines, then it
    scrolls. The browser sizes it to its text (`field-sizing`); where it cannot, Input sets its height as you type. */
 .k2-ui .k2-input[data-multiline] {
