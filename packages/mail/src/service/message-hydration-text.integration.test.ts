@@ -7,6 +7,7 @@ import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
 import { createBlobReadable } from "./message-blobs";
 import { hydrateMessageFromSource } from "./message-hydration";
+import { SEARCH_CHUNK_CHARACTERS, splitSearchText } from "./search-chunks";
 
 const suite = suiteFor("database", "nats", "valkey");
 
@@ -89,6 +90,75 @@ suite("Mail hydration of text Postgres cannot store", () => {
     for await (const chunk of createBlobReadable(blobId)) chunks.push(Buffer.from(chunk as Uint8Array));
     return Buffer.concat(chunks);
   };
+
+  const plainSource = (body: string) =>
+    Buffer.from(
+      [
+        "From: sender@example.test",
+        "To: owner@example.test",
+        "Content-Type: text/plain; charset=utf-8",
+        "Content-Transfer-Encoding: 8bit",
+        "",
+        body,
+      ].join("\r\n"),
+    );
+
+  test("a surrogate pair at a search chunk boundary hydrates and remains searchable", async () => {
+    const messageId = await pendingMessage("astral-search-boundary");
+    const body = "a".repeat(65_535) + "😀 astralneedle";
+    expect(await hydrateMessageFromSource({ messageId, source: Readable.from([plainSource(body)]) })).toMatchObject({ status: "hydrated" });
+    const [stored] = await sql`SELECT hydration_status, plain_text FROM mail.message_contents WHERE id = ${messageId}::uuid`;
+    expect(stored).toMatchObject({ hydration_status: "complete", plain_text: body });
+    expect(
+      await sql`SELECT id FROM mail.message_search_chunks WHERE message_id = ${messageId}::uuid
+      AND search_document @@ plainto_tsquery('simple', 'astralneedle')`,
+    ).not.toHaveLength(0);
+  });
+
+  test("control-heavy text writes search chunks in bounded batches in the body transaction", async () => {
+    const messageId = await pendingMessage("bounded-search-writes");
+    const body = "\u0001".repeat(32 * SEARCH_CHUNK_CHARACTERS) + " boundedneedle";
+    const source = plainSource(body);
+    await sql`UPDATE mail.message_contents SET size_bytes = ${source.length}, mime_structure = ${{ type: "text/plain" }}::jsonb
+      WHERE id = ${messageId}::uuid`;
+    const meter = await meterSql();
+    try {
+      const statements = await meter.during(async () => {
+        expect(await hydrateMessageFromSource({ messageId, source: Readable.from([source]) })).toMatchObject({ status: "hydrated" });
+      });
+      const chunks = splitSearchText(body);
+      // Sixteen 64 Ki-character chunks per text[] statement, without JSON's control-character expansion.
+      expect(statements.filter((statement) => statement.startsWith("INSERT INTO mail.message_search_chunks"))).toHaveLength(
+        Math.ceil(chunks.length / 16) - 1,
+      );
+      expect(statements, "complete 2 MiB control-text hydration, including two extra search writes").toHaveLength(38);
+      const stored = await sql<
+        { position: number }[]
+      >`SELECT position FROM mail.message_search_chunks WHERE message_id = ${messageId}::uuid ORDER BY position`;
+      expect(stored.map((row) => row.position)).toEqual(chunks.map((_, index) => index));
+      expect(
+        await sql`SELECT id FROM mail.message_search_chunks WHERE message_id = ${messageId}::uuid
+        AND search_document @@ plainto_tsquery('simple', 'boundedneedle')`,
+      ).toHaveLength(1);
+      console.info("BOUNDED_SEARCH_STATEMENTS", statements.length, chunks.length);
+      const projection = () => sql`SELECT id, position, search_document FROM mail.message_search_chunks
+        WHERE message_id = ${messageId}::uuid ORDER BY position`;
+      const before = await projection();
+      // The first batch succeeds; rejecting a later one must roll back the preceding
+      // delete and insert too, keeping the previous complete search projection intact.
+      await sql`ALTER TABLE mail.message_search_chunks ADD CONSTRAINT search_batch_failure
+        CHECK (source_kind <> 'body' OR position < 16) NOT VALID`;
+      try {
+        await sql`UPDATE mail.message_contents SET hydration_status = 'headers' WHERE id = ${messageId}::uuid`;
+        await expect(hydrateMessageFromSource({ messageId, source: Readable.from([source]) })).rejects.toMatchObject({ errno: "23514" });
+        expect(await projection()).toEqual(before);
+      } finally {
+        await sql`ALTER TABLE mail.message_search_chunks DROP CONSTRAINT search_batch_failure`;
+      }
+    } finally {
+      await meter.close();
+    }
+  });
 
   test.each([0, 8])("body projection replaces %s attachments and many search chunks/images together", async (count) => {
     const messageId = await pendingMessage(`projection-sql-${count}`);

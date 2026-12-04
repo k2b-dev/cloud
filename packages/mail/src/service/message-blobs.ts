@@ -112,8 +112,9 @@ const storeSingleChunk = async (bytes: Buffer, contentHash: string): Promise<Sto
       INSERT INTO mail.message_part_blobs (id, content_hash, byte_length, chunk_size, chunk_count, complete, completed_at)
       VALUES (${id}::uuid, ${contentHash}, ${bytes.length}, ${DEFAULT_CHUNK_SIZE}, ${chunkCount}, true, now())
       -- The no-op update returns the existing blob even if another writer committed it after this
-      -- statement's snapshot. Its row lock also excludes orphan cleanup until the chunks commit.
-      ON CONFLICT (content_hash) DO UPDATE SET content_hash = EXCLUDED.content_hash
+      -- statement's snapshot. Updating a non-key column remains compatible with FK KEY SHARE.
+      -- This does not protect an unreferenced blob after this statement or from an already-running cleanup.
+      ON CONFLICT (content_hash) DO UPDATE SET chunk_size = message_part_blobs.chunk_size
       RETURNING id, byte_length, chunk_size, chunk_count
     ), chunk AS (
       INSERT INTO mail.message_part_chunks (blob_id, position, bytes)

@@ -2,7 +2,8 @@ import { afterEach, expect, test } from "bun:test";
 import { Readable } from "node:stream";
 import { sql } from "@k2b/cloud";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { initializeTestPlatform, suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../../scripts/fixtures/test-short-id";
 import { createBlobReadable, storeReadableBlob } from "./message-blobs";
 
 const chunkSize = 1024 * 1024;
@@ -13,7 +14,7 @@ suiteFor("database", "nats")("Mail blob streaming", () => {
     for (const id of blobs.splice(0)) await sql`DELETE FROM mail.message_part_blobs WHERE id = ${id}::uuid`;
   });
 
-  for (const size of [0, chunkSize, 2 * chunkSize + 37]) {
+  for (const size of [0, chunkSize, 2 * chunkSize, 2 * chunkSize + 37]) {
     test(`preserves hash, byte length and chunk boundaries for ${size} bytes`, async () => {
       const bytes = Buffer.alloc(size);
       for (let i = 0; i < size; i++) bytes[i] = (i + Math.floor(i / chunkSize)) % 251;
@@ -77,6 +78,40 @@ suiteFor("database", "nats")("Mail blob streaming", () => {
     const chunks = await sql<{ bytes: Uint8Array }[]>`SELECT bytes FROM mail.message_part_chunks WHERE blob_id = ${ids[0]}::uuid`;
     expect(chunks).toHaveLength(1);
     expect(Buffer.from(chunks[0]!.bytes)).toEqual(bytes);
+  });
+
+  test("deduplication stays compatible with an open foreign-key KEY SHARE lock", async () => {
+    const bytes = Buffer.from(`foreign-key-${crypto.randomUUID()}`);
+    const blob = await storeReadableBlob(Readable.from([bytes]));
+    blobs.push(blob.id);
+    const originalUrl = process.env.DATABASE_URL!;
+    const limitedUrl = new URL(originalUrl);
+    limitedUrl.searchParams.set("lock_timeout", "250ms");
+    process.env.DATABASE_URL = limitedUrl.href;
+    try {
+      await initializeTestPlatform();
+      const [limit] = await sql`SHOW lock_timeout`;
+      expect(limit?.lock_timeout).toBe("250ms");
+      const mailboxId = crypto.randomUUID();
+      await sql`INSERT INTO mail.mailboxes (id, short_id, name) VALUES (${mailboxId}::uuid, ${testShortId()}, 'Blob lock test')`;
+      const reference = await sql.reserve();
+      try {
+        await reference`BEGIN`;
+        // The FK holds KEY SHARE on the blob until rollback. The second connection must
+        // deduplicate while this transaction is still open, without an exclusive tuple lock.
+        await reference`INSERT INTO mail.message_contents
+          (short_id, mailbox_id, internal_date, size_bytes, content_hash, source_blob_id)
+          VALUES (${testShortId()}, ${mailboxId}::uuid, '2026-12-04T00:00:00Z', ${bytes.length}, ${blob.contentHash}, ${blob.id}::uuid)`;
+        expect(await storeReadableBlob(Readable.from([bytes]))).toEqual(blob);
+      } finally {
+        await reference`ROLLBACK`;
+        reference.release();
+        await sql`DELETE FROM mail.mailboxes WHERE id = ${mailboxId}::uuid`;
+      }
+    } finally {
+      process.env.DATABASE_URL = originalUrl;
+      await initializeTestPlatform();
+    }
   });
 
   test("one-chunk storage reuses an existing blob's smaller chunk layout", async () => {

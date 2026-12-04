@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { sql } from "@k2b/cloud";
-import { logger } from "@k2b/cloud/services";
+import { logger, toPgTextArray } from "@k2b/cloud/services";
 import { toPgUuidArray } from "@k2b/cloud/services/postgres";
 import type { Headers } from "@zone-eu/mailsplit";
 import type { TransactionSQL } from "bun";
@@ -25,7 +25,7 @@ import { parseMessageReceiptSource, recordMessageReceipt } from "./message-recei
 import { assessMessageSourceSize } from "./message-source-size";
 import { deriveMessageText, MAX_HYDRATION_HTML_LENGTH } from "./message-text-projection";
 import { estimateHydrationWorkingSet, withProcessingMemory } from "./processing-memory-budget";
-import { splitSearchText } from "./search-chunks";
+import { SEARCH_CHUNK_CHARACTERS, splitSearchText } from "./search-chunks";
 import { messageLinkDomains } from "./security-evidence";
 
 type HydratedPart = {
@@ -44,6 +44,11 @@ const log = logger("mail:hydration");
 
 // Hydration stops retrying at this attempt count; a permanent failure jumps to it.
 const MAX_HYDRATION_ATTEMPTS = 5;
+
+// Match the existing 1 MiB blob buffer in UTF-16 code units. A text[] batch uses at most
+// 3 MiB UTF-8 (+ quotes/separators); JSON would expand control characters sixfold.
+// Each additional batch stays inside the same body transaction, before it becomes complete.
+const SEARCH_WRITE_BATCH_CHUNKS = (1024 * 1024) / SEARCH_CHUNK_CHARACTERS;
 
 /**
  * The code of a JMAP body download that its own lease or job stopped. Hydration restores the claim
@@ -1023,6 +1028,7 @@ export const hydrateMessageFromSource = async (params: {
             canonicalMessageId = duplicate.canonicalMessageId;
             if (canonicalMessageId) return;
             const replaceProjection = async (db: typeof sql): Promise<void> => {
+              const searchChunks = splitSearchText(plainText);
               const incoming = parts.map((part) => ({
                 id: randomUUID(),
                 part_path: part.partPath,
@@ -1070,7 +1076,7 @@ export const hydrateMessageFromSource = async (params: {
                   INSERT INTO mail.message_search_chunks (message_id, mailbox_id, position, search_document)
                   SELECT ${params.messageId}::uuid, ${claimed.mailbox_id}::uuid, chunk.ordinality - 1,
                     to_tsvector('simple'::regconfig, chunk.text)
-                  FROM jsonb_array_elements_text(${splitSearchText(plainText)}::jsonb) WITH ORDINALITY AS chunk(text, ordinality)
+                  FROM unnest(${toPgTextArray(searchChunks.slice(0, SEARCH_WRITE_BATCH_CHUNKS))}::text[]) WITH ORDINALITY AS chunk(text, ordinality)
                   CROSS JOIN (SELECT count(*) FROM removed_search) removed
                 ), removed_images AS (
                   DELETE FROM mail.message_remote_images WHERE message_id = ${params.messageId}::uuid RETURNING id
@@ -1081,6 +1087,15 @@ export const hydrateMessageFromSource = async (params: {
                   AS image(id uuid, position integer, "sourceUrl" text, "sourceHost" text)
                 CROSS JOIN (SELECT count(*) FROM removed_images) removed
               `;
+              for (let offset = SEARCH_WRITE_BATCH_CHUNKS; offset < searchChunks.length; offset += SEARCH_WRITE_BATCH_CHUNKS) {
+                await db`
+                  INSERT INTO mail.message_search_chunks (message_id, mailbox_id, position, search_document)
+                  SELECT ${params.messageId}::uuid, ${claimed.mailbox_id}::uuid, ${offset} + chunk.ordinality - 1,
+                    to_tsvector('simple'::regconfig, chunk.text)
+                  FROM unnest(${toPgTextArray(searchChunks.slice(offset, offset + SEARCH_WRITE_BATCH_CHUNKS))}::text[])
+                    WITH ORDINALITY AS chunk(text, ordinality)
+                `;
+              }
             };
             if (parts.some((part) => part.attachment)) {
               await withShortIdRetry(["attachment"], () => tx.savepoint(replaceProjection));
