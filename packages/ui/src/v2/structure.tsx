@@ -10,7 +10,7 @@ import { SectionLevel } from "./section-level";
 import type { Action, TwoActions } from "./types";
 
 // An action of a head is the same `Action` as anywhere: `ActionButton` gives it its menu (`items`), its progress
-// (`busy`) and its words as the hint, which stay its name where the phone shows only its symbol. Keyed by its words, as
+// (`busy`) and, with a symbol, its words as the hint. Keyed by its words, as
 // `Notice`'s deeds: rebuilt action data (busy, then done) keeps the button and its focus.
 const HeadActions = (props: { actions?: TwoActions }) => (
   <For each={(props.actions ?? []).map((action) => action.label)}>
@@ -19,7 +19,8 @@ const HeadActions = (props: { actions?: TwoActions }) => (
         (previous) => props.actions?.[index()] ?? previous,
         untrack(() => props.actions![index()]!),
       );
-      return <ActionButton action={action()} variant="text" titled />;
+      // on the phone the head keeps only the symbol: the words stay the button's name and hint
+      return <ActionButton action={action()} variant="text" titled={!!action().icon} />;
     }}
   </For>
 );
