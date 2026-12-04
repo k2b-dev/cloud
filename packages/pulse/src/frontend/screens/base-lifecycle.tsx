@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { useLocale } from "@k2b/ui";
 import { Button, Dialog, Field, Inline, Input, Row, Text, useToast } from "@k2b/ui/v2";
 import { createSignal, onCleanup } from "solid-js";
@@ -168,7 +169,7 @@ export function NewBaseDialog(props: { open: boolean; onOpenChange: (open: boole
           placeholder="Operations"
           onInput={setName}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.isComposing) void create(event);
+            if (event.key === "Enter" && !isComposingKey(event)) void create(event);
           }}
         />
       </Field>

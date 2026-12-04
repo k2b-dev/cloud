@@ -543,6 +543,11 @@ field `v2_base`. Each input names the table and, where needed, the record:
   require an idempotency key. An update names the revision it changes.
 - `v2.record.finalize` always asks and cannot be undone. It accepts optional
   `values` and `expectNumber`.
+- `v2.file.upload` takes `table`, `field` and a `file` FileRef in Code. It
+  requires Write and an idempotency key. The completed result contains
+  `file.ref`; pass that reference to a record create, update or finalization
+  for the same table and file field. Uploading alone does not change a record.
+  The installation's `grids.max_file_size_mb` applies.
 
 Writes return the record's ID, revision and state; read the record for its
 values. Refusals keep the API's codes, such as `RECORD_CHANGED`,

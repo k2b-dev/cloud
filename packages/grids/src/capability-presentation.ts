@@ -315,6 +315,15 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
             values: "Feldwerte nach Feldnamen; nur die genannten Felder ändern sich. Die Regeln der Tabelle prüfen sie.",
           },
         },
+        "v2.file.upload": {
+          title: "Datei in eine Grids-v2-Base hochladen",
+          description:
+            "Eine FileRef für das Dateifeld einer Tabelle hochladen. Gibt eine Dateireferenz zum Anlegen, Ändern oder Finalisieren eines Datensatzes zurück; ändert selbst keinen Datensatz. Braucht Schreibrecht. Bei unterbrochener Antwort denselben Idempotenzschlüssel verwenden und den Stream-Status prüfen. Die Dateigröße der Installation gilt.",
+          input: {
+            table: "Name der Tabelle in der Base, wie ihre Adresse ihn hat.",
+            field: "Name des Dateifelds in dieser Tabelle.",
+          },
+        },
         "v2.record.finalize": {
           title: "Grids-v2-Datensatz finalisieren",
           description:

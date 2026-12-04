@@ -5,6 +5,8 @@
  * pure read-only browser. Context menus render through the platform
  * ContextMenu. Minimal look: text rows, bevel on selection, no hover motion.
  */
+
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import ContextMenu from "../actions/ContextMenu";
 import Dropdown, { type DropdownItem } from "../actions/Dropdown";
@@ -363,7 +365,7 @@ export default function FileTree(props: FileTreeProps) {
                     onInput={(event) => setRenameDraft(event.currentTarget.value)}
                     onKeyDown={(event) => {
                       event.stopPropagation();
-                      if (event.key === "Enter") void commitRename(node, event.currentTarget.value);
+                      if (event.key === "Enter" && !isComposingKey(event)) void commitRename(node, event.currentTarget.value);
                       if (event.key === "Escape") cancelRename(node);
                     }}
                     onBlur={(event) => void commitRename(node, event.currentTarget.value)}

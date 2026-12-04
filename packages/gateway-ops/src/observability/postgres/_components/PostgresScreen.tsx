@@ -1,4 +1,5 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { useLocale } from "@k2b/ui";
 import { Bar, Button, Chip, FilterBar, Input, ListOrder, type NavProps, Notice, Pane, Section, StatusRow, Table, Text } from "@k2b/ui/v2";
 import { createMemo, For, Show } from "solid-js";
@@ -84,7 +85,7 @@ export default function PostgresScreen(props: PostgresScreenProps) {
                 placeholder={t().searchTables}
                 value={props.state.search ?? ""}
                 onKeyDown={(event) => {
-                  if (event.isComposing) return;
+                  if (isComposingKey(event)) return;
                   const input = event.currentTarget as HTMLInputElement;
                   if (event.key === "Enter") search(input.value);
                   if (event.key === "Escape" && input.value) search("");

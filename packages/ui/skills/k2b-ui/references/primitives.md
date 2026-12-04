@@ -364,7 +364,9 @@ The head of a page whose question is a number ("311 Serverfehler",
 them, `status`), `figures`
 (up to three `{ label, value, unit?, status?, link?, wide? }` at the end,
 24 px each side of a line; `wide` leaves in a pane under 1180 px; in a
-pane under 600 px the rest share equal columns under the main figure). Only where the figure answers
+pane under 600 px the rest share equal columns under the main figure; a
+value too long for its column breaks between its words, the state's dot
+before the first). Only where the figure answers
 the page's question, once per screen, at the top; never decoration.
 `href` and `onNavigate` on `Figures` or a side figure make the number a quiet
 “›” target. A side figure with `status` stays plain. A number's `href` takes
@@ -1138,8 +1140,8 @@ screens. Compact buttons keep 28 px.
   `rows` lines at least, 3 by default, or the lines of its value from the
   server's page on, and grows with its words up to ten lines, then scrolls), `min`, `max`, `onInput`; `label` when it stands without a `Field` (a search).
   `onKeyDown` (Enter to search, Escape to clear; while
-  `event.isComposing`, Enter belongs to the input method and must not
-  search), `ref` (the text field, to focus it), `end` (a symbol or a ghost
+  `isComposingKey(event)` from `@k2b/stdlib/browser` is true, Enter
+  belongs to the input method and must not search), `ref` (the text field, to focus it), `end` (a symbol or a ghost
   icon button, such as the filter of a search), `disabled` (a grey well
   that takes no input; the browser leaves it out of a sent form).
   `align="end"` puts an amount at the end with tabular figures; `end="€"` adds a quiet unit without changing ordinary inputs.

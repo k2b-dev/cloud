@@ -1712,15 +1712,22 @@
 .k2-ui .k2-figure > dd > b {
   font: var(--k2-t-lead);
 }
-/* a figure with a state: its value in the state's ink after its dot; the words carry the meaning */
+/* a figure with a state: its value in the state's ink after its dot; the words carry the meaning. The dot stands in a
+   room of its own before the first word (8 px and 6 px), in the middle of the first line, so a value that breaks
+   between its words in a narrow column keeps it before its first word; the next line starts at the column's edge and
+   has the whole width for its word (#5551) */
+.k2-ui .k2-figure > dd[data-status] > b {
+  position: relative;
+  text-indent: 14px;
+}
 .k2-ui .k2-figure > dd[data-status] > b::before {
   content: "";
-  display: inline-block;
+  position: absolute;
+  inset-inline-start: 0;
+  top: 8px;
   width: 8px;
   height: 8px;
-  margin-inline-end: 6px;
   border-radius: var(--k2-r-round);
-  vertical-align: middle;
   background: var(--k2-state-dot);
 }
 .k2-ui .k2-figure > dd[data-status="ok"] {
@@ -1801,6 +1808,10 @@
     flex-wrap: wrap;
     column-gap: 6px;
     row-gap: 0;
+  }
+  /* a value too long for its column breaks between its words, never inside one (#5551) */
+  .k2-ui .k2-figure > dd > b {
+    white-space: normal;
   }
 }
 
