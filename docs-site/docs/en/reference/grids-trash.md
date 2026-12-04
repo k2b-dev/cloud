@@ -148,10 +148,11 @@ returns 404; an insufficient grant on a visible entry returns 403.
 
 Removal from trash requires the internal purge guard, current Manage access,
 the expected revision or deletion UUID and a currently deleted object. An
-active object cannot be purged. The guard checks base and record holds and
-the applicable retention policy; no retention duration is invented here.
-Holds return `PURGE_HELD` (409), unmet retention returns `RETENTION_ACTIVE`
-(409), and an absent or unavailable guard returns
+active object cannot be purged. The record guard checks active base and
+matching-table holds and the table retention policy. Holds return
+`PURGE_HELD` (409), a missing or disabled policy returns
+`RETENTION_POLICY_REQUIRED` (409), and a period that has not ended returns
+`RETENTION_PENDING` (409). A failed guard evaluation returns
 `PURGE_GUARD_UNAVAILABLE` (503). Refusal before accepting an intent leaves
 the trash entry intact. A later storage or completion failure leaves the
 intent retryable; rsql may already have removed the snapshot.
@@ -176,23 +177,26 @@ snapshot. An unavailable guard preserves it. If an earlier rsql commit already
 removed the snapshot, retry only records completion; no further content is
 removed. Completed retries return success in the same generation.
 
-The retention module binds `installPurgeGuard` from `v2/trash-contracts.ts`
-during startup. Its `PurgeGuard` receives a base target with `kind: "base"`,
-`baseId` and the paginated `contents` reader, or a record target
+At startup, Grids binds the record-retention decision through
+`installRecordPurgeGuard` and the schema Hold decision through
+`installSchemaHoldGuard`, both from `v2/trash-contracts.ts`. The record target is
 `{ kind: "record", baseId, table, tableId, recordId, revision, deletion }`.
-It also receives `{ tx, caller? }`, and
-returns `Promise<Result<void, ServiceError>>`. Base operations distinguish
+The decision also receives `{ tx, caller? }` and returns
+`Promise<Result<void, ServiceError>>`. A record's `tableId` is its engine
+incarnation UUID, not the route name.
+
+The separate `PurgeGuard` contract receives a base target with `kind: "base"`,
+`baseId` and the paginated `contents` reader. Base operations distinguish
 `backup_restore` and `backup_cleanup`; an omitted operation means purge.
 Base purge also carries the checked deletion stamp. All base operations
 provide the paginated contents inventory described in
-[table incarnations](./grids-table-incarnations.md). A record's `tableId` is
-its engine incarnation UUID, not the route name. The guard consumes inventory
-readers while the same transaction holds the lock; incomplete provenance
-cannot authorize destruction.
-Background cleanup has no request caller and an installed guard still checks
-holds. A missing caller never bypasses an installed guard. When the retention
-module has not installed a guard, backup restoration and cleanup remain
-available; base and record purge remain refused.
+[table incarnations](./grids-table-incarnations.md). Background cleanup has
+no request caller. Base purge returns `PURGE_GUARD_UNAVAILABLE` (503) when
+its authorization check cannot approve the removal.
+
+Backup restore checks active preservation holds under the base-row lock.
+Any active hold returns `PURGE_HELD` (409). With no active hold, restoration
+continues through its version and backup checks.
 
 Schema changes that remove tables, fields or list columns, or convert stored
 field values, require an effective guard before taking a backup or
@@ -201,16 +205,15 @@ changing data. Their target is
 `fields: null` means the whole table; a list field covers its columns.
 Identities come from the engine catalog in one bounded query under the same
 base-row lock. Label edits and additions do not need this content-removal
-check. An absent or unavailable guard refuses destructive schema changes
+check. A failed guard evaluation refuses destructive schema changes
 with `PURGE_GUARD_UNAVAILABLE` (503), leaving the schema, records and backups
 unchanged. The production `installSchemaHoldGuard` binding checks active base
 Holds and every affected table incarnation; a Hold returns `PURGE_HELD` (409).
-It is independent of the overall purge guard and does not change backup
-restore or cleanup behavior.
 Schema changes do not authorize erasing retained audit images or backups.
 
-It uses that transaction rather than opening a second connection. Hold
-mutations lock `grids.v2_bases` first and reject non-null `purge_started_at`.
+The schema decision uses that transaction rather than opening a second
+connection. Hold mutations lock `grids.v2_bases` first and reject non-null
+`purge_started_at`.
 An initial purge checks the guard; a retry of the same committed base-purge
 intent continues the removal. Restore returns `BASE_PURGING` (409) once that
 intent exists. After base removal completes, another base purge returns 404.
@@ -224,11 +227,8 @@ durable change delivery. A purge never releases a record ID for reuse. Exports
 include trash; importing a snapshot must preserve its deleted state. Removing
 one trash entry does not also erase old audit images or existing backups.
 History remains readable with ordinary Read access and retains previous
-values after removal from trash. Those values and their referenced
-attachments are erased only by the retention mechanism after the configured
-period, hold checks and administrator confirmation; expiration alone erases
-nothing. Audit-image erasure is a separate, still open retention slice.
-Audit metadata remains.
+values and their referenced attachments after removal from trash.
+Expiration alone erases nothing. Audit metadata remains.
 
 History keeps its existing `op` and adds `action: "trash" | "restore" |
 "purge"` for these transitions. A trash marker carries only `id`, `revision`
