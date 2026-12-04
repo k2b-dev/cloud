@@ -2,7 +2,7 @@ import { render } from "solid-js/web";
 import { LocaleProvider } from "../src/intl/locale";
 import { Bar, Button, Kbd, Pane, Text, Workspace } from "../src/v2";
 
-// A head whose actions fold into "…" in a narrow column: "Suchen" carries its shortcut as keycaps (`Kbd`), which hold
+// A head whose actions fold into "…" in a narrow column, the last first: "Suchen", last, carries its shortcut as keycaps (`Kbd`), which hold
 // both keyboards. Every action writes its name to `window.__deeds`.
 
 declare global {
@@ -31,13 +31,13 @@ render(
             }
             end={
               <>
-                <Button icon="search" onClick={deed("Suchen")}>
-                  Suchen <Kbd keys="mod+k" />
-                </Button>
                 <Button icon="share" label="Teilen" onClick={deed("Teilen")} />
                 <Button icon="printer" label="Drucken" onClick={deed("Drucken")} />
                 <Button icon="download" onClick={deed("Exportieren")}>
                   Exportieren
+                </Button>
+                <Button icon="search" onClick={deed("Suchen")}>
+                  Suchen <Kbd keys="mod+k" />
                 </Button>
               </>
             }

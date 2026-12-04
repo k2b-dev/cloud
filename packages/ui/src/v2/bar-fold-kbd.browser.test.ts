@@ -7,7 +7,7 @@ import type {} from "../../test/v2-bar-fold-kbd.client";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import { describeV2Page } from "./testing";
 
-// A button with keycaps (`Kbd`) in a head, wide and then folded into its "…": the entry is named by the button's words alone, and its
+// A button with keycaps (`Kbd`) at the end of a head, wide and then folded into its "…": the entry is named by the button's words alone, and its
 // shortcut stands at its end as the keycaps of the page's keyboard, heard once. The keycaps hold both keyboards, so
 // words taken from all of the button's text would carry both keyboards' names and caps into the menu.
 
