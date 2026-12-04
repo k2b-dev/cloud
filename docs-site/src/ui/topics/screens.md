@@ -38,6 +38,10 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 
 <Example recipe="table" height="440" default="Rows" />
 
+## Table with a row that unfolds
+
+<Example recipe="table-expand" height="560" default="Open" />
+
 ## Table people filter
 
 <Example recipe="filtered-table" height="520" default="Filtered" />
@@ -70,6 +74,10 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 
 <Example recipe="form" height="640" default="Conflict" />
 
+## Form whose main action stands in the head
+
+<Example recipe="form-head-action" height="640" />
+
 ## Form beside a list
 
 <Example recipe="form-detail" height="640" default="Filled" />
@@ -77,6 +85,10 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 ## Rows of several fields
 
 <Example recipe="row-box" height="480" default="Positions" />
+
+## A form in a dialog
+
+<Example recipe="dialog-form" height="560" default="Folder" />
 
 ## Settings with more than text
 

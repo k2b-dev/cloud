@@ -188,7 +188,8 @@ export const watchHeadScroll = (pane: HTMLElement): (() => void) => {
       if (!waiting) handOn();
       // room for two deeds and "…" at the way back's end; the app marks more `wideOnly` and keeps them in its "…"
       if (DEV && back && lineEnd) {
-        const shown = deeds(lineEnd).filter((deed) => deed.checkVisibility()).length;
+        // a pager's steps have a room of their own there (v2.css)
+        const shown = deeds(lineEnd).filter((deed) => deed.checkVisibility() && !deed.closest(".k2-pager")).length;
         if (shown > 3)
           console.warn(
             `Pane headScrolls: ${shown} deeds at the way back's end on the phone, room for two and "…". Mark the others \`wideOnly\` and keep them in the "…".`,

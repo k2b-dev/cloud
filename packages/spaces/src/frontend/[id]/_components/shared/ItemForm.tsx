@@ -1,4 +1,5 @@
 import { dates } from "@k2b/stdlib";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import { MarkdownEditor, useLocale } from "@k2b/ui";
 import {
@@ -737,7 +738,7 @@ export default function ItemForm(props: ItemFormProps) {
             setError("");
           }}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.isComposing) void handleSubmit(new Event("submit"));
+            if (event.key === "Enter" && !isComposingKey(event)) void handleSubmit(new Event("submit"));
           }}
         />
       </Field>

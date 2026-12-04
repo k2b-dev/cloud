@@ -1,5 +1,6 @@
 import { importOnDemand } from "@k2b/cloud/browser/reload";
 import { type DateContext, dates } from "@k2b/stdlib";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { announce, Button, Dropdown, type DropdownItem, Placeholder, prompts, TextInput, toast, useLocale } from "@k2b/ui";
 import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { apiClient } from "../../api/client";
@@ -124,6 +125,7 @@ export default function MailReplyBox(props: {
   currentUserEmail: string | null;
   dateConfig: DateContext;
   canAdmin: boolean;
+  canCreateMessage?: boolean;
   mailboxRecipientSuggestions: boolean;
   calendarIntegrationAvailable: boolean;
   liveDictation: boolean;
@@ -951,7 +953,7 @@ export default function MailReplyBox(props: {
   // Mod+Enter in the note saves the note. It never reaches a send: the draft is inert, and its Send refuses while
   // suspended.
   const noteKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
+    if (event.key !== "Enter" || isComposingKey(event)) return;
     if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
     event.preventDefault();
     event.stopPropagation();
@@ -1059,6 +1061,7 @@ export default function MailReplyBox(props: {
               dateConfig={props.dateConfig}
               canShareAttachments={props.canAdmin}
               canManageMailbox={props.canAdmin}
+              canCreateMessage={props.canCreateMessage}
               currentUserEmail={props.currentUserEmail}
               calendarIntegrationAvailable={props.calendarIntegrationAvailable}
               liveDictation={props.liveDictation}

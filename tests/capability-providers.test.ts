@@ -158,6 +158,7 @@ describe("Capability v2 provider conformance", () => {
       "grids.record.create",
       "grids.record.finalize",
       "grids.record.upsert-external",
+      "grids.v2.file.upload",
       "grids.v2.record.create",
       "grids.v2.record.finalize",
       "grids.v2.record.update",

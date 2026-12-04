@@ -171,7 +171,7 @@ describe("a Space on v2", () => {
 
   // Approved mockup v6 (frame "list"): ONE head – views, filter, count, order, grouping, people, search, menu and New task
   // – as one block with one line; the filters stand in no status row of their own under it.
-  // With a filter set, the block puts the toolbar in a second row where the pane is under 1200 px (v2.css container query).
+  // With a filter set, the block puts the toolbar in a row of its own under the head, on every width (v2.css).
   for (const address of ["view=list", "view=table", "view=kanban"])
     test(`1440 ${address}: the head is one block with the views and the list's toolbar`, async () => {
       const { context, tab, errors } = await open(wide, `/app/spaces/Space1?${address}`);

@@ -7,6 +7,7 @@ import { FILE_STAGING_IDLE_MS, FileMaintenanceBudgetError } from "../engine/file
 import type { BaseStore } from "../engine/store";
 import { getMaxFileSizeBytes } from "../service/file-limits";
 import { fileSweepBasePage, fileSweepStart } from "./bases";
+import { sweepFileUploads } from "./file-capabilities";
 import { PlatformHost } from "./platform-store";
 
 const actor = { id: "system:grids-file-sweep" };
@@ -58,6 +59,10 @@ export async function sweepBaseFiles(store: BaseStore, context: SweepContext, in
 /** A serial, paginated pass. A broken or concurrently restored base keeps its files until the next hourly pass. */
 export async function sweepV2Files(context: SweepContext, now = new Date(), slot = now): Promise<void> {
   context.signal.throwIfAborted();
+  while (await sweepFileUploads(now)) {
+    await context.heartbeat();
+    context.signal.throwIfAborted();
+  }
   const maxBytes = await getMaxFileSizeBytes();
   const input = { maxBytes, olderThan: new Date(now.getTime() - FILE_STAGING_IDLE_MS).toISOString() };
   // Opening existing objects needs no quota lookup; no create/import is performed by maintenance.

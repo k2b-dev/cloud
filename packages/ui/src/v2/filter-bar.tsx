@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import {
   type Accessor,
   createContext,
@@ -1294,7 +1295,8 @@ const EditField = (props: {
         aria-invalid={props.invalid ? "true" : undefined}
         onChange={(event) => props.onCommit(event.currentTarget.value, event.currentTarget.validity.badInput)}
         onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.isComposing) props.onCommit(event.currentTarget.value, event.currentTarget.validity.badInput);
+          if (event.key === "Enter" && !isComposingKey(event))
+            props.onCommit(event.currentTarget.value, event.currentTarget.validity.badInput);
         }}
       />
       <Show when={props.unit}>
@@ -1989,7 +1991,7 @@ const SaveDialog = (props: {
           value={name()}
           onInput={setName}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.isComposing) {
+            if (event.key === "Enter" && !isComposingKey(event)) {
               event.preventDefault();
               void submit();
             }

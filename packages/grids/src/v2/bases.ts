@@ -1,4 +1,4 @@
-import { sql } from "@k2b/cloud";
+import { codeOwnerDeleted, codeOwnerTitleChanged, sql } from "@k2b/cloud";
 import { CAPABILITY_RESOURCE_COLORS } from "@k2b/cloud/contracts";
 import {
   createAccess,
@@ -17,17 +17,8 @@ import type { SQL } from "bun";
 import { app } from "../config";
 import { GridsBase } from "../engine/base";
 import { titleSql } from "../engine/page";
-import {
-  continueAuditAfter,
-  currentBackup,
-  RESTORE_HEAD_SQL,
-  recordRestore,
-  retire,
-  schemaVersions,
-  unretire,
-} from "../engine/schema-change";
+import { continueAuditAfter, RESTORE_HEAD_SQL, recordRestore, retire, schemaVersions, unretire } from "../engine/schema-change";
 import { type BaseStore, GridsDbError } from "../engine/store";
-import { tableLifetimes } from "../engine/table-lifetimes";
 import type { DeletionStamp } from "../engine/trash";
 import { gridsLive, gridsLiveKey } from "../service/live";
 import { serviceMessagesFor } from "../service/messages";
@@ -51,6 +42,7 @@ import {
 } from "./change-delivery";
 import { actorIdOf, people, type V2Person } from "./people";
 import { attemptObject, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
+import { baseTemplate, installTemplate, type TemplateId } from "./templates";
 import { IMPORT_GC_GRACE_MS } from "./transfer-contracts";
 import { checkPurge, type TrashPage, type TrashPageInput, trashCursor, trashPage } from "./trash-contracts";
 
@@ -372,39 +364,76 @@ async function baseHome(
 }
 
 /**
- * A new, empty base. The directory row and the creator's Manage grant commit first; then the namespace is created
- * and bootstrapped. If that fails, the row and its grant go again, so no base exists without its namespace.
+ * A new base. A template's directory reservation protects its private namespace from orphan collection;
+ * the Manage grant publishes it only after installation. No database lock spans template installation.
  */
-export const createBase = async (input: { name: string }, caller: BaseCaller): Promise<Result<V2Base>> => {
+export const createBase = async (
+  input: { name: string; template?: TemplateId; examples?: boolean },
+  caller: BaseCaller,
+  opts: { signal?: AbortSignal } = {},
+): Promise<Result<V2Base>> => {
   const name = cleanName(input.name);
   if (!name.ok) return name;
+  const template = input.template === undefined ? undefined : baseTemplate(input.template, caller.locale ?? "en");
+  if (input.template !== undefined && !template) return fail(err.badInput("Unknown base template."));
   const principal = creatorPrincipal(caller);
   if (!principal) return fail(err.forbidden("This credential cannot create bases."));
   // Creating writes a namespace and a lasting grant: a key whose scopes allow only reading creates nothing.
   if (!hasPermission(scopeCap(caller.actor), "write")) return fail(err.forbidden("Creating a base needs a credential that may write."));
-  const created = await sql.begin(async (tx): Promise<Result<{ id: string }>> => {
-    // The creator gets a lasting grant: their standing is locked and checked first, as for every other grant.
-    if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject, principal }, tx)))
-      return fail(err.forbidden("This account cannot create bases."));
-    const [row] = await tx<{ id: string }[]>`
-      INSERT INTO grids.v2_bases (name, created_by) VALUES (${name.data}, ${userFromActor(caller.actor)?.id ?? null}) RETURNING id`;
+  const publish = async (id: string, tx: SQL): Promise<Result<{ id: string }>> => {
     const grant = await createAccess({ principal, permission: "admin" }, tx);
     if (!grant.ok) return grant;
-    await tx`INSERT INTO grids.v2_base_access (base_id, access_id) VALUES (${row!.id}::uuid, ${grant.data.id}::uuid)`;
+    await tx`INSERT INTO grids.v2_base_access (base_id, access_id) VALUES (${id}::uuid, ${grant.data.id}::uuid)`;
     await audit.record(
       {
         action: "grids.v2_base.create",
         outcome: "allowed",
         actor: { userId: userFromActor(caller.actor)?.id },
-        target: { type: "grids_v2_base", id: row!.id },
+        target: { type: "grids_v2_base", id },
       },
       tx,
     );
-    return ok({ id: row!.id });
+    return ok({ id });
+  };
+  const created = await sql.begin(async (tx): Promise<Result<{ id: string }>> => {
+    // The creator gets a lasting grant: their standing is locked and checked first, as for every other grant.
+    if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject, principal }, tx)))
+      return fail(err.forbidden("This account cannot create bases."));
+    const [row] = await tx<{ id: string }[]>`
+      INSERT INTO grids.v2_bases (name, icon, color, created_by, initializing_at)
+      VALUES (${name.data}, ${template?.sign.icon ?? "database"}, ${template?.sign.color ?? "blue"}, ${userFromActor(caller.actor)?.id ?? null},
+        CASE WHEN ${template !== undefined} THEN now() END) RETURNING id`;
+    return template ? ok({ id: row!.id }) : publish(row!.id, tx);
   });
   if (!created.ok) return created;
   try {
-    await GridsBase.create(host, created.data.id, { version: 1, tables: [] }, clock);
+    // One 30 s installation deadline, also across all example writes; collection's existing grace is four times longer.
+    const deadline = AbortSignal.timeout(GRIDS_RSQL_BUDGETS.statementMs);
+    const installationHost = template
+      ? new PlatformHost(
+          async () => Number(await app.settings.get("grids.v2_base_bytes")),
+          opts.signal ? AbortSignal.any([opts.signal, deadline]) : deadline,
+        )
+      : host;
+    const engine = await GridsBase.create(installationHost, created.data.id, template?.schema ?? { version: 1, tables: [] }, clock);
+    if (template) {
+      await installTemplate(engine, { id: actorIdOf(caller.actor) }, template, input.examples === true);
+      const published = await sql.begin(async (tx): Promise<Result<{ id: string }>> => {
+        if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject, principal }, tx)))
+          return fail(err.forbidden("This account cannot create bases."));
+        const [row] = await tx`SELECT id FROM grids.v2_bases WHERE id = ${created.data.id}::uuid AND deleted_at IS NULL
+          AND initializing_at > now() - ${IMPORT_GC_GRACE_MS} * interval '1 millisecond' FOR UPDATE`;
+        if (!row) return fail(err.unavailable("The base could not be created. Try again."));
+        const published = await publish(created.data.id, tx);
+        if (published.ok) await tx`UPDATE grids.v2_bases SET initializing_at = NULL WHERE id = ${created.data.id}::uuid`;
+        return published;
+      });
+      if (!published.ok) {
+        await removeDirectoryEntry(created.data.id);
+        await host.remove(created.data.id).catch(() => undefined);
+        return published;
+      }
+    }
   } catch (error) {
     await removeDirectoryEntry(created.data.id);
     await host.remove(created.data.id).catch(() => undefined);
@@ -441,6 +470,7 @@ export const updateBase = async (
       color = coalesce(${input.color ?? null}, color),
       updated_at = now()
       WHERE id = ${id}::uuid`;
+    if (name?.ok) await codeOwnerTitleChanged(tx, { type: "grids.v2_base", id }, name.data);
     await audit.record(
       {
         action: "grids.v2_base.update",
@@ -638,6 +668,7 @@ export const purgeBase = async (id: string, input: { deletionId: string }, calle
           message: "Permanent deletion is in progress. Retry with the same deletion ID to finish it.",
         });
       await publishBaseTrash(tx, id, input.deletionId, "purge");
+      await codeOwnerDeleted(tx, { type: "grids.v2_base", id });
       await removeDirectoryRows(id, caller, tx);
       return ok();
     });
@@ -787,23 +818,12 @@ export const restoreBackup = async (
       if (base.schema.version !== input.version) return fail(err.conflict("The base changed in the meantime. Reload and try again."));
       const newest = (await schemaVersions(base, 200)).find((v) => v.backup);
       if (newest?.version !== input.before) return fail(err.conflict("There is no backup from before this version."));
-      // Retention owns these rows. Its Hold writers acquire this same base lock, so a legacy
-      // restore cannot silently give held tables new UUIDs between the check and publication.
+      // Hold writers acquire this same base lock. Conservatively keep the current
+      // generation while any contents are held, even with a complete target catalog.
       const [held] = await tx<{ present: boolean }[]>`SELECT EXISTS (
-        SELECT 1 FROM grids.v2_preservation_holds WHERE base_id=${id}::uuid AND table_id IS NOT NULL AND released_at IS NULL
+        SELECT 1 FROM grids.v2_preservation_holds WHERE base_id=${id}::uuid AND released_at IS NULL
       ) AS present`;
-      if (held?.present) {
-        const backup = await currentBackup(current);
-        const target = backup ? await host.open(backup) : undefined;
-        const [catalog] = target ? await target.query("SELECT value FROM grids_meta WHERE key = 'table_lifetimes'") : [];
-        // Check before opening/upgrading the target: backfill must never stand in for provenance.
-        if (catalog?.value !== "1" || !target || !(await tableLifetimes(target, { limit: 1 })).complete)
-          return fail({
-            code: "BACKUP_IDENTITY_UNKNOWN",
-            status: 409,
-            message: "This backup has no complete table-incarnation catalog. An active table hold prevents restoring it.",
-          });
-      }
+      if (held?.present) return fail({ code: "PURGE_HELD", status: 409, message: "A preservation hold prevents restoring this backup." });
       const version = input.version + 1;
       attempt = { from: { generation, object: row.object ?? id }, next: attemptObject(id, generation + 1, token) };
       await probes.started?.();
@@ -886,6 +906,12 @@ let orphanAfter: string | undefined;
  * never one. Answers how many went.
  */
 export async function sweepOrphanObjects(limit = 20): Promise<number> {
+  // Only marked installations, never a published base that lost its grants. Also covers a stop before namespace creation.
+  await sql`WITH abandoned AS (SELECT id FROM grids.v2_bases
+      WHERE initializing_at < now() - ${IMPORT_GC_GRACE_MS} * interval '1 millisecond'
+      ORDER BY initializing_at, id LIMIT ${Math.min(Math.max(1, limit), ORPHAN_PAGE)} FOR UPDATE SKIP LOCKED)
+    DELETE FROM grids.v2_bases b USING abandoned WHERE b.id = abandoned.id AND b.initializing_at IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM grids.v2_base_access a WHERE a.base_id = b.id)`;
   const page = await connectRsql(GRIDS_RSQL_BUDGETS).objects(ID_STARTS[orphanStart]!, { after: orphanAfter, limit: ORPHAN_PAGE });
   if (page.length < ORPHAN_PAGE) {
     orphanStart = (orphanStart + 1) % ID_STARTS.length;

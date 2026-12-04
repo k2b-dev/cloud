@@ -245,6 +245,7 @@ export function createMailV2Reply(props: {
         currentUserEmail={props.session.currentUserEmail}
         dateConfig={props.dateConfig}
         canAdmin={c().canAdmin()}
+        canCreateMessage={!c().assignedOnly()}
         mailboxRecipientSuggestions={!c().assignedOnly()}
         calendarIntegrationAvailable={props.session.calendarIntegrationAvailable}
         liveDictation={props.session.liveDictation}

@@ -98,8 +98,8 @@ The next server page replaces the content column and its islands.
 
 `focusMode` pages and links to other apps load a document. So does a page
 whose kept shell would differ from a reload: another user, locale, theme,
-or build, other panel providers, navigation entries or profile, or a new
-announcement. Server route policies still authorize every
+or build, a v1 page next to a v2 page (`Layout ui="v2"`), other panel
+providers, navigation entries or profile, or a new announcement. Server route policies still authorize every
 request.
 
 To swap only in one area, list its paths instead of `true`. A segment

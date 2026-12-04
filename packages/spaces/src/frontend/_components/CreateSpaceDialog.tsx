@@ -1,4 +1,5 @@
 import { navigateTo } from "@k2b/ssr/nav";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { useLocale } from "@k2b/ui";
 import { Button, ColorInput, Dialog, Field, Input, Mark, Notice, Select } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
@@ -93,7 +94,7 @@ export default function CreateSpaceDialog(props: { open: boolean; onClose: () =>
             setMissing(false);
           }}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.isComposing) void submit();
+            if (event.key === "Enter" && !isComposingKey(event)) void submit();
           }}
         />
       </Field>

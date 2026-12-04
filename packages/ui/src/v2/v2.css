@@ -122,6 +122,17 @@
   /* a data colour turns into ink by mixing towards this: black on light, white on dark */
   --k2-ink-mix: #000000;
 
+  /* the named data palette (palette.ts): a base, a choice, a card by name; dark turns each to its light step */
+  --k2-data-blue: #2563eb;
+  --k2-data-emerald: #047857;
+  --k2-data-violet: #7c3aed;
+  --k2-data-orange: #c2410c;
+  --k2-data-red: #dc2626;
+  --k2-data-amber: #b45309;
+  --k2-data-zinc: #52525b;
+  --k2-data-cyan: #0e7490;
+  --k2-data-rose: #e11d48;
+
   /* the four type roles and three weights */
   --k2-font: "Onest", "Onest Fallback", system-ui, sans-serif;
   --k2-font-emoji: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
@@ -195,6 +206,16 @@
     --k2-sticky-edge: rgb(0 0 0 / 0.45);
     --k2-card-edge: rgb(255 255 255 / 0.08);
     --k2-ink-mix: #ffffff;
+
+    --k2-data-blue: #60a5fa;
+    --k2-data-emerald: #34d399;
+    --k2-data-violet: #a78bfa;
+    --k2-data-orange: #fb923c;
+    --k2-data-red: #f87171;
+    --k2-data-amber: #fbbf24;
+    --k2-data-zinc: #a1a1aa;
+    --k2-data-cyan: #22d3ee;
+    --k2-data-rose: #fb7185;
 
     --k2-float: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px -12px rgb(0 0 0 / 0.7);
     --k2-float-large: 0 2px 4px rgb(0 0 0 / 0.4), 0 24px 64px -16px rgb(0 0 0 / 0.75);
@@ -469,6 +490,22 @@
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 60%, var(--k2-surface));
   text-underline-offset: 3px;
+}
+/* Hit: a search's hit inside words, a quiet tint of the app's colour behind it; ink, weight and place stay, so marking
+   the hits of a list moves nothing. Forced colours show it as the system's own mark. */
+.k2-ui .k2-hit {
+  color: inherit;
+  background: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 18%, transparent);
+  border-radius: 2px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+@media (forced-colors: active) {
+  .k2-ui .k2-hit {
+    forced-color-adjust: none;
+    background: Mark;
+    color: MarkText;
+  }
 }
 /* a link that leads with its mark (a shortcut to a place) is a thing to press, not a word in a sentence: its mark
    says it is a link, so no line runs under it; the line comes with the pointer and the focus */
@@ -839,6 +876,30 @@
 .k2-ui .k2-pane > .k2-scroll::-webkit-scrollbar {
   display: none;
 }
+/* A pane's foot (`Pane foot`): the buttons that end its form, the main one last, as in a dialog's foot (its height). On
+   a wide screen a bar at the end of the content, its buttons at the end of the form's one column (600 px, as its
+   fields), so the main action stands under the last field and not across the pane; as the column's last part it draws
+   no line under it. */
+.k2-ui .k2-pane > .k2-scroll > [data-slot="foot"] {
+  display: block;
+  flex: none;
+}
+/* a foot for the phone only (`Pane footPhoneOnly`): a wide screen has the action in the head (`Button wideOnly`) */
+.k2-ui .k2-pane > .k2-scroll > [data-slot="foot"][data-phone-only] {
+  display: none;
+}
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-pane > .k2-scroll > [data-slot="foot"][data-phone-only] {
+    display: block;
+  }
+}
+.k2-ui .k2-pane > .k2-scroll > [data-slot="foot"] > .k2-bar {
+  justify-content: flex-end;
+  max-width: 600px;
+  box-sizing: border-box;
+  height: var(--k2-h-head);
+  border-bottom: 0;
+}
 /* While more content lies below, the end of a list or reader beside each other fades out over 40 px (the mockup's
    cue instead of a scroll bar; Valentin prefers a fade to a cut). A scroll-driven timeline sets the fade, so a column
    that does not scroll, or is scrolled to its end, shows none. Engines without scroll timelines show no fade. */
@@ -1155,12 +1216,10 @@
 .k2-ui [data-slot="head"][data-block] > .k2-bar > [data-slot="status"] > .k2-fbar {
   padding-top: 0;
 }
-/* Tabs mark the open view on the very bottom edge of their row (1 px below it): while the filters stand under it, in two
-   rows, they keep their air, so nothing touches the mark. */
-@container k2-pane (max-width: 1079.98px) {
-  .k2-ui [data-slot="head"][data-block=""] > .k2-bar:has(> .k2-bar-start .k2-tabs) > [data-slot="status"] > .k2-fbar {
-    padding-top: 8px;
-  }
+/* Tabs mark the open view on the very bottom edge of their row (1 px below it): the filters stand under it in a row of
+   their own on every width (a FilterBar with a filter set), and keep their air, so nothing touches the mark. */
+.k2-ui [data-slot="head"][data-block=""] > .k2-bar:has(> .k2-bar-start .k2-tabs) > [data-slot="status"] > .k2-fbar {
+  padding-top: 8px;
 }
 /* a head without a start shares the toolbar's row, as high as a status row: a detail beside it meets its line (K1) */
 .k2-ui [data-slot="head"][data-block="row"] > .k2-bar {
@@ -1179,20 +1238,25 @@
 .k2-ui [data-slot="head"][data-block="row"] > .k2-bar[data-k2-measuring] > [data-slot="status"] > :is(.k2-fbar, .k2-bar) {
   width: max-content;
 }
+/* From 1080 px of the pane a toolbar of state (a StatusRow, a selection) joins the head's one row, as the approved list
+   heads draw it (#4537, #4665). Filters that are set never do: a FilterBar with a filter keeps its row under the start
+   and the end on every width, as on the phone, so its statements wrap there instead of being cut in a row of 52 px,
+   and the head row stays where the quiet head (`"line"`, 48 px) had it (Valentin 28.11.). The exception is `:where`, so
+   it adds no weight: a StatusRow's own height in the block (44 px) still wins over the row's padding here. */
 @container k2-pane (min-width: 1080px) {
-  .k2-ui [data-slot="head"][data-block=""] > .k2-bar {
+  .k2-ui [data-slot="head"][data-block=""] > .k2-bar:where(:not(:has(> [data-slot="status"] > .k2-fbar))) {
     grid-template-columns: auto minmax(0, 1fr) auto;
     grid-template-rows: var(--k2-h-status);
     grid-template-areas: "start status end";
   }
-  .k2-ui [data-slot="head"][data-block=""] > .k2-bar > [data-slot="status"] > :is(.k2-fbar, .k2-bar) {
+  .k2-ui [data-slot="head"][data-block=""] > .k2-bar:where(:not(:has(> [data-slot="status"] > .k2-fbar))) > [data-slot="status"] > .k2-bar {
     min-width: 0;
     margin-inline: 0;
     padding-inline: 12px;
     padding-block: 6px;
     height: auto;
   }
-  .k2-ui [data-slot="head"][data-block=""] > .k2-bar[data-k2-measuring] > [data-slot="status"] > :is(.k2-fbar, .k2-bar) {
+  .k2-ui [data-slot="head"][data-block=""] > .k2-bar[data-k2-measuring]:where(:not(:has(> [data-slot="status"] > .k2-fbar))) > [data-slot="status"] > .k2-bar {
     width: max-content;
   }
   /* in the head's one row the bar of a selection is the row's middle, not a band of its own: no tint that would stop
@@ -1404,12 +1468,8 @@
 .k2-ui .k2-fbar-tail [data-k2-wrapped] {
   visibility: hidden;
 }
-/* the row keeps the height the block takes with a filter, so the head's start and end stand still when one comes */
-@container k2-pane (min-width: 1200px) {
-  .k2-ui [data-slot="head"][data-block="line"] > .k2-bar {
-    grid-template-rows: var(--k2-h-status);
-  }
-}
+/* the quiet head's row is the head row of the block with a filter set (48 px on every width, the filters under it), so
+   the head's start and end stand still when the first filter comes or the last one goes */
 .k2-ui .k2-pane[data-detail] > [data-slot="head"] > .k2-bar {
   padding-right: 12px;
   gap: 4px;
@@ -1545,8 +1605,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* The target grows into the surrounding air, leaving the approved line boxes unchanged. */
-.k2-ui .k2-figure > dd > b:has(> .k2-number-link) {
+/* The target grows into the surrounding air, leaving the approved line boxes unchanged; a value held unseen under a
+   refresh's bar (`.k2-held`, no box of its own) keeps the same limit. */
+.k2-ui .k2-figure > dd > b:has(> .k2-number-link, > .k2-held > .k2-number-link) {
   min-width: 0;
   max-width: 100%;
 }
@@ -1601,6 +1662,8 @@
 .k2-ui .k2-figures-meta {
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
+  /* a quiet line not there yet ("") keeps its line */
+  min-height: 1lh;
 }
 .k2-ui .k2-figures-trend {
   display: grid;
@@ -1675,15 +1738,22 @@
 .k2-ui .k2-figure > dd > b {
   font: var(--k2-t-lead);
 }
-/* a figure with a state: its value in the state's ink after its dot; the words carry the meaning */
+/* a figure with a state: its value in the state's ink after its dot; the words carry the meaning. The dot stands in a
+   room of its own before the first word (8 px and 6 px), in the middle of the first line, so a value that breaks
+   between its words in a narrow column keeps it before its first word; the next line starts at the column's edge and
+   has the whole width for its word (#5551) */
+.k2-ui .k2-figure > dd[data-status] > b {
+  position: relative;
+  text-indent: 14px;
+}
 .k2-ui .k2-figure > dd[data-status] > b::before {
   content: "";
-  display: inline-block;
+  position: absolute;
+  inset-inline-start: 0;
+  top: 8px;
   width: 8px;
   height: 8px;
-  margin-inline-end: 6px;
   border-radius: var(--k2-r-round);
-  vertical-align: middle;
   background: var(--k2-state-dot);
 }
 .k2-ui .k2-figure > dd[data-status="ok"] {
@@ -1709,6 +1779,38 @@
 .k2-ui .k2-figure-link[href]:hover {
   color: var(--k2-text);
   text-decoration: underline;
+}
+/* Figures on their way (Figures loading, as Cells and Facts): a bar on each value and on the quiet line, the labels
+   stay. A value not there yet holds a short bar of its line; one that is there keeps its room unseen under the bar, and
+   so do its unit, its link, its state's dot and the short history, so setting or clearing `loading` moves nothing. */
+.k2-ui :is(.k2-figures-value, .k2-figures-meta, .k2-figure > dd > b):has(> .k2-skel[data-over]) {
+  position: relative;
+}
+.k2-ui .k2-figures-value > .k2-skel:not([data-over]) {
+  width: 64px;
+}
+.k2-ui :is(.k2-figures-meta, .k2-figure > dd > b) > .k2-skel:not([data-over]) {
+  width: 48px;
+}
+/* the bar over a value or a quiet line that is there lies on each of its lines, as a row's bar of several lines does */
+.k2-ui :is(.k2-figures-value, .k2-figures-meta, .k2-figure > dd > b) > .k2-skel[data-over] {
+  height: 100%;
+  background-repeat: repeat-y;
+  background-position-y: calc((1lh - 12px) / 2);
+  background-size: 100% 1lh;
+  background-image: linear-gradient(to bottom, var(--k2-skel-ink) 12px, transparent 12px);
+}
+/* a side figure's short bar stands in the value's line, after a state's dot, not on a line of its own under it */
+.k2-ui .k2-figure > dd > b > .k2-skel:not([data-over]) {
+  display: inline-block;
+  vertical-align: top;
+}
+.k2-ui .k2-figures[aria-busy="true"] .k2-figures-trend,
+.k2-ui .k2-figures-list[aria-busy="true"] :is(.k2-figure-unit, .k2-figure-link) {
+  visibility: hidden;
+}
+.k2-ui .k2-figures-list[aria-busy="true"] .k2-figure > dd[data-status] > b::before {
+  visibility: hidden;
 }
 /* in a pane narrower than the approved wide statement (1180 px) the figures move closer and a `wide` one leaves, so the
    main figure and its bars keep their room */
@@ -1764,6 +1866,10 @@
     flex-wrap: wrap;
     column-gap: 6px;
     row-gap: 0;
+  }
+  /* a value too long for its column breaks between its words, never inside one (#5551) */
+  .k2-ui .k2-figure > dd > b {
+    white-space: normal;
   }
 }
 
@@ -2622,20 +2728,26 @@
 .k2-ui :is(.k2-sec, .k2-sec-body) > .k2-group:last-child {
   margin-bottom: 12px;
 }
+/* The head: the sign's column (16 px and its gap) only with a sign, so a head without one starts its title on the text
+   edge; a second line only with meta, so a head without it stands on one line, its title, sign and end on one centre.
+   Title and meta take the column before the end, the end the last one, counted from the end (with or without a sign). */
 .k2-ui .k2-gh {
   display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 0 8px;
   align-items: center;
   min-height: var(--k2-h-row);
   padding: 8px var(--k2-edge);
   background: var(--k2-n50);
 }
+.k2-ui .k2-gh[data-icon] {
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+}
 .k2-ui .k2-gh[data-meta] {
   min-height: var(--k2-h-head);
 }
-.k2-ui .k2-gh > .k2-icon,
-.k2-ui .k2-gh > .k2-stile {
+.k2-ui .k2-gh[data-meta] > .k2-icon,
+.k2-ui .k2-gh[data-meta] > .k2-stile {
   grid-row: 1 / span 2;
 }
 .k2-ui .k2-gh-title {
@@ -2654,15 +2766,17 @@
 .k2-ui .k2-gh-meta {
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
-  grid-column: 2;
+  grid-column: -3 / -2;
 }
 .k2-ui .k2-gh > .k2-gh-end {
   padding-left: 4px;
-  grid-column: 3;
-  grid-row: 1 / span 2;
+  grid-column: -2 / -1;
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.k2-ui .k2-gh[data-meta] > .k2-gh-end {
+  grid-row: 1 / span 2;
 }
 /* only borderless buttons pull out to the text edge; a framed button keeps its box on the edge (K5).
    "The last button" skips popups: a menu or popover renders right after its button while it is open (in the top
@@ -2916,13 +3030,13 @@
 .k2-ui .k2-row-time,
 .k2-ui .k2-row-end,
 .k2-ui .k2-row-marks {
-  padding-left: 4px;
+  padding-inline-start: 4px;
 }
 .k2-ui .k2-row-time {
   grid-area: time;
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
-  text-align: right;
+  text-align: end;
   white-space: nowrap;
 }
 .k2-ui .k2-row-end {
@@ -3254,11 +3368,35 @@
 /* a text button at the end of a row stands with its text, not its box, on the text edge (K5) */
 .k2-ui .k2-row-time > .k2-btn[data-variant="text"]:nth-last-child(1 of :not([popover], [data-slot$="-content"])),
 .k2-ui .k2-row-end > .k2-btn[data-variant="text"]:nth-last-child(1 of :not([popover], [data-slot$="-content"])) {
-  margin-right: -8px;
+  margin-inline-end: -8px;
 }
 .k2-ui .k2-row-time > .k2-btn[data-variant="ghost"][data-icon-only]:nth-last-child(1 of :not([popover], [data-slot$="-content"])),
 .k2-ui .k2-row-end > .k2-btn[data-variant="ghost"][data-icon-only]:nth-last-child(1 of :not([popover], [data-slot$="-content"])) {
-  margin-right: -10px;
+  margin-inline-end: -10px;
+}
+/* A symbol at a row's end (its "…") gives a finger 44 px, as a bar's small button does; its look and place stay. Its
+   area reaches 6 px past its frame towards the row's end only: the last one stands 10 px into the row's 16 px edge
+   (above), so the area ends at the row's outer edge (the window's edge for a row across the phone), never past it.
+   Beside another control at the end, the area reaches only to the middle of the 8 px between them, so no area covers
+   its neighbour: the first of several takes the rest of its 44 px towards the row's start, one between two is 36 px
+   wide and the last 38 px. All sides are logical, so a row read from right to left mirrors it. (The insets count from
+   inside its 1 px frame.) */
+@media (any-pointer: coarse) {
+  .k2-ui .k2-row-end > .k2-btn[data-icon-only] {
+    position: relative;
+  }
+  .k2-ui .k2-row-end > .k2-btn[data-icon-only]::after {
+    content: "";
+    position: absolute;
+    inset-block: -9px;
+    inset-inline: -11px -7px;
+  }
+  .k2-ui .k2-row-end > .k2-btn[data-icon-only]:not(:nth-last-child(1 of :not([popover], [data-slot$="-content"])))::after {
+    inset-inline: -13px -5px;
+  }
+  .k2-ui .k2-row-end > .k2-btn[data-icon-only]:not(:nth-child(1 of :not([popover], [data-slot$="-content"])))::after {
+    inset-inline-start: -5px;
+  }
 }
 /* A row that opens something: its title is the link or button, and that control is stretched over the whole row.
    Controls inside the row stand above the stretch, so each keeps its own target. */
@@ -3280,6 +3418,12 @@
   inset: 0;
 }
 .k2-ui .k2-row-open:focus-visible::after {
+  box-shadow: inset 0 0 0 2px var(--k2-blue);
+}
+/* a row without a link to open takes the focus itself when the row beside it went (keepRowFocus): the same ring,
+   drawn inside, so nothing moves */
+.k2-ui .k2-row[tabindex]:focus-visible {
+  outline: none;
   box-shadow: inset 0 0 0 2px var(--k2-blue);
 }
 /* in a row the open element holds nothing and lies over the whole row, outside its grid */
@@ -3482,6 +3626,17 @@
   height: 100%;
   min-height: 0;
 }
+/* The item is the window's stop for the keys (and for a removed row's focus, keepRowFocus): the ring lies inside its
+   edge, over the row's tint, so nothing moves; forced colours draw it in the system's highlight. */
+.k2-ui .k2-virtual-item:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+@media (forced-colors: active) {
+  .k2-ui .k2-virtual-item:focus-visible {
+    outline-color: Highlight;
+  }
+}
 /* A row of a VirtualList is exactly its slot: no rule for a row's own height (a mark's 56 px on the phone) grows it. */
 .k2-ui .k2-virtual > .k2-virtual-item > .k2-row[data-lines] {
   height: 100%;
@@ -3499,6 +3654,38 @@
   white-space: nowrap;
 }
 .k2-ui .k2-virtual-item > .k2-row > :is(.k2-row-l2, .k2-row-l3) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A line cut with "…" also cuts the focus ring of a link in it (Chromium 2 px, WebKit 3 px of it). While the focus is
+   inside, the line clips 3 px further out, and its text, its "…" and its place stay (WebKit has no
+   `overflow-clip-margin`). */
+.k2-ui .k2-row[data-lines="3"] > .k2-row-l1 > .k2-row-title:has(:focus-visible),
+.k2-ui .k2-row[data-lines="3"] > :is(.k2-row-l2, .k2-row-l3):has(:focus-visible),
+.k2-ui .k2-virtual-item > .k2-row > .k2-row-l1 > .k2-row-title:has(:focus-visible),
+.k2-ui .k2-virtual-item > .k2-row > :is(.k2-row-l2, .k2-row-l3):has(:focus-visible) {
+  padding: 3px;
+  margin: -3px;
+}
+/* A cut line that holds a link lays its parts out in a row on one baseline, and each link takes at most what is left of
+   the line ("Von " before it, a second link after it) and is cut with "…" itself: its box and its ring end where the
+   line ends. Its words keep their baseline whatever their type role. The line stays one line (`nowrap` folds a line
+   break in its words), which drops a space at the edge of each part; the gap between the parts stands in for it, a
+   space's width in the line's own type. */
+.k2-ui .k2-row[data-lines="3"] > .k2-row-l1 > .k2-row-title:has(> a),
+.k2-ui .k2-row[data-lines="3"] > :is(.k2-row-l2, .k2-row-l3):has(> a),
+.k2-ui .k2-virtual-item > .k2-row > .k2-row-l1 > .k2-row-title:has(> a),
+.k2-ui .k2-virtual-item > .k2-row > :is(.k2-row-l2, .k2-row-l3):has(> a) {
+  display: flex;
+  align-items: baseline;
+  column-gap: 0.25em;
+}
+.k2-ui .k2-row[data-lines="3"] > .k2-row-l1 > .k2-row-title > a,
+.k2-ui .k2-row[data-lines="3"] > :is(.k2-row-l2, .k2-row-l3) > a,
+.k2-ui .k2-virtual-item > .k2-row > .k2-row-l1 > .k2-row-title > a,
+.k2-ui .k2-virtual-item > .k2-row > :is(.k2-row-l2, .k2-row-l3) > a {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -4071,20 +4258,31 @@
   position: relative;
   padding-left: calc(var(--k2-edge) + 24px + min(var(--k2-tree-level, 1) - 1, 8) * var(--k2-level-step));
 }
-.k2-ui .k2-table tr[data-tree-row] {
+/* a row of a tree, and a row without a link to open that takes the focus itself when the row beside it went
+   (keepRowFocus): the ring lies on its cells, inside, so nothing moves */
+.k2-ui .k2-table tr:is([data-tree-row], [tabindex]) {
   outline: none;
 }
-.k2-ui .k2-table tr[data-tree-row]:focus-visible > td {
+.k2-ui .k2-table tr:is([data-tree-row], [tabindex]):focus-visible > td {
   box-shadow: inset 0 2px 0 var(--k2-blue), inset 0 -2px 0 var(--k2-blue);
 }
-.k2-ui .k2-table tr[data-tree-row]:focus-visible > td:first-child {
+.k2-ui .k2-table tr:is([data-tree-row], [tabindex]):focus-visible > td:first-child {
   box-shadow: inset 2px 2px 0 var(--k2-blue), inset 0 -2px 0 var(--k2-blue);
 }
-.k2-ui .k2-table tr[data-tree-row]:focus-visible > td:last-child {
+.k2-ui .k2-table tr:is([data-tree-row], [tabindex]):focus-visible > td:last-child {
   box-shadow: inset -2px 2px 0 var(--k2-blue), inset 0 -2px 0 var(--k2-blue);
 }
-.k2-ui .k2-table tr[data-tree-row]:focus-visible > td:only-child {
+.k2-ui .k2-table tr:is([data-tree-row], [tabindex]):focus-visible > td:only-child {
   box-shadow: inset 0 0 0 2px var(--k2-blue);
+}
+/* Forced colours drop the ring's shadow: a row that holds the focus itself stands in a frame of the system's
+   highlight, inside its edge, so nothing moves. */
+@media (forced-colors: active) {
+  .k2-ui .k2-row[tabindex]:focus-visible,
+  .k2-ui .k2-table tr:is([data-tree-row], [tabindex]):focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 .k2-ui .k2-tree-chev {
   position: absolute;
@@ -4124,6 +4322,116 @@
 .k2-ui .k2-tree-chev[data-failed] > .k2-icon[data-name="chevron-right"] ~ .k2-icon[data-name="alert-circle"] {
   display: inline-block;
   color: var(--k2-bad);
+}
+/* A row that unfolds (Table expand): its chevron stands before the first cell's words, as a tree's does, and turns down
+   while the row is open. The open row and its details read as one: a quiet ground under both, no line between them.
+   The details stand on the text edge of the first cell, as high as they are, and wrap. */
+.k2-ui .k2-table td[data-expand-cell] {
+  position: relative;
+  padding-left: calc(var(--k2-edge) + 24px);
+}
+.k2-ui .k2-row-expand {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--k2-r-control);
+  background: none;
+  color: var(--k2-subtle);
+  font-size: 14px;
+  cursor: pointer;
+}
+.k2-ui .k2-table td[data-expand-cell] > .k2-row-expand {
+  position: absolute;
+  top: 50%;
+  left: var(--k2-edge);
+  margin-top: -10px;
+}
+.k2-ui .k2-table[data-lines="2"] td[data-expand-cell] > .k2-row-expand {
+  top: 18px;
+}
+.k2-ui .k2-row-expand:hover {
+  background: var(--k2-n100);
+  color: var(--k2-text);
+}
+.k2-ui .k2-row-expand:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 1px;
+}
+.k2-ui .k2-row-expand > .k2-icon {
+  transition: transform 120ms ease;
+}
+.k2-ui .k2-row-expand[aria-expanded="true"] > .k2-icon {
+  transform: rotate(90deg);
+}
+/* at a phone row's end "›" would read as a page that opens: there it points down, and up while the row is open */
+.k2-ui .k2-row-end > .k2-row-expand > .k2-icon {
+  transform: rotate(90deg);
+}
+.k2-ui .k2-row-end > .k2-row-expand[aria-expanded="true"] > .k2-icon {
+  transform: rotate(-90deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .k2-ui .k2-row-expand > .k2-icon {
+    transition: none;
+  }
+}
+@media (any-pointer: coarse) {
+  .k2-ui .k2-row-expand {
+    position: relative;
+  }
+  .k2-ui .k2-row-expand::after {
+    content: "";
+    position: absolute;
+    inset: -12px;
+  }
+}
+.k2-ui .k2-table tr[data-unfolded] > td,
+.k2-ui .k2-table tr[data-detail] > td,
+.k2-ui .k2-row-detail-item {
+  background: var(--k2-n50);
+}
+.k2-ui .k2-table tr[data-unfolded] > td {
+  border-bottom-color: transparent;
+}
+.k2-ui .k2-table tr[data-detail] > td {
+  height: auto;
+  padding: 0;
+  vertical-align: top;
+  white-space: normal;
+}
+.k2-ui .k2-row-detail {
+  padding: 4px var(--k2-edge) 16px calc(var(--k2-edge) + 24px);
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+/* the room that holds the place under a table when details close or shrink at the end of the scroll */
+.k2-ui .k2-table-room {
+  flex: none;
+}
+/* the details are a column of their own: Facts, a Notice or a Section placed in it stand on its edge */
+.k2-ui .k2-row-detail > :is(.k2-facts, .k2-facts-line, .k2-state, .k2-notice[data-inset], .k2-sec, .k2-codeline) {
+  --k2-edge: 0px;
+}
+/* a quiet deed in the details puts its sign on that edge, as the way back does in its bar */
+.k2-ui .k2-row-detail > .k2-btn[data-variant="text"] {
+  margin-left: -8px;
+}
+.k2-ui .k2-row-detail-item {
+  border-bottom: var(--k2-hairline-subtle);
+}
+/* on the phone the open row's chevron stands at its end; the row takes the details' ground */
+.k2-ui .k2-row:has(> .k2-row-end .k2-row-expand[aria-expanded="true"]) {
+  background: var(--k2-n50);
+  border-bottom-color: transparent;
+}
+.k2-ui .k2-row-detail-item[data-last] {
+  border-bottom-color: transparent;
+}
+.k2-ui .k2-row-detail-item > .k2-row-detail {
+  padding-left: var(--k2-edge);
 }
 .k2-ui .k2-table tr[data-more] > td {
   color: var(--k2-subtle);
@@ -4495,8 +4803,9 @@
   padding: 0 var(--k2-edge);
 }
 /* A line of things that has no room wraps, in a column of any width, so no chip or action is cut in half (or lost);
-   a line that fits stays one line. */
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane) > .k2-inline {
+   a line that fits stays one line. `Inline wrap` does so wherever it stands (a field, a ported value). */
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane) > .k2-inline,
+.k2-ui .k2-inline[data-wrap] {
   flex-wrap: wrap;
   row-gap: 8px;
 }
@@ -5569,8 +5878,8 @@
   color: var(--k2-pressed);
 }
 /* Busy: the sign turns over the label, which keeps its place unseen, so the button keeps its width; the button keeps
-   its look (it is not off, its deed is under way). */
-.k2-ui .k2-btn[data-busy] {
+   its look (it is not off, its deed is under way). The floating main action is placed already (absolute), and stays so. */
+.k2-ui .k2-btn[data-busy]:not(.k2-fab) {
   position: relative;
 }
 .k2-ui .k2-btn[data-busy] > :not(.k2-btn-busy) {
@@ -5968,8 +6277,10 @@
   align-self: stretch;
   justify-self: stretch;
 }
+/* the values fill the track: each as wide as its words, and the rest shared in equal parts, so a long value keeps its
+   words whole beside short ones */
 .k2-ui .k2-seg[data-wide] > .k2-seg-item {
-  flex: 1 1 0;
+  flex: 1 1 auto;
   justify-content: center;
 }
 .k2-ui .k2-seg-item:focus-visible {
@@ -5999,6 +6310,21 @@
 .k2-ui .k2-input[data-align="end"] > :is(input, textarea) {
   text-align: end;
   font-variant-numeric: tabular-nums;
+}
+/* Input amount: the one amount of a dialog, such as the sum of a payment. Its value in 24 px figures in a field
+   of 48 px, at every width (also on the phone, where fields are 44 px and their values 16 px); its unit at the end
+   quiet in the lead's 18/24 beside it, a button there keeps its own size. */
+.k2-ui .k2-input[data-amount] {
+  --k2-h-control: 48px;
+  height: var(--k2-h-control);
+}
+.k2-ui .k2-input[data-amount] > input {
+  font: 500 24px/32px var(--k2-font);
+  font-variant-numeric: tabular-nums;
+}
+.k2-ui .k2-input[data-amount] > .k2-input-end {
+  font: var(--k2-t-lead);
+  font-weight: 400;
 }
 /* A text of several lines shows `rows` lines at least (3: 80 px) and grows with its text up to ten lines, then it
    scrolls. The browser sizes it to its text (`field-sizing`); where it cannot, Input sets its height as you type. */
@@ -6057,7 +6383,7 @@
   height: var(--k2-h-control-small);
 }
 /* a form in a section: 12 px between its rows of fields and choices, as in a dialog */
-.k2-ui :is(.k2-sec, .k2-sec-body) > :is(.k2-frow, .k2-field, .k2-choices, .k2-choice) + :is(.k2-frow, .k2-field, .k2-choices, .k2-choice) {
+.k2-ui :is(.k2-sec, .k2-sec-body) > :is(.k2-frow, .k2-fbeside, .k2-field, .k2-choices, .k2-choice) + :is(.k2-frow, .k2-fbeside, .k2-field, .k2-choices, .k2-choice) {
   margin-top: 12px;
 }
 /* Field: label 20 (up to two lines), control 36, hint or error; a field row shares one grid (K5) */
@@ -6087,9 +6413,12 @@
 .k2-ui .k2-frow > .k2-field > :is(.k2-field-label, .k2-field-action) {
   align-self: end;
 }
+/* its parts stand at its top: a grid that stretches the field (a neighbour with a hint is taller) never moves its
+   control down */
 .k2-ui .k2-field {
   display: grid;
   grid-template-rows: minmax(20px, auto) auto auto;
+  align-content: start;
   row-gap: 4px;
   min-width: 0;
 }
@@ -6100,11 +6429,12 @@
   padding: 0 var(--k2-edge);
 }
 /* a form reads down one column of a fixed width: its fields never run across a wide pane (settings stand as rows) */
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane) > :is(.k2-field:not([data-setting]), .k2-frow) {
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane) > :is(.k2-field:not([data-setting]), .k2-frow, .k2-fbeside) {
   max-width: 600px;
 }
-/* a control in the flow of a column without a field, such as a reply box in a band, stands on the text edge */
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-pop-body) > .k2-input {
+/* a control in the flow of a column without a field, such as a reply box in a band or a colour in a popover, stands
+   on the text edge */
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-pop-body) > :is(.k2-input, .k2-color) {
   margin-inline: var(--k2-edge);
 }
 .k2-ui .k2-field-label {
@@ -6301,6 +6631,70 @@
     grid-row: auto;
   }
 }
+/* Field.Beside: a form whose labels stand in one column beside their controls (the share dialog of the Files mockup:
+   132 px of label, 16 px of gap). It measures its own width, so a dialog, a pane and a sheet decide alike; its fields
+   stand 12 px apart, as in a dialog's body and a section. */
+.k2-ui .k2-fbeside {
+  container: k2-fbeside / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-pop-body) > .k2-fbeside {
+  padding: 0 var(--k2-edge);
+}
+/* the group keeps the text edge; a row of fields in it keeps none of its own */
+.k2-ui .k2-fbeside > .k2-frow {
+  padding: 0;
+}
+/* Beside from 428 px of content: the label's 132 and the gap's 16, and a control column of at least 280 px, the width
+   of a popover, so a selection's list or a date's picker opens as wide as its control. Narrower (a phone's sheet) the
+   fields stack as everywhere. Container queries decide before the first paint: the server's markup lays out the same. */
+@container k2-fbeside (min-width: 428px) {
+  /* no gap between the rows: a label of two lines spans the control's and the message's row, so a hint or an error
+     keeps its 4 px under the control (its own margin) however tall the label is */
+  .k2-ui .k2-fbeside > .k2-field:not([data-setting]) {
+    grid-template-columns: 132px minmax(0, 1fr);
+    grid-template-rows: none;
+    align-items: start;
+    gap: 0 16px;
+  }
+  .k2-ui .k2-fbeside > .k2-field:not([data-setting]) > :is(.k2-field-message, .k2-field-action) {
+    margin-top: 4px;
+  }
+  .k2-ui .k2-fbeside > .k2-field:not([data-setting]) > * {
+    grid-column: 2;
+  }
+  /* the label's line stands in the middle of a 36 px control and wraps in its column; the mockup's label is a row's
+     text, quieter than its value */
+  .k2-ui .k2-fbeside > .k2-field:not([data-setting]) > .k2-field-label {
+    grid-row: 1 / span 2;
+    grid-column: 1;
+    align-self: start;
+    padding-block: 8px;
+    font: var(--k2-t-row);
+    white-space: normal;
+  }
+  /* "optional" or a unit follows the name, not the column's end, which would stand it beside the control */
+  .k2-ui .k2-fbeside > .k2-field:not([data-setting]) > .k2-field-label > .k2-field-optional {
+    margin-left: 0;
+  }
+  /* a field's one deed stands under its label */
+  .k2-ui .k2-fbeside > .k2-field:not([data-setting]) > .k2-field-action {
+    grid-row: 3;
+    grid-column: 1;
+  }
+  .k2-ui .k2-fbeside > .k2-field:not([data-setting]) > .k2-field-action > .k2-btn {
+    margin: 0;
+    margin-inline-start: -6px;
+  }
+  /* what is no field (a Check that names itself, a row of fields) starts on the controls' edge; a group inside the
+     group is one more run of fields on the same edges */
+  .k2-ui .k2-fbeside > :not(.k2-field, .k2-fbeside) {
+    margin-inline-start: 148px;
+  }
+}
 
 /* the mark of a check, radio or switch: one 20 px text line, the native input laid over it */
 .k2-ui .k2-mark {
@@ -6399,6 +6793,28 @@
   .k2-ui .k2-code-caret {
     animation: none;
   }
+}
+/* Combobox: the text field is the whole field, over its edge, so its list opens under the field's edge, as wide as
+   it, and a press anywhere in it types; its words keep the field's 12 px. "Leeren" stands over its end, 4 px inside
+   as a button at a field's end does, with the 8 px gap before it kept free; it keeps its place while the field is
+   empty, unseen and out of reach. */
+.k2-ui .k2-input[data-combobox] {
+  position: relative;
+  padding: 0;
+}
+.k2-ui .k2-input[data-combobox] > input {
+  align-self: stretch;
+  height: auto;
+  margin: -1px;
+  padding: 0 calc(var(--k2-h-control-small) + 13px) 0 13px;
+}
+.k2-ui .k2-input[data-combobox] > .k2-input-end {
+  position: absolute;
+  inset-block: 0;
+  right: 12px;
+}
+.k2-ui .k2-input[data-combobox] > .k2-input-end[data-empty] {
+  visibility: hidden;
 }
 /* tags: chips and the typed text in one round field that grows by a line when the chips need one */
 .k2-ui .k2-input[data-tags] {
@@ -6753,6 +7169,34 @@
   border: var(--k2-hairline);
   background: var(--color-picker-color);
 }
+/* a tone of the data palette is drawn as its token, so a dark page shows the light step its chips show */
+.k2-ui .k2-color-preset[data-k2-data="blue"] {
+  background: var(--k2-data-blue);
+}
+.k2-ui .k2-color-preset[data-k2-data="emerald"] {
+  background: var(--k2-data-emerald);
+}
+.k2-ui .k2-color-preset[data-k2-data="violet"] {
+  background: var(--k2-data-violet);
+}
+.k2-ui .k2-color-preset[data-k2-data="orange"] {
+  background: var(--k2-data-orange);
+}
+.k2-ui .k2-color-preset[data-k2-data="red"] {
+  background: var(--k2-data-red);
+}
+.k2-ui .k2-color-preset[data-k2-data="amber"] {
+  background: var(--k2-data-amber);
+}
+.k2-ui .k2-color-preset[data-k2-data="zinc"] {
+  background: var(--k2-data-zinc);
+}
+.k2-ui .k2-color-preset[data-k2-data="cyan"] {
+  background: var(--k2-data-cyan);
+}
+.k2-ui .k2-color-preset[data-k2-data="rose"] {
+  background: var(--k2-data-rose);
+}
 .k2-ui .k2-color-preset[data-selected] {
   box-shadow: 0 0 0 2px var(--k2-surface), 0 0 0 4px var(--k2-blue);
 }
@@ -6785,6 +7229,17 @@
 }
 .k2-ui .k2-color-preview > .k2-mk > .k2-icon {
   font-size: 18px;
+}
+/* "no colour" (ColorInput `none`): an empty swatch of the same size and shape, a slash from corner to corner; the swatch
+   that opens the picker shows the same while there is no colour */
+.k2-ui :is(.k2-color-preset, .k2-color-fill)[data-none] {
+  background: linear-gradient(
+    to top right,
+    transparent calc(50% - 0.75px),
+    var(--k2-muted) calc(50% - 0.75px),
+    var(--k2-muted) calc(50% + 0.75px),
+    transparent calc(50% + 0.75px)
+  );
 }
 .k2-ui .k2-color-preset:focus-visible {
   outline: none;
@@ -8093,17 +8548,14 @@
   font-weight: 400;
   color: var(--k2-subtle);
 }
+/* the words are one size in every tone: a warning reads as large as a note */
 .k2-ui .k2-notice-text {
-  font: var(--k2-t-meta);
+  font: var(--k2-t-row);
   color: var(--k2-text-2);
   grid-column: 2;
 }
 .k2-ui .k2-notice[data-title] .k2-notice-text {
   grid-column: 2 / -1;
-}
-.k2-ui .k2-notice[data-tone="note"] .k2-notice-text,
-.k2-ui .k2-notice[data-tone="ai"] .k2-notice-text {
-  font: var(--k2-t-row);
 }
 /* Notice deeds (approved Notebooks proposal A of 03.12.): up to four deeds on a line of their own under the words, on
    their edge, of one size (a small framed first, quiet text after it on its baseline), wrapping two to a line on a
@@ -8217,6 +8669,13 @@
 .k2-ui .k2-notice[data-tone="note"] > .k2-icon {
   color: var(--k2-note-ink);
 }
+/* neutral: words to read that are no warning, such as an internal note; a quiet grey ground and a quiet sign */
+.k2-ui .k2-notice[data-tone="neutral"] {
+  background: var(--k2-n100);
+}
+.k2-ui .k2-notice[data-tone="neutral"] > .k2-icon {
+  color: var(--k2-subtle);
+}
 /* A notice as a card in a reading column (Notice inset): on the text edges, framed all round by a thin edge in its tone
    over its tint, rounded like a control; no line of a band under it. */
 .k2-ui .k2-notice[data-inset] {
@@ -8239,17 +8698,18 @@
 .k2-ui .k2-notice[data-tone="note"] {
   --k2-notice-ink: var(--k2-note-ink);
 }
+/* a neutral card's frame is the line of the page, not a tone */
+.k2-ui .k2-notice[data-tone="neutral"][data-inset] {
+  border-color: var(--k2-line);
+}
 /* An untitled notice has one text row. Its sign and adjacent deeds follow the first line, rather than centring
    across an empty second row or a wrapped paragraph. Negative deed margins keep their control height out of the
    text track; the band's minimum and an inset's deed minimum still reserve the same outer height. */
 .k2-ui .k2-notice:not([data-title]) {
-  --k2-notice-line: 16px;
+  --k2-notice-line: 20px;
   --k2-notice-deed: var(--k2-h-control-small);
   align-content: center;
   align-items: start;
-}
-.k2-ui .k2-notice:not([data-title]):is([data-tone="note"], [data-tone="ai"]) {
-  --k2-notice-line: 20px;
 }
 .k2-ui .k2-notice:not([data-title]):has(> .k2-notice-end > .k2-btn:not([data-variant="text"])) {
   --k2-notice-deed: var(--k2-h-control);
@@ -8437,6 +8897,53 @@
   flex: none;
   margin-left: auto;
 }
+/* A record's pager (RecordHead pager): "‹ 3 von 17 ›" before the deeds, quiet ghost steps around the place, which
+   leads back to the list. The place of "3" is as wide as the largest place (`--k2-digits`), so paging moves nothing;
+   a first or last record keeps its step there, disabled. The line of a head that scrolled away carries a copy. On the
+   phone only the two symbols stand, in the head or, where the head scrolls away, at the way back's end. */
+.k2-ui .k2-pager {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+.k2-ui .k2-pager:not(:last-child) {
+  margin-inline-end: 6px;
+}
+.k2-ui .k2-pager-step {
+  display: contents;
+}
+.k2-ui .k2-pager-at {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25em;
+  min-height: var(--k2-h-control-small);
+  padding-inline: 4px;
+  border-radius: var(--k2-r-control);
+  font: var(--k2-t-row);
+  color: var(--k2-subtle);
+  white-space: nowrap;
+  text-decoration: none;
+}
+.k2-ui .k2-pager-at:hover {
+  color: var(--k2-text);
+  text-decoration: underline;
+}
+.k2-ui .k2-pager-at:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+}
+/* only the place has tabular figures: each as wide as the room counts them; the total keeps its own */
+.k2-ui .k2-pager-index {
+  display: inline-block;
+  min-width: calc(var(--k2-digits, 0) * 1ch);
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-pager-at {
+    display: none;
+  }
+}
 /* Where the deeds do not fit beside the whole name, they fold into "…", the last first, as a bar's do (bar-fold.ts),
    in the head and in its line; only then does the name shorten. While measured, the name stands at its whole width
    (without its quiet line, which gives way by itself) and every deed at its own. */
@@ -8451,6 +8958,16 @@
 }
 .k2-ui .k2-ohead-top[data-k2-measuring] > .k2-ohead-name > .k2-ohead-meta {
   display: none;
+}
+/* a name of two lines (the phone) is measured as lines of whole words, not cut: bar-fold.ts tries the width that a
+   fold leaves it, and a word is broken only where no deed is left to fold */
+.k2-ui .k2-ohead-top[data-k2-measuring] > .k2-ohead-name > .k2-record-title {
+  /* one line more than the phone's two, so a try never lays out a long name whole */
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow-wrap: normal;
+  /* not the height it keeps from its first drawing (bar-fold.ts sets it on the element) */
+  min-height: 0 !important;
 }
 /* the deeds stand right after what they need beside them, so the room before them is what it takes: no free room
    before the block's deeds, and the line's facts at their least */
@@ -8602,6 +9119,17 @@
   }
   .k2-ui .k2-ohead-fact > dd {
     white-space: normal;
+  }
+  /* a long name takes a second line before it ends in "…", as a deed's words do; its title says it whole. Its deeds
+     fold into "…" before it is cut (bar-fold.ts, which reads the lines here) */
+  .k2-ui .k2-ohead-name > .k2-record-title {
+    --k2-name-lines: 2;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: break-word;
   }
   .k2-ui .k2-ohead-tabs {
     margin: 12px 0 -15px;
@@ -8816,6 +9344,10 @@
     --k2-head-stick: 0px;
     /* the deeds at the way back's end: two symbols and "…" (pane-head-scroll.ts warns of more while developing) */
     --k2-back-deeds: calc(3 * var(--k2-h-control) + 2 * 6px);
+  }
+  /* a pager's two steps stand there before them, 6 px apart from them (RecordHead pager) */
+  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-scroll > [data-slot="head"] > .k2-ohead-line .k2-pager) {
+    --k2-back-deeds: calc(5 * var(--k2-h-control) + 3 * 6px);
   }
   .k2-ui .k2-pane[data-head-scrolls] > .k2-scroll,
   .k2-ui .k2-pane[data-head-scrolls] > .k2-scroll:has(> [data-slot="head"] > .k2-ohead-tabs) {
@@ -9204,9 +9736,96 @@
 .k2-ui .k2-step[data-state="late"] > .k2-step-label {
   color: var(--k2-warn-ink);
 }
-.k2-ui .k2-step[data-state="late"] > .k2-t-meta {
+.k2-ui .k2-step:is([data-state="late"], [data-state="ended"]) > .k2-t-meta {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+/* partly done (a part payment): the done step's grey, half filled; its words as a done step's */
+.k2-ui .k2-step[data-state="partial"] > .k2-step-mark {
+  border-color: var(--k2-n500);
+  background: linear-gradient(to right, var(--k2-n500) 50%, var(--k2-surface) 50%);
+}
+/* ended: the way stopped here (cancelled, refused); a dark ring with a square, as "now" has a ring with a dot */
+.k2-ui .k2-step[data-state="ended"] > .k2-step-mark {
+  border: 2px solid var(--k2-n600);
+}
+.k2-ui .k2-step[data-state="ended"] > .k2-step-mark::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 1px;
+  background: var(--k2-n600);
+}
+.k2-ui .k2-step:is([data-state="partial"], [data-state="ended"]) > .k2-step-label {
+  color: var(--k2-text);
+}
+/* forced colours drop the fills these marks are drawn with: the half fill, the square and the running dot keep their
+   shapes in the system's text colour, so partly done, ended and running stay apart from a step still to come */
+@media (forced-colors: active) {
+  .k2-ui .k2-step:is([data-state="partial"], [data-state="ended"], [data-state="now"]) > .k2-step-mark {
+    forced-color-adjust: none;
+    border-color: CanvasText;
+  }
+  .k2-ui .k2-step[data-state="partial"] > .k2-step-mark {
+    background: linear-gradient(to right, CanvasText 50%, Canvas 50%);
+  }
+  .k2-ui .k2-step:is([data-state="ended"], [data-state="now"]) > .k2-step-mark {
+    background: Canvas;
+  }
+  .k2-ui .k2-step:is([data-state="ended"], [data-state="now"]) > .k2-step-mark::after {
+    background: CanvasText;
+  }
+}
+/* a step's quiet line as a link (`Step.href`), such as a document number: it keeps its line, as a link in words */
+.k2-ui .k2-step > a.k2-t-meta {
+  width: fit-content;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+/* a run's step that failed: red with a cross, its words in the ink of the text; one skipped after it: a quiet dash */
+.k2-ui .k2-step[data-state="failed"] > .k2-step-mark {
+  background: var(--k2-bad);
+  border-color: var(--k2-bad);
+  color: var(--k2-white);
+}
+.k2-ui .k2-step[data-state="failed"] > .k2-step-label {
+  color: var(--k2-text);
+  font-weight: 500;
+}
+.k2-ui .k2-step[data-state="skipped"] > .k2-step-mark {
+  color: var(--k2-subtle);
+}
+/* the steps of a run (Steps vertical): the way runs down at every width, the words beside the circle and the meta on
+   a quiet line under them; the line joins the circles across the gap */
+.k2-ui .k2-steps[data-vertical] {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.k2-ui .k2-steps[data-vertical] > .k2-step {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  column-gap: 10px;
+  row-gap: 0;
+  align-items: start;
+  padding-right: 0;
+}
+.k2-ui .k2-steps[data-vertical] > .k2-step > .k2-step-mark {
+  grid-row: 1 / span 2;
+}
+.k2-ui .k2-steps[data-vertical] > .k2-step > :not(.k2-step-mark) {
+  grid-column: 2;
+}
+.k2-ui .k2-steps[data-vertical] > .k2-step > .k2-step-label {
+  margin-top: 0;
+}
+.k2-ui .k2-steps[data-vertical] > .k2-step::before {
+  top: 20px;
+  bottom: -12px;
+  left: 9px;
+  right: auto;
+  width: 1px;
+  height: auto;
+  background: var(--k2-n400);
 }
 
 /* ── Overlays: they float above the content; 8 px, the one shadow. Behaviour (focus, Escape, placement) comes from
@@ -9239,6 +9858,20 @@
 .k2-ui .k2-dialog[data-wide]:not([data-presentation="sheet"]) {
   width: 720px;
 }
+/* a dialog whose form puts its labels beside the controls (`Field.Beside`) is 560 px wide: the label column takes 148 px
+   from the controls, and these 80 px give them back the room a selection's five short values need (the Files share
+   dialog). No app chooses it; the sheet keeps the phone's width, and its fields stack. Only the form in its own body
+   counts, not its head or foot, and not a dialog or a panel that opens over it from inside (they stand in its markup):
+   that one widens itself, and the dialog under it keeps its width. */
+.k2-ui
+  .k2-dialog:has(> .k2-dialog-body .k2-fbeside:not(.k2-dialog-body :is(.k2-dialog, .k2-pop) *)):not(
+    [data-wide],
+    [data-stage],
+    [data-presentation="sheet"]
+  ),
+.k2-ui :is(.k2-dialog, .k2-pop) .k2-dialog:has(> .k2-dialog-body .k2-fbeside):not([data-wide], [data-stage], [data-presentation="sheet"]) {
+  width: 560px;
+}
 /* A dialog that is a whole task in columns (choosing files: places, a folder, what is open beside it). One fixed size,
    so a folder that opens or a preview that loads moves nothing; the content lays out its columns and fills the body,
    and each column scrolls on its own. The head and the foot stand over and under columns, so each gets its clear line
@@ -9267,10 +9900,21 @@
 .k2-ui .k2-dialog[data-stage] > [data-slot="foot"] {
   border-top: var(--k2-hairline);
 }
-/* The foot's status: one quiet line before the buttons, which give it the room they do not need. */
+/* The foot's status: one quiet line before the buttons, which give it the room they do not need. A status that does not
+   fit beside them in one line takes a line of its own above them, as wide as the foot, and wraps there; the buttons keep
+   their place at the end of the line under it. A foot whose status fits keeps the height of a head: its room above and
+   below is what the head leaves around a button. */
+.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar:has(> .k2-dialog-status) {
+  flex-wrap: wrap;
+  row-gap: 8px;
+  height: auto;
+  min-height: var(--k2-h-head);
+  padding-block: calc((var(--k2-h-head) - var(--k2-h-control)) / 2);
+}
 .k2-ui .k2-dialog-status {
-  flex: 1 1 auto;
+  flex: 1 0 auto;
   min-width: 0;
+  max-width: 100%;
   font: var(--k2-t-row);
   color: var(--k2-muted);
   overflow-wrap: anywhere;
@@ -9314,6 +9958,24 @@
 }
 .k2-ui .k2-drawer.k2-dialog[data-presentation="sheet"] {
   padding-top: 16px;
+}
+/* The sheet's foot is the phone's foot, as a Pane's (#5518): its buttons 48 px high, the main one (the last) taking
+   the room the others leave. A foot with a status line keeps its words beside the buttons, and a docked UnsavedBar
+   keeps its own line. */
+.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar:not(:has(> .k2-dialog-status)) {
+  height: 64px;
+  padding-block: 8px;
+}
+.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar:not(:has(> .k2-dialog-status)) > .k2-bar-end:not(:has(> .k2-unsaved)) {
+  flex: 1;
+  min-width: 0;
+}
+.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar:not(:has(> .k2-dialog-status)) > .k2-bar-end:not(:has(> .k2-unsaved)) > .k2-btn {
+  height: 48px;
+}
+.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar:not(:has(> .k2-dialog-status)) > .k2-bar-end:not(:has(> .k2-unsaved)) > .k2-btn:last-child {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 /* the grip of the sheet: a short bar in the middle of its top edge, shown only on the sheet */
 .k2-ui .k2-dialog-grip {
@@ -9411,16 +10073,16 @@
 /* SearchDialog: the frame of a search over everything (approved mockup cloud-dev/v2-global-search v9): 1160 x 740 px,
    40 px below the top of the window and 24 px from its sides at most, the card's radius, edge and the large shadow;
    no head or foot of its own, the content lays itself out in it. On the phone it fills the screen, without radius,
-   edge or shadow. */
+   edge or shadow. It is centred in layout, on whole pixels (a `translate: -50%` of an odd width smears its edge). */
 .k2-ui .k2-search-dialog {
   position: fixed;
   z-index: 70;
   top: 40px;
-  left: 50%;
-  transform: translateX(-50%);
+  left: 0;
+  right: 0;
   width: min(1160px, calc(100vw - 48px));
   height: min(740px, calc(100dvh - 72px));
-  margin: 0;
+  margin: 0 auto;
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -9438,7 +10100,7 @@
 @media not all and (min-width: 768px) {
   .k2-ui .k2-search-dialog {
     inset: 0;
-    transform: none;
+    margin: 0;
     width: 100vw;
     height: 100dvh;
     border: 0;
@@ -9825,6 +10487,15 @@
   padding-bottom: calc(12px + env(safe-area-inset-bottom));
   box-shadow: var(--k2-float-large);
 }
+/* a panel of swatches only (ColorInput custom={false}) is as wide as its row of swatches on its text edge, at least the
+   panel's 280 px and at most the screen; its title wraps in that width and never widens it */
+.k2-ui .k2-pop:where([data-presentation="popover"]):has(> .k2-pop-body > .k2-color[data-swatches-only]) {
+  width: max-content;
+  min-width: 280px;
+}
+.k2-ui .k2-pop:where([data-presentation="popover"]):has(> .k2-pop-body > .k2-color[data-swatches-only]) > .k2-pop-title {
+  contain: inline-size;
+}
 .k2-ui .k2-pop-title {
   margin: 0;
   padding: 0 var(--k2-edge);
@@ -10026,8 +10697,11 @@
    concentric: its radius is that of the button in its corner plus the room around it (16, 14 or 12 px).
    Surface and ink come only together: the bar's colours stand in the donut scope below, with its controls' (`@scope`).
    A browser without it shows the bar as the page shows it, its surface, words, a line and the float shadow, so its
-   plain v2 buttons read on it. */
-.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar) {
+   plain v2 buttons read on it.
+   A toast that reports or reports success floats at the bottom as these bars do and takes their surface and ink too
+   (approved mockup cloud/toast-app-colour v2, #5589); an error toast keeps its own look (n950, the theme's strongest
+   ink) with the red sign, so a failure never wears the colour of a success. */
+.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"])) {
   --k2-bar-bg: var(--k2-surface);
   --k2-bar-ink: var(--k2-text);
   --k2-bar-quiet: var(--k2-muted);
@@ -10043,10 +10717,10 @@
    descendant, also in the top layer) keeps the colours of that surface. A donut scope: each bar's rules stop at an
    overlay inside it, and a bar inside that overlay (or a bar in a dialog or sheet) starts a scope of its own. `.k2-btn`
    stands three times to keep the weight these rules had before the scope (a scope's root adds none). */
-@scope (.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar)) to (:is([popover], [role="menu"], [role="listbox"], [role="dialog"])) {
+@scope (.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"]))) to (:is([popover], [role="menu"], [role="listbox"], [role="dialog"])) {
   /* without relative colours (an older browser) the light bar is the neutral one of the mockup's variant C; `:is()` gives
      the root the weight of the plain rule above, which it follows */
-  :scope:is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar) {
+  :scope:is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"])) {
     --k2-bar-bg: var(--k2-n800);
     --k2-bar-ink: var(--k2-n50);
     --k2-bar-quiet: color-mix(in srgb, var(--k2-bar-ink) 80%, var(--k2-bar-bg));
@@ -10061,7 +10735,7 @@
      or more. The query asks for every part the colours use (relative OKLCH and linear sRGB, `sign()`): a browser that
      has relative colours but not `sign()` would make the surface invalid, transparent under white words, and keeps C. */
   @supports (color: oklch(from red l c h / sign(h))) and (color: color(from red srgb-linear r g b)) {
-    :scope:is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar) {
+    :scope:is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"])) {
       /* shadow-tokens: allow a colour reckoned from the app colour's channels, not a shadow */
       --k2-bar-tone: oklch(
         from var(--k2-app, var(--k2-blue)) l c h / calc(1 - max(0, sign(h - 55)) * max(0, sign(115 - h)) * max(0, sign(c - 0.03)))
@@ -10100,9 +10774,15 @@
   :scope .k2-btn.k2-btn.k2-btn:focus-visible {
     box-shadow: 0 0 0 2px var(--k2-bar-bg), 0 0 0 4px var(--k2-bar-ink);
   }
+  /* a toast reached with F6: the focus ring stands off its surface by a gap of the page's, so it shows also where the
+     surface is the focus colour itself (a blue app); here in the scope, so no rule of the bar's own shadow wins over it */
+  :scope.k2-toast:focus-visible {
+    box-shadow: 0 0 0 2px var(--k2-surface), 0 0 0 4px var(--k2-blue), var(--k2-float);
+  }
   /* with forced colours the shadows are gone: the focus is an outline in the system's colour */
   @media (forced-colors: active) {
-    :scope .k2-btn.k2-btn.k2-btn:focus-visible {
+    :scope .k2-btn.k2-btn.k2-btn:focus-visible,
+    :scope.k2-toast:focus-visible {
       outline: 2px solid Highlight;
       outline-offset: 2px;
     }
@@ -10110,9 +10790,9 @@
 }
 /* dark: the light grey bar with its darkest ink, and the filled action keeps the page's primary, as the mockup draws it
    (its own controls only, as above) */
-@scope (.dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar), .k2-ui.dark :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar), .k2-ui[data-theme="dark"] :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar)) to (:is([popover], [role="menu"], [role="listbox"], [role="dialog"])) {
+@scope (.dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"])), .k2-ui.dark :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"])), .k2-ui[data-theme="dark"] :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"]))) to (:is([popover], [role="menu"], [role="listbox"], [role="dialog"])) {
   @media screen {
-    :scope:is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar) {
+    :scope:is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"])) {
       --k2-bar-bg: var(--k2-n600);
       --k2-bar-ink: var(--k2-n50);
       --k2-bar-quiet: color-mix(in srgb, var(--k2-bar-ink) 80%, var(--k2-bar-bg));
@@ -10120,6 +10800,10 @@
       --k2-bar-edge: var(--k2-n600);
       --k2-bar-hover: color-mix(in srgb, var(--k2-bar-ink) 14%, var(--k2-bar-bg));
       box-shadow: var(--k2-float);
+    }
+    /* the toast's focus ring as in light (above): after the bar's own shadow, which would hide it */
+    :scope.k2-toast:focus-visible {
+      box-shadow: 0 0 0 2px var(--k2-surface), 0 0 0 4px var(--k2-blue), var(--k2-float);
     }
     :scope .k2-btn.k2-btn.k2-btn[data-variant="primary"] {
       border-color: var(--k2-primary);
@@ -10230,13 +10914,15 @@
   border-radius: calc(var(--k2-r-control) + 8px);
   font: var(--k2-t-row);
 }
-/* docked in the pane's room, out of the column's flow */
+/* docked in the pane's room, out of the column's flow; centred by layout, which keeps its frame and words on whole
+   pixels (a `translate: -50%` of a width with a fraction smears them) */
 .k2-ui .k2-pane > .k2-scroll > .k2-unsaved {
   position: absolute;
   bottom: 22px;
-  left: 50%;
-  translate: -50% 0;
-  margin: 0;
+  left: 0;
+  right: 0;
+  width: max-content;
+  margin: 0 auto;
   white-space: nowrap;
 }
 .k2-ui .k2-unsaved-text > b {
@@ -10294,7 +10980,7 @@
   .k2-ui .k2-pane > .k2-scroll > .k2-unsaved {
     left: 12px;
     right: 12px;
-    translate: none;
+    width: auto;
     margin: 0;
     bottom: calc(16px + env(safe-area-inset-bottom, 0px));
   }
@@ -10349,8 +11035,11 @@
   position: absolute;
   z-index: 3;
   bottom: 22px;
-  left: 50%;
-  translate: -50% 0;
+  /* centred by layout, on whole pixels (see the UnsavedBar) */
+  left: 0;
+  right: 0;
+  width: fit-content;
+  margin-inline: auto;
   max-width: calc(100% - 24px);
   box-sizing: border-box;
   display: flex;
@@ -10489,7 +11178,7 @@
 .k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll > .k2-split > .k2-pane) > .k2-scroll > .k2-selbar {
   position: sticky;
   left: auto;
-  translate: none;
+  right: auto;
   align-self: center;
   margin: auto 0 22px;
 }
@@ -10521,7 +11210,7 @@
     border-radius: calc(var(--k2-r-control) + 6px);
     left: 12px;
     right: 12px;
-    translate: none;
+    width: auto;
     max-width: none;
     bottom: calc(16px + env(safe-area-inset-bottom, 0px));
     height: 56px;
@@ -10685,14 +11374,15 @@
 /* Toast: one sentence and at most one deed such as "Undo", at the bottom in the middle; the newest stands on top, so
    nothing that is already shown moves when another comes */
 /* The region is a popover in the top layer (core's popover="manual"), so its inset, margin and box are set here in
-   full. Like core's defaults it centres with `translate` and keeps clear of the safe area and of an open on-screen
+   full. It is centred by layout, not by core's `translate: -50%`, which put a toast of a width with a fraction on a
+   fraction of a pixel and smeared its edges and words; it keeps clear of the safe area and of an open on-screen
    keyboard (`--keyboard-inset`, which core writes on the region from the visual viewport). */
 .k2-ui .k2-toasts {
-  --k2-toasts-bottom: 16px;
+  --k2-toasts-bottom: calc(16px + var(--k2-stack-column, 0px));
   position: fixed;
-  inset: auto auto calc(var(--k2-toasts-bottom) + var(--keyboard-inset, 0px) + env(safe-area-inset-bottom, 0px)) 50%;
-  translate: -50% 0;
-  margin: 0;
+  inset: auto 0 calc(var(--k2-toasts-bottom) + var(--keyboard-inset, 0px) + env(safe-area-inset-bottom, 0px)) 0;
+  translate: none;
+  margin: 0 auto;
   padding: 0;
   border: 0;
   background: none;
@@ -10707,6 +11397,14 @@
   max-width: calc(100vw - 32px);
   pointer-events: none;
 }
+/* On a wide screen too the toasts stand on what stands at the bottom of a column, never on it, as the phone's stack
+   does (`--k2-stack-bar`, below): a pane's foot (`Pane foot`), a SelectionBar with entries chosen and an UnsavedBar.
+   While it shows toasts the region measures where those bars stand on screen (tray-stack.ts) and writes how far the
+   toasts must rise (`--k2-stack-column`, on the workspace): a bar under them that reaches into their place lifts them
+   to 8 px above it, and so does the next one that reaches them there. Toasts never leave the window: where the lifted
+   ones would not stand whole in it, they stay at rest over the bar. So a narrow column's bar, a column beside the
+   toasts, a short form's foot near the bottom, more toasts, a bar that comes later or shows itself later and a page
+   that scrolls all count as they are drawn. The phone's toasts read only its own stack, so this changes nothing there. An app never sets `--k2-toasts-bottom`. */
 /* closed while it shows no toast (see openWhileShowing in toast.tsx) */
 .k2-ui .k2-toasts[popover]:not(:popover-open) {
   display: none;
@@ -10757,9 +11455,16 @@
 .k2-ui .k2-toast > .k2-icon[data-tone="bad"] {
   color: var(--k2-bad-dot);
 }
+/* a toast in the floating bars' colours (above) draws its sign in their ink, as a bar draws its count and dot; only an
+   error toast keeps the red sign on its own surface */
+.k2-ui .k2-toast:not([data-type="error"]) > .k2-icon[data-tone] {
+  color: var(--k2-bar-ink);
+}
 .k2-ui .k2-toast .k2-btn[data-variant="text"] {
   flex: none;
-  color: var(--k2-surface);
+  /* the ink of a toast in the bars' colours (also the page's words where a browser has no @scope), else the error
+     toast's light words */
+  color: var(--k2-bar-ink, var(--k2-surface));
   font: var(--k2-t-row);
   font-weight: 500;
 }
@@ -11228,6 +11933,26 @@
   margin-left: calc(var(--k2-h-control) - 184px);
   background: var(--k2-surface);
 }
+/* A host's bar shows under 48rem (Cloud's phone bar, `global.css`). With a larger browser font 48rem is wider than
+   768px: between the two that bar stands above a wide layout, so a hosted workspace leaves its menu button and its
+   head's search to it, as on the phone, instead of offering both twice. The search stays in reach of the bar's focus.
+   Under 768px the phone's own rules give the same. */
+@media not all and (min-width: 48rem) {
+  .k2-ui .k2-ws:is(:is([data-k2-host-navigation], [data-k2-host-search], [data-k2-host-menu]) .k2-ws) > .k2-ws-main {
+    --k2-ws-toggle: none;
+    --k2-ws-drawer: 0;
+  }
+  .k2-ui[data-k2-host-search] [data-slot="head"] > .k2-bar > .k2-bar-end > .k2-input[data-search]:not(:focus-within, [data-filled], [data-held]) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
 @media not all and (min-width: 768px) {
   /* Without a host's navigation bar, the workspace supplies the phone's one 44 px row and menu trigger. */
   .k2-ui [data-slot="head"] > .k2-bar > .k2-bar-start > .k2-inline:has(> .k2-tabs-nav) {
@@ -11244,6 +11969,23 @@
   .k2-ui .k2-ws[data-k2-room]:not(:is([data-k2-host-navigation], [data-k2-host-search], [data-k2-host-menu]) .k2-ws) > .k2-ws-main > [data-slot="head"] > .k2-bar > .k2-bar-start:has(> .k2-path),
   .k2-ui .k2-ws[data-k2-room]:not(:is([data-k2-host-navigation], [data-k2-host-search], [data-k2-host-menu]) .k2-ws) > .k2-ws-main > [data-slot="head"] > .k2-bar > .k2-bar-start > .k2-inline > .k2-path {
     display: flex;
+  }
+  /* A host's bar shows only under 48rem (Cloud's phone bar, `global.css`). With a smaller browser font 48rem is
+     narrower than 768px: between the two no host bar shows, so the workspace supplies its row and trigger as without
+     a host, or its navigation could not be reached. */
+  @media (min-width: 48rem) {
+    .k2-ui .k2-ws[data-k2-room]:is(:is([data-k2-host-navigation], [data-k2-host-search], [data-k2-host-menu]) .k2-ws) > .k2-ws-main {
+      --k2-ws-toggle: inline-flex;
+      --k2-ws-drawer: 1;
+    }
+    .k2-ui .k2-ws[data-k2-room]:is(:is([data-k2-host-navigation], [data-k2-host-search], [data-k2-host-menu]) .k2-ws) > .k2-ws-main > [data-slot="head"]:not(:has(> .k2-bar > .k2-bar-start > .k2-record-name)) {
+      --k2-h-head: var(--k2-h-tabs);
+    }
+    .k2-ui .k2-ws[data-k2-room]:is(:is([data-k2-host-navigation], [data-k2-host-search], [data-k2-host-menu]) .k2-ws) > .k2-ws-main > [data-slot="head"] > .k2-bar:has(> .k2-bar-start > .k2-path),
+    .k2-ui .k2-ws[data-k2-room]:is(:is([data-k2-host-navigation], [data-k2-host-search], [data-k2-host-menu]) .k2-ws) > .k2-ws-main > [data-slot="head"] > .k2-bar > .k2-bar-start:has(> .k2-path),
+    .k2-ui .k2-ws[data-k2-room]:is(:is([data-k2-host-navigation], [data-k2-host-search], [data-k2-host-menu]) .k2-ws) > .k2-ws-main > [data-slot="head"] > .k2-bar > .k2-bar-start > .k2-inline > .k2-path {
+      display: flex;
+    }
   }
   .k2-ui .k2-ws {
     border: 0;
@@ -11476,6 +12218,16 @@
   .k2-ui .k2-split > .k2-pane:has(+ .k2-seam:not(:last-child)) > .k2-scroll > .k2-table-phone:last-child > .k2-list > .k2-row:last-child {
     border-bottom: 0;
   }
+  /* the foot that stands fixed at the window's bottom here (`Pane footFixed`, below) is out of the column:
+     the form's last part is the column's last, and its line gives way to the seam as well */
+  /* one primitive: Pane.Split puts a seam after every pane */
+  .k2-ui
+    .k2-split
+    > .k2-pane:has(+ .k2-seam:not(:last-child)):has(> .k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *))
+    > .k2-scroll
+    > :is(.k2-sec, .k2-row, .k2-band):nth-last-child(1 of :not([data-slot="foot"], .k2-unsaved, .k2-tray, .k2-selbar)) {
+    border-bottom: 0;
+  }
   /* a large table ends with a line of its own: it gives way through the one scroller, not through each of its cells */
   /* (a table with a phone form ends with that form, which stays hidden while the large table still shows; the last
      but phone forms: what follows in the pane is the app's, and an empty island there counts as nothing) */
@@ -11563,36 +12315,40 @@
   .k2-ui[data-k2-host-menu] [data-slot="head"] > .k2-bar > .k2-bar-end > [data-hosted] {
     display: none;
   }
-  .k2-ui[data-k2-host-search] [data-slot="head"] > .k2-bar > .k2-bar-end > .k2-input[data-search]:not(:focus-within, [data-filled], [data-held]) {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    padding: 0;
-    border: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-  .k2-ui[data-k2-host-search] [data-slot="head"]:not([data-block]) > .k2-bar:has(> .k2-bar-start > :is(.k2-path, .k2-text.k2-muted:not(.k2-link):only-child)):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))) {
-    height: 0;
-    padding-block: 0;
-    border-bottom: 0;
-  }
-  .k2-ui[data-k2-host-search] [data-slot="head"]:not([data-block]) > .k2-bar:has(> .k2-bar-start > :is(.k2-path, .k2-text.k2-muted:not(.k2-link):only-child)):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))):not(:focus-within) {
-    overflow: hidden;
-  }
-  .k2-ui[data-k2-host-search] [data-slot="head"][data-block=""] > .k2-bar:has(> .k2-bar-start > :is(.k2-path, .k2-text.k2-muted:not(.k2-link):only-child)):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))) {
-    grid-template-rows: 0 auto;
-  }
-  .k2-ui[data-k2-host-search] [data-slot="head"][data-block=""] > .k2-bar:has(> .k2-bar-start > :is(.k2-path, .k2-text.k2-muted:not(.k2-link):only-child)):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))):not(:focus-within) > :is(.k2-bar-start, .k2-bar-end) {
-    min-height: 0;
-    overflow: hidden;
-  }
-  .k2-ui[data-k2-host-search] [data-slot="head"] > .k2-bar:has(> .k2-bar-start > :is(.k2-path, .k2-text.k2-muted:not(.k2-link):only-child)):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))):has(> .k2-bar-end > .k2-input[data-search])::after {
-    content: none;
-  }
-  .k2-ui[data-k2-host-search] [data-slot="head"] > .k2-bar:has(> .k2-bar-start > :is(.k2-path, .k2-text.k2-muted:not(.k2-link):only-child)):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))) > .k2-bar-end > .k2-input[data-search]:is(:focus-within, [data-filled], [data-held]) {
-    top: calc((var(--k2-h-status) - var(--k2-h-control)) / 2);
+  /* The search leaves the head only where the host's bar shows: under 48rem (Cloud's phone bar, `global.css`). With
+     a smaller browser font 48rem is narrower than 768px; between the two the head keeps its search. */
+  @media not all and (min-width: 48rem) {
+    .k2-ui[data-k2-host-search] [data-slot="head"] > .k2-bar > .k2-bar-end > .k2-input[data-search]:not(:focus-within, [data-filled], [data-held]) {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      margin: -1px;
+      padding: 0;
+      border: 0;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    .k2-ui[data-k2-host-search] [data-slot="head"]:not([data-block]) > .k2-bar:has(> .k2-bar-start > :is(.k2-path, .k2-text.k2-muted:not(.k2-link):only-child)):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))) {
+      height: 0;
+      padding-block: 0;
+      border-bottom: 0;
+    }
+    .k2-ui[data-k2-host-search] [data-slot="head"]:not([data-block]) > .k2-bar:has(> .k2-bar-start > :is(.k2-path, .k2-text.k2-muted:not(.k2-link):only-child)):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))):not(:focus-within) {
+      overflow: hidden;
+    }
+    .k2-ui[data-k2-host-search] [data-slot="head"][data-block=""] > .k2-bar:has(> .k2-bar-start > :is(.k2-path, .k2-text.k2-muted:not(.k2-link):only-child)):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))) {
+      grid-template-rows: 0 auto;
+    }
+    .k2-ui[data-k2-host-search] [data-slot="head"][data-block=""] > .k2-bar:has(> .k2-bar-start > :is(.k2-path, .k2-text.k2-muted:not(.k2-link):only-child)):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))):not(:focus-within) > :is(.k2-bar-start, .k2-bar-end) {
+      min-height: 0;
+      overflow: hidden;
+    }
+    .k2-ui[data-k2-host-search] [data-slot="head"] > .k2-bar:has(> .k2-bar-start > :is(.k2-path, .k2-text.k2-muted:not(.k2-link):only-child)):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))):has(> .k2-bar-end > .k2-input[data-search])::after {
+      content: none;
+    }
+    .k2-ui[data-k2-host-search] [data-slot="head"] > .k2-bar:has(> .k2-bar-start > :is(.k2-path, .k2-text.k2-muted:not(.k2-link):only-child)):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))) > .k2-bar-end > .k2-input[data-search]:is(:focus-within, [data-filled], [data-held]) {
+      top: calc((var(--k2-h-status) - var(--k2-h-control)) / 2);
+    }
   }
   /* a head block keeps its own height: its toolbar stands under the tabs (#4537) */
   .k2-ui [data-slot="head"]:not([data-block]) > .k2-bar:has(> .k2-bar-start > .k2-tabs-nav) {
@@ -11782,6 +12538,14 @@
     box-shadow: var(--k2-float);
     z-index: 4;
   }
+  /* a floating main action that cannot be taken now stays opaque over the page (a dimmed one let the rows show through):
+     the quiet surface and ink, its shadow kept; its reason, if any, is its tip */
+  .k2-ui .k2-btn.k2-fab:is(:disabled, [aria-disabled="true"]:not([aria-busy])) {
+    opacity: 1;
+    background: var(--k2-n100);
+    border-color: var(--k2-n100);
+    color: var(--k2-subtle);
+  }
   /* The floating layers at the bottom of a phone's page stand on each other in one order, from the bottom up: a bar of
      a pane (the UnsavedBar, or the SelectionBar, which the floating main action gives way to), the floating main
      action, then the toasts; each 8 px above the layer under it, never on its controls. The room each layer takes is
@@ -11796,20 +12560,114 @@
     --k2-stack-bar: calc(56px + 8px);
     --k2-stack-edge: env(safe-area-inset-bottom, 0px);
   }
-  .k2-ui .k2-ws:has(> .k2-fab):not(:has(.k2-selbar[data-on])) {
+  /* A pane's foot (`Pane foot`) on the phone: the foot the app marks (`Pane footFixed`, `data-foot-fixed`, at most one
+     a page shows) stands fixed at the bottom of the window; every other foot stays a bar at the end of its pane. The
+     mark is in the server's markup, so the first picture is the live one. A marked foot counts only while its pane
+     shows: not under a hidden element, not in a column that gives way to an open detail of its split
+     (`data-detail-open`, Pane.Split) and not in a task for a wide screen. So each rule below reads
+       [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *)
+     The fixed foot is the bottom layer of the stack: its bar and line 64 + 1 px above the safe area, so what floats
+     stands 8 px above it (the stack starts 16 px up: 65 + 8 - 16); an UnsavedBar of the same pane stands on it (44 + 8
+     px more; the mark is `unsaved` then). It holds the page's main action, so the floating main action gives way, and
+     with it its room. `--k2-foot-room` is what the page keeps free under its end for them: 24 px, the bar, its line
+     and the safe area. */
+  .k2-ui .k2-ws:has(.k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *)) {
+    --k2-stack-bar: calc(64px + 1px + 8px - 16px);
+    --k2-stack-edge: env(safe-area-inset-bottom, 0px);
+    --k2-foot-room: calc(24px + 64px + 1px + env(safe-area-inset-bottom, 0px));
+  }
+  .k2-ui .k2-ws:has(.k2-scroll > [data-foot-fixed="unsaved"]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *)) {
+    --k2-stack-bar: calc(64px + 1px + 8px + 44px + 8px - 16px);
+    --k2-foot-room: calc(24px + 44px + 8px + 64px + 1px + env(safe-area-inset-bottom, 0px));
+  }
+  .k2-ui .k2-ws:has(.k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *)) > .k2-fab {
+    display: none;
+  }
+  .k2-ui .k2-ws:has(> .k2-fab):not(:has(.k2-selbar[data-on], .k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *))) {
     --k2-stack-fab: calc(48px + 8px);
   }
   .k2-ui .k2-ws > .k2-fab {
     bottom: calc(16px + var(--k2-stack-bar, 0px) + var(--k2-stack-edge, 0px));
   }
-  /* the page leaves room under its end for the floating main action (16 + 48 + 16 px), so the last row stays readable
-     when scrolled to the end: the outermost pane of a workspace with that action ends in a spacer, and so does the
-     last pane of a split that stands in its place that the phone shows (the empty place of a detail is not there) */
-  .k2-ui .k2-ws:has(> .k2-fab) > .k2-ws-main > .k2-pane > .k2-scroll::after,
-  .k2-ui .k2-ws:has(> .k2-fab) > .k2-ws-main > .k2-split > .k2-pane:not([data-detail-empty], :has(~ .k2-pane:not([data-detail-empty]))) > .k2-scroll::after {
+  /* Every foot is a phone-sized dialog foot here: its buttons 48 px high, the main one (the last) taking the room the
+     others leave. */
+  .k2-ui .k2-pane > .k2-scroll > [data-slot="foot"] > .k2-bar {
+    max-width: none;
+    height: 64px;
+    padding: 8px var(--k2-edge);
+  }
+  .k2-ui .k2-pane > .k2-scroll > [data-slot="foot"] .k2-bar-end {
+    flex: 1;
+    min-width: 0;
+  }
+  .k2-ui .k2-pane > .k2-scroll > [data-slot="foot"] .k2-bar-end > .k2-btn {
+    height: 48px;
+  }
+  .k2-ui .k2-pane > .k2-scroll > [data-slot="foot"] .k2-bar-end > .k2-btn:last-child {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  /* The fixed foot stands across the window at its bottom whatever scrolls (the column, the split of a phone's page, a
+     sheet, which holds it on its own bottom): the surface under it and one line above. The page keeps
+     `--k2-foot-room` free under its end (below), and a field that takes the focus scrolls above the foot. No column
+     around it fades its end, which would wash the buttons out until the end. */
+  .k2-ui .k2-pane > .k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *) {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 3;
+    background: var(--k2-surface);
+    border-top: var(--k2-hairline);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .k2-ui .k2-pane > .k2-scroll:has([data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *)) {
+    -webkit-mask-image: none;
+    mask-image: none;
+    animation: none;
+  }
+  /* whatever scrolls the page: the main column itself (with a `top`), a split in it, or a column */
+  .k2-ui .k2-ws-main:has(.k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *)),
+  .k2-ui .k2-ws-main:has(.k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *)) :is(.k2-ws-main > .k2-split, .k2-pane > .k2-scroll) {
+    scroll-padding-bottom: var(--k2-foot-room, 0px);
+  }
+  /* An UnsavedBar in the pane of the fixed foot does not dock in the pane's room under the column, which would lift it
+     off the foot: it stands fixed 8 px above the foot, across the window 12 px from its edges, and the page's room
+     under its end holds it too. */
+  .k2-ui .k2-pane:has(> .k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *)):has(> .k2-scroll > .k2-unsaved) {
+    padding-bottom: 0;
+  }
+  .k2-ui .k2-pane:has(> .k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *)) > .k2-scroll > .k2-unsaved {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: calc(64px + 1px + env(safe-area-inset-bottom, 0px) + 8px);
+    translate: none;
+    max-width: none;
+    margin: 0;
+  }
+  /* the page leaves room under its end for what floats there, so the last row stays readable when scrolled to the end:
+     the floating main action (16 + 48 + 16 px) or the fixed foot (`--k2-foot-room`, above). The outermost pane of the
+     workspace ends in a spacer, and so does the last pane of a split that stands in its place that the phone shows:
+     the empty place of a detail is not there, and beside an open detail (`data-detail-open`) the phone shows only the
+     detail, so the columns before and after it do not count. A sheet that holds the fixed foot scrolls on its own and
+     ends in one too, wherever it stands. */
+  .k2-ui .k2-ws:is(:has(> .k2-fab), :has(.k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *))) > .k2-ws-main > .k2-pane > .k2-scroll::after,
+  .k2-ui
+    .k2-ws:is(:has(> .k2-fab), :has(.k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *)))
+    > .k2-ws-main
+    > .k2-split
+    > .k2-pane:not(
+      [data-detail-empty],
+      [hidden],
+      .k2-split[data-detail-open] > :not([data-detail]),
+      :has(~ .k2-pane:not([data-detail-empty], [hidden], .k2-split[data-detail-open] > :not([data-detail])))
+    )
+    > .k2-scroll::after,
+  .k2-ui .k2-pane[data-phone="sheet"] > .k2-scroll:has(> [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *))::after {
     content: "";
     flex: none;
-    height: 80px;
+    height: var(--k2-foot-room, 80px);
   }
   /* a toast stands on the stack of the floating layers (above, and a ProgressTray, which writes its height as
      `--k2-stack-tray`), never on one of them, and at least where the floating main action leaves room (16 + 48 + 8
@@ -11854,11 +12712,19 @@
     margin: 0 16px;
     --k2-edge: 12px;
   }
+  /* the end takes a line of its own under the title (and meta), on the title's edge; the sign's column as above */
   .k2-ui .k2-gh {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .k2-ui .k2-gh[data-icon] {
     grid-template-columns: 16px minmax(0, 1fr);
   }
-  .k2-ui .k2-gh > .k2-gh-end {
-    grid-column: 2;
+  .k2-ui .k2-gh-meta {
+    grid-column: -2 / -1;
+  }
+  .k2-ui .k2-gh > .k2-gh-end,
+  .k2-ui .k2-gh[data-meta] > .k2-gh-end {
+    grid-column: -2 / -1;
     grid-row: auto;
     padding: 4px 0 0;
     flex-wrap: wrap;
@@ -12437,10 +13303,19 @@
 /* Loading: square placeholders, each exactly one text line of its place high (20 in a row, 16 for a quiet line), so a
    placeholder row is as high as the row that replaces it; the bar of 12 px sits in the middle of that line */
 .k2-ui .k2-skel {
+  /* the one ink of every placeholder bar, the base and each shape below */
+  --k2-skel-ink: var(--k2-n100);
   display: block;
   width: 60%;
   height: 1lh;
-  background: linear-gradient(var(--k2-n100) 0 0) left center / 100% 12px no-repeat;
+  background: linear-gradient(var(--k2-skel-ink) 0 0) left center / 100% 12px no-repeat;
+}
+/* forced colours drop every gradient: each bar keeps its shape and place in the system's grey */
+@media (forced-colors: active) {
+  .k2-ui .k2-skel {
+    --k2-skel-ink: GrayText;
+    forced-color-adjust: none;
+  }
 }
 /* A skeleton keeps Row's title box and real text baseline. Its empty title must fill its grid track, including
    when the list is itself a grid or flex item; an auto-sized empty column otherwise has no intrinsic width. */
@@ -12458,7 +13333,7 @@
   background-repeat: repeat-y;
   background-position-y: calc((1lh - 12px) / 2);
   background-size: 100% 1lh;
-  background-image: linear-gradient(to bottom, var(--k2-n100) 12px, transparent 12px);
+  background-image: linear-gradient(to bottom, var(--k2-skel-ink) 12px, transparent 12px);
 }
 @media not all and (min-width: 768px) {
   .k2-ui .k2-loading .k2-row > :is(.k2-row-l2, .k2-row-l3) > .k2-skel,
@@ -12513,7 +13388,7 @@
   width: 100%;
   height: 100%;
   border-radius: inherit;
-  background: var(--k2-n100);
+  background: var(--k2-skel-ink);
 }
 .k2-ui .k2-loading > .k2-row:nth-of-type(3n + 2) > .k2-row-l1 > .k2-row-title > .k2-skel,
 .k2-ui .k2-table tr[data-loading]:nth-child(3n + 2) .k2-skel {
@@ -13602,16 +14477,18 @@
   }
   /* a head of only a path and a search gives way to the host's phone bar (above); with a quiet toolbar on its own line
      that line is all that stays, at the head's height, with no empty row above it (a folder of Files) */
-  .k2-ui[data-k2-host-search] [data-slot="head"][data-block="line"] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))):has(> [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > :is(.k2-fbar-results, .k2-fbar-quick, .k2-order, .k2-fbar-display)) {
-    grid-template-rows: 0 auto;
-  }
-  .k2-ui[data-k2-host-search] [data-slot="head"][data-block="line"] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))):has(> [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > :is(.k2-fbar-results, .k2-fbar-quick, .k2-order, .k2-fbar-display)):not(:focus-within) > :is(.k2-bar-start, .k2-bar-end) {
-    min-height: 0;
-    overflow: hidden;
-  }
-  .k2-ui[data-k2-host-search] [data-slot="head"][data-block="line"] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))):has(> [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > :is(.k2-fbar-results, .k2-fbar-quick, .k2-order, .k2-fbar-display)) > [data-slot="status"] > .k2-fbar[data-quiet] {
-    height: var(--k2-h-block);
-    padding-bottom: 0;
+  @media not all and (min-width: 48rem) {
+    .k2-ui[data-k2-host-search] [data-slot="head"][data-block="line"] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))):has(> [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > :is(.k2-fbar-results, .k2-fbar-quick, .k2-order, .k2-fbar-display)) {
+      grid-template-rows: 0 auto;
+    }
+    .k2-ui[data-k2-host-search] [data-slot="head"][data-block="line"] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))):has(> [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > :is(.k2-fbar-results, .k2-fbar-quick, .k2-order, .k2-fbar-display)):not(:focus-within) > :is(.k2-bar-start, .k2-bar-end) {
+      min-height: 0;
+      overflow: hidden;
+    }
+    .k2-ui[data-k2-host-search] [data-slot="head"][data-block="line"] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))):has(> [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > :is(.k2-fbar-results, .k2-fbar-quick, .k2-order, .k2-fbar-display)) > [data-slot="status"] > .k2-fbar[data-quiet] {
+      height: var(--k2-h-block);
+      padding-bottom: 0;
+    }
   }
   .k2-ui .k2-stmt > .k2-stmt-b {
     padding-right: 12px;
