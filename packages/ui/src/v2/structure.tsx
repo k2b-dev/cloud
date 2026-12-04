@@ -213,7 +213,7 @@ const SectionMore = (props: { more?: Action }) => (
 );
 
 export type GroupProps = {
-  /** A Tabler icon before the title. */
+  /** A Tabler icon before the title; without it, the title starts on the text edge of the group. */
   icon?: string;
   /** The data colour of the group's area. */
   color?: string;
