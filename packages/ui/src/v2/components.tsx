@@ -21,7 +21,7 @@ import {
 import { Dynamic } from "solid-js/web";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
-import { InBarStart, watchFold } from "./bar-fold";
+import { type Fold, type FoldParts, InBarStart, watchFold } from "./bar-fold";
 import { ActionButton } from "./button";
 import { RailContext } from "./columns-context";
 import { RowOpen } from "./content";
@@ -29,7 +29,7 @@ import { Input, MarkCheck } from "./controls";
 import { HeadScrollsContext } from "./head-scrolls";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Dot, digitsRoom, Icon, Mark, type MarkProps, RecordMark } from "./marks";
-import { Menu, type MenuEntry, type MenuItem, MenuTab } from "./menu";
+import { BarFold, Menu, type MenuEntry, type MenuItem, MenuTab } from "./menu";
 import type { NavDrop } from "./nav-drop";
 import type { NavFace } from "./nav-face";
 import type { NavTreeGroup } from "./nav-tree";
@@ -1681,6 +1681,55 @@ const RecordBlock = (props: RecordHeadProps) => {
 };
 
 /**
+ * The fold of a record's head row, its block's or its line's: the deeds that do not fit beside the whole name go into
+ * a "…" at the end, the last first, as a bar's do (bar-fold.ts); an icon-only `Menu` among the deeds takes them as its
+ * first section. Only then does the name shorten.
+ */
+const useHeadFold = (parts: FoldParts, deeds: () => JSX.Element) => {
+  const [folded, setFolded] = createSignal<readonly MenuItem[]>([]);
+  const [host, setHost] = createSignal<HTMLElement>();
+  let row: HTMLElement | undefined;
+  let watch: Fold | undefined;
+  // menus that offered themselves before the row was watched (children mount first)
+  const waiting = new Map<HTMLElement, () => void>();
+  const offer = (trigger: HTMLElement) => {
+    if (watch) return watch.offer(trigger);
+    waiting.set(trigger, () => {});
+    return () => {
+      waiting.get(trigger)?.();
+      waiting.delete(trigger);
+    };
+  };
+  onMount(() => {
+    if (!row) return;
+    const fold = watchFold(row, (entries, menu) => batch(() => (setFolded(entries), setHost(menu))), parts);
+    watch = fold;
+    for (const trigger of waiting.keys()) waiting.set(trigger, fold.offer(trigger));
+    onCleanup(() => {
+      watch = undefined;
+      fold.stop();
+    });
+  });
+  return {
+    ref: (element: HTMLElement) => {
+      row = element;
+    },
+    // the deeds, made once, inside the fold's context
+    deeds: resolveChildren(() => <BarFold.Provider value={{ offer, host, entries: folded }}>{deeds()}</BarFold.Provider>),
+    // the row's own "…", where no menu of the deeds takes them
+    more: () => (
+      <Show when={folded().length > 0 && !host()}>
+        <span class="k2-bar-fold">
+          <BarFold.Provider value={undefined}>
+            <Menu items={folded()} />
+          </BarFold.Provider>
+        </span>
+      </Show>
+    ),
+  };
+};
+
+/**
  * The line of a head that has scrolled away: its sign, its name, its quiet line and the facts that fit, which repeat
  * the head and stay hidden from assistive technology, and the same deeds (its own copies of them; on
  * the phone their symbols), which are there to press and to reach while the line shows. Unseen it is `inert`, from
@@ -1690,8 +1739,12 @@ const RecordBlock = (props: RecordHeadProps) => {
  * says it (Valentin 03.12.).
  */
 const RecordHeadLine = (props: RecordHeadProps & { back?: Action }) => {
-  // its own copy of the deeds, made once (#5378)
-  const actions = resolveChildren(() => props.actions);
+  // its own copy of the deeds, made once (#5378), which fold as the block's do
+  const head = useHeadFold(
+    { start: ":scope > :is(.k2-av, .k2-mk, .k2-ohead-line-name)", end: ":scope > .k2-ohead-line-end" },
+    () => props.actions,
+  );
+  const actions = head.deeds;
   // its pane says when the head has scrolled away (pane-head-scroll.ts), loaded only for such a pane; a server page
   // that only attaches its workspace starts the same watch from there (attach.tsx)
   let line: HTMLDivElement | undefined;
@@ -1709,7 +1762,14 @@ const RecordHeadLine = (props: RecordHeadProps & { back?: Action }) => {
     });
   });
   return (
-    <div ref={line} class="k2-ohead-line" inert>
+    <div
+      ref={(element) => {
+        line = element;
+        head.ref(element);
+      }}
+      class="k2-ohead-line"
+      inert
+    >
       <Show when={props.back}>
         {(back) => (
           <span class="k2-ohead-line-back">
@@ -1738,7 +1798,10 @@ const RecordHeadLine = (props: RecordHeadProps & { back?: Action }) => {
         </For>
       </span>
       <Show when={actions()}>
-        <span class="k2-ohead-line-end k2-ohead-end">{actions()}</span>
+        <span class="k2-ohead-line-end k2-ohead-end">
+          {actions()}
+          {head.more()}
+        </span>
       </Show>
     </div>
   );
@@ -1751,11 +1814,15 @@ const RecordHeadLine = (props: RecordHeadProps & { back?: Action }) => {
 const RecordHeadBlock = (
   props: Omit<RecordHeadProps, "problem" | "tabs"> & { made: { problem: () => JSX.Element; tabs: () => JSX.Element }; tabsAfter: boolean },
 ) => {
-  // its own deeds, made once (#5378)
-  const actions = resolveChildren(() => props.actions);
+  // its own deeds, made once (#5378); where they do not fit beside the whole name, they fold into "…"
+  const head = useHeadFold(
+    { start: ":scope > :is(.k2-av, .k2-mk, .k2-ohead-name, .k2-chip)", end: ":scope > .k2-ohead-end" },
+    () => props.actions,
+  );
+  const actions = head.deeds;
   return (
     <header class="k2-ohead" data-k2-part="RecordHead" data-sign={props.avatar || props.mark ? "" : undefined}>
-      <div class="k2-ohead-top">
+      <div ref={head.ref} class="k2-ohead-top">
         <Show when={props.avatar}>{(person) => <Avatar {...person()} decorative />}</Show>
         <Show when={props.mark}>{(mark) => <RecordMark {...mark()} />}</Show>
         <div class="k2-ohead-name">
@@ -1766,7 +1833,10 @@ const RecordHeadBlock = (
         </div>
         <For each={props.kinds}>{(kind) => <Chip>{kind}</Chip>}</For>
         <Show when={actions()}>
-          <div class="k2-ohead-end">{actions()}</div>
+          <div class="k2-ohead-end">
+            {actions()}
+            {head.more()}
+          </div>
         </Show>
       </div>
       <Show when={props.facts?.length}>
