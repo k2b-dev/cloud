@@ -16,7 +16,9 @@ import { type BaseCaller, grantBaseAccess } from "./access";
 import { createBase, deleteBase, openEngine } from "./bases";
 import { actorIdOf } from "./people";
 import { createRecord, updateRecord } from "./records";
+import { retentionSchemaHoldGuard } from "./retention-guard";
 import { addTable, changeFields } from "./tables";
+import { installSchemaHoldGuard } from "./trash-contracts";
 import { createView, deleteView, displayTab, listViews, setDisplay, updateView, VIEWS_MAX } from "./views";
 
 const baseTest = testFor("database", "valkey", "rsql");
@@ -66,6 +68,8 @@ describe("Grids v2 views and display", () => {
     await writeKey("rsql.api_token", process.env.RSQL_API_TOKEN ?? "cloud-code-test-token");
     await writeKey("rsql.allowed_targets", [url.hostname]);
     await invalidateSettingsCache(["rsql.url", "rsql.api_token", "rsql.allowed_targets"]);
+    // a schema change that removes a field asks holds and retention first, as the running app does (runtime.ts)
+    installSchemaHoldGuard(retentionSchemaHoldGuard);
     for (const { user } of [anna, ben])
       await sql`INSERT INTO auth.users (id, uid, provider, profile, display_name, given_name, sn)
         VALUES (${user.id}::uuid, ${user.uid}, 'local', 'user', ${user.displayName}, ${user.givenname}, ${user.sn})`;
@@ -73,6 +77,7 @@ describe("Grids v2 views and display", () => {
   afterAll(async () => {
     if (!testInfra.database || !testInfra.rsql) return;
     for (const id of created) await deleteBase(id, anna.caller).catch(() => undefined);
+    installSchemaHoldGuard();
     clearProcessApplicationId();
     await database?.drop();
   });
