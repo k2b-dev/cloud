@@ -9,7 +9,8 @@ import { measureV2Layout } from "./testing";
 
 // A dialog's status (Dialog status, test/v2-dialog-status.client.tsx): a short one stands beside the buttons and the
 // foot keeps the height of a head; one that does not fit beside them takes a line of its own above them, from the
-// foot's text edge to its end, and the buttons keep their place at the end of the line under it.
+// foot's text edge to its end, and the buttons keep their place at the end of the line under it. The grown foot takes
+// its room from the content: the dialog, the content's top and the buttons do not move while the status changes.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss =
@@ -69,6 +70,21 @@ const read = (page: Page) =>
         return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
       })(),
       text: status.innerText,
+      // what must not move while the status changes: the dialog's box, the content's top and each button
+      kept: (() => {
+        const at = (element: Element) => {
+          const rect = element.getBoundingClientRect();
+          return [rect.left, rect.top, rect.width, rect.height].map((value) => Math.round(value)).join(" ");
+        };
+        const dialog = document.querySelector(".k2-dialog")!;
+        const body = dialog.querySelector(".k2-dialog-body")!;
+        return {
+          dialog: at(dialog),
+          content: Math.round(body.getBoundingClientRect().top),
+          field: at(body.querySelector("input")!),
+          buttons: [...buttons.querySelectorAll(".k2-btn")].map(at),
+        };
+      })(),
     };
   });
 
@@ -88,10 +104,15 @@ for (const width of [1440, 390])
       expect(wrapped.statusEnd).toBeGreaterThanOrEqual(0);
       expect(wrapped.statusEnd).toBeLessThanOrEqual(width < 768 ? 40 : 0);
       expect(wrapped.foot).toBeGreaterThan(wrapped.head);
+      // the grown foot takes its room from the content, which scrolls: the dialog, the content's top, the field and
+      // the buttons stay where they were, so the dialog is not centred again while a person types
+      expect(wrapped.kept).toEqual(short.kept);
       expect((await measureV2Layout(page)).problems).toEqual([]);
-      // back to a short one: the foot is a head's height again
+      // back to a short one: the foot is a head's height again, and still nothing moved
       await page.evaluate(() => window.__k2SetStatus!("Restbetrag 0,00 €"));
       await settled(page);
-      expect((await read(page)).foot).toBe(short.foot);
+      const again = await read(page);
+      expect(again.foot).toBe(short.foot);
+      expect(again.kept).toEqual(short.kept);
     });
   }, 20_000);

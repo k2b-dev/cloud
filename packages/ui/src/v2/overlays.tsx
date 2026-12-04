@@ -112,10 +112,13 @@ const DialogRoot = (incoming: DialogProps) => {
   // The content's box keeps its height while its parts grow inside it (it scrolls), so the parts are watched too, and
   // parts that come later as well. Nothing is watched while the dialog is closed.
   let watching: { sizes: ResizeObserver; parts: MutationObserver } | undefined;
+  let keeping: ResizeObserver | undefined;
   const stop = () => {
     watching?.sizes.disconnect();
     watching?.parts.disconnect();
     watching = undefined;
+    keeping?.disconnect();
+    keeping = undefined;
   };
   onCleanup(stop);
   createEffect(() => {
@@ -138,6 +141,36 @@ const DialogRoot = (incoming: DialogProps) => {
     parts.observe(element, { childList: true });
     watching = { sizes, parts };
     queueMicrotask(() => measure(element));
+  };
+  // A foot that grows or shrinks while the dialog is open, such as a status that needs a line of its own as a person
+  // types, takes its room from the content or gives it back: the content then scrolls, and the dialog keeps its box,
+  // the content its top and the buttons their place. A stage has one fixed size anyway.
+  const keepBox = (element: HTMLDivElement) => {
+    foot = element;
+    keeping?.disconnect();
+    // layout heights, as the observer reports them: an opening dialog's scale does not change them
+    const heights = new Map<Element, number>();
+    let footAtOpen: number | undefined;
+    let bodyAtRest = 0;
+    let kept = false;
+    keeping = new ResizeObserver((entries) => {
+      for (const entry of entries) heights.set(entry.target, entry.borderBoxSize[0]?.blockSize ?? 0);
+      const footNow = heights.get(element);
+      if (!body || props.stage || footNow === undefined) return;
+      footAtOpen ??= footNow;
+      const grown = footNow - footAtOpen;
+      if (Math.abs(grown) < 0.5) {
+        if (kept) body.style.height = "";
+        kept = false;
+        // the content's own height while the foot is as it opened: it may change then, and the dialog with it
+        bodyAtRest = heights.get(body) ?? 0;
+        return;
+      }
+      kept = true;
+      body.style.height = `${Math.max(0, bodyAtRest - grown)}px`;
+    });
+    if (body) keeping.observe(body);
+    keeping.observe(element);
   };
   return (
     <dialog.Popup
@@ -178,7 +211,7 @@ const DialogRoot = (incoming: DialogProps) => {
           <SectionLevel.Provider value={3}>{props.children}</SectionLevel.Provider>
         </OverPage>
       </div>
-      <div class="k2-slot" data-slot="foot" ref={foot}>
+      <div class="k2-slot" data-slot="foot" ref={keepBox}>
         <div class="k2-bar">
           <DialogStatus>{props.status}</DialogStatus>
           <div class="k2-bar-end">{props.foot}</div>
