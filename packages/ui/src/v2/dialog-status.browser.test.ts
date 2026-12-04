@@ -264,3 +264,20 @@ test("1440 px, the window gets shorter while the status is long: the dialog stan
     await typeInto(page, amount, "1.240,5055");
   });
 }, 20_000);
+
+// The same with the field further down and a window that shrinks in steps: at every step the field is whole.
+test("1440 px, a field further down and a window that shrinks in steps: the field stays whole at every step", async () => {
+  await withPage(1440, 800, async (page) => {
+    await typeWhileLong(page, purpose);
+    let typed = "RE-2611-0425";
+    for (const height of [640, 520, 440, 360]) {
+      await page.setViewportSize({ width: 1440, height });
+      await settled(page);
+      const now = await read(page, purpose);
+      expect({ window: height, ...now }).toMatchObject({ window: height, whole: true, footShown: true });
+      expect(now.bottom).toBeLessThanOrEqual(height - 32);
+      typed += "5";
+      await typeInto(page, purpose, typed);
+    }
+  });
+}, 20_000);

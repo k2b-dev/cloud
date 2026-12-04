@@ -235,17 +235,20 @@ const DialogRoot = (incoming: DialogProps) => {
       kept = true;
       fit(body, box, rest, grown);
     });
-    // a window that changes size: once per frame, the kept change ends and the dialog stands as its words lay it out
-    // (within the window, as at rest); that is its new rest, and the field that has the focus stays whole in sight
+    // a window that changes size: once per frame, a kept change ends and the dialog stands as its words lay it out
+    // (within the window, as at rest), its new rest; at every step the field that has the focus stays whole in sight
     let pending = 0;
     const resized = () => {
       if (pending) return;
       pending = requestAnimationFrame(() => {
         pending = 0;
         const box = dialogOf();
-        if (!kept || !body || !box) return;
-        release();
-        rest = { dialog: box.offsetHeight, foot: bar.offsetHeight, body: body.offsetHeight, words: words() };
+        if (!body || !box) return;
+        if (kept) {
+          release();
+          rest = { dialog: box.offsetHeight, foot: bar.offsetHeight, body: body.offsetHeight, words: words() };
+        }
+        // every step of a window that changes size, not only the first: the field that has the focus stays whole
         const field = fieldIn(body);
         if (field) reveal(body, field);
       });
