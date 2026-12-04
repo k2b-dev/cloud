@@ -442,7 +442,11 @@ A swap fetches the page, then loads its island modules, and only then disposes
 the old islands. It pushes history, replaces the column, sets the title and
 the declared attributes, mounts the new islands, scrolls to the top or to
 the hash, focuses the first rendered heading of the column, and announces the title in
-a polite live region. A newer navigation aborts a pending swap: another swap,
+a polite live region. A swap started while a single-line text field of the
+column has focus (Enter in a search, say) keeps that field for the person when
+it still has focus at the commit: the same field of the new page (same tag,
+type, `name` and `aria-label` at the same place) takes its text, selection and
+the focus instead of the heading, so words typed while the page loaded stay. A newer navigation aborts a pending swap: another swap,
 Back or Forward, a native link or form submission, an enhanced `Link` click,
 or a call to `navigate()` or `documentNavigate()`. A swap that starts while
 a `Link` handler still loads wins as well: that handler's `push`,

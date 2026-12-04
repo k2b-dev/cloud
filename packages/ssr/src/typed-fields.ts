@@ -85,6 +85,32 @@ export const captureTypedFields = (root: Element): Carried[] => {
   return carried;
 };
 
+/** The focused single-line text field inside `root`, if any: a page swap it starts (Enter in a search) keeps it. */
+export const focusedTextField = (root: Element): HTMLInputElement | undefined => {
+  const field = document.activeElement;
+  return field instanceof HTMLInputElement && TEXT_TYPES.includes(field.type) && root.contains(field) ? field : undefined;
+};
+
+/** The focused field's text and selection, typed or not, to carry to the same field of the next markup. */
+export const captureFocusedField = (root: Element): Carried[] => {
+  for (const [key, list] of textFields(root)) {
+    const index = list.findIndex((field) => field === document.activeElement);
+    const field = list[index];
+    if (field)
+      return [
+        {
+          key,
+          index,
+          count: list.length,
+          value: field.value,
+          server: field.value,
+          selection: [field.selectionStart, field.selectionEnd, field.selectionDirection],
+        },
+      ];
+  }
+  return [];
+};
+
 type Focus = { field: TextField; selection: Selection; restored?: string };
 
 /** The text a field gets: the typed value, or for a textarea with text the island put there itself, that text first. */

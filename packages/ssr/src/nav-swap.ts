@@ -3,7 +3,15 @@ import type { ScrollSnapshot } from "./nav";
 import { captureScroll, documentNavigate, type RefreshOutcome, restoreScroll, swapKey } from "./nav-history";
 import { installPrefetch, islandOwnedLinks, type LoadedPage, loadPage, type Prefetcher, readCookie } from "./nav-prefetch";
 import { allowsLeave, guardedIslands, holdsUnsavedInput, unsavedIslands } from "./nav-veto";
-import { composingField, composingIn, typedField } from "./typed-fields";
+import {
+  captureFocusedField,
+  composingField,
+  composingIn,
+  focusedTextField,
+  focusTypedField,
+  restoreTypedFields,
+  typedField,
+} from "./typed-fields";
 
 type SwapState = {
   document: Document;
@@ -868,6 +876,8 @@ type RunOptions = SwapPageOptions & {
   settled?: (outcome: "refreshed" | "deferred") => void;
   asked?: boolean;
   activation?: HTMLAnchorElement;
+  /** The text field that had focus when the swap started (Enter in a search): it keeps its text and the focus. */
+  typing?: HTMLInputElement;
 };
 
 /** Fetch and swap a declared content column, or fall back to one document load. Never rejects. */
@@ -889,6 +899,8 @@ async function runSwap(href: string, options: RunOptions, traversal?: Traversal)
   const requested = parseUrl(href);
   const context = shellContext(document);
   const swaps = requested !== undefined && state?.document === document && context !== undefined && inScope(requested, context.scope);
+  // A field of the column that starts this swap (Enter in a search) keeps what the person types meanwhile, and the focus.
+  const typing = options.typing ?? (traversal || options.refresh || !context ? undefined : focusedTextField(context.root));
   // A vetoed swap changes nothing, not even an older pending swap; document loads are left to beforeunload.
   // A soft refresh stays on the page and keeps unsaved input, and a swap that starts over was allowed already.
   if (swaps && !traversal && !options.refresh && !options.asked) {
@@ -956,7 +968,7 @@ async function runSwap(href: string, options: RunOptions, traversal?: Traversal)
   const prefetched = options.activation && state.prefetch?.take(options.activation, requested.href, context.scope);
   if (prefetched) controller.signal.addEventListener("abort", prefetched.abort, { once: true });
   // A write, form submission or session change after the press may not be in the early answer: fetch it again now.
-  const restart = (): Promise<void> => runSwap(requested.href, { ...options, asked: true, activation: undefined });
+  const restart = (): Promise<void> => runSwap(requested.href, { ...options, typing, asked: true, activation: undefined });
   try {
     let page: LoadedPage;
     try {
@@ -1037,7 +1049,7 @@ async function runSwap(href: string, options: RunOptions, traversal?: Traversal)
       return;
     }
     clearTimeout(deadline);
-    commit(state, context, next, fetched, finalUrl, requested, options, traversal);
+    commit(state, context, next, fetched, finalUrl, requested, { ...options, typing }, traversal);
   } catch (error) {
     fail("error", error);
   } finally {
@@ -1347,6 +1359,12 @@ const commit = (
     const shown = shownEntry(state);
     remember(state, shown, snapshot);
     state.pendingScroll = undefined;
+    // The field that started the swap and still has focus is not replaced for the person: the same field of the new
+    // page takes its text, caret and focus, so words typed while the page loaded stay. Read before the islands go.
+    const carried =
+      !traversal && options.typing && document.activeElement === options.typing && context.root.contains(options.typing)
+        ? captureFocusedField(context.root)
+        : [];
     disposeIslands(context.root);
     if (!owned()) {
       // A cleanup uninstalled the swap or replaced the column: the old islands are gone, so only a load is safe.
@@ -1415,11 +1433,15 @@ const commit = (
       window.scrollTo(0, 0);
       if (hashId) document.getElementById(hashId)?.scrollIntoView();
     }
-    // A heading hidden by CSS (a layout's stand-in title, for example) cannot take focus, which would leave it on <body>.
-    const focus =
-      [...root.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6")].find((heading) => heading.getClientRects().length > 0) ?? root;
-    if (!focus.hasAttribute("tabindex")) focus.setAttribute("tabindex", "-1");
-    focus.focus({ preventScroll: true });
+    const typed = restoreTypedFields(root, carried);
+    if (typed) focusTypedField(typed);
+    else {
+      // A heading hidden by CSS (a layout's stand-in title, for example) cannot take focus, which would leave it on <body>.
+      const focus =
+        [...root.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6")].find((heading) => heading.getClientRects().length > 0) ?? root;
+      if (!focus.hasAttribute("tabindex")) focus.setAttribute("tabindex", "-1");
+      focus.focus({ preventScroll: true });
+    }
     state.announcer.textContent = document.title;
     swappedRoot = root;
   } catch (error) {

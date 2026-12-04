@@ -506,7 +506,9 @@ and each app's swap tests check it in Chromium and WebKit:
   then. Each fallback is reported with its reason.
 - **History:** Back and Forward swap the arriving page and restore its scroll;
   a new page opens at the top or its hash. Focus moves to the first visible heading,
-  and the title is announced to screen readers.
+  and the title is announced to screen readers. A swap that a focused search
+  field started (Enter) keeps that field instead: the same field of the new
+  page takes the words typed while the page loaded, the caret and the focus.
 - **Head:** title and description follow the page. Language, theme, user,
   build and app are part of the shell signature, so a change of any of them
   loads the document, and with it the right `lang`, head and accent color.
