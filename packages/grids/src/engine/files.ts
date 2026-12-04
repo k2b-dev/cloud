@@ -1,5 +1,13 @@
 import type { Database } from "bun:sqlite";
 import type { Table } from "./model";
+import {
+  checkSchemaTransaction,
+  either,
+  SQL_TRANSACTION_STATEMENTS,
+  schemaRequestBytes,
+  WRITE_CONTEXT_STATEMENTS,
+  writeEnvelope,
+} from "./schema-sql";
 import type { Statement } from "./store";
 import { GridsDbError } from "./store";
 
@@ -7,6 +15,9 @@ import { GridsDbError } from "./store";
 export const FILE_CHUNK = 384 * 1024;
 /** An unpublished upload expires only after this much inactivity; every successful staging write renews it. */
 export const FILE_STAGING_IDLE_MS = 48 * 60 * 60 * 1000;
+/** Measured with SQLite's EXPR_DEPTH=100; leave room for the statement's fixed subqueries. */
+export const FILE_REFERENCE_GROUP = 32;
+export const FILE_SWEEP_ACTOR = { id: "system:grids-file-sweep" };
 /** A maintenance turn needs this many actual block bytes to make progress on its next file. */
 export class FileMaintenanceBudgetError extends GridsDbError {
   constructor(readonly requiredBytes: number) {
@@ -73,6 +84,98 @@ export const maintenanceResult: Statement = {
   sql: "SELECT json_extract(value, '$.after') AS after, json_extract(value, '$.bytes') AS bytes, json_extract(value, '$.requiredBytes') AS requiredBytes FROM grids_meta WHERE key = 'file_maintenance'",
   mode: "query",
 };
+
+/** Freeze one page, mark live references in bounded statements, then apply its byte budget atomically. */
+export function fileCollectionPlan(
+  tables: Table[],
+  input: { after: string; limit: number; cutoff: string; maxBytes: number },
+): Statement[] {
+  const statements: Statement[] = [
+    {
+      sql: `INSERT INTO grids_meta (key, value)
+        SELECT 'file_collection', json_group_array(json_object(
+          'sha256', f.sha256, 'sort_key', f.sha256,
+          'bytes', coalesce((SELECT sum(length(data)) FROM grids_file_chunks c WHERE c.sha256 = f.sha256), 0),
+          'eligible', f.locked_at IS NULL AND f.created_at < ? AND coalesce(f.claimed_at, f.created_at) < ?
+            AND NOT EXISTS (SELECT 1 FROM grids_file_audit_refs a WHERE a.sha256 = f.sha256)
+            AND NOT EXISTS (SELECT 1 FROM grids_file_trash_refs d WHERE d.sha256 = f.sha256)))
+        FROM (SELECT * FROM grids_files WHERE sha256 > ? ORDER BY sha256 LIMIT ?) f`,
+      params: [input.cutoff, input.cutoff, input.after, input.limit],
+    },
+  ];
+  const live = tables.flatMap((t) =>
+    t.fields
+      .filter((f) => f.type === "file")
+      .map((f) => `EXISTS (SELECT 1 FROM ${q(t.name)} WHERE (${fileHashSql(q(f.name))}) = json_extract(j.value, '$.sha256'))`),
+  );
+  for (let at = 0; at < live.length; at += FILE_REFERENCE_GROUP)
+    statements.push({
+      sql: `UPDATE grids_meta SET value = (SELECT json_group_array(json_set(j.value, '$.eligible',
+        CASE WHEN json_extract(j.value, '$.eligible') AND ${either(live.slice(at, at + FILE_REFERENCE_GROUP))}
+          THEN 0 ELSE json_extract(j.value, '$.eligible') END)) FROM json_each(grids_meta.value) j)
+        WHERE key = 'file_collection'`,
+    });
+  statements.push(
+    fileMaintenancePlan(
+      `SELECT json_extract(j.value, '$.sha256') AS sha256, json_extract(j.value, '$.sort_key') AS sort_key,
+        json_extract(j.value, '$.bytes') AS bytes, json_extract(j.value, '$.eligible') AS eligible
+        FROM grids_meta m, json_each(m.value) j WHERE m.key = 'file_collection'`,
+      "SELECT * FROM page WHERE eligible",
+      [],
+      input.maxBytes,
+      input.limit,
+    ),
+    { sql: `DELETE FROM grids_files WHERE sha256 IN (${maintenanceHashes})` },
+    maintenanceResult,
+    { sql: "DELETE FROM grids_meta WHERE key IN ('file_maintenance', 'file_collection')" },
+  );
+  return statements;
+}
+
+// Reserve the largest cursor, page and numeric parameters used by the scheduled collector.
+const collectionReservation = {
+  after: "f".repeat(64),
+  limit: 1000,
+  cutoff: "9999-12-31T23:59:59.999Z",
+  maxBytes: Number.MAX_SAFE_INTEGER,
+};
+/** The same generated fixed plan and group size used by collection, including its real write envelope. */
+export const FILE_COLLECTION_FIELDS_MAX =
+  (SQL_TRANSACTION_STATEMENTS - WRITE_CONTEXT_STATEMENTS - fileCollectionPlan([], collectionReservation).length) * FILE_REFERENCE_GROUP;
+
+/** Growth must leave the scheduled collector a valid atomic request, including long field/table names. */
+export function checkFileCollectionGrowth(next: Table[], current: Table[] = []): void {
+  const count = (tables: Table[]) => tables.reduce((n, table) => n + table.fields.filter((field) => field.type === "file").length, 0);
+  const size = count(next);
+  const previous = count(current);
+  if (size > Math.max(FILE_COLLECTION_FIELDS_MAX, previous))
+    throw new GridsDbError(
+      `A base has at most ${FILE_COLLECTION_FIELDS_MAX} file fields across its tables so file cleanup fits one transaction.`,
+      "schema",
+    );
+  if (!size) return;
+  const reserve = (tables: Table[]) =>
+    writeEnvelope(
+      Number.MAX_SAFE_INTEGER,
+      FILE_SWEEP_ACTOR.id,
+      collectionReservation.cutoff,
+      fileCollectionPlan(tables, collectionReservation),
+    );
+  const plan = reserve(next);
+  try {
+    checkSchemaTransaction(plan);
+  } catch {
+    // Stored legacy schemas remain readable and can shrink; never increase an already oversized cleanup request.
+    if (size <= previous) {
+      const old = reserve(current);
+      if (plan.length <= old.length && schemaRequestBytes(plan) <= schemaRequestBytes(old)) return;
+    }
+    throw new GridsDbError(
+      "The file fields generate too much SQL for atomic cleanup; remove file fields or shorten their names.",
+      "schema",
+    );
+  }
+}
 
 /** Engine-owned schema. A header is published only after all of its immutable BLOB chunks exist. */
 export const fileTables = [

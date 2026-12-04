@@ -28,6 +28,7 @@ import {
   FileMaintenanceBudgetError,
   type FileMetadata,
   type FileUpload,
+  fileCollectionPlan,
   fileHashSql,
   fileIndexes,
   fileInstallGuard,
@@ -42,7 +43,7 @@ import { compute, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, readTime, stored, type Table } from "./model";
 import { type OwnOperation, ownStatement } from "./own";
 import { checkSchemaGrowth, checkTypeChangeCapacity, parseSchema } from "./schema";
-import { allSql, checkSchemaStatements, either, SQL_TRANSACTION_STATEMENTS, schemaBatches, sumSql } from "./schema-sql";
+import { allSql, checkSchemaStatements, checkSchemaTransaction, SQL_TRANSACTION_STATEMENTS, schemaBatches, sumSql, writeEnvelope } from "./schema-sql";
 import { type BaseStore, GRIDS_QUERY_BYTES, GridsDbError, type Host, type Statement } from "./store";
 import { backfillTableLifetimes, beginTableLifetime, tableLifetimeDdl, tableLifetimeSchemaGuard } from "./table-lifetimes";
 import { decodeTrash, type TrashedRow, trashFileRefs, trashInstallGuard, trashTables } from "./trash";
@@ -292,20 +293,12 @@ export class GridsBase {
    */
   async write(token: typeof GRIDS, actor: Actor, statements: Statement[]) {
     if (token !== GRIDS) throw new GridsDbError("statement not allowed", "statement");
-    const results = await this.store.transaction([
-      {
-        sql: "INSERT INTO grids_meta (key, value) VALUES ('expect', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-        params: [String(this.schema.version)],
-      },
-      {
-        sql: "UPDATE grids_context SET actor = ?, now = ? WHERE id = 1",
-        params: [actor.id, this.clock()],
-      },
-      ...statements,
-      { sql: "UPDATE grids_context SET actor = NULL, now = NULL WHERE id = 1" },
-      { sql: "DELETE FROM grids_meta WHERE key = 'expect'" },
-    ]);
+    const results = await this.store.transaction(this.writeStatements(actor, statements));
     return results.slice(2, -2);
+  }
+
+  private writeStatements(actor: Actor, statements: Statement[]): Statement[] {
+    return writeEnvelope(this.schema.version, actor.id, this.clock(), statements);
   }
 
   /** A bounded block of an unpublished file; services check Write and compute its sha256 before staging. */
@@ -436,27 +429,16 @@ export class GridsBase {
     const limit = input.limit ?? PAGE;
     const cutoff = this.fileCleanupInput(input.olderThan, input.maxBytes, limit);
     if (input.after !== undefined && !FILE_HASH.test(input.after)) throw new GridsDbError("invalid file collection cursor", "file");
-    const live = this.schema.tables.flatMap((t) =>
-      t.fields
-        .filter((f) => f.type === "file")
-        .map((f) => `EXISTS (SELECT 1 FROM ${q(t.name)} WHERE (${fileHashSql(q(f.name))}) = grids_files.sha256)`),
+    const statements = this.writeStatements(
+      actor,
+      fileCollectionPlan(this.schema.tables, { after: input.after ?? "", limit, cutoff, maxBytes: input.maxBytes }),
     );
-    const plan = fileMaintenancePlan(
-      "SELECT sha256, sha256 AS sort_key, coalesce((SELECT sum(length(data)) FROM grids_file_chunks c WHERE c.sha256 = f.sha256), 0) AS bytes FROM grids_files f WHERE sha256 > ? ORDER BY sha256 LIMIT ?",
-      `SELECT p.* FROM page p JOIN grids_files ON grids_files.sha256 = p.sha256 WHERE grids_files.locked_at IS NULL AND grids_files.created_at < ? AND coalesce(grids_files.claimed_at, grids_files.created_at) < ? AND NOT EXISTS (SELECT 1 FROM grids_file_audit_refs a WHERE a.sha256 = grids_files.sha256) AND NOT EXISTS (SELECT 1 FROM grids_file_trash_refs d WHERE d.sha256 = grids_files.sha256) AND NOT ${either(live)}`,
-      [input.after ?? "", limit, cutoff, cutoff],
-      input.maxBytes,
-      limit,
-    );
-    const results = await this.write(GRIDS, actor, [
-      plan,
-      { sql: `DELETE FROM grids_files WHERE sha256 IN (${maintenanceHashes})` },
-      maintenanceResult,
-      { sql: "DELETE FROM grids_meta WHERE key = 'file_maintenance'" },
-    ]);
-    const result = results[2]?.data?.[0];
+    // Include the real context/fence envelope in both statement-count and encoded-byte reservations.
+    checkSchemaTransaction(statements);
+    const results = (await this.store.transaction(statements)).slice(2, -2);
+    const result = results.at(-2)?.data?.[0];
     this.fileCleanupBudget(result);
-    return { after: typeof result?.after === "string" ? result.after : null, removed: results[1]?.changes ?? 0 };
+    return { after: typeof result?.after === "string" ? result.after : null, removed: results.at(-3)?.changes ?? 0 };
   }
 
   private fileCleanupInput(olderThan: string, maxBytes: number, limit: number) {
