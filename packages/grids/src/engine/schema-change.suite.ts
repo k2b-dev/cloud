@@ -50,6 +50,50 @@ export function schemaChangeSuite(host: Host) {
       return { base, mia, tom };
     };
 
+    for (const field of ["paid_total", "open_total"]) {
+      test(`checks refuse the non-stored field ${field} before preview or schema publication`, async () => {
+        const base = await GridsBase.create(host, `sc${n++}`, invoicesSchema, frozenClock());
+        const current = base.schema;
+        const requested: BaseSchema = {
+          ...current,
+          tables: current.tables.map((t) =>
+            t.name === "invoice"
+              ? {
+                  ...t,
+                  rules: {
+                    ...t.rules,
+                    checks: [
+                      ...(t.rules.checks ?? []),
+                      {
+                        name: "positive_computed",
+                        message: "Total must be positive.",
+                        when: { op: "gt", args: [{ op: "add", args: [{ ref: field }, { const: "0" }] }, { const: "0" }] },
+                      },
+                    ],
+                  },
+                }
+              : t,
+          ),
+        };
+        const refusal = { code: "schema", message: expect.stringContaining(field) };
+        await expect(GridsBase.create(host, `sc${n++}`, requested, frozenClock())).rejects.toMatchObject(refusal);
+        await expect(apply(base, requested)).rejects.toMatchObject(refusal);
+        await expect(previewSchema(base, requested)).rejects.toMatchObject(refusal);
+        expect(base.schema).toEqual(current);
+        expect(await base.store.query("SELECT value FROM grids_meta WHERE key = 'schema'")).toEqual([{ value: JSON.stringify(current) }]);
+        expect(await base.store.query("SELECT version FROM grids_migrations")).toEqual([]);
+        const customer = await base.insert(anna, "customer", { name: "Mia" });
+        await expect(
+          base.insert(anna, "invoice", {
+            customer_id: customer,
+            issue_date: "2026-11-30",
+            kind: "invoice",
+            lines: sampleLines,
+          }),
+        ).resolves.toBeGreaterThan(0);
+      });
+    }
+
     test("own metadata writes use one guarded actor turn without record audit", async () => {
       const base = await empty();
       await apply(base, withTables(1, customers));
@@ -458,8 +502,46 @@ export function schemaChangeSuite(host: Host) {
       const [head] = await current.store.query(RESTORE_HEAD_SQL);
       expect(head).toEqual({ id: 50, record_id: 100 });
       await continueAuditAfter(next.store, Number(head!.id), Number(head!.record_id));
-      expect(await next.insert(anna, "customer", { name: "After restore" })).toBe(101);
-      expect(await next.store.query("SELECT id, row_id FROM grids_audit")).toEqual([{ id: 51, row_id: 101 }]);
+      const stamps =
+        "(SELECT now FROM grids_context), (SELECT actor FROM grids_context), (SELECT now FROM grids_context), (SELECT actor FROM grids_context)";
+      const explicit = {
+        sql: `INSERT INTO customer (id, name, created_at, created_by, updated_at, updated_by) VALUES (?, 'From Tx', ${stamps})`,
+        params: [100],
+      };
+      const automatic = {
+        sql: `INSERT INTO customer (name, created_at, created_by, updated_at, updated_by) VALUES ('From Tx', ${stamps})`,
+      };
+      const snapshot = () =>
+        Promise.all([
+          next.store.query("SELECT id, name FROM customer ORDER BY id"),
+          next.store.query("SELECT id, row_id, actor, op, before, after FROM grids_audit ORDER BY id"),
+          next.store.query("SELECT key, value FROM grids_meta ORDER BY key"),
+          next.store.query("SELECT actor, now FROM grids_context"),
+        ]);
+      const before = await snapshot();
+      for (const statement of [explicit, automatic]) {
+        expect(await code(next.tx(ben, [statement]))).toBe("record_id");
+        expect(await snapshot()).toEqual(before);
+      }
+      // The refusal also rolls back preceding writes and their audit, not only the refused row.
+      expect(await code(next.tx(ben, [{ ...explicit, params: [101] }, explicit]))).toBe("record_id");
+      expect(await snapshot()).toEqual(before);
+      await continueAuditAfter(next.store, Number(head!.id), 0);
+      expect(await snapshot()).toEqual(before);
+      expect(await code(next.tx(ben, [explicit]))).toBe("record_id");
+      expect(await snapshot()).toEqual(before);
+
+      await next.tx(ben, [{ ...explicit, params: [101] }]);
+      expect(await next.insert(anna, "customer", { name: "After restore" })).toBe(102);
+      await next.tx(ben, [automatic]);
+      expect(await next.get("customer", 101)).toMatchObject({ name: "From Tx", created_by: ben.id });
+      expect(await next.get("customer", 103)).toMatchObject({ name: "From Tx", created_by: ben.id });
+      expect(await next.store.query("SELECT id, row_id, actor FROM grids_audit ORDER BY id")).toEqual([
+        { id: 51, row_id: 101, actor: ben.id },
+        { id: 52, row_id: 102, actor: anna.id },
+        { id: 53, row_id: 103, actor: ben.id },
+      ]);
+      expect(await next.store.query("SELECT actor, now FROM grids_context")).toEqual([{ actor: null, now: null }]);
     });
 
     test("record reservations survive lower restore floors and an exported file", async () => {

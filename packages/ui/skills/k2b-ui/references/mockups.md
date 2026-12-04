@@ -47,7 +47,7 @@ A mockup ports mechanically when it already speaks the library's language.
   in a comment at the top of the mockup's CSS.
 - **One baseline, two styles per row.** At most two of font, size and
   weight; colour carries quiet and state inside them, and an accent is
-  colour OR weight, never both. Codes use the row font with tabular
+  colour OR weight, never both. Codes use the row font with proportional
   figures; units stay the same size, only quiet. Reserve `--k2-font-mono`
   for sign-by-sign reading/copying in a `Facts` value. Centre icons on the
   text. Table names get free width first, then lose a secondary column,
