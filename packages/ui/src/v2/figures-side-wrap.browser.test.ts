@@ -43,10 +43,14 @@ for (const width of [320, 390, 1440])
           const start = own.left + Number.parseFloat(style.paddingLeft);
           const end = own.right - Number.parseFloat(style.paddingRight);
           const value = figure.querySelector<HTMLElement>("dd > b")!;
-          // every line of the figure's words, measured on the words themselves
-          const range = document.createRange();
-          range.selectNodeContents(figure);
-          const words = [...range.getClientRects()].filter((rect) => rect.width > 0);
+          // every line of the figure's words, measured on its text nodes themselves (not on the boxes around them)
+          const words: DOMRect[] = [];
+          const walker = document.createTreeWalker(figure, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            words.push(...[...range.getClientRects()].filter((rect) => rect.width > 0));
+          }
           const lines = (element: HTMLElement) => {
             const of = document.createRange();
             of.selectNodeContents(element);
@@ -65,7 +69,10 @@ for (const width of [320, 390, 1440])
           const box = value.getBoundingClientRect();
           return {
             label: figure.querySelector("dt")!.textContent,
-            inside: words.every((rect) => rect.left >= start - 0.5 && rect.right <= end + 0.5),
+            // the lines that leave the column, as [left, right] against the column's [start, end]
+            outside: words
+              .filter((rect) => rect.left < start - 0.5 || rect.right > end + 0.5)
+              .map((rect) => [Math.round(rect.left), Math.round(rect.right), Math.round(start), Math.round(end)]),
             lines: lines(value),
             dot:
               dot.content === "none"
@@ -80,7 +87,7 @@ for (const width of [320, 390, 1440])
       );
       const phone = width < 768;
       expect(figures.map((figure) => figure.label)).toEqual(["Anfragen", "Abgleich", "Läufe"]);
-      for (const figure of figures) expect(figure.inside).toBe(true);
+      for (const figure of figures) expect({ [figure.label ?? ""]: figure.outside }).toEqual({ [figure.label ?? ""]: [] });
       // the long value breaks between its words where its column is too narrow; in a wide pane every value is one line
       if (!phone) for (const figure of figures) expect(figure.lines).toBe(1);
       for (const figure of figures.filter((each) => each.dot)) {

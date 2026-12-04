@@ -1676,11 +1676,12 @@
   font: var(--k2-t-lead);
 }
 /* a figure with a state: its value in the state's ink after its dot; the words carry the meaning. The dot stands in a
-   room of its own before the words (8 px and 6 px), in the middle of the first line, so a value that breaks between
-   its words in a narrow column keeps it before its first word (#5551) */
+   room of its own before the first word (8 px and 6 px), in the middle of the first line, so a value that breaks
+   between its words in a narrow column keeps it before its first word; the next line starts at the column's edge and
+   has the whole width for its word (#5551) */
 .k2-ui .k2-figure > dd[data-status] > b {
   position: relative;
-  padding-inline-start: 14px;
+  text-indent: 14px;
 }
 .k2-ui .k2-figure > dd[data-status] > b::before {
   content: "";
