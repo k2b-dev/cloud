@@ -16,6 +16,7 @@ import * as accountAccess from "./jmap-account-access";
 import { JMAP_RATE_LIMIT_MAX_MS, jmapCooldownMs } from "./jmap-account-failure";
 import { jmapAccountRuntime, runJmapAccountJob } from "./jmap-account-job";
 import { mailLive } from "./live";
+import { executeMaintenanceCommand } from "./maintenance-runtime";
 import { type JmapScopeEvidence, jmapScopeFingerprint } from "./provider-identity";
 import * as providerLeases from "./provider-operation-lock";
 import {
@@ -329,6 +330,27 @@ suite("JMAP account job", () => {
     });
   }
 
+  for (const enqueueWork of [false, true]) {
+    test(`maintenance: JMAP folders report no IMAP work; enqueue=${enqueueWork}`, async () => {
+      await initialize();
+      const [folder] = await sql<{ id: string }[]>`SELECT id FROM mail.folders
+        WHERE remote_resource_id = ${source.remoteResourceId}::uuid LIMIT 1`;
+      if (!folder) throw new Error("guard needs a real JMAP folder");
+      for (const kind of ["sync_folder", "sync_mailbox"] as const) {
+        const id = crypto.randomUUID();
+        await sql`INSERT INTO mail.commands (id, mailbox_id, kind, state, actor_kind, access_subject_kind,
+            idempotency_key, request_hash, target, payload)
+          VALUES (${id}::uuid, ${source.mailboxId}::uuid, ${kind}, 'queued', 'system', 'system',
+            ${id}, ${"a".repeat(64)}, ${{ folderId: folder.id }}::jsonb, '{}'::jsonb)`;
+        expect(await executeMaintenanceCommand(id, undefined, { enqueueWork }), kind).toBe("confirmed");
+        const [stored] = await sql<{ result: Record<string, unknown> }[]>`SELECT result FROM mail.commands WHERE id = ${id}::uuid`;
+        expect(stored?.result, `${kind}: a JMAP account needs the account planner, not IMAP folder jobs`).toEqual(
+          kind === "sync_folder" ? { folderId: folder.id, queued: false } : { queuedFolders: 0 },
+        );
+      }
+    });
+  }
+
   // Before the remaining cases: the hydration runtime finds no earlier account's pending work.
   test("drain: submissions of one account join one turn; stopping waits for it, frees the lease and queues nothing after", async () => {
     source.f.close();
@@ -602,6 +624,23 @@ suite("JMAP account job", () => {
       expect((await health())?.mailbox, "legitimate folder changes never degrade the account").toBe("active");
     }, 60_000);
   }
+
+  test("folders: count-only updates with unknown updatedProperties preserve repair backoff", async () => {
+    await runningScan();
+    await drive("scan");
+    await sql`UPDATE mail.remote_resources SET sync_state = jsonb_set(sync_state, '{foldersRepairCount}', '2'::jsonb)
+      WHERE id = ${source.remoteResourceId}::uuid`;
+    source.f.controls.updatedProperties = null;
+    const inbox = source.f.mailboxes.find((folder) => folder.id === "a");
+    if (!inbox) throw new Error("guard needs the Inbox");
+    Object.assign(inbox, { totalEmails: 1, unreadEmails: 1 });
+    source.f.journal.Mailbox.push({ id: "a", kind: "updated" });
+    expect((await turn("delta")).result, "a server without property hints sends the whole mailbox").toMatchObject({
+      kind: "delta",
+      result: { status: "committed", stats: { folders: 1 } },
+    });
+    expect((await state())?.foldersRepairCount, "count traffic cannot disable exponential repair backoff").toBe(2);
+  }, 60_000);
 
   test("folders: an empty mailbox continuation preserves repair backoff", async () => {
     await runningScan();

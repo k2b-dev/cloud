@@ -288,7 +288,9 @@ export async function commitJmapAccountBatch(
         ? {
             mailboxState: batch.delta.newState,
             foldersRepairCount:
-              batch.delta.created.length + batch.delta.updated.length + batch.delta.destroyedIds.length + batch.delta.notFoundIds.length > 0
+              // Only created or removed folder IDs reset backoff. With updatedProperties=null, an
+              // updated mailbox may carry nothing but unread/message counts.
+              batch.delta.created.length + batch.delta.destroyedIds.length + batch.delta.notFoundIds.length > 0
                 ? 0
                 : beforeState.foldersRepairCount,
           }

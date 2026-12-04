@@ -4285,21 +4285,21 @@ const submitSyncFolderJob = async (
   awaited = false,
   pushed = false,
   remoteResourceId?: string,
-): Promise<void> => {
+): Promise<boolean> => {
   if (!remoteResourceId) {
     const [folder] = await sql<{ remote_resource_id: string }[]>`
       SELECT f.remote_resource_id FROM mail.folders f
       JOIN mail.remote_resources resource ON resource.id = f.remote_resource_id
       WHERE f.id = ${folderId}::uuid AND resource.connector_kind = 'imap_smtp'
     `;
-    if (!folder) return;
+    if (!folder) return false;
     remoteResourceId = folder.remote_resource_id;
   }
   countFolderSyncTrigger(trigger);
   // Recorded even while this process stops and queues nothing: another one's scheduled sync of the
   // folder then records the run the command waits for.
   if (awaited) await redis.send("SET", [awaitedSyncKey(folderId), "1", "PX", String(FOLDER_SYNC_REQUEST_MS)]);
-  await (syncTasks.run(async () => {
+  const submission = syncTasks.run(async () => {
     // Before the request marker, so a job that reads the request also finds the push.
     if (pushed) await redis.send("SET", [pushedSyncKey(folderId), "1", "PX", String(FOLDER_SYNC_REQUEST_MS)]);
     await redis.send("SET", [syncRequestKey(folderId), "1", "PX", String(FOLDER_SYNC_REQUEST_MS)]);
@@ -4310,7 +4310,10 @@ const submitSyncFolderJob = async (
     });
     // Only a submitted request stands in for the scheduled sync.
     if (trigger !== "scheduled") await redis.send("SET", [recentRequestKey(folderId), "1", "PX", String(RECENT_REQUEST_MS)]);
-  }) ?? Promise.resolve());
+  });
+  if (!submission) return false;
+  await submission;
+  return true;
 };
 
 const submitHydrationJob = async (input: HydrationInput, resume = false): Promise<void> => {
@@ -4598,12 +4601,13 @@ export const enqueueMailboxSync = async (
 /**
  * `awaited`: a sync command waits for the folder, so it records a completed run. `pushed`: the
  * provider reported a change of the folder, so its next batch ranks as a command (`pushedSyncKey`).
+ * A known IMAP `remoteResourceId` avoids a lookup. Returns whether this process accepted the submit.
  */
 export const enqueueFolderSync = async (
   folderId: string,
-  options: { trigger?: FolderSyncTrigger; awaited?: boolean; pushed?: boolean } = {},
-): Promise<void> => {
-  await submitSyncFolderJob(folderId, options.trigger ?? "command", options.awaited, options.pushed);
+  options: { trigger?: FolderSyncTrigger; awaited?: boolean; pushed?: boolean; remoteResourceId?: string } = {},
+): Promise<boolean> => {
+  return submitSyncFolderJob(folderId, options.trigger ?? "command", options.awaited, options.pushed, options.remoteResourceId);
 };
 
 /**
