@@ -29,7 +29,15 @@ export type FoldShow = (entries: MenuItem[], host: HTMLElement | undefined) => v
  * Where a row's parts stand: its start (one part or several, such as a record's sign, name and kinds) and its end,
  * as selectors from the row. A `Bar` by default; a record's head (`RecordHead`) names its own.
  */
-export type FoldParts = { start: string; end: string };
+export type FoldParts = {
+  start: string;
+  end: string;
+  /**
+   * The start's words that may take more lines before they are cut, such as a record's name on the phone: as many as
+   * the stylesheet gives them in `--k2-name-lines`. They need no more room than the least width in which they fit.
+   */
+  name?: string;
+};
 const barParts: FoldParts = { start: ":scope > .k2-bar-start", end: ":scope > .k2-bar-end" };
 
 type Watched = {
@@ -234,8 +242,23 @@ const measure = (entry: Watched, tabsMore: number): Found => {
     used -= widths[index]! + gaps[index]!;
     whole -= widths[index]! + gaps[index]!;
   }
+  // A name of more lines is over only where its whole words do not fit them in the room the rest leaves it: tried at that
+  // width (measured, one line at its whole width, before), so a deed folds only for a name that would be cut.
+  const name = parts.name ? bar.querySelector<HTMLElement>(parts.name) : null;
+  const lines = name ? Number.parseFloat(getComputedStyle(name).getPropertyValue("--k2-name-lines")) || 1 : 1;
+  const line = name?.getBoundingClientRect();
+  const over = () => {
+    if (!name || !line || lines <= 1 || used <= room) return used > room;
+    const width = room - (used - line.width);
+    if (width <= 0) return true;
+    name.style.width = `${width}px`;
+    // more lines than it has, or a word wider than the room (v2.css breaks none while measured)
+    const tall = name.getBoundingClientRect().height > lines * line.height + 0.5 || name.scrollWidth > width + 1;
+    name.style.removeProperty("width");
+    return tall;
+  };
   // not a fraction over: the start would give that fraction, and a tab of it would hide
-  for (let index = controls.length - 1; index >= 0 && used > room; index--) {
+  for (let index = controls.length - 1; index >= 0 && over(); index--) {
     const part = controls[index]!;
     if (folded.includes(part)) continue;
     const entry = folds(part);

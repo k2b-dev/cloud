@@ -10,6 +10,8 @@ declare global {
     __foldBack?: boolean;
     /** The deeds without a menu of their own: the head and its line each show a "…" of their own for what folds. */
     __foldNoMenu?: boolean;
+    /** The head's height as first laid out, before its deeds are measured and folded. */
+    __headStart?: number;
   }
 }
 
@@ -53,4 +55,5 @@ render(
   ),
   root,
 );
+window.__headStart = document.querySelector(".k2-ohead")?.getBoundingClientRect().height;
 window.__k2Mounted = true;

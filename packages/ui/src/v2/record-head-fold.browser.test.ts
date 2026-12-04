@@ -69,7 +69,8 @@ const row = (page: Page, selector: ".k2-ohead-top" | ".k2-ohead-line") =>
     const named = (deed: Element) => (deed.getAttribute("aria-label") ?? deed.textContent ?? "").trim();
     const deeds = [...row.querySelectorAll<HTMLElement>(":scope > .k2-ohead-end > .k2-btn")];
     return {
-      cut: name.scrollWidth > name.clientWidth + 0.5,
+      // cut at the end of its line, or after its last line (two on the phone)
+      cut: name.scrollWidth > name.clientWidth + 0.5 || name.scrollHeight > name.clientHeight + 0.5,
       shown: deeds.filter((deed) => deed.getClientRects().length > 0).map(named),
       folded: deeds.filter((deed) => deed.hasAttribute("data-k2-folded")).map(named),
     };
@@ -189,6 +190,63 @@ test(`the head's own "…" with the focus hands it to the deed it held in the li
     false,
   );
 }, 30_000);
+
+// On the phone a record's name takes a second line before it ends in "…"; its deeds fold only for a name that two
+// lines cannot hold (bar-fold.ts tries the width a fold leaves it), and the head keeps the height it was first laid out in.
+const names = [
+  "Gateway",
+  "Zeitüberschreitung im Lager Nord",
+  "RE-2026-00213 · Mia Lindqvist",
+  middle,
+  `${long} und Datenbankverbindungsüberwachungsdienstausfall`,
+];
+const lines = (page: Page) =>
+  page.evaluate(() => {
+    const title = document.querySelector<HTMLElement>(".k2-ohead-top .k2-record-title")!;
+    return {
+      lines: Math.round(title.clientHeight / Number.parseFloat(getComputedStyle(title).lineHeight)),
+      title: title.title,
+      // the head as first laid out, and now
+      shift: Math.abs(document.querySelector(".k2-ohead")!.getBoundingClientRect().height - window.__headStart!),
+    };
+  });
+
+for (const width of [320, 390])
+  test(`${width}: a long name takes two lines, then "…"; its deeds fold only for a name two lines cannot hold`, async () => {
+    const found: Record<string, { lines: number; cut: boolean; shown: number }> = {};
+    for (const name of names)
+      await withPage(width, name, async (page) => {
+        const head = await row(page, ".k2-ohead-top");
+        const told = await lines(page);
+        found[name] = { lines: told.lines, cut: head.cut, shown: head.shown.length };
+        expect({ title: told.title, shift: told.shift }).toEqual({ title: name, shift: 0 });
+        expect(told.lines).toBeLessThanOrEqual(2);
+        // cut only where nothing more can fold
+        if (head.cut) expect(head.shown).toEqual(["Weitere Aktionen"]);
+      });
+    const invoice = found["RE-2026-00213 · Mia Lindqvist"]!;
+    // a short name stands on one line, the invoice's (Grids) whole on two, beside a deed on a phone of 390 px; the
+    // longest is cut after two lines with only its "…" beside it
+    expect({
+      short: [found.Gateway!.lines, found.Gateway!.cut, found.Gateway!.shown >= 3],
+      invoice: [invoice.lines, invoice.cut, width < 390 || invoice.shown > 1],
+      longest: found[names.at(-1)!],
+    }).toEqual({ short: [1, false, true], invoice: [2, false, true], longest: { lines: 2, cut: true, shown: 1 } });
+  }, 30_000);
+
+test("1440: the name stays on one line and says itself whole under the pointer", async () => {
+  await withPage(1440, `${long} ${long}`, async (page) => {
+    const head = await row(page, ".k2-ohead-top");
+    const told = await lines(page);
+    expect({ lines: told.lines, title: told.title, shift: told.shift, cut: head.cut, shown: head.shown }).toEqual({
+      lines: 1,
+      title: `${long} ${long}`,
+      shift: 0,
+      cut: true,
+      shown: ["Weitere Aktionen"],
+    });
+  });
+});
 
 test("390: with a way back, the deeds stand at its end and nothing folds there: the app keeps more for a wide screen", async () => {
   await withPage(
