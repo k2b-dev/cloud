@@ -3,7 +3,15 @@ import { hasPermission, lockAccessMutationAuthority } from "@k2b/cloud/server";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { GridsBase } from "../engine/base";
 import type { BaseSchema, Table, TableRules } from "../engine/model";
-import { applySchema, planSchemaChange, previewSchema, type SchemaPreview, type SchemaStep, schemaVersions } from "../engine/schema-change";
+import {
+  applySchema,
+  assertSchemaPreview,
+  planSchemaChange,
+  previewSchema,
+  type SchemaPreview,
+  type SchemaStep,
+  schemaVersions,
+} from "../engine/schema-change";
 import { GridsDbError } from "../engine/store";
 import { activeTableIdentities } from "../engine/table-lifetimes";
 import type { Field as UiField } from "../frontend/v2/model";
@@ -221,6 +229,7 @@ async function change(
       if (!schema.ok) return schema;
       const plan = planSchemaChange(base.schema, schema.data);
       if (plan.destructive) {
+        assertSchemaPreview(await previewSchema(base, schema.data), opts);
         const affected = new Map<string, string[] | null>();
         for (const touch of plan.touches) {
           if (!touch.field) affected.set(touch.table, null);
