@@ -7044,7 +7044,11 @@ const specialistCommands = {
             ).catch(() => undefined);
         }
         if (printStructured(ctx, withCloudResourcePermalink(ctx, "mail.draft", draft))) return;
-        ctx.print(`Restored recovery copy into draft ${draft.id}; revision ${draft.revision}.`);
+        ctx.print(
+          flags.asNew
+            ? `Opened recovery copy as new draft ${draft.id}; revision ${draft.revision}.`
+            : `Restored recovery copy into draft ${draft.id}; revision ${draft.revision}.`,
+        );
       },
     }),
     command("draft attachment add", {

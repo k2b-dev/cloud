@@ -2964,6 +2964,7 @@ export const draftRecoveryCopySchema = z.object({
   restoredAt: z.string().datetime().nullable(),
   resultingRevision: z.number().int().positive().nullable(),
   refusedDeviceInput: z.boolean().optional(),
+  openedDraftId: ResourceShortIdSchema.nullable().optional(),
 });
 export type DraftRecoveryCopy = z.infer<typeof draftRecoveryCopySchema>;
 

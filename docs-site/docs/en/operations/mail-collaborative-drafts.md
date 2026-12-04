@@ -185,6 +185,8 @@ Recovery copies stay stored; only irreversible reply-draft consolidation (F6)
 erases them. API clients use the existing recovery restore endpoint with
 `asNew: true`; the CLI uses `cld mail draft recovery restore <draft> <copy>
 --revision <revision> --as-new --mailbox <mailbox>`.
+The copy list returns `openedDraftId` once opening commits, so a client can
+retry that explicit copy after a lost response and receive the same draft.
 
 Operator note: Mail adds the recovery provenance and retry-link columns during
 its startup migration. Update Mail before clients use `asNew` or `--as-new`;

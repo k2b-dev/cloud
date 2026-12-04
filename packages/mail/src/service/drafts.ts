@@ -413,6 +413,7 @@ const mapRecoveryCopy = (row: DbRecoveryCopy): DraftRecoveryCopy => ({
   restoredAt: row.restored_at ? toIso(row.restored_at) : null,
   resultingRevision: row.resulting_revision === null ? null : Number(row.resulting_revision),
   refusedDeviceInput: row.refused_device_input,
+  openedDraftId: row.opened_draft_id,
 });
 
 const mergeDefaultCc = (params: { to: MailAddress[]; cc: MailAddress[]; bcc: MailAddress[]; defaultCc: MailAddress[] }): MailAddress[] => {

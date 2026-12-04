@@ -45,7 +45,7 @@ export default function MailDraftRecoveryNotice(props: {
           const creator = copy.createdBy;
           return (
             copy.refusedDeviceInput &&
-            !copy.restoredAt &&
+            (!copy.restoredAt || copy.openedDraftId) &&
             ((creator.kind === "user" && props.currentActor.kind === "user" && creator.userId === props.currentActor.id) ||
               (creator.kind === "service_account" &&
                 props.currentActor.kind === "service_account" &&

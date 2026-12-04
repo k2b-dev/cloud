@@ -917,6 +917,7 @@ suite("Mail document lifecycle boundaries", () => {
           body: "Refused input: Final source text",
         });
         expect(value(await restoreDraftRecoveryCopy(request)).id, "retry opens the same new draft").toBe(opened.id);
+        expect(value(await listDraftRecoveryCopies(target)).find((item) => item.id === copy.id)?.openedDraftId).toBe(opened.id);
         const [after] = await sql<
           { source: unknown }[]
         >`SELECT to_jsonb(draft) AS source FROM mail.drafts draft WHERE id = ${target.draftId}::uuid`;
