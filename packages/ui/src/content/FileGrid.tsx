@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, createUniqueId, For, Index, type JSX, on, Show } from "solid-js";
-import type { CollectionSelection } from "./collection-selection";
+import type { CollectionSelection } from "../v2/behavior/collection-selection";
 import { useFileListMessages } from "./file-list-messages";
 
 /** One part of an open file list, such as its files as rows and its images as tiles. */
