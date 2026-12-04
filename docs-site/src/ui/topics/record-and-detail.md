@@ -101,6 +101,8 @@ Labels with their values; `copy` for what people paste elsewhere, `mono` for key
 
 `total` closes a calculation, such as net, VAT and gross: the sum stands strong under a line, and the amounts end on one edge. A row whose amount goes into the sum with a sign takes `sign: "+"` or `sign: "−"` (the minus sign, U+2212) and an amount without one: the sign stands quiet at the start of the amounts, under the signs of the other rows, and assistive technology reads "plus" or "minus". Rows without a sign keep their place.
 
+<Example recipe="facts-total-sign" height="440" />
+
 <Props of="Facts Fact" />
 
 ### Steps

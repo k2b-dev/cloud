@@ -10,6 +10,8 @@ declare global {
     __k2Mounted?: boolean;
     __k2TotalLoading?: (on: boolean) => void;
     __k2TotalSum?: (sum: string) => void;
+    /** the amount of the signed row "Gutschrift" */
+    __k2TotalCredit?: (amount: string) => void;
   }
 }
 
@@ -18,6 +20,8 @@ if (!root) throw new Error("facts-total: #root is missing");
 render(() => {
   const [loading, setLoading] = createSignal(false);
   const [sum, setSum] = createSignal("315,23 €");
+  const [credit, setCredit] = createSignal("100,00 €");
+  window.__k2TotalCredit = setCredit;
   window.__k2TotalLoading = setLoading;
   window.__k2TotalSum = setSum;
   return (
@@ -58,7 +62,7 @@ render(() => {
             items={[
               { label: "Rechnungsbetrag", value: "1.190,00 €" },
               { label: "Skonto 2 %", value: "23,80 €", sign: "−" },
-              { label: "Gutschrift", value: "100,00 €", sign: "−" },
+              { label: "Gutschrift", value: credit(), sign: "−" },
               { label: "Bankgebühr", value: "4,90 €", sign: "+" },
             ]}
             total={{ label: "Zu zahlen", value: "1.071,10 €" }}

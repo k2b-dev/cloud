@@ -5,6 +5,7 @@ import * as content from "../skills/k2b-ui/recipes/content";
 import * as conversations from "../skills/k2b-ui/recipes/conversations";
 import * as detailSheet from "../skills/k2b-ui/recipes/detail-sheet";
 import * as dialogs from "../skills/k2b-ui/recipes/dialogs";
+import * as factsTotalSign from "../skills/k2b-ui/recipes/facts-total-sign";
 import * as files from "../skills/k2b-ui/recipes/files";
 import * as filteredTable from "../skills/k2b-ui/recipes/filtered-table";
 import * as form from "../skills/k2b-ui/recipes/form";
@@ -53,6 +54,7 @@ const recipes: Record<string, Recipe> = {
   "record-groups.tsx": recordGroups,
   "record-scroll.tsx": recordScroll,
   "row-box.tsx": rowBox,
+  "facts-total-sign.tsx": factsTotalSign,
   "settings.tsx": settings,
   "record.tsx": record,
   "settings-page.tsx": settingsPage,

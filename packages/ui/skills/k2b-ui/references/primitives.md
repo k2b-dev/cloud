@@ -820,9 +820,7 @@ how its amount goes into the sum, such as a discount or a fee: the sign
 stands quiet at the start of the amounts, the signs of all rows under
 each other, and assistive technology reads "plus" or "minus". Write the
 amount without a sign then ("23,80 €"); a row without one keeps its place.
-
-![Facts total with signs at 1440 px](../images/facts-total-sign-1440.png)
-![Facts total with signs at 390 px](../images/facts-total-sign-390.png)
+Recipe: `facts-total-sign.tsx`.
 
 `copy` adds a copy button with that text; `mono` shows a value read sign by
 sign (a token, a key, an ID) in monospace, broken at any sign and selected
