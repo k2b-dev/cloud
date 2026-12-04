@@ -118,14 +118,23 @@ describe("a real table's views", () => {
     }
   }, 60_000);
 
-  test("a filter whose records could not be read shows the failure and its retry, not the tiles of the filter before", async () => {
+  test("a filter whose records could not be read shows the failure and its retry, not the tiles of the filter before; a retry is one read", async () => {
     const { context, tab, errors } = await open(wide, "/app/grids/v2/werkstatt/ersatzteile/view-tiles");
     try {
       let down = true;
+      let asked = 0;
+      // the base's answer to the retry waits until the test lets it go
+      let release = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
       const answer = { rows: PART_ROWS.slice(0, 3), total: 642, matching: 642, groups: [], titles: {}, people: {} };
-      await tab.route("**/api/grids/v2/bases/**", (route) =>
-        down ? route.fulfill({ status: 500, json: { message: "down" } }) : route.fulfill({ json: answer }),
-      );
+      await tab.route("**/api/grids/v2/bases/**", async (route) => {
+        asked += 1;
+        if (down) return route.fulfill({ status: 500, json: { message: "down" } });
+        await held;
+        return route.fulfill({ json: answer });
+      });
       const cards = tab.locator("[data-k2-canvas] .gk-grid .gk-card");
       await cards.first().waitFor();
       expect(words(await tab.locator(".gw-count").first().textContent())).toBe("8 von 642");
@@ -141,9 +150,19 @@ describe("a real table's views", () => {
       expect(await tab.locator('.k2-pane [data-slot="status"] .gw-tool').count()).toBe(1);
       // again, once the base answers: the records of the state that shows, with their count
       down = false;
+      const before = asked;
+      const retried = tab.waitForRequest("**/api/grids/v2/bases/**");
       await failed.getByRole("button").click();
+      await retried;
+      // while it reads: placeholders in the failure's place, so there is no second retry to press, and one read runs
+      await tab.locator('[data-k2-part="Loading"]').waitFor();
+      expect(await failed.count()).toBe(0);
+      expect(asked - before).toBe(1);
+      release();
       await cards.first().waitFor();
       expect(await cards.count()).toBe(3);
+      expect(await tab.locator('[data-k2-part="Loading"]').count()).toBe(0);
+      expect(asked - before).toBe(1);
       expect(await failed.count()).toBe(0);
       expect(words(await tab.locator(".gw-count").first().textContent())).toBe("642");
       expect(errors).toEqual([]);

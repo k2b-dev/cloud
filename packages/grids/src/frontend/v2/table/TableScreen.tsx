@@ -52,7 +52,7 @@ export default function TableScreen(props: TableScreenProps) {
   const t = () => recordsMessages.resolve([locale()]).t;
   const k = () => viewMessages.resolve([locale()]).t;
   const toast = useToast();
-  const listQuery = createMemo(() => tableQuery(props.base.id, props.table, locale(), props.page.titles));
+  const listQuery = createMemo(() => tableQuery(props.base.id, props.table, locale(), props.page.titles, { search: false }));
   const [state, setState] = createSignal(props.state);
   const [selected, setSelected] = createSignal<ReadonlySet<number>>(new Set());
   const records = queries.createInfinite<TableListState, LoadedPage, number>({

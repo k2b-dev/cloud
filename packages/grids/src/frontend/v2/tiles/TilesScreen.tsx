@@ -1,4 +1,4 @@
-import { Button, Canvas, Empty, Failed, FilterBar, type FilterBarViews, Pane, useLocale } from "@k2b/ui/v2";
+import { Button, Canvas, Empty, Failed, FilterBar, type FilterBarViews, Loading, Pane, useLocale } from "@k2b/ui/v2";
 import type { ListQuery, ListQueryField, ListQueryState } from "@k2b/ui/v2/list-query";
 import { type JSX, Show } from "solid-js";
 import { viewMessages } from "../views/messages";
@@ -23,8 +23,11 @@ export type TilesScreenProps<F extends Record<string, ListQueryField>, S extends
   more?: string;
   /** Loads the next page in place; the link stays for a new tab. */
   onMore?: () => void;
-  /** The records of the filters could not be read: the failure with its retry stands in place of the tiles. */
-  failed?: { text: string; onRetry: () => void };
+  /**
+   * The records of the filters could not be read: the failure with its retry stands in place of the tiles. While a
+   * read of the state that shows runs again (`reading`), placeholders stand there instead, so a retry is one read.
+   */
+  failed?: { text: string; onRetry: () => void; reading: boolean };
   /** Saving the filters and order as the open view, or as a new one. */
   views?: FilterBarViews;
   current?: string;
@@ -99,7 +102,7 @@ export default function TilesScreen<F extends Record<string, ListQueryField>, S 
           </Show>
         }
       >
-        {(failed) => <Failed text={failed.text} onRetry={failed.onRetry} />}
+        {(failed) => (failed.reading ? <Loading rows={3} lines={2} lead="mark" /> : <Failed text={failed.text} onRetry={failed.onRetry} />)}
       </Show>
     </Pane>
   );

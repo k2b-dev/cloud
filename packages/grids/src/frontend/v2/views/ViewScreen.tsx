@@ -80,6 +80,9 @@ export default function ViewScreen(props: ViewScreenProps) {
   // the filters' records could not be read: the tiles and their count belong to a state that no longer shows, so they
   // give way to the failure and its retry until a read of the state that shows succeeds
   const [failed, setFailed] = createSignal<string>();
+  // a read of a whole state runs (not a next page): after a failure its placeholders stand in place of the failure
+  const [reading, setReading] = createSignal(false);
+  let reads = 0;
   const [entries, setEntries] = createSignal(props.calendar?.entries ?? []);
   const tablePath = v2Paths.table(props.base.id, props.table.name);
   // the view's own state, which "Zurücksetzen" returns to: it names the view, so the address it writes keeps it
@@ -158,14 +161,22 @@ export default function ViewScreen(props: ViewScreenProps) {
    * A load a person asked for, and a newer load replaces it. A failed next page is a toast: the tiles that show still
    * belong to the state. A failed first page is the failure in their place, with its retry.
    */
-  const load = (state: TableListState, opts: { after?: PageCursor } = {}) =>
+  const load = (state: TableListState, opts: { after?: PageCursor } = {}) => {
+    const read = opts.after ? reads : ++reads;
+    if (!opts.after) setReading(true);
     // within the view's bound: the last step reads only what is left, and none once the bound is reached
-    readTiles(state, { wanted: opts.after ? Math.min(size(), TILES_MAX - tiles().length) : size(), ...opts }).catch((error: unknown) => {
-      if (error instanceof DOMException && error.name === "AbortError") return;
-      const text = error instanceof Error ? error.message : t().loadFailed;
-      if (opts.after) toast(text, { status: "bad" });
-      else setFailed(text);
-    });
+    return readTiles(state, { wanted: opts.after ? Math.min(size(), TILES_MAX - tiles().length) : size(), ...opts })
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        const text = error instanceof Error ? error.message : t().loadFailed;
+        if (opts.after) toast(text, { status: "bad" });
+        else setFailed(text);
+      })
+      .finally(() => {
+        // the newest read of a whole state ends what shows as running; an older one a newer replaced does not
+        if (!opts.after && read === reads) setReading(false);
+      });
+  };
   const change = (next: TableListState) => {
     setState({ ...next, ...(props.view ? { view: props.view } : {}) });
     void load(next);
@@ -362,7 +373,7 @@ export default function ViewScreen(props: ViewScreenProps) {
           tiles={tiles()}
           failed={(() => {
             const text = failed();
-            return text === undefined ? undefined : { text, onRetry: () => void load(state()) };
+            return text === undefined ? undefined : { text, reading: reading(), onRetry: () => void load(state()) };
           })()}
           shown={matching()}
           more={(() => {
