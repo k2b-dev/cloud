@@ -177,14 +177,21 @@ export const Prose = (props: ProseProps) => {
   );
 };
 
-export type InlineProps = { children: JSX.Element };
+export type InlineProps = {
+  children: JSX.Element;
+  /**
+   * The things wrap onto more lines (8 px apart) wherever the line stands, also in a field or a ported value, not only
+   * in a column: for things that can be more than a line holds, such as picked chips and the button that adds one.
+   */
+  wrap?: boolean;
+};
 
 /**
  * One line of things with the one fixed gap of 8 px. In a column it carries the text edge itself. In a column narrower
  * than 480 px it wraps onto more lines instead of cutting a thing; in a bar it flows together with the bar's end.
  */
 export const Inline = (props: InlineProps) => (
-  <div class="k2-inline" data-k2-part="Inline">
+  <div class="k2-inline" data-k2-part="Inline" data-wrap={props.wrap ? "" : undefined}>
     {props.children}
   </div>
 );

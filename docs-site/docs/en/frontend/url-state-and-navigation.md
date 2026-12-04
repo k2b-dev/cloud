@@ -469,7 +469,8 @@ tab bar follow its rail preferences.
 
 `focusMode` pages and links outside the current app route prefix load a
 document. So does a page whose kept shell would differ from a reload: another
-user, session kind, locale, theme preference, page theme, or build, other panel providers,
+user, session kind, locale, theme preference, page theme, or build, a page on the other
+`@k2b/ui` generation (`Layout ui="v2"` or not), other panel providers,
 navigation entries, legal or search links, or profile, a new announcement, or
 other shell state. Every swap fetch passes through the same server route policies as a
 reload.
