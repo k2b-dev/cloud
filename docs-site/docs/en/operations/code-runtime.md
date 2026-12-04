@@ -191,6 +191,15 @@ capacity must also cover encryption and encoding overhead. Valkey loss or
 expiry makes an unspent reference unavailable; the run fails visibly. It never changes a
 destination Action's receipt or proves that an earlier transfer failed.
 
+Deploy Core and the platform together to add `files.fromText`, the
+`core.file.text.from-text.v1` Query. It converts UTF-8 text to the same temporary,
+single-use FileRefs as the other generators; it needs no renderer or new
+configuration. Accepted types are plain text, CSV, Markdown, XML and JSON.
+The full input uses the existing 256 KiB capability request budget and any
+lower Code call-input limit. Refresh the SDK and resubmit Code before using
+the helper. If Files already owns the `files` export, use
+`core.file.text.fromText.v1`. See [Generate a file](/en/docs/platform/code-sdk#generate-a-file).
+
 Deploy Assistant's `chat.file.read.v1` capability before chat Code uses an
 attachment as a FileRef. It rechecks the person's chat and Project access at
 redemption. No new environment variables, storage bucket or public file URL

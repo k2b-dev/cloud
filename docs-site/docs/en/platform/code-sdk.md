@@ -196,6 +196,7 @@ Action. Read the `core` SDK declarations for the current inputs:
 
 | Helper | Output |
 | --- | --- |
+| `files.fromText({ name, mediaType, text })` | UTF-8 file from text, CSV, Markdown, XML or JSON; preserves the supplied text. |
 | `pdf.render({ name, html, title?, headerHtml?, footerHtml?, page?, tagged? })` | PDF from offline HTML; scripts and remote resources are disabled. |
 | `sheet.toCsv({ name, rows, delimiter?, bom? })` | UTF-8 CSV. Semicolon is the default separator; comma-separated files use dot decimals, other separators use the request locale. Text cells cannot become formulas. |
 | `sheet.toOds({ name, sheets })` | OpenDocument spreadsheet of plain cells. Worksheet names are unique, at most 31 characters. |
@@ -209,6 +210,15 @@ generation does not start an effect; storing or sending belongs to the
 receiving app's Action, with that app's access, review and idempotency rules.
 An existing app export keeps its name if it collides with a helper alias; use
 the corresponding `core.file.<helper>.<method>.v1` from the SDK in that case.
+
+`files.fromText` accepts `text/plain`, `text/csv`, `text/markdown`, `text/xml`,
+`application/xml` and `application/json`, without parameters. It encodes the text
+as UTF-8 without adding a BOM or changing line endings. It does not validate
+XML or JSON or escape CSV cells. Use `sheet.toCsv` for spreadsheet-safe CSV.
+Other media types raise `CodeError` with `code_file_media_type` (415). Filenames
+follow the other generators: no paths, control characters, `.` or `..`.
+When the Files app owns the `files` export, call
+`core.file.text.fromText.v1({ name, mediaType, text })` instead.
 
 ```ts
 import { app, sheet, imports } from "@sdk";
@@ -228,7 +238,9 @@ export default app;
 `file.save.v1` and Mail offers `draft.attachment.import.v1` as receiving
 Actions; their existing confirmation and permission rules apply.
 
-Generation input fits the ordinary 256 KiB capability request budget. A run can
+Generation input, including UTF-8 text, JSON escaping and metadata, fits the
+ordinary 256 KiB capability request budget. Lower Code call-input limits also
+apply; oversized input is refused before generating a file. A run can
 attempt at most 64 files of up to 50 MiB each within a combined 250 MiB output
 budget. In-progress and failed generation reserve budget too. Calls outside a
 Code run share the same limits per principal for ten minutes. Temporary output
