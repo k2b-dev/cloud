@@ -1,6 +1,21 @@
 ### The focus fell to the page when its row went away
 
-- **What happened:** A person deleted a row with the keyboard, or a filter or a live update took the row that held the focus. The focus fell to `body`, so the next Tab started at the top of the page, and a screen reader lost its place. Grids' trash moved the focus to the neighbouring row itself (#5515). Every other list did nothing.
+- **What happened:** A person deleted a row with the keyboard, or a filter or a live update took the row that held the focus. The focus fell to `body`, so the next Tab started at the top of the page and a screen reader lost its place. Grids' trash moved the focus to the neighbouring row itself (#5515). Every other list did nothing.
 - **Root cause:** `List`, `VirtualList` and `Table` removed a row's element and left the focus to the browser. No layer owned the question of where the focus goes when its row leaves, so each app had to answer it alone or not at all.
 - **Error class:** Focus lost with a removed element.
-- **Guard:** `keepRowFocus` (`packages/ui/src/v2/row-focus.ts`) watches the rows of `List`, `VirtualList` and the desktop `Table`; the phone table is a `List`. When the row that holds the focus leaves, the focus goes to the same control of the next row, else of the previous one. When no row is left, it goes to the list or table, which announces that no entry is left. The focus moves without scrolling, so a list that holds or brings back its place keeps it. A WebKit run of the `restoreKey` test caught a first version that scrolled. `row-focus.browser.test.ts` deletes a middle row, the last row and the only row in a list and a table. It filters three rows out of a virtual list at once and removes other rows while one row holds the focus. It runs in Chromium and WebKit and fails without the module, where the focus stands on `body`.
+- **Guard:** `keepRowFocus` (`packages/ui/src/v2/row-focus.ts`) watches the rows of `List`, `VirtualList` and `Table`, desktop and phone.
+  - **Where the focus goes:** to the same control of the next row, else of the previous one.
+    - The neighbours are taken as they stood before the change.
+    - The control is found first by its kind and name, then by its place.
+    - A windowed list or table takes the neighbour from its data and mounts it.
+    - A table watches from the element it stands in, so its `empty` state can take the focus when it replaces the table.
+    - With no row left, the list, table or empty state takes the focus and announces it.
+  - **The first version missed five cases, which the review found:**
+    - It matched by place, so "Delete" moved to "Edit" in a row with one more control.
+    - It took a neighbour from any change of the batch.
+    - It lost the focus when the table turned into its empty state.
+    - It ignored the phone table's windowed rows.
+    - It chose the next row in view, not the next row in the data.
+  - **Tests:** `row-focus.browser.test.ts` covers each of the five cases, plus the deletion of a middle, last and only row and a live removal elsewhere. It runs in Chromium and WebKit.
+    - With the first version, the five new cases fail.
+    - A WebKit run of the `restoreKey` test caught a version that scrolled.
