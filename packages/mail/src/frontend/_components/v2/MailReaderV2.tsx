@@ -26,6 +26,7 @@ import MailMessageBody from "../MailMessageBody";
 import { createMailMessageMenu } from "../MailSenderMessageActions";
 import { useMailCloudUrl } from "../mail-cloud-id";
 import { deriveReplyRecipients } from "../mail-compose-derivation";
+import { preloadMailComposer } from "../mail-composer-preload";
 import { isOutgoingMessage } from "../mail-conversation-history";
 import { type MailRespondIntent, mailConversationMenuItems } from "../mail-conversation-menu";
 import { createMailConversationNotes } from "../mail-conversation-notes";
@@ -661,7 +662,15 @@ export default function MailReaderV2(props: {
           <Show when={reply()?.shown() ? reply() : null}>
             {(open) => (
               // on the phone the resting composer gives way to the foot's "Antworten"; the open reply stands here
-              <div ref={replyPlace} class={open().writing() ? "reply" : "reply resting"} role="group" aria-label={open().label()}>
+              // pointing at or focusing the resting composer loads the composer's code at once, before the idle time does
+              <div
+                ref={replyPlace}
+                class={open().writing() ? "reply" : "reply resting"}
+                role="group"
+                aria-label={open().label()}
+                onPointerEnter={preloadMailComposer}
+                onFocusIn={preloadMailComposer}
+              >
                 {/* Mail's own reply box keeps the place of the resting composer */}
                 <Show when={open().writing()} fallback={open().rest()}>
                   <div class="open">{open().box()}</div>
