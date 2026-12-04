@@ -312,6 +312,52 @@ The account handle has one source in the shared page data:
 Administration reads the same handle for app Code. An unavailable handle hides
 the copy action; personal Code has no service-account handle.
 
+## List a resource's Code pages
+
+Use `loadCodeOwnerPages(c, ref)` from `@k2b/cloud/ssr` for a resource's
+**Pages** navigation group. It calls `core.code.owner.pages` once with
+`{ owner: { type, id } }`. The qualified type names the owning application;
+the host needs no Code ID or knowledge of another application's data.
+
+```ts
+import { loadCodeOwnerPages } from "@k2b/cloud/ssr";
+
+const pages = await loadCodeOwnerPages(c, {
+  type: "inventory.store",
+  id: store.id,
+});
+// Reuse pages.pages wherever this request renders navigation.
+```
+
+The result is `{ pages, hasMore }`. Each page has `title` (nullable), `path`,
+`href`, `entrypoint` and `isRoot`, using the [shared selection](#open-pages-and-start-runs):
+home first, followed by eligible member pages in manifest order. Localize a
+missing root title as **Home page**, and otherwise display the path. At most
+50 pages are returned, sharing Code's existing list-page limit
+(`CODE_LIST_MAX_ITEMS`). When `hasMore` is true, offer the owner's Code page
+for the remaining entries; do not loop through reads during SSR.
+
+Core checks the current owner through its canonical reader and the caller's
+Code permission. Owner administrators and explicit Code readers or editors
+can receive links. Guests and callers without Code rights receive no links.
+Missing Code, a deleted or unreadable owner, an inactive or policy-paused Code,
+a revoked version or an invalid manifest returns an empty list. A manual
+automation pause keeps pages available. Discovery never runs page handlers:
+their own access rules and checks on data read still apply when opening a
+page. A navigation link grants no access.
+
+Call this helper at most once per host request and reuse its answer. The
+number of pages adds no permission queries. API and CLI consumers call the
+same capability and service, for example:
+
+```sh
+cld --profile example capabilities query core code.owner.pages \
+  --input '{"owner":{"type":"inventory.store","id":"store-1"}}'
+```
+
+The helper throws if Core or the owner provider cannot answer; show a load
+failure with a way to reload instead of presenting it as an empty group.
+
 ## Show the feat/code brand
 
 feat/code is the name of Code in Cloud. Its sign is the slash of the name: a
