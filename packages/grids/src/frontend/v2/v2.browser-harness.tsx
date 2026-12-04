@@ -3,6 +3,7 @@ import { LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
 import { EMPTY_BASE, FIXTURE_NOW, FIXTURE_TIME_ZONE, SWITCHER, WERKSTATT_ACCESS, WERKSTATT_BASE } from "./_fixtures/bases";
 import { fixtureFieldsStore } from "./_fixtures/fields-store";
+import { largeTrashFixture, TRASH_TABLE, trashFixture } from "./_fixtures/trash";
 import { FORMULA_EXAMPLES, PEOPLE, TABLE_CONFIGS, WERKSTATT } from "./_fixtures/werkstatt";
 import BaseHome from "./bases/BaseHome";
 import BaseSettings from "./bases/BaseSettings";
@@ -15,6 +16,7 @@ import { v2Messages } from "./messages";
 import { BASE_SETTINGS_TABS, GRIDS_V2_BASE } from "./paths";
 import RecordScreen, { type RecordScreenProps } from "./record/RecordScreen";
 import TableScreen, { type TableScreenProps } from "./table/TableScreen";
+import TrashScreen from "./trash/TrashScreen";
 
 /**
  * The Grids v2 screens for a browser test, rendered for the page's address as the server renders them, from the
@@ -30,7 +32,8 @@ const base = stored && params.get("as") === "read" ? { ...stored, permission: "r
 const settingsTab = tableId === "einstellungen" ? BASE_SETTINGS_TABS.find((tab) => tab === (area ?? "allgemein")) : undefined;
 const config = baseId === WERKSTATT.id ? TABLE_CONFIGS[tableId ?? ""] : undefined;
 // The table and record pages read a real engine in the test (_fixtures/werkstatt-engine.ts): it serves their props.
-const records = baseId === WERKSTATT.id && tableId !== undefined && tableId !== "einstellungen" && area !== "konfiguration";
+const records =
+  baseId === WERKSTATT.id && tableId !== undefined && tableId !== "einstellungen" && tableId !== "-" && area !== "konfiguration";
 // the tab "Regeln" reads the same engine's rules where a test serves them; else it stays the pending tab below
 const rulesTab = baseId === WERKSTATT.id && area === "konfiguration" && configTab === "regeln";
 // the table and record pages move between each other as in Cloud, with the shell's page swap installed
@@ -40,10 +43,30 @@ const view =
     ? await fetch(`/__grids-view${location.pathname}${location.search}`).then((response) => (response.ok ? response.json() : undefined))
     : undefined;
 
+performance.mark("grids-render-start");
 render(
   () => (
     <LocaleProvider locale="de">
-      {view && rulesTab ? (
+      {baseId === "papierkorb" || (base && tableId === "-" && area === "papierkorb") ? (
+        <TrashScreen
+          base={baseId === "papierkorb" ? undefined : base}
+          bases={params.has("no-active") ? [] : SWITCHER}
+          draftsBase={params.get("base") ?? undefined}
+          draftsTable={params.get("table") ?? undefined}
+          table={baseId === "papierkorb" ? undefined : { ...TRASH_TABLE, name: params.get("table") ?? TRASH_TABLE.name }}
+          page={
+            params.has("failed")
+              ? null
+              : params.has("empty")
+                ? { entries: [], next: null }
+                : params.has("huge")
+                  ? largeTrashFixture()
+                  : trashFixture(baseId === "papierkorb", params.get("as") === "read" ? "read" : "admin", params.has("worst"))
+          }
+          after={params.get("after") ?? undefined}
+          timeZone={FIXTURE_TIME_ZONE}
+        />
+      ) : view && rulesTab ? (
         <RulesScreen base={WERKSTATT} {...(view as Omit<RulesScreenProps, "base">)} />
       ) : view && area === undefined ? (
         <TableScreen base={WERKSTATT} {...(view as Omit<TableScreenProps, "base">)} />
@@ -101,3 +124,5 @@ render(
   ),
   host,
 );
+
+performance.mark("grids-render-end");

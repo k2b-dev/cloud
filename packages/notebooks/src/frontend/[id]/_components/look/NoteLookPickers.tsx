@@ -1,4 +1,5 @@
 import { chooseFiles } from "@k2b/cloud/browser/files";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { EmojiPicker, useLocale } from "@k2b/ui";
 import { createMemo, createSignal, createUniqueId, For, onCleanup, onMount, Show } from "solid-js";
 import { COVER_SWATCHES, emojiIcon, type NoteCover, parseNoteIcon, signIcon } from "../../../../lib/note-appearance";
@@ -80,7 +81,7 @@ function SignGrid(props: { current: string | null; recent: readonly string[]; on
   };
   const sizes = () => [recent().length, all().length];
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.isComposing) return;
+    if (isComposingKey(event)) return;
     if (event.key === "Enter") {
       const name = items()[active()];
       if (name) {

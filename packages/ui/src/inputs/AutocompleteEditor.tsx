@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { createEffect, createMemo, createSignal, createUniqueId, For, type JSX, onCleanup, onMount, Show, untrack } from "solid-js";
 import { isServer } from "solid-js/web";
 import { createFieldMeta, Field, fieldControlAria } from "../internal/field";
@@ -382,7 +383,7 @@ export function AutocompleteEditor(props: AutocompleteEditorProps): JSX.Element 
   };
 
   const onKeyDown = (event: KeyboardEvent): void => {
-    if (!textarea || event.isComposing) return;
+    if (!textarea || isComposingKey(event)) return;
     if (props.readOnly) {
       if (
         event.key === "Enter" &&

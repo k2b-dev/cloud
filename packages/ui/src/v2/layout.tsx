@@ -6,6 +6,7 @@ import {
   createRenderEffect,
   createSignal,
   createUniqueId,
+  DEV,
   For,
   type JSX,
   Match,
@@ -630,7 +631,6 @@ const emptyDetail: SplitEntry = { need: 0, detail: true };
 const SplitContext = createContext<(entry: SplitEntry) => void>();
 /** Whether the split is a main column with one context column after it: then the context gives way where there is no room. */
 const ContextualContext = createContext<Accessor<boolean>>();
-
 export type PaneProps = {
   /** The head of this column: a `Bar` (56 px; 52 px for a reader beside a list) or `Tabs`. */
   head?: JSX.Element;
@@ -751,6 +751,28 @@ export type PaneProps = {
    * browser's menu do the same. One column of a page has it. It changes nothing on screen.
    */
   print?: boolean;
+  /**
+   * The buttons that end a form with a page of its own, the main one last, such as "Abbrechen" and "Speichern", as in
+   * a dialog's foot. On a wide screen they stand in a bar at the end of the content. On the phone (under 768 px) the bar
+   * stands fixed at the bottom of the window across its whole width, above the safe area, whatever scrolls (the
+   * column, the page of a split, a sheet), its buttons 48 px high and the main one taking the room the others leave. The
+   * page keeps 24 px and the bar free under its end and a field that takes the focus scrolls above the bar, so the bar
+   * covers nothing; toasts and a `ProgressTray` stand above it. An on-screen keyboard covers the bar, which stays on the
+   * window's bottom. The fixed bar is the one marked `footFixed`; every other foot stays a bar at the end of its pane.
+   * A form whose main action must stay in reach takes a foot; a short one may end in a plain `Bar`. A form whose foot
+   * saves needs no `UnsavedBar`; where a pane has both, the bar stands 8 px above the fixed foot on the phone.
+   */
+  foot?: JSX.Element;
+  /**
+   * On the phone (under 768 px) this pane's `foot` stands fixed at the bottom of the window, as described there. Mark
+   * the one foot that holds the page's main action: at most one marked foot shows at a time (in development a second
+   * one is warned about in the console). A marked foot counts only while its pane shows: not under a hidden element,
+   * not in a column beside an open detail of its split (the phone shows the detail alone, or a sheet over the page)
+   * and not in a pane that is `wideOnly`. So a list and its detail may both mark their foot, and the detail's stands
+   * fixed while it is open. The mark is in the server's markup, so nothing moves when the page comes alive. While the
+   * marked foot shows, the `Workspace primary` does not float on the phone: the foot holds the page's main action.
+   */
+  footFixed?: boolean;
   /** Bands, rows, sections; the pane pads nothing. */
   children?: JSX.Element;
 };
@@ -814,6 +836,10 @@ export const Pane = (incoming: PaneProps) => {
   const [toolbars, setToolbars] = createSignal<readonly StatusToolbar[]>([]);
   // the pane's floating bars, never two at once (pane-float.ts): its head, status and content share them
   const float = createPaneFloat();
+  const foot = resolveChildren(() => props.foot);
+  // the foot that stands fixed on the phone (`footFixed`): `unsaved` while an UnsavedBar of this pane shows and stands
+  // on it; the bar holds the pane's float while it is made, before this foot, so the server writes the same
+  const fixed = () => (props.footFixed && foot() ? (float.unsaved() ? "unsaved" : "") : undefined);
   // The content is made first, also on the server: its floating bars tell the pane which of them shows before the
   // status row (which may take what is chosen) is made, so the server's picture is the live one.
   const content = resolveChildren(() => (
@@ -906,6 +932,23 @@ export const Pane = (incoming: PaneProps) => {
       stop?.();
     });
   });
+  // In development: a second marked foot that the page shows stands fixed on the same place; the workspace is watched
+  // while this pane's foot is marked, and says so once (`watchFixedFeet`).
+  // Loaded only in development (pane-foot-watch.ts): production pays nothing for it, not even its bytes.
+  if (DEV)
+    createEffect(() => {
+      const workspace = props.footFixed ? section?.closest("[data-k2-workspace]") : undefined;
+      if (!workspace) return;
+      let stop: (() => void) | undefined;
+      let gone = false;
+      void import("./pane-foot-watch").then(({ watchFixedFeet }) => {
+        if (!gone) stop = watchFixedFeet(workspace);
+      });
+      onCleanup(() => {
+        gone = true;
+        stop?.();
+      });
+    });
   // A detail appears because something opened it, which then has the focus (the row). When the detail goes while the
   // focus is in it (its way back, its close button), the focus returns there instead of falling to the page.
   onMount(() => {
@@ -978,6 +1021,15 @@ export const Pane = (incoming: PaneProps) => {
         {/* a head that scrolls away stands first in the column, its status after it (`headScrolls`) */}
         <Show when={rolls()}>{slots()}</Show>
         {content()}
+        {/* the form's buttons, in the column after its content; on the phone the marked one stands on the window's
+            bottom (`footFixed`, v2.css) */}
+        <Show when={foot()}>
+          <div class="k2-slot" data-slot="foot" data-foot-fixed={fixed()}>
+            <div class="k2-bar">
+              <div class="k2-bar-end">{foot()}</div>
+            </div>
+          </div>
+        </Show>
       </div>
       {/* beside the column, not in it: the column's own order (its last part, a centred start) stays as it is */}
       <Show when={props.wideOnly}>
@@ -1198,6 +1250,9 @@ const SplitBody = (props: {
         data-k2-part="Pane.Split"
         data-k2-split={rule() === undefined ? undefined : id}
         data-context={room() === undefined ? undefined : ""}
+        // a detail is open: on the phone it stands alone or as a sheet over the page, so a fixed foot beside it does
+        // not count (`Pane footFixed`, v2.css); the panes registered while they rendered above, also on the server
+        data-detail-open={props.entries.some((entry) => entry.detail) ? "" : undefined}
       >
         <For each={panes()}>
           {(pane, index) => (

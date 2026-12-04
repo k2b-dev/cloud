@@ -1,8 +1,8 @@
-import { describe, expect, setSystemTime, test } from "bun:test";
+import { describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import type { SchemaPreview } from "../../../engine/schema-change";
 import type { V2TableConfig } from "../../../v2/tables";
 import { v2Messages } from "../messages";
-import { dryRunOf, tableConfigOf } from "./fields-store";
+import { apiFieldsStore, dryRunOf, tableConfigOf } from "./fields-store";
 import type { FieldChange } from "./schema-change";
 
 const t = v2Messages.resolve(["de"]).t;
@@ -49,6 +49,24 @@ const preview = (over: Partial<SchemaPreview>): SchemaPreview => ({
 });
 
 describe("fields screen store", () => {
+  for (const locale of ["de", "en"]) {
+    test(`a preservation hold has its own ${locale} refusal, without a retry or stale-schema message`, async () => {
+      const words = v2Messages.resolve([locale]).t;
+      const fetch = spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ code: "PURGE_HELD" }, { status: 409 }));
+      try {
+        const store = apiFieldsStore(
+          "base",
+          "kunden",
+          () => words,
+          () => locale,
+        );
+        expect(await store.save(7, stored.fields, [])).toEqual({ ok: false, reason: words.fieldsHeld });
+        expect(words.fieldsHeld).not.toBe(words.changedMeanwhile);
+      } finally {
+        fetch.mockRestore();
+      }
+    });
+  }
   test("a table from the API reads as the screens show it; the version with the backup offers it back", () => {
     setSystemTime(new Date("2026-11-30T12:00:00.000Z"));
     try {

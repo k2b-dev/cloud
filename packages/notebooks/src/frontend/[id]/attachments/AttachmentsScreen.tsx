@@ -2,7 +2,7 @@ import { saveFiles, saveFilesLabel } from "@k2b/cloud/browser/files";
 import { WorkspaceNavigationProvider } from "@k2b/cloud/ssr/islands";
 import { navigateTo } from "@k2b/ssr/nav";
 import { dates, fileIcons } from "@k2b/stdlib";
-import { clipboard } from "@k2b/stdlib/browser";
+import { clipboard, isComposingKey } from "@k2b/stdlib/browser";
 import { useLocale } from "@k2b/ui";
 import {
   Bar,
@@ -172,7 +172,7 @@ export default function AttachmentsScreen(props: AttachmentsScreenProps) {
                 placeholder={words().search}
                 value={props.search}
                 onKeyDown={(event) => {
-                  if (event.isComposing) return;
+                  if (isComposingKey(event)) return;
                   const input = event.currentTarget as HTMLInputElement;
                   if (event.key === "Enter") search(input.value);
                   if (event.key === "Escape" && input.value) search("");

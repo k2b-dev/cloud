@@ -362,6 +362,7 @@ export const ActionButton = (props: {
         label={props.action.label}
         disabled={props.action.disabled}
         items={props.action.items ?? []}
+        title={props.titled && !(props.iconOnly && props.action.icon) ? props.action.label : undefined}
       >
         {props.iconOnly && props.action.icon ? undefined : props.action.label}
       </ActionMenu>
