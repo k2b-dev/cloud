@@ -91,6 +91,8 @@ export {
   type TextProps,
   Tools,
   type ToolsProps,
+  VisuallyHidden,
+  type VisuallyHiddenProps,
 } from "./content";
 export {
   Check,

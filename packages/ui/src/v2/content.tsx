@@ -123,6 +123,23 @@ export const Hit = (props: HitProps) => (
   </mark>
 );
 
+export type VisuallyHiddenProps = {
+  /** The words assistive technology reads; they take no room on screen. */
+  children: JSX.Element;
+};
+
+/**
+ * Words only for assistive technology: a screen reader reads them where they stand, and the screen shows nothing and
+ * keeps its layout. For words that complete a name the screen gives by place, such as a count's unit, or a column head
+ * whose column shows no words. Never a hiding place for an action or for words a sighted person needs; a control
+ * names itself (`Button label`, `Check labelHidden`).
+ */
+export const VisuallyHidden = (props: VisuallyHiddenProps) => (
+  <span class="k2-hidden-text" data-k2-part="VisuallyHidden">
+    {props.children}
+  </span>
+);
+
 /** The links reading text may carry; any other target shows as text. */
 const proseLinks = ["https:", "http:", "mailto:"] as const;
 
