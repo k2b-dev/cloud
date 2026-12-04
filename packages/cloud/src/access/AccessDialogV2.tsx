@@ -18,9 +18,9 @@ import {
   Section,
   Text,
   UnsavedBar,
+  usePhone,
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, type JSX, onCleanup, Show } from "solid-js";
-import { isServer } from "solid-js/web";
 import { type AccessEntry, CODE_ACCOUNT_HANDLE_PATTERN, type Principal } from "../contracts/shared";
 import type { AccessDialogProps, AccessInheritance } from "./AccessDialog";
 import { type AccessMark, createAccessDialogState, isCodeAccount } from "./access-dialog-state";
@@ -119,13 +119,7 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
   const canFindHandle = () => state.canAddObjectAccounts();
   // On the v2 phone the field beside the level holds only the short words; a window that crosses the phone's width
   // while the dialog is open changes them with the dialog's own presentation.
-  const phoneQuery = isServer ? undefined : matchMedia("not all and (min-width: 768px)");
-  const [phone, setPhone] = createSignal(phoneQuery?.matches ?? false);
-  if (phoneQuery) {
-    const update = () => setPhone(phoneQuery.matches);
-    phoneQuery.addEventListener("change", update);
-    onCleanup(() => phoneQuery.removeEventListener("change", update));
-  }
+  const phone = usePhone();
   const searchable = (value: string) => value.trim().length >= 2 || (canFindHandle() && CODE_ACCOUNT_HANDLE_PATTERN.test(value.trim()));
   const searchMode = () => searchable(query());
   const listed = () => state.rows().filter((row) => row.next);

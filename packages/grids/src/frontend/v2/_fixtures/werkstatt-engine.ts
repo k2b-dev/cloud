@@ -2,7 +2,7 @@ import type { Page as Tab } from "playwright";
 import { GridsBase, type Row } from "../../../engine/base";
 import { MemoryHost } from "../../../engine/memory-store";
 import type { BaseSchema, TableRules } from "../../../engine/model";
-import { type PageQuery, tablePage } from "../../../engine/page";
+import { type PageQuery, tablePage, tableTitles } from "../../../engine/page";
 import { applySchema, previewSchema } from "../../../engine/schema-change";
 import { GridsDbError } from "../../../engine/store";
 import { checkFileRefs, fileOfRecord, readUpload, storeFile, type UploadClaims } from "../../../v2/files";
@@ -332,6 +332,10 @@ async function answer(
       return { status: 200, json: { ...page, people } };
     }
     if (method === "GET" && record === "next-number") return { status: 200, json: { number: await engine.nextNumber(table) } };
+    if (method === "GET" && record === "titles") {
+      const query = { search: search.get("search") ?? undefined, limit: search.has("limit") ? Number(search.get("limit")) : undefined };
+      return { status: 200, json: { items: await tableTitles(engine, table, query) } };
+    }
     const revision = Number((body as { revision?: number })?.revision ?? search.get("revision"));
     if (method === "POST" && deed === "reversal") {
       const id = await engine.reverse(writer, table, Number(record), values, { expectRevision: revision });

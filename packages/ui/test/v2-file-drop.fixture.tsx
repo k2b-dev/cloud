@@ -8,7 +8,8 @@ import { type DroppedFolders, FileDrop, FileDropTarget, Pane, Row, Section, Text
 // src/v2/file-drop.browser.test.ts. `window.__k2Files` holds what each received as "<who>:<names>", the rejected as
 // "<who>-reject:<names>", the folders of a folder drop on the box as "box-folders:<paths>|<unreadable>";
 // `window.__k2Off` turns the page's or the box's target off, or takes the box away. A panel out
-// of sight holds a target of its own ("hidden").
+// of sight holds a target of its own ("hidden"). An editor in the page reads dropped files itself and keeps the drop
+// from going on, as CodeMirror does ("editor").
 
 declare global {
   interface Window {
@@ -56,6 +57,15 @@ export const Fixture = () => {
               />
             </Show>
           </div>
+          <div
+            class="zz-editor"
+            contentEditable
+            style={{ height: "60px", margin: "0 20px" }}
+            on:drop={(event: DragEvent) => {
+              event.preventDefault();
+              window.__k2Files.push(`editor:${[...(event.dataTransfer?.files ?? [])].map((file) => file.name).join(",")}`);
+            }}
+          />
           <div class="zz-hidden" style={{ position: "relative", display: "none" }}>
             <FileDropTarget label="Versteckt" onFiles={note("hidden")} />
           </div>

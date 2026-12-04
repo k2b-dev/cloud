@@ -150,6 +150,29 @@ describe("Grids v2 trash services", () => {
     return { id: made.id, engine };
   };
 
+  trashTest("large draft values remain readable in trash and through the restore service", async () => {
+    const { id, engine } = await fresh();
+    await applySchema(
+      engine,
+      { id: "account:fixture" },
+      {
+        ...engine.schema,
+        tables: engine.schema.tables.map((t) => ({
+          ...t,
+          fields: [...t.fields, ...["a", "b", "c"].map((name) => ({ name, type: "longtext" as const }))],
+        })),
+      },
+      { expectVersion: engine.schema.version, backupName: "large_trash" },
+    );
+    const values = { title: "Large draft", a: "a".repeat(215 * 1024), b: "b".repeat(215 * 1024), c: "c".repeat(215 * 1024) };
+    const row = must(await createRecord(id, "entries", values, manager)).record;
+    const record = String(row.id);
+    must(await deleteRecord(id, "entries", record, { revision: 0 }, manager));
+    expect(must(await getTrashedRecord(id, "entries", record, reader)).record).toMatchObject(values);
+    expect(must(await listTrashedRecords(id, "entries", {}, reader)).entries[0]?.record).toMatchObject(values);
+    expect(must(await restoreRecord(id, "entries", record, { revision: 1 }, manager)).record).toMatchObject(values);
+  });
+
   trashTest("draft trash is permission-aware, actor-stamped, revisioned and pinned to the existing read/write budgets", async () => {
     const { id } = await fresh();
     const original = must(await createRecord(id, "entries", { title: "Needle" }, manager)).record;
@@ -358,7 +381,7 @@ describe("Grids v2 trash services", () => {
       },
     );
     const legacy = await engine.store.duplicate("catalog_legacy");
-    await legacy.transaction([{ sql: "DROP TABLE grids_table_lifetimes" }]);
+    await legacy.transaction([{ sql: "DROP TRIGGER grids_table_lifetimes_schema" }, { sql: "DROP TABLE grids_table_lifetimes" }]);
     const found = [];
     for (let cursor: string | null | undefined; cursor !== null; ) {
       const page = await host.contents(id, "2026-12-03T12:00:00.000Z", { after: cursor, limit: 1 });

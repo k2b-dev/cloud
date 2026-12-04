@@ -254,7 +254,15 @@ describe("Gruppen in the Cloud shell", () => {
         await members.getByText("Person 001").waitFor();
         if (shots) await tab.screenshot({ path: join(shots, `kopf-gruppe-${width}.png`) });
         await pane.locator(":scope > .k2-scroll").evaluate((column) => column.scrollTo(0, 900));
-        await tab.locator(".k2-pane[data-detail][data-head-rolled]").waitFor();
+        // wide the line comes; on the phone the head goes whole and no line comes (@k2b/ui Pane headScrolls)
+        if (width === 390) {
+          await tab.waitForFunction(() => {
+            const pane = document.querySelector(".k2-pane[data-detail]")!;
+            const column = pane.querySelector(":scope > .k2-scroll")!.getBoundingClientRect();
+            return pane.querySelector(".k2-ohead")!.getBoundingClientRect().bottom <= column.top + 1;
+          });
+          expect(await pane.getAttribute("data-head-rolled")).toBeNull();
+        } else await tab.locator(".k2-pane[data-detail][data-head-rolled]").waitFor();
         await settled(tab);
         const where = await pane.evaluate((element) => {
           const box = (selector: string) => element.querySelector(selector)!.getBoundingClientRect();
@@ -284,8 +292,8 @@ describe("Gruppen in the Cloud shell", () => {
             shown: Boolean(document.elementFromPoint(name.left + name.width / 2, name.top + name.height / 2)?.closest(".k2-ohead-line")),
           };
         });
-        // wide, the members' head sticks right under the line; on the phone the parts' tabs stick at the column's top
-        // (whether a line comes there belongs to @k2b/ui) and the members' head under them
+        // wide, the members' head sticks right under the line; on the phone, where no line comes, the parts' tabs stick
+        // at the column's top and the members' head under them
         if (width === 390)
           expect({ tabs: where.tabs, head: where.head, gone: where.gone, row: where.row }).toEqual({
             tabs: where.column,

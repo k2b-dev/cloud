@@ -8089,7 +8089,7 @@
 }
 /* Notice deeds (approved Notebooks proposal A of 03.12.): up to four deeds on a line of their own under the words, on
    their edge, of one size (a small framed first, quiet text after it on its baseline), wrapping two to a line on a
-   phone; the band then has as much room above and below as at its side, and room before what follows. */
+   phone, side by side; the band then has as much room above and below as at its side, and room before what follows. */
 .k2-ui .k2-notice[data-deeds] {
   padding-block: var(--k2-edge);
   margin-bottom: 16px;
@@ -8135,11 +8135,12 @@
 .k2-ui .k2-notice[data-bare] > .k2-notice-deeds {
   grid-column: 1 / -1;
 }
-/* on a phone two to a line, in two columns, whatever the length of their names */
+/* on a phone two to a line, in two columns as wide as their deeds: the second stands one gap beside the first, as on
+   a wide screen, and two long names share the line, each as much as it needs */
 @media not all and (min-width: 768px) {
   .k2-ui .k2-notice > .k2-notice-deeds {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, max-content));
     justify-items: start;
     /* a deed of two lines makes its line taller; the deed beside it keeps its own height */
     align-items: start;
@@ -8577,7 +8578,7 @@
 }
 
 /* A head that scrolls away (`Pane headScrolls`; mockup warenfluss/waren-app-grob v46, approved as a v2 pattern on
-   03.12.): the record's head stands first in the column and scrolls with it; its line (56 px, 44 on the phone) stands
+   03.12.): the record's head stands first in the column and scrolls with it; on a wide screen its line (56 px) stands
    over the pane's top, unseen and out of reach until no more of the head is in sight than the line covers
    (`data-head-rolled`, pane-head-scroll.ts), and then fades in, 140 ms, without moving anything; the head's tabs stick
    under the line.
@@ -8742,13 +8743,24 @@
 .k2-ui .k2-pane[data-wide-back] .k2-ohead-line-back {
   display: contents;
 }
+/* On the phone the head scrolls away whole, its tabs with it, and no line comes (Valentin 03.12.: "am Handy muss der
+   Header beim Scrollen einfach ganz wegscrollen"). A pane with a way back keeps it standing, and the way back carries
+   the head's deeds at its end as their symbols, from the first render on: the line's own copy of them (pane-head-scroll.ts
+   keeps it within reach there), while the head's own give way, so each deed is there once and nothing moves while the
+   head scrolls. Without a way back the deeds go with the head. */
 @media not all and (min-width: 768px) {
   .k2-ui .k2-pane[data-head-scrolls] {
     --k2-head-line: var(--k2-h-tabs);
-  }
-  /* on the phone the line takes the place of the way back: one bar, never two */
-  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) {
     --k2-head-stick: 0px;
+    /* the deeds at the way back's end: two symbols and "…" (pane-head-scroll.ts warns of more while developing) */
+    --k2-back-deeds: calc(3 * var(--k2-h-control) + 2 * 6px);
+  }
+  .k2-ui .k2-pane[data-head-scrolls] > .k2-scroll,
+  .k2-ui .k2-pane[data-head-scrolls] > .k2-scroll:has(> [data-slot="head"] > .k2-ohead-tabs) {
+    scroll-padding-top: 0;
+  }
+  .k2-ui .k2-ohead-tabs[data-sticks] {
+    position: static;
   }
   .k2-ui .k2-ohead:has(+ .k2-ohead-tabs[data-sticks]) {
     padding-bottom: 12px;
@@ -8757,21 +8769,65 @@
     padding-left: var(--k2-edge);
   }
   .k2-ui .k2-ohead-line {
-    gap: 4px;
-    padding-left: 4px;
-    box-shadow: inset 0 -1px var(--k2-line);
-  }
-  .k2-ui .k2-ohead-line > :is(.k2-av, .k2-mk, .k2-ohead-line-facts) {
     display: none;
   }
-  .k2-ui .k2-ohead-line-name {
-    max-width: none;
+  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line {
+    display: flex;
+    inset: 0 0 auto auto;
+    padding: 0 var(--k2-edge) 0 0;
+    background: none;
+    box-shadow: none;
+    visibility: visible;
+    opacity: 1;
+    pointer-events: none;
+    transition: none;
   }
-  .k2-ui .k2-ohead-line-back {
-    display: contents;
+  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > :is(.k2-ohead-line-back, .k2-av, .k2-mk, .k2-ohead-line-name, .k2-ohead-line-facts) {
+    display: none;
   }
-  /* one way back: the line's close × gives way to its way back, as the head's does */
+  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end {
+    pointer-events: auto;
+  }
+  /* at the way back's end every deed is a symbol without a frame, as the "…" beside it: one look for one role */
+  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end .k2-btn {
+    background: transparent;
+  }
+  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end .k2-btn:not(:focus-visible) {
+    border-color: transparent;
+  }
+  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end .k2-btn:not([aria-pressed="true"]) {
+    color: var(--k2-muted);
+  }
+  /* and square, as an icon button: its words stay its name, a menu's chevron goes, so two deeds and "…" fit the room */
+  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end .k2-btn:has(> .k2-icon:first-child) {
+    width: var(--k2-h-control);
+    padding: 0;
+  }
+  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end .k2-btn:has(> .k2-icon:first-child) > .k2-icon:not(:first-child) {
+    display: none;
+  }
+  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead > .k2-ohead-top > .k2-ohead-end {
+    display: none;
+  }
+  /* the way back's name ends before the deeds */
+  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end) > .k2-pane-back {
+    padding-right: calc(var(--k2-edge) + var(--k2-back-deeds));
+  }
+  /* a column's fade (a mask) cuts what it covers to the column's box, and Chromium cuts a scroll-driven one there even
+     with "no-clip": it would take the deeds away that stand above the column, at the way back's end */
+  .k2-ui .k2-split > .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  /* one way back: the close × among the deeds gives way to it, as the head's does */
   .k2-ui .k2-pane:has(> .k2-pane-back) .k2-ohead-line-end > [data-closes] {
+    display: none;
+  }
+}
+/* A record's fact for a wide screen only (`RecordFact.wideOnly`), as a deed (`Button wideOnly` above): on the phone it is
+   not there, where the app keeps it elsewhere, such as in its "…". */
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-ohead-fact[data-wide-only] {
     display: none;
   }
 }
@@ -11165,6 +11221,16 @@
   }
   .k2-ui .k2-ws-main:has(> .k2-split > .k2-pane[data-detail]) > [data-slot="top"] {
     display: none;
+  }
+  /* ... and while a detail is the page, its own column scrolls again, as without a top: its way back stays, and its
+     head scrolls away with that column (`Pane headScrolls` watches it) */
+  .k2-ui .k2-ws-main:has(> .k2-slot:where([data-slot="top"])):has(> .k2-split > .k2-pane[data-detail]) {
+    overflow: hidden;
+  }
+  .k2-ui .k2-ws-main:has(> .k2-slot:where([data-slot="top"])):has(> .k2-split > .k2-pane[data-detail]) > .k2-split {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden auto;
   }
   .k2-ui .k2-split > .k2-seam {
     width: auto;

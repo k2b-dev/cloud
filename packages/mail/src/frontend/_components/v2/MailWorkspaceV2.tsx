@@ -15,6 +15,7 @@ import {
   type NavItem,
   type OnNavigate,
   Pane,
+  phoneQuery,
   StatusRow,
   type Tab,
   Tabs,
@@ -78,7 +79,7 @@ export const createMailV2Dom = (): { dom: MailWorkspaceDom; rows: Map<string, st
       listHeading: () => document.querySelector<HTMLElement>('[data-k2-workspace] [data-k2-part="StatusRow"] input'),
       selectionTrigger: () => document.querySelector<HTMLElement>('[data-k2-workspace] [data-k2-part="StatusRow"] input'),
       listScroller: () => document.querySelector<HTMLElement>("[data-k2-workspace] [data-scroll-preserve^='mail-list-']"),
-      sideBySide: () => window.matchMedia("(min-width: 768px)").matches,
+      sideBySide: () => !window.matchMedia(phoneQuery).matches,
     },
   };
 };
