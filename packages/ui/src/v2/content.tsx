@@ -2572,6 +2572,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
           elementOf={elementOf}
           onOpen={setMenuOpen}
           onPending={setRunningRows}
+          failed={(deed) => said().deedFailed({ deed })}
         />
       </Show>
     </>

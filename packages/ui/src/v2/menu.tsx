@@ -1037,8 +1037,9 @@ export const RowsMenu = (props: {
   onOpen: (key: string | undefined) => void;
   /** The rows that run a deed a key started, for their look (`data-pending`). */
   onPending: (keys: ReadonlySet<string>) => void;
+  /** The toast's words when a deed a key started fails (the table's, so an island without a table loads none). */
+  failed: (deed: string) => string;
 }) => {
-  const t = useOverlayMessages();
   const toast = useToast();
   const [aimed, setAimed] = createSignal<string>();
   const [open, setOpen] = createSignal(false);
@@ -1067,7 +1068,7 @@ export const RowsMenu = (props: {
   const run = (row: string, entry: MenuItem, key: string) => {
     const busy = running.get(row) ?? new Set<string>();
     if (busy.has(key)) return;
-    const failed = () => void toast(t().deedFailed({ deed: entry.label }), { status: "bad" });
+    const failed = () => void toast(props.failed(entry.label), { status: "bad" });
     let result: unknown;
     try {
       result = entry.onClick?.();
