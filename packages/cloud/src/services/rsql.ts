@@ -10,6 +10,16 @@ import { bulkRead } from "./settings/store";
 type ConnectionConfig = { url: string; token: string; allowedTargets: string[] };
 export type RsqlBudgets = { statementMs: number; resultBytes: number; exportMs: number };
 export type RsqlRequestOptions = { signal?: AbortSignal };
+/** FTS overwriting must be enabled before protected contents are first written or deleted. */
+export type RsqlStorageOptions = { ftsSecureDelete: boolean };
+
+/** The server must confirm protection before the application writes any protected content. */
+export class RsqlCapabilityError extends Error {
+  readonly code = "rsql_fts_unsupported";
+  constructor() {
+    super("RSQL 1.3.0 or later must confirm FTS storage protection.");
+  }
+}
 
 /**
  * Classify namespace lifecycle results (create, duplicate, import, delete).
@@ -101,7 +111,8 @@ function createConnection(config: ConnectionConfig, budgets: RsqlBudgets, appId:
       } catch {
         throw new RsqlTransportError("rsql_unavailable");
       }
-      const configuration = (bytes: number, timeoutMs: number) => {
+      const configuration = (bytes: number, timeoutMs: number, storage: RsqlStorageOptions) => {
+        if (typeof storage?.ftsSecureDelete !== "boolean") throw new TypeError("Choose FTS storage protection explicitly.");
         if (
           !Number.isSafeInteger(bytes) ||
           bytes <= 0 ||
@@ -116,6 +127,7 @@ function createConnection(config: ConnectionConfig, budgets: RsqlBudgets, appId:
           query_timeout: timeoutMs,
           max_db_size: bytes,
           foreign_keys: true,
+          fts_secure_delete: storage.ftsSecureDelete,
         };
       };
       /** Records where an object lives before its namespace exists, and rechecks it after a concurrent intent. */
@@ -129,7 +141,7 @@ function createConnection(config: ConnectionConfig, budgets: RsqlBudgets, appId:
           throw new RsqlTransportError("rsql_unavailable");
         }
       };
-      const { name, query, tables, table, changelog, overview } = client.ns(namespace);
+      const { name, query, tables, table, changelog, overview, purge } = client.ns(namespace);
       return {
         name,
         query,
@@ -137,10 +149,13 @@ function createConnection(config: ConnectionConfig, budgets: RsqlBudgets, appId:
         table,
         changelog,
         overview,
-        async create(bytes: number, timeoutMs: number) {
-          const settings = configuration(bytes, timeoutMs);
+        purge,
+        async create(bytes: number, timeoutMs: number, storage: RsqlStorageOptions = { ftsSecureDelete: false }) {
+          const settings = configuration(bytes, timeoutMs, storage);
           await place(objectId, namespace);
-          return client.namespaces.create({ name: namespace, config: settings });
+          const result = await client.namespaces.create({ name: namespace, config: settings });
+          if (result.ok && storage.ftsSecureDelete && result.data.config?.fts_secure_delete !== true) throw new RsqlCapabilityError();
+          return result;
         },
         /** Copies this database into a new object of the same app, for example a backup; the target must not exist yet. */
         async duplicate(targetObjectId: string) {
@@ -153,7 +168,15 @@ function createConnection(config: ConnectionConfig, budgets: RsqlBudgets, appId:
           await place(targetObjectId, target);
           return client.namespaces.duplicate(namespace, target);
         },
-        configure: (bytes: number, timeoutMs: number) => client.namespaces.update(namespace, configuration(bytes, timeoutMs)),
+        async configure(bytes: number, timeoutMs: number, storage?: RsqlStorageOptions) {
+          const settings = configuration(bytes, timeoutMs, storage ?? { ftsSecureDelete: false });
+          if (storage == null) {
+            const current = await client.namespaces.get(namespace);
+            if (!current.ok) return current;
+            settings.fts_secure_delete = current.data.config?.fts_secure_delete === true;
+          }
+          return client.namespaces.update(namespace, settings);
+        },
         export: () => client.namespaces.exportDb(namespace),
         /** Streams a replacement into this app's existing object, bounded by its storage quota and this handle's signal. */
         async import(source: ReadableStream<Uint8Array>): Promise<RsqlResult<{ imported: boolean; type: string }>> {

@@ -268,8 +268,15 @@ describe("Grids v2 › bases", () => {
         .getByRole("button", { name: /^(Bearbeiten|Ansehen|Verwalten)/ })
         .click();
       await tab.getByRole("menuitemradio", { name: /Ansehen/ }).click();
+      // the summary reads the list again after the dialog closed, on its own time: the answer to that read comes only
+      // after the route recorded it, so waiting for it leaves both calls in `calls`
+      const reread = tab.waitForResponse(
+        (response) =>
+          response.request().method() === "GET" && new URL(response.url()).pathname === `/api/grids/v2/bases/${WERKSTATT_BASE.id}/access`,
+      );
       await dialog.getByRole("region", { name: "Ungespeicherte Änderungen" }).getByRole("button", { name: "Speichern" }).click();
       await dialog.waitFor({ state: "detached" });
+      await reread;
       const jonas = WERKSTATT_ACCESS.find((entry) => entry.displayName === "Jonas Weber")!;
       expect(calls.map(({ method, path, body }) => ({ method, path, body }))).toEqual([
         { method: "PATCH", path: `/api/grids/v2/bases/${WERKSTATT_BASE.id}/access/${jonas.id}`, body: { permission: "read" } },

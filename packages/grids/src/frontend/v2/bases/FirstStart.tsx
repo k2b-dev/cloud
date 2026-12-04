@@ -1,6 +1,7 @@
-import { Pane, Text, Tiles, useLocale, Workspace } from "@k2b/ui/v2";
+import { Button, Inline, Pane, Text, Tiles, useLocale, Workspace } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
-import { GRIDS_ACCENT } from "../paths";
+import { GRIDS_ACCENT, v2Paths } from "../paths";
+import { trashMessages } from "../trash/messages";
 import CreateBaseDialog from "./CreateBaseDialog";
 import { basesMessages } from "./messages";
 
@@ -32,6 +33,11 @@ export default function FirstStart() {
             },
           ]}
         />
+        <Inline>
+          <Button variant="text" icon="trash" href={v2Paths.trashBases()}>
+            {trashMessages.resolve([locale()]).t.bases}
+          </Button>
+        </Inline>
       </Pane>
       <CreateBaseDialog open={creating()} onOpenChange={setCreating} />
     </Workspace>

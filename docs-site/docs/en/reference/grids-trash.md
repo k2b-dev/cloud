@@ -10,9 +10,65 @@ updated: 2026-12-03
 
 # Grids v2 trash contract
 
-The Grids v2 delete endpoints move drafts and bases to the trash. Explicit
-trash reads, recovery and removal from trash use the internal services below;
-this page does not announce additional HTTP routes or UI controls.
+The Grids v2 delete endpoints move drafts and bases to the trash. Open
+**Trash** in the base sidebar to list deleted drafts, choose their table and
+restore them. The **Drafts** and **Deleted bases** tabs switch between the
+two lists. The drafts tab keeps table selection in a menu below it.
+**Deleted bases** remains reachable when no active base remains; the drafts tab
+is then hidden. Each entry names who deleted it and
+when. Manage grants access to **Remove from trash** for drafts and
+**Delete permanently** for bases. Both require confirmation and a working
+retention guard. Removing a draft prevents trash restoration; its audit
+images and backups remain. Erasing those contents requires a separate
+retention selection, an elapsed table period, hold checks and administrator
+confirmation. Expiration alone never erases them; audit metadata stays.
+
+## HTTP routes
+
+All routes below are relative to `/api/grids/v2/trash`, require authentication
+and return 404 when `grids.v2_preview` is disabled. Normal resource readers
+continue to exclude deleted entries.
+
+| Method and path | Permission | Input |
+| --- | --- | --- |
+| `GET /bases` | Read on each returned base | `after`, `limit` query |
+| `GET /bases/:id` | Read | — |
+| `POST /bases/:id/restore` | Manage | JSON `{ deletionId }` |
+| `DELETE /bases/:id` | Manage | `deletionId` query |
+| `GET /bases/:id/tables/:table/records` | Read | `after`, `limit` query |
+| `GET /bases/:id/tables/:table/records/:record` | Read | — |
+| `POST /bases/:id/tables/:table/records/:record/restore` | Write | JSON `{ revision }` |
+| `DELETE /bases/:id/tables/:table/records/:record` | Manage | `revision` query |
+
+Lists return `{ entries, next }`. Base pages also return a batched `people`
+map; record entries include their actor names. `next` is an exclusive opaque
+cursor. The UI requests at most 100 entries per page and keeps the selected
+table and cursor in its URL. Draft trash lives at
+`/app/grids/v2/:id/-/papierkorb`; the `-` segment cannot be a table name.
+Deleted bases live at `/app/grids/v2/papierkorb`; the optional `base` and
+`table` queries preserve the drafts tab's return destination. That destination
+enforces its own access checks.
+Mutation inputs come from the displayed entry;
+a stale revision or deletion UUID returns 409. Authentication returns 401,
+insufficient access 403, unavailable entries 404 and unavailable storage or
+purge guards 503. Restoration can return a rule refusal with its current
+record or field details.
+
+Action results appear as toasts without shifting the list. A successful
+restore offers a link to the entry. Rule refusals (400) show the configured rule
+message unchanged, or a localized explanation when the message is missing or
+contains only a code or SQLite diagnostic. They offer **Adjust table rules**, which opens the table settings; they offer
+no retry. Retry is available for unavailable storage (503), network failures,
+`PURGE_GUARD_UNAVAILABLE` and `PURGE_PENDING`. Changed, missing or forbidden
+entries offer a list refresh. Pending base or record removal uses a localized
+explanation; unknown refusal codes use a neutral localized fallback.
+The UI reads the authorized page again after each action. Read failures with
+existing data appear inline with a retry action. Pending draft removal hides
+restoration and offers **Continue removal**. After a successful action removes a
+row, focus moves to the same action on the next row, then the previous row, or
+the list when no matching control remains. An interrupted base purge
+returns `PURGE_PENDING` (409): continue with the same deletion UUID; once
+purging has started the base cannot be restored.
 
 ## Delete and recover
 
@@ -80,7 +136,7 @@ view/display metadata operations cannot set lifecycle markers.
 | `v2/bases.ts` | `restoreTrashedBase(baseId, input, caller)`, `purgeBase(baseId, input, caller)` | `input: { deletionId: string }` |
 
 Functions return the existing `Result<T, ServiceError>` shape. A record result
-contains `record`, `deletion` and resolved `people`; a base result contains
+contains `record`, `deletion`, resolved `people` and nullable `purgeStartedAt`; a base result contains
 `base`, `deletion`, `permission` and nullable `purgeStartedAt`. `deletion` is
 `{ deletionId, deletedAt, deletedBy }`. Lists return `{ entries, next }` and
 accept `{ after?, limit? }`; use `next` unchanged as `after`. A cursor remains
