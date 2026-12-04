@@ -199,39 +199,41 @@ test("1440 px: a 340 px column beside the toasts leaves them 16 px above the win
 
 for (const height of [700, 400])
   test(`1440 px, ${height} px high: two columns with their buttons at different heights: three toasts keep clear of both, wherever the second one stands, and never leave the window`, async () => {
-    await open(
-      1440,
-      "two",
-      async (page) => {
-        await toEnd(page);
-        await show(page, 3);
-        const found: string[] = [];
-        let over = 0;
-        // the first column's buttons lift the toasts; the second form grows above its buttons, 12 px at a time, until
-        // they stand at the window's bottom, so on the way they reach the lifted toasts though not their place at rest
-        for (let room = 0; room <= 480; room += 12) {
-          await page.evaluate((room) => {
-            const second = document.querySelectorAll<HTMLElement>(".k2-pane > .k2-scroll > [data-slot='foot']")[1]!;
-            if (second.previousElementSibling?.matches("[data-room]")) second.previousElementSibling.remove();
-            const space = document.createElement("div");
-            space.dataset.room = "";
-            space.style.height = `${room}px`;
-            second.before(space);
-          }, room);
-          await drawn(page);
-          const at = await among(page);
-          const covers = at.covered.length > 0;
-          if (!at.inside || (at.where !== "rest" && at.where !== "above") || (covers && (at.where === "above" || height === 700)))
-            found.push(`${room} px more: ${at.where}, inside ${at.inside}, covers ${at.covered.join(", ")}`);
-          if (covers && at.where === "rest") over++;
-        }
-        expect(found).toEqual([]);
-        // in the low window the toasts, lifted by one foot and then by the other, would leave it on the way: there they
-        // stay at rest over the bar; in the high one they always find room
-        expect({ height, over: over > 0 }).toEqual({ height, over: height === 400 });
-      },
-      { height },
-    );
+    const found: string[] = [];
+    let over = 0;
+    // the first column's buttons lift the toasts; the second form grows above its buttons, 12 px at a time, until
+    // they stand at the window's bottom, so on the way they reach the lifted toasts though not their place at rest. In
+    // two halves, each on a page of its own with toasts just shown, so none of them leaves after its five seconds.
+    for (const from of [0, 240])
+      await open(
+        1440,
+        "two",
+        async (page) => {
+          await toEnd(page);
+          await show(page, 3);
+          for (let room = from; room <= Math.min(from + 228, 480); room += 12) {
+            await page.evaluate((room) => {
+              const second = document.querySelectorAll<HTMLElement>(".k2-pane > .k2-scroll > [data-slot='foot']")[1]!;
+              if (second.previousElementSibling?.matches("[data-room]")) second.previousElementSibling.remove();
+              const space = document.createElement("div");
+              space.dataset.room = "";
+              space.style.height = `${room}px`;
+              second.before(space);
+            }, room);
+            await drawn(page);
+            const at = await among(page);
+            const covers = at.covered.length > 0;
+            if (!at.inside || (at.where !== "rest" && at.where !== "above") || (covers && (at.where === "above" || height === 700)))
+              found.push(`${room} px more: ${at.where}, inside ${at.inside}, covers ${at.covered.join(", ")}`);
+            if (covers && at.where === "rest") over++;
+          }
+        },
+        { height },
+      );
+    expect(found).toEqual([]);
+    // in the low window the toasts, lifted by one foot and then by the other, would leave it on the way: there they
+    // stay at rest over the bar; in the high one they always find room
+    expect({ height, over: over > 0 }).toEqual({ height, over: height === 400 });
   }, 60_000);
 
 test("1440 px: a bar moved by a transform counts where it is drawn, and one that is not seen does not count", async () => {
