@@ -793,6 +793,7 @@ test("publishes Core AI capabilities and provider-backed geo queries", () => {
     "code.chat_binding.read",
     "code.event.catchup.read",
     "code.list",
+    "code.owner.pages",
     "code.policy.effective",
     "code.policy.preview",
     "code.policy.read",

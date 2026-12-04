@@ -213,6 +213,7 @@ describe("Grids v2 restore live data", () => {
           backup: true,
         },
       ],
+      examples: {},
     };
     const address = "/app/grids/v2/werkstatt/kunden/konfiguration?field=name&live=1";
     const { context, tab, errors } = await openV2(wide, address, async (tab) => {

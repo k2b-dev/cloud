@@ -25,6 +25,7 @@ RUN bun run --cwd packages/ui build
 COPY packages/cloud/src packages/cloud/src
 COPY packages/editor/src/chart-schema.ts packages/editor/src/chart-locale.ts packages/editor/src/charts.ts packages/editor/src/
 COPY packages/cloud/scripts/code-check*.ts packages/cloud/scripts/
+RUN bun packages/cloud/scripts/code-check-stdlib.ts /app/code-stdlib
 COPY packages/runner/src packages/runner/src
 COPY packages/runner/scripts packages/runner/scripts
 # workerd's JS launcher needs Node. Copy the pinned native binary directly instead.
@@ -48,6 +49,7 @@ COPY --from=build /app/code-test.js /app/code-test.js
 COPY --from=build /app/checker.js /app/checker.js
 COPY --from=build /app/check-worker.js /app/check-worker.js
 COPY --from=build /app/check-analysis.js /app/check-analysis.js
+COPY --from=build /app/code-stdlib /app/code-stdlib
 COPY --from=build /app/compiler /app/compiler
 COPY --from=build /runner-libs/node_modules/@typescript /app/node_modules/@typescript
 COPY --from=build /app/job-isolate /app/job-isolate

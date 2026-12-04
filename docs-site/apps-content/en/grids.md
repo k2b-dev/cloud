@@ -5,7 +5,7 @@ section: Work
 order: 140
 description: Structured data with bases, Views, Forms, Custom Apps, documents, and workflows.
 tags: [grids, tables, workflows]
-updated: 2026-12-03
+updated: 2026-12-04
 ---
 
 # Grids
@@ -37,6 +37,14 @@ manage access. Sharing a published app alone does not grant access to its base
 discussions. Existing record comments stay separate.
 
 ## Use Grids
+
+### Create a Grids v2 invoice base
+
+The Grids v2 API can create a base from the `rechnungen` template, with
+Customers, Invoices, Payments, invoice rules and saved views. Choose whether
+to include the invented example records. Existing bases keep their data and
+configuration when a template changes. See [Grids v2 base templates](/en/docs/reference/grids-v2-templates)
+for the request and invoice model.
 
 Grids resources use six-character public IDs in URLs, API and CLI responses,
 relations, workflow results, and live updates. Database UUIDs stay internal.
@@ -336,6 +344,21 @@ retired generation can be removed once its drain committed with the switch
 and it is no longer the current backup; a lost cursor acknowledgement does
 not retain it indefinitely.
 
+### Colour the options of a choice field (Grids v2 preview)
+
+In a v2 table's field editor, each option of a choice field can take a colour
+from the platform palette: blue, emerald, violet, orange, red, amber, zinc,
+cyan or rose. Under **Colours**, select the palette button beside an option and
+pick a colour. To remove it again, choose **No colour**, the first swatch. The
+table shows a coloured option as a chip in that colour, and so do a finalized
+record and the list under **Colours**; an option without a colour stays plain
+text. In dark mode the chip uses a lighter shade of the same colour. On a
+phone, the table row shows the option as plain text, unless the option names
+the row. The schema stores the colours with the field as `colors`, keyed by option, with
+palette names as values. Other values are refused, and so are colours on a
+choice column inside a list field. An option that is removed or renamed loses
+its colour. A colour change does not change any records.
+
 ### Configure Grids v2 table rules
 
 New Grids v2 tables and uploaded imports have at most **246 fields**, including
@@ -538,11 +561,29 @@ field `v2_base`. Each input names the table and, where needed, the record:
   require an idempotency key. An update names the revision it changes.
 - `v2.record.finalize` always asks and cannot be undone. It accepts optional
   `values` and `expectNumber`.
+- `v2.file.upload` takes `table`, `field` and a `file` FileRef in Code. It
+  requires Write and an idempotency key. The completed result contains
+  `file.ref`; pass that reference to a record create, update or finalization
+  for the same table and file field. Uploading alone does not change a record.
+  The installation's `grids.max_file_size_mb` applies.
 
 Writes return the record's ID, revision and state; read the record for its
 values. Refusals keep the API's codes, such as `RECORD_CHANGED`,
 `NUMBER_CHANGED` and `LOCKED`. While the preview is switched off, every call
 finds no base.
+
+The v2 base can own Code under `grids.v2_base`. Its Code account has no
+automatic access to the base. A manager must explicitly grant it **Write** in
+the normal access dialog using its Code handle. That grant can be revoked;
+reactivating Code does not restore it. Each capability call checks the
+account's current access.
+
+Renaming the base updates its Code account's title and keeps its handle and
+grants. Moving the base to trash preserves its Code; the missing owner prevents
+runs while it is in trash. Code may be paused as "owner not found"; after
+restoring the base, someone must activate it again. Permanently purging the
+base reports deletion to Core, which removes its Code and account through the
+normal cleanup process.
 
 ### Control record changes
 
