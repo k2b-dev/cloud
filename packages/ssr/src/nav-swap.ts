@@ -3,16 +3,7 @@ import type { ScrollSnapshot } from "./nav";
 import { captureScroll, documentNavigate, type RefreshOutcome, restoreScroll, swapKey } from "./nav-history";
 import { installPrefetch, islandOwnedLinks, type LoadedPage, loadPage, type Prefetcher, readCookie } from "./nav-prefetch";
 import { allowsLeave, guardedIslands, holdsUnsavedInput, unsavedIslands } from "./nav-veto";
-import {
-  announceSwapField,
-  captureSwapField,
-  composingField,
-  composingIn,
-  focusTypedField,
-  restoreSwapField,
-  swapField,
-  typedField,
-} from "./typed-fields";
+import { composingField, composingIn, focusTypedField, swapField, typedField } from "./typed-fields";
 
 type SwapState = {
   document: Document;
@@ -885,14 +876,19 @@ type RunOptions = SwapPageOptions & {
   /** The focused element when the swap started (null: none); a retry keeps the first try's. */
   startFocus?: Element | null;
 };
-type Typing = { field: HTMLInputElement; start: string };
+type Carrier = typeof import("./swap-carry");
+/** `carrier`: the carry's module, loaded while the page loads; a module that fails to load carries nothing. */
+type Typing = { field: HTMLInputElement; start: string; carrier: Promise<Carrier | undefined> };
 
 /** Fetch and swap a declared content column, or fall back to one document load. Never rejects. */
 export async function swapPage(href: string, options: SwapPageOptions = {}): Promise<void> {
   const context = typeof window === "undefined" ? undefined : shellContext(document);
   // A field of the column that calls the swap (Enter in a search) keeps what the person types meanwhile, and the focus.
   const field = context && swapField(context.root);
-  return runSwap(href, field ? { ...options, typing: { field, start: field.value } } : options);
+  return runSwap(
+    href,
+    field ? { ...options, typing: { field, start: field.value, carrier: import("./swap-carry").catch(() => undefined) } } : options,
+  );
 }
 
 const parseUrl = (href: string): URL | undefined => {
@@ -1052,6 +1048,8 @@ async function runSwap(href: string, options: RunOptions, traversal?: Traversal)
       }
       if (!active()) return;
     }
+    const carrier = options.typing && (await options.typing.carrier);
+    if (!active()) return;
     // The carried field builds a character with an input method: the commit waits for it, within the same deadline,
     // so the person's unfinished character is neither cancelled nor carried half done.
     const composing = options.typing && composingField() === options.typing.field ? options.typing.field : undefined;
@@ -1066,7 +1064,7 @@ async function runSwap(href: string, options: RunOptions, traversal?: Traversal)
       return;
     }
     clearTimeout(deadline);
-    commit(state, context, next, fetched, finalUrl, requested, options, traversal);
+    commit(state, context, next, fetched, finalUrl, requested, options, carrier, traversal);
   } catch (error) {
     fail("error", error);
   } finally {
@@ -1343,6 +1341,7 @@ const commit = (
   finalUrl: URL,
   requested: URL,
   options: RunOptions,
+  carrier: Carrier | undefined,
   traversal?: Traversal,
 ): void => {
   // The commit owns the page from here: a navigation that cleanups or new islands start cannot stop it halfway.
@@ -1405,8 +1404,8 @@ const commit = (
     // Read before the islands go.
     const typing = options.typing;
     const carried =
-      !traversal && typing && document.activeElement === typing.field && context.root.contains(typing.field)
-        ? captureSwapField(context.root, typing.field, typing.start)
+      carrier && !traversal && typing && document.activeElement === typing.field && context.root.contains(typing.field)
+        ? carrier.captureSwapField(context.root, typing.field, typing.start)
         : undefined;
     disposeIslands(context.root);
     if (!owned()) {
@@ -1476,10 +1475,10 @@ const commit = (
       window.scrollTo(0, 0);
       if (hashId) document.getElementById(hashId)?.scrollIntoView();
     }
-    const typed = carried && restoreSwapField(root, carried);
+    const typed = carried && carrier?.restoreSwapField(root, carried);
     if (typed) {
       focusTypedField(typed);
-      announceSwapField(typed);
+      carrier?.announceSwapField(typed);
     } else if (!focusMovedOutside(root, options.startFocus)) {
       // A heading hidden by CSS (a layout's stand-in title, for example) cannot take focus, which would leave it on <body>.
       const focus =
