@@ -32,7 +32,7 @@ import { people } from "./people";
 import { attemptObject, PlatformHost } from "./platform-store";
 import { createRecord, deleteRecord, getRecord, recordPage, recordTitles, updateRecord } from "./records";
 import { addTable, changeFields, previewFields, removeTable, renameTable, setGroups, tableConfig } from "./tables";
-import { installPurgeGuard, type SchemaContentTarget } from "./trash-contracts";
+import { installSchemaHoldGuard, type SchemaContentTarget } from "./trash-contracts";
 
 const baseTest = testFor("database", "valkey", "rsql");
 /** A base that never restored lives in generation 0, in the object named by its id. */
@@ -68,15 +68,15 @@ describe("Grids v2 base directory", () => {
   const ben = person(testUuid(), "Ben");
   let database: Awaited<ReturnType<typeof useMigratedDatabase>> | undefined;
 
-  // These existing schema/restore cases model an available retention module.
+  // These existing schema cases model an available schema Hold guard.
   // The missing-guard case below explicitly unbinds it before destructive work.
-  beforeEach(() => installPurgeGuard(async () => ok()));
-  afterEach(() => installPurgeGuard());
+  beforeEach(() => installSchemaHoldGuard(async () => ok()));
+  afterEach(() => installSchemaHoldGuard());
 
   beforeAll(async () => {
     if (!testInfra.database || !testInfra.rsql) return;
     database = await useMigratedDatabase("grids_v2_bases");
-    installPurgeGuard();
+    installSchemaHoldGuard();
     clearProcessApplicationId();
     bindProcessApplicationId("grids");
     createAppEventTestHarness("grids", gridsCapabilities);
@@ -554,14 +554,13 @@ describe("Grids v2 base directory", () => {
     const delegated: BaseCaller = { ...anna.caller, actor: ben.caller.actor };
     const targets: SchemaContentTarget[] = [];
     let held = true;
-    installPurgeGuard();
+    installSchemaHoldGuard();
     const input = { version: added.schemaVersion, fields: [fields.name] };
     const unbound = await changeFields(id, "kunden", input, delegated);
     expect(!unbound.ok && unbound.error.code).toBe("PURGE_GUARD_UNAVAILABLE");
     expect((await current.get("kunden", 1))?.notiz).toBe("Held contents");
     expect(await host.copies(id)).toEqual(copies);
-    installPurgeGuard(async (target, context) => {
-      if (target.kind !== "schema") return ok();
+    installSchemaHoldGuard(async (target, context) => {
       expect(context.caller).toBe(delegated);
       expect((await context.tx`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid FOR UPDATE NOWAIT`)[0]?.id).toBe(id);
       targets.push(target);
@@ -579,15 +578,14 @@ describe("Grids v2 base directory", () => {
       expect((await engine()).schema.version).toBe(added.schemaVersion);
       expect((await current.get("kunden", 1))?.notiz).toBe("Held contents");
       expect(await host.copies(id)).toEqual(copies);
-      installPurgeGuard(async () => {
+      installSchemaHoldGuard(async () => {
         throw new Error("Hold service unavailable");
       });
       const unavailable = await changeFields(id, "kunden", input, delegated);
       expect(!unavailable.ok && unavailable.error.status).toBe(503);
       expect((await current.get("kunden", 1))?.notiz).toBe("Held contents");
-      installPurgeGuard(async (target) => {
-        if (target.kind !== "schema") return ok();
-        targets.push(target);
+      installSchemaHoldGuard(async (target) => {
+          targets.push(target);
         return held ? fail({ code: "PURGE_HELD", message: "A Hold protects this table.", status: 409 }) : ok();
       });
       held = false;
@@ -609,7 +607,7 @@ describe("Grids v2 base directory", () => {
       expect(renamed.name).toBe("Customer label");
       expect(targets).toHaveLength(checked);
     } finally {
-      installPurgeGuard();
+      installSchemaHoldGuard();
     }
   });
 
@@ -625,7 +623,7 @@ describe("Grids v2 base directory", () => {
         { id: "amount", name: "Amount", type: "integer" },
       ],
     };
-    installPurgeGuard();
+    installSchemaHoldGuard();
     const added = must(await changeFields(id, "kunden", { version, fields: [fields.name, fields.note, lines] }, anna.caller));
     const renamed = must(await renameTable(id, "kunden", { version: added.schemaVersion, name: "Customers" }, anna.caller));
     const current = await engine();
@@ -635,8 +633,7 @@ describe("Grids v2 base directory", () => {
     const migrations = await current.store.query("SELECT * FROM grids_migrations");
     const tableId = await activeTableIdentity(current.store, "kunden");
     const targets: SchemaContentTarget[] = [];
-    installPurgeGuard(async (target) => {
-      if (target.kind !== "schema") return ok();
+    installSchemaHoldGuard(async (target) => {
       targets.push(target);
       return fail({ code: "PURGE_HELD", message: "A Hold protects these values.", status: 409 });
     });

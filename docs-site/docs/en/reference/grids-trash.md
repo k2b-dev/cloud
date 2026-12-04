@@ -147,7 +147,10 @@ Identities come from the engine catalog in one bounded query under the same
 base-row lock. Label edits and additions do not need this content-removal
 check. An absent or unavailable guard refuses destructive schema changes
 with `PURGE_GUARD_UNAVAILABLE` (503), leaving the schema, records and backups
-unchanged. A guard checks base Holds and every affected table incarnation.
+unchanged. The production `installSchemaHoldGuard` binding checks active base
+Holds and every affected table incarnation; a Hold returns `PURGE_HELD` (409).
+It is independent of the overall purge guard and does not change backup
+restore or cleanup behavior.
 Schema changes do not authorize erasing retained audit images or backups.
 
 It uses that transaction rather than opening a second connection. Hold
