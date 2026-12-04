@@ -459,6 +459,16 @@ export function tableTriggers(t: Table, schema: BaseSchema): { name: string; sql
   );
 
   // Search: one contentless FTS5 index per table, fed by triggers, including list text.
+  out.push(...searchTriggers(t));
+  return out;
+}
+
+/** Search triggers are recreated with their derived index on private import copies. */
+export function searchTriggers(t: Table): { name: string; sql: string }[] {
+  const T = q(t.name);
+  const out: { name: string; sql: string }[] = [];
+  const add = (purpose: string, sql: string) =>
+    out.push({ name: `grids_${t.name}_${purpose}`, sql: sql.replace("$N", q(`grids_${t.name}_${purpose}`)) });
   const search = searchExpr(t);
   if (search) {
     const fts = q(`${t.name}_search`);
