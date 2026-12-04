@@ -10,7 +10,7 @@ export type DisplaySettings = {
   recordName: string;
   title: string;
   facts: string[];
-  tiles: { picture: string | null; fields: string[]; choice: string | null };
+  tiles: { picture: string | null; fields: string[]; choice: string | null; sum: string | null };
   calendar: { start: string | null; end: string | null; color: string | null };
 };
 

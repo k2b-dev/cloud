@@ -128,8 +128,11 @@ export class GridsBase {
       ]);
       const [current] = await store.query("SELECT value FROM grids_meta WHERE key = 'schema'");
       schema = parseSchema(JSON.parse(String(current?.value)));
-      for (const sql of fileTables.filter((sql) => sql.startsWith("CREATE TABLE")))
-        await store.transaction([{ sql: sql.replace("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ") }]);
+      await store.transaction(
+        fileTables
+          .filter((sql) => sql.startsWith("CREATE TABLE"))
+          .map((sql) => ({ sql: sql.replace("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ") })),
+      );
       const installed = await store.query(
         "SELECT name, sql FROM sqlite_master WHERE name IN ('grids_files', 'grids_file_uploads', 'grids_file_uploads_age')",
       );
@@ -153,18 +156,27 @@ export class GridsBase {
         ...fileTables.filter((sql) => !sql.startsWith("CREATE TABLE")),
         ...schema.tables.flatMap((t) => fileTableTriggers(t).map((tr) => tr.sql)),
       ];
+      // Each replacement is idempotent and the install fence keeps writers out, so they share transactions: one round
+      // trip per batch instead of one per trigger, which a cold open on rsql otherwise pays some twenty times (#5583).
+      // rsql accepts at most 100 statements in one transaction; a DROP and its CREATE stay in the same one.
+      const batches: Statement[][] = [[]];
+      const add = (...group: Statement[]) => {
+        if (batches.at(-1)!.length + group.length > 100) batches.push([]);
+        batches.at(-1)!.push(...group);
+      };
       for (const sql of definitions) {
         const name = /^CREATE TRIGGER (\S+)/.exec(sql)?.[1];
-        if (name) await store.transaction([{ sql: `DROP TRIGGER IF EXISTS ${name}` }, { sql }]);
-        else if (!installed.some((entry) => entry.name === /^CREATE INDEX (\S+)/.exec(sql)?.[1])) await store.transaction([{ sql }]);
+        if (name) add({ sql: `DROP TRIGGER IF EXISTS ${name}` }, { sql });
+        else if (!installed.some((entry) => entry.name === /^CREATE INDEX (\S+)/.exec(sql)?.[1])) add({ sql });
       }
       // Rebuild expression indexes from the previous preview; their filename and coverage rules changed.
       for (const t of schema.tables)
         for (const f of t.fields.filter((f) => f.type === "file"))
-          await store.transaction([
+          add(
             { sql: `DROP INDEX IF EXISTS ${q(`grids_${t.name}_${f.name}_file`)}` },
             { sql: fileIndexes(t).find((sql) => sql.includes(q(`grids_${t.name}_${f.name}_file`)))! },
-          ]);
+          );
+      for (const batch of batches) if (batch.length) await store.transaction(batch);
       let after = 0;
       for (;;) {
         const page = await store.query("SELECT id FROM grids_audit WHERE id > ? ORDER BY id LIMIT 1000", [after]);

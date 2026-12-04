@@ -4,6 +4,7 @@ import * as actions from "../skills/k2b-ui/recipes/actions";
 import * as content from "../skills/k2b-ui/recipes/content";
 import * as conversations from "../skills/k2b-ui/recipes/conversations";
 import * as detailSheet from "../skills/k2b-ui/recipes/detail-sheet";
+import * as dialogForm from "../skills/k2b-ui/recipes/dialog-form";
 import * as dialogs from "../skills/k2b-ui/recipes/dialogs";
 import * as files from "../skills/k2b-ui/recipes/files";
 import * as filteredTable from "../skills/k2b-ui/recipes/filtered-table";
@@ -14,6 +15,7 @@ import * as frame from "../skills/k2b-ui/recipes/frame";
 import * as home from "../skills/k2b-ui/recipes/home";
 import * as illustratedStates from "../skills/k2b-ui/recipes/illustrated-states";
 import * as listDetail from "../skills/k2b-ui/recipes/list-detail";
+import * as listKeys from "../skills/k2b-ui/recipes/list-keys";
 import * as mail from "../skills/k2b-ui/recipes/mail";
 import * as overview from "../skills/k2b-ui/recipes/overview";
 import * as publicPage from "../skills/k2b-ui/recipes/public-page";
@@ -40,6 +42,7 @@ const recipes: Record<string, Recipe> = {
   "content.tsx": content,
   "conversations.tsx": conversations,
   "detail-sheet.tsx": detailSheet,
+  "dialog-form.tsx": dialogForm,
   "dialogs.tsx": dialogs,
   "files.tsx": files,
   "filtered-table.tsx": filteredTable,
@@ -50,6 +53,7 @@ const recipes: Record<string, Recipe> = {
   "home.tsx": home,
   "illustrated-states.tsx": illustratedStates,
   "list-detail.tsx": listDetail,
+  "list-keys.tsx": listKeys,
   "mail.tsx": mail,
   "public-page.tsx": publicPage,
   "overview.tsx": overview,

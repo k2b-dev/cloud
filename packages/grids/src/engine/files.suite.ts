@@ -528,10 +528,12 @@ export function filesSuite(host: Host) {
           const { sha256 } = previewUpload;
           const store = await host.importFile(`files${n++}`, previewFile);
           let raced = 0;
+          let writes = 0;
           const interleaved: BaseStore = {
             name: store.name,
             query: (sql, params) => store.query(sql, params),
             transaction: async (statements) => {
+              writes++;
               if (statements.some((s) => /^ALTER TABLE grids_(files|file_uploads) ADD COLUMN/.test(s.sql))) {
                 if (mode === "unavailable") throw new GridsDbError("upgrade storage unavailable", "unavailable");
                 if (mode === "invalid") throw new GridsDbError("upgrade SQL refused", "sql");
@@ -554,6 +556,9 @@ export function filesSuite(host: Host) {
             expect(await store.query("SELECT value FROM grids_meta WHERE key = 'file_install'")).toEqual([{ value: "1" }]);
             opened = await GridsBase.open(store, frozenClock());
           } else opened = await GridsBase.open(interleaved, frozenClock());
+          // The fence, the tables, each column, the replaced triggers and indexes together, the staged blocks and the
+          // version: each write is a round trip on rsql, one per trigger took about a second there (#5583).
+          if (mode === "ordinary") expect(writes).toBe(7);
           expect(raced).toBe(mode === "concurrent" ? 2 : 0);
           expect(await opened.readFileUpload(sha256)).toBeNull();
           await opened.stageFileChunk(anna, previewUpload);

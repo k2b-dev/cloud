@@ -3,6 +3,7 @@ import * as actions from "../../../../packages/ui/skills/k2b-ui/recipes/actions"
 import * as content from "../../../../packages/ui/skills/k2b-ui/recipes/content";
 import * as conversations from "../../../../packages/ui/skills/k2b-ui/recipes/conversations";
 import * as detailSheet from "../../../../packages/ui/skills/k2b-ui/recipes/detail-sheet";
+import * as dialogForm from "../../../../packages/ui/skills/k2b-ui/recipes/dialog-form";
 import * as dialogs from "../../../../packages/ui/skills/k2b-ui/recipes/dialogs";
 import * as files from "../../../../packages/ui/skills/k2b-ui/recipes/files";
 import * as filteredTable from "../../../../packages/ui/skills/k2b-ui/recipes/filtered-table";
@@ -13,6 +14,7 @@ import * as frame from "../../../../packages/ui/skills/k2b-ui/recipes/frame";
 import * as home from "../../../../packages/ui/skills/k2b-ui/recipes/home";
 import * as illustratedStates from "../../../../packages/ui/skills/k2b-ui/recipes/illustrated-states";
 import * as listDetail from "../../../../packages/ui/skills/k2b-ui/recipes/list-detail";
+import * as listKeys from "../../../../packages/ui/skills/k2b-ui/recipes/list-keys";
 import * as mail from "../../../../packages/ui/skills/k2b-ui/recipes/mail";
 import * as overview from "../../../../packages/ui/skills/k2b-ui/recipes/overview";
 import * as publicPage from "../../../../packages/ui/skills/k2b-ui/recipes/public-page";
@@ -60,6 +62,7 @@ export const recipes = {
   content,
   conversations,
   "detail-sheet": detailSheet,
+  "dialog-form": dialogForm,
   dialogs,
   files,
   "filtered-table": filteredTable,
@@ -70,6 +73,7 @@ export const recipes = {
   home,
   "illustrated-states": illustratedStates,
   "list-detail": listDetail,
+  "list-keys": listKeys,
   mail,
   "public-page": publicPage,
   overview,

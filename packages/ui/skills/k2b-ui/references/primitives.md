@@ -807,6 +807,23 @@ then 44 px, as the mockup's lists), its
 decoration; where they say only when, it carries the name for screen readers); `phone(row)`
 takes a `mark` as well.
 
+`menu(row) => MenuEntry[]` gives each row its deeds (Files' "Umbenennen",
+"In den Papierkorb"), in groups with lines between them: a "…" at the
+row's end in a column of its own that keeps its room, shown only under the
+pointer, with the focus in the row or while its menu is open (the row then
+keeps the pointer's tint), no Tab stop; a right-click or a long press on the
+row and Shift+F10 on its focus open the same menu. The row's focus is its
+link, or the row itself where it opens nothing. An entry's `key` ("F2",
+"Delete") runs it there, once at a time, and a failure shows a toast; name
+it in `keys` ("Entf"). A field in a cell keeps the browser's menu and its
+keys; a control or a dialog in a cell keeps its keys. The phone's rows work
+the same. All rows share one menu. The open menu belongs to the row's
+`rowKey`: its entries follow the row's data, a virtual table keeps its row,
+and it closes when the row goes. A key's deed runs once per row, also across
+the table and the phone's rows. A table inside a row keeps its own menu. Not
+a `Menu` in a cell of its own: that stands on every row and reaches neither
+keys nor long press.
+
 A large table (Grids, a work list) adds, all optional: `rowKey(row)` (needed
 for the next three), `select: { selected, onChange, all, row, unavailable? }` (a box
 column; pair it with a `SelectionBar`), `current` (the open row's key,
@@ -1176,7 +1193,14 @@ screens. Compact buttons keep 28 px.
   of the label line instead, such as "Auf Standard zurücksetzen"; the field
   keeps its height), one control as child. Place fields directly in a
   `Band`, or in a titled `Section` for a detail form. `Field.Row`
-  aligns label bottoms and control tops across fields, with hints and errors below their controls (independent stacked fields on the phone). Labels of `Field`
+  aligns label bottoms and control tops across fields, with hints and errors below their controls (independent stacked fields on the phone). `Field.Beside`
+  holds the fields of a short form, such as a dialog's: their labels stand
+  in one column of 132 px beside the controls, which start on one edge,
+  and a hint or error stands under its control; a field's `action` stands
+  under its label, a `Check` that names itself or a `Field.Row` on the
+  controls' edge. It decides by its own width: below 428 px (the phone's
+  sheet) the labels stand over their controls. A `Dialog` around it is
+  560 px wide by itself. Never a label column of your own. Labels of `Field`
   and `Setting` wrap to at most two lines, breaking a long token only when
   necessary, then end in an ellipsis. The complete label stays the control’s
   name through its native label or `aria-labelledby`. String labels supply
@@ -1372,8 +1396,9 @@ screens. Compact buttons keep 28 px.
   between views (`Tabs`). One Tab stop, arrows move and choose; the chosen
   one fills, nothing moves. As wide as its values; a `Field` names it.
   With `href` on every option each value is a link to its own address,
-  the chosen one current (no script; reload keeps it); `wide` shares the
-  whole width in equal parts, such as the kind of account above a sign-in.
+  the chosen one current (no script; reload keeps it); `wide` fills the
+  whole width, each value as wide as its words and the rest shared in equal
+  parts, such as the kind of account above a sign-in.
 - `Rating`: stars from 1 to 5 as one radio group: `value`, `onChange`,
   `name`, `label` (as for `Choice`), `disabled`. One Tab stop, arrows move
   and choose, Space and Enter choose; each star is named "3 von 5
@@ -1830,7 +1855,10 @@ For a button whose only deed is its menu, use `Menu` with words or an
   `disabled`, `color` (the data colour of what it stands for, such as an
   area of a notebook: a dot in the symbol's place, or the symbol in that
   colour; a hex colour is kept at 3:1, `oklch()` and `var()` stand as
-  given, anything else leaves the entry neutral), `meta` (a quiet hint at the end, such as a key), `description`
+  given, anything else leaves the entry neutral), `meta` (a quiet note at the end, such as a count),
+  `keys` (the keys that do the same, such as "F2" or "⌘ D", at the end; a touch screen does not draw them), `key`
+  (in a `Table menu`: the named key that runs it on the row's focus, such as "F2" or "Delete"; no letter, arrow,
+  Enter, Tab or Escape, never with a modifier), `description`
   (one quiet sentence under the words, such as what a level of access allows or
   why a disabled entry cannot be chosen; the entry grows to two lines), `checked`
   (an entry that toggles; `onClick` flips it, the tick stands at the end),

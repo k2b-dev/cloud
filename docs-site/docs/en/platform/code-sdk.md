@@ -237,6 +237,7 @@ Action. Read the `core` SDK declarations for the current inputs:
 
 | Helper | Output |
 | --- | --- |
+| `core.file.text.fromText.v1({ name, mediaType, text })` | UTF-8 file from valid Unicode text, CSV, Markdown, XML or JSON. |
 | `pdf.render({ name, html, title?, headerHtml?, footerHtml?, page?, tagged? })` | PDF from offline HTML; scripts and remote resources are disabled. |
 | `sheet.toCsv({ name, rows, delimiter?, bom? })` | UTF-8 CSV. Semicolon is the default separator; comma-separated files use dot decimals, other separators use the request locale. Text cells cannot become formulas. |
 | `sheet.toOds({ name, sheets })` | OpenDocument spreadsheet of plain cells. Worksheet names are unique, at most 31 characters. |
@@ -244,12 +245,43 @@ Action. Read the `core` SDK declarations for the current inputs:
 | `finance.sepa({ name, batch })` | SEPA SCT XML using stdlib's validation and exact amount strings. |
 | `chart.render({ name, chart })` | SVG from the same checked chart description as capability views, including a title. |
 
-Each helper is an alias of an ordinary versioned Core read Query under
+Each generator calls an ordinary versioned Core read Query under
 `core.file.*.v1`. The checker records its operation and `read` policy. File
 generation does not start an effect; storing or sending belongs to the
 receiving app's Action, with that app's access, review and idempotency rules.
 An existing app export keeps its name if it collides with a helper alias; use
 the corresponding `core.file.<helper>.<method>.v1` from the SDK in that case.
+
+`core.file.text.fromText.v1` accepts `text/plain`, `text/csv`, `text/markdown`,
+`application/xml` and `application/json`, optionally with `charset=utf-8`.
+Media types and the charset are case-insensitive. It encodes valid Unicode text
+as UTF-8 without adding a BOM or changing line endings. It does not validate
+XML or JSON or escape CSV cells. Use `sheet.toCsv` for spreadsheet-safe CSV.
+Other media types raise `CodeError` with `code_file_media_type` (415). Filenames
+follow the other generators: no paths, control characters, `.` or `..`.
+The optional shorthand `files.fromText` is available only when no app owns the
+`files` export in the checking person's SDK. Use the Core path in shared projects:
+app access can differ between people, so the shorthand can disappear when
+another person checks the same source.
+
+The text is retained in the run's call log like any Query input. The encrypted
+ten-minute cache applies to the generated file, not to that retained input.
+
+For example, use the canonical Core path to pass XML text to a receiving app:
+
+```ts
+import { app, core, imports } from "@sdk";
+
+app.schedule({ cron: "0 8 * * 1", name: "weekly-xml" }, async c => {
+  const file = await core.file.text.fromText.v1({
+    name: "report.xml",
+    mediaType: "application/xml; charset=utf-8",
+    text: "<report><status>ready</status></report>",
+  });
+  await imports.import({ file, idempotencyKey: `weekly-xml:${c.scheduledAt ?? c.runId}` });
+});
+export default app;
+```
 
 ```ts
 import { app, sheet, imports } from "@sdk";
@@ -269,11 +301,14 @@ export default app;
 `file.save.v1` and Mail offers `draft.attachment.import.v1` as receiving
 Actions; their existing confirmation and permission rules apply.
 
-Generation input fits the ordinary 256 KiB capability request budget. A run can
-attempt at most 64 files of up to 50 MiB each within a combined 250 MiB output
-budget. In-progress and failed generation reserve budget too. Calls outside a
-Code run share the same limits per principal for ten minutes. Temporary output
-is encrypted, single-use and expires after ten minutes; its run-bound FileRef
+Generation input, including UTF-8 text, JSON escaping and metadata, fits the
+ordinary 256 KiB capability request budget. In lasting Code,
+`core.code.payload_bytes` also limits each complete normalized call to at most
+32 KiB, including JSON formatting and operation metadata. Oversized input is
+refused before generating a file. A run can attempt at most 64 files of up to
+50 MiB each within a combined 250 MiB output budget. In-progress and failed generation reserve budget too. Calls outside a
+Code run share the same limits per principal for ten minutes. The generated-file
+cache is encrypted, single-use and expires after ten minutes; its run-bound FileRef
 expires earlier when the run-token deadline does. Cancellation stops new work
 and propagates to PDF rendering. PDF generation needs the operator's existing
 Gotenberg configuration. Finance generation neither submits payments nor

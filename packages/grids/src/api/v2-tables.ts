@@ -18,6 +18,7 @@ import {
 } from "../v2/tables";
 import v2FilesApi from "./v2-files";
 import v2RecordsApi from "./v2-records";
+import v2ViewsApi from "./v2-views";
 import { v } from "./validator";
 
 /** The fields of a table as the v2 screens edit them (`frontend/v2/model.ts`); names are labels, not identifiers. */
@@ -334,6 +335,7 @@ const v2TablesApi = new Hono<AuthContext>()
     },
   )
   .route("/:table/records", v2RecordsApi)
-  .route("/:table/files", v2FilesApi);
+  .route("/:table/files", v2FilesApi)
+  .route("/:table", v2ViewsApi);
 
 export default v2TablesApi;

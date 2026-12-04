@@ -2,15 +2,15 @@ import { defineApp, parseStorageBucketId, type StorageBucketId, type StorageBuck
 import { StorageBucketSelect } from "@k2b/cloud/browser/storage-bucket-select";
 import { createSignal } from "solid-js";
 
-export const warenfluss = defineApp({
-  id: "warenfluss",
-  name: "Warenfluss",
+export const shop = defineApp({
+  id: "shop",
+  name: "Shop",
   icon: "ti ti-truck",
   description: "Orders and invoices",
-  baseUrl: "http://warenfluss:3000",
-  routes: ["/app/warenfluss", "/api/warenfluss"],
+  baseUrl: "http://shop:3000",
+  routes: ["/app/shop", "/api/shop"],
   settings: {
-    "warenfluss.archive_bucket": {
+    "shop.archive_bucket": {
       kind: "storage_bucket",
       label: "Archive bucket",
       description: "Where invoices are kept for ten years.",
@@ -20,7 +20,7 @@ export const warenfluss = defineApp({
 
 /** Call from an authorized application service after app.start(). */
 export const archiveInvoice = async (pdfBytes: Uint8Array) => {
-  const archive = storage.bucket(await warenfluss.settings.get("warenfluss.archive_bucket"));
+  const archive = storage.bucket(await shop.settings.get("shop.archive_bucket"));
   await archive.file("2026/invoice-42.pdf").write(pdfBytes, { type: "application/pdf" });
   const { contents } = await archive.list({ prefix: "2026/" });
   const publicUrl = await archive.public.file("2026/cover.webp").url;
