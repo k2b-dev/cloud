@@ -203,6 +203,7 @@ suite("hydration candidate plan", () => {
     const passMeter = await meterSql();
     let deliveries = 0;
     let passStatements = 0;
+    let passProbes = 0;
     try {
       for (; deliveries < 40; deliveries++) {
         const [current] = await sql<{ mailbox_id: string; job_id: string }[]>`SELECT mailbox_id, job_id FROM mail.hydration_work
@@ -225,14 +226,21 @@ suite("hydration candidate plan", () => {
             quietForMs: result.empty ? 15 * 60_000 : undefined,
           });
         });
+        passProbes += statements.filter((statement) => statement.startsWith("WITH pending AS MATERIALIZED")).length;
         passStatements += statements.length;
       }
     } finally {
       await passMeter.close();
     }
-    console.info("IMAP_UNREADABLE_80000", { deliveries, statements: passStatements });
+    console.info("IMAP_UNREADABLE_80000", { deliveries, statements: passStatements, probes: passProbes });
     expect(deliveries).toBe(33);
-    expect(passStatements).toBe(868);
+    // The equal-date fixture moved every body ahead of the saved 5,000-row cursor.
+    // A genuine request retains it and adds an arrival scan. Revisiting that deep
+    // cursor costs one empty probe, beyond each full pass's windows and end probe.
+    // 803 probes + begin/finish for each of 33 deliveries = 869 statements.
+    const expectedProbes = 2 * (80_000 / HYDRATION_PROBE_SIZE + 1) + 1;
+    expect(passProbes).toBe(expectedProbes);
+    expect(passStatements).toBe(expectedProbes + 2 * deliveries);
     const [idle] = await sql<
       { quiet: boolean }[]
     >`SELECT job_id IS NULL AND (probe->>'quietUntil')::timestamptz > clock_timestamp() AS quiet
