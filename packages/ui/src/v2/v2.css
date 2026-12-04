@@ -6219,8 +6219,9 @@
 .k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane) > :is(.k2-field:not([data-setting]), .k2-frow) {
   max-width: 600px;
 }
-/* a control in the flow of a column without a field, such as a reply box in a band, stands on the text edge */
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-pop-body) > .k2-input {
+/* a control in the flow of a column without a field, such as a reply box in a band or a colour in a popover, stands
+   on the text edge */
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-pop-body) > :is(.k2-input, .k2-color) {
   margin-inline: var(--k2-edge);
 }
 .k2-ui .k2-field-label {
@@ -6929,6 +6930,17 @@
 }
 .k2-ui .k2-color-preview > .k2-mk > .k2-icon {
   font-size: 18px;
+}
+/* "no colour" (ColorInput `none`): an empty swatch of the same size and shape, a slash from corner to corner; the swatch
+   that opens the picker shows the same while there is no colour */
+.k2-ui :is(.k2-color-preset, .k2-color-fill)[data-none] {
+  background: linear-gradient(
+    to top right,
+    transparent calc(50% - 0.75px),
+    var(--k2-muted) calc(50% - 0.75px),
+    var(--k2-muted) calc(50% + 0.75px),
+    transparent calc(50% + 0.75px)
+  );
 }
 .k2-ui .k2-color-preset:focus-visible {
   outline: none;
@@ -10072,6 +10084,15 @@
   border-radius: var(--k2-r-overlay) var(--k2-r-overlay) 0 0;
   padding-bottom: calc(12px + env(safe-area-inset-bottom));
   box-shadow: var(--k2-float-large);
+}
+/* a panel of swatches only (ColorInput custom={false}) is as wide as its row of swatches on its text edge, at least the
+   panel's 280 px and at most the screen; its title wraps in that width and never widens it */
+.k2-ui .k2-pop:where([data-presentation="popover"]):has(> .k2-pop-body > .k2-color[data-swatches-only]) {
+  width: max-content;
+  min-width: 280px;
+}
+.k2-ui .k2-pop:where([data-presentation="popover"]):has(> .k2-pop-body > .k2-color[data-swatches-only]) > .k2-pop-title {
+  contain: inline-size;
 }
 .k2-ui .k2-pop-title {
   margin: 0;

@@ -566,6 +566,12 @@ describe("Grids v2 base directory", () => {
     const zahlungen = await add("Zahlungen");
     expect([kunden.id, rechnungen.id, zahlungen.id]).toEqual(["kunden", "rechnungen", "zahlungen"]);
     version = must(await changeFields(id, "kunden", { version, fields: TABLE_CONFIGS.kunden!.fields }, anna.caller)).schemaVersion;
+    // a choice's colours are stored with its field and read back by option
+    const coloured = TABLE_CONFIGS.kunden!.fields.map((f) => (f.type === "select" ? { ...f, colors: { Karte: "blue" as const } } : f));
+    version = must(await changeFields(id, "kunden", { version, fields: coloured }, anna.caller)).schemaVersion;
+    expect(must(await tableConfig(id, "kunden", anna.caller)).fields.find((f) => f.id === "zahlungsart")).toMatchObject({
+      colors: { Karte: "blue" },
+    });
     version = must(
       await changeFields(
         id,

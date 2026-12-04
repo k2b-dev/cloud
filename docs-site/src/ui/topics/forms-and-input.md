@@ -138,7 +138,7 @@ A number on a range, such as an opacity or a zoom, with the number as it reads a
 
 ### ColorInput
 
-A colour: its swatch and code in one line, and the given swatches. The swatch opens a panel with a surface of saturation and brightness and a hue slider. A colour that is one of a few, such as a space's, takes `custom={false}`: only the row of square swatches, one Tab stop, the arrows move and Enter picks. `preview` stands before them: what the colour marks, such as the space's `Mark` with `color` set to the chosen value, so it follows each pick.
+A colour: its swatch and code in one line, and the given swatches. The swatch opens a panel with a surface of saturation and brightness and a hue slider. A colour that is one of a few, such as a space's, takes `custom={false}`: only the row of square swatches, one Tab stop, the arrows move and Enter picks. `preview` stands before them: what the colour marks, such as the space's `Mark` with `color` set to the chosen value, so it follows each pick. A colour that may also be none, such as an option's, takes `none`: "Keine Farbe" is the first swatch, named and reached by the arrows as the others, chosen while `value` is empty; picking it sends `""`. Beside the picker of an own colour, the code stays empty and the swatch shows the same slash while there is no colour; a code typed in becomes the colour.
 
 A swatch that is a tone of the named data palette (`dataColorTones[name].light`) is named by its colour in the page's language, such as "Smaragd", shows that name as a tip, and is drawn in its light step on a dark page, as its chips are. An own colour can bring its name as `{ value, label }`; a swatch without a name says its code. The value stays a hex code either way.
 
