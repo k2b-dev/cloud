@@ -1710,6 +1710,25 @@
   color: var(--k2-text);
   text-decoration: underline;
 }
+/* Figures on their way (Figures loading, as Cells and Facts): a bar on each value and on the quiet line, the labels
+   stay. A value not there yet holds a short bar of its line; one that is there keeps its room unseen under the bar, and
+   so do its unit, its link, its state's dot and the short history, so nothing moves when the values come. */
+.k2-ui :is(.k2-figures-value, .k2-figures-meta, .k2-figure > dd > b):has(> .k2-skel[data-over]) {
+  position: relative;
+}
+.k2-ui .k2-figures-value > .k2-skel:not([data-over]) {
+  width: 64px;
+}
+.k2-ui :is(.k2-figures-meta, .k2-figure > dd > b) > .k2-skel:not([data-over]) {
+  width: 48px;
+}
+.k2-ui .k2-figures[aria-busy="true"] .k2-figures-trend,
+.k2-ui .k2-figures-list[aria-busy="true"] :is(.k2-figure-unit, .k2-figure-link) {
+  visibility: hidden;
+}
+.k2-ui .k2-figures-list[aria-busy="true"] .k2-figure > dd[data-status] > b::before {
+  visibility: hidden;
+}
 /* in a pane narrower than the approved wide statement (1180 px) the figures move closer and a `wide` one leaves, so the
    main figure and its bars keep their room */
 @container k2-pane (max-width: 1180px) {

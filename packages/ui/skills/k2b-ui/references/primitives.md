@@ -372,7 +372,12 @@ precedence over its older separate `link`, so a target appears only once.
 Omit `href` when the target already stands on this page.
 Linked words shorten with an ellipsis before the chevron; the full value stays in the accessible name. Number targets have at least 24 × 24 px of touch area without growing their row. Values without a target retain their plain markup; an empty `href` still names a target.
 
-`Figures.List` (`figures`, `label`) is the figures alone, for a statement
+`loading` on `Figures` (and `Figures.List`) works as on `Cells.Cell` and
+`Facts`: a bar on each value and on the quiet line, labels stay; a refresh
+keeps every room unseen (value, unit, dot, link, history), so nothing moves;
+a value not there yet (`""`) is a short bar of its line.
+
+`Figures.List` (`figures`, `label`, `loading`) is the figures alone, for a statement
 a ported screen draws in its `Canvas`: put it at the end of that row.
 A secondary `Figure.link` is `{ label, href, onNavigate? }`: quiet meta
 words followed by “›” beside the value; the number's own `href` comes

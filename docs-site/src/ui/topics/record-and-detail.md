@@ -73,6 +73,8 @@ The head of a page whose question is a number: how many server errors in the las
 
 `Figures.List` is the same figures on their own, for a statement that a screen ported from its mockup draws itself in a `Canvas` (its own main figure and words): place it at the end of the statement's row.
 
+While the figures are on their way, set `loading`, as on `Cells.Cell` and `Facts`: a quiet bar lies on each value and on the quiet line, and the labels stay. A refresh keeps every room unseen under the bars (values, units, a state's dot, the quiet link and the short history), so nothing moves when the figures come; a number's target is out of reach meanwhile. A value not there yet (`""`) is a short bar of its line. Assistive technology hears "Wird geladen…" at each value. `Figures.List` takes the same `loading`.
+
 Use it only where the figure answers the question the page is for, once per screen, at its top. It is never decoration: a page without such a question starts with its `Section`s, and the key statements of a record are `Cells`.
 
 <Props of="Figures" />

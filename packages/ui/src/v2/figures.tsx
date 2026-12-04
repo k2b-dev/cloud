@@ -1,8 +1,9 @@
-import { For, Show } from "solid-js";
+import { For, type JSX, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { linkOr } from "./link";
 import { Spark, type SparkProps } from "./marks";
 import { safeProps } from "./safe-props";
+import { PlaceholderValue } from "./states";
 import type { OnNavigate, Status } from "./types";
 
 /** One figure beside the main one, such as "Läufe 3.482". */
@@ -29,7 +30,36 @@ export type FigureListProps = {
   figures: readonly Figure[];
   /** What the figures are about, for assistive technology, such as "Kennzahlen". */
   label?: string;
+  /** The values are on their way: a quiet bar on each value, while the labels stay (as `Figures loading`). */
+  loading?: boolean;
 };
+
+/** A number, or with a target a quiet link with "›" whose name says what it counts. */
+const NumberValue = (props: { value: string | number; href?: string; onNavigate?: OnNavigate; label: string }) => (
+  <Show when={props.href !== undefined} fallback={props.value}>
+    <Dynamic
+      component={linkOr(props.href, "span")}
+      class="k2-number-link"
+      href={props.href}
+      onNavigate={props.onNavigate}
+      aria-label={`${props.label}: ${props.value}`}
+    >
+      <span class="k2-number-link-value">{props.value}</span>
+      <span aria-hidden="true">›</span>
+    </Dynamic>
+  </Show>
+);
+
+/**
+ * A value as it is, or on its way: the bar of `PlaceholderValue` over it, while what it holds (a link too) keeps its
+ * room unseen and out of reach, so nothing moves when the newer value comes. A value not there yet (`empty`, such as
+ * "") is a short bar of its line, also when it has a target.
+ */
+const Loaded = (props: { loading?: boolean; said?: boolean; empty?: boolean; children: JSX.Element }) => (
+  <Show when={props.loading} fallback={props.children}>
+    <PlaceholderValue said={props.said}>{props.empty ? undefined : props.children}</PlaceholderValue>
+  </Show>
+);
 
 /**
  * The figures at the end of a statement, each with its label above its value and a line between them: on their own
@@ -37,25 +67,16 @@ export type FigureListProps = {
  * row; `Figures` puts the same list beside its main figure.
  */
 const FigureList = (props: FigureListProps) => (
-  <dl class="k2-figures-list" data-k2-part="Figures.List" aria-label={props.label}>
+  <dl class="k2-figures-list" data-k2-part="Figures.List" aria-label={props.label} aria-busy={props.loading ? "true" : undefined}>
     <For each={props.figures}>
       {(figure) => (
         <div class="k2-figure" data-wide={figure.wide ? "" : undefined}>
           <dt>{figure.label}</dt>
           <dd data-status={figure.status}>
             <b>
-              <Show when={figure.href !== undefined && !figure.status} fallback={figure.value}>
-                <Dynamic
-                  component={linkOr(figure.href, "span")}
-                  class="k2-number-link"
-                  href={figure.href}
-                  onNavigate={figure.onNavigate}
-                  aria-label={`${figure.label}: ${figure.value}`}
-                >
-                  <span class="k2-number-link-value">{figure.value}</span>
-                  <span aria-hidden="true">›</span>
-                </Dynamic>
-              </Show>
+              <Loaded loading={props.loading} empty={figure.value === ""}>
+                <NumberValue value={figure.value} href={figure.status ? undefined : figure.href} onNavigate={figure.onNavigate} label={figure.label} />
+              </Loaded>
             </b>
             <Show when={figure.unit}>
               <span class="k2-figure-unit">{figure.unit}</span>
@@ -95,6 +116,13 @@ export type FiguresProps = {
   trend?: SparkProps & { from: string; to: string; status?: Status };
   /** Up to three figures beside it, each with its label; in a pane under 600 px in equal columns under it, without the `wide` ones. */
   figures?: readonly Figure[];
+  /**
+   * The figures are on their way: a quiet bar lies on each value and on the quiet line, while the labels stay. A value
+   * that is there (a refresh) keeps its exact room unseen under the bar, and so do its unit, its state's dot and the
+   * short history; a value not there yet is a short bar of one line. So nothing moves when they come. Assistive
+   * technology hears "Wird geladen…" at each value.
+   */
+  loading?: boolean;
 };
 
 /**
@@ -106,26 +134,21 @@ const FiguresBand = (incoming: FiguresProps) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
   const props = safeProps(incoming);
   return (
-    <section class="k2-figures" data-k2-part="Figures" aria-label={props.label}>
+    <section class="k2-figures" data-k2-part="Figures" aria-label={props.label} aria-busy={props.loading ? "true" : undefined}>
       <div class="k2-figures-main">
         <span class="k2-figures-words">
           <span class="k2-figures-value k2-t-figure" data-tone={props.tone}>
-            <Show when={props.href !== undefined} fallback={props.value}>
-              <Dynamic
-                component={linkOr(props.href, "span")}
-                class="k2-number-link"
-                href={props.href}
-                onNavigate={props.onNavigate}
-                aria-label={`${props.label}: ${props.value}`}
-              >
-                <span class="k2-number-link-value">{props.value}</span>
-                <span aria-hidden="true">›</span>
-              </Dynamic>
-            </Show>
+            <Loaded loading={props.loading} empty={props.value === ""}>
+              <NumberValue value={props.value} href={props.href} onNavigate={props.onNavigate} label={props.label} />
+            </Loaded>
           </span>
           <span class="k2-figures-label">{props.label}</span>
           <Show when={props.meta}>
-            <span class="k2-figures-meta">{props.meta}</span>
+            <span class="k2-figures-meta">
+              <Loaded loading={props.loading} said={false}>
+                {props.meta}
+              </Loaded>
+            </span>
           </Show>
         </span>
         <Show when={props.trend}>
@@ -142,7 +165,7 @@ const FiguresBand = (incoming: FiguresProps) => {
         </Show>
       </div>
       <Show when={props.figures?.length}>
-        <FigureList figures={props.figures ?? []} />
+        <FigureList figures={props.figures ?? []} loading={props.loading} />
       </Show>
     </section>
   );
