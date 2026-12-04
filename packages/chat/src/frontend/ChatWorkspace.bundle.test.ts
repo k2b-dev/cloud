@@ -25,7 +25,10 @@ const STATIC_BUDGET = 1280 * 1024;
 // module in this graph from 3,136 to 1,602 bytes; its markup, its words (514) and the head's room for it (424) stay,
 // about 2.5 KB. On main 3022dfbced with the pager the page measured 1,677,165 bytes and the panel 1,673,441, within
 // the budget above, which stays.
-const V2_STATIC_BUDGET = 1640 * 1024;
+// A table's rows share one menu (#5514), and a page layer follows the theme of its thing's scope while a popup is open:
+// measured 04.12.2026 on main d1d494ce43, the page 1,678,376 and the panel 1,674,652 bytes; with #5514 merged
+// 1,680,189 and 1,676,465 (+1,813 each). The budget takes that share and a tenth.
+const V2_STATIC_BUDGET = 1640 * 1024 + Math.ceil(1_813 * 1.1);
 
 for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx", "ChatPanelV2.island.tsx"])
   test(`Chat keeps dialogs, subpages, YAML and dictation outside the initial JS of ${island}`, async () => {
