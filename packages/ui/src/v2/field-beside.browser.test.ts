@@ -27,14 +27,15 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const open = async (page: Page) => {
+/** The page at a real address, with the app's fonts: the server's markup of the form, or `content`. */
+const open = async (page: Page, content = markup) => {
   await page.route("http://field-beside.test/**", (route) => {
     const path = new URL(route.request().url()).pathname;
     return path !== "/"
       ? route.fulfill({ path: resolve(import.meta.dir, "../../dist", `.${path}`) })
       : route.fulfill({
           contentType: "text/html",
-          body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${markup}</div></body></html>`,
+          body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${content}</div></body></html>`,
         });
   });
   await page.goto("http://field-beside.test/");
@@ -253,9 +254,8 @@ const openDialog = async (phone: boolean, name: string, english = false) => {
   const page = await context.newPage();
   const errors = pageErrors(page);
   try {
-    await page.setContent(
-      `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
-    );
+    // the app's fonts, as the words of the durations are measured
+    await open(page, "");
     if (english) await page.addScriptTag({ content: "window.__k2English = true;" });
     await page.addScriptTag({ content: dialogs });
     await page.waitForFunction(() => window.__k2Mounted === true);
@@ -279,6 +279,7 @@ const openDialog = async (phone: boolean, name: string, english = false) => {
     });
     await page.getByRole("button", { name, exact: true }).click();
     await page.locator(".k2-dialog").waitFor();
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
     await settled(page);
     const opened = await page.evaluate(() => {
       const dialog = document.querySelector<HTMLElement>(".k2-dialog")!;
@@ -327,3 +328,44 @@ for (const phone of [false, true]) {
     }
   }, 30_000);
 }
+
+test("a dialog or a panel with such a form, opened over a dialog from inside it, widens itself and leaves the dialog under it as it is", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const errors = pageErrors(page);
+  try {
+    await open(page, "");
+    await page.addScriptTag({ content: dialogs });
+    await page.waitForFunction(() => window.__k2Mounted === true);
+    await settled(page);
+    await page.getByRole("button", { name: "Umbenennen", exact: true }).click();
+    const outer = page.getByRole("dialog", { name: "Umbenennen" });
+    await outer.waitFor();
+    await settled(page);
+    // every width of the dialog under them, from here on
+    await outer.evaluate((dialog: HTMLElement) => {
+      const widths: number[] = [dialog.offsetWidth];
+      (window as unknown as { __under: number[] }).__under = widths;
+      new ResizeObserver(() => widths.push(dialog.offsetWidth)).observe(dialog);
+    });
+    await outer.getByRole("button", { name: "Freigabe", exact: true }).click();
+    const over = page.getByRole("dialog", { name: "Freigabe" });
+    await over.waitFor();
+    await settled(page);
+    expect(await over.evaluate((dialog: HTMLElement) => dialog.offsetWidth)).toBe(560);
+    await page.keyboard.press("Escape");
+    await over.waitFor({ state: "hidden" });
+    await settled(page);
+    await outer.getByRole("button", { name: "Optionen" }).click();
+    await page.getByRole("textbox", { name: "Notiz" }).waitFor();
+    await settled(page);
+    await page.keyboard.press("Escape");
+    await settled(page);
+    await outer.waitFor();
+    const under = await page.evaluate(() => (window as unknown as { __under: number[] }).__under);
+    expect(under.length).toBeGreaterThan(0);
+    for (const width of under) expect(width).toBe(480);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
