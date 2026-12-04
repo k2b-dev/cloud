@@ -1,4 +1,4 @@
-import { connectRsql, RsqlTransportError } from "@k2b/cloud/services/rsql";
+import { connectRsql, RsqlCapabilityError, RsqlTransportError } from "@k2b/cloud/services/rsql";
 import { unwrap } from "../engine/rsql-store";
 import { currentBackup } from "../engine/schema-change";
 import { type BaseStore, GRIDS_QUERY_BYTES, GridsDbError, type Host, type Result, type Statement } from "../engine/store";
@@ -37,6 +37,7 @@ const transport = async <T>(work: () => Promise<T>): Promise<T> => {
   try {
     return await work();
   } catch (error) {
+    if (error instanceof RsqlCapabilityError) throw new GridsDbError(error.message, "fts_protection_unavailable");
     if (error instanceof RsqlTransportError) throw new GridsDbError(error.code, error.code === "rsql_limit" ? "too_large" : "unavailable");
     throw error;
   }
@@ -106,7 +107,7 @@ export class PlatformHost implements Host {
   async create(id: string): Promise<BaseStore> {
     const db = await this.database(id, this.signal);
     const bytes = await this.bytes();
-    await transport(async () => unwrap(await db.create(bytes, GRIDS_RSQL_BUDGETS.statementMs), "unavailable"));
+    await transport(async () => unwrap(await db.create(bytes, GRIDS_RSQL_BUDGETS.statementMs, { ftsSecureDelete: true }), "unavailable"));
     return new PlatformBase(id, db, this);
   }
   /** Only the engine's rebuilt SQLite file reaches this fresh, private object. */
@@ -124,7 +125,9 @@ export class PlatformHost implements Host {
       await this.create(id);
       const db = await this.database(id, this.signal);
       await transport(async () => unwrap(await db.import(body), "import"));
-      await transport(async () => unwrap(await db.configure(await this.bytes(), GRIDS_RSQL_BUDGETS.statementMs), "import"));
+      await transport(async () =>
+        unwrap(await db.configure(await this.bytes(), GRIDS_RSQL_BUDGETS.statementMs, { ftsSecureDelete: true }), "import"),
+      );
       await (await this.open(id)).transaction([
         {
           sql: "INSERT INTO grids_meta (key, value) VALUES ('snapshot_at', ?), ('snapshot_of', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
@@ -148,6 +151,22 @@ export class PlatformHost implements Host {
       page = await transport(() => handle.objects(`${id}:`, { after: page.at(-1) }));
     }
     return all;
+  }
+
+  /** After an authorized erasure committed, finish storage overwriting under the caller's base lock and deadline. */
+  async finishErasure(id: string, deadline: AbortSignal): Promise<void> {
+    const signal = this.signal ? AbortSignal.any([this.signal, deadline]) : deadline;
+    const db = await this.database(id, signal);
+    await transport(async () => {
+      const result = await db.purge();
+      if (!result.ok && (result.error.error === "fts_purge_disabled" || result.error.error === "fts_residue"))
+        throw new GridsDbError(result.error.message, result.error.error);
+      if (!result.ok && result.status === 404) {
+        if (result.error.error === "namespace_not_found") throw new GridsDbError("the erasure target no longer exists", "not_found");
+        throw new GridsDbError("the storage completion endpoint is unavailable", "unavailable");
+      }
+      unwrap(result, "unavailable");
+    });
   }
 
   /** Full object inventory under the service's base lock, without accumulating historical copies in memory. */
