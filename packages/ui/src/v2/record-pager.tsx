@@ -1,4 +1,5 @@
 import { Link } from "@k2b/ssr/nav";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { onCleanup, onMount } from "solid-js";
 import { useLocale } from "../intl/locale";
 import { Button } from "./button";
@@ -84,7 +85,7 @@ export const RecordPagerControls = (props: { pager: RecordPager; keys?: boolean 
     const keys = (event: KeyboardEvent) => {
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
       // a key of an input method's composition belongs to the text being composed
-      if (event.isComposing || event.keyCode === 229) return;
+      if (isComposingKey(event)) return;
       if (event.repeat || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       if (!nav || !isMine(nav, event.target) || ownsArrows(event.target) || overlayOpen()) return;
       const step = event.key === "ArrowLeft" ? (props.pager.prev ? prev : undefined) : props.pager.next ? next : undefined;
