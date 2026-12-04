@@ -657,14 +657,39 @@ export function schemaChangeSuite(host: Host) {
       expect(await next.store.query("SELECT actor, now FROM grids_context")).toEqual([{ actor: null, now: null }]);
     });
 
-    test("record reservations survive lower restore floors and an exported file", async () => {
+    test("record reservations survive lower restore floors, import and copy, including caller transactions", async () => {
       const base = await empty();
       await apply(base, withTables(base.schema.version, customers));
       await continueAuditAfter(base.store, 50, 100);
       await continueAuditAfter(base.store, 50, 0);
       const imported = await importBase(host, `sc${n++}`, await base.store.exportFile(), frozenClock(), { bytes: 64 * 1024 * 1024 });
-      expect(await imported.insert(anna, "customer", { name: "New identity" })).toBe(101);
-      expect(await imported.audit("customer", 1)).toEqual([]);
+      const copied = await GridsBase.open(await base.store.duplicate(`reserved${n++}`), frozenClock());
+      const stamps =
+        "(SELECT now FROM grids_context), (SELECT actor FROM grids_context), (SELECT now FROM grids_context), (SELECT actor FROM grids_context)";
+      for (const next of [imported, copied]) {
+        const explicit = {
+          sql: `INSERT INTO customer (id, name, created_at, created_by, updated_at, updated_by) VALUES (?, 'From Tx', ${stamps})`,
+          params: [100],
+        };
+        const automatic = {
+          sql: `INSERT INTO customer (name, created_at, created_by, updated_at, updated_by) VALUES ('From Tx', ${stamps})`,
+        };
+        expect(await code(next.tx(ben, [explicit]))).toBe("record_id");
+        expect(await code(next.tx(ben, [automatic]))).toBe("record_id");
+        expect(await next.store.query("SELECT id FROM grids_audit")).toEqual([]);
+        expect(await next.store.query("SELECT actor, now FROM grids_context")).toEqual([{ actor: null, now: null }]);
+        expect(await next.insert(anna, "customer", { name: "New identity" })).toBe(101);
+        const concurrent = await Promise.all([
+          next.insert(anna, "customer", { name: "Concurrent A" }),
+          next.insert(ben, "customer", { name: "Concurrent B" }),
+        ]);
+        expect(concurrent.toSorted()).toEqual([102, 103]);
+        await next.tx(ben, [{ ...explicit, params: [104] }]);
+        expect(await next.get("customer", 104)).toMatchObject({ name: "From Tx", created_by: ben.id });
+        expect(await next.audit("customer", 100)).toEqual([]);
+        expect(await code(next.tx(ben, [explicit]))).toBe("record_id");
+        expect(await code(next.tx(ben, [{ ...explicit, params: [104] }]))).toBe("unique");
+      }
     });
 
     test("audit changes continue above a restore floor when the direct conversion writes first", async () => {
