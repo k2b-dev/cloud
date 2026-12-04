@@ -78,19 +78,21 @@ const [current, setCurrent] = createSignal(address(location.hash));
 window.addEventListener("hashchange", () => setCurrent(address(location.hash)));
 render(() => {
   const uploads = createFilesUploads();
-  // A loading search keeps the previous results underneath, as the workspace does while it navigates.
-  const [shown, setShown] = createSignal(result(current()));
+  // A loading search keeps the previous results and their address underneath, as the workspace does while it
+  // navigates: its committed snapshot brings both together.
+  const committed = (shown: ReturnType<typeof address>) => ({ directory: result(shown), source: `/app/filesv2?${shown.filters}` });
+  const [shown, setShown] = createSignal(committed(current()));
   createEffect(() => {
-    if (current().state !== "loading") setShown(result(current()));
+    if (current().state !== "loading") setShown(committed(current()));
   });
   return (
     <LocaleProvider locale={document.documentElement.lang || "en"}>
       <AppWorkspace mobileSurface="flush">
         <AppWorkspace.Content>
           <Browser
-            directory={shown()}
+            directory={shown().directory}
             bases={[base]}
-            source={`/app/filesv2?${current().filters}`}
+            source={shown().source}
             pending={current().state === "loading"}
             pendingSearch={current().state === "loading"}
             uploads={uploads}

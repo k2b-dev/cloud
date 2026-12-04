@@ -59,6 +59,7 @@ import {
   viewFor,
   withView,
 } from "./browser-preferences";
+import { directoryContext } from "./directory-pages";
 import { readDroppedEntries, uploadRelativePath } from "./dropped-files";
 import FileInspector from "./FileInspector";
 import FileList, { type FileOperationView, type FileRow, type RowAttributes, type VirtualRow } from "./FileList";
@@ -85,6 +86,7 @@ import {
   type SearchModified,
   type SearchSize,
   type SearchState,
+  searchEntries,
   searchFiltered,
   searchState,
 } from "./search-state";
@@ -179,7 +181,9 @@ export default function Browser(props: {
     if (!current) return;
     const merged: SearchState = { ...current, ...next };
     if (!merged.q && merged.sort === "relevance") merged.sort = undefined;
-    props.onSearch?.(merged.q || searchFiltered(merged) ? merged : null);
+    const asked = merged.q || searchFiltered(merged) ? merged : null;
+    props.onSearch?.(asked);
+    return asked;
   };
   // View settings belong to one storage base; a cookie remembers the latest bases.
   const [preferences, setPreferences] = createSignal(props.preferences ?? {});
@@ -1443,13 +1447,35 @@ export default function Browser(props: {
   };
 
   const [searchText, setSearchText] = createSignal(props.directory.query ?? "");
-  createEffect(() => setSearchText(props.directory.query ?? ""));
+  /** A search's address: its storage, its folder and its fields as the address bar writes them. */
+  const searchAddress = (state: SearchState | null) => state && JSON.stringify([baseId(), folder(), searchEntries(state)]);
+  /** The address of the search the field sent with Enter, while it is on its way. */
+  let sent: string | null = null;
+  // The field shows the search of the list on screen: each other list (a folder, a filter, Back) brings its own words,
+  // also the same ones, and words not sent go. A refresh or a further page of the same list keeps them. The answer to
+  // the field's own search is no newer intent than the words typed while it was on its way: they stay, and the caret.
+  const shownSearch = createMemo(() => `${directoryContext(props.source ?? "")}\n${props.directory.query ?? ""}`);
+  createEffect(
+    on(
+      shownSearch,
+      () => {
+        const own = sent !== null && searchAddress(search()) === sent;
+        sent = null;
+        if (!own) setSearchText(props.directory.query ?? "");
+      },
+      { defer: true },
+    ),
+  );
   // Enter searches below this folder; an emptied field keeps a search that still has filters.
   const submitSearch = () => {
     const value = searchText().trim();
     if (value === (props.directory.query ?? "") && searching()) return;
-    if (search()) changeSearch({ q: value });
-    else if (value) props.onSearch?.({ q: value, scope: "tree", exact: false, order: "asc" });
+    if (search()) sent = searchAddress(changeSearch({ q: value }) ?? null);
+    else if (value) {
+      const next: SearchState = { q: value, scope: "tree", exact: false, order: "asc" };
+      sent = searchAddress(next);
+      props.onSearch?.(next);
+    }
   };
   const kindLabel = (kind: SearchKind) =>
     ({
