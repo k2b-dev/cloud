@@ -3,9 +3,9 @@ title: Grids v2 retention groundwork
 navTitle: Grids retention
 section: Reference
 order: 549
-description: Understand the stored table policies and preservation holds before integrating destruction guards.
+description: Understand table retention policies, preservation holds and removal of drafts from trash.
 tags: [grids, retention, holds]
-updated: 2026-12-03
+updated: 2026-12-04
 ---
 
 # Grids v2 retention groundwork
@@ -13,9 +13,8 @@ updated: 2026-12-03
 Grids v2 stores table retention policies and preservation holds separately
 from a base's SQLite file. This is groundwork for the engine integration:
 there are no mounted retention HTTP routes, hold controls or destruction
-jobs yet. The production schema Hold guard protects destructive schema changes;
-the record, base, audit-image and backup destruction guards are not installed.
-Enable retention controls only after every affected path uses the shared guards.
+jobs yet. Production guards protect destructive schema changes and removal of
+drafts from trash. Removal of a draft preserves its historical audit images.
 
 Policies and table holds use the engine's persistent table-incarnation UUID,
 scoped to their base. Names remain display and route keys. Removing a table
@@ -44,9 +43,9 @@ incarnations retain their stored policy, but cannot receive a new policy
 until they are active again. An unavailable identity reader refuses the
 mutation with 503.
 
-A backup without a complete incarnation catalog cannot be restored while
-an active table hold exists (`BACKUP_IDENTITY_UNKNOWN`, 409). The check and
-restore hold the same base lock. A base in the trash currently returns 404
+A backup cannot be restored while any preservation hold is active
+(`PURGE_HELD`, 409). The check and restore hold the same base lock.
+A base in the trash currently returns 404
 from these retention services; placing or changing holds there awaits the
 guard integration.
 
@@ -97,23 +96,18 @@ statement using the caller's transaction and base lock. A Hold returns
 Label changes and additions remain available. Table Holds use incarnation
 UUIDs, so a Hold on another table does not block the change.
 
-The schema binding is separate from the overall purge guard because the
-complete base and backup destruction fences are not installed yet. Backup
-restore and cleanup keep their current behavior. This binding does not
-authorize record removal or audit-image erasure.
-
-The internal record guard is implemented but is not bound at startup yet.
-When bound for integration tests, it checks active base and matching-table
-holds and the current policy in one Postgres statement under the base lock.
+Grids installs `retentionPurgeGuard` through `installRecordPurgeGuard` at
+runtime startup, separately from the schema guard. It checks active base and
+matching-table holds and the current policy in one Postgres statement under
+the base lock.
 It uses the engine's deletion timestamp, with each day equal to 24 hours;
 removal becomes eligible exactly at the end of the period. A pending removal
 checks the policy again on retry, including an extension or disable.
 `PURGE_HELD` (409), `RETENTION_POLICY_REQUIRED` (409) and `RETENTION_PENDING`
 (409) refuse removal. Missing request authority or an unknown deletion time
-returns `PURGE_GUARD_UNAVAILABLE` (503). This record-only guard also refuses
-base and backup operations with 503 while their complete fences and external
-destruction state are unavailable. It never schedules removal or erases audit
-images, and does not establish protection on the remaining engine paths.
+returns `PURGE_GUARD_UNAVAILABLE` (503). The trash screen explains these
+refusals without offering a retry for an unchanged policy or hold. This guard
+never schedules removal or erases audit images.
 
 Domain state, audit and the `v2.retention.changed` live invalidation commit
 in one transaction. The invalidation carries no reasons or policy contents.
