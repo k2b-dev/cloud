@@ -13,6 +13,19 @@ export const BASE_SETTINGS_TABS = ["allgemein", "zugriff"] as const;
 export type BaseSettingsTab = (typeof BASE_SETTINGS_TABS)[number];
 
 export const v2Paths = {
+  trashBases: (after?: string, base?: string, table?: string) => {
+    const query = new URLSearchParams();
+    if (after) query.set("after", after);
+    if (base) query.set("base", base);
+    if (table) query.set("table", table);
+    return `${GRIDS_V2_BASE}/papierkorb${query.size ? `?${query}` : ""}`;
+  },
+  trash: (base: string, table?: string, after?: string) => {
+    const query = new URLSearchParams();
+    if (table) query.set("table", table);
+    if (after) query.set("after", after);
+    return `${GRIDS_V2_BASE}/${base}/-/papierkorb${query.size ? `?${query}` : ""}`;
+  },
   base: (base: string) => `${GRIDS_V2_BASE}/${base}`,
   /** A base's settings; the tab Allgemein has the plain address. */
   settings: (base: string, tab: BaseSettingsTab = "allgemein") =>

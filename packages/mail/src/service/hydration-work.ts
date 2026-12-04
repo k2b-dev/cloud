@@ -23,7 +23,7 @@ export const requestMailboxHydration = async (
       job_id = COALESCE(hydration_work.job_id, EXCLUDED.job_id),
       queued_at = COALESCE(hydration_work.queued_at, EXCLUDED.queued_at),
       published_at = NULL,
-      probe = CASE WHEN ${options.resume === true} AND hydration_work.job_id IS NOT NULL THEN hydration_work.probe ELSE NULL END,
+      probe = CASE WHEN hydration_work.job_id IS NOT NULL THEN hydration_work.probe ELSE NULL END,
       retry_requested = hydration_work.retry_requested OR (EXCLUDED.retry_requested AND (NOT ${options.resume === true} OR hydration_work.job_id IS NULL)),
       foreground_requested = hydration_work.foreground_requested OR EXCLUDED.foreground_requested,
       requested_again_at = CASE WHEN hydration_work.job_id IS NULL THEN NULL
@@ -44,7 +44,8 @@ export const beginMailboxHydration = async (
     UPDATE mail.hydration_work SET
       delivery_id = ${deliveryId},
       started_at = COALESCE(started_at, clock_timestamp()),
-      probe = CASE WHEN requested_again_at IS NOT NULL THEN NULL ELSE probe END,
+      probe = CASE WHEN requested_again_at IS NOT NULL AND probe->>'jobId' = ${work.job_id}::text
+        THEN probe || '{"arrivals": {}}'::jsonb ELSE probe END,
       retry_bodies = retry_bodies OR retry_requested,
       foreground_bodies = foreground_bodies OR foreground_requested,
       retry_requested = false,
@@ -58,7 +59,14 @@ export const beginMailboxHydration = async (
         retryBodies: row.retry_bodies,
         foregroundBodies: row.foreground_bodies,
         ...(row.probe?.jobId === work.job_id
-          ? { probe: { retry: row.probe.retry, ...(row.probe.after ? { after: row.probe.after } : {}) } }
+          ? {
+              probe: {
+                retry: row.probe.retry,
+                ...(row.probe.after ? { after: row.probe.after } : {}),
+                ...(row.probe.arrivals ? { arrivals: row.probe.arrivals } : {}),
+                ...(row.probe.deepNext ? { deepNext: true as const } : {}),
+              },
+            }
           : {}),
       }
     : null;
@@ -76,19 +84,23 @@ export const finishMailboxHydration = async (
 ): Promise<void> => {
   const nextJobId = randomUUID();
   const storedProbe = continuation?.probe ? { ...continuation.probe, jobId: nextJobId } : null;
-  const quietProbe = continuation?.quietForMs
-    ? { retry: false, jobId: work.job_id, quietUntil: new Date(Date.now() + continuation.quietForMs).toISOString() }
-    : null;
+  // An arrival batch or an empty arrival pass consumes foreground intent. Deep
+  // continuations retain only unconsumed intent, including across coalesced requests.
   await sql`
     UPDATE mail.hydration_work SET
       job_id = CASE WHEN requested_again_at IS NOT NULL OR ${more} THEN ${nextJobId}::uuid ELSE NULL END,
       queued_at = CASE WHEN requested_again_at IS NOT NULL OR ${more} THEN COALESCE(requested_again_at, clock_timestamp()) ELSE NULL END,
-      probe = CASE WHEN requested_again_at IS NOT NULL THEN NULL
-        WHEN ${more} THEN ${storedProbe}::jsonb ELSE ${quietProbe}::jsonb END,
+      probe = CASE WHEN ${more} THEN ${storedProbe}::jsonb ||
+          CASE WHEN requested_again_at IS NOT NULL THEN '{"arrivals": {}}'::jsonb ELSE '{}'::jsonb END
+        WHEN requested_again_at IS NOT NULL THEN NULL
+        WHEN ${continuation?.quietForMs ?? 0} > 0 THEN jsonb_build_object(
+          'retry', false, 'jobId', ${work.job_id}::text,
+          'quietUntil', clock_timestamp() + make_interval(secs => ${continuation?.quietForMs ?? 0}::double precision / 1000)
+        ) ELSE NULL END,
       requested_again_at = NULL,
-      retry_requested = retry_requested OR (requested_again_at IS NULL AND ${more} AND ${continuation?.retryBodies === true}),
+      retry_requested = retry_requested OR (${more} AND ${continuation?.retryBodies === true}),
       retry_bodies = false,
-      foreground_requested = foreground_requested OR (requested_again_at IS NULL AND ${more} AND ${continuation?.foregroundBodies === true}),
+      foreground_requested = foreground_requested OR (${more} AND ${continuation?.foregroundBodies === true}),
       foreground_bodies = false,
       delivery_id = NULL,
       started_at = NULL,

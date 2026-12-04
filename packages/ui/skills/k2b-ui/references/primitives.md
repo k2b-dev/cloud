@@ -736,7 +736,7 @@ open row in the tint of the app it belongs to, a chosen row blue; rows part
 with the quiet line, the column head with the clear one). A column: `title`, `cell(row)`
 returning one value or `{ lines: [line, quietLine] }` (52 px data rows, also
 with `select`; text top-aligned, the checkbox centred), `align: "end"` for
-numbers and amounts, `width={{ min, default }}` (exactly that wide, cut text
+numbers and amounts (their figures tabular; every other column keeps proportional figures), `width={{ min, default }}` (exactly that wide, cut text
 never widens it, a grip in the head that a drag or the keys move; it shows while the head is under the pointer or holds the focus, and while dragged; on touch screens it stays, and after a touch on the head it takes a 44 px target; `{ fixed }`: one width, no grip), `wrap` (one text column may take 3
 lines; no two-line maximum prop), `drop` (leaves on the phone), `sort` (its head is pressed to sort:
 `{ href }` to the page sorted so, with `onNavigate` to open it in place, or
@@ -829,7 +829,7 @@ one.
 
 In a row, keep one shared baseline per line and at most two type styles
 (font, size, weight); an accent is colour OR weight, never both. Codes such as `B-05-1` use the row
-font, in a table with tabular figures; units keep its size, only quiet. Quiet is an
+font with proportional figures, also in a table (only its end column is tabular); units keep its size, only quiet. Quiet is an
 `mono` belongs in a
 `Facts` value for sign-by-sign reading/copying. Names and codes are never
 cut mid-word: give their column room, wrap or drop a lesser column.
@@ -1104,7 +1104,9 @@ screens. Compact buttons keep 28 px.
   (a field changed while the save ran keeps its change). `UnsavedBar draft
   onSave`, last in the form's `Pane`, shows "• **1 Änderung** nicht gespeichert ·
   Verwerfen · Speichern" on a floating bar at the bottom of the pane (across it on the phone)
-  only while something changed. While it shows, the pane keeps a room of its
+  only while something changed. Below 380 px of its pane it breaks into two
+  lines, the count whole across it and the buttons under it at its end, so
+  nothing is cut. While it shows, the pane keeps a room of its
   own at its bottom and the column ends above it, so it covers no field,
   scrolled or not, also over a form a `Canvas` draws; it moves nothing.
   `onSave(value)` stores and resolves with what is stored now, or nothing;
@@ -1555,8 +1557,9 @@ screens. Compact buttons keep 28 px.
 - `RecordHead` as a pane's `head` is the record's own head (the default for a
   record's page): on the app's tint, the sign of 40 px, `name` in 18/600 and
   `meta` (one quiet line), `actions` at the end, `facts: { label, value,
-  hint?, status?, wideOnly? }[]` (at most four, label over value, 36 px apart, no box;
-  two by two on the phone; `wideOnly` leaves a fact out on the phone, where the app keeps it elsewhere), `problem` (one line in the waiting tone), `note: { tone, icon, title, text?, action? }`
+  hint?, status?, wideOnly? }[]` (usually up to four; every fact given shows, folding to a second line where the room ends;
+  label over value, 36 px apart, no box; each value on the face line of 24 px, a word, a face and a control centred
+  on it; two by two on the phone; `wideOnly` leaves a fact out on the phone, where the app keeps it elsewhere), `problem` (one line in the waiting tone), `note: { tone, icon, title, text?, action? }`
   (a problem or a fact to know first: what it is over what follows from it, its one deed at the end, under the words on
   the phone; `RecordNote`) and
   `tabs` (a `Tabs`, or a `Bar` of tabs and an end) as the head's last line
