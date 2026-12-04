@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { createSignal, onCleanup, Show } from "solid-js";
 import { type ChoiceItem, useCombobox } from "./behavior/select";
 import { Button } from "./button";
@@ -127,7 +128,7 @@ export const Combobox = (incoming: ComboboxProps) => {
         ref={(box) => {
           // keys of an input method's composition (Enter, the arrows, Escape) stay with the text being composed
           const composing = (event: KeyboardEvent) => {
-            if ((event.isComposing || event.keyCode === 229) && event.target === input) event.stopPropagation();
+            if (isComposingKey(event) && event.target === input) event.stopPropagation();
           };
           box.addEventListener("keydown", composing, true);
           onCleanup(() => box.removeEventListener("keydown", composing, true));
