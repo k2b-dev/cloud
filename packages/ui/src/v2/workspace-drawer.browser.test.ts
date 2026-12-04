@@ -310,6 +310,10 @@ test("with a main action, a wide window: no copy in the head, the head starts wh
     async (page) => {
       expect(await shown(primaryButton(page))).toBe(false);
       expect(await shown(fab(page))).toBe(false);
+      // the copy stands in the markup but out of sight, of the keys and of assistive technology: the main action is
+      // heard where it stands, in the sidebar's name row, and not again in the head
+      expect(await primaryButton(page).getByRole("button", { name: "Neue Nachricht", exact: true }).count()).toBe(0);
+      expect(await page.locator(".k2-nav-primary").getByRole("button", { name: "Neue Nachricht", exact: true }).count()).toBe(1);
       const workspace = await box(page.locator(".k2-ws"));
       expect((await box(page.locator('[data-slot="head"] .k2-bar-start'))).x - workspace.x).toBe(248 + 1 + 1 + textEdge.wide);
     },
