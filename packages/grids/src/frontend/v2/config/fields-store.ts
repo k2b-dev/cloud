@@ -58,6 +58,7 @@ export const tableConfigOf = (config: V2TableConfig, t: V2Words, locale: string)
     size: config.baseSize,
     rules: config.rules,
     fields: config.fields,
+    examples: config.examples,
     versions: config.versions.map((version) => ({
       version: version.version,
       by: { name: version.by.name, color: colourOf(version.by.name) },
@@ -97,6 +98,7 @@ export const apiFieldsStore = (base: string, table: string, t: () => V2Words, lo
     if (response.status !== 409) return { ok: false, reason: refusal(response) };
     const code = codeOf(await response.json().catch(() => undefined));
     if (code === "BASE_RESTORING") return { ok: false, reason: t().baseRestoring, retry: true };
+    if (code === "PURGE_HELD") return { ok: false, reason: t().fieldsHeld };
     return { ok: false, reason: refusal(response) };
   };
   const refusal = (response: { status: number }) => {

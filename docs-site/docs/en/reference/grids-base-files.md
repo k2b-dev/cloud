@@ -138,6 +138,9 @@ longer passes current validation. Upload markers and unpublished blocks are not 
 New databases initialize in transactions of at most 100 statements, RSQL's
 limit. Their format and schema marker is written last; a partial bootstrap
 cannot open as a usable Grids base.
+Schema changes reserve five of those entries for context, migration and schema
+writes, leaving at most 95 generated statements. A larger change is refused
+before backup or writes; save it in smaller parts.
 Older preview files install missing file tables and guards before opening. The
 upgrade tolerates another opener adding the same missing preview column;
 other storage failures remain errors and leave installation resumable. The

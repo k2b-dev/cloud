@@ -1,5 +1,6 @@
 import { type LinkNavigateEvent, navigateTo } from "@k2b/ssr/nav";
 import { type DateContext, dates } from "@k2b/stdlib";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { useLocale } from "@k2b/ui";
 import { Bar, Button, Empty, Inline, Input, List, Mark, Pane, Row, Section, Table, Tabs, Text, Tiles, Workspace } from "@k2b/ui/v2";
 import { createMemo, createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
@@ -275,7 +276,7 @@ export default function BasesOverview(props: BasesOverviewProps) {
                   placeholder={t().searchBasesPlaceholder}
                   value={props.state.search ?? ""}
                   onKeyDown={(event) => {
-                    if (event.isComposing) return;
+                    if (isComposingKey(event)) return;
                     const input = event.currentTarget as HTMLInputElement;
                     if (event.key === "Enter") search(input.value);
                     if (event.key === "Escape" && input.value) search("");
