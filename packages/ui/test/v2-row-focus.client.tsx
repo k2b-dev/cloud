@@ -147,7 +147,10 @@ const moveDown = (name: string) => {
   if (at < 0 || at >= names.length - 1) return;
   [names[at], names[at + 1]] = [names[at + 1] ?? name, name];
   setSections(names.map((each) => ({ name: each })));
-  queueMicrotask(() => document.querySelector<HTMLElement>(`button[aria-label="Nach unten: ${name}"]`)?.focus());
+  // only where the move took the focus away, as Venue does
+  queueMicrotask(() => {
+    if (document.activeElement === document.body) document.querySelector<HTMLElement>(`button[aria-label="Nach unten: ${name}"]`)?.focus();
+  });
 };
 // an icon button named by an element beside it (`aria-labelledby`), as a row's symbol deeds are
 const icon = (row: string, words: string, onClick?: () => void) => [
