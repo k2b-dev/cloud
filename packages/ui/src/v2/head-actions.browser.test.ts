@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
-import type {} from "../../test/v2-head-actions.client";
 import { bundleV2Entry } from "../../test/v2-bundle";
+import type {} from "../../test/v2-head-actions.client";
 
 // The deeds of a Section's and a Group's head are `Action`s as anywhere (test/v2-head-actions.client.tsx): one with
 // `items` opens them as its menu (it was a dead button), one `busy` shows its progress and keeps its focus while the
