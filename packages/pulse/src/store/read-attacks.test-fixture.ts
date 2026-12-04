@@ -1,5 +1,15 @@
+import { clickhouseAdminQuery } from "../../../../scripts/fixtures/test-clickhouse";
 import { READ_VIEWS } from "./base-schema";
 import { quoteIdentifier as q } from "./validation";
+
+export const prepareReadAttackTargets = async () => {
+  // ClickHouse creates query_log on its first flush. A missing table cannot
+  // prove that the read user is denied access, so prepare it without a timer.
+  await clickhouseAdminQuery("SELECT 1 SETTINGS log_queries=1,log_queries_probability=1,log_queries_min_query_duration_ms=0");
+  await clickhouseAdminQuery("SYSTEM FLUSH LOGS query_log");
+  await clickhouseAdminQuery("SELECT 1 FROM system.query_log LIMIT 0");
+};
+
 export const readViewArguments = (view: string) =>
   ["increase", "rate", "histogram_quantile"].includes(view)
     ? `(metric='fixture',from=toDateTime64('2026-10-17 00:00:00',3),to=toDateTime64('2026-10-18 00:00:00',3)${view === "histogram_quantile" ? ",quantile=0.95" : ""})`
