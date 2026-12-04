@@ -190,8 +190,9 @@ in its words. Its `foot` saves with the page's one primary, "Termin anlegen".
 
 - One primary per page: the `Nav primary` "+" is a quiet symbol, and while
   the list is the page on the phone it floats as `Workspace primary`. The
-  open form's `foot` holds the page's primary; on the phone it stands fixed
-  at the bottom and the floating "Neuer Termin" gives way to it.
+  open form's `foot` holds the page's primary; marked `footFixed`, it
+  stands fixed at the bottom on the phone and the floating "Neuer Termin"
+  gives way to it.
 - On the phone the form is the page; `back` leads to the list.
 - States: `errors`, `saving`.
 
@@ -204,7 +205,7 @@ An edit page whose "Speichern" stands at the top right of the page's head
 on a wide screen, whatever scrolls, and fixed at the bottom of the
 phone's window. The head's "Abbrechen" and "Speichern" are
 `Button wideOnly`; the pane's `foot` holds the same two buttons with
-`footPhoneOnly`.
+`footPhoneOnly` and `footFixed`.
 
 - Each width shows the action once: the head's buttons give way under
   768 px, the foot is not drawn from 768 px on. The stylesheet chooses,

@@ -63,7 +63,7 @@ const read = (page: Page) =>
       // the same for assistive technology, which reads what is drawn
       named: saves.filter((button) => button.checkVisibility()).length,
       foot: { drawn: foot.getClientRects().length > 0, position: getComputedStyle(foot).position, bottom: box.bottom },
-      marked: foot.hasAttribute("data-fixable"),
+      marked: foot.hasAttribute("data-foot-fixed"),
       window: window.innerHeight,
       room: getComputedStyle(workspace).getPropertyValue("--k2-foot-room").trim(),
       bar: getComputedStyle(workspace).getPropertyValue("--k2-stack-bar").trim(),

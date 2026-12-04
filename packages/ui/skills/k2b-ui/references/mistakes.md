@@ -116,8 +116,8 @@ then holds nothing but its path and search gives way.
 ### `the floating main action … covers "Speichern" at this width` (outline at 390 px)
 
 On the phone `Workspace primary` floats at the bottom right. A form at the
-end of a pane slides under it. Put the form's buttons in its pane's `foot`:
-the floating main action gives way to it. A form or dialog is its own route
+end of a pane slides under it. Put the form's buttons in its pane's `foot`
+and mark it `footFixed`: the floating main action gives way to it. A form or dialog is its own route
 on the phone; beside a list it is a `Pane detail`, which leaves at that width.
 
 ### `Table "…" is 312 px wider than its column at this width` (outline at 390 px)

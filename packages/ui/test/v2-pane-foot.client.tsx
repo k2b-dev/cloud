@@ -9,13 +9,15 @@ import { Band, Bar, Button, Field, Input, List, Pane, ProgressTray, Row, Text, U
 // change to the form's pane; `__footLayout` places the form: alone in its pane (`pane`), as the open detail beside a
 // list (`detail`), in a list's pane while a detail without a foot is open (`hidden`: on the phone the list gives way),
 // or in a split beside another pane, one under the other on the phone (`split`). Layouts with several feet, of which
-// the phone fixes only the last that shows: a form in a split inside a list that gives way to an open detail without
-// a foot (`nested`); two forms one under the other (`two`); an open detail with a foot around a split whose first pane
-// has one too (`outer`); a list with a foot and, in a split inside the page's pane, a sheet with a long form and its
-// foot (`sheet`); a form whose detail with a foot opens and closes (`toggle`); the two forms of `two` in a keyed list
-// whose order turns round (`reorder`); a list with an UnsavedBar that gives way to an open detail with a foot
-// (`unsavedList`). `__footTop` gives the workspace a `top`, so its main column scrolls the page. Hooks on `window` show a
-// toast and a ProgressTray, open the detail of `toggle` and turn the order of `reorder` round.
+// the app marks the one that stands fixed on the phone (`footFixed`): a marked form in a split inside a list that gives
+// way to an open detail without a foot (`nested`); two forms one under the other, the last marked (`two`); a marked open
+// detail with a foot around a split whose first pane has one too (`outer`); a list with a foot and, in a split inside
+// the page's pane, a sheet with a long form and its marked foot (`sheet`); a marked form whose marked detail opens and
+// closes (`toggle`: the common list and detail); the two forms of `two` in a keyed list whose order turns round
+// (`reorder`); a list with an UnsavedBar that gives way to an open detail with a marked foot (`unsavedList`); a pane
+// whose own foot comes and goes around a marked form (`outerToggle`). `__footBoth` marks both feet of `two`. `__footTop` gives the workspace a `top`, so its
+// main column scrolls the page. Hooks on `window` show a toast and a ProgressTray, open the detail of `toggle` (or the
+// outer foot of `outerToggle`) and turn the order of `reorder` round.
 
 export type FootLayout =
   | "pane"
@@ -28,7 +30,8 @@ export type FootLayout =
   | "sheet"
   | "toggle"
   | "reorder"
-  | "unsavedList";
+  | "unsavedList"
+  | "outerToggle";
 
 declare global {
   interface Window {
@@ -37,9 +40,12 @@ declare global {
     __footTop?: boolean;
     __footUnsaved?: boolean;
     __footLayout?: FootLayout;
+    /** marks the first form's foot of `two` too: a second marked foot, which development warns about */
+    __footBoth?: boolean;
     __foot: {
       toast: () => void;
       tray: (on: boolean) => void;
+      /** opens the detail of `toggle`, or shows the outer foot of `outerToggle` */
       detail: (on: boolean) => void;
       reverse: () => void;
       /** the changes the UnsavedBar of `__footUnsaved` counts (1 at first) */
@@ -138,7 +144,7 @@ render(() => {
           </Pane>
         ),
         contact: () => (
-          <Pane label="Ansprechpartner" foot={foot("Kontakt speichern")}>
+          <Pane label="Ansprechpartner" foot={foot("Kontakt speichern")} footFixed>
             {form(contact)}
           </Pane>
         ),
@@ -156,18 +162,34 @@ render(() => {
             {list()}
             <UnsavedBar changes={{ count: () => 1, discard: () => undefined, save: async () => undefined }} />
           </Pane>
-          <Pane detail label="Neuer Lieferant" back={{ label: "Lieferanten", href: "#" }} foot={foot()}>
+          <Pane detail label="Neuer Lieferant" back={{ label: "Lieferanten", href: "#" }} foot={foot()} footFixed>
             {form()}
             {floating()}
           </Pane>
         </Pane.Split>
+      );
+    if (layout === "outerToggle")
+      return (
+        <Pane
+          label="Lieferanten"
+          foot={
+            <Show when={detail()}>
+              <Button>Liste speichern</Button>
+            </Show>
+          }
+        >
+          <Pane label="Neuer Lieferant" foot={foot()} footFixed>
+            {form()}
+            {floating()}
+          </Pane>
+        </Pane>
       );
     if (layout === "nested")
       return (
         <Pane.Split>
           <Pane label="Lieferanten" width={{ min: 320, default: 400 }}>
             <Pane.Split>
-              <Pane label="Neuer Lieferant" foot={foot()}>
+              <Pane label="Neuer Lieferant" foot={foot()} footFixed>
                 {form()}
               </Pane>
               <Pane label="Zuletzt">{list()}</Pane>
@@ -184,10 +206,10 @@ render(() => {
     if (layout === "two")
       return (
         <Pane.Split>
-          <Pane label="Neuer Lieferant" foot={foot()}>
+          <Pane label="Neuer Lieferant" foot={foot()} footFixed={window.__footBoth}>
             {form()}
           </Pane>
-          <Pane label="Ansprechpartner" foot={foot("Kontakt speichern")}>
+          <Pane label="Ansprechpartner" foot={foot("Kontakt speichern")} footFixed>
             {form(contact)}
             {floating()}
           </Pane>
@@ -199,7 +221,7 @@ render(() => {
           <Pane label="Lieferanten" width={{ min: 320, default: 400 }}>
             {list()}
           </Pane>
-          <Pane detail label="Neuer Lieferant" back={{ label: "Lieferanten", href: "#" }} foot={foot()}>
+          <Pane detail label="Neuer Lieferant" back={{ label: "Lieferanten", href: "#" }} foot={foot()} footFixed>
             <Pane.Split>
               <Pane label="Ansprechpartner" foot={foot("Kontakt speichern")}>
                 {form(contact)}
@@ -216,7 +238,7 @@ render(() => {
         <Pane label="Lieferanten" foot={foot("Liste speichern")}>
           <Pane.Split>
             <Pane label="Lieferanten">{list()}</Pane>
-            <Pane detail phone="sheet" label="Neuer Lieferant" back={{ label: "Lieferanten", href: "#" }} foot={foot()}>
+            <Pane detail phone="sheet" label="Neuer Lieferant" back={{ label: "Lieferanten", href: "#" }} foot={foot()} footFixed>
               {form()}
               {floating()}
             </Pane>
@@ -226,12 +248,12 @@ render(() => {
     if (layout === "toggle")
       return (
         <Pane.Split>
-          <Pane label="Neuer Lieferant" width={{ min: 320, default: 400 }} foot={foot()}>
+          <Pane label="Neuer Lieferant" width={{ min: 320, default: 400 }} foot={foot()} footFixed>
             {form()}
             {floating()}
           </Pane>
           <Show when={detail()}>
-            <Pane detail label="Ansprechpartner" back={{ label: "Neuer Lieferant", href: "#" }} foot={foot("Kontakt speichern")}>
+            <Pane detail label="Ansprechpartner" back={{ label: "Neuer Lieferant", href: "#" }} foot={foot("Kontakt speichern")} footFixed>
               {form(contact)}
             </Pane>
           </Show>
@@ -243,7 +265,7 @@ render(() => {
           <Pane label="Lieferanten" width={{ min: 320, default: 400 }}>
             {list()}
           </Pane>
-          <Pane detail label="Neuer Lieferant" back={{ label: "Lieferanten", href: "#" }} foot={foot()}>
+          <Pane detail label="Neuer Lieferant" back={{ label: "Lieferanten", href: "#" }} foot={foot()} footFixed>
             {form()}
             {floating()}
           </Pane>
@@ -252,7 +274,7 @@ render(() => {
     if (layout === "hidden")
       return (
         <Pane.Split>
-          <Pane label="Neuer Lieferant" width={{ min: 320, default: 400 }} foot={foot()}>
+          <Pane label="Neuer Lieferant" width={{ min: 320, default: 400 }} foot={foot()} footFixed>
             {form()}
           </Pane>
           <Pane detail label="Holzhandel Brandt" back={{ label: "Neuer Lieferant", href: "#" }}>
@@ -266,7 +288,7 @@ render(() => {
     if (layout === "split")
       return (
         <Pane.Split>
-          <Pane label="Neuer Lieferant" foot={foot()}>
+          <Pane label="Neuer Lieferant" foot={foot()} footFixed>
             {form()}
             {floating()}
           </Pane>
@@ -274,7 +296,7 @@ render(() => {
         </Pane.Split>
       );
     return (
-      <Pane label="Neuer Lieferant" foot={foot()}>
+      <Pane label="Neuer Lieferant" foot={foot()} footFixed>
         {form()}
         {floating()}
       </Pane>

@@ -29,20 +29,31 @@ afterAll(async () => {
 
 const open = async (
   width: number,
-  flags: { short?: boolean; unsaved?: boolean; top?: boolean; layout?: FootLayout },
+  flags: { short?: boolean; unsaved?: boolean; top?: boolean; both?: boolean; layout?: FootLayout },
   run: (page: Page) => Promise<void>,
+  warnings: string[] = [],
 ) => {
   const phone = width < 768;
   const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: phone, hasTouch: phone });
   const page = await context.newPage();
   page.setDefaultTimeout(4000);
   const errors = pageErrors(page);
+  page.on("console", (message) => {
+    if (message.type() === "warning") warnings.push(message.text());
+  });
   try {
     await page.setContent(
       `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
     await page.evaluate(
-      (on) => Object.assign(window, { __footShort: on.short, __footUnsaved: on.unsaved, __footTop: on.top, __footLayout: on.layout }),
+      (on) =>
+        Object.assign(window, {
+          __footShort: on.short,
+          __footUnsaved: on.unsaved,
+          __footTop: on.top,
+          __footBoth: on.both,
+          __footLayout: on.layout,
+        }),
       flags,
     );
     await page.addScriptTag({ content: client });
@@ -301,7 +312,7 @@ test("on the phone a field that takes the focus near the end stands above the fo
   });
 });
 
-// ── Several feet: only the last that shows stands fixed (v2.css chooses it) ────────────────────────────────────────
+// ── Several feet: the marked one stands fixed while its pane shows (`footFixed`) ────────────────────────────────────────
 
 /** Every foot of the page in its order: its main button, whether it is the fixed one, whether it shows, and where it stands. */
 const feet = (page: Page) =>
@@ -381,7 +392,7 @@ test("on the phone a foot inside a list that gives way to an open detail is not 
   });
 });
 
-test("on the phone of two forms one under the other only the last foot is fixed, the first stays at its form's end", async () => {
+test("on the phone of two forms one under the other only the marked foot is fixed, the other stays at its form's end", async () => {
   await open(390, { layout: "two" }, async (page) => {
     const [first, last] = await feet(page);
     expect(first).toEqual(expect.objectContaining({ main: "Speichern", fixed: false, shown: true, position: "static" }));
@@ -419,11 +430,11 @@ test("on the phone a sheet with a foot over a page with one fixes the sheet's, a
   });
 });
 
-test("on the phone the fixed foot moves when a detail with a foot opens and closes, and when a pane is hidden", async () => {
+test("on the phone the fixed foot moves when a marked detail opens and closes, and goes with a hidden pane", async () => {
   await open(390, { layout: "toggle" }, async (page) => {
     const fixed = async () => (await feet(page)).filter((foot) => foot.fixed).map((foot) => foot.main);
     expect(await fixed()).toEqual(["Speichern"]);
-    // the detail is the phone's page: the form gives way, and the detail's foot stands fixed
+    // the detail is the phone's page: the marked form gives way, and the detail's marked foot stands fixed
     await page.evaluate(() => window.__foot.detail(true));
     await settled(page);
     expect(await fixed()).toEqual(["Kontakt speichern"]);
@@ -438,14 +449,11 @@ test("on the phone the fixed foot moves when a detail with a foot opens and clos
   });
   await open(390, { layout: "two" }, async (page) => {
     const fixed = async () => (await feet(page)).filter((foot) => foot.fixed).map((foot) => foot.main);
-    // the last pane hidden in place: the first form's foot stands fixed until it shows again
+    // the marked pane hidden in place: no foot stands fixed, and the floating main action is back
     await page.evaluate(() => document.querySelector('.k2-pane[aria-label="Ansprechpartner"]')!.toggleAttribute("hidden", true));
     await settled(page);
-    expect(await fixed()).toEqual(["Speichern"]);
-    // the room under the page moves to the first form's pane (the hidden pane's line before it stays, 1 px)
-    const first = await reach(page);
-    expect(first.gap).toBeGreaterThanOrEqual(24);
-    expect(first).toEqual(expect.objectContaining({ atEnd: true, onBottom: true }));
+    expect(await fixed()).toEqual([]);
+    expect(await stack(page)).toEqual({ fab: true, room: "", bar: "" });
     await page.evaluate(() => document.querySelector('.k2-pane[aria-label="Ansprechpartner"]')!.toggleAttribute("hidden", false));
     await settled(page);
     expect(await fixed()).toEqual(["Kontakt speichern"]);
@@ -487,7 +495,7 @@ test("the fixed foot follows the window from wide to phone and back", async () =
   });
 });
 
-test("on the phone the fixed foot follows two forms whose order turns round, with no pane coming or going", async () => {
+test("on the phone the marked foot stays fixed when the order of two forms turns round, with no pane coming or going", async () => {
   await open(390, { layout: "reorder" }, async (page) => {
     const fixed = async () => (await feet(page)).filter((foot) => foot.fixed).map((foot) => foot.main);
     expect(await fixed()).toEqual(["Kontakt speichern"]);
@@ -495,7 +503,7 @@ test("on the phone the fixed foot follows two forms whose order turns round, wit
     await page.evaluate(() => document.querySelector('.k2-pane[aria-label="Neuer Lieferant"]')!.setAttribute("data-test-kept", ""));
     await page.evaluate(() => window.__foot.reverse());
     await settled(page);
-    // the same panes in the other order: the form's foot is the last now
+    // the same panes in the other order: the marked foot stays the fixed one, first now
     expect(
       await page.evaluate(() =>
         [...document.querySelectorAll(".k2-split > .k2-pane")].map((pane) => [
@@ -507,8 +515,28 @@ test("on the phone the fixed foot follows two forms whose order turns round, wit
       ["Ansprechpartner", false],
       ["Neuer Lieferant", true],
     ]);
+    expect(await fixed()).toEqual(["Kontakt speichern"]);
+    // the other form's foot ends the page now: its buttons stand the 24 px and the 8 px of their own bar under them
+    // above the fixed foot
+    expect(await reach(page)).toEqual({ gap: 32, atEnd: true, onBottom: true });
+  });
+});
+
+// round 3: what a pane around the marked form does with its own foot changes nothing about which foot stands fixed
+test("on the phone an outer foot that comes and goes leaves the marked inner foot fixed", async () => {
+  await open(390, { layout: "outerToggle" }, async (page) => {
+    const fixed = async () => (await feet(page)).filter((foot) => foot.fixed).map((foot) => foot.main);
     expect(await fixed()).toEqual(["Speichern"]);
-    expect(await reach(page)).toEqual({ gap: 24, atEnd: true, onBottom: true });
+    await page.evaluate(() => window.__foot.detail(true));
+    await settled(page);
+    expect((await feet(page)).map((foot) => [foot.main, foot.fixed])).toEqual([
+      ["Speichern", true],
+      ["Liste speichern", false],
+    ]);
+    await page.evaluate(() => window.__foot.detail(false));
+    await settled(page);
+    expect(await fixed()).toEqual(["Speichern"]);
+    expect((await stack(page)).fab).toBe(false);
   });
 });
 
@@ -537,7 +565,7 @@ test("on the phone an UnsavedBar of a list that gives way adds nothing to the fi
       await page.evaluate(() =>
         [...document.querySelectorAll<HTMLElement>('[data-slot="foot"]')]
           .find((each) => getComputedStyle(each).position === "fixed")
-          ?.getAttribute("data-fixable"),
+          ?.getAttribute("data-foot-fixed"),
       ),
     ).toBe("");
     const foot = await place(page);
@@ -549,13 +577,13 @@ test("on the phone an UnsavedBar of a list that gives way adds nothing to the fi
   });
 });
 
-// The UnsavedBar of the foot's own pane stands on the foot while it shows: the foot says so (`data-fixable="unsaved"`),
+// The UnsavedBar of the foot's own pane stands on the foot while it shows: the foot says so (`data-foot-fixed="unsaved"`),
 // and the stack holds it. When it hides (nothing changed any more) or goes, the foot and the stack follow at once.
 test("on the phone the fixed foot follows the UnsavedBar of its own pane as it shows, hides and goes", async () => {
   await open(390, { unsaved: true }, async (page) => {
     await page.evaluate(() => window.__foot.toast());
     await page.locator(".k2-toast").waitFor();
-    /** The fixed foot's `data-fixable`, and what stands 8 px under the toast: the UnsavedBar or the foot. */
+    /** The fixed foot's `data-foot-fixed`, and what stands 8 px under the toast: the UnsavedBar or the foot. */
     const state = async () => {
       await settled(page);
       return page.evaluate(() => {
@@ -565,7 +593,7 @@ test("on the phone the fixed foot follows the UnsavedBar of its own pane as it s
           (each) => getComputedStyle(each).position === "fixed",
         )!;
         return {
-          mark: foot.getAttribute("data-fixable"),
+          mark: foot.getAttribute("data-foot-fixed"),
           bar: bar !== null,
           under: Math.round((bar ?? foot).getBoundingClientRect().top - toast),
         };
@@ -579,4 +607,34 @@ test("on the phone the fixed foot follows the UnsavedBar of its own pane as it s
     await page.evaluate(() => window.__foot.unsaved(false));
     expect(await state()).toEqual({ mark: "", bar: false, under: 8 });
   });
+});
+
+// The app marks at most one foot a page shows; development says so once per workspace when it shows two, never as an
+// error, and a marked list beside its marked detail is not two.
+test("in development a second marked foot that shows is one console warning, and a list with its detail none", async () => {
+  const twice: string[] = [];
+  await open(
+    390,
+    { layout: "two", both: true },
+    async (page) => {
+      // both stand fixed on the same place: the app's mistake, which the warning names
+      expect((await feet(page)).filter((foot) => foot.fixed)).toHaveLength(2);
+      await settled(page);
+    },
+    twice,
+  );
+  expect(twice.filter((text) => text.includes("footFixed"))).toHaveLength(1);
+  const listAndDetail: string[] = [];
+  await open(
+    390,
+    { layout: "toggle" },
+    async (page) => {
+      await page.evaluate(() => window.__foot.detail(true));
+      await settled(page);
+      await page.evaluate(() => window.__foot.detail(false));
+      await settled(page);
+    },
+    listAndDetail,
+  );
+  expect(listAndDetail.filter((text) => text.includes("footFixed"))).toEqual([]);
 });

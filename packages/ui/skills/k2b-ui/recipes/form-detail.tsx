@@ -81,6 +81,7 @@ export default function NewAppointment(props: Props) {
           detail
           label="Neuer Termin"
           back={{ label: "Termine", href: "#termine" }}
+          footFixed
           foot={
             <>
               <Button href="#termine">Abbrechen</Button>
