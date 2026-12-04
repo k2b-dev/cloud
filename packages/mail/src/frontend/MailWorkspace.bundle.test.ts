@@ -9,10 +9,8 @@ import { cloudLanguageBuild, islandBundleSize } from "../../../../scripts/fixtur
 // main ce156386d4: 313,211 B (de) and 309,111 B (en), 133 B under the budget; with a disabled `Button` that says why
 // (#5565: its focusable `aria-disabled`, description, hint and form stand-in, which the server's first render and
 // hydration need in the eager graph; its tip loads apart) 313,401 B and 309,253 B. The budget is the next KiB above the
-// larger value, without the 2 %: 307 KiB. On 04.12.2026 the page swap that keeps its search field (#5635) added 600 B
-// to the larger value, measured on main 9df43779bb: 313,023 B (de) and 308,825 B (en) before, 313,623 B and 309,728 B
-// with it (Bun 1.4.4). The budget grew by those 600 B, so the margin above the larger value stays.
-export const MAIL_WORKSPACE_EAGER_BROTLI_BUDGET = 307 * 1024 + 600;
+// larger value, without the 2 %: 307 KiB.
+export const MAIL_WORKSPACE_EAGER_BROTLI_BUDGET = 307 * 1024;
 
 const entry = resolve(import.meta.dir, "MailWorkspace.island.tsx");
 

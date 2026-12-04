@@ -11,7 +11,7 @@ import { Hono } from "hono";
 import type { Page } from "playwright";
 import { stubRailSnapshot } from "../../../../../tests/fixtures/rail-snapshot";
 import { buildIslands } from "../../../../ssr/src/build";
-import { browserName, launchBrowser, launchHookMs, pageErrors } from "../../../../ui/test/browser";
+import { launchBrowser, launchHookMs, pageErrors } from "../../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
 
 // The group list's head search on a running page: the real page with the real `Layout`, its islands and the shell's
@@ -185,6 +185,8 @@ const open = async (width: number): Promise<{ page: Page; errors: string[] }> =>
     reducedMotion: "reduce",
   });
   const errors = pageErrors(page);
+  // The browser's time zone is known, so the shell does not load the page a second time to render with it.
+  await page.context().addCookies([{ name: "cloud.timezone", value: "UTC", url: origin }]);
   await page.goto(`${origin}/app/accounts/groups`);
   await mounted(page);
   return { page, errors };
@@ -210,43 +212,38 @@ const focusSearch = async (page: Page, width: number) => {
   await page.waitForFunction((selector) => document.activeElement === document.querySelector(selector), FIELD);
 };
 
-// WebKit at 1280 px: the page stops answering about a second after it loads, once the shell's runtime island runs,
-// with or without this change (#5626)
 for (const width of [390, 1280])
-  test.skipIf(browserName === "webkit" && width === 1280)(
-    `${width} px: words typed while the searched list loads stay in the head's field, with caret and focus`,
-    async () => {
-      const { page, errors } = await open(width);
-      try {
-        await focusSearch(page, width);
-        await page.keyboard.type("ver");
-        gate = Promise.withResolvers<void>();
-        await page.keyboard.press("Enter");
-        await asked.promise;
-        // the person goes on typing, and puts the caret back before the last letters
-        await page.keyboard.type("trieb");
-        await page.evaluate((selector) => {
-          const input = document.querySelector<HTMLInputElement>(selector)!;
-          input.setSelectionRange(5, 5);
-          Object.assign(window, { departing: input });
-        }, FIELD);
-        gate.resolve();
-        gate = undefined;
-        await page.waitForFunction(() => {
-          const departing = (window as unknown as { departing: Element }).departing;
-          return !departing.isConnected && new URL(location.href).searchParams.get("q") === "ver";
-        });
-        // the list of "ver" arrived; the field keeps "vertrieb" with the caret where it was, and the focus
-        expect(await field(page)).toEqual({ value: "vertrieb", caret: [5, 5], focused: true, searched: "ver" });
-        expect(await page.evaluate(() => document.querySelector("main")?.textContent)).toContain("Versand");
-        // the field's island heard the words: a second Enter searches them
-        await page.keyboard.press("Enter");
-        await page.waitForFunction(() => new URL(location.href).searchParams.get("q") === "vertrieb");
-        await page.waitForFunction(() => !document.querySelector("main")?.textContent?.includes("Versand"));
-        expect(await field(page)).toMatchObject({ value: "vertrieb", focused: true, searched: "vertrieb" });
-        expect(errors).toEqual([]);
-      } finally {
-        await page.close();
-      }
-    },
-  );
+  test(`${width} px: words typed while the searched list loads stay in the head's field, with caret and focus`, async () => {
+    const { page, errors } = await open(width);
+    try {
+      await focusSearch(page, width);
+      await page.keyboard.type("ver");
+      gate = Promise.withResolvers<void>();
+      await page.keyboard.press("Enter");
+      await asked.promise;
+      // the person goes on typing, and puts the caret back before the last letters
+      await page.keyboard.type("trieb");
+      await page.evaluate((selector) => {
+        const input = document.querySelector<HTMLInputElement>(selector)!;
+        input.setSelectionRange(5, 5);
+        Object.assign(window, { departing: input });
+      }, FIELD);
+      gate.resolve();
+      gate = undefined;
+      await page.waitForFunction(() => {
+        const departing = (window as unknown as { departing: Element }).departing;
+        return !departing.isConnected && new URL(location.href).searchParams.get("q") === "ver";
+      });
+      // the list of "ver" arrived; the field keeps "vertrieb" with the caret where it was, and the focus
+      expect(await field(page)).toEqual({ value: "vertrieb", caret: [5, 5], focused: true, searched: "ver" });
+      expect(await page.evaluate(() => document.querySelector("main")?.textContent)).toContain("Versand");
+      // the field's island heard the words: a second Enter searches them
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => new URL(location.href).searchParams.get("q") === "vertrieb");
+      await page.waitForFunction(() => !document.querySelector("main")?.textContent?.includes("Versand"));
+      expect(await field(page)).toMatchObject({ value: "vertrieb", focused: true, searched: "vertrieb" });
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
