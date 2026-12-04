@@ -50,13 +50,15 @@ const focus = (page: Page) =>
     if (!(active instanceof HTMLElement) || active === document.body) return "body";
     if (active.matches('.k2-list, table, [data-k2-part="Empty"]'))
       return `${active.getAttribute("aria-label") ?? active.textContent?.trim()} (tabindex ${active.getAttribute("tabindex")})`;
-    const row = active.closest(".k2-row, tr");
+    const row = active.matches(".k2-virtual-item") ? active : active.closest(".k2-row, tr");
     const name = row?.querySelector(".k2-row-title, td:not([data-select])")?.textContent?.trim();
     // a symbol has no words; its name stands beside it
     const label = active.textContent?.trim() ? null : active.getAttribute("aria-labelledby");
     const control =
       active === row
-        ? "row"
+        ? active.matches(".k2-virtual-item")
+          ? "item"
+          : "row"
         : active.tagName === "A"
           ? "link"
           : active.matches(".k2-row-open")
@@ -76,8 +78,11 @@ const ringed = (page: Page) =>
   page.evaluate(() => {
     const active = document.activeElement;
     if (!(active instanceof HTMLElement)) return "none";
+    // a row draws an inset shadow (a table row on its cells); a window's item an outline inside its edge
     const painted = active.matches("tr") ? active.querySelector("td") : active;
-    return `${active.matches(":focus-visible")} ${painted ? getComputedStyle(painted).boxShadow.includes("inset") : false}`;
+    const style = painted ? getComputedStyle(painted) : undefined;
+    const inside = style ? style.boxShadow.includes("inset") || (style.outlineStyle === "solid" && style.outlineOffset === "-2px") : false;
+    return `${active.matches(":focus-visible")} ${inside}`;
   });
 const said = (page: Page, news: string) =>
   page.waitForFunction((text) => document.querySelector('[data-k2-news="polite"]')?.textContent === text, news, { timeout: 2000 });
@@ -251,6 +256,42 @@ test("rows that open nothing: with no deed of the same name left, the neighbour 
     expect(await focus(page)).toBe("Buche · row");
     await settled(page);
     expect(await ringed(page)).toBe("true true");
+  });
+});
+
+test("rows that open nothing in a window: the window's item, the list's stop for the keys, takes the focus, ringed", async () => {
+  await withPage("virtual-plain", async (page) => {
+    await deed(page, "Notizen", "Notiz 3").first().focus();
+    await page.keyboard.press("Enter");
+    expect(await focus(page)).toBe("Notiz 4 · item");
+    await settled(page);
+    expect(await ringed(page)).toBe("true true");
+    // in forced colours too
+    await page.emulateMedia({ forcedColors: "active" });
+    await settled(page);
+    expect(await ringed(page)).toBe("true true");
+  });
+});
+
+test("rows that open nothing: in forced colours the row that took the focus stands in a frame inside its edge", async () => {
+  /** The outline of the focused element, which forced colours keep where they drop a shadow. */
+  const framed = (page: Page) =>
+    page.evaluate(() => {
+      const active = document.activeElement;
+      return active ? `${getComputedStyle(active).outlineStyle} ${getComputedStyle(active).outlineOffset}` : "none";
+    });
+  await withPage("main", async (page) => {
+    await page.emulateMedia({ forcedColors: "active" });
+    await deed(page, "Notizen", "Eins").first().focus();
+    await page.keyboard.press("Enter");
+    expect(await focus(page)).toBe("Zwei · row");
+    await settled(page);
+    expect(await framed(page)).toBe("solid -2px");
+    await deed(page, "Hölzer", "Eiche", "Eiche entfernen").focus();
+    await page.keyboard.press("Enter");
+    expect(await focus(page)).toBe("Buche · row");
+    await settled(page);
+    expect(await framed(page)).toBe("solid -2px");
   });
 });
 

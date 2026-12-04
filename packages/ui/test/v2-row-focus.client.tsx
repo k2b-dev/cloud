@@ -9,6 +9,7 @@ declare global {
     __rowFocusScene?:
       | "main"
       | "virtual"
+      | "virtual-plain"
       | "table-virtual"
       | "phone-virtual"
       | "phone-paging"
@@ -46,6 +47,7 @@ const signals = {
   notes: createSignal(["Eins", "Zwei", "Drei"]),
   pieces: createSignal(["Eiche", "Buche", "Ahorn"]),
   media: createSignal(["Foto", "Video", "Ton"]),
+  jottings: createSignal(many("Notiz")),
   // the first of two pages; the second comes when the list reaches its end
   paged: createSignal(many("Artikel").slice(0, 60)),
 };
@@ -264,6 +266,16 @@ const scenes: Record<NonNullable<Window["__rowFocusScene"]>, () => JSX.Element> 
       rowKey={(row) => row}
       restoreKey="row-focus"
       row={(row) => <Row lines={[row()]} href={`#${row()}`} action={deed("virtual", row())} />}
+    />
+  ),
+  // rows that open nothing in a window, each with two deeds of one name
+  "virtual-plain": () => (
+    <VirtualList
+      label="Notizen"
+      items={rows("jottings")}
+      rowKey={(row) => row}
+      restoreKey="row-focus-plain"
+      row={(row) => <Row lines={[row()]} end={[button("jottings", row()), button("jottings", row())]} />}
     />
   ),
   "table-virtual": () => furniture("stock", { virtual: { restoreKey: "row-focus-table" } }),
