@@ -422,6 +422,54 @@ test("the edit ends when the focus leaves the field and its list: with allowCust
   });
 }, 20_000);
 
+test("Tab to Leeren stays in the edit; leaving the field goes back once; a press on Leeren during the edit reports only the empty text", async () => {
+  await withPage(1440, async (page) => {
+    const supplier = page.getByRole("combobox", { name: "Lieferant" });
+    const clear = page.locator("[data-k2-part='Combobox']").nth(1).getByRole("button", { name: "Leeren", includeHidden: true });
+    const focused = (locator: typeof supplier) => locator.evaluate((element) => element === document.activeElement);
+    await supplier.focus();
+    await supplier.fill("");
+    await supplier.pressSequentially("Hamburg");
+    await page.waitForFunction(() => window.__k2Loads!.includes("Hamburg"));
+    await page.getByRole("listbox").waitFor({ state: "visible" });
+    await changes(page);
+    // Tab closes the list and goes to "Leeren", part of the field: the edit goes on, the text stays
+    await page.keyboard.press("Tab");
+    await settled(page);
+    expect({ focus: await focused(clear), text: await supplier.inputValue(), changes: await changes(page) }).toEqual({
+      focus: true,
+      text: "Hamburg",
+      changes: [],
+    });
+    await page.keyboard.press("Shift+Tab");
+    await settled(page);
+    expect({ focus: await focused(supplier), text: await supplier.inputValue(), changes: await changes(page) }).toEqual({
+      focus: true,
+      text: "Hamburg",
+      changes: [],
+    });
+    // leaving the field and its list ends the edit: one way back
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+    await settled(page);
+    expect({ focus: await focused(supplier), text: await supplier.inputValue(), changes: await changes(page) }).toEqual({
+      focus: false,
+      text: "Spedition Kraus",
+      changes: ["Spedition Kraus|"],
+    });
+    // a press on "Leeren" during an edit empties the field once, with no way back before it
+    await supplier.focus();
+    await supplier.fill("");
+    await supplier.pressSequentially("Ham");
+    await page.waitForFunction(() => window.__k2Loads!.includes("Ham"));
+    await page.getByRole("listbox").waitFor({ state: "visible" });
+    await changes(page);
+    await clear.click();
+    await settled(page);
+    expect({ text: await supplier.inputValue(), changes: await changes(page) }).toEqual({ text: "", changes: ["|"] });
+  });
+}, 20_000);
+
 test("Enter with nothing marked keeps the typed text; ↓ opens a closed list on its first suggestion, ↑ on its last", async () => {
   await withPage(1440, async (page) => {
     const field = brand(page);

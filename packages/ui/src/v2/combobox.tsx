@@ -162,15 +162,11 @@ export const Combobox = (incoming: ComboboxProps) => {
         editing = true;
         props.onChange(next);
         found.search(next);
-        return;
       }
-      // a choice says itself through the value; Escape on an open list only closes it: the text stays and the edit goes
-      // on (a second Escape, on the closed list, goes back; see the keys below)
-      if (details.reason === "item-press" || details.reason === "escape-key") return;
-      // any other closing list (Enter, Tab, a press outside) ends the edit: it takes the typed text, unless only a
-      // suggestion counts. Only an edit: the way back sets the chosen suggestion, which core answers with its label
-      // here, and that must not take the text the edit had
-      if (editing) leave();
+      // Any other text core gives back is no end of an edit: a choice says itself through the value, Escape on an open
+      // list only closes it, and a list that closes on Tab or a press does so before the focus moves, also to "Leeren"
+      // inside the field. The edit ends on the keys (Enter, Escape on the closed list, below) and when the focus leaves
+      // the field and its list (`left`); the text stays the person's until then.
     },
     onValueChange: (value: string | null, details?: { reason: string }) => {
       // only a press or Enter on a suggestion takes it; a closing list, Tab or Escape never does
