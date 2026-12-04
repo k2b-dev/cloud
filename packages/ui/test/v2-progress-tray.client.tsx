@@ -16,7 +16,7 @@ import {
 /** Hands the page's toast to the test. */
 const ToastHook = () => {
   const toast = useToast();
-  window.__tray.toast = () => toast("Ordner angelegt");
+  window.__tray.toast = (text = "Ordner angelegt") => toast(text);
   return null;
 };
 
@@ -35,8 +35,8 @@ declare global {
       unsaved: (on: boolean) => void;
       /** A second tray of the workspace, hidden: it takes no room, and takes none from the first. */
       other: (on: boolean) => void;
-      /** Shows a toast, as a page does after a deed. */
-      toast: () => void;
+      /** Shows a toast, as a page does after a deed; "Ordner angelegt" by default. */
+      toast: (text?: string) => void;
       many: (on: boolean) => void;
       retried: string[];
       cancelled: number;

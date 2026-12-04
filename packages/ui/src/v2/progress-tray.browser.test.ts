@@ -160,14 +160,16 @@ test("390: the floating layers stand on one stack: the UnsavedBar, the action, t
 });
 
 /** The visible part of the window as a phone's keyboard of `covered` px leaves it, before the tray comes. */
-const keyboard = (height: number, covered: number) => (page: Page) =>
-  page.evaluate(
-    ([height, covered]) => {
-      const visible = Object.assign(new EventTarget(), { height: height - covered, offsetTop: 0, width: 390, offsetLeft: 0, scale: 1 });
-      Object.defineProperty(window, "visualViewport", { value: visible, configurable: true });
-    },
-    [height, covered] as const,
-  );
+const keyboard =
+  (height: number, covered: number, width = 390) =>
+  (page: Page) =>
+    page.evaluate(
+      ([height, covered, width]) => {
+        const visible = Object.assign(new EventTarget(), { height: height - covered, offsetTop: 0, width, offsetLeft: 0, scale: 1 });
+        Object.defineProperty(window, "visualViewport", { value: visible, configurable: true });
+      },
+      [height, covered, width] as const,
+    );
 
 test("390 × 667: with the keyboard open, the UnsavedBar, the action and many files, the tray's head and a toast stay in sight", async () => {
   await withPage(
@@ -188,6 +190,60 @@ test("390 × 667: with the keyboard open, the UnsavedBar, the action and many fi
       expect(head.top).toBeGreaterThanOrEqual(pane.top);
       expect(toast.bottom).toBeLessThanOrEqual(tray.top - 8);
       expect(toast.top).toBeGreaterThanOrEqual(0);
+    },
+    "?unsaved&many",
+    keyboard(667, 300),
+    667,
+  );
+});
+
+test("320 × 480: with the keyboard open and the stack under it, the tray's head stays whole and the list gives way", async () => {
+  await withPage(
+    320,
+    async (page) => {
+      await page.evaluate(() => window.__tray.toast());
+      await page.locator(".k2-toast").waitFor();
+      await page.locator(".k2-toasts").evaluate((region: HTMLElement) => region.style.setProperty("--keyboard-inset", "300px"));
+      await settled(page);
+      await shoot(page, "tray-small-keyboard");
+      const head = await box(page, ".k2-tray-head");
+      const tray = await box(page, ".k2-tray");
+      const toast = await box(page, ".k2-toast");
+      // the head with its controls stands whole above the keyboard, within the window
+      expect(head.bottom - head.top).toBe(56);
+      expect(head.top).toBeGreaterThanOrEqual(tray.top);
+      expect(head.top).toBeGreaterThanOrEqual(0);
+      expect(tray.bottom).toBeLessThanOrEqual(480 - 300 - 16);
+      await page.locator(".k2-tray-head > .k2-btn").first().waitFor({ state: "visible" });
+      // the toast within the window, above the tray
+      expect(toast.top).toBeGreaterThanOrEqual(0);
+      expect(toast.bottom).toBeLessThanOrEqual(tray.top - 8);
+    },
+    "?unsaved&many",
+    keyboard(480, 300, 320),
+    480,
+  );
+});
+
+test("390 × 667: a toast of three lines over a full tray stays within the window, above the tray", async () => {
+  await withPage(
+    390,
+    async (page) => {
+      await page.evaluate(() =>
+        window.__tray.toast(
+          "Die Freigabe „Fotos Baustelle Küche Lindqvist“ wurde an Petra Lindqvist, Felix Thal und Jonas Kern gesendet und läuft am 05.12. ab",
+        ),
+      );
+      await page.locator(".k2-toast").waitFor();
+      await page.locator(".k2-toasts").evaluate((region: HTMLElement) => region.style.setProperty("--keyboard-inset", "300px"));
+      await settled(page);
+      await shoot(page, "tray-toast-lines");
+      const tray = await box(page, ".k2-tray");
+      const toast = await box(page, ".k2-toast");
+      expect(toast.bottom - toast.top).toBeGreaterThan(60);
+      expect(toast.top).toBeGreaterThanOrEqual(0);
+      expect(toast.bottom).toBeLessThanOrEqual(tray.top - 8);
+      expect((await box(page, ".k2-tray-head")).top).toBeGreaterThanOrEqual(0);
     },
     "?unsaved&many",
     keyboard(667, 300),

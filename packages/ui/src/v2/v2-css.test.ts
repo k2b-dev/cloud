@@ -159,9 +159,11 @@ test("the namespace guard catches a tag beside a primitive and a tag after a pse
 // the ui-sdk core writes the colour of a colour picker and the gradients of its surface and slider on their parts, and
 // the share of a star a rating covers (`--rating-fill`, 0 to 1) on each star
 // the head's fold writes the least of a quiet toolbar in its row on the bar (`--k2-quiet-least`, bar-fold.ts)
-// a ProgressTray writes its height on its workspace (`--k2-stack-tray`), so a toast stands above it on the phone
+// a ProgressTray writes its height on its workspace (`--k2-stack-tray`), so a toast stands above it on the phone; a
+// toast region writes its height on the page's root (`--k2-stack-toasts`), so the tray leaves it room above itself
 const foreignVariables = new Set([
   "--k2-stack-tray",
+  "--k2-stack-toasts",
   "--anchor-width",
   "--available-height",
   "--keyboard-inset",

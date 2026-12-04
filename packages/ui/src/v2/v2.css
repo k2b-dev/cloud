@@ -10859,17 +10859,30 @@
 @media not all and (min-width: 768px) {
   /* across the pane, 12 px from its edges, on the stack of the floating layers (the bar, the floating main action; see
      `--k2-stack-bar`), so it stands above both, never on one; and above an open on-screen keyboard (`--keyboard-inset`,
-     which the tray writes from the visible part of the window). Its height is what the pane leaves above that stack,
-     less 72 px for a toast above it (8 + 48 + 16 px), so its head and the toast stay in sight however high the stack */
+     which the tray writes from the visible part of the window). The keyboard covers the bar and the action, so the
+     stack under the tray is the higher of the two, not their sum. Its height is what the pane leaves above that stack,
+     less the room of the toasts above it (their height, which their region writes as `--k2-stack-toasts`, and 8 + 16
+     px around them; 72 px at least, for one toast that comes), so the toasts stay in sight. However little is left,
+     its head and line (56 + 3 px) stay whole: the list gives way first, then the foot, and then the head alone may
+     cover the pane above it. */
   .k2-ui .k2-tray {
     --k2-tray-bottom: calc(
-      16px + var(--k2-stack-bar, 0px) + var(--k2-stack-fab, 0px) + env(safe-area-inset-bottom, 0px) + var(--keyboard-inset, 0px)
+      16px +
+        max(var(--k2-stack-bar, 0px) + var(--k2-stack-fab, 0px) + env(safe-area-inset-bottom, 0px), var(--keyboard-inset, 0px))
     );
     left: 12px;
     right: 12px;
     width: auto;
     bottom: var(--k2-tray-bottom);
-    max-height: min(360px, calc(100% - var(--k2-tray-bottom) - 72px));
+    max-height: max(
+      56px + 3px,
+      min(360px, calc(100% - var(--k2-tray-bottom) - max(72px, var(--k2-stack-toasts, 0px) + 24px)))
+    );
+  }
+  .k2-ui .k2-tray-foot {
+    flex: 0 0.001 40px;
+    min-height: 0;
+    overflow: hidden;
   }
 }
 
@@ -11641,10 +11654,18 @@
     height: 80px;
   }
   /* a toast stands on the stack of the floating layers (above, and a ProgressTray, which writes its height as
-     `--k2-stack-tray`), never on one of them, and at least where the floating
-     main action leaves room (16 + 48 + 8 px): a sheet's foot and the deeds at the bottom of a page stay free */
+     `--k2-stack-tray`), never on one of them, and at least where the floating main action leaves room (16 + 48 + 8
+     px): a sheet's foot and the deeds at the bottom of a page stay free. An open keyboard covers the bar and the
+     action, so only what of them stands above it counts. However high the stack, the toasts stay within the window,
+     8 px below its top (their height is `--k2-stack-toasts`), and may then cover the tray. */
   .k2-ui .k2-toasts {
-    --k2-toasts-bottom: max(72px, calc(16px + var(--k2-stack-bar, 0px) + var(--k2-stack-fab, 0px) + var(--k2-stack-tray, 0px)));
+    --k2-toasts-bottom: min(
+      max(
+        72px,
+        calc(16px + max(0px, var(--k2-stack-bar, 0px) + var(--k2-stack-fab, 0px) - var(--keyboard-inset, 0px)) + var(--k2-stack-tray, 0px))
+      ),
+      calc(100dvh - var(--keyboard-inset, 0px) - env(safe-area-inset-bottom, 0px) - var(--k2-stack-toasts, 0px) - 8px)
+    );
   }
   .k2-ui .k2-notice {
     grid-template-columns: 16px minmax(0, 1fr);

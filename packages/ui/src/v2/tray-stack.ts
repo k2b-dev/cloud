@@ -1,7 +1,8 @@
 /**
  * The place of a `ProgressTray` on the phone: on the floating stack of its workspace (v2.css, `--k2-stack-bar`) and
- * above an open on-screen keyboard. The tray Solid renders places itself when it mounts; a tray in the server's markup
- * of a Workspace outside an island is placed by `attachWorkspaces`.
+ * above an open on-screen keyboard, with room for the toasts above it. The tray Solid renders places itself when it
+ * mounts; a tray in the server's markup of a Workspace outside an island is placed by `attachWorkspaces`. A toast
+ * region measures itself when it mounts.
  */
 
 /**
@@ -11,20 +12,49 @@
  * another island renders.
  */
 const trays = Symbol.for("k2b.ui.v2.trayStack");
+const toasts = Symbol.for("k2b.ui.v2.toastStack");
 const placed = Symbol.for("k2b.ui.v2.trayPlaced");
 
-const stackOf = (workspace: HTMLElement): Map<Element, number> => {
-  const found: unknown = Reflect.get(workspace, trays);
+/** The heights of the layers of one kind an element owns, kept on the element under `key`. */
+const stackOf = (owner: HTMLElement, key: symbol): Map<Element, number> => {
+  const found: unknown = Reflect.get(owner, key);
   if (found instanceof Map) return found;
   const made = new Map<Element, number>();
-  Reflect.set(workspace, trays, made);
+  Reflect.set(owner, key, made);
   return made;
 };
 
-const write = (workspace: HTMLElement, stack: Map<Element, number>) => {
+/** Writes the highest of them, and `gap` above it, as `property` on their owner; none while all are 0. */
+const write = (owner: HTMLElement, stack: Map<Element, number>, property: string, gap: number) => {
   const height = Math.max(0, ...stack.values());
-  if (height > 0) workspace.style.setProperty("--k2-stack-tray", `${Math.ceil(height) + 8}px`);
-  else workspace.style.removeProperty("--k2-stack-tray");
+  if (height > 0) owner.style.setProperty(property, `${Math.ceil(height) + gap}px`);
+  else owner.style.removeProperty(property);
+};
+
+/** Measures `layer` into its owner's stack of `key` until the returned function takes it back. */
+const measure = (layer: HTMLElement, owner: HTMLElement, key: symbol, property: string, gap: number): (() => void) => {
+  const stack = stackOf(owner, key);
+  const observer = new ResizeObserver(() => {
+    stack.set(layer, layer.getBoundingClientRect().height);
+    write(owner, stack, property, gap);
+  });
+  observer.observe(layer);
+  return () => {
+    observer.disconnect();
+    stack.delete(layer);
+    write(owner, stack, property, gap);
+  };
+};
+
+/**
+ * Measures a toast region (`useToast`): its toasts' height, the highest of the page's regions, stands on the page's
+ * root as `--k2-stack-toasts`. The phone's tray leaves that room above it, and the toasts never stand higher than the
+ * window lets them (v2.css). Returns what takes the region back.
+ */
+export const measureToasts = (region: HTMLElement): (() => void) => {
+  const root = region.ownerDocument.documentElement;
+  if (typeof ResizeObserver === "undefined") return () => {};
+  return measure(region, root, toasts, "--k2-stack-toasts", 0);
 };
 
 /** Places one tray; returns what takes it back. A tray placed already stays as it is. */
@@ -34,19 +64,7 @@ export const placeTray = (tray: HTMLElement): (() => void) => {
   const stops: (() => void)[] = [() => Reflect.deleteProperty(tray, placed)];
   // what stands on it, a toast, stands above its height: the workspace's room of its trays
   const workspace = tray.closest<HTMLElement>(".k2-ws");
-  if (workspace && typeof ResizeObserver !== "undefined") {
-    const stack = stackOf(workspace);
-    const measure = new ResizeObserver(() => {
-      stack.set(tray, tray.getBoundingClientRect().height);
-      write(workspace, stack);
-    });
-    measure.observe(tray);
-    stops.push(() => {
-      measure.disconnect();
-      stack.delete(tray);
-      write(workspace, stack);
-    });
-  }
+  if (workspace && typeof ResizeObserver !== "undefined") stops.push(measure(tray, workspace, trays, "--k2-stack-tray", 8));
   // An on-screen keyboard shrinks only the visible part of the window: the tray stands above it (`--keyboard-inset`,
   // the height it covers, as the behaviour layer writes it on a popup), so the work stays in sight while a field is
   // typed in.
