@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { timed } from "@k2b/stdlib/solid";
 import { announce, useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, createUniqueId, on, onCleanup, onMount } from "solid-js";
@@ -490,7 +491,7 @@ export function createResourceSearch(props: CloudResourceSearchProps, options: R
     } else props.onOpenInNewTab?.(item);
   };
   const handleKeyDown = (event: KeyboardEvent) => {
-    if (event.isComposing) return;
+    if (isComposingKey(event)) return;
     if (event.key === "Escape") {
       if (mobileDetails()) {
         event.preventDefault();

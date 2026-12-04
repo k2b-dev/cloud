@@ -28,6 +28,19 @@ const controlMessages = i18n.define({
       hue: "Hue",
       colorCode: "Colour code",
       color: ({ value }: { value: string }) => `Colour ${value}`,
+      /** A colour of the named data palette (palette.ts). */
+      dataColor: ({ color }: { color: string }) =>
+        ({
+          blue: "Blue",
+          emerald: "Emerald",
+          violet: "Violet",
+          orange: "Orange",
+          red: "Red",
+          amber: "Amber",
+          zinc: "Grey",
+          cyan: "Cyan",
+          rose: "Rose",
+        })[color] ?? color,
       hueValue: ({ degrees }: { degrees: number }) => `${degrees} degrees`,
       areaValue: ({ saturation, brightness }: { saturation: number; brightness: number }) =>
         `Saturation ${saturation} %, brightness ${brightness} %`,
@@ -58,6 +71,18 @@ const controlMessages = i18n.define({
       hue: "Farbton",
       colorCode: "Farbcode",
       color: ({ value }: { value: string }) => `Farbe ${value}`,
+      dataColor: ({ color }: { color: string }) =>
+        ({
+          blue: "Blau",
+          emerald: "Smaragd",
+          violet: "Violett",
+          orange: "Orange",
+          red: "Rot",
+          amber: "Bernstein",
+          zinc: "Grau",
+          cyan: "Cyan",
+          rose: "Rosa",
+        })[color] ?? color,
       hueValue: ({ degrees }: { degrees: number }) => `${degrees} Grad`,
       areaValue: ({ saturation, brightness }: { saturation: number; brightness: number }) =>
         `Sättigung ${saturation} %, Helligkeit ${brightness} %`,

@@ -915,11 +915,13 @@ export default function RecordScreen(props: RecordScreenProps) {
       />
     );
     return (
-      <dd data-gv-field={cell.field.name}>
+      <dd class="gv-refv" data-fixed={fixed() ? "" : undefined} data-gv-field={cell.field.name}>
         <Show when={current()}>
           {(name) => (
             <>
-              <Avatar name={name()} decorative />
+              <span class="gv-refv-face">
+                <Avatar name={name()} decorative />
+              </span>
               <span class="gv-ref">{name()}</span>
             </>
           )}
@@ -933,15 +935,17 @@ export default function RecordScreen(props: RecordScreenProps) {
               </Popover>
             }
           >
-            <Popover
-              variant="ghost"
-              label={t().changeReference({ field: labelOf(cell.field) })}
-              icon="pencil"
-              title={labelOf(cell.field)}
-              open={open()}
-              onOpenChange={setOpen}
-              content={search()}
-            />
+            <span class="gv-refv-edit">
+              <Popover
+                variant="ghost"
+                label={t().changeReference({ field: labelOf(cell.field) })}
+                icon="pencil"
+                title={labelOf(cell.field)}
+                open={open()}
+                onOpenChange={setOpen}
+                content={search()}
+              />
+            </span>
           </Show>
         </Show>
         <Show when={fixed() && !current()}>

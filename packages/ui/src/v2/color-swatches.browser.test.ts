@@ -252,7 +252,8 @@ test("`none` the picker keeps itself: a form's reset brings back none, or the co
     await settled(page);
     expect(await sent()).toEqual({ schatten: [""], linie: ["#dc2626"] });
     expect(await selected("Schatten")).toBe("Keine Farbe");
-    expect(await selected("Linie")).toBe("Farbe #dc2626");
+    // a tone of the data palette is named by its colour
+    expect(await selected("Linie")).toBe("Rot");
   });
 }, 20_000);
 

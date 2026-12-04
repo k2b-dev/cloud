@@ -279,7 +279,8 @@ describe("Konfiguration › Felder", () => {
       expect(await panel.locator(".k2-pop-body > *").filter({ visible: true }).count()).toBe(1);
       expect(await active()).toBe("Keine Farbe");
       await tab.keyboard.press("ArrowRight");
-      expect(await active()).toBe("Farbe #2563eb");
+      // the palette's tones are named by their colour
+      expect(await active()).toBe("Blau");
       await tab.keyboard.press("Enter");
       await swatches("Karte").waitFor({ state: "hidden" });
       expect(await active()).toBe("Farbe von Karte");
@@ -317,7 +318,7 @@ describe("Konfiguration › Felder", () => {
       await button("Karte").focus();
       await tab.keyboard.press("Enter");
       await swatches("Karte").waitFor();
-      expect(await active()).toBe("Farbe #2563eb");
+      expect(await active()).toBe("Blau");
       expect(await none("Karte").getAttribute("aria-selected")).toBe("false");
       await tab.keyboard.press("Home");
       expect(await active()).toBe("Keine Farbe");
