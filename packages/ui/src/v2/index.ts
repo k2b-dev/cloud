@@ -216,6 +216,8 @@ export {
 } from "./marks";
 // Overlays: a menu, a popover (panel or tip) and toasts; their behaviour comes from the behaviour layer.
 export {
+  type HostedMenu,
+  hostedMenus,
   Menu,
   type MenuChoiceItem,
   type MenuChoiceSection,

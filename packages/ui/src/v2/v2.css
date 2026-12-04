@@ -12397,12 +12397,6 @@
   .k2-ui :is([data-slot="head"] > .k2-bar, .k2-bar[data-status-row]) > .k2-bar-end > [data-floats] {
     display: none;
   }
-  /* A host that repeats the page's menu "…" in a bar of its own (the Cloud shell's phone bar) marks the v2 scope with
-     `data-k2-host-menu`: the head's "…" (`Menu hosted`) then leaves the head, so its start keeps the room for its
-     views. Without that mark it stays. */
-  .k2-ui[data-k2-host-menu] [data-slot="head"] > .k2-bar > .k2-bar-end > [data-hosted] {
-    display: none;
-  }
   /* The search leaves the head only where the host's bar shows: under 48rem (Cloud's phone bar, `global.css`). With
      a smaller browser font 48rem is narrower than 768px; between the two the head keeps its search. */
   @media not all and (min-width: 48rem) {
@@ -12841,6 +12835,17 @@
   }
   .k2-ui .k2-facts[data-inline] > .k2-fact-pair > :is(dt, dd) {
     padding: 6px 0;
+  }
+}
+/* A host that repeats the page's menu "…" in a bar of its own (the Cloud shell's phone bar) marks the v2 scope with
+   `data-k2-host-menu`: the head's "…" (`Menu hosted`) then leaves the head, so its start keeps the room for its views.
+   Without that mark it stays, wherever it stands: at the end of a head `Bar`, among a `RecordHead`'s actions and in its
+   line, or in a head an app draws itself (a base's canvas head in Grids). It goes
+   exactly where the host's bar shows: under 48rem, the host's own breakpoint (Cloud's `global.css`), which follows the
+   browser's font size; at another width than the bar's, the page would show the "…" twice or not at all. */
+@media not all and (min-width: 48rem) {
+  .k2-ui[data-k2-host-menu] [data-hosted] {
+    display: none;
   }
 }
 /* On the phone a row that leads with a thing's mark is 56 px with a mark of 40 (the mockup's phone lists of files and

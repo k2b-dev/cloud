@@ -26,12 +26,13 @@ export type GridsV2FrameProps = {
   primary?: Action;
   /** The head across the main column, for a page whose head is a `Bar` of its own. */
   head?: JSX.Element;
-  live?: BaseLive;
   /**
-   * The page's menu "…" in the phone bar, for what its head lets go on the phone (such as the kind of a view and the
-   * table's settings); a wide screen keeps those in the head.
+   * The page's "…" in the phone bar, beside its search, for what its head lets go on the phone. A page whose head has
+   * a `Menu hosted` gives its label and entries: the bar's "…" opens that very menu, and the head lets it go. A page
+   * without one gives what the head keeps only on a wide screen (such as the kind of a view); the bar's "…" lists it.
    */
   menu?: { label: string; items: readonly MenuEntry[] };
+  live?: BaseLive;
   children: JSX.Element;
 };
 
