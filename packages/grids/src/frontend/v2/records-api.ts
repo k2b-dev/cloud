@@ -4,6 +4,7 @@ import { z } from "zod";
 import type v2RecordsApi from "../../api/v2-records";
 import type { Row } from "../../engine/base";
 import type { PageQuery } from "../../engine/page";
+import type { V2RecordChanges } from "../../v2/record-views";
 import type { V2RecordPage } from "../../v2/records";
 import { fileHref } from "./file-href";
 
@@ -64,6 +65,23 @@ export const recordsApi = {
     return (await response.json()).record;
   },
   /** The number the next finalised record of the table takes, without taking it. */
+  /** A page of a record's writes as summaries, newest first; `before` is the cursor of the page shown last. */
+  changes: async (
+    base: string,
+    table: string,
+    record: string,
+    page: { before?: number; limit: number; signal?: AbortSignal },
+  ): Promise<V2RecordChanges> => {
+    const response = await client(base, table)[":record"].changes.$get(
+      {
+        param: { id: base, table, record },
+        query: { limit: String(page.limit), ...(page.before === undefined ? {} : { before: String(page.before) }) },
+      },
+      { init: { signal: page.signal } },
+    );
+    if (!response.ok) return failed(response);
+    return response.json();
+  },
   nextNumber: async (base: string, table: string): Promise<string> => {
     const response = await client(base, table)["next-number"].$get({ param: { id: base, table } });
     if (!response.ok) return failed(response);

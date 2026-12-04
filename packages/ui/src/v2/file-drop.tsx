@@ -42,6 +42,80 @@ const watchDragEnd = (end: () => void) => {
   };
 };
 
+/** The path from the drop, as the device's folder dialog gives it (`webkitRelativePath` is read-only on a File). */
+const placed = (file: File, path: string) => {
+  Object.defineProperty(file, "webkitRelativePath", { value: path, configurable: true });
+  return file;
+};
+
+/**
+ * How long one read of a dropped entry may take (a folder's next names, a file's handle). A browser answers either at
+ * once for a local entry; a slow network share still answers within this, and the drop shows nothing until it is read,
+ * so a person waiting longer takes it as stuck. An entry that has not answered by then counts as unreadable, and its
+ * late answer is ignored.
+ */
+const ENTRY_READ_MS = 10_000;
+
+/** One callback read of an entry: its answer, or null when it failed or did not answer within ENTRY_READ_MS. */
+const readEntry = <T,>(start: (ok: (value: T) => void, failed: () => void) => void) =>
+  new Promise<T | null>((resolve) => {
+    // the first of answer, failure and deadline settles it; whatever comes after is ignored
+    const deadline = setTimeout(() => resolve(null), ENTRY_READ_MS);
+    const settle = (value: T | null) => {
+      clearTimeout(deadline);
+      resolve(value);
+    };
+    try {
+      start(settle, () => settle(null));
+    } catch {
+      settle(null);
+    }
+  });
+
+/**
+ * Reads what a drop holds, down every folder, at most `max` entries (files and folders): the files with their paths
+ * from the drop, every folder, and the entries that could not be read (also one that did not answer in time). "too
+ * many" when the drop holds more than `max`; "gone" when the target left the page meanwhile (`alive`), so nothing is
+ * handed over late. WebKit refuses to read a dropped file whose name starts with a dot; that one is unreadable too.
+ */
+const readDrop = async (entries: readonly FileSystemEntry[], max: number, alive: () => boolean) => {
+  const files: File[] = [];
+  const folders: string[] = [];
+  const unreadable: string[] = [];
+  let seen = 0;
+  const visit = async (entry: FileSystemEntry, path: string): Promise<"ok" | "too many" | "gone"> => {
+    if (!alive()) return "gone";
+    if (++seen > max) return "too many";
+    if (entry.isDirectory) {
+      folders.push(path);
+      const reader = (entry as FileSystemDirectoryEntry).createReader();
+      for (;;) {
+        const batch = await readEntry<FileSystemEntry[]>((ok, failed) => reader.readEntries(ok, failed));
+        if (!alive()) return "gone";
+        if (batch === null) {
+          unreadable.push(path);
+          return "ok";
+        }
+        if (!batch.length) return "ok";
+        for (const child of batch) {
+          const done = await visit(child, `${path}/${child.name}`);
+          if (done !== "ok") return done;
+        }
+      }
+    }
+    const file = await readEntry<File>((ok, failed) => (entry as FileSystemFileEntry).file(ok, failed));
+    if (!alive()) return "gone";
+    if (file) files.push(path.includes("/") ? placed(file, path) : file);
+    else unreadable.push(path);
+    return "ok";
+  };
+  for (const entry of entries) {
+    const done = await visit(entry, entry.name);
+    if (done !== "ok") return done;
+  }
+  return { files, folders, unreadable };
+};
+
 /** Whether `file` is of a kind `accept` names, as an input's `accept`: ".pdf", "image/*", "application/pdf". */
 const accepts = (file: File, accept: string | undefined) => {
   if (!accept?.trim()) return true;
@@ -185,18 +259,36 @@ export const FileDrop = (incoming: FileDropProps) => {
   );
 };
 
+/** What a drop of folders brought besides its files (`FileDropTarget folders`). */
+export type DroppedFolders = {
+  /** Every folder the drop held, by its path from the drop ("Fotos", "Fotos/Vorher"), the empty ones too. */
+  folders: string[];
+  /** Entries the browser could not read, by their path, such as a system folder on a volume's root. */
+  unreadable: string[];
+};
+
 export type FileDropTargetProps = {
   /** What a drop does, such as "Zum Einfügen an der Cursorstelle loslassen": it shows while files are dragged in. */
   label: string;
-  /** Called with the dropped files that pass `accept`. */
-  onFiles: (files: File[]) => void;
+  /**
+   * Called with the dropped files that pass `accept`. With `folders`, a dropped folder's files come as a folder picked
+   * with the device's dialog gives them: each with its path from the drop in `webkitRelativePath` ("Fotos/Vorher/1.jpg"),
+   * and `dropped` says which folders the drop held and what could not be read.
+   */
+  onFiles: (files: File[], dropped?: DroppedFolders) => void;
+  /**
+   * Take whole folders: their files, read down every level, and their folders. `maxEntries` bounds the reading (files
+   * and folders together), from the app's own budget, such as what one upload may hold; a drop with more takes nothing
+   * and calls `onTooMany`. Without `folders` a dropped folder brings nothing, as before.
+   */
+  folders?: { maxEntries: number; onTooMany?: () => void };
   /** Called with the dropped files `accept` ruled out, also when it took some of the others. */
   onReject?: (files: File[]) => void;
   accept?: string;
   disabled?: boolean;
 };
 
-type Target = { zone: HTMLElement; active: () => boolean; take: (files: File[]) => void };
+type Target = { zone: HTMLElement; active: () => boolean; take: (files: File[], dropped?: DroppedFolders) => void };
 /** The page's targets that are in place, so a drop goes to one of them: the innermost that may take it. */
 const targets = new Set<Target>();
 /** Which target a drop went to, decided once per drop (every target listens to it): none when a FileDrop took it. */
@@ -250,13 +342,15 @@ export const FileDropTarget = (incoming: FileDropTargetProps) => {
   };
   onMount(() => {
     const own = zone!;
+    // false once the target leaves the page: a folder drop still being read then hands nothing over
+    let alive = true;
     const entry: Target = {
       zone: own,
       active,
-      take: (files: File[]) => {
+      take: (files: File[], dropped?: DroppedFolders) => {
         const taken = files.filter((file) => accepts(file, props.accept));
         const rejected = files.filter((file) => !taken.includes(file));
-        if (taken.length) props.onFiles(taken);
+        if (taken.length || dropped?.folders.length || dropped?.unreadable.length) props.onFiles(taken, dropped);
         if (rejected.length) props.onReject?.(rejected);
       },
     };
@@ -271,7 +365,22 @@ export const FileDropTarget = (incoming: FileDropTargetProps) => {
       const to = decide(event);
       // this page takes files: never let the browser open one and leave it
       event.preventDefault();
-      if (to === entry) entry.take([...(event.dataTransfer?.files ?? [])]);
+      if (to !== entry) return;
+      const folders = props.folders;
+      // the entries are only there while the drop is handled: taken now, read after
+      const entries = folders
+        ? [...(event.dataTransfer?.items ?? [])].flatMap((item) => {
+            const found = item.kind === "file" ? item.webkitGetAsEntry?.() : null;
+            return found ? [found] : [];
+          })
+        : [];
+      if (!folders || !entries.some((found) => found.isDirectory)) return entry.take([...(event.dataTransfer?.files ?? [])]);
+      void readDrop(entries, folders.maxEntries, () => alive).then((read) => {
+        // a target that left the page while the drop was read hands nothing over
+        if (read === "gone" || !alive) return;
+        if (read === "too many") return folders.onTooMany?.();
+        entry.take(read.files, { folders: read.folders, unreadable: read.unreadable });
+      });
     };
     const over = (event: DragEvent) => {
       if (carriesFiles(event)) event.preventDefault();
@@ -281,6 +390,7 @@ export const FileDropTarget = (incoming: FileDropTargetProps) => {
     document.addEventListener("drop", drop);
     const ends = watchDragEnd(() => setDragging(false));
     onCleanup(() => {
+      alive = false;
       targets.delete(entry);
       document.removeEventListener("dragenter", enter);
       document.removeEventListener("dragover", over);
