@@ -1,0 +1,32 @@
+/* Illustrations of Files on v2 (EmptyFolderArt): drawn at 4:3, coloured from the tokens, light and dark alike.
+   Meant to move into a shared set of illustrations of @k2b/ui together with their component. */
+.fz-art {
+  display: block;
+  width: 132px;
+  height: auto;
+  aspect-ratio: 4 / 3;
+}
+.fz-art-back {
+  fill: color-mix(in srgb, var(--k2-blue) 18%, var(--k2-surface));
+}
+.fz-art-front {
+  fill: color-mix(in srgb, var(--k2-blue) 9%, var(--k2-surface));
+  stroke: color-mix(in srgb, var(--k2-blue) 32%, var(--k2-surface));
+}
+.fz-art-page {
+  fill: var(--k2-surface);
+  stroke: color-mix(in srgb, var(--k2-blue) 32%, var(--k2-surface));
+}
+.fz-art-lines {
+  fill: none;
+  stroke: color-mix(in srgb, var(--k2-blue) 32%, var(--k2-surface));
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.fz-art-arrow {
+  fill: none;
+  stroke: var(--k2-blue-ink);
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}

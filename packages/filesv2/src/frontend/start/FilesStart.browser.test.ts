@@ -23,6 +23,8 @@ const { default: FilesTrash } = await import("../trash/FilesTrash.island");
 const { default: FilesShares } = await import("../shares/FilesShares.island");
 const fixtures = await import("./files-start.fixture");
 const pages = await import("../v2/files-pages.fixture");
+const { default: FilesFolder } = await import("../folder/FilesFolder.island");
+const folders = await import("../folder/files-folder.fixture");
 const settings = await import("@k2b/cloud/server/middleware/settings");
 const consent = await import("@k2b/cloud/ssr/panel-consent");
 const spies = [
@@ -82,7 +84,9 @@ const server = new Hono<Env>()
                 ? "Papierkorb"
                 : c.req.query("state")?.startsWith("freigabe")
                   ? "Freigaben"
-                  : "Zuletzt",
+                  : c.req.query("state")?.startsWith("ordner")
+                    ? "Küche Lindqvist"
+                    : "Zuletzt",
             },
           ],
           get children() {
@@ -91,6 +95,8 @@ const server = new Hono<Env>()
             if (trash) return createComponent(FilesTrash, trash());
             const shares = pages.sharesStates[name];
             if (shares) return createComponent(FilesShares, shares());
+            const folder = folders.folderStates[name];
+            if (folder) return createComponent(FilesFolder, folder());
             const state = fixtures.startStates[name] ?? fixtures.startStates.zuletzt!;
             return createComponent(FilesStart, state());
           },
@@ -99,6 +105,13 @@ const server = new Hono<Env>()
   );
 
 const uiDist = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css")));
+/** What the islands asked the API, and the requests that fail once (by `entries:<path>:<after>` or `search:<after>`). */
+const calls: string[] = [];
+/** The paths of the upload sessions opened, by their id's number. */
+const sessions: string[] = [];
+const failing = new Set<string>();
+/** Continuations the server no longer takes, once each (`<path>:<after>`): it answers 409 cursor_invalid. */
+const stale = new Set<string>();
 let browser: Browser;
 let css: string;
 let fonts: string;
@@ -110,7 +123,8 @@ beforeAll(async () => {
   css =
     (await build.outputs[0]!.text()) +
     (await Bun.file(resolve(import.meta.dir, "../../../../ui/src/v2/v2.css")).text()) +
-    (await Bun.file(resolve(import.meta.dir, "../../styles/start.port.css")).text());
+    (await Bun.file(resolve(import.meta.dir, "../../styles/start.port.css")).text()) +
+    (await Bun.file(resolve(import.meta.dir, "../../styles/art.port.css")).text());
   fonts =
     (await Bun.file(resolve(uiDist, "onest.css")).text()).replaceAll("./fonts/", "https://files.test/fonts/") +
     (await Bun.file(resolve(uiDist, "tabler.css")).text()).replace(/\.\/(tabler-icons-[\w-]+\.woff2)(\?[^)]*)?/, "https://files.test/$1");
@@ -170,10 +184,127 @@ const open = async (state: string, width: number, height: number) => {
       const asset = harness.get(path.slice("/harness/".length));
       return asset ? route.fulfill({ contentType: "application/javascript", body: Buffer.from(asset) }) : route.fulfill({ status: 404 });
     }
+    const json = (body: unknown) => route.fulfill({ contentType: "application/json", body: JSON.stringify(body) });
     const entries = path.match(/^\/api\/filesv2\/bases\/([^/]+)\/entries$/);
     if (entries) {
-      const items = fixtures.folders[`${decodeURIComponent(entries[1]!)}\u0000${url.searchParams.get("path") ?? ""}`] ?? [];
-      return route.fulfill({ contentType: "application/json", body: JSON.stringify({ items, next: null }) });
+      calls.push(`entries?${url.searchParams}`);
+      const at = url.searchParams.get("path") ?? "";
+      const after = url.searchParams.get("after");
+      if (failing.delete(`entries:${at}:${after ?? ""}`))
+        return route.fulfill({ status: 503, contentType: "application/json", body: "{}" });
+      if (after === "stale" || after === "stale-forever" || stale.delete(`${at}:${after ?? ""}`))
+        return route.fulfill({
+          status: 409,
+          contentType: "application/json",
+          body: JSON.stringify({ code: "cursor_invalid", message: "The listing changed." }),
+        });
+      if (at === folders.folderPath && !after) return json({ items: folders.folderEntries, next: null });
+      if (at === folders.staleFolder && !after) return json({ items: folders.staleEntries, next: "stale-forever" });
+      if (at === `${folders.folderPath}/Aufmaß/Pläne`) return json({ items: folders.plans, next: null });
+      if (at === `${folders.folderPath}/Raum 1`) return json({ items: folders.roomNook, next: null });
+      if (at === folders.folderPath && after === "p2") return json({ items: folders.folderMore, next: null });
+      if (at === `${folders.folderPath}/Aufmaß`)
+        return json(after === "c2" ? { items: folders.levelMore, next: null } : { items: folders.levelFirst, next: "c2" });
+      const items = fixtures.folders[`${decodeURIComponent(entries[1]!)}\u0000${at}`] ?? [];
+      return json({ items, next: null });
+    }
+    // "Neu": the folders a name plans (a check, then the real thing), a Markdown document
+    if (/^\/api\/filesv2\/bases\/[^/]+\/directories\/batch$/.test(path)) {
+      const body = JSON.parse(route.request().postData() ?? "{}") as { paths: string[]; dryRun?: boolean };
+      calls.push(`batch?${body.dryRun ? "dry" : "do"}:${body.paths.join(",")}`);
+      const at = (folder: string) => folder.slice(folders.folderPath.length + 1);
+      return json({
+        base: { id: "werkstatt" },
+        results: body.paths.map((folder) => ({
+          path: folder,
+          state: at(folder) === "Fotos" ? "existing" : body.dryRun ? "planned" : "created",
+        })),
+      });
+    }
+    if (/^\/api\/filesv2\/bases\/[^/]+\/markdown$/.test(path)) {
+      const body = JSON.parse(route.request().postData() ?? "{}") as { path: string };
+      calls.push(`markdown:${body.path}`);
+      return json({
+        entry: { name: body.path.split("/").at(-1), path: body.path, directory: false, size: 0, modified: "2026-12-02T10:00:00Z" },
+      });
+    }
+    // an upload: Cloud opens a session that Filegate already holds whole (no bytes move here), then commits it; a name
+    // in `failing` is refused for good, a name the folder holds is a conflict unless the upload replaces it
+    if (/^\/api\/filesv2\/bases\/[^/]+\/uploads$/.test(path)) {
+      const body = JSON.parse(route.request().postData() ?? "{}") as { path: string; size: number; onConflict: string };
+      calls.push(`upload:${body.onConflict}:${body.path}`);
+      if (failing.delete(`upload:${body.path.split("/").at(-1)}`))
+        return route.fulfill({
+          status: 422,
+          contentType: "application/json",
+          body: JSON.stringify({ code: "quota_exceeded", message: "Kein Platz mehr in der Ablage" }),
+        });
+      if (body.onConflict === "error" && folders.folderEntries.some((entry) => entry.path === body.path))
+        return route.fulfill({
+          status: 409,
+          contentType: "application/json",
+          body: JSON.stringify({ code: "path_conflict", message: "Existiert bereits" }),
+        });
+      sessions.push(body.path);
+      const id = `u${sessions.length - 1}`;
+      return json({ id, path: body.path, size: body.size, chunkSize: 8_388_608, state: "committed", expires: "2099-01-01T00:00:00Z" });
+    }
+    const commit = path.match(/^\/api\/filesv2\/bases\/[^/]+\/uploads\/u(\d+)\/commit$/);
+    if (commit) {
+      const at = sessions[Number(commit[1])]!;
+      return json({
+        base: { id: "werkstatt" },
+        entry: { name: at.split("/").at(-1), path: at, directory: false, size: 1, modified: "2026-12-02T10:00:00Z" },
+      });
+    }
+    // a row's deeds: rename, duplicate (a copy beside it), move to the trash
+    if (/^\/api\/filesv2\/bases\/[^/]+\/rename$/.test(path)) {
+      const body = JSON.parse(route.request().postData() ?? "{}") as { path: string; name: string };
+      calls.push(`rename:${body.path}>${body.name}`);
+      if (folders.folderEntries.some((entry) => entry.name === body.name))
+        return route.fulfill({
+          status: 409,
+          contentType: "application/json",
+          body: JSON.stringify({ code: "path_conflict", message: "Dieser Name ist schon vergeben" }),
+        });
+      const at = `${body.path.split("/").slice(0, -1).join("/")}/${body.name}`;
+      return json({
+        base: { id: "werkstatt" },
+        entry: { name: body.name, path: at, directory: false, size: 1, modified: "2026-12-02T10:00:00Z" },
+      });
+    }
+    if (/^\/api\/filesv2\/bases\/[^/]+\/(copy|delete)$/.test(path)) {
+      const deed = path.endsWith("/copy") ? "copy" : "delete";
+      const body = JSON.parse(route.request().postData() ?? "{}") as { paths: string[] };
+      calls.push(`${deed}:${body.paths.join(",")}`);
+      return json({
+        base: { id: "werkstatt" },
+        results: body.paths.map((at) => ({
+          path: at,
+          ok: true,
+          entry: { name: at.split("/").at(-1), path: at, directory: false, size: 1, modified: "2026-12-02T10:00:00Z" },
+        })),
+        entries: [],
+      });
+    }
+    // a favorite, or no longer; "Muster" finds the list full
+    if (/^\/api\/filesv2\/bases\/[^/]+\/favorite$/.test(path)) {
+      const body = JSON.parse(route.request().postData() ?? "{}") as { path: string; favorite: boolean };
+      calls.push(`favorite:${body.path}=${body.favorite}`);
+      if (body.path.endsWith("/Muster Arbeitsplatte Granit.jpg"))
+        return route.fulfill({
+          status: 409,
+          contentType: "application/json",
+          body: JSON.stringify({ code: "favorites_full", message: "Du hast die größte Zahl an Favoriten erreicht." }),
+        });
+      return json({ favorite: body.favorite });
+    }
+    if (/^\/api\/filesv2\/bases\/[^/]+\/search$/.test(path)) {
+      calls.push(`search?${url.searchParams}`);
+      const after = url.searchParams.get("after");
+      if (failing.delete(`search:${after ?? ""}`)) return route.fulfill({ status: 503, contentType: "application/json", body: "{}" });
+      const page = after === "s2" ? { items: folders.searchMore, next: null } : { items: folders.searchHits, next: "s2" };
+      return json({ ...page, path: folders.folderPath, query: url.searchParams.get("q"), scope: "tree", total: 4, truncated: false });
     }
     // the preview service draws stand-ins: a photo as a soft gradient, a page as lines on white
     const preview = path.match(/^\/api\/filesv2\/bases\/[^/]+\/preview$/);
@@ -274,8 +405,89 @@ for (const state of Object.keys(expectations))
       }
     }, 60_000);
 
-/** What the trash and the shares must show (images 19 and 18), beyond the layout rules. */
+/** What a folder, the trash and the shares must show (images 01, 19 and 18), beyond the layout rules. */
 const pageExpectations: Record<string, (page: Page, width: number) => Promise<void>> = {
+  ordner: async (page, width) => {
+    await page.getByText("Ansicht Front Eiche.jpg").filter({ visible: true }).first().waitFor({ state: "visible" });
+    if (width >= 600) {
+      await page
+        .getByText(/^13 Einträge · /)
+        .first()
+        .waitFor({ state: "visible" });
+      await page.getByText("heute, 09:42").filter({ visible: true }).first().waitFor({ state: "visible" });
+    }
+    // beside the list on a large screen (image 01): the description, what changed since yesterday, who reaches it
+    if (width >= 1400) {
+      for (const title of ["Beschreibung", "Neu seit gestern", "Zugriff"])
+        await page.getByRole("heading", { name: title, exact: true }).waitFor({ state: "visible" });
+      for (const words of ["Angebot 2026-118 kam unterschrieben zurück", "Gruppe Werkstatt", "2 öffentliche Links", "1 läuft ab 05.12."])
+        await page.getByText(words, { exact: true }).first().waitFor({ state: "visible" });
+      await page.getByRole("link", { name: "Bearbeiten" }).waitFor({ state: "visible" });
+      // the group's first faces and how many more stand beside it, one picture with one name
+      await page.getByRole("img", { name: "Gruppe Werkstatt: 6 Personen" }).waitFor({ state: "visible" });
+      await page
+        .locator("section", { has: page.getByRole("heading", { name: "Neu seit gestern" }) })
+        .getByRole("link", { name: "Aktivität" })
+        .waitFor({ state: "visible" });
+    }
+  },
+  // the tiles stand alone, without the side column
+  "ordner-raster": async (page) => {
+    await page.getByText("Ansicht Front Eiche.jpg").filter({ visible: true }).first().waitFor({ state: "visible" });
+    expect(await page.getByRole("heading", { name: "Neu seit gestern" }).count()).toBe(0);
+  },
+  "ordner-baum": async (page, width) => {
+    await page.getByText("Fotos Baustelle").filter({ visible: true }).first().waitFor({ state: "visible" });
+    // the levels lie in a window of rows, as every unbounded list does
+    if (width >= 600) await page.locator('[data-k2-part="Table"][data-virtual]:has([role="treegrid"])').waitFor({ state: "attached" });
+  },
+  suche: async (page, width) => {
+    await page.getByText("Angebot Arbeitsplatte Granit.pdf").filter({ visible: true }).first().waitFor({ state: "visible" });
+    // each hit says the folder it lies in
+    await page.getByText("in Angebote", { exact: false }).filter({ visible: true }).first().waitFor({ state: "visible" });
+    if (width >= 600) {
+      await page.getByText("4 Treffer").first().waitFor({ state: "visible" });
+      // the search is the page's own, not a filter to reset
+      expect(await page.getByRole("button", { name: "Zurücksetzen" }).count()).toBe(0);
+    }
+  },
+  "suche-zu-lang": async (page) => {
+    // the folder stands whole, the words stay in the field, and the page says why
+    await page.getByText("Ansicht Front Eiche.jpg").filter({ visible: true }).first().waitFor({ state: "visible" });
+    await page.getByText("Diese Suche ist zu lang", { exact: false }).first().waitFor({ state: "visible" });
+  },
+  "ordner-baum-offen": async (page, width) => {
+    // the level open in the address stands open at once, as the server read it
+    if (width >= 600) await page.getByText("Skizze Ecke.png").filter({ visible: true }).first().waitFor({ state: "visible" });
+  },
+  "suche-leer": async (page) => {
+    await page.getByRole("heading", { name: "Nichts gefunden für „Wendeltreppe“" }).waitFor({ state: "visible" });
+    await page.getByRole("link", { name: "Im Verlauf suchen" }).first().waitFor({ state: "visible" });
+    expect(await page.locator(".k2-ill[data-name=search]").count()).toBe(1);
+  },
+  "ordner-leer": async (page) => {
+    await page.getByRole("heading", { name: "Dieser Ordner ist leer" }).waitFor({ state: "visible" });
+    expect(await page.locator(".k2-ill[data-name=folder]").count()).toBe(1);
+    // the line of facts never repeats what the state says
+    expect(await page.getByText("0 Einträge").count()).toBe(0);
+  },
+  // a kind that leaves nothing keeps the list's round sign, and leads back to everything
+  "ordner-leer-art": async (page) => {
+    await page.getByText("Hier liegt nichts dieser Art.").first().waitFor({ state: "visible" });
+    await page.getByRole("link", { name: "Alles zeigen" }).waitFor({ state: "visible" });
+    expect(await page.locator(".k2-ill").count()).toBe(0);
+  },
+  "ordner-gesperrt": async (page) => {
+    await page.getByRole("heading", { name: "Kein Zugriff auf diesen Ordner" }).waitFor({ state: "visible" });
+    await page.getByRole("link", { name: "Zu Werkstatt" }).waitFor({ state: "visible" });
+    expect(await page.locator(".k2-ill[data-name=lock]").count()).toBe(1);
+    // nothing to filter, order or lay out: the bar keeps its place without a control
+    expect(await page.locator(".k2-fbar :is(button, a, input)").filter({ visible: true }).count()).toBe(0);
+  },
+  "ordner-weg": async (page) => {
+    await page.getByRole("heading", { name: "Diesen Ordner gibt es hier nicht" }).waitFor({ state: "visible" });
+    await page.getByRole("link", { name: "Im Verlauf suchen" }).waitFor({ state: "visible" });
+  },
   papierkorb: async (page, width) => {
     await page.getByText("Papierkorb von Werkstatt").first().waitFor({ state: "visible" });
     await page.getByText("Alter Entwurf.pdf").filter({ visible: true }).first().waitFor({ state: "visible" });
@@ -313,7 +525,7 @@ for (const state of Object.keys(pageExpectations))
     [1440, 900],
     [390, 844],
   ] as const)
-    test(`the trash and the shares keep the v2 rules at ${width} px (${state})`, async () => {
+    test(`a folder, the trash and the shares keep the v2 rules at ${width} px (${state})`, async () => {
       const { page, context, errors } = await open(state, width, height);
       try {
         await pageExpectations[state]!(page, width);
@@ -406,6 +618,530 @@ test("a storage of the sidebar opens its folders, and a folder its own, with the
   }
 }, 60_000);
 
+/** A folder's page with its island running, as the browser has it after hydration. */
+const liveFolder = async (state: string, width = 1440) => {
+  calls.length = 0;
+  const opened = await open(state, width, 900);
+  await opened.page.addScriptTag({ url: "https://files.test/harness/entry.js", type: "module" });
+  await opened.page.waitForFunction(() => typeof window.mountFilesFolder === "function");
+  await opened.page.evaluate((name) => {
+    const workspace = document.querySelector<HTMLElement>("[data-k2-workspace]")!;
+    window.mountFilesFolder(workspace.parentElement!, name);
+  }, state);
+  await settled(opened.page);
+  return opened;
+};
+const shown = (page: Page, text: string) =>
+  page.getByText(text, { exact: true }).filter({ visible: true }).first().waitFor({ state: "visible" });
+
+test("a search the server could not read asks again, shows its hits with their folders and pages on in its own order", async () => {
+  failing.add("search:");
+  const { page, context, errors } = await liveFolder("suche-fehler");
+  try {
+    await shown(page, "Die Suche ließ sich nicht ausführen. Der Ordner bleibt, wie er ist.");
+    await page.getByRole("button", { name: "Erneut versuchen" }).click();
+    await shown(page, "Angebot Elektro Nachtrag.pdf");
+    // the list's end loads the next page of the same search
+    await shown(page, "Rückfragen zum Angebot.docx");
+    const asked = calls.filter((call) => call.startsWith("search?")).map((call) => new URLSearchParams(call.slice(7)));
+    expect(asked.map((params) => params.get("after"))).toEqual([null, null, "s2"]);
+    for (const params of asked)
+      expect(Object.fromEntries(["q", "sort", "order", "type", "scope", "facts"].map((key) => [key, params.get(key)]))).toEqual({
+        q: "Angebot",
+        sort: "relevance",
+        order: "desc",
+        type: "all",
+        scope: "tree",
+        facts: "1",
+      });
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+/**
+ * Where the folder's head ends, without its line (a list draws the line with its own head, any other state with the
+ * head's), and where its path stands: every state of the place keeps both.
+ */
+const headBottom = (page: Page) =>
+  page.evaluate(() => {
+    const head = [...document.querySelectorAll<HTMLElement>('[data-slot="head"] > .k2-bar')].find(
+      (element) => element.getClientRects().length > 0,
+    );
+    if (!head) return null;
+    const path = head.querySelector(".k2-path")?.getBoundingClientRect().top ?? null;
+    return { bottom: Math.round((head.getBoundingClientRect().top + head.clientHeight) * 2) / 2, path };
+  });
+
+test("the head keeps its height in every state of the folder, so a change of state moves nothing", async () => {
+  for (const width of [1440, 390]) {
+    const bottoms: Record<string, Awaited<ReturnType<typeof headBottom>>> = {};
+    // without a filter set: a filter set brings its statements, with or without a list
+    for (const state of ["ordner", "ordner-leer", "ordner-gesperrt", "ordner-weg", "suche", "suche-leer"]) {
+      const { page, context } = await open(state, width, 900);
+      try {
+        bottoms[state] = await headBottom(page);
+      } finally {
+        await context.close();
+      }
+    }
+    expect({ width, bottoms }).toEqual({ width, bottoms: Object.fromEntries(Object.keys(bottoms).map((key) => [key, bottoms.ordner!])) });
+  }
+}, 120_000);
+
+test("'Neu' in a folder offers what the person may create there, and a new folder or tree comes in its dialog", async () => {
+  const { page, context, errors } = await liveFolder("ordner");
+  try {
+    await page.getByRole("button", { name: "Neu" }).filter({ visible: true }).first().click();
+    const menu = page.getByRole("menu");
+    for (const entry of ["Neuer Ordner", "Markdown-Dokument", "Aus Vorlage …", "Leere Datei"])
+      await menu.getByRole("menuitem", { name: entry }).waitFor();
+    // without an office editor there are no documents, tables or presentations
+    expect(await menu.getByRole("menuitem", { name: "Textdokument" }).count()).toBe(0);
+    await shoot(page, "page-neu-menu", 1440);
+    await menu.getByRole("menuitem", { name: "Neuer Ordner" }).click();
+    const dialog = page.getByRole("dialog", { name: "Neuer Ordner" });
+    await dialog.waitFor();
+    await dialog.getByRole("textbox").fill("Fotos/Vorher, Nachher");
+    // what the name plans, checked against the storage while the person pauses: one is there, two come
+    await dialog.getByText("vorhanden", { exact: false }).first().waitFor();
+    const create = dialog.getByRole("button", { name: "2 Ordner anlegen" });
+    await create.waitFor();
+    await shoot(page, "page-neuer-ordner", 1440);
+    const reloaded = page.waitForEvent("load");
+    await create.click();
+    await reloaded;
+    expect(calls.filter((call) => call.startsWith("batch?do"))).toEqual([
+      `batch?do:${folders.folderPath}/Fotos,${folders.folderPath}/Fotos/Vorher,${folders.folderPath}/Fotos/Nachher`,
+    ]);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+test("a Markdown document asks for its name and opens in the editor", async () => {
+  const { page, context, errors } = await liveFolder("ordner");
+  try {
+    await page.getByRole("button", { name: "Neu" }).filter({ visible: true }).first().click();
+    await page.getByRole("menu").getByRole("menuitem", { name: "Markdown-Dokument" }).click();
+    const dialog = page.getByRole("dialog", { name: "Markdown-Dokument" });
+    await dialog.getByRole("textbox").fill("Aufmaß Notizen");
+    const leaving = page.waitForRequest((request) => new URL(request.url()).searchParams.get("view") === "edit");
+    await dialog.getByRole("button", { name: "Anlegen" }).click();
+    const editor = new URL((await leaving).url());
+    expect(editor.searchParams.get("file")).toBe(`${folders.folderPath}/Aufmaß Notizen.md`);
+    expect(calls).toContain(`markdown:${folders.folderPath}/Aufmaß Notizen.md`);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+const tray = (page: Page) => page.locator('[data-k2-part="ProgressTray"]').filter({ visible: true });
+const file = (name: string, mimeType: string) => ({ name, mimeType, buffer: Buffer.from("x") });
+
+{
+  const width = 1440;
+  test("'Neu' starts with uploading: picked files go into the folder, a name that is there is asked about once, a failure tries again", async () => {
+    failing.add("upload:Kaputt.jpg");
+    const { page, context, errors } = await liveFolder("ordner", width);
+    try {
+      await page.getByRole("button", { name: "Neu" }).filter({ visible: true }).first().click();
+      const menu = page.getByRole("menu").filter({ visible: true });
+      await menu.getByRole("menuitem", { name: "Dateien hochladen" }).waitFor();
+      // as in the mockup: the two uploads and a new folder first, then what is written; the page's keys as hints
+      expect((await menu.getByRole("menuitem").allInnerTexts()).slice(0, 4).map((entry) => entry.replace(/\s+/g, " ").trim())).toEqual([
+        "Dateien hochladen U",
+        "Ordner hochladen",
+        "Neuer Ordner ⇧N",
+        "Markdown-Dokument",
+      ]);
+      const choosing = page.waitForEvent("filechooser");
+      await menu.getByRole("menuitem", { name: "Dateien hochladen" }).click();
+      await (await choosing).setFiles([
+        file("Materialliste.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+        file("Kaputt.jpg", "image/jpeg"),
+        file("Neu.pdf", "application/pdf"),
+      ]);
+      // one of the three is there: the question names it and offers to send only the others
+      const question = page.getByRole("alertdialog", { name: "Datei ersetzen?" });
+      await question.getByRole("button", { name: "Nur die 2 neuen Dateien hochladen" }).waitFor();
+      // what came stands in the list: it loads again once the upload is through
+      const relisted = page.waitForRequest((request) => new URL(request.url()).pathname.endsWith("/entries"));
+      await question.getByRole("button", { name: "Bestehende ersetzen" }).click();
+      await tray(page).getByText("Kein Platz mehr in der Ablage").waitFor();
+      await tray(page).getByText("1 Fehler", { exact: true }).waitFor();
+      await shoot(page, "page-hochladen-fehler", width);
+      expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+      expect(calls.filter((call) => call.startsWith("upload:"))).toEqual([
+        `upload:overwrite:${folders.folderPath}/Materialliste.xlsx`,
+        `upload:overwrite:${folders.folderPath}/Kaputt.jpg`,
+        `upload:overwrite:${folders.folderPath}/Neu.pdf`,
+      ]);
+      await relisted;
+      await tray(page).getByRole("button", { name: "Kaputt.jpg erneut versuchen" }).click();
+      await tray(page).getByText("In „Küche Lindqvist“ hochgeladen").waitFor();
+      expect(calls.filter((call) => call.startsWith("upload:")).at(-1)).toBe(`upload:overwrite:${folders.folderPath}/Kaputt.jpg`);
+      await tray(page).getByRole("button", { name: "Schließen" }).click();
+      await tray(page).waitFor({ state: "detached" });
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+}
+
+test("files dropped on the folder upload into it, and a name that is there stays when the question is answered no", async () => {
+  const { page, context, errors } = await liveFolder("ordner");
+  try {
+    await page.evaluate(() => {
+      const place = document.querySelector('[data-k2-part="FileDropTarget"]')!.parentElement!;
+      const data = new DataTransfer();
+      for (const name of ["Fenster Nordseite.jpg", "Fenster Südseite.jpg"]) data.items.add(new File(["x"], name, { type: "image/jpeg" }));
+      for (const type of ["dragenter", "dragover", "drop"])
+        place.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));
+    });
+    const question = page.getByRole("alertdialog", { name: "Datei ersetzen?" });
+    await question.getByRole("button", { name: "Nur die neue Datei hochladen" }).click();
+    await tray(page).getByText("In „Küche Lindqvist“ hochgeladen").waitFor();
+    expect(calls.filter((call) => call.startsWith("upload:"))).toEqual([
+      `upload:error:${folders.folderPath}/Fenster Nordseite.jpg`,
+      `upload:error:${folders.folderPath}/Fenster Südseite.jpg`,
+    ]);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+test("an empty folder offers to upload into it", async () => {
+  const { page, context, errors } = await liveFolder("ordner-leer");
+  try {
+    const choosing = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Hochladen" }).filter({ visible: true }).click();
+    expect((await choosing).isMultiple()).toBe(true);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+test("a row's deeds: its '…' and F2 rename it, Duplizieren copies it beside it, Entf moves it to the trash after asking", async () => {
+  const { page, context, errors } = await liveFolder("ordner");
+  try {
+    const name = "Angebot 2026-118.pdf";
+    const row = page.locator("table tbody tr").filter({ hasText: name });
+    await row.hover();
+    await row.locator("td[data-row-menu] > .k2-btn").click();
+    const menu = page.getByRole("menu").filter({ visible: true });
+    await menu.getByRole("menuitem", { name: "Umbenennen" }).waitFor();
+    // as in the mockup: open, download and mark it, then what changes it, the trash last on its own
+    expect((await menu.getByRole("menuitem").allInnerTexts()).map((entry) => entry.replace(/\s+/g, " ").trim())).toEqual([
+      "Öffnen",
+      "Herunterladen",
+      "Zu Favoriten",
+      "Umbenennen F2",
+      "Duplizieren",
+      "Verlauf",
+      "In den Papierkorb Entf",
+    ]);
+    expect(await menu.getByRole("separator").count()).toBe(2);
+    await shoot(page, "page-zeilenmenue", 1440);
+    await menu.getByRole("menuitem", { name: "Umbenennen" }).click();
+    const dialog = page.getByRole("dialog", { name: "Umbenennen" });
+    const field = dialog.getByRole("textbox", { name: "Neuer Name" });
+    expect(await field.inputValue()).toBe(name);
+    // a name that is there: the dialog says so and stays
+    await field.fill("Materialliste.xlsx");
+    await dialog.getByRole("button", { name: "Umbenennen" }).click();
+    await dialog.getByText("Dieser Name ist schon vergeben").waitFor();
+    const relisted = page.waitForRequest((request) => new URL(request.url()).pathname.endsWith("/entries"));
+    await field.fill("Angebot 2026-118 final.pdf");
+    await field.press("Enter");
+    await dialog.waitFor({ state: "hidden" });
+    await relisted;
+    // F2 on the focused row renames it too; Escape leaves it as it was
+    await row.locator(".k2-row-open").focus();
+    await page.keyboard.press("F2");
+    await dialog.waitFor();
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    await row.hover();
+    await row.locator("td[data-row-menu] > .k2-btn").click();
+    await menu.getByRole("menuitem", { name: "Duplizieren" }).click();
+    await page.getByText(`„${name}“ dupliziert`).waitFor();
+    // Entf asks first; "no" leaves it
+    await row.locator(".k2-row-open").focus();
+    await page.keyboard.press("Delete");
+    const question = page.getByRole("alertdialog", { name: "In den Papierkorb verschieben" });
+    await question.waitFor();
+    await page.keyboard.press("Escape");
+    await question.waitFor({ state: "hidden" });
+    await row.locator(".k2-row-open").focus();
+    await page.keyboard.press("Delete");
+    await question.getByRole("button", { name: "In den Papierkorb" }).click();
+    await page.getByText(`„${name}“ in den Papierkorb verschoben`).waitFor();
+    const at = `${folders.folderPath}/${name}`;
+    expect(calls.filter((call) => /^(rename|copy|delete):/.test(call))).toEqual([
+      `rename:${at}>Materialliste.xlsx`,
+      `rename:${at}>Angebot 2026-118 final.pdf`,
+      `copy:${at}`,
+      `delete:${at}`,
+    ]);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+test("a row's menu marks a thing as a favorite or no longer, says why a full list refuses, and copies its Cloud ID", async () => {
+  const { page, context, errors } = await liveFolder("ordner");
+  try {
+    // the page knows its Cloud's address (as the shell's data gives it), so a Cloud ID can be copied
+    await page.evaluate(() => {
+      const data = document.createElement("script");
+      data.id = "cloud-shell-data";
+      data.type = "application/json";
+      data.textContent = JSON.stringify({ cloudOrigin: "https://files.test" });
+      document.body.append(data);
+      const copied: string[] = [];
+      Object.assign(window, { __copied: copied });
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: {
+          writeText: async (text: string) => void copied.push(text),
+          write: async (items: ClipboardItem[]) => {
+            for (const item of items) if (item.types.includes("text/plain")) copied.push(await (await item.getType("text/plain")).text());
+          },
+        },
+      });
+    });
+    const menuOf = async (name: string) => {
+      const row = page.locator("table tbody tr").filter({ hasText: name });
+      await row.hover();
+      await row.locator("td[data-row-menu] > .k2-btn").click();
+      const menu = page.getByRole("menu").filter({ visible: true });
+      await menu.getByRole("menuitem").first().waitFor();
+      return menu;
+    };
+    const at = (name: string) => `${folders.folderPath}/${name}`;
+
+    let menu = await menuOf("Angebot 2026-118.pdf");
+    expect(await menu.getByRole("menuitem", { name: "Cloud-ID kopieren" }).count()).toBe(1);
+    const relisted = page.waitForRequest((request) => new URL(request.url()).pathname.endsWith("/entries"));
+    await menu.getByRole("menuitem", { name: "Zu Favoriten" }).click();
+    await page.getByText("„Angebot 2026-118.pdf“ ist ein Favorit").waitFor();
+    await relisted;
+    // a favorite offers the way back
+    menu = await menuOf("Materialliste.xlsx");
+    await menu.getByRole("menuitem", { name: "Aus Favoriten" }).click();
+    await page.getByText("„Materialliste.xlsx“ ist kein Favorit mehr").waitFor();
+    // a full list: the toast says why, in the API's words
+    menu = await menuOf("Muster Arbeitsplatte Granit.jpg");
+    await menu.getByRole("menuitem", { name: "Zu Favoriten" }).click();
+    await page.getByText("Du hast die größte Zahl an Favoriten erreicht.").waitFor();
+    expect(calls.filter((call) => call.startsWith("favorite:"))).toEqual([
+      `favorite:${at("Angebot 2026-118.pdf")}=true`,
+      `favorite:${at("Materialliste.xlsx")}=false`,
+      `favorite:${at("Muster Arbeitsplatte Granit.jpg")}=true`,
+    ]);
+    // the Cloud ID: the address that opens the thing in this Cloud
+    menu = await menuOf("Angebot 2026-118.pdf");
+    await menu.getByRole("menuitem", { name: "Cloud-ID kopieren" }).click();
+    await page.waitForFunction(() => ((window as unknown as { __copied: string[] }).__copied ?? []).length > 0);
+    const copied = await page.evaluate(() => (window as unknown as { __copied: string[] }).__copied);
+    expect(copied.some((text) => text.startsWith("https://files.test/"))).toBe(true);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+test("U uploads files and Shift+N makes a folder, but not while a field, a dialog or a menu has the focus", async () => {
+  const { page, context, errors } = await liveFolder("ordner");
+  try {
+    const choosing = page.waitForEvent("filechooser");
+    await page.locator("body").press("u");
+    expect((await choosing).isMultiple()).toBe(true);
+    // from here on no picker may open
+    const chosen: string[] = [];
+    page.on("filechooser", () => chosen.push("picker"));
+    await page.locator("body").press("Shift+N");
+    const dialog = page.getByRole("dialog", { name: "Neuer Ordner" });
+    await dialog.waitFor();
+    // in the dialog's field the keys are letters
+    await dialog.getByRole("textbox").press("u");
+    await dialog.getByRole("textbox").press("Shift+N");
+    expect(await dialog.getByRole("textbox").inputValue()).toBe("uN");
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    // the search field and an open menu keep their keys too
+    const search = page.getByRole("searchbox").filter({ visible: true }).first();
+    await search.focus();
+    await search.press("u");
+    await page.getByRole("button", { name: "Neu" }).filter({ visible: true }).first().click();
+    await page.getByRole("menu").filter({ visible: true }).getByRole("menuitem", { name: "Neuer Ordner" }).waitFor();
+    await page.keyboard.press("u");
+    await page.keyboard.press("Escape");
+    await settled(page);
+    expect(chosen).toEqual([]);
+    expect(await page.getByRole("dialog", { name: "Neuer Ordner" }).count()).toBe(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+test("a storage that does not answer says so by its name, with its picture, and tries again", async () => {
+  failing.add(`entries:${folders.folderPath}:`);
+  const { page, context, errors } = await liveFolder("ordner-fehler");
+  try {
+    await page.getByRole("heading", { name: "Werkstatt ist gerade nicht erreichbar" }).waitFor({ state: "visible" });
+    await shown(page, "Der Dateiserver antwortet nicht. Deine Dateien sind nicht weg.");
+    expect(await page.locator(".k2-ill[data-name=error]").count()).toBe(1);
+    await shoot(page, "page-ordner-fehler", 1440);
+    // nothing to filter, order or lay out while no list stands there; the head keeps its height when the list comes
+    expect(await page.locator(".k2-fbar :is(button, a, input)").filter({ visible: true }).count()).toBe(0);
+    const failedHead = await headBottom(page);
+    await page.getByRole("button", { name: "Erneut versuchen" }).click();
+    await shown(page, "Ansicht Front Eiche.jpg");
+    await page.locator(".k2-fbar:not([data-off]) button").first().waitFor({ state: "attached" });
+    expect(await headBottom(page)).toEqual(failedHead);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+test("the tiles load the folder's next page on a press, say when it failed, and try again", async () => {
+  failing.add(`entries:${folders.folderPath}:p2`);
+  const { page, context, errors } = await liveFolder("ordner-raster-mehr");
+  try {
+    await page.getByRole("button", { name: "Weitere laden" }).click();
+    await page.getByRole("button", { name: "Laden fehlgeschlagen. Erneut versuchen" }).click();
+    await shown(page, "Zuschnitt Wange links.jpg");
+    await page.getByRole("button", { name: /Weitere laden|Erneut versuchen/ }).waitFor({ state: "detached" });
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+test("a level opens its things page by page, in the list's own kind and order", async () => {
+  const { page, context, errors } = await liveFolder("ordner-baum-geaendert");
+  try {
+    const grid = page.getByRole("treegrid");
+    await grid.locator("tr[data-tree-row]", { hasText: "Aufmaß" }).first().focus();
+    await page.keyboard.press("ArrowRight");
+    await shown(page, "Skizze Ecke.png");
+    // the level's end loads its next page by itself
+    await shown(page, "Skizze Wand.png");
+    const asked = calls.filter((call) => call.includes("Aufm")).map((call) => new URLSearchParams(call.slice(8)));
+    expect(asked.map((params) => [params.get("after"), params.get("sort"), params.get("order"), params.get("type")])).toEqual([
+      [null, "modified", "desc", "all"],
+      ["c2", "modified", "desc", "all"],
+    ]);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+test("the sidebar's way down folds shut and open again, and a level that holds only the way down loads its others beside it", async () => {
+  const { page, context, errors } = await liveFolder("ordner-tief");
+  try {
+    const tree = page.getByRole("tree");
+    const projects = tree.getByRole("treeitem", { name: "Projekte" });
+    await tree.getByRole("treeitem", { name: "Küche Lindqvist" }).waitFor({ state: "visible" });
+    await projects.focus();
+    await page.keyboard.press("ArrowLeft");
+    await tree.getByRole("treeitem", { name: "Küche Lindqvist" }).waitFor({ state: "hidden" });
+    await page.keyboard.press("ArrowRight");
+    await tree.getByRole("treeitem", { name: "Küche Lindqvist" }).waitFor({ state: "visible" });
+    await tree.getByRole("treeitem", { name: /^Weitere .*laden$/ }).click();
+    await tree.getByRole("treeitem", { name: "Bad Oswald" }).waitFor({ state: "visible" });
+    expect(await tree.getByRole("treeitem", { name: "Küche Lindqvist" }).count()).toBe(1);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+test("a continuation the server no longer takes starts the list, and a level, again from their first page", async () => {
+  const { page, context, errors } = await liveFolder("ordner-alter-cursor");
+  try {
+    await shown(page, "Rundgang Aufmaß.mp4");
+    const asked = calls
+      .filter((call) => call.startsWith("entries?") && new URLSearchParams(call.slice(8)).get("path") === folders.folderPath)
+      .map((call) => new URLSearchParams(call.slice(8)).get("after"));
+    expect(asked).toEqual(["stale", null]);
+    expect(await page.getByText("Weitere Einträge ließen sich nicht laden.").count()).toBe(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+  stale.add(`${folders.folderPath}/Aufmaß:c2`);
+  const tree = await liveFolder("ordner-baum-geaendert");
+  try {
+    const grid = tree.page.getByRole("treegrid");
+    await grid.locator("tr[data-tree-row]", { hasText: "Aufmaß" }).first().focus();
+    await tree.page.keyboard.press("ArrowRight");
+    await shown(tree.page, "Skizze Ecke.png");
+    // the level's end loads its next page by itself
+    await shown(tree.page, "Skizze Wand.png");
+    const asked = calls.filter((call) => call.includes("Aufm")).map((call) => new URLSearchParams(call.slice(8)).get("after"));
+    expect(asked).toEqual([null, "c2", null, "c2"]);
+    expect(await grid.locator("tr[data-tree-row]", { hasText: "Skizze Ecke.png" }).count()).toBe(1);
+    expect(tree.errors).toEqual([]);
+  } finally {
+    await tree.context.close();
+  }
+}, 90_000);
+
+test("a search Files does not take, typed on a search page, goes through the address: the search leaves, the folder comes", async () => {
+  const { page, context, errors } = await liveFolder("suche");
+  try {
+    const words = "eins zwei drei vier fünf sechs sieben acht neun";
+    const field = page.getByRole("searchbox", { name: "In diesem Ordner suchen" });
+    await field.fill(words);
+    const leaving = page.waitForRequest((request) => new URL(request.url()).pathname === "/app/filesv2");
+    await field.press("Enter");
+    const address = new URL((await leaving).url()).searchParams;
+    // the folder's own address with the refused words, which the server shows whole with its note
+    expect(address.get("q")).toBe(words);
+    expect(address.get("path")).toBe(folders.folderPath);
+    expect(address.get("sort")).toBeNull();
+    // the search page may page on its own hits; the refused words never reach the API
+    expect(calls.filter((call) => call.startsWith("search?") && new URLSearchParams(call.slice(7)).get("q") === words)).toEqual([]);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+test("a continuation that stays stale starts the list again once, then stops and offers to try again", async () => {
+  const { page, context, errors } = await liveFolder("ordner-ewig-alter-cursor");
+  try {
+    await shown(page, "Weitere Einträge konnten nicht geladen werden.");
+    const asked = () =>
+      calls
+        .filter((call) => call.startsWith("entries?") && new URLSearchParams(call.slice(8)).get("path") === folders.staleFolder)
+        .map((call) => new URLSearchParams(call.slice(8)).get("after"));
+    expect(asked()).toEqual(["stale-forever", null, "stale-forever"]);
+    await settled(page);
+    expect(asked()).toHaveLength(3);
+    // the person's retry may start it again once
+    await page.getByRole("button", { name: "Erneut versuchen" }).click();
+    await page.waitForFunction(() => document.body.textContent?.includes("Weitere Einträge konnten nicht geladen werden."));
+    expect(asked().length).toBeGreaterThan(3);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
 test("the search of Files stands beside Neu at the top of the sidebar", async () => {
   const { page, context, errors } = await open(Object.keys(expectations)[0]!, 1440, 900);
   try {
@@ -419,3 +1155,135 @@ test("the search of Files stands beside Neu at the top of the sidebar", async ()
     await context.close();
   }
 }, 60_000);
+
+test("the address keeps open levels by path, the last six opened, a level after the one it lies in", async () => {
+  const { page, context, errors } = await liveFolder("ordner-baum");
+  try {
+    const grid = page.getByRole("treegrid");
+    const toggle = async (name: string, key: string) => {
+      await grid.locator("tr[data-tree-row]", { hasText: name }).first().focus();
+      await page.keyboard.press(key);
+    };
+    const open = () => page.evaluate(() => new URLSearchParams(location.search).getAll("open"));
+    await toggle("Aufmaß", "ArrowRight");
+    await shown(page, "Pläne");
+    await toggle("Pläne", "ArrowRight");
+    await shown(page, "Plan A.pdf");
+    // closed and opened again, the level below it stays in the address
+    await toggle("Aufmaß", "ArrowLeft");
+    await toggle("Aufmaß", "ArrowRight");
+    await page.waitForFunction(() => new URLSearchParams(location.search).getAll("open").length === 2);
+    expect(await open()).toEqual(["Aufmaß", "Aufmaß/Pläne"]);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+  const seven = await liveFolder("ordner-baum-sieben");
+  try {
+    const grid = seven.page.getByRole("treegrid");
+    for (let index = 1; index <= 7; index++) {
+      await grid
+        .locator("tr[data-tree-row]", { hasText: `Raum ${index}` })
+        .first()
+        .focus();
+      await seven.page.keyboard.press("ArrowRight");
+      await seven.page.waitForFunction((name) => new URLSearchParams(location.search).getAll("open").includes(name), `Raum ${index}`);
+    }
+    // the oldest leaves the address and stays open here
+    expect(await seven.page.evaluate(() => new URLSearchParams(location.search).getAll("open"))).toEqual([
+      "Raum 2",
+      "Raum 3",
+      "Raum 4",
+      "Raum 5",
+      "Raum 6",
+      "Raum 7",
+    ]);
+    expect(await grid.locator('tr[data-tree-row][aria-expanded="true"]', { hasText: "Raum 1" }).count()).toBe(1);
+    expect(seven.errors).toEqual([]);
+  } finally {
+    await seven.context.close();
+  }
+  // a level inside a level at the budget: the oldest level without one below it leaves, never a parent before its
+  // level, so the address never names a level without its parent
+  const nested = await liveFolder("ordner-baum-sieben");
+  try {
+    const grid = nested.page.getByRole("treegrid");
+    const openLevel = async (name: string, path: string) => {
+      await grid.locator("tr[data-tree-row]", { hasText: name }).first().focus();
+      await nested.page.keyboard.press("ArrowRight");
+      await nested.page.waitForFunction((path) => new URLSearchParams(location.search).getAll("open").includes(path), path);
+    };
+    await openLevel("Raum 1", "Raum 1");
+    await openLevel("Nische", "Raum 1/Nische");
+    for (let index = 2; index <= 5; index++) await openLevel(`Raum ${index}`, `Raum ${index}`);
+    // the seventh: "Raum 1/Nische" is the oldest without a level below it ("Raum 1" holds it)
+    await grid.locator("tr[data-tree-row]", { hasText: "Raum 6" }).first().focus();
+    await nested.page.keyboard.press("ArrowRight");
+    await nested.page.waitForFunction(() => new URLSearchParams(location.search).getAll("open").includes("Raum 6"));
+    expect(await nested.page.evaluate(() => new URLSearchParams(location.search).getAll("open"))).toEqual([
+      "Raum 1",
+      "Raum 2",
+      "Raum 3",
+      "Raum 4",
+      "Raum 5",
+      "Raum 6",
+    ]);
+    expect(await grid.locator('tr[data-tree-row][aria-expanded="true"]', { hasText: "Nische" }).count()).toBe(1);
+    expect(nested.errors).toEqual([]);
+  } finally {
+    await nested.context.close();
+  }
+}, 90_000);
+
+test("an open level the server could not read stays open and loads its start; a failure shows there with a retry", async () => {
+  // the room between the open level and the folder after it: the level's things, or the row where they will stand
+  const room = (page: Page) =>
+    page.getByRole("treegrid").evaluate((grid) => {
+      const top = (name: string) =>
+        [...grid.querySelectorAll("tr[data-tree-row]")].find((row) => row.textContent?.includes(name))!.getBoundingClientRect().top;
+      return top("Fotos Baustelle") - top("Aufmaß");
+    });
+  // the server's page holds the level open, with the row where its things will stand
+  const still = await open("ordner-baum-offen-fehler", 1440, 900);
+  const before = await room(still.page);
+  await still.context.close();
+  failing.add(`entries:${folders.folderPath}/Aufmaß:`);
+  const { page, context, errors } = await liveFolder("ordner-baum-offen-fehler");
+  try {
+    await shown(page, "Weitere Einträge konnten nicht geladen werden.");
+    // the failure stands in the level's own row: nothing below it moves, and the level stays open
+    expect(await room(page)).toBe(before);
+    expect(await page.locator('tr[data-tree-row][aria-expanded="true"]', { hasText: "Aufmaß" }).count()).toBe(1);
+    await page.getByRole("button", { name: "Erneut versuchen" }).click();
+    await shown(page, "Skizze Ecke.png");
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+test("a level the person opens stands in the address, so a reload reads it open again", async () => {
+  const { page, context, errors } = await liveFolder("ordner-baum");
+  try {
+    const grid = page.getByRole("treegrid");
+    await grid.locator("tr[data-tree-row]", { hasText: "Aufmaß" }).first().focus();
+    await page.keyboard.press("ArrowRight");
+    await shown(page, "Skizze Ecke.png");
+    expect(await page.evaluate(() => new URLSearchParams(location.search).getAll("open"))).toEqual(["Aufmaß"]);
+    await page.keyboard.press("ArrowLeft");
+    await page.waitForFunction(() => !new URLSearchParams(location.search).has("open"));
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+  // the page the server draws for that address holds the level open, without asking for it
+  const reloaded = await liveFolder("ordner-baum-offen");
+  try {
+    await shown(reloaded.page, "Skizze Ecke.png");
+    // its first page came with the page; only its continuation may follow
+    expect(calls.filter((call) => call.includes("Aufm") && !new URLSearchParams(call.slice(8)).has("after"))).toEqual([]);
+    expect(reloaded.errors).toEqual([]);
+  } finally {
+    await reloaded.context.close();
+  }
+}, 90_000);

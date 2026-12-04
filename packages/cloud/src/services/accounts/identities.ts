@@ -20,6 +20,8 @@ export type AccountIdentityUser = {
 /** `personal` marks a user's durably owned personal Linux group. */
 export type AccountIdentityGroup = { id: string; provider: UserProvider; name: string; gidNumber: number | null; personal: boolean };
 export type AccountIdentityPage<T> = { items: T[]; nextCursor: string | null };
+/** The first people of a group by name, and how many people it holds in all (`groupPeople`). */
+export type AccountIdentityGroupPeople = { people: { id: string; name: string }[]; total: number };
 export type AccountIdentityAvailability = { localLinuxEnabled: boolean; freeipaEnabled: boolean };
 type InventoryFilter = { provider: UserProvider; after?: string; id?: string; name?: string };
 
@@ -63,6 +65,8 @@ const page = <T extends { id: string }>(rows: T[]): AccountIdentityPage<T> => ({
   nextCursor: rows.length > PAGE_SIZE ? rows[PAGE_SIZE - 1]!.id : null,
 });
 const groupIdSchema = z.uuid();
+/** People `groupPeople` names at most: faces beside a group, never its list of members. */
+export const GROUP_PEOPLE_PREVIEW = 8;
 const cursor = (after?: string): string | null => {
   if (after !== undefined && !cursorSchema.safeParse(after).success) throw new AccountIdentityError("invalid_cursor", 400);
   return after ?? null;
@@ -338,6 +342,45 @@ export const createAccountIdentityService = (injectedDb?: typeof sql, upstreamId
         GROUP BY w.root_id
       `;
       return rows.map((value) => ({ groupId: value.group_id, members: value.members }));
+    },
+    /**
+     * The first people of a group the actor belongs to, by name, and how many people it holds in all, for faces beside
+     * the group (such as its storage), named as everywhere (the display name, else the username; never a mail address):
+     * members of nested groups of the same provider once, an expired account not at all. The people and their total
+     * are one statement however large the group; the whole call costs the same few as every read of this service. Only a group the actor belongs to answers; any other is `null`, so
+     * it never tells about a group the actor is not in, not even that it is empty. At most `GROUP_PEOPLE_PREVIEW`
+     * people; an ID that is not a UUID fails with `invalid_group_id`.
+     */
+    async groupPeople(actor: RequestActor, groupId: string, limit = GROUP_PEOPLE_PREVIEW): Promise<AccountIdentityGroupPeople | null> {
+      const { row, state } = await requireUser(actor);
+      if (!groupIdSchema.safeParse(groupId).success) throw new AccountIdentityError("invalid_group_id", 400);
+      const take = Math.max(0, Math.min(Math.trunc(limit), GROUP_PEOPLE_PREVIEW));
+      const [found] = await db()<{ known: boolean; total: number; people: AccountIdentityGroupPeople["people"] }[]>`
+        WITH RECURSIVE wanted AS (
+          SELECT g.id AS group_id, g.provider
+          FROM auth.groups g
+          WHERE g.id = ${groupId}::uuid
+            AND (g.provider = 'local' OR ${state.freeipaEnabled})
+            AND ${buildMemberGroupScopeCondition({ userId: row.id, groupProvider: sql`g.provider` })}
+          UNION
+          SELECT gg.child_group_id, w.provider
+          FROM wanted w
+          JOIN auth.group_groups_v2 gg ON gg.parent_group_id = w.group_id
+          JOIN auth.groups child ON child.id = gg.child_group_id
+          WHERE child.provider = w.provider
+        ), members AS (
+          -- the name the platform shows everywhere (as resolveDisplayNames): never a mail address
+          SELECT DISTINCT u.id, COALESCE(NULLIF(u.display_name, ''), u.uid) AS name
+          FROM wanted w JOIN auth.user_groups_v2 ug ON ug.group_id = w.group_id
+          JOIN auth.users u ON u.id = ug.user_id AND (u.account_expires IS NULL OR u.account_expires > now())
+        )
+        SELECT EXISTS (SELECT 1 FROM wanted) AS known, (SELECT count(*)::integer FROM members) AS total,
+          COALESCE((
+            SELECT json_agg(json_build_object('id', p.id, 'name', p.name) ORDER BY lower(p.name), p.id)
+            FROM (SELECT id, name FROM members ORDER BY lower(name), id LIMIT ${take}) p
+          ), '[]'::json) AS people
+      `;
+      return found?.known ? { people: found.people, total: found.total } : null;
     },
     inventory,
   };

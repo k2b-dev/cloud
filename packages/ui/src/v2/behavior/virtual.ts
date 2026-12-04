@@ -9,6 +9,13 @@ import { layerOrigin } from "./layer-origin";
 export type VirtualPaging = Pick<InfiniteQueryResult<unknown>, "hasMore" | "loadingMore" | "error" | "loadMore">;
 
 // This governs UI prefetch and feedback only: query.createInfinite still owns all pages and requests.
+/**
+ * A page may add no rows and still continue: a reader that filters after paging (what a person may not see) leaves
+ * pages empty. The list goes on to the next page by itself; after this many empty pages in a row it stops and offers
+ * to try again, so a cursor that never moves cannot keep the list busy.
+ */
+export const EMPTY_PAGES_STOP = 10;
+
 export const useVirtualPaging = <T>(options: {
   rows: () => readonly T[];
   key: (row: T, index: number) => string;
@@ -66,7 +73,7 @@ export const useVirtualPaging = <T>(options: {
         empty++;
         // Cached empty pages must yield to painting/input, even while the sentinel stays in range.
         setWaiting(true);
-        if (empty >= 10) setStopped(true);
+        if (empty >= EMPTY_PAGES_STOP) setStopped(true);
         frame = requestAnimationFrame(() => {
           frame = 0;
           setWaiting(false);
@@ -520,13 +527,17 @@ export const useVirtualRows = (options: {
       };
       const focusIn = (event: FocusEvent) => {
         const row = owner(event.target);
-        if (!row) return;
+        // the focus landed outside the rows: a pin kept for a closing popup goes now
+        if (!row) return setFocus(undefined);
         const index = Number(row.dataset.virtualIndex);
         setFocus({ index, key: options.key?.(index) });
         hold();
       };
       const focusOut = (event: FocusEvent) => {
         if (recycling || owner(event.relatedTarget)) return;
+        // A row's popup closes: its focus goes back to the row only after the popup is gone, so the row stays until
+        // the focus lands somewhere.
+        if (!event.relatedTarget && event.target instanceof Element && !root.contains(event.target) && owner(event.target)) return;
         // A keyed move can blur a still-mounted control. Let its owner restore it before dropping the focus pin.
         queueMicrotask(() => {
           if (owner(document.activeElement)) return;

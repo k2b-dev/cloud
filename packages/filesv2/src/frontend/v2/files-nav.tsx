@@ -3,8 +3,9 @@ import { useLocale } from "@k2b/ui";
 import { type Action, Nav, type NavTreeNode, navTree } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
 import { apiClient } from "../../api/client";
-import type { BaseSummary, FileEntry } from "../../contracts";
+import type { BaseSummary } from "../../contracts";
 import { baseLabel } from "../base-label";
+import { TREE_RESTART, type TreeFolder } from "../folder/folder-model";
 import { useStartMessages } from "../start/start-messages";
 import { activityUrl, filesUrl } from "../urls";
 import { personalBase, storageIcon } from "./files-places";
@@ -28,25 +29,43 @@ const splitKey = (key: string) => {
  * The sidebar of Files on v2 (cloud-dev/files-v2-mockup v4): "+", Zuletzt, Aktivität, Freigaben with the count of the
  * person's active links, the storages as a tree that loads a storage's folders when it opens, and the trash at the foot.
  */
-export function FilesNav(props: { bases: readonly BaseSummary[]; shareCount: number | null; current: FilesPlace }) {
+export function FilesNav(props: {
+  bases: readonly BaseSummary[];
+  shareCount: number | null;
+  /** "+" of the sidebar: what a folder offers to create in itself; the person's own storage elsewhere. */
+  create?: Action;
+  /** A page of its own, or the open folder: the tree then shows its way down, already loaded, with it current. */
+  current:
+    | FilesPlace
+    | { baseId: string; path: string; pages: readonly (readonly [string, { items: TreeFolder[]; next: string | null }])[] };
+}) {
   const t = useStartMessages();
   const locale = useLocale();
   const label = (base: BaseSummary) => baseLabel(base, { personal: t().personal }, locale());
   // loaded folders by tree key; a Map, so no name of a folder can reach an inherited property
-  const [children, setChildren] = createSignal<ReadonlyMap<string, { items: FileEntry[]; next: string | null }>>(new Map());
+  const folder = typeof props.current === "object" ? props.current : null;
+  const [children, setChildren] = createSignal<ReadonlyMap<string, { items: TreeFolder[]; next: string | null }>>(
+    new Map(folder?.pages ?? []),
+  );
+  // A page joins the folders a level holds, each once: the way down to the open folder stands there before its page
+  // comes (`TREE_RESTART` loads a level's folders from their start beside it).
   const loadFolders = async (key: string, after?: string) => {
     const { baseId, path } = splitKey(key);
-    const response = await apiClient.bases[":baseId"].entries.$get({ param: { baseId }, query: { path, after, type: "directories" } });
+    const from = after === TREE_RESTART ? undefined : after;
+    const response = await apiClient.bases[":baseId"].entries.$get({
+      param: { baseId },
+      query: { path, after: from, type: "directories" },
+    });
     if (!response.ok) throw new Error(String(response.status));
     const page = await response.json();
-    setChildren((current) =>
-      new Map(current).set(key, {
-        items: [...(after ? (current.get(key)?.items ?? []) : []), ...page.items.filter((entry) => entry.directory)],
-        next: page.next,
-      }),
-    );
+    setChildren((current) => {
+      const held = after ? (current.get(key)?.items ?? []) : [];
+      const known = new Set(held.map((item) => item.path));
+      const added = page.items.filter((entry) => entry.directory && !known.has(entry.path)).map(({ name, path }) => ({ name, path }));
+      return new Map(current).set(key, { items: [...held, ...added], next: page.next });
+    });
   };
-  const node = (baseId: string, entry: FileEntry): NavTreeNode => {
+  const node = (baseId: string, entry: TreeFolder): NavTreeNode => {
     const key = treeKey(baseId, entry.path);
     const loaded = children().get(key);
     return {
@@ -86,7 +105,7 @@ export function FilesNav(props: { bases: readonly BaseSummary[]; shareCount: num
           onClick: () => openGlobalSearch({ query: "", scope: { appId: "filesv2", tag: "file", label: t().files, icon: "ti ti-folders" } }),
         },
       ]}
-      primary={createAction(props.bases, t().create)}
+      primary={props.create ?? createAction(props.bases, t().create)}
       // the trash of every storage the person reaches, one storage at a time
       foot={[{ label: t().trash, icon: "trash", href: "/app/filesv2?view=trash", current: props.current === "trash" }]}
       groups={[
@@ -108,6 +127,8 @@ export function FilesNav(props: { bases: readonly BaseSummary[]; shareCount: num
           tree: navTree({
             label: t().folders,
             items: tree(),
+            // the tree keeps its open branches itself, starting with the way down to the open folder
+            ...(folder ? { current: treeKey(folder.baseId, folder.path) } : {}),
             load: (key) => loadFolders(key),
             loadMore: (key) => {
               const next = key ? children().get(key)?.next : null;

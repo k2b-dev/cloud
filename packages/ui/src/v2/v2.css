@@ -3284,15 +3284,34 @@
 .k2-ui .k2-row-badge > .k2-icon {
   font-size: 11px;
 }
-/* an end that shows on hover (Row endOnHover): it keeps its place unseen until the pointer is over the row, the focus
-   is in it or its menu is open; a touch screen does not draw it (the row's deeds are a long press away) */
+/* an end that shows on hover (Row endOnHover, and a Table row's "…", Table menu): it keeps its place unseen until the
+   pointer is over the row, the focus is in it or its menu is open; a touch screen does not draw it (the row's deeds are
+   a long press away) */
 @media (hover: hover) {
-  .k2-ui .k2-row[data-end-hover]:not(:hover, :focus-within, :has(> .k2-row-end [aria-expanded="true"])) > .k2-row-end {
+  .k2-ui .k2-row[data-end-hover]:not(:hover, :focus-within, [data-menu-open], :has(> .k2-row-end [aria-expanded="true"])) > .k2-row-end,
+  .k2-ui .k2-table tr:not(:hover, :focus-within, [data-menu-open]) > td[data-row-menu] > .k2-btn {
     opacity: 0;
   }
 }
+/* A row whose menu is open (Table menu, Menu.Context) keeps the tint of the pointer over it, so it is clear which row
+   the menu is about; a row that is open or chosen keeps its own tint. One that runs a deed shows that it is busy. */
+.k2-ui .k2-table tbody tr[data-menu-open]:not([aria-current], [data-selected]) > td,
+.k2-ui .k2-row[data-menu-open]:not([data-current], [data-selected]) {
+  background: var(--k2-n50);
+}
+.k2-ui :is(.k2-table tr, .k2-row)[data-pending] {
+  cursor: progress;
+}
+/* a row with deeds that opens nothing takes the focus itself (Table menu on the phone) */
+.k2-ui .k2-row[tabindex] {
+  outline: none;
+}
+.k2-ui .k2-row[tabindex]:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--k2-blue);
+}
 @media (hover: none) {
-  .k2-ui .k2-row[data-end-hover] > .k2-row-end {
+  .k2-ui .k2-row[data-end-hover] > .k2-row-end,
+  .k2-ui .k2-table td[data-row-menu] > .k2-btn {
     display: none;
   }
   /* the end is not drawn there, so the second line takes its column too (as in a row without an end) */
@@ -3491,6 +3510,29 @@
 .k2-ui .k2-table [data-align="end"] {
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+/* the column of the rows' "…" (Table menu): as wide on every row, so nothing moves when one shows; its button stands
+   in the middle of the row and reaches into its padding instead of growing it, its icon on the table's edge */
+.k2-ui .k2-table col[data-row-menu] {
+  width: 44px;
+}
+.k2-ui .k2-table :is(td, th)[data-row-menu] {
+  width: 44px;
+  box-sizing: border-box;
+  padding: 0 calc(var(--k2-edge) - 10px) 0 0;
+  vertical-align: middle;
+  text-align: right;
+}
+/* its head is the head row's end: the head's line runs on under it (also where its row is the last, `tr:last-child td`) */
+.k2-ui .k2-table > thead > tr > td[data-row-menu] {
+  height: var(--k2-h-columns);
+  border-bottom: var(--k2-hairline);
+}
+.k2-ui .k2-table td[data-row-menu] > .k2-btn {
+  /* a block of its own, so the cell centres its box, not a line of text around it */
+  display: flex;
+  margin: -8px 0 -8px auto;
+  color: var(--k2-subtle);
 }
 .k2-ui .k2-table tr:last-child td {
   border-bottom: 0;
@@ -4134,19 +4176,19 @@
   position: relative;
   padding-left: calc(var(--k2-edge) + 24px + min(var(--k2-tree-level, 1) - 1, 8) * var(--k2-level-step));
 }
-.k2-ui .k2-table tr[data-tree-row] {
+.k2-ui .k2-table tr[tabindex] {
   outline: none;
 }
-.k2-ui .k2-table tr[data-tree-row]:focus-visible > td {
+.k2-ui .k2-table tr[tabindex]:focus-visible > td {
   box-shadow: inset 0 2px 0 var(--k2-blue), inset 0 -2px 0 var(--k2-blue);
 }
-.k2-ui .k2-table tr[data-tree-row]:focus-visible > td:first-child {
+.k2-ui .k2-table tr[tabindex]:focus-visible > td:first-child {
   box-shadow: inset 2px 2px 0 var(--k2-blue), inset 0 -2px 0 var(--k2-blue);
 }
-.k2-ui .k2-table tr[data-tree-row]:focus-visible > td:last-child {
+.k2-ui .k2-table tr[tabindex]:focus-visible > td:last-child {
   box-shadow: inset -2px 2px 0 var(--k2-blue), inset 0 -2px 0 var(--k2-blue);
 }
-.k2-ui .k2-table tr[data-tree-row]:focus-visible > td:only-child {
+.k2-ui .k2-table tr[tabindex]:focus-visible > td:only-child {
   box-shadow: inset 0 0 0 2px var(--k2-blue);
 }
 .k2-ui .k2-tree-chev {
@@ -7697,15 +7739,15 @@
   width: 24px;
   height: 24px;
 }
-.k2-ui .k2-nt-row:is(:hover, :has(.k2-btn[aria-expanded="true"])) > .k2-nt-menu,
+.k2-ui .k2-nt-row:is(:hover, [data-menu-open], :has(.k2-btn[aria-expanded="true"])) > .k2-nt-menu,
 .k2-ui .k2-nt-item:focus-visible > .k2-nt-row > .k2-nt-menu {
   opacity: 1;
 }
-.k2-ui .k2-nt-row[data-has-menu]:is(:hover, :has(.k2-btn[aria-expanded="true"])),
+.k2-ui .k2-nt-row[data-has-menu]:is(:hover, [data-menu-open], :has(.k2-btn[aria-expanded="true"])),
 .k2-ui .k2-nt-item:focus-visible > .k2-nt-row[data-has-menu] {
   padding-right: 32px;
 }
-.k2-ui .k2-nt-row[data-has-menu]:is(:hover, :has(.k2-btn[aria-expanded="true"])) > .k2-ni-count,
+.k2-ui .k2-nt-row[data-has-menu]:is(:hover, [data-menu-open], :has(.k2-btn[aria-expanded="true"])) > .k2-ni-count,
 .k2-ui .k2-nt-item:focus-visible > .k2-nt-row[data-has-menu] > .k2-ni-count {
   display: none;
 }
@@ -9720,6 +9762,12 @@
   flex: none;
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
+}
+/* the keys of an entry (MenuItem keys): a touch screen without a pointer that hovers has no keyboard to speak of */
+@media (hover: none) and (pointer: coarse) {
+  .k2-ui .k2-mi-meta[data-keys] {
+    display: none;
+  }
 }
 /* An entry with a description: its words and one quiet sentence under them; the entry grows to fit both lines and
    keeps its lead and its tick on the first line. */

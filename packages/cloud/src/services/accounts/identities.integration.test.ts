@@ -8,6 +8,12 @@ import { encryptValue } from "../settings/crypto";
 import { createAccountIdentityService } from "./identities";
 
 const suite = databaseSuite();
+/**
+ * `groupPeople`, whatever the size of the group: the reader's row (1), whether their account category may use identities
+ * (1), the two settings of the identity areas (2), as every read of this service starts, and the people with their
+ * total (1).
+ */
+const GROUP_PEOPLE_STATEMENTS = 5;
 suite("public account identity reads against isolated Postgres", () => {
   let db: SQL;
   let disposable: Awaited<ReturnType<typeof createDisposableDatabase>>;
@@ -35,6 +41,8 @@ suite("public account identity reads against isolated Postgres", () => {
     await db`CREATE SCHEMA IF NOT EXISTS auth`.simple();
     await db`CREATE SCHEMA IF NOT EXISTS settings`.simple();
     await db`CREATE TABLE IF NOT EXISTS auth.users(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), uid text UNIQUE NOT NULL, provider text NOT NULL, profile text NOT NULL, is_admin boolean NOT NULL DEFAULT false, account_expires timestamptz, status text NOT NULL DEFAULT 'active')`.simple();
+    // the names a group's people show with, as Accounts keeps them
+    await db`ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS display_name text, ADD COLUMN IF NOT EXISTS mail text`.simple();
     await db`CREATE TABLE IF NOT EXISTS auth.groups(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text NOT NULL, provider text NOT NULL, gid_number integer)`.simple();
     await migratePosix(db);
     await db`CREATE TABLE IF NOT EXISTS auth.user_groups_v2(user_id uuid REFERENCES auth.users(id),group_id uuid REFERENCES auth.groups(id),PRIMARY KEY(user_id,group_id))`.simple();
@@ -157,6 +165,53 @@ suite("public account identity reads against isolated Postgres", () => {
     expect(await service.groupMemberCounts(actor, [])).toEqual([]);
     const many = Array.from({ length: 51 }, () => crypto.randomUUID());
     await expect(service.groupMemberCounts(actor, many)).rejects.toMatchObject({ code: "too_many_groups" });
+  });
+  test("a group's first people come by name with its total, nested once, in one statement, and only to its members", async () => {
+    const actor = await user("reader");
+    const colleague = await user("colleague");
+    const helper = await user("helper");
+    const workshop = await group("werkstatt");
+    const apprentices = await group("azubis");
+    const foreign = await group("privat");
+    await db`INSERT INTO auth.user_groups_v2 VALUES
+      (${actor.user.id}::uuid,${workshop}::uuid),(${colleague.user.id}::uuid,${workshop}::uuid),
+      (${colleague.user.id}::uuid,${apprentices}::uuid),(${helper.user.id}::uuid,${apprentices}::uuid),
+      (${helper.user.id}::uuid,${foreign}::uuid)`;
+    await db`INSERT INTO auth.group_groups_v2 VALUES(${workshop}::uuid,${apprentices}::uuid),(${apprentices}::uuid,${workshop}::uuid)`;
+    const names = async (people: Promise<{ people: { name: string }[]; total: number } | null>) => {
+      const found = await people;
+      return found && { names: found.people.map((person) => person.name), total: found.total };
+    };
+    expect(await names(service.groupPeople(actor, workshop))).toEqual({ names: ["colleague", "helper", "reader"], total: 3 });
+    // a display name shows where there is one; without one the username, never the mail address
+    await db`UPDATE auth.users SET display_name='Ada Kollegin', mail='ada@example.test' WHERE id=${colleague.user.id}::uuid`;
+    await db`UPDATE auth.users SET display_name=NULL, mail='helper@example.test' WHERE id=${helper.user.id}::uuid`;
+    const named = await service.groupPeople(actor, workshop);
+    expect(named?.people.map((person) => person.name)).toEqual(["Ada Kollegin", "helper", "reader"]);
+    expect(JSON.stringify(named)).not.toContain("@example.test");
+    expect(await names(service.groupPeople(actor, workshop, 2))).toEqual({ names: ["Ada Kollegin", "helper"], total: 3 });
+    // a group the reader is not in says nothing, not even that it holds anyone
+    expect(await service.groupPeople(actor, foreign)).toBeNull();
+    await expect(service.groupPeople(actor, "not-a-group")).rejects.toMatchObject({ code: "invalid_group_id" });
+    // an expired account is no face of the group
+    await db`UPDATE auth.users SET account_expires=now() - interval '1 day' WHERE id=${helper.user.id}::uuid`;
+    expect(await names(service.groupPeople(actor, workshop))).toEqual({ names: ["Ada Kollegin", "reader"], total: 2 });
+    // however many people the group holds, the same statements: the reader and their settings, then the people
+    for (let index = 0; index < 20; index++) {
+      const extra = await user(`extra-${index}`);
+      await db`INSERT INTO auth.user_groups_v2 VALUES(${extra.user.id}::uuid,${workshop}::uuid)`;
+    }
+    let statements = 0;
+    const counted = createAccountIdentityService(
+      new Proxy(db, {
+        apply: (target, self, args) => {
+          statements++;
+          return Reflect.apply(target, self, args);
+        },
+      }),
+    );
+    expect(await counted.groupPeople(actor, workshop)).toMatchObject({ total: 22 });
+    expect(statements).toBe(GROUP_PEOPLE_STATEMENTS);
   });
   test("effective groups flag the personal Linux group stored as a user's primary group", async () => {
     const actor = await user("owner");

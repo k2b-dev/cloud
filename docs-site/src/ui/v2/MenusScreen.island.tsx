@@ -31,7 +31,7 @@ export default function MenusScreen() {
   };
   const rowMenu = (order: Order): MenuEntry[] => [
     { label: "Öffnen", icon: "external-link" },
-    { label: "Duplizieren", icon: "copy", meta: "⌘ D" },
+    { label: "Duplizieren", icon: "copy", keys: "⌘ D" },
     { label: "Verschieben nach", icon: "folder", items: [{ label: "Werkstatt" }, { label: "Lager" }, { label: "Archiv", disabled: true }] },
     { label: "Löschen", icon: "trash", danger: true, onClick: () => remove(order) },
   ];

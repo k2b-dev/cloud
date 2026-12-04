@@ -302,8 +302,8 @@
   height: 42px;
   border-radius: 6px;
   overflow: hidden;
-  background: color-mix(in srgb, var(--c) 10%, var(--k2-surface));
-  color: color-mix(in srgb, var(--c) 88%, var(--k2-ink-mix, #000));
+  /* the kind's symbol takes its colour itself (`Icon color`), under the picture while it loads */
+  background: var(--k2-n100);
 }
 .fz-rest {
   background: var(--k2-n100);

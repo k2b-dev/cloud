@@ -4,6 +4,7 @@
 @import "./admin.port.css";
 @import "./public.port.css";
 @import "./start.port.css";
+@import "./art.port.css";
 @source "../**/*.{ts,tsx}";
 @custom-variant dark (&:where(.dark, .dark *));
 

@@ -118,6 +118,7 @@ their route policies, credential scopes and resource permissions.
 | `self(actor)` | Current user and `{ localLinuxEnabled, freeipaEnabled }` availability |
 | `groups(actor, { after? })` | A page of the caller's effective groups, including nested membership |
 | `groupMemberCounts(actor, groupIds)` | `[{ groupId, members }]` for at most 50 groups: people in each group, members of nested groups of the same provider counted once. Expired accounts do not count. Only groups the caller belongs to are counted; any other group is left out. Counts only, no names. More than 50 IDs fail with `too_many_groups`, an ID that is not a UUID with `invalid_group_id` |
+| `groupPeople(actor, groupId, limit?)` | `{ people: [{ id, name }], total }` for a group the caller belongs to: the first people by name (at most 8, `limit` fewer) and how many it holds, for faces beside the group. `name` is the display name, else the username, never a mail address. Nested groups of the same provider count once, expired accounts not at all. The people and their total take one statement, the whole call five (with the caller and the identity settings every read here starts with), however large the group. Any other group answers `null`. An ID that is not a UUID fails with `invalid_group_id` |
 | `inventory(actor, { kind, provider, after?, id?, name? })` | Administrator-only page of known users or groups |
 
 Users contain `{ id, provider, username, profile, posix }`. `posix` is either

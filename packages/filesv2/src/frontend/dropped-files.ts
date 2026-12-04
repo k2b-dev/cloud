@@ -1,5 +1,5 @@
 /** Metadata-only preparation has a fixed browser budget; file bytes are read later by the uploader. */
-const MAX_ENTRIES = 10_000;
+export const MAX_ENTRIES = 10_000;
 const paths = new WeakMap<File, string>();
 export const uploadRelativePath = (file: File) => paths.get(file) || file.webkitRelativePath || file.name;
 

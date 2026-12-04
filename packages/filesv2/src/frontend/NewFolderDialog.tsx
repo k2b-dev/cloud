@@ -1,10 +1,9 @@
 import { Button, type DialogRender, prompts, SegmentedControl, TextInput } from "@k2b/ui";
-import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
-import { apiClient } from "../api/client";
-import { BATCH_LIMIT, type FolderBatchResult, type FolderResult } from "../contracts";
+import { For, Show } from "solid-js";
+import { BATCH_LIMIT, type FolderBatchResult } from "../contracts";
 import { useBrowserMessages } from "./browser-messages";
-import { apiFailure } from "./file-preview";
-import { type CommaMode, type PlannedFolder, planFolders } from "./folder-plan";
+import type { PlannedFolder } from "./folder-plan";
+import { createFolderPlanner } from "./folder-planner";
 import { useFilesMessages } from "./messages";
 
 type NewFolderOptions = {
@@ -29,9 +28,6 @@ export const openNewFolderDialog = (options: NewFolderOptions) =>
     { title: options.title, icon: "ti ti-folder-plus" },
   );
 
-/** A check that failed for one of these reasons decides the submit; any other failure says nothing about the plan. */
-const DEFINITE_FAILURES = new Set(["path_conflict", "not_directory", "not_found", "forbidden", "create_forbidden"]);
-
 function NewFolderDialog(
   props: NewFolderOptions & {
     close: (result?: FolderBatchResult) => void;
@@ -40,129 +36,19 @@ function NewFolderDialog(
 ) {
   const b = useBrowserMessages();
   const t = useFilesMessages();
-  const [input, setInput] = createSignal("");
-  const [commas, setCommas] = createSignal<CommaMode>("split");
-  const plan = createMemo(() => planFolders(input(), { parent: props.parent, commas: commas() }));
-  // What storage said per path: the latest check while typing. A submit's outcome sits on top until the next edit.
-  const [checked, setChecked] = createSignal<ReadonlyMap<string, FolderResult>>(new Map());
-  const [outcome, setOutcome] = createSignal<ReadonlyMap<string, FolderResult> | null>(null);
-  const [failure, setFailure] = createSignal("");
-  const [saving, setSaving] = createSignal(false);
+  const planner = createFolderPlanner({
+    baseId: props.baseId,
+    parent: props.parent,
+    onDone: (result) => props.close(result),
+    onPartial: () => props.onPartial(),
+    messages: b,
+    unavailable: () => t().unavailable,
+  });
+  const { input, setInput, commas, setCommas, plan, rows, toCreate, canSubmit, saving, submit, summary, note } = planner;
   props.setDismissHandler(() => {
     if (!saving()) props.close();
   });
-  const stateOf = (path: string) => outcome()?.get(path) ?? checked().get(path);
-  const remember = (results: readonly FolderResult[], submitted = false) =>
-    setChecked((previous) => {
-      const next = new Map(previous);
-      for (const result of results) {
-        // A folder this dialog just created exists now; anything a submit did not settle is checked again.
-        if (result.state === "created") next.set(result.path, { path: result.path, state: "existing" });
-        else if (submitted && result.state !== "existing") next.delete(result.path);
-        // A transient check failure says nothing about this path; retain definite failures on other rows.
-        else if (result.state === "failed" && !DEFINITE_FAILURES.has(result.error ?? "")) next.delete(result.path);
-        else next.set(result.path, result);
-      }
-      return next;
-    });
-
-  // The check only annotates the preview, so it waits for a pause in typing and a failed check shows nothing.
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let check: AbortController | undefined;
-  onCleanup(() => {
-    clearTimeout(timer);
-    check?.abort();
-  });
-  createEffect(
-    on(plan, (current) => {
-      setOutcome(null);
-      setFailure("");
-      clearTimeout(timer);
-      check?.abort();
-      if (!current.valid) return;
-      const paths = current.folders.map((folder) => folder.path);
-      timer = setTimeout(() => {
-        const request = new AbortController();
-        check = request;
-        apiClient.bases[":baseId"].directories.batch
-          .$post({ param: { baseId: props.baseId }, json: { paths, dryRun: true } }, { init: { signal: request.signal } })
-          .then(async (response) => {
-            if (!response.ok) return;
-            const result = await response.json();
-            if (request.signal.aborted) return;
-            remember(result.results);
-          })
-          .catch(() => undefined);
-      }, 200);
-    }),
-  );
-
-  const rows = createMemo(() => plan().folders.slice(0, BATCH_LIMIT));
-  const settled = (folder: PlannedFolder) => ["existing", "created"].includes(stateOf(folder.path)?.state ?? "");
-  const toCreate = createMemo(() => plan().folders.filter((folder) => !settled(folder)).length);
-  // A conflict or missing permission found by the check blocks the submit; a failed submit may be retried.
-  const blocked = createMemo(() => plan().folders.some((folder) => checked().get(folder.path)?.state === "failed"));
-  const canSubmit = () => plan().valid && toCreate() > 0 && !blocked() && !saving();
-  const partial = createMemo(() => {
-    const results = outcome();
-    if (!results) return null;
-    const count = (state: FolderResult["state"]) => [...results.values()].filter((result) => result.state === state).length;
-    return { created: count("created"), failed: count("failed"), skipped: count("skipped") };
-  });
-
-  const submit = async () => {
-    if (!canSubmit()) return;
-    const paths = plan().folders.map((folder) => folder.path);
-    // A check still pending would only repeat what the submit answers and could overwrite its outcome.
-    clearTimeout(timer);
-    check?.abort();
-    setSaving(true);
-    setFailure("");
-    try {
-      const response = await apiClient.bases[":baseId"].directories.batch.$post({ param: { baseId: props.baseId }, json: { paths } });
-      if (!response.ok) await apiFailure(response, t().unavailable);
-      const result = await response.json();
-      if (result.results.every((item) => item.state === "created" || item.state === "existing")) {
-        props.close(result);
-        return;
-      }
-      remember(result.results, true);
-      setOutcome(new Map(result.results.map((item) => [item.path, item])));
-      props.onPartial();
-    } catch (error) {
-      setFailure(error instanceof Error ? error.message : t().unavailable);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const summary = () => {
-    const done = partial();
-    if (failure()) return { tone: "danger", text: failure() };
-    if (done) return { tone: "danger", text: b().folderPlanPartial(done) };
-    if (plan().tooMany) return { tone: "danger", text: b().folderPlanTooMany(BATCH_LIMIT) };
-    if (!input()) return { tone: "hint", text: b().folderPlanEmpty };
-    if (!plan().valid) return { tone: "danger", text: b().folderPlanInvalid };
-    if (blocked()) return { tone: "danger", text: b().folderPlanBlocked };
-    return { tone: "count", text: b().folderPlanCount(toCreate()) };
-  };
-  const note = (folder: PlannedFolder) => {
-    if (folder.issue) return { tone: "danger", text: b().folderIssue(folder.issue) };
-    const state = stateOf(folder.path);
-    if (state?.state === "failed") return { tone: "danger", text: state.message ?? b().folderFailed };
-    if (state?.state === "existing") return { tone: "muted", text: b().folderExisting };
-    if (state?.state === "created") return { tone: "success", text: b().folderCreatedState };
-    if (state?.state === "skipped") return { tone: "muted", text: b().folderSkipped };
-    return null;
-  };
-  const icon = (folder: PlannedFolder) => {
-    const state = stateOf(folder.path)?.state;
-    if (folder.issue || state === "failed") return "ti ti-folder-x";
-    if (state === "existing") return "ti ti-folder";
-    if (state === "created") return "ti ti-folder-check";
-    if (state === "skipped") return "ti ti-folder-off";
-    return "ti ti-folder-plus";
-  };
+  const icon = (folder: PlannedFolder) => `ti ti-${planner.icon(folder)}`;
   const typed = () => input().split("/");
   const location = () => [props.location, ...(props.parent ? props.parent.split("/") : []), ...(input() ? typed() : [])].join(" / ");
 

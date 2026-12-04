@@ -32,6 +32,13 @@ const suite = suiteFor("database", "nats");
 const START_MARKS_STATEMENTS = 15;
 /** The statements of one trash page (`trash`), pinned: they do not grow with the entries it lists. */
 const TRASH_PAGE_STATEMENTS = 14;
+/**
+ * A folder page in levels with six open levels and six levels above it (`loadFolder`): four looks at the person (their
+ * account, settings, groups and machine storage; 10 each), the storage reached once for all listings (2), one read of
+ * listing facts per listing that carries them (the folder, its six open levels and its parent, whose facts say how many
+ * links share the folder; 8), and the count of shares (1).
+ */
+const FOLDER_TREE_STATEMENTS = 53;
 /** The statements of one page of the person's shares (`listShares`), pinned: they do not grow with the shares. */
 const SHARE_PAGE_STATEMENTS = 13;
 suite("Files service and durable bindings", () => {
@@ -1774,7 +1781,8 @@ suite("Files service and durable bindings", () => {
       expect(listed).toContain("Projekte");
       hidden(listed);
 
-      // the old folder page, as the server renders it, with all three pages of the folder
+      // the folder page, as the server renders it (the v2 page reads every folder address; the later pages come
+      // through the API above)
       const { resolve } = await import("node:path");
       const { registerSsrTestPlugin } = await import("../../../ui/test/ssr-test-plugin");
       registerSsrTestPlugin({ dev: true, rootDir: resolve(import.meta.dir, "../.."), componentRoots: [] });
@@ -1804,11 +1812,112 @@ suite("Files service and durable bindings", () => {
         return html;
       };
       expect(await render({ path: "" })).toContain("Projekte");
-      const folder = await render({ path: "Projekte", pages: "3" });
+      const folder = await render({ path: "Projekte" });
       expect(folder).toContain("d-01");
-      expect(folder).toContain("y-Lesbar");
     } finally {
       for (const spy of spies) spy.mockRestore();
+    }
+  });
+  test("the v2 folder page reads the folder and its way down without a FreeIPA entry the person cannot read", async () => {
+    const actor = await user("alice", "ipa");
+    directory("freeipa", "users/alice");
+    directory("freeipa", "users/alice/Projekte");
+    directory("freeipa", "users/alice/Fremd-Geheim", 999, 999, "0700");
+    for (let index = 0; index < 50; index++) directory("freeipa", `users/alice/Projekte/d-${String(index).padStart(2, "0")}`);
+    directory("freeipa", "users/alice/Projekte/zz-Fremd-Spaeter", 999, 999, "0700");
+    const baseId = (await service.bases(testCall(actor))).items[0]!.id;
+    expect((await service.list(testCall(actor), { baseId })).items.map((item) => item.name)).toEqual(["Projekte"]);
+    // the second page of the folders holds only the unreadable one: it stays empty and ends the folders
+    const first = await service.list(testCall(actor), { baseId, path: "Projekte", type: "directories" });
+    expect(first.items).toHaveLength(50);
+    const second = await service.list(testCall(actor), { baseId, path: "Projekte", type: "directories", after: first.next! });
+    expect(second).toMatchObject({ items: [], next: null });
+    // the v2 page reads the folder and the sidebar's way down through the same service: neither name reaches its props
+    // nor its markup
+    await import("../../test/solid-ssr-preload");
+    const { loadFolder } = await import("../frontend/folder/folder-page");
+    const { folderQuery } = await import("../frontend/folder/folder-query");
+    const { default: FilesFolder } = await import("../frontend/folder/FilesFolder.island");
+    const { createComponent } = await import("solid-js");
+    const { renderToString } = await import("solid-js/web");
+    const props = await loadFolder(
+      testCall(actor),
+      { baseId, path: "Projekte/d-01", state: folderQuery("de").reset(), now: new Date().toISOString(), timeZone: "Europe/Berlin" },
+      service,
+    );
+    expect(props?.tree.map(([key]) => key.split("\u0000")[1])).toEqual(["", "Projekte"]);
+    const html = renderToString(() => createComponent(FilesFolder, props!));
+    for (const shown of [JSON.stringify(props), html]) {
+      expect(shown).toContain("d-01");
+      expect(shown).not.toContain("Fremd-Geheim");
+      expect(shown).not.toContain("zz-Fremd-Spaeter");
+    }
+    // a folder the person may not read answers on the v2 page as one that is not there: its page never tells the two
+    // apart, as the listings leave it out
+    const hidden = await loadFolder(
+      testCall(actor),
+      {
+        baseId,
+        path: "Projekte/zz-Fremd-Spaeter",
+        state: folderQuery("de").reset(),
+        now: new Date().toISOString(),
+        timeZone: "Europe/Berlin",
+      },
+      service,
+    );
+    const absent = await loadFolder(
+      testCall(actor),
+      {
+        baseId,
+        path: "Projekte/gibt-es-nicht",
+        state: folderQuery("de").reset(),
+        now: new Date().toISOString(),
+        timeZone: "Europe/Berlin",
+      },
+      service,
+    );
+    expect([hidden?.missing, hidden?.directory, hidden?.readme, hidden?.news ?? []]).toEqual(["gone", null, null, []]);
+    expect(absent?.missing).toBe("gone");
+  });
+  test("a folder in levels, six folders deep with six open levels, reads with a fixed number of statements", async () => {
+    const actor = await user("alice", "ipa");
+    directory("freeipa", "users/alice");
+    const way = ["a", "b", "c", "d", "e", "f"];
+    for (let depth = 1; depth <= way.length; depth++) directory("freeipa", `users/alice/${way.slice(0, depth).join("/")}`);
+    const folder = way.join("/");
+    const open = Array.from({ length: 6 }, (_, index) => `o${index + 1}`);
+    for (const name of open) {
+      directory("freeipa", `users/alice/${folder}/${name}`);
+      directory("freeipa", `users/alice/${folder}/${name}/inside.txt`, 1001, 2001, "0640", false);
+    }
+    const baseId = (await service.bases(testCall(actor))).items[0]!.id;
+    await import("../../test/solid-ssr-preload");
+    const { loadFolder } = await import("../frontend/folder/folder-page");
+    const { folderQuery } = await import("../frontend/folder/folder-query");
+    const meter = await meterSql();
+    try {
+      let props: Awaited<ReturnType<typeof loadFolder>> = null;
+      const statements = await meter.during(async () => {
+        props = await loadFolder(
+          testCall(actor),
+          {
+            baseId,
+            path: folder,
+            state: folderQuery("de").reset(),
+            layout: "tree",
+            open,
+            now: new Date().toISOString(),
+            timeZone: "Europe/Berlin",
+          },
+          service,
+        );
+      });
+      expect(props!.open.map(([path]) => path.split("/").at(-1))).toEqual(open);
+      expect(props!.tree).toHaveLength(6);
+      // the folder, its six open levels and the sidebar's six levels: the statements do not grow with the levels
+      expect(statements).toHaveLength(FOLDER_TREE_STATEMENTS);
+    } finally {
+      await meter.close();
     }
   });
   test("file chooser pages show readable children per base and path, and saves create once and conflict by name", async () => {
