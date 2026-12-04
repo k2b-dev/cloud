@@ -1122,9 +1122,7 @@ export default function Workspace(props: {
                             onOpenOverview={hasOverview() ? () => void go(filesUrl()) : undefined}
                             onOpenTrash={() => void go(viewUrl(directory().base.id, "trash"))}
                             pendingSearch={pendingSearch()}
-                            onSearch={(search) =>
-                              void go(filesUrl(directory().base.id, directory().path, null, null, search, currentBrowse()))
-                            }
+                            onSearch={(search) => go(filesUrl(directory().base.id, directory().path, null, null, search, currentBrowse()))}
                             onSearchHistory={(query) => void go(activityUrl({ q: query }))}
                             history={{
                               env: historyEnv(),

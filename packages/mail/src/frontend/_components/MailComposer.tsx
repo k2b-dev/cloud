@@ -3,6 +3,7 @@ import { chooseFiles } from "@k2b/cloud/browser/files";
 import { importOnDemand } from "@k2b/cloud/browser/reload";
 import { navigateTo, onBeforeLeave } from "@k2b/ssr/nav";
 import { type DateContext, dates } from "@k2b/stdlib";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation as mutations, query, timed } from "@k2b/stdlib/solid";
 import {
   activatePanesItem,
@@ -76,6 +77,7 @@ import MailComposerLarge from "./MailComposerLarge";
 import MailComposerLifecycleNotice from "./MailComposerLifecycleNotice";
 import MailComposerSignature from "./MailComposerSignature";
 import { mailDraftCollaborationCopy, openMailDraftCollaborationDialog } from "./MailDraftCollaborationDialog";
+import MailDraftRecoveryNotice from "./MailDraftRecoveryNotice";
 import MailInlineSignature from "./MailInlineSignature";
 import { hasQuotableText, MailQuoteCard, type MailQuoteOriginal, type MailQuoteOriginalState } from "./MailQuoteCard";
 import MailRecipientInput, { type MailRecipientField } from "./MailRecipientInput";
@@ -245,6 +247,8 @@ export default function MailComposer(props: {
   liveDictation?: boolean;
   /** Lets the composer open the mailbox's sender settings when no verified sender can send. */
   canManageMailbox?: boolean;
+  /** Mailbox-wide write access, required to open saved input as a new message. */
+  canCreateMessage?: boolean;
   currentUserEmail?: string | null;
 }) {
   const locale = useLocale();
@@ -464,6 +468,24 @@ export default function MailComposer(props: {
     props.host
       ? props.host.openDraft(draftId)
       : leaveTo(mailDraftHref(props.mailboxId, draftId, props.returnHref, { popout: props.popout }));
+  const savedInputDraftId = () => {
+    const current = draft();
+    return props.canCreateMessage && current && current.state !== "draft" ? current.id : undefined;
+  };
+  const SavedInputNotice = () => (
+    <Show when={savedInputDraftId()} keyed>
+      {(id) => (
+        <MailDraftRecoveryNotice
+          mailboxId={props.mailboxId}
+          draftId={id}
+          revision={draft()?.revision ?? 0}
+          currentActor={props.currentActor}
+          available={Boolean(draft()?.refusedRecoveryCopyCount)}
+          onOpen={(opened) => openOtherDraft(opened.id)}
+        />
+      )}
+    </Show>
+  );
   const sharedT = () => mailSharedDraftMessages.resolve([locale()]).t;
   /** Where the device's unsent text went, as the server answered. */
   const restNoticeText = () => {
@@ -761,7 +783,7 @@ export default function MailComposer(props: {
     if (!element) return;
     const sendOnShortcut = (event: KeyboardEvent) => {
       // A composing IME owns Enter; Safari reports the key that ends a composition as keyCode 229.
-      if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
+      if (event.key !== "Enter" || isComposingKey(event)) return;
       if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
       // The reply box's internal note owns its own Mod+Enter; a suspended draft never sends from a shortcut.
       if (props.host?.box?.suspended()) return;
@@ -2344,6 +2366,7 @@ export default function MailComposer(props: {
             </Show>
           </div>
         </Show>
+        <SavedInputNotice />
       </>
     );
     if (host.box) {
@@ -4124,6 +4147,7 @@ export default function MailComposer(props: {
           </Button>
         </div>
       </Show>
+      <SavedInputNotice />
 
       <Show when={props.popout}>
         <div class="flex shrink-0 items-center bg-[var(--ui-surface-subtle)] px-3 py-1.5">

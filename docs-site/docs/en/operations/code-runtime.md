@@ -43,6 +43,13 @@ secret HTTP, then act ([example](/en/docs/platform/code-sdk#webhooks-without-sig
 Keep the shared runner, NATS, Postgres and Valkey healthy; request
 capacity competes with scheduled runs and authoring checks.
 
+Host navigation can read a resource's Code pages through
+[`core.code.owner.pages`](/en/docs/platform/code-page#list-a-resources-code-pages).
+Deploy Core and host applications from the same release before consuming this
+query. It reads checked metadata and current permissions without using a
+runner slot. There are no new settings or migrations. A host should read it
+once per request and offer reload when Core or the owner provider is unavailable.
+
 A page response is HTML, at most 128 KiB, in the same runner response budget.
 Core never serves it as a document of the Cloud origin: it puts the HTML into a
 sandboxed `srcdoc` frame (`allow-scripts allow-forms`, no `allow-same-origin`, no `allow-modals`)
@@ -183,13 +190,29 @@ publisher declares a catch-up reader. See [Code runs](/en/docs/platform/code-run
 Deploy Core and the platform together before authoring Code with `pdf`,
 `sheet`, `finance` or `chart` helpers. They use versioned `core.file.*.v1` read
 Queries; older stored Code versions continue using their checked SDK. PDF
-generation uses Core's existing Gotenberg configuration. All generated output
-uses encrypted, expiring Valkey entries: at most 50 MiB per file and 250 MiB
+generation uses Core's existing Gotenberg configuration. Generated-file cache
+entries use encrypted, expiring Valkey values: at most 50 MiB per file and 250 MiB
 per run, with at most 64 generation attempts. Calls outside Code share these
 limits per principal for ten minutes. These are output byte limits; Valkey
 capacity must also cover encryption and encoding overhead. Valkey loss or
 expiry makes an unspent reference unavailable; the run fails visibly. It never changes a
 destination Action's receipt or proves that an earlier transfer failed.
+
+Deploy Core and the platform together to add `core.file.text.fromText.v1`, the
+`core.file.text.from-text.v1` Query. It encodes valid Unicode text as UTF-8 and
+returns the same single-use FileRefs as the other generators; it needs no
+renderer or new configuration. Accepted types are `text/plain`, `text/csv`, `text/markdown`,
+`application/xml` and `application/json`, each with optional `charset=utf-8`.
+The full input uses the existing 256 KiB capability request budget; lasting
+Code also applies `core.code.payload_bytes`, at most 32 KiB per normalized
+call including JSON formatting and operation metadata. Refresh the SDK and
+resubmit Code before using the helper. Its optional shorthand `files.fromText`
+is absent whenever an app owns the `files` export in the checking person's SDK.
+Use the Core path in shared projects.
+
+The text is retained in the run's call log like any Query input. The encrypted,
+expiring cache does not remove that retained input. See
+[Generate a file](/en/docs/platform/code-sdk#generate-a-file).
 
 Deploy Assistant's `chat.file.read.v1` capability before chat Code uses an
 attachment as a FileRef. It rechecks the person's chat and Project access at

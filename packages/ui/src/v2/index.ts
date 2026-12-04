@@ -30,6 +30,7 @@ export { Button, type ButtonMutation, type ButtonProps } from "./button";
 // Layer 1: the primitives.
 export { Canvas, type CanvasProps } from "./canvas";
 export { Code, type CodeProps } from "./code";
+export { Combobox, type ComboboxProps } from "./combobox";
 // Layer 2: components made of the primitives.
 export {
   type ActivityEntry,
@@ -70,6 +71,8 @@ export {
   type Fact,
   Facts,
   type FactsProps,
+  Hit,
+  type HitProps,
   Inline,
   type InlineProps,
   List,
@@ -81,6 +84,7 @@ export {
   type RowLines,
   type RowProps,
   Table,
+  type TableExpand,
   type TableGroup,
   type TableProps,
   type TableTree,
@@ -88,6 +92,8 @@ export {
   type TextProps,
   Tools,
   type ToolsProps,
+  VisuallyHidden,
+  type VisuallyHiddenProps,
 } from "./content";
 export {
   Check,
@@ -232,6 +238,9 @@ export {
   SearchDialog,
   type SearchDialogProps,
 } from "./overlays";
+// The named data palette: nine colours an app gives its own things by name, each light and dark, named in the locale.
+export { type DataColor, dataColor, dataColorOf, dataColors, dataColorTones, isDataColor } from "./palette";
+export { useDataColorNames } from "./palette-names";
 // The name of an open object in its pane's head, once its own head scrolled away.
 export { PaneName, type PaneNameProps } from "./pane-name";
 // whether the window is the v2 phone (below 768 px), for the few deeds that differ there; layout belongs to v2.css
@@ -241,6 +250,7 @@ export { Popover, type PopoverPanelProps, type PopoverProps, type PopoverTipProp
 export { ProgressTray, type ProgressTrayProps, type ProgressTrayRow } from "./progress-tray";
 // Reactions to a thing: a chip per emoji with its count, and "+".
 export { type Reaction, type ReactionChoices, type ReactionPicker, Reactions, type ReactionsProps } from "./reactions";
+export type { PagerTarget, RecordPager } from "./record-pager";
 export { SectionSearch, type SectionSearchProps } from "./section-search";
 // a few values side by side, one chosen (a format, a unit): a module of its own, so a page without it loads none of it
 export { SegmentedControl, type SegmentedControlProps, type SegmentOption } from "./segmented";

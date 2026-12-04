@@ -7,7 +7,7 @@ import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/
 import { fail, ok, type Result } from "@k2b/stdlib";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { initializeTestPlatform, requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { gridsCapabilities } from "../capabilities";
 import { GridsBase, type Row } from "../engine/base";
 import { applySchema } from "../engine/schema-change";
@@ -31,6 +31,7 @@ import {
   sweepOrphanObjects,
   updateBase,
 } from "./bases";
+import { v2CapabilityQueries } from "./capabilities";
 import { deliverChanges } from "./changes";
 import { checkHoldAdmission } from "./hold-admission";
 import { people } from "./people";
@@ -91,6 +92,7 @@ describe("Grids v2 trash services", () => {
     if (!testInfra.database || !testInfra.rsql) return;
     setSystemTime(new Date("2026-12-03T12:00:00Z"));
     database = await useMigratedDatabase("grids_v2_trash");
+    await initializeTestPlatform("grids");
     installPurgeGuard();
     clearProcessApplicationId();
     bindProcessApplicationId("grids");
@@ -317,6 +319,57 @@ describe("Grids v2 trash services", () => {
     expect(must(await getRecord(id, "entries", String(row.id), reader)).record.state).toBe("final");
     must(await deleteBase(id, manager));
     expect(status(await restoreTrashedBase(id, { deletionId: deleted.deletion.deletionId }, manager))).toBe(409);
+  });
+
+  trashTest("a Code owner's title follows rename; only successful physical purge reports its deletion", async () => {
+    const { id } = await fresh();
+    const title = v2CapabilityQueries["v2.base.read"].codeResourceTitle;
+    expect(await title(sql, id)).toBe("Trash contract");
+    expect(await title(sql, "not-a-uuid")).toBeNull();
+    expect(await title(sql, testUuid())).toBeNull();
+    const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts(name,kind,handle,title)
+      VALUES(${`code:grids.v2_base:${id}`},'code','code-7k2q9m4xwt','Trash contract') RETURNING id`;
+    const principal = { type: "service_account" as const, serviceAccountId: account!.id };
+    const reports = () => sql`SELECT payload FROM events.outbox
+      WHERE app_id='grids' AND kind='code_owner_deleted' AND payload->>'id'=${id}`;
+    try {
+      const grant = must(await grantBaseAccess({ baseId: id, principal, permission: "write", caller: manager }));
+      must(await updateBase(id, { name: "Renamed Code owner" }, manager));
+      expect(await title(sql, id)).toBe("Renamed Code owner");
+      expect((await sql`SELECT title,handle FROM auth.service_accounts WHERE id=${account!.id}::uuid`)[0]).toEqual({
+        title: "Renamed Code owner",
+        handle: "code-7k2q9m4xwt",
+      });
+      expect((await sql`SELECT service_account_id,permission FROM auth.access WHERE id=${grant.id}::uuid`)[0]).toEqual({
+        service_account_id: account!.id,
+        permission: "write",
+      });
+      must(await deleteBase(id, manager));
+      expect(await title(sql, id)).toBeNull();
+      expect(await reports()).toEqual([]);
+      let deleted = must(await getTrashedBase(id, manager));
+      must(await restoreTrashedBase(id, { deletionId: deleted.deletion.deletionId }, manager));
+      expect(await title(sql, id)).toBe("Renamed Code owner");
+      expect(await reports()).toEqual([]);
+      must(await deleteBase(id, manager));
+      deleted = must(await getTrashedBase(id, manager));
+      installPurgeGuard(async () => ok());
+      const remove = spyOn(PlatformHost.prototype, "remove").mockRejectedValue(new GridsDbError("offline", "unavailable"));
+      try {
+        expect(status(await purgeBase(id, { deletionId: deleted.deletion.deletionId }, manager))).toBe(503);
+        expect(await reports()).toEqual([]);
+      } finally {
+        remove.mockRestore();
+      }
+      must(await purgeBase(id, { deletionId: deleted.deletion.deletionId }, manager));
+      expect(await reports()).toEqual([{ payload: { type: "grids.v2_base", id } }]);
+      expect(await title(sql, id)).toBeNull();
+      expect(status(await purgeBase(id, { deletionId: deleted.deletion.deletionId }, manager))).toBe(404);
+      expect(await reports()).toHaveLength(1);
+    } finally {
+      installPurgeGuard();
+      await sql`DELETE FROM auth.service_accounts WHERE id=${account!.id}::uuid`;
+    }
   });
 
   trashTest("base purge records a durable intent before storage; failures stay visible and retryable", async () => {

@@ -5,13 +5,14 @@ import { dirname, join } from "node:path";
 import type { CodeAnalysis } from "./checker-analysis";
 import type { CodeCheckDiagnostic, CodeCheckRequest, CodeCheckResult, CodePermission } from "./checker-contract";
 import { CODE_CHECK_LIMITS, CodeCheckLimitsSchema, CodeVersionManifestSchema } from "./checker-contract";
+import { CODE_LIBRARY_IMPORTS } from "./checker-imports";
 import { codeCheckerMessages } from "./checker-messages";
 import { codeSdkHash } from "./sdk-hash";
 
 /** Trusted executable paths provided by the runner image. isolate is mandatory and fails closed: no unsandboxed fallback.
  * compiler is the native tsgo binary (not its Node launcher); worker ships with its adjacent analysis module and compiler libraries. */
 export type CodeCheckHost =
-  | { isolate: string; compiler: string; worker: string; bun: string }
+  | { isolate: string; compiler: string; worker: string; bun: string; stdlib?: string }
   | {
       /** Core uses runner transport; no compiler or untrusted execution belongs in Core. */
       check: (request: CodeCheckRequest, signal?: AbortSignal) => Promise<CodeCheckResult>;
@@ -43,6 +44,7 @@ export async function checkCode(request: CodeCheckRequest, host: CodeCheckHost, 
   if (names.length > limits.files || names.reduce((sum, name) => sum + Buffer.byteLength(request.files[name]!), 0) > limits.sourceBytes)
     return failure("code_source_limit", t.source_limit, request.entry);
   const directory = await mkdtemp(join(tmpdir(), "cloud-code-check-"));
+  const stdlib = host.stdlib ?? join(dirname(host.worker), "code-stdlib");
   const deadline = performance.now() + limits.checkMs;
   const run = async (command: string[]) => {
     if (signal?.aborted) throw new Error("code_check_cancelled");
@@ -118,7 +120,7 @@ export async function checkCode(request: CodeCheckRequest, host: CodeCheckHost, 
     await writeFile(join(directory, "sdk.d.ts"), request.sdk.declarations);
     const requestPath = join(directory, "request.json");
     await writeFile(requestPath, JSON.stringify({ ...request, limits }), { mode: 0o600 });
-    const analysisProcess = await run([host.bun, "--no-env-file", host.worker, "analyze", requestPath]);
+    const analysisProcess = await run([host.bun, "--no-env-file", host.worker, "analyze", requestPath, stdlib]);
     if (analysisProcess.exit !== 0) throw new Error("code_analysis_failed");
     const analysis: CodeAnalysis = JSON.parse(analysisProcess.stdout);
     if (analysis.diagnostics.length) return { ok: false, diagnostics: analysis.diagnostics };
@@ -137,7 +139,10 @@ export async function checkCode(request: CodeCheckRequest, host: CodeCheckHost, 
           types: [],
           skipLibCheck: true,
           allowImportingTsExtensions: true,
-          paths: { "@sdk": ["./sdk.d.ts"] },
+          paths: {
+            "@sdk": ["./sdk.d.ts"],
+            ...Object.fromEntries(Object.entries(CODE_LIBRARY_IMPORTS).map(([name, entry]) => [name, [join(stdlib, "types", entry)]])),
+          },
         },
         files: names,
       }),
@@ -160,9 +165,11 @@ export async function checkCode(request: CodeCheckRequest, host: CodeCheckHost, 
       });
       return diagnostics.length ? { ok: false, diagnostics } : failure("code_typecheck_failed", t.typecheck_failed, request.entry);
     }
-    const built = await run([host.bun, "--no-env-file", host.worker, "bundle", requestPath]);
+    const built = await run([host.bun, "--no-env-file", host.worker, "bundle", requestPath, stdlib]);
     if (built.exit !== 0) throw new Error(built.stderr.includes("code_bundle_limit") ? "code_bundle_limit" : "code_bundle_failed");
-    const { bundle, modules }: { bundle: string; modules: string[] } = JSON.parse(built.stdout);
+    const result: { bundle: string; modules: string[] } | { diagnostics: CodeCheckDiagnostic[] } = JSON.parse(built.stdout);
+    if ("diagnostics" in result) return { ok: false, diagnostics: result.diagnostics };
+    const { bundle, modules } = result;
     if (JSON.stringify([...analysis.modules].sort()) !== JSON.stringify([...modules].sort()))
       return failure("code_import_elided", t.import_elided, request.entry);
     if (Buffer.byteLength(bundle) > limits.bundleBytes) throw new Error("code_bundle_limit");

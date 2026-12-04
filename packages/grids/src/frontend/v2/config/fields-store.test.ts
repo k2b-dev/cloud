@@ -28,6 +28,7 @@ const stored: V2TableConfig = {
     { version: 6, at: "2026-11-26T09:15:00.000Z", by: anna, steps: [{ kind: "edit_rules" }], backup: false },
     { version: 5, at: "2026-11-20T09:15:00.000Z", by: anna, steps: [{ kind: "restore", before: 4 }], backup: false },
   ],
+  examples: {},
 };
 const retype: FieldChange[] = [
   {

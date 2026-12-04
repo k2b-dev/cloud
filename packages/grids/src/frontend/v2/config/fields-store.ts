@@ -58,6 +58,7 @@ export const tableConfigOf = (config: V2TableConfig, t: V2Words, locale: string)
     size: config.baseSize,
     rules: config.rules,
     fields: config.fields,
+    examples: config.examples,
     versions: config.versions.map((version) => ({
       version: version.version,
       by: { name: version.by.name, color: colourOf(version.by.name) },

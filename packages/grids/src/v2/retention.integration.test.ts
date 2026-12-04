@@ -13,6 +13,7 @@ import { bindProcessApplicationId, clearProcessApplicationId } from "../../../..
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import v2BasesApi from "../api/v2-bases";
+import v2TrashApi from "../api/v2-trash";
 import { gridsCapabilities } from "../capabilities";
 import { GridsBase } from "../engine/base";
 import { frozenClock } from "../engine/engine.test-fixture";
@@ -30,7 +31,7 @@ import type { RetentionPolicyInput } from "./retention-contracts";
 import { retentionBackupHoldGuard, retentionPurgeGuard, retentionSchemaHoldGuard } from "./retention-guard";
 import { defineRetentionSchema } from "./retention-schema";
 import { addTable, changeFields, removeTable } from "./tables";
-import { installPurgeGuard, installSchemaHoldGuard } from "./trash-contracts";
+import { installPurgeGuard, installRecordPurgeGuard, installSchemaHoldGuard } from "./trash-contracts";
 
 const retentionTest = testFor("database", "valkey", "rsql");
 const person = (name: string): User => ({
@@ -70,6 +71,7 @@ describe("Grids v2 retention foundations", () => {
   afterEach(() => {
     installSchemaHoldGuard();
     installPurgeGuard();
+    installRecordPurgeGuard();
   });
 
   beforeAll(async () => {
@@ -307,14 +309,15 @@ describe("Grids v2 retention foundations", () => {
     expect(await host.copies(id)).toContain(protectedCopy.name);
   });
 
-  retentionTest("the production backup binding leaves record and base purge closed", async () => {
+  retentionTest("the backup binding preserves record retention checks and refuses base purge", async () => {
     const id = await fixture();
+    installRecordPurgeGuard(retentionPurgeGuard);
     const made = await createRecord(id, "entry", { body: "Retained draft" }, caller);
     if (!made.ok) throw new Error(made.error.message);
     expect((await deleteRecord(id, "entry", String(made.data.record.id), { revision: 0 }, caller)).ok).toBe(true);
     expect(await purgeRecord(id, "entry", String(made.data.record.id), { revision: 1 }, caller)).toMatchObject({
       ok: false,
-      error: { code: "PURGE_GUARD_UNAVAILABLE", status: 503 },
+      error: { code: "RETENTION_POLICY_REQUIRED", status: 409 },
     });
     expect((await deleteBase(id, caller)).ok).toBe(true);
     const trashed = await getTrashedBase(id, caller);
@@ -364,6 +367,7 @@ describe("Grids v2 retention foundations", () => {
     await writeKey("grids.v2_preview", true);
     await invalidateSettingsCache(["grids.v2_preview"]);
     installPurgeGuard();
+    installRecordPurgeGuard(retentionPurgeGuard);
     installSchemaHoldGuard(retentionSchemaHoldGuard);
     try {
       await withPersonalApiKey(anna.id, async (headers) => {
@@ -414,6 +418,7 @@ describe("Grids v2 retention foundations", () => {
       });
     } finally {
       installSchemaHoldGuard();
+      installRecordPurgeGuard();
       installPurgeGuard();
       await writeKey("grids.v2_preview", false);
       await invalidateSettingsCache(["grids.v2_preview"]);
@@ -445,6 +450,56 @@ describe("Grids v2 retention foundations", () => {
     }
     expect(blocked).toBe(true);
   };
+
+  retentionTest("HTTP draft removal enforces the production retention guard and preserves audit images", async () => {
+    setSystemTime(new Date("2026-01-01T12:00:00Z"));
+    installRecordPurgeGuard(retentionPurgeGuard);
+    await writeKey("grids.v2_preview", true);
+    await invalidateSettingsCache(["grids.v2_preview"]);
+    try {
+      const id = await fixture();
+      const record = await deletedDraft(id);
+      const router = new Hono().route("/api/grids/v2/trash", v2TrashApi);
+      await withPersonalApiKey(anna.id, async (headers) => {
+        const path = `/api/grids/v2/trash/bases/${id}/tables/entry/records/${record}`;
+        const request = (method: "GET" | "DELETE") =>
+          router.request(`${path}${method === "DELETE" ? "?revision=1" : ""}`, {
+            method,
+            headers: { ...headers, "x-forwarded-for": uniqueCallerAddress() },
+          });
+        const noPolicy = await request("DELETE");
+        expect(noPolicy.status).toBe(409);
+        expect(await noPolicy.json()).toMatchObject({ code: "RETENTION_POLICY_REQUIRED" });
+        expect((await setPolicy(id, "entry", { revision: 0, minimumDays: 1 }, caller)).ok).toBe(true);
+        const early = await request("DELETE");
+        expect(early.status).toBe(409);
+        expect(await early.json()).toMatchObject({ code: "RETENTION_PENDING" });
+        setSystemTime(new Date("2026-01-02T12:00:00Z"));
+        // Expiry makes the exact draft eligible; it never schedules a removal.
+        expect((await request("GET")).status).toBe(200);
+        const hold = await createHold(id, holdInput(), caller);
+        if (!hold.ok) throw new Error(hold.error.message);
+        const held = await request("DELETE");
+        expect(held.status).toBe(409);
+        expect(await held.json()).toMatchObject({ code: "PURGE_HELD" });
+        expect((await releaseHold(id, hold.data.id, { reason: "The case is closed" }, caller)).ok).toBe(true);
+        installRecordPurgeGuard();
+        const unavailable = await request("DELETE");
+        expect(unavailable.status).toBe(503);
+        expect(await unavailable.json()).toMatchObject({ code: "PURGE_GUARD_UNAVAILABLE" });
+        installRecordPurgeGuard(retentionPurgeGuard);
+        expect((await request("DELETE")).status).toBe(200);
+        expect((await request("GET")).status).toBe(404);
+        const history = await recordHistory(id, "entry", record, {}, caller);
+        expect(history.ok && history.data.entries.some((event) => event.before?.body === "Preserved audit contents")).toBe(true);
+      });
+    } finally {
+      installRecordPurgeGuard();
+      setSystemTime();
+      await writeKey("grids.v2_preview", false);
+      await invalidateSettingsCache(["grids.v2_preview"]);
+    }
+  });
 
   retentionTest("the record guard has no default, uses the deletion time and admits only the exact expiry boundary or later", async () => {
     setSystemTime(new Date("2026-01-01T12:00:00Z"));
@@ -817,24 +872,80 @@ describe("Grids v2 retention foundations", () => {
     }
   });
 
-  retentionTest("a complete backup still respects an active table Hold, and retention services refuse a trashed base", async () => {
+  retentionTest("HTTP backup restore refuses every active Hold, and a released Hold leaves the normal restore available", async () => {
     const id = await fixture();
     const tableId = identity(id, "entry");
     expect((await removeTable(id, "third", { version: 2 }, caller)).ok).toBe(true);
-    const held = { ...holdInput(), scope: { type: "table" as const, table: "entry", tableId } };
-    expect((await createHold(id, held, caller)).ok).toBe(true);
-    expect(await restoreBackup(id, { version: 3, before: 3 }, caller)).toMatchObject({
-      ok: false,
-      error: { code: "PURGE_HELD", status: 409 },
-    });
-    expect((await releaseHold(id, held.id, { reason: "Allow restore" }, caller)).ok).toBe(true);
-    expect(await restoreBackup(id, { version: 3, before: 3 }, caller)).toMatchObject({ ok: true, data: { schemaVersion: 4 } });
+    const router = new Hono().route("/api/grids/v2/bases", v2BasesApi);
+    const host = new PlatformHost(async () => GRIDS_RSQL_BUDGETS.resultBytes * 64);
+    const copies = await host.copies(id);
+    const [before] = await sql`SELECT generation,object FROM grids.v2_bases WHERE id=${id}::uuid`;
+    await writeKey("grids.v2_preview", true);
+    await invalidateSettingsCache(["grids.v2_preview"]);
+    installRecordPurgeGuard(retentionPurgeGuard);
+    try {
+      await withPersonalApiKey(anna.id, async (headers) => {
+        const restore = () =>
+          router.request(`/api/grids/v2/bases/${id}/restore`, {
+            method: "POST",
+            headers: { ...headers, "content-type": "application/json", "x-forwarded-for": uniqueCallerAddress() },
+            body: JSON.stringify({ version: 3, before: 3 }),
+          });
+        // The target has a complete catalog, including the held UUID. Restoring is
+        // still refused conservatively; the check does not guess which values survive.
+        for (const scope of [{ type: "base" as const }, { type: "table" as const, table: "entry", tableId }]) {
+          const held = await createHold(id, { ...holdInput(), scope }, caller);
+          if (!held.ok) throw new Error(held.error.message);
+          const refused = await restore();
+          expect(refused.status).toBe(409);
+          expect(await refused.json()).toMatchObject({ code: "PURGE_HELD" });
+          expect((await sql`SELECT generation,object FROM grids.v2_bases WHERE id=${id}::uuid`)[0]).toEqual(before);
+          expect(await host.copies(id)).toEqual(copies);
+          expect((await releaseHold(id, held.data.id, { reason: "Release before restoring" }, caller)).ok).toBe(true);
+        }
+        expect((await restore()).status).toBe(200);
+      });
+    } finally {
+      installRecordPurgeGuard();
+      await writeKey("grids.v2_preview", false);
+      await invalidateSettingsCache(["grids.v2_preview"]);
+    }
     const restored = await openBase(id, caller, "admin");
     if (!restored.ok) throw new Error(restored.error.message);
     expect(await activeTableIdentity(restored.data.store, "entry")).toBe(tableId);
     expect((await deleteBase(id, caller)).ok).toBe(true);
     expect(await listHolds(id, {}, caller)).toMatchObject({ ok: false, error: { status: 404 } });
     expect(await getRetentionPolicy(id, tableId, caller)).toMatchObject({ ok: false, error: { status: 404 } });
+  });
+
+  retentionTest("binding record retention leaves backup cleanup and the existing base-purge guard unchanged", async () => {
+    const id = await fixture();
+    expect((await removeTable(id, "third", { version: 2 }, caller)).ok).toBe(true);
+    const opened = await openBase(id, caller, "admin");
+    if (!opened.ok) throw new Error(opened.error.message);
+    const spare = await opened.data.store.duplicate("unreferenced");
+    const backup = await currentBackup(opened.data.store);
+    if (!backup) throw new Error("Missing fixture backup");
+    const host = new PlatformHost(async () => GRIDS_RSQL_BUDGETS.resultBytes * 64);
+    expect(await host.copies(id)).toContain(spare.name);
+    installRecordPurgeGuard(retentionPurgeGuard);
+    try {
+      // With the overall guard unbound, cleanup keeps its existing behavior.
+      await cleanBaseBackups(id, undefined, caller);
+      expect(await host.copies(id)).toEqual([backup]);
+      expect((await deleteBase(id, caller)).ok).toBe(true);
+      const trashed = await getTrashedBase(id, caller);
+      if (!trashed.ok) throw new Error(trashed.error.message);
+      const input = { deletionId: trashed.data.deletion.deletionId };
+      expect(await purgeBase(id, input, caller)).toMatchObject({ ok: false, error: { code: "PURGE_GUARD_UNAVAILABLE", status: 503 } });
+      // An existing base-purge binding is independent too: the record-only
+      // decision would refuse this target if startup accidentally replaced it.
+      installPurgeGuard(async () => ok());
+      expect((await purgeBase(id, input, caller)).ok).toBe(true);
+    } finally {
+      installRecordPurgeGuard();
+      installPurgeGuard();
+    }
   });
 
   retentionTest("one table period has no default, disables without losing its revision, and rejects stale writes", async () => {

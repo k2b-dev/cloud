@@ -1,4 +1,5 @@
 import { dates } from "@k2b/stdlib";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { batch, createComputed, createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, onMount, Show } from "solid-js";
 import { IconButton } from "../actions/Button";
 import { prefersMenuSheet } from "../actions/phone-sheet";
@@ -748,7 +749,7 @@ function RangeEditor(props: {
     if (typed) props.onApply(typed);
   };
   const fieldKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== "Enter") return;
+    if (event.key !== "Enter" || isComposingKey(event)) return;
     event.preventDefault();
     apply();
   };

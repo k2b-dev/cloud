@@ -165,6 +165,9 @@ export default function TrashScreen(props: TrashScreenProps) {
     if (!(error instanceof TrashError)) return t().writeFailed;
     if (error.code === "PURGE_PENDING") return t().pending;
     if (error.code === "PURGE_GUARD_UNAVAILABLE") return t().guard;
+    if (error.code === "PURGE_HELD") return t().held;
+    if (error.code === "RETENTION_POLICY_REQUIRED") return t().policyRequired;
+    if (error.code === "RETENTION_PENDING") return t().retained;
     if (error.code === "BASE_PURGING" || error.code === "RECORD_PURGING") return t().purging;
     if (error.status === 400) {
       const message = error.message.trim();

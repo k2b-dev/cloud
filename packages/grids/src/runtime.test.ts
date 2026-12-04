@@ -12,7 +12,7 @@ import * as workflows from "./service/workflow-runtime";
 import * as changes from "./v2/changes";
 import * as fileSweep from "./v2/file-sweep";
 import * as orphans from "./v2/orphan-sweep";
-import { retentionBackupHoldGuard, retentionSchemaHoldGuard } from "./v2/retention-guard";
+import { retentionBackupHoldGuard, retentionPurgeGuard, retentionSchemaHoldGuard } from "./v2/retention-guard";
 import * as transfers from "./v2/transfer-jobs";
 import * as trashContracts from "./v2/trash-contracts";
 
@@ -32,6 +32,7 @@ afterEach(async () => {
 test("maintenance quiesce stops the background work of Grids but keeps the read-query pool that serves requests", async () => {
   const installSchemaGuard = stub(trashContracts, "installSchemaHoldGuard");
   const installBackupGuard = stub(trashContracts, "installPurgeGuard");
+  const installRecordGuard = stub(trashContracts, "installRecordPurgeGuard");
   stub(querySettings, "getQuerySettings");
   for (const [module, names] of [
     [destruction, ["startControlledDestructionJobs", "stopControlledDestructionJobs"]],
@@ -55,6 +56,7 @@ test("maintenance quiesce stops the background work of Grids but keeps the read-
   expect(installSchemaGuard).toHaveBeenCalledWith(retentionSchemaHoldGuard);
   expect(installBackupGuard).toHaveBeenCalledTimes(1);
   expect(installBackupGuard).toHaveBeenCalledWith(retentionBackupHoldGuard);
+  expect(installRecordGuard).toHaveBeenCalledWith(retentionPurgeGuard);
   expect(startTransfers).toHaveBeenCalledTimes(1);
   expect(startFiles).toHaveBeenCalledTimes(1);
   expect(await processQuiesce.quiesce()).toEqual([]);

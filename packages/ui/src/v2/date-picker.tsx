@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { createEffect, createMemo, createSignal, createUniqueId, For, on, onMount, Show } from "solid-js";
 import { dateKey } from "../inputs/date-picker";
 import { useLocale } from "../intl/locale";
@@ -96,7 +97,7 @@ const TimeField = (props: {
       // With Ctrl, Cmd or Alt core takes nothing, so nothing applies, and the form around is not sent either (core
       // would send it with the time from before); Shift+Enter is Enter.
       on:keydown={(event: KeyboardEvent) => {
-        if (event.key !== "Enter" || event.isComposing) return;
+        if (event.key !== "Enter" || isComposingKey(event)) return;
         event.preventDefault();
         if (!event.ctrlKey && !event.metaKey && !event.altKey) props.onEnter();
       }}

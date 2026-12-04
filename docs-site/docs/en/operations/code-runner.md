@@ -113,6 +113,25 @@ Before upgrading an existing production deployment, enroll and mount the
 runner key. Production starts the runner by default; Compose cannot create
 it when the secret file is missing. Core and runner must use the same runner protocol version.
 
+The runner image also supplies Code's allowed
+[stdlib entries](/en/docs/platform/code-sdk#standard-library). The image build
+prepares their JavaScript and declaration graph from the platform's lockfile,
+including optional peers. The checker uses only those staged files and embeds
+each imported entry in the checked bundle. Upgrade the runner image to
+change these library versions; existing checked bundles keep their embedded
+code. No package download occurs during checking or execution, and the
+existing bundle-size and checker budgets still apply.
+
+Measured on 2026-12-04 with the checked SDK example: `money` with `einvoice`
+bundles to 968,498 bytes (about 946 KiB). Finance contributes 877,984 bytes
+(about 857 KiB), including `pdf-lib` through `einvoice.parsePdf`'s dynamic
+import. This leaves 80,078 bytes (about 78 KiB) under the default 1 MiB bundle
+limit for that example. The finance checker test pins this measurement so
+dependency or SDK growth requires review. Other imports and project sources
+change the result. A `code_bundle_limit` diagnostic reports the actual bytes,
+the configured limit and input contributions, largest first; remove unused
+imports or split the Code before checking again.
+
 The image pins workerd to `1.20261028.1`. Its
 Compose cgroup memory budget is 1 GiB with 256 process slots. These are host
 resource allocations, not Code execution settings. Budget replicas accordingly.
@@ -322,6 +341,27 @@ The pinned OSS workerd build accepts Loader `limits.cpuMs` but does not
 enforce it: a bounded 100-million-iteration CPU probe completed despite a
 1 ms limit on both the worker and entrypoint. The supervisor watchdog remains
 the stall control; a native per-attempt CPU budget is not claimed.
+
+## Probe real Core and the production runner
+
+Maintainers can run the explicit container probe from `packages/core`:
+
+```bash
+bun --no-env-file test --timeout 240000 ./test/code-runtime.acceptance.ts
+```
+
+Provide the existing `CLOUD_TEST_DATABASE_URL`, `CLOUD_TEST_NATS_SERVERS`,
+`CLOUD_TEST_VALKEY_URL` and `CLOUD_TEST_RSQL_URL` test infrastructure. This
+requires Docker and the production `cloud-code-runner` AppArmor profile in
+enforce mode. It is separate from the infrastructure-only Core suite.
+
+The probe builds the checkout's production image, enrolls a public fixture key,
+and connects it to real Core routes on its own internal Docker network. It
+checks, approves, activates and executes Code using `money` and `einvoice`,
+including a database read through the signed bridge. It measures bundles with
+and without finance, checks forbidden imports, verifies runner exit code zero,
+and removes its container, network and database fixtures. This proves the
+runtime path; application workflows need their own acceptance cases.
 
 ## Verify the isolation boundary
 
