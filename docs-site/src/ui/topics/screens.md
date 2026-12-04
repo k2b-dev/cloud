@@ -62,6 +62,10 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 
 <Example recipe="record-scroll" height="720" default="Delivery" />
 
+## A calculation whose rows carry their sign
+
+<Example recipe="facts-total-sign" height="440" />
+
 ## Form
 
 <Example recipe="form" height="640" default="Conflict" />
