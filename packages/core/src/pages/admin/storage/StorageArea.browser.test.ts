@@ -266,11 +266,11 @@ test("removing names the apps with data and mutes the removed bucket in the list
   const { page, errors } = await open(`state=liste&bucket=${archive}`);
   try {
     await page.getByRole("button", { name: "Belegung anzeigen" }).click();
-    await page.locator("main").getByText("warenfluss").first().waitFor();
+    await page.locator("main").getByText("kiosk").first().waitFor();
     await headAction(page, "remove").click();
     const dialog = page.getByRole("alertdialog");
     await dialog.waitFor();
-    expect(await dialog.innerText()).toContain("rechnungen, warenfluss");
+    expect(await dialog.innerText()).toContain("kiosk, rechnungen");
     await dialog.getByRole("button", { name: "Entfernen", exact: true }).click();
     await page.locator('main [data-k2-part="Notice"]', { hasText: "Entfernt am" }).waitFor();
     expect(fixture.control.requests.some((request) => request.method === "DELETE" && request.path === `/buckets/${archive}`)).toBe(true);
@@ -339,7 +339,7 @@ test("usage that cannot be read says so and reads again on request", async () =>
     await page.locator('main [data-k2-part="Failed"]').waitFor();
     fixture.control.failUsage = false;
     await page.locator('main [data-k2-part="Failed"]').getByRole("button").click();
-    await page.locator("main").getByText("warenfluss").first().waitFor();
+    await page.locator("main").getByText("kiosk").first().waitFor();
     expect(errors).toEqual([]);
   } finally {
     await page.close();

@@ -9158,7 +9158,7 @@
   }
 }
 
-/* A head that scrolls away (`Pane headScrolls`; mockup warenfluss/waren-app-grob v46, approved as a v2 pattern on
+/* A head that scrolls away (`Pane headScrolls`; a consuming app's mockup, v46, approved as a v2 pattern on
    03.12.): the record's head stands first in the column and scrolls with it; on a wide screen its line (56 px) stands
    over the pane's top, unseen and out of reach until no more of the head is in sight than the line covers
    (`data-head-rolled`, pane-head-scroll.ts), and then fades in, 140 ms, without moving anything; the head's tabs stick

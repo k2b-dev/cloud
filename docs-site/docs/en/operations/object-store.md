@@ -172,7 +172,7 @@ delete only its incorrect reservation, correct its declaration, and restart it:
 
 ```sql
 DELETE FROM platform.application_packages
-WHERE app_id = 'warenfluss-orders' AND package_name = 'incorrect-package';
+WHERE app_id = 'shop-orders' AND package_name = 'incorrect-package';
 ```
 
 If objects already exist, stop every app in both affected packages. Back up

@@ -115,7 +115,7 @@ app ID. Apps declaring the same package share links in the reserved
 same Postgres database as the application’s `sql`; Cloud does not infer a
 domain schema or use the caller’s `search_path`.
 For example, an invoices app and a website app can both declare
-`package: "warenfluss"`: invoices creates a link and the website redeems it.
+`package: "shop"`: invoices creates a link and the website redeems it.
 An app in a different package cannot redeem that link through `links`.
 Package partitioning separates ordinary app use; it does not isolate apps
 that can access the installation database directly.

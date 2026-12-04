@@ -6,7 +6,7 @@ import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/bro
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-row-small.client";
 
-// Small reports of the Warenfluss team about Row, Steps, RecordHead and Tabs (test/v2-row-small.client.tsx), at 1440 and
+// Small reports of a consuming app about Row, Steps, RecordHead and Tabs (test/v2-row-small.client.tsx), at 1440 and
 // 390 px, in Chromium and WebKit: a finger's area of a row's "…" ends at the row's edge and meets its neighbour's in
 // the middle, a link in a row's title keeps its whole focus ring (also in a line cut with "…", in a list and in a
 // virtual list of two lines, light and dark), title and time share a baseline, a record's head, its steps and its rows start at one
