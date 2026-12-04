@@ -272,6 +272,29 @@ test("context menu: a right-click on a row opens the row's menu at the pointer; 
   });
 });
 
+// A row's menu layer comes only when the menu opens (#5605), with its popup already open: the layer takes the theme of
+// the row's scope from the popup it starts with, not only from a popup that opens later in it (#5514).
+test("context menu: the layer that comes with the opening menu takes the dark theme of the row's scope at once", async () => {
+  await withPage(
+    async (page) => {
+      const row = page.locator(".k2-list > .k2-row").nth(1);
+      const r = await box(row);
+      await page.mouse.click(r.x + 200, r.y + 10, { button: "right" });
+      await page.locator(menu).waitFor();
+      await settled(page);
+      expect(await page.locator(menu).evaluate((el) => el.closest(".k2-ui")?.getAttribute("data-theme"))).toBe("dark");
+      await page.keyboard.press("Escape");
+      await closed(page, menu);
+      // opened again, the new layer takes it again
+      await page.mouse.click(r.x + 200, r.y + 10, { button: "right" });
+      await page.locator(menu).waitFor();
+      await settled(page);
+      expect(await page.locator(menu).evaluate((el) => el.closest(".k2-ui")?.getAttribute("data-theme"))).toBe("dark");
+    },
+    { theme: "dark" },
+  );
+});
+
 test("context menu: Shift+F10 opens it at the row; a long press shows no link preview of the system", async () => {
   await withPage(async (page) => {
     const row = page.locator(".k2-list > .k2-row").nth(2);
