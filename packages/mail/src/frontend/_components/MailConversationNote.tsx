@@ -1,4 +1,5 @@
 import { type DateContext, dates } from "@k2b/stdlib";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { Button, Dropdown, type DropdownItem, MarkdownView, TextInput, useLocale } from "@k2b/ui";
 import { createMemo, createSignal, Show } from "solid-js";
 import type { ConversationComment } from "../../service/collaboration";
@@ -119,7 +120,7 @@ export default function MailConversationNote(props: {
               if (event.key === "Escape") {
                 event.preventDefault();
                 close();
-              } else if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+              } else if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !isComposingKey(event)) {
                 event.preventDefault();
                 void save();
               }

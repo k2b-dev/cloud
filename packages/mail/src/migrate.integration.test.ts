@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { lazySync, sql } from "@k2b/cloud";
+import { CONCURRENT_INDEX_BUILD_MUTEX_OPTIONS } from "@k2b/cloud/services/concurrent-index";
 import { suiteFor } from "../../../scripts/fixtures/test-infra";
 import { newShortId } from "./lib/short-id";
 import { MESSAGE_REPAIR_INDEXES } from "./message-repair-indexes";
@@ -13,9 +14,10 @@ import {
 import { migrateSharedDrafts } from "./migrate-shared-drafts";
 import { stopDraftDocumentPruning } from "./service/draft-document-log";
 import { migrateDraftDocumentLogPolicy } from "./service/draft-document-log-policy";
+import { migrateRoomAccessIndexes } from "./service/room-access-events";
 
 const suite = suiteFor("database", "nats");
-const indexBuildMutex = lazySync((sync) => sync.mutex({ id: "mail:index-build", ttlMs: 60_000, retry: { maxAttempts: 1 } }));
+const indexBuildMutex = lazySync((sync) => sync.mutex(CONCURRENT_INDEX_BUILD_MUTEX_OPTIONS));
 
 const liveFunctionDefinition = async (): Promise<string> => {
   const [row] = await sql<{ definition: string }[]>`
@@ -74,6 +76,7 @@ suite("mail baseline schema", () => {
       WHERE index_class.oid IN (to_regclass('mail.drafts_source_message_idx'),
         to_regclass('mail.drafts_shared_derived_message_idx')) ORDER BY index_class.relname`;
     await migrate();
+    await migrateRoomAccessIndexes();
     const baseline = await indexes();
     expect(baseline.map(({ oid: _oid, ...shape }) => shape)).toEqual([
       {
@@ -93,8 +96,10 @@ suite("mail baseline schema", () => {
       await sql<{ redundant_index: string | null }[]>`SELECT to_regclass('mail.drafts_shared_source_message_idx') AS redundant_index`,
     ).toEqual([{ redundant_index: null }]);
     await sql`DROP INDEX mail.drafts_shared_derived_message_idx`.simple();
-    // CREATE INDEX CONCURRENTLY would fail here if migrate ran it inside its transaction.
     await migrate();
+    // Migration has completed; optional indexes belong to the background phase.
+    expect(await indexes()).toHaveLength(1);
+    expect(await migrateRoomAccessIndexes()).toBe("built");
     const upgraded = await indexes();
     expect(upgraded.find(({ name }) => name === "drafts_source_message_idx")?.oid).toBe(
       baseline.find(({ name }) => name === "drafts_source_message_idx")?.oid,
@@ -550,9 +555,9 @@ suite("mail baseline schema", () => {
 
   test("message repair indexes build outside startup and permit writers while an old snapshot holds the build", async () => {
     await migrate();
-    // Another replica can still be building legacy indexes on a different table.
+    // Another replica holds the shared Mail build lease.
     const mutex = indexBuildMutex();
-    const otherBuild = await mutex.acquire({ resource: "mail-indexes" });
+    const otherBuild = await mutex.acquire({ resource: "mail:indexes" });
     if (!otherBuild) throw new Error("Missing fixture index-build lease");
     try {
       expect(await buildMessageRepairIndexes()).toBe("busy");
@@ -594,7 +599,7 @@ suite("mail baseline schema", () => {
     }
     expect(await building).toBe("built");
     expect(await buildMessageRepairIndexes()).toBe("ready");
-    const otherTableBuild = await mutex.acquire({ resource: "mail-indexes" });
+    const otherTableBuild = await mutex.acquire({ resource: "mail:indexes" });
     if (!otherTableBuild) throw new Error("Missing fixture index-build lease");
     try {
       // Valid indexes need no lease and must not defer later startup work as busy.

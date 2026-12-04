@@ -64,14 +64,18 @@ Changes to rights or folder selection without a hydration request take effect
 by the next recheck. The minute recovery scheduler republishes active passes while
 preserving their progress. Explicit requests for a single body still address
 that message directly.
+Direct IMAP body requests include that target independently and fill the source
+batch from at most twenty pending bodies, built from bounded queue-index prefixes
+before checking their folder and attempts. A sparse prefix can load only the
+requested body; the mailbox cursor continues reaching older pending bodies.
 
 A body that has already failed or returned no source waits for a subsequent
 scheduled pass instead of retrying continuously. A message has at most five
 hydration attempts. The minute scheduler remains the recovery path for those
 message failures; it is not required to wake newly imported messages.
 
-JMAP uses the same bounded target discovery. Its account-wide source-batch
-query retains its existing cost when many pending bodies are unreadable.
+JMAP source batches reuse that bounded discovery window across readable folders in
+the account; they do not restart selection from the top of the pending backlog.
 No mailbox uses JMAP yet; only tests call the JMAP path. For a JMAP account,
 Mail streams each message source from the server into the same parser and
 takes the same turns, priorities, and five attempts. Two JMAP messages with
@@ -87,13 +91,17 @@ logged and the requested message's job retries with its existing backoff. Invali
 Session origins, download templates and redirects also end the batch without
 consuming message attempts.
 
-JMAP body selection uses the hydration queue index. When the newest pending
-bodies are readable, selection examines roughly one batch. If many bodies ahead
-of them are unreadable, it can examine the whole pending backlog before finding
-a readable batch. The integration plan with 79,980 unreadable bodies before
-20 readable ones inspected 80,001 body and reference rows and took about 597 ms;
-this measurement is not a request-time guarantee. Selection keeps the rights
-filter before its limit so older readable bodies remain eligible.
+For a direct JMAP body request, batch filling checks at most 20 pending bodies
+before applying folder selection, attempt and provider-rights filters. It reads
+at most 20 rows per hydration status from the queue index to build that window.
+The requested body is included independently, even when it lies behind an
+unreadable prefix. A sparse window can yield a smaller batch; the mailbox scan
+continues from its durable cursor to reach older readable bodies. The plan guard
+uses 79,980 unreadable bodies before 20 readable ones and bounds rows and buffer
+work, rather than elapsed time. Each batch-selection query costs one statement.
+With only one readable body per 200 pending rows, mailbox batches can contain
+one body each and still pay for a provider-lease turn, a JMAP Session fetch and
+about 56 SQL statements per batch.
 
 ## Text missing from a complete message
 

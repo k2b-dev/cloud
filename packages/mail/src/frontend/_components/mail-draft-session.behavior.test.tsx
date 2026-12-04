@@ -178,8 +178,7 @@ const waitFor = async (check: () => boolean, deadline = 3_000) => {
 
 /**
  * Runs `edit` as a loaded machine would: the thread stalls for more than one 60 Hz frame right after its first clock
- * read. Shared drafts bound the body diff of an external edit by wall-clock time, so without a frozen clock the stall
- * alone rejects the edit.
+ * read. Device preemption must not count as diff work or reject a small external edit.
  */
 const afterSchedulerStall = (edit: () => void) => {
   const readClock = Date.now;
@@ -243,7 +242,7 @@ describe("Mail draft session", () => {
   };
 
   beforeEach(() => {
-    // Shared drafts bound an external edit's body diff by wall-clock time; a frozen clock keeps CI load out of results.
+    // Fixture dates and lease deadlines use one fixed instant.
     setSystemTime(new Date(now));
     dom = createDomTestHarness();
     Object.defineProperty(globalThis, "localStorage", { configurable: true, value: dom.window.localStorage });

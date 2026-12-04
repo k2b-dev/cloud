@@ -74,7 +74,8 @@ beforeAll(async () => {
     const path = resolve(directory, file);
     const base = [cloud, root].find((each) => page.includes(`data-id="${islandIdFromFile(path, each)}"`));
     if (!base) throw new Error(`The page carries no id of ${file}.`);
-    await buildIslands({ pattern: file, cwd: base, componentRoots: [directory], outdir: join(root, file), dev: false, verbose: false });
+    // Solid's development build, which warns about a computation without an owner (the launcher's guard, #5338)
+    await buildIslands({ pattern: file, cwd: base, componentRoots: [directory], outdir: join(root, file), dev: true, verbose: false });
     scripts.push(`/islands/${file}/${islandIdFromFile(path, base)}.js`);
   }
   browser = await launchBrowser();

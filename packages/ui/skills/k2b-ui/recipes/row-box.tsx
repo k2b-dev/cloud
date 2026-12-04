@@ -3,6 +3,8 @@
 // wrong, locked, focus) stands on its cell, never on the box. The editor follows the width of its column, not the window.
 // k2b-ui gap: v2 has no such part (#5197; it comes beside ListEditor, #5059 item 16), so this is a port recipe: the
 // drawing stands in a Canvas, the controls in its cells are the real `Input` and `Select`. Replace it by the part then.
+
+import { isComposingKey } from "@k2b/stdlib/browser";
 import {
   Bar,
   Button,
@@ -335,7 +337,7 @@ function Positions(props: { rows: Position[]; long?: boolean; onRows: (rows: Pos
   // The keyboard of the pattern: Tab goes from cell to cell, Enter in the last cell adds the next row, Alt+Up and
   // Alt+Down move the row. Taken before the control, so a Select does not open on Alt+Down.
   const key = (event: KeyboardEvent, index: number) => {
-    if (event.isComposing) return;
+    if (isComposingKey(event)) return;
     if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
       event.preventDefault();
       event.stopPropagation();
