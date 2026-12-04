@@ -882,6 +882,8 @@ type RunOptions = SwapPageOptions & {
    * its text and the focus. Only that entry sets it; links, history and refreshes never carry a field.
    */
   typing?: Typing;
+  /** The focused element when the swap started (null: none); a retry keeps the first try's. */
+  startFocus?: Element | null;
 };
 type Typing = { field: HTMLInputElement; start: string };
 
@@ -903,6 +905,7 @@ const parseUrl = (href: string): URL | undefined => {
 
 async function runSwap(href: string, options: RunOptions, traversal?: Traversal): Promise<void> {
   if (typeof window === "undefined") return;
+  if (options.startFocus === undefined) options = { ...options, startFocus: document.activeElement };
   const state = shared[swapKey];
   const requested = parseUrl(href);
   const context = shellContext(document);
@@ -1087,6 +1090,15 @@ const composed = (field: HTMLInputElement, signal: AbortSignal): Promise<void> =
     field.addEventListener("compositionend", end);
     signal.addEventListener("abort", end);
   });
+
+/**
+ * The person moved the focus while the page loaded to an element the swap keeps (a field of the shell, say): the
+ * commit leaves it there instead of taking it to the new page's heading.
+ */
+const focusMovedOutside = (root: Element, startFocus: Element | null | undefined): boolean => {
+  const active = document.activeElement;
+  return active !== null && active !== document.body && active !== startFocus && active.isConnected && !root.contains(active);
+};
 
 const WRAPPER = "solid-island,solid-client";
 const isWrapper = (node: Node): node is HTMLElement => node instanceof HTMLElement && node.matches(WRAPPER);
@@ -1468,7 +1480,7 @@ const commit = (
     if (typed) {
       focusTypedField(typed);
       announceSwapField(typed);
-    } else {
+    } else if (!focusMovedOutside(root, options.startFocus)) {
       // A heading hidden by CSS (a layout's stand-in title, for example) cannot take focus, which would leave it on <body>.
       const focus =
         [...root.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6")].find((heading) => heading.getClientRects().length > 0) ?? root;

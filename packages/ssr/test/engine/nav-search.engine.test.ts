@@ -29,8 +29,9 @@ let swaps = 0;
 /**
  * The field each kind of page shows at the same place: the search (`q`), a field of another name (`form`), a password
  * under the same name (`secret`), the search with `autocomplete="off"` (`off`), one without a name (`unnamed`),
- * a search that asks for its trimmed words on every key (`live`), the search under another label (`relabel`), and the
- * search in a form with `autocomplete="off"` (`formoff`).
+ * a search that asks for its trimmed words on every key (`live`), the search under another label (`relabel`), the
+ * search in a form with `autocomplete="off"` (`formoff`), the search labelled by the page's words "Suche"
+ * (`labelled`) or "Einladung" (`relabelled`) through `aria-labelledby`, and one whose label names nothing (`dangling`).
  */
 const FIELDS = {
   search: `type="search" name="q"`,
@@ -41,13 +42,18 @@ const FIELDS = {
   live: `type="search" name="q"`,
   relabel: `type="search" name="q" aria-label="Filter"`,
   formoff: `type="search" name="q"`,
+  labelled: `type="search" name="q" aria-labelledby="field-label"`,
+  relabelled: `type="search" name="q" aria-labelledby="field-label"`,
+  dangling: `type="search" name="q" aria-labelledby="missing-label"`,
 };
+const LABELS: Partial<Record<Kind, string>> = { labelled: "Suche", relabelled: "Einladung" };
 type Kind = keyof typeof FIELDS;
 const page = (query: string, kind: Kind, next: Kind) => {
   const props = `<!--ssr-props:${JSON.stringify(toJSON({ q: query, kind, next }))}-->`;
   return `<!doctype html><html lang="en"><head><title>Results for ${query}</title></head><body><script>${TYPED_INPUT_SCRIPT}</script>
     <div data-nav-shell="sig" data-nav-scope="/app"><solid-island data-id="${railId}"><!--ssr-props:${JSON.stringify(toJSON({}))}--></solid-island>
-    <main data-nav-root><h1>Results for ${query}</h1>
+    <input id="shell-field" aria-label="Note">
+    <main data-nav-root><h1>Results for ${query}</h1>${LABELS[kind] ? `<span id="field-label">${LABELS[kind]}</span>` : ""}
     <solid-island data-id="${searchId}">${props}<form role="search"${kind === "formoff" ? ' autocomplete="off"' : ""}><input ${FIELDS[kind]} aria-label="Search" value="${kind === "form" ? "" : query}"></form></solid-island>
     <ul><li><a id="away" href="/app/list?q=other">other</a></li></ul></main></div>
     <script type="module" data-ssr-assets="/_ssr/v1">document.querySelectorAll("solid-island").forEach(e=>import("/_ssr/v1/"+e.dataset.id+".js"));</script>
@@ -72,7 +78,7 @@ beforeAll(async () => {
     search,
     `import { createSignal } from "solid-js";
     import { swapPage } from ${nav};
-    const FIELDS = { search: { type: "search", name: "q" }, form: { type: "search", name: "name" }, secret: { type: "password", name: "q" }, off: { type: "search", name: "q", autocomplete: "off" }, unnamed: { type: "search" }, live: { type: "search", name: "q" }, relabel: { type: "search", name: "q", "aria-label": "Filter" }, formoff: { type: "search", name: "q" } };
+    const FIELDS = { search: { type: "search", name: "q" }, form: { type: "search", name: "name" }, secret: { type: "password", name: "q" }, off: { type: "search", name: "q", autocomplete: "off" }, unnamed: { type: "search" }, live: { type: "search", name: "q" }, relabel: { type: "search", name: "q", "aria-label": "Filter" }, formoff: { type: "search", name: "q" }, labelled: { type: "search", name: "q", "aria-labelledby": "field-label" }, relabelled: { type: "search", name: "q", "aria-labelledby": "field-label" }, dangling: { type: "search", name: "q", "aria-labelledby": "missing-label" } };
     export default function Search(props) {
       const [text, setText] = createSignal(props.kind === "form" ? "" : props.q);
       const send = (e) => { e.preventDefault(); void swapPage("/app/list?q=" + encodeURIComponent(text().trim()) + "&kind=" + props.next + "&next=" + props.next); };
@@ -209,6 +215,43 @@ test("a field the person left while the page loaded gets the page's words, and t
   }
 });
 
+test("a field of the kept shell the person moved to while the page loaded keeps the focus and its words", async () => {
+  const tab = await open("rechnung");
+  try {
+    await tab.keyboard.type("angebot");
+    gate = Promise.withResolvers<void>();
+    await tab.keyboard.press("Enter");
+    await asked.promise;
+    await tab.locator("#shell-field").focus();
+    await tab.keyboard.type("notiz");
+    gate.resolve();
+    await tab.waitForFunction(() => document.querySelector("h1")?.textContent === "Results for angebot");
+    expect(await tab.evaluate(() => [document.activeElement?.id, document.querySelector<HTMLInputElement>("#shell-field")?.value])).toEqual(
+      ["shell-field", "notiz"],
+    );
+    await tab.keyboard.type("!");
+    expect(await tab.evaluate(() => document.querySelector<HTMLInputElement>("#shell-field")?.value)).toBe("notiz!");
+  } finally {
+    await tab.close();
+  }
+});
+
+test("a field labelled by the page's words carries its typing to the field labelled by the same words", async () => {
+  const tab = await open("rechnung", "labelled");
+  try {
+    await tab.keyboard.type("angebot");
+    gate = Promise.withResolvers<void>();
+    await tab.keyboard.press("Enter");
+    await asked.promise;
+    await tab.keyboard.type(" neu");
+    gate.resolve();
+    await tab.waitForFunction(() => document.querySelector("h1")?.textContent === "Results for angebot");
+    expect(await field(tab)).toMatchObject({ focused: true, value: "angebot neu", caret: [11, 11] });
+  } finally {
+    await tab.close();
+  }
+});
+
 test("a link pressed in the page opens its page with the focus on the heading", async () => {
   const tab = await open("rechnung");
   try {
@@ -300,6 +343,9 @@ for (const [kind, next, what, words] of [
   ["search", "formoff", "a page whose field of the same name sits in a form with autocomplete off", "geheim"],
   // the same type and name under another label is another field
   ["search", "relabel", "a page whose field of the same name has another label", "geheim"],
+  // the words aria-labelledby names are part of the label; a label that names nothing carries nothing
+  ["labelled", "relabelled", "a page whose field of the same name is labelled by other words", "geheim"],
+  ["dangling", "dangling", "a field whose aria-labelledby names a missing element", "geheim"],
   // only its place would tie it to the field of the next page
   ["unnamed", "unnamed", "a field without a name", "geheim"],
 ] as const)

@@ -97,18 +97,40 @@ const optedOut = (field: HTMLInputElement): boolean => {
 const carriable = (field: Element): field is HTMLInputElement =>
   field instanceof HTMLInputElement && TEXT_TYPES.includes(field.type) && field.name !== "" && !optedOut(field);
 
-/** What makes two fields the same across pages: tag (an input), type, `name` and `aria-label`. Never their place. */
-type Identity = { type: string; name: string; label: string };
-const identity = (field: HTMLInputElement): Identity => ({
-  type: field.type,
-  name: field.name,
-  label: field.getAttribute("aria-label") ?? "",
-});
+/**
+ * What makes two fields the same across pages: tag (an input), type, `name`, `aria-label` (missing and empty alike)
+ * and the text its `aria-labelledby` names. Never their place.
+ */
+type Identity = { type: string; name: string; label: string; labelledBy: string };
+/** The trimmed text of the elements `aria-labelledby` names, joined; undefined when one of them is not there. */
+const labelledBy = (field: HTMLInputElement): string | undefined => {
+  const parts: string[] = [];
+  for (const id of field.getAttribute("aria-labelledby")?.trim().split(/\s+/).filter(Boolean) ?? []) {
+    const label = field.ownerDocument.getElementById(id);
+    if (!label) return undefined;
+    parts.push(label.textContent?.trim() ?? "");
+  }
+  return parts.join(" ");
+};
+/** The field's identity; undefined when its label names an element that is not there, so it is never carried. */
+const identity = (field: HTMLInputElement): Identity | undefined => {
+  const referenced = labelledBy(field);
+  return referenced === undefined
+    ? undefined
+    : { type: field.type, name: field.name, label: field.getAttribute("aria-label") ?? "", labelledBy: referenced };
+};
 /** The fields of `root` with this identity; only the single one can stand for the field of the other page. */
-const namesakes = (root: Element, { type, name, label }: Identity): HTMLInputElement[] =>
-  [...root.querySelectorAll("input")].filter(
-    (field) => field.type === type && field.name === name && (field.getAttribute("aria-label") ?? "") === label,
-  );
+const namesakes = (root: Element, wanted: Identity): HTMLInputElement[] =>
+  [...root.querySelectorAll("input")].filter((field) => {
+    const found = identity(field);
+    return (
+      found !== undefined &&
+      found.type === wanted.type &&
+      found.name === wanted.name &&
+      found.label === wanted.label &&
+      found.labelledBy === wanted.labelledBy
+    );
+  });
 
 /** The text and selection a page swap carries from the field that started it to its namesake on the next page. */
 export type SwapCarry = {
@@ -129,15 +151,16 @@ export const swapField = (root: Element): HTMLInputElement | undefined => {
  * At the commit: the field's text and selection, when it may still be carried (its `autocomplete` may have changed
  * since the start) and it is the only field of its identity in `root`.
  */
-export const captureSwapField = (root: Element, field: HTMLInputElement, start: string): SwapCarry | undefined =>
-  carriable(field) && namesakes(root, identity(field)).length === 1
-    ? {
-        identity: identity(field),
-        value: field.value,
-        typed: field.value !== start,
-        selection: [field.selectionStart, field.selectionEnd, field.selectionDirection],
-      }
-    : undefined;
+export const captureSwapField = (root: Element, field: HTMLInputElement, start: string): SwapCarry | undefined => {
+  const found = carriable(field) ? identity(field) : undefined;
+  if (!found || namesakes(root, found).length !== 1) return undefined;
+  return {
+    identity: found,
+    value: field.value,
+    typed: field.value !== start,
+    selection: [field.selectionStart, field.selectionEnd, field.selectionDirection],
+  };
+};
 
 /**
  * After the new page mounted: its only editable field of the same identity takes the text and the selection. A
