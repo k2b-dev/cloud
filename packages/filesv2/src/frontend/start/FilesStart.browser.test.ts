@@ -107,6 +107,8 @@ const server = new Hono<Env>()
 const uiDist = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css")));
 /** What the islands asked the API, and the requests that fail once (by `entries:<path>:<after>` or `search:<after>`). */
 const calls: string[] = [];
+/** The paths of the upload sessions opened, by their id's number. */
+const sessions: string[] = [];
 const failing = new Set<string>();
 /** Continuations the server no longer takes, once each (`<path>:<after>`): it answers 409 cursor_invalid. */
 const stale = new Set<string>();
@@ -224,6 +226,35 @@ const open = async (state: string, width: number, height: number) => {
       calls.push(`markdown:${body.path}`);
       return json({
         entry: { name: body.path.split("/").at(-1), path: body.path, directory: false, size: 0, modified: "2026-12-02T10:00:00Z" },
+      });
+    }
+    // an upload: Cloud opens a session that Filegate already holds whole (no bytes move here), then commits it; a name
+    // in `failing` is refused for good, a name the folder holds is a conflict unless the upload replaces it
+    if (/^\/api\/filesv2\/bases\/[^/]+\/uploads$/.test(path)) {
+      const body = JSON.parse(route.request().postData() ?? "{}") as { path: string; size: number; onConflict: string };
+      calls.push(`upload:${body.onConflict}:${body.path}`);
+      if (failing.delete(`upload:${body.path.split("/").at(-1)}`))
+        return route.fulfill({
+          status: 422,
+          contentType: "application/json",
+          body: JSON.stringify({ code: "quota_exceeded", message: "Kein Platz mehr in der Ablage" }),
+        });
+      if (body.onConflict === "error" && folders.folderEntries.some((entry) => entry.path === body.path))
+        return route.fulfill({
+          status: 409,
+          contentType: "application/json",
+          body: JSON.stringify({ code: "path_conflict", message: "Existiert bereits" }),
+        });
+      sessions.push(body.path);
+      const id = `u${sessions.length - 1}`;
+      return json({ id, path: body.path, size: body.size, chunkSize: 8_388_608, state: "committed", expires: "2099-01-01T00:00:00Z" });
+    }
+    const commit = path.match(/^\/api\/filesv2\/bases\/[^/]+\/uploads\/u(\d+)\/commit$/);
+    if (commit) {
+      const at = sessions[Number(commit[1])]!;
+      return json({
+        base: { id: "werkstatt" },
+        entry: { name: at.split("/").at(-1), path: at, directory: false, size: 1, modified: "2026-12-02T10:00:00Z" },
       });
     }
     if (/^\/api\/filesv2\/bases\/[^/]+\/search$/.test(path)) {
@@ -652,6 +683,95 @@ test("a Markdown document asks for its name and opens in the editor", async () =
     const editor = new URL((await leaving).url());
     expect(editor.searchParams.get("file")).toBe(`${folders.folderPath}/Aufmaß Notizen.md`);
     expect(calls).toContain(`markdown:${folders.folderPath}/Aufmaß Notizen.md`);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+const tray = (page: Page) => page.locator('[data-k2-part="ProgressTray"]').filter({ visible: true });
+const file = (name: string, mimeType: string) => ({ name, mimeType, buffer: Buffer.from("x") });
+
+{
+  const width = 1440;
+  test("'Neu' starts with uploading: picked files go into the folder, a name that is there is asked about once, a failure tries again", async () => {
+    failing.add("upload:Kaputt.jpg");
+    const { page, context, errors } = await liveFolder("ordner", width);
+    try {
+      await page.getByRole("button", { name: "Neu" }).filter({ visible: true }).first().click();
+      const menu = page.getByRole("menu").filter({ visible: true });
+      await menu.getByRole("menuitem", { name: "Dateien hochladen" }).waitFor();
+      // as in the mockup: the two uploads and a new folder first, then what is written
+      expect((await menu.getByRole("menuitem").allInnerTexts()).slice(0, 4).map((entry) => entry.trim())).toEqual([
+        "Dateien hochladen",
+        "Ordner hochladen",
+        "Neuer Ordner",
+        "Markdown-Dokument",
+      ]);
+      const choosing = page.waitForEvent("filechooser");
+      await menu.getByRole("menuitem", { name: "Dateien hochladen" }).click();
+      await (await choosing).setFiles([
+        file("Materialliste.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+        file("Kaputt.jpg", "image/jpeg"),
+        file("Neu.pdf", "application/pdf"),
+      ]);
+      // one of the three is there: the question names it and offers to send only the others
+      const question = page.getByRole("alertdialog", { name: "Datei ersetzen?" });
+      await question.getByRole("button", { name: "Nur die 2 neuen Dateien hochladen" }).waitFor();
+      // what came stands in the list: it loads again once the upload is through
+      const relisted = page.waitForRequest((request) => new URL(request.url()).pathname.endsWith("/entries"));
+      await question.getByRole("button", { name: "Bestehende ersetzen" }).click();
+      await tray(page).getByText("Kein Platz mehr in der Ablage").waitFor();
+      await tray(page).getByText("1 Fehler", { exact: true }).waitFor();
+      await shoot(page, "page-hochladen-fehler", width);
+      expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+      expect(calls.filter((call) => call.startsWith("upload:"))).toEqual([
+        `upload:overwrite:${folders.folderPath}/Materialliste.xlsx`,
+        `upload:overwrite:${folders.folderPath}/Kaputt.jpg`,
+        `upload:overwrite:${folders.folderPath}/Neu.pdf`,
+      ]);
+      await relisted;
+      await tray(page).getByRole("button", { name: "Kaputt.jpg erneut versuchen" }).click();
+      await tray(page).getByText("In „Küche Lindqvist“ hochgeladen").waitFor();
+      expect(calls.filter((call) => call.startsWith("upload:")).at(-1)).toBe(`upload:overwrite:${folders.folderPath}/Kaputt.jpg`);
+      await tray(page).getByRole("button", { name: "Schließen" }).click();
+      await tray(page).waitFor({ state: "detached" });
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+}
+
+test("files dropped on the folder upload into it, and a name that is there stays when the question is answered no", async () => {
+  const { page, context, errors } = await liveFolder("ordner");
+  try {
+    await page.evaluate(() => {
+      const place = document.querySelector('[data-k2-part="FileDropTarget"]')!.parentElement!;
+      const data = new DataTransfer();
+      for (const name of ["Fenster Nordseite.jpg", "Fenster Südseite.jpg"]) data.items.add(new File(["x"], name, { type: "image/jpeg" }));
+      for (const type of ["dragenter", "dragover", "drop"])
+        place.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));
+    });
+    const question = page.getByRole("alertdialog", { name: "Datei ersetzen?" });
+    await question.getByRole("button", { name: "Nur die neue Datei hochladen" }).click();
+    await tray(page).getByText("In „Küche Lindqvist“ hochgeladen").waitFor();
+    expect(calls.filter((call) => call.startsWith("upload:"))).toEqual([
+      `upload:error:${folders.folderPath}/Fenster Nordseite.jpg`,
+      `upload:error:${folders.folderPath}/Fenster Südseite.jpg`,
+    ]);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+test("an empty folder offers to upload into it", async () => {
+  const { page, context, errors } = await liveFolder("ordner-leer");
+  try {
+    const choosing = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Hochladen" }).filter({ visible: true }).click();
+    expect((await choosing).isMultiple()).toBe(true);
     expect(errors).toEqual([]);
   } finally {
     await context.close();
