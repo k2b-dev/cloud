@@ -15,6 +15,7 @@ import {
   onMount,
   children as resolveChildren,
   Show,
+  sharedConfig,
   untrack,
   useContext,
 } from "solid-js";
@@ -1703,9 +1704,11 @@ const useHeadFold = (parts: FoldParts, deeds: () => JSX.Element) => {
       waiting.delete(trigger);
     };
   };
+  // the server drew the row (hydration): its name keeps the height of that page (bar-fold.ts)
+  const served = sharedConfig.context !== undefined;
   onMount(() => {
     if (!row) return;
-    const fold = watchFold(row, (entries, menu) => batch(() => (setFolded(entries), setHost(menu))), parts);
+    const fold = watchFold(row, (entries, menu) => batch(() => (setFolded(entries), setHost(menu))), parts, served);
     watch = fold;
     for (const trigger of waiting.keys()) waiting.set(trigger, fold.offer(trigger));
     onCleanup(() => {

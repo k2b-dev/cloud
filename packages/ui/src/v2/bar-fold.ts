@@ -49,10 +49,10 @@ type Watched = {
   shown: string;
   /** The icon-only menus of the end that can take the folded buttons as their first section. */
   hosts: Set<HTMLElement>;
-  /** Not measured yet: the row stands as the server drew it. */
+  /** Drawn by the server and not measured yet: the page shows the row as the server drew it. */
   first: boolean;
-  /** The row's width while its name keeps the height it was first drawn in (`parts.name`). */
-  kept?: number;
+  /** The row's width and the name's words while the name keeps the height the server drew it in (`parts.name`). */
+  kept?: { width: number; words: string };
 };
 
 /**
@@ -333,12 +333,14 @@ const fold = (bars: Iterable<Watched>) => {
   const mores = list.map(
     (entry) => entry.bar.querySelector<HTMLElement>(`${entry.parts.start} .k2-tab[data-k2-more]`)?.getBoundingClientRect().width ?? 0,
   );
-  // A name of more lines keeps the height it was first drawn in (on the server's page, before any fold) while the row
-  // keeps its width: a fold that frees room for a line less never moves what stands below (no layout shift). A new
-  // width lets it go.
+  // A name of more lines that the server drew keeps the height it had on that page (before any fold) while the row
+  // keeps its width and the name its words: a fold that frees room for a line less never moves what stands below (no
+  // layout shift). A new width or new words let it go. A row made in the browser is measured before it is first
+  // painted, so it keeps nothing.
   const names = list.map((entry) => (entry.parts.name ? entry.bar.querySelector<HTMLElement>(entry.parts.name) : null));
   const drawn = list.map((entry, index) => (entry.first ? names[index]?.getBoundingClientRect().height : undefined));
   const widths = list.map((entry) => entry.bar.clientWidth);
+  const words = names.map((name) => name?.textContent ?? "");
   for (const entry of list) entry.bar.setAttribute("data-k2-measuring", "");
   const found = list.map((entry, index) => measure(entry, mores[index] ?? 0));
   for (const entry of list) entry.bar.removeAttribute("data-k2-measuring");
@@ -363,8 +365,8 @@ const fold = (bars: Iterable<Watched>) => {
     const height = drawn[index];
     if (name && height !== undefined) {
       name.style.minHeight = `${height}px`;
-      entry.kept = widths[index];
-    } else if (name && entry.kept !== undefined && entry.kept !== widths[index]) {
+      entry.kept = { width: widths[index]!, words: words[index]! };
+    } else if (name && entry.kept && (entry.kept.width !== widths[index] || entry.kept.words !== words[index])) {
       name.style.removeProperty("min-height");
       entry.kept = undefined;
     }
@@ -432,10 +434,10 @@ export type Fold = {
 
 /**
  * Watches one bar from its first moment in the browser: its size, the size of its end, and the words, buttons and
- * states in it.
+ * states in it. `served`: the server drew it, and the page shows it before it is first measured.
  */
-export const watchFold = (bar: HTMLElement, show: FoldShow, parts = barParts): Fold => {
-  const entry: Watched = { bar, parts, show, folded: [], shown: "", hosts: new Set(), first: true };
+export const watchFold = (bar: HTMLElement, show: FoldShow, parts = barParts, served = false): Fold => {
+  const entry: Watched = { bar, parts, show, folded: [], shown: "", hosts: new Set(), first: served };
   watched.add(entry);
   byElement.set(bar, entry);
   watchFonts();

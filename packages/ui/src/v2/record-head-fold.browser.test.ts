@@ -285,6 +285,38 @@ for (const width of [320, 390])
     });
   }, 30_000);
 
+/** The name's own height and the height of one of its lines. */
+const height = (page: Page) =>
+  page.evaluate(() => {
+    const title = document.querySelector<HTMLElement>(".k2-ohead-top .k2-record-title")!;
+    return { height: title.getBoundingClientRect().height, line: Number.parseFloat(getComputedStyle(title).lineHeight) };
+  });
+
+test("390: a head made in the browser is measured before it is painted and keeps no empty line for its word", async () => {
+  await withPage(390, "Ersatzteilversorgung", async (page) => {
+    const told = await height(page);
+    expect({ lines: (await lines(page)).lines, height: told.height }).toEqual({ lines: 1, height: told.line });
+  });
+});
+
+test("390: a name renamed while the page is open lets the height it kept from the server go", async () => {
+  await withPage(
+    390,
+    "Ersatzteilversorgung",
+    async (page) => {
+      // the word wrapped on the server's page beside four deeds: its name keeps that height after the fold
+      const kept = await height(page);
+      expect(kept.height).toBe(2 * kept.line);
+      await page.evaluate(() => window.__foldRename!("Gateway"));
+      await page.waitForFunction(() => document.querySelector<HTMLElement>(".k2-ohead-top .k2-record-title")!.style.minHeight === "");
+      await settled(page);
+      const now = await height(page);
+      expect(now.height).toBe(now.line);
+    },
+    { drawn: async () => {} },
+  );
+});
+
 test("1440: the name stays on one line and says itself whole under the pointer", async () => {
   let before = { height: 0, facts: 0 };
   await withPage(
