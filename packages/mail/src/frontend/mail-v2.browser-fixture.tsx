@@ -914,6 +914,7 @@ export default function MailV2Fixture(props: {
         ...(waiting && waiting.approvals.count > 0
           ? { approvals: { link: "/app/mail/Box001/compose/Drf001", initial: waiting.approvals } }
           : {}),
+        ...(url.searchParams.has("refusedCopy") ? { recovery: { revision: 3 } } : {}),
       }
     : undefined;
   // `?landing=empty|failed`: /app/mail when it opens no mailbox (none yet, or the read failed)

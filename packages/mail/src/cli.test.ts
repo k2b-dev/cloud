@@ -4797,6 +4797,37 @@ test("draft lease commands expose the complete advisory lease lifecycle", async 
   ]);
 });
 
+test("draft recovery restore --as-new calls the same recovery service without leasing its closed source", async () => {
+  const requests: Array<{ path: string; body: unknown }> = [];
+  const server = withMailbox(async (request) => {
+    requests.push({ path: new URL(request.url).pathname, body: await request.json() });
+    return api({ id: "DrfNew", revision: 1 });
+  });
+  servers.push(server);
+  const result = await runCli(`http://127.0.0.1:${server.port}`, [
+    "--json",
+    "mail",
+    "draft",
+    "recovery",
+    "restore",
+    DRAFT_ID,
+    ATTACHMENT_ID,
+    "--mailbox",
+    MAILBOX_ID,
+    "--revision",
+    "3",
+    "--as-new",
+  ]);
+  expect(result.exitCode, result.stderr).toBe(0);
+  expect(JSON.parse(result.stdout)).toMatchObject({ id: "DrfNew", revision: 1 });
+  expect(requests).toEqual([
+    {
+      path: `/api/mail/mailboxes/${MAILBOX_ID}/drafts/${DRAFT_ID}/recovery-copies/${ATTACHMENT_ID}/restore`,
+      body: { expectedRevision: 3, asNew: true },
+    },
+  ]);
+});
+
 test("draft recovery restore owns and releases a lease around the mutation", async () => {
   const requests: Array<{ method: string; path: string; body: unknown }> = [];
   const server = withMailbox(async (request) => {

@@ -174,6 +174,10 @@ const applyAdditions = async (tx: SqlClient): Promise<void> => {
   await tx`ALTER TABLE mail.draft_attachments ADD COLUMN IF NOT EXISTS copied_source_message_id uuid`.simple();
   // A restored copy keeps where its files came from, so the policy that closes a source message still applies to them.
   await addColumns(tx, "mail.draft_recovery_attachments", { copied_source_message_id: "uuid" });
+  await addColumns(tx, "mail.draft_recovery_copies", {
+    refused_device_input: "boolean NOT NULL DEFAULT false",
+    opened_draft_id: "uuid",
+  });
   await tx`CREATE TABLE IF NOT EXISTS mail.reply_draft_retirements (
     draft_id uuid PRIMARY KEY REFERENCES mail.drafts(id) ON DELETE CASCADE)`.simple();
   await tx`CREATE OR REPLACE FUNCTION mail.touch_draft_attachment_edit() RETURNS trigger LANGUAGE plpgsql AS $$

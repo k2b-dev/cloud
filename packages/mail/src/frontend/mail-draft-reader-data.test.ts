@@ -89,6 +89,17 @@ const load = (review = "") =>
   });
 
 describe("a draft in the mailbox's reader place", () => {
+  test("an ended draft carries only the recovery entry the permission-aware service grants", async () => {
+    canWrite = true;
+    spies.push(spyOn(drafts, "getDraft").mockResolvedValue(ok({ ...draft, state: "sent", refusedRecoveryCopyCount: 1 })));
+    expect((await load())?.recovery).toEqual({ revision: 3 });
+    canWrite = false;
+    expect((await load())?.recovery).toBeUndefined();
+    canWrite = true;
+    spies.push(spyOn(drafts, "getDraft").mockResolvedValue(ok({ ...draft, state: "sent", refusedRecoveryCopyCount: 0 })));
+    expect((await load())?.recovery).toBeUndefined();
+  });
+
   test("its files lead to their download by public ids, and every recipient stands whole", async () => {
     const shown = await load();
     expect(shown?.attachments.map((file) => file.href)).toEqual([

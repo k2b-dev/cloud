@@ -197,6 +197,7 @@ type DbDraft = {
   state: MailDraft["state"];
   attachments: DraftAttachment[] | string;
   recovery_copy_count: string | number;
+  refused_recovery_copy_count: string | number;
   consolidated_count: number;
   created_at: Date | string;
   updated_at: Date | string;
@@ -210,6 +211,8 @@ type DbRecoveryCopy = {
   creator_kind: DraftActor["kind"];
   creator_id: string | null;
   has_attachment_snapshot: boolean;
+  refused_device_input: boolean;
+  opened_draft_id: string | null;
   created_at: Date | string;
   restored_at: Date | string | null;
   resulting_revision: string | number | null;
@@ -290,6 +293,9 @@ const draftColumns = () => sql`
     FROM mail.draft_recovery_copies recovery
     WHERE recovery.draft_id = d.id AND recovery.restored_at IS NULL
   ) AS recovery_copy_count,
+  (SELECT COUNT(*)::int FROM mail.draft_recovery_copies recovery
+    WHERE recovery.draft_id = d.id AND recovery.restored_at IS NULL AND recovery.refused_device_input
+  ) AS refused_recovery_copy_count,
   d.created_at,
   d.updated_at
 `;
@@ -302,6 +308,8 @@ const recoveryColumns = () => sql`
   recovery.creator_kind,
   recovery.creator_id,
   recovery.has_attachment_snapshot,
+  recovery.refused_device_input,
+  recovery.opened_draft_id,
   recovery.created_at,
   recovery.restored_at,
   recovery.resulting_revision
@@ -379,6 +387,7 @@ const mapDraft = (row: DbDraft): MailDraft => ({
           ? "Workflow"
           : "Mail provider"),
   recoveryCopyCount: Number(row.recovery_copy_count),
+  refusedRecoveryCopyCount: Number(row.refused_recovery_copy_count ?? 0),
   consolidatedCount: row.consolidated_count,
   revision: Number(row.revision),
   editMode: row.edit_mode,
@@ -399,6 +408,7 @@ const mapRecoveryCopy = (row: DbRecoveryCopy): DraftRecoveryCopy => ({
   createdAt: toIso(row.created_at),
   restoredAt: row.restored_at ? toIso(row.restored_at) : null,
   resultingRevision: row.resulting_revision === null ? null : Number(row.resulting_revision),
+  refusedDeviceInput: row.refused_device_input,
 });
 
 const mergeDefaultCc = (params: { to: MailAddress[]; cc: MailAddress[]; bcc: MailAddress[]; defaultCc: MailAddress[] }): MailAddress[] => {
@@ -619,11 +629,12 @@ const storeRecoveryCopy = async (params: {
   content: DraftEditableContent;
   actor: MutableActor;
   includeAttachments?: boolean;
+  refusedDeviceInput?: true;
 }): Promise<void> => {
   const contentHash = sha256Json(quoteHashContent(params.content));
   const [stored] = await params.db<{ id: string }[]>`
     INSERT INTO mail.draft_recovery_copies (
-      draft_id, base_revision, content, content_hash, creator_kind, creator_id, has_attachment_snapshot
+      draft_id, base_revision, content, content_hash, creator_kind, creator_id, has_attachment_snapshot, refused_device_input
     ) VALUES (
       ${params.draftId}::uuid,
       ${params.baseRevision},
@@ -631,11 +642,13 @@ const storeRecoveryCopy = async (params: {
       ${contentHash},
       ${params.actor.kind},
       ${actorId(params.actor)}::uuid,
-      ${params.includeAttachments ?? false}
+      ${params.includeAttachments ?? false}, ${params.refusedDeviceInput ?? false}
     )
     ON CONFLICT (draft_id, base_revision, creator_kind, creator_id, content_hash) DO UPDATE
-      SET has_attachment_snapshot = true
-      WHERE EXCLUDED.has_attachment_snapshot AND NOT mail.draft_recovery_copies.has_attachment_snapshot
+      SET has_attachment_snapshot = mail.draft_recovery_copies.has_attachment_snapshot OR EXCLUDED.has_attachment_snapshot,
+        refused_device_input = mail.draft_recovery_copies.refused_device_input OR EXCLUDED.refused_device_input
+      WHERE (EXCLUDED.has_attachment_snapshot AND NOT mail.draft_recovery_copies.has_attachment_snapshot)
+        OR (EXCLUDED.refused_device_input AND NOT mail.draft_recovery_copies.refused_device_input)
     RETURNING id
   `;
   if (stored && params.includeAttachments)
@@ -869,6 +882,7 @@ const insertComposeDraftInTransaction = async (params: {
   prepared: PreparedComposeDraft;
   content: DraftEditableContent;
   adopted?: true;
+  refusedDeviceInput?: true;
   rejectOccupiedContent?: boolean;
   rejectDifferentContent?: boolean;
   materializationKey?: string;
@@ -945,6 +959,7 @@ const insertComposeDraftInTransaction = async (params: {
           baseRevision: Number(existing.revision),
           content: params.content,
           actor: params.actor,
+          refusedDeviceInput: params.refusedDeviceInput,
         });
         await enqueueMailInvalidation(params.db, { mailboxId: params.mailboxId, conversationId: existing.conversation_id });
       }
@@ -2646,6 +2661,11 @@ export const listDraftFolder = async (params: {
 export const getDraft = async (context: MailRequestContext, mailboxId: string, draftId: string): Promise<Result<MailDraft>> => {
   const result = await readDraft(context, mailboxId, draftId);
   if (!result.ok) return result;
+  const author = result.data.createdBy;
+  const actor = mutableActor(context);
+  const own =
+    (actor?.kind === "user" && author.kind === "user" && actor.userId === author.userId) ||
+    (actor?.kind === "service_account" && author.kind === "service_account" && actor.serviceAccountId === author.serviceAccountId);
   const label = await codeAuthorLabels({
     mailboxId,
     locale: context.locale,
@@ -2653,6 +2673,7 @@ export const getDraft = async (context: MailRequestContext, mailboxId: string, d
   });
   return ok({
     ...result.data,
+    refusedRecoveryCopyCount: own ? result.data.refusedRecoveryCopyCount : 0,
     suggestedBy: label(result.data.suggestedBy) ?? null,
     lastEditedByDisplayName: label(result.data.lastEditedByDisplayName) ?? result.data.lastEditedByDisplayName,
   });
@@ -2732,6 +2753,79 @@ export const listDraftRecoveryCopies = async (params: {
   return ok(rows.map(mapRecoveryCopy));
 };
 
+/** An explicit refused-input copy can outlive its source. Never reopen or edit that source. */
+const openDraftRecoveryCopyAsNew = async (params: {
+  context: MailRequestContext;
+  mailboxId: string;
+  draftId: string;
+  recoveryCopyId: string;
+  expectedRevision: number;
+}): Promise<Result<MailDraft>> => {
+  const actor = mutableActor(params.context);
+  if (!actor) return fail(err.forbidden("Draft author is invalid"));
+  if (!Number.isInteger(params.expectedRevision) || params.expectedRevision < 1) return fail(err.badInput("Invalid draft revision"));
+  try {
+    const result = await sql.begin(async (db) => {
+      const access = await requireDraftAccess(params.context, params.mailboxId, params.draftId, "write", db);
+      if (!access.ok) return access;
+      const [source] = await db<{ state: string; revision: string | number; author_kind: string; author_id: string | null }[]>`
+        SELECT state, revision, author_kind, author_id FROM mail.drafts
+        WHERE id = ${params.draftId}::uuid AND mailbox_id = ${params.mailboxId}::uuid AND origin = 'user' FOR UPDATE
+      `;
+      if (!source) return fail(err.notFound("Draft"));
+      if (source.author_kind !== actor.kind || source.author_id !== actorId(actor))
+        return fail(err.forbidden("Only the draft's author can open its refused input as a new draft"));
+      const currentAccess = await requireDraftAccess(params.context, params.mailboxId, params.draftId, "write", db);
+      if (!currentAccess.ok) return currentAccess;
+      if (currentAccess.data.scope === "assigned") return fail(err.forbidden("New conversations require mailbox-wide write access"));
+      const [copy] = await db<DbRecoveryCopy[]>`
+        SELECT ${recoveryColumns()} FROM mail.draft_recovery_copies recovery
+        WHERE recovery.id = ${params.recoveryCopyId}::uuid AND recovery.draft_id = ${params.draftId}::uuid FOR UPDATE
+      `;
+      if (!copy || !copy.refused_device_input) return fail(err.notFound("Refused-input recovery copy"));
+      if (copy.opened_draft_id) {
+        const [opened] = await db<DbDraft[]>`SELECT ${draftColumns()} FROM mail.drafts d
+          WHERE d.id = ${copy.opened_draft_id}::uuid AND d.mailbox_id = ${params.mailboxId}::uuid AND d.origin = 'user'`;
+        if (!opened) return conflict("The recovery draft is no longer in this mailbox");
+        const allowed = await requireDraftAccess(params.context, opened.mailbox_id, opened.id, "read", db);
+        return allowed.ok ? ok(mapDraft(opened)) : allowed;
+      }
+      if (source.state === "draft") return conflict("The draft is still editable; restore the copy there");
+      if (Number(source.revision) !== params.expectedRevision) return conflict("Draft changed before its recovery copy could be opened");
+      if (copy.restored_at !== null) return conflict("This recovery copy was already restored");
+      const content = internalDraftEditableContentSchema.safeParse(parseRecord(copy.content));
+      if (!content.success) return fail(err.internal("Draft recovery copy is invalid"));
+      const prepared = await prepareComposeDraftInTransaction({
+        db,
+        context: params.context,
+        mailboxId: params.mailboxId,
+        applyRecipientDefaults: false,
+        input: { ...content.data, conversationId: null, sourceMessageId: null, intent: "new", quoteSource: null },
+      });
+      if (!prepared.ok) return prepared;
+      if (prepared.data.content.body !== content.data.body) return conflict("The recovery text requires review; the copy remains stored");
+      const opened = await insertComposeDraftInTransaction({
+        db,
+        context: params.context,
+        mailboxId: params.mailboxId,
+        actor,
+        prepared: prepared.data,
+        content: prepared.data.content,
+        activity: { action: "draft.copied", metadata: { sourceDraftId: params.draftId, recoveryCopyId: copy.id } },
+      });
+      if (!opened.ok) return opened;
+      await db`UPDATE mail.draft_recovery_copies SET opened_draft_id = ${opened.data.id}::uuid,
+        restored_at = now(), restored_by_kind = ${actor.kind}, restored_by_id = ${actorId(actor)}::uuid,
+        resulting_revision = ${opened.data.revision} WHERE id = ${copy.id}::uuid`;
+      return opened;
+    });
+    return wakeDraftProjection(result);
+  } catch (error) {
+    log.error("Failed to open refused draft input as a new draft", { draftId: params.draftId, error });
+    return fail(err.internal("Could not open the recovery copy as a new draft; the copy remains stored"));
+  }
+};
+
 export const restoreDraftRecoveryCopy = async (params: {
   context: MailRequestContext;
   mailboxId: string;
@@ -2739,7 +2833,9 @@ export const restoreDraftRecoveryCopy = async (params: {
   recoveryCopyId: string;
   expectedRevision: number;
   leaseToken?: string;
+  asNew?: boolean;
 }): Promise<Result<MailDraft>> => {
+  if (params.asNew) return openDraftRecoveryCopyAsNew(params);
   if (!Number.isInteger(params.expectedRevision) || params.expectedRevision < 1) return fail(err.badInput("Invalid draft revision"));
   const actor = mutableActor(params.context);
   if (!actor) return fail(err.forbidden("Draft editor is invalid"));
@@ -3630,7 +3726,14 @@ export const recoverDraftDocumentRest = async (params: {
       if (open) {
         // Refused input on the open draft stays with it, whatever its intent, as one recovery copy.
         // This path takes only the draft's row lock, never its conversation's.
-        await storeRecoveryCopy({ db, draftId: params.draftId, baseRevision: Number(source.revision), content: restored, actor });
+        await storeRecoveryCopy({
+          db,
+          draftId: params.draftId,
+          baseRevision: Number(source.revision),
+          content: restored,
+          actor,
+          refusedDeviceInput: true,
+        });
         await enqueueMailInvalidation(db, { mailboxId: params.mailboxId, conversationId: source.conversation_id });
         await remember({ kept: params.draftId });
         return answer("kept", params.draftId);
@@ -3653,6 +3756,7 @@ export const recoverDraftDocumentRest = async (params: {
         db,
         context: params.context,
         adopted: true,
+        refusedDeviceInput: true,
         mailboxId: params.mailboxId,
         actor,
         content: placed,

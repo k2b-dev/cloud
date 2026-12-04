@@ -76,6 +76,7 @@ import MailComposerLarge from "./MailComposerLarge";
 import MailComposerLifecycleNotice from "./MailComposerLifecycleNotice";
 import MailComposerSignature from "./MailComposerSignature";
 import { mailDraftCollaborationCopy, openMailDraftCollaborationDialog } from "./MailDraftCollaborationDialog";
+import MailDraftRecoveryNotice from "./MailDraftRecoveryNotice";
 import MailInlineSignature from "./MailInlineSignature";
 import { hasQuotableText, MailQuoteCard, type MailQuoteOriginal, type MailQuoteOriginalState } from "./MailQuoteCard";
 import MailRecipientInput, { type MailRecipientField } from "./MailRecipientInput";
@@ -464,6 +465,24 @@ export default function MailComposer(props: {
     props.host
       ? props.host.openDraft(draftId)
       : leaveTo(mailDraftHref(props.mailboxId, draftId, props.returnHref, { popout: props.popout }));
+  const savedInputNotice = () => {
+    const current = draft();
+    if (!current || current.state === "draft" || !current.refusedRecoveryCopyCount) return null;
+    const author = current.createdBy;
+    const own =
+      (author.kind === "user" && props.currentActor.kind === "user" && author.userId === props.currentActor.id) ||
+      (author.kind === "service_account" &&
+        props.currentActor.kind === "service_account" &&
+        author.serviceAccountId === props.currentActor.id);
+    return own ? (
+      <MailDraftRecoveryNotice
+        mailboxId={props.mailboxId}
+        draftId={current.id}
+        revision={current.revision}
+        onOpen={(opened) => openOtherDraft(opened.id)}
+      />
+    ) : null;
+  };
   const sharedT = () => mailSharedDraftMessages.resolve([locale()]).t;
   /** Where the device's unsent text went, as the server answered. */
   const restNoticeText = () => {
@@ -2344,6 +2363,7 @@ export default function MailComposer(props: {
             </Show>
           </div>
         </Show>
+        {savedInputNotice()}
       </>
     );
     if (host.box) {
@@ -4124,6 +4144,7 @@ export default function MailComposer(props: {
           </Button>
         </div>
       </Show>
+      {savedInputNotice()}
 
       <Show when={props.popout}>
         <div class="flex shrink-0 items-center bg-[var(--ui-surface-subtle)] px-3 py-1.5">

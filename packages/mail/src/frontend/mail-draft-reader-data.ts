@@ -186,6 +186,9 @@ export const loadMailDraftReader = async (
     ...base,
     ...view(shown, files, { ...(revision !== null ? { revision: draft.revision } : {}), ...(from ? { from } : {}) }),
     ...(deed ? { deed } : {}),
+    ...(draft.state !== "draft" && draft.refusedRecoveryCopyCount && write.ok && write.data.scope !== "assigned"
+      ? { recovery: { revision: draft.revision } }
+      : {}),
     ...(approvals.count > 0 ? { approvals: { link: approvalLink, initial: approvals } } : {}),
   };
 };
