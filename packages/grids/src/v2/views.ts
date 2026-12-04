@@ -1,6 +1,7 @@
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { Actor, GridsBase, Row } from "../engine/base";
 import type { Table } from "../engine/model";
+import { VIEWS_PER_TABLE } from "../engine/own";
 import { tablePage } from "../engine/page";
 import { GridsDbError } from "../engine/store";
 import { pageQueryOf } from "../frontend/v2/table/query";
@@ -37,7 +38,7 @@ import { actorIdOf, people, type V2Person } from "./people";
 export type ViewInput = { name: string; kind: ViewKind; config: ViewConfig };
 
 /** Views a table keeps: each is a tab in the table's head, and a head holds a bounded number. */
-export const VIEWS_MAX = 50;
+export const VIEWS_MAX = VIEWS_PER_TABLE;
 const NAME_MAX = 80;
 const VIEW_ID = /^[1-9][0-9]{0,15}$/;
 
@@ -139,16 +140,13 @@ export const createView = async (baseId: string, table: string, input: ViewInput
   try {
     const issue = await viewIssue(base, t, input);
     if (issue) return fail(err.badInput(issue));
-    // the bound is read before the write: two views made at the very same moment may pass it together, one more at most
-    // per concurrent request (the engine's own write, `writeOwn`, takes no condition)
-    const [held] = await base.store.query("SELECT count(*) AS n FROM grids_views WHERE table_name = ?", [t.name]);
-    if (Number(held?.n ?? 0) >= VIEWS_MAX)
-      return fail({ code: "VIEWS_FULL", message: `A table keeps at most ${VIEWS_MAX} views.`, status: 409 });
     const config = storedConfig(t, input.config);
     const [inserted] = await base.writeOwn(actorOf(caller), [
       { kind: "view.create", table: t.name, name: input.name.trim(), viewKind: input.kind, config },
     ]);
+    // the engine's insert holds the bound: a full table returns no row, also for views made at the same moment
     const id = inserted?.data?.[0]?.id;
+    if (id === undefined) return fail({ code: "VIEWS_FULL", message: `A table keeps at most ${VIEWS_MAX} views.`, status: 409 });
     return ok({ id: String(id), name: input.name.trim(), kind: input.kind, config: configOf(t, config) });
   } catch (error) {
     return refused(error);

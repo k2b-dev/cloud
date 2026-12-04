@@ -8,6 +8,7 @@ import { bindProcessApplicationId, clearProcessApplicationId } from "../../../..
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { applySchema } from "../engine/schema-change";
+import { tablePageProps } from "../frontend/v2/table/page";
 import { resolveView, viewScreen } from "../frontend/v2/views/page";
 import { movedValues } from "../frontend/v2/views/view-records";
 import { testUuid } from "../integration-test-utils";
@@ -272,8 +273,16 @@ describe("Grids v2 views and display", () => {
     expect(status(await setDisplay(id, "teile", shown.display, clara.caller))).toBe(403);
     must(await deleteView(id, "teile", mine.id, clara.caller));
 
-    for (let n = 1; n <= VIEWS_MAX; n++)
+    for (let n = 1; n < VIEWS_MAX; n++)
       must(await createView(id, "teile", { name: `Ansicht ${n}`, kind: "table", config: {} }, clara.caller));
+    // two requests for the last place at once: the base's insert holds the bound, so one gets it and one is told so
+    const both = await Promise.all(
+      ["Eins", "Zwei"].map((name) => createView(id, "teile", { name, kind: "table", config: {} }, clara.caller)),
+    );
+    expect(both.map((result) => (result.ok ? "ok" : `${result.error.status} ${result.error.code}`)).toSorted()).toEqual([
+      "409 VIEWS_FULL",
+      "ok",
+    ]);
     const full = await createView(id, "teile", { name: "Eine zu viel", kind: "table", config: {} }, clara.caller);
     expect(full.ok ? "ok" : [full.error.status, full.error.code]).toEqual([409, "VIEWS_FULL"]);
     expect(must(await listViews(id, "teile", clara.caller)).views).toHaveLength(VIEWS_MAX);
@@ -407,5 +416,56 @@ describe("Grids v2 views and display", () => {
     expect(seen).toEqual({ filters: {}, view: regal.id });
     await pages.request(`/${id}/teile?view=${regal.id}&stand=eigen&lagerort=Regal+A`);
     expect(seen).toEqual({ filters: { lagerort: ["Regal A"] }, view: regal.id });
+  });
+
+  baseTest("a saved table view opens with its filters on the table page, and an address of its own shows its own", async () => {
+    const { id } = await workshop();
+    const regal = must(
+      await createView(id, "teile", { name: "Regal B", kind: "table", config: { query: "lagerort=Regal+B&sort=name.asc" } }, anna.caller),
+    );
+    // the table page's own data, as its SSR handler reads it: the view it opened, then the first page of records
+    const pages = new Hono<AuthContext>()
+      .use("*", async (c, next) => {
+        c.set("actor", anna.caller.actor);
+        c.set("accessSubject", anna.caller.accessSubject);
+        await next();
+      })
+      .get("/:baseId/:tableId", async (c) => {
+        const opened = await resolveView(c);
+        if (opened instanceof Response) return opened;
+        const props = await tablePageProps(c, opened);
+        if (props instanceof Response) return props;
+        return c.json({
+          names: props.page.rows.map((row) => row.name),
+          filters: props.state.filters,
+          view: props.state.view,
+          open: props.views?.open,
+          tabs: props.views?.tabs.map((tab) => tab.name),
+        });
+      });
+    const read = async (query: string) => (await pages.request(`/${id}/teile?${query}`)).json();
+    expect(await read(`view=${regal.id}`)).toEqual({
+      names: ["Bremsbelag", "Schlauch"],
+      filters: { lagerort: ["Regal B"] },
+      view: regal.id,
+      open: regal.id,
+      tabs: ["Regal B"],
+    });
+    // the view's filter removed: the address holds the state, so all records show and the view stays open
+    expect(await read(`view=${regal.id}&stand=eigen&sort=name.asc`)).toMatchObject({
+      names: ["Bremsbelag", "Kette", "Schlauch"],
+      filters: {},
+      view: regal.id,
+    });
+    // a table without saved views reads the address alone
+    const plain = await createBase({ name: "Leer" }, anna.caller);
+    if (!plain.ok) throw new Error(plain.error.message);
+    created.push(plain.data.id);
+    const version = must(await addTable(plain.data.id, { version: plain.data.schemaVersion, name: "Teile" }, anna.caller)).schemaVersion;
+    must(await changeFields(plain.data.id, "teile", { version, fields: [{ id: "name", name: "Name", type: "text" }] }, anna.caller));
+    must(await createRecord(plain.data.id, "teile", { name: "Kette" }, anna.caller));
+    const none = await (await pages.request(`/${plain.data.id}/teile?name=Ket`)).json();
+    expect(none).toMatchObject({ names: ["Kette"], filters: { name: "Ket" }, open: "" });
+    expect(none.tabs).toHaveLength(1);
   });
 });

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { applyChange, GridsBase, importBase, verify } from "./base";
 import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
 import { type BaseSchema, type Field, stored, type Table } from "./model";
+import { VIEWS_PER_TABLE } from "./own";
 import { tablePage } from "./page";
 import { applySchema, continueAuditAfter, previewSchema, RESTORE_HEAD_SQL, retire, schemaVersions, unretire } from "./schema-change";
 import { type BaseStore, GridsDbError, type Host } from "./store";
@@ -273,6 +274,22 @@ export function schemaChangeSuite(host: Host) {
       await apply(base, withTables(base.schema.version, customers, orders));
       expect(await base.store.query("SELECT value FROM grids_meta WHERE key = 'display:orders'")).toEqual([]);
       expect(await base.store.query("SELECT id FROM grids_views WHERE table_name = 'orders'")).toEqual([]);
+    });
+
+    test("a table keeps its bound of views in the insert itself, also for views made at the same moment", async () => {
+      const { base } = await seeded();
+      const view = (name: string) => ({ kind: "view.create" as const, table: "customer", name, viewKind: "table" as const, config: {} });
+      const made = (result: Awaited<ReturnType<GridsBase["writeOwn"]>>) => (result[0]?.data ?? []).length;
+      for (let n = 1; n < VIEWS_PER_TABLE; n++) await base.writeOwn(anna, [view(`View ${n}`)]);
+      // two requests for the last place at once: one gets it, the other is told the table is full (no row)
+      const both = await Promise.all([base.writeOwn(anna, [view("Eins")]), base.writeOwn(ben, [view("Zwei")])]);
+      expect(both.map(made).toSorted()).toEqual([0, 1]);
+      expect(made(await base.writeOwn(anna, [view("Noch eine")]))).toBe(0);
+      expect(await base.store.query("SELECT count(*) AS n FROM grids_views WHERE table_name = 'customer'")).toEqual([
+        { n: VIEWS_PER_TABLE },
+      ]);
+      // another table keeps its own bound
+      expect(made(await base.writeOwn(anna, [{ ...view("Bestellungen"), table: "orders" }]))).toBe(1);
     });
 
     test("schema rechecks read changed tables only in preview and commit", async () => {

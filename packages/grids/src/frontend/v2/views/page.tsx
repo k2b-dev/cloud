@@ -145,6 +145,22 @@ const cursorParam = (text: string | null): PageCursor | undefined => {
 const filters = (query: string | undefined) => [...new URLSearchParams(query ?? "").keys()].some((name) => name !== "sort");
 
 /**
+ * The table's views as tabs, for every kind of view: a view without filters counts the whole table, the open one what it
+ * shows; a table without saved views has one tab for all its records (`wholeTable`).
+ */
+export const viewTabs = (
+  opened: Pick<OpenedView, "views" | "view">,
+  wholeTable: string,
+  counts: { total: number; open?: number },
+): ViewSummary[] =>
+  opened.views.length
+    ? opened.views.map((view) => {
+        const count = view.id === opened.view?.id ? counts.open : filters(view.config.query) ? undefined : counts.total;
+        return { id: view.id, name: view.name, kind: view.kind, ...(count === undefined ? {} : { count }) };
+      })
+    : [{ id: "", name: wholeTable, kind: "table", count: counts.total }];
+
+/**
  * A view of tiles or a calendar, from the records of its first page or its week. `liveCursor`: where the base's live
  * changes stand now (`gridsLive.cursor()`), taken by the page before it reads, so no change in between is lost.
  */
@@ -154,14 +170,7 @@ export async function viewScreen<E extends AuthContext>(c: Context<E>, opened: O
   const params = new URL(c.req.url).searchParams;
   // tiles and calendars show no groups
   const query = { ...pageQueryOf(opened.shown, opened.state), group: undefined };
-  /** The views as tabs: a view without filters counts the whole table, the open one what it shows. */
-  const summaries = (counts: { total: number; open?: number }): ViewSummary[] =>
-    opened.views.length
-      ? opened.views.map((view) => {
-          const count = view.id === opened.view?.id ? counts.open : filters(view.config.query) ? undefined : counts.total;
-          return { id: view.id, name: view.name, kind: view.kind, ...(count === undefined ? {} : { count }) };
-        })
-      : [{ id: "", name: t.wholeTable, kind: "table", count: counts.total }];
+  const summaries = (counts: { total: number; open?: number }) => viewTabs(opened, t.wholeTable, counts);
   const context = (page: { titles: RecordsContext["titles"] }, named: Map<string, { name: string }>): RecordsContext => ({
     baseId: opened.base.id,
     table: opened.table,
