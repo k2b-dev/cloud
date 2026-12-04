@@ -3708,6 +3708,7 @@ export const hydrateMessageBatch = async (
       // An initial fresh pass is also an arrival turn. Saved deep progress must never
       // consume the foreground request reserved for the next arrival batch.
       let foregroundTurn = arrivals || ("mailboxId" in ctx.input && ctx.input.probe === undefined);
+      let foregroundConsumed = false;
       let window: Awaited<ReturnType<typeof hydrationCandidatesQuery>> = [];
       if ("mailboxId" in ctx.input) {
         // Scan at most one existing reconciliation window (5,000 rows) per delivery, in
@@ -3717,6 +3718,16 @@ export const hydrateMessageBatch = async (
         let reservedRows = 0;
         while (reservedRows < RECONCILE_WINDOW_SIZE && performance.now() < deadline) {
           jobSignal.throwIfAborted();
+          // A retry-led batch ends its retry pass, preserving the earlier one-batch policy.
+          // Pending arrivals still get their fresh pass, without retrying the batch's
+          // remaining bodies again immediately on the next deep turn.
+          if (cursor.retry && ctx.input.retryBodies === false) {
+            // This policy ended the pass, rather than proving the backlog empty.
+            if (!probe.arrivals) return { hydrated: false };
+            probe = { ...cursor, arrivals: probe.arrivals };
+            ({ cursor, arrivals } = hydrationProbeTurn(probe));
+            foregroundTurn = true;
+          }
           window = await hydrationCandidatesQuery(sql, ctx.input.mailboxId, cursor);
           // Reserve the entire window, including a short window at the fresh/retry boundary.
           reservedRows += HYDRATION_PROBE_SIZE;
@@ -3725,6 +3736,7 @@ export const hydrateMessageBatch = async (
           if (last) cursor = { ...cursor, after: hydrationPosition(last) };
           // A short window also proves exhaustion, without a separate empty query.
           if (window.length < HYDRATION_PROBE_SIZE) {
+            foregroundConsumed ||= foregroundTurn;
             if (arrivals) {
               // This new-arrival pass is covered; continue the saved deep scan within the same budget.
               probe = { retry: probe.retry, ...(probe.after ? { after: probe.after } : {}) };
@@ -3744,7 +3756,14 @@ export const hydrateMessageBatch = async (
           window = [];
         }
         if (window.length === 0) {
-          ctx.resubmit({ delayMs: 0, input: { ...ctx.input, probe: advanceHydrationProbe(probe, cursor, arrivals) } });
+          ctx.resubmit({
+            delayMs: 0,
+            input: {
+              ...ctx.input,
+              foregroundBodies: foregroundConsumed ? false : ctx.input.foregroundBodies,
+              probe: advanceHydrationProbe(probe, cursor, arrivals),
+            },
+          });
           return { hydrated: false };
         }
       }
@@ -3793,7 +3812,7 @@ export const hydrateMessageBatch = async (
         priority:
           "messageId" in ctx.input
             ? "command"
-            : foregroundTurn && ctx.input.foregroundBodies && message.hydration_attempt === 0
+            : foregroundTurn && !foregroundConsumed && ctx.input.foregroundBodies && message.hydration_attempt === 0
               ? "sync"
               : "background",
         ttlMs: SYNC_LEASE_MS,
@@ -3987,8 +4006,16 @@ export const hydrateMessageBatch = async (
           code !== "MAILBOX_TRANSPORT_CHANGED"
         ) {
           // A failed deep batch must still hand off its pending arrivals once. Arrival
-          // failures keep the existing backoff; lost leases never move durable progress.
-          ctx.resubmit({ delayMs: 0, input: { ...ctx.input, probe: advanceHydrationProbe(probe, cursor, false) } });
+          // failures keep the existing backoff. Lease-loss and transport-change errors
+          // do not forward this continuation; the worker handles their completion.
+          ctx.resubmit({
+            delayMs: 0,
+            input: {
+              ...ctx.input,
+              foregroundBodies: foregroundConsumed ? false : ctx.input.foregroundBodies,
+              probe: advanceHydrationProbe(probe, cursor, false),
+            },
+          });
         }
         throw error;
       } finally {
@@ -4030,7 +4057,7 @@ export const hydrateMessageBatch = async (
           input: {
             ...ctx.input,
             retryBodies: arrivals ? ctx.input.retryBodies : false,
-            foregroundBodies: foregroundTurn ? false : ctx.input.foregroundBodies,
+            foregroundBodies: foregroundConsumed || foregroundTurn ? false : ctx.input.foregroundBodies,
             probe: nextProbe,
           },
         });

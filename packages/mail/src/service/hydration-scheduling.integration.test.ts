@@ -624,6 +624,110 @@ suite("mail body hydration scheduling", () => {
     }
   });
 
+  test.each(["batch", "scan budget"] as const)(
+    "an empty foreground arrival cannot promote a later background request after a deep %s",
+    async (continuationKind) => {
+      const fixture = await createSyncedMailbox(`empty-foreground-${continuationKind}`);
+      await stopHydrationRuntime();
+      const acquire = providerLeases.acquireProviderLease;
+      const priorities: ProviderLeasePriority[] = [];
+      const leases = spyOn(providerLeases, "acquireProviderLease").mockImplementation(async (request) => {
+        const turn = await acquire(request);
+        if (turn.lock && request.resource === fixture.resourceId && request.waiter.startsWith("hydrate:"))
+          priorities.push(request.priority);
+        return turn;
+      });
+      try {
+        await deliver(fixture, 2);
+        const [newest, oldest] = await sql<{ id: string }[]>`SELECT id FROM mail.message_contents
+          WHERE mailbox_id = ${fixture.mailboxId}::uuid ORDER BY internal_date DESC`;
+        if (!newest || !oldest) throw new Error("foreground fixture bodies missing");
+        // A command already loaded the arrival; a later background page exposes it again.
+        await sql`UPDATE mail.message_contents SET hydration_status = 'complete' WHERE id = ${newest.id}::uuid`;
+        if (continuationKind === "scan budget") {
+          await sql`UPDATE mail.message_contents SET hydration_attempt = 1,
+            internal_date = '2020-01-01T00:00:00Z'::timestamptz WHERE id = ${oldest.id}::uuid`;
+          await sql`INSERT INTO mail.message_contents (mailbox_id, short_id, subject, internal_date, size_bytes, content_hash, hydration_status)
+            SELECT ${fixture.mailboxId}::uuid, 'E' || lpad(item::text, 5, '0'), 'Unreadable prefix',
+              '2025-12-31T00:00:00Z'::timestamptz - item * interval '1 second', 256,
+              md5(${fixture.mailboxId} || item::text) || md5(item::text), 'envelope' FROM generate_series(1, 6000) item`;
+        }
+        const work = await hydrationWork.requestMailboxHydration(sql, fixture.mailboxId);
+        await hydrationWork.beginMailboxHydration(work, "previous-arrival");
+        await hydrationWork.finishMailboxHydration(work, true, "previous-arrival", {
+          probe: { retry: continuationKind === "scan budget", arrivals: { after: { date: "2019-01-01T00:00:00Z", id: newest.id } } },
+          retryBodies: true,
+          foregroundBodies: true,
+        });
+        const turn = async (label: string) => {
+          const [next] = await sql<hydrationWork.MailboxHydrationWork[]>`SELECT mailbox_id, job_id FROM mail.hydration_work
+            WHERE mailbox_id = ${fixture.mailboxId}::uuid AND job_id IS NOT NULL`;
+          if (!next) throw new Error("foreground continuation missing");
+          const begun = await hydrationWork.beginMailboxHydration(next, label);
+          if (!begun) throw new Error("foreground delivery missing");
+          let continuation: { probe?: HydrationProbe; retryBodies?: boolean; foregroundBodies?: boolean } | undefined;
+          await hydrateMessageBatch({
+            input: { mailboxId: fixture.mailboxId, generation: next.job_id, ...begun },
+            heartbeat: noHeartbeat,
+            resubmit: (options) => {
+              if (options?.input && "mailboxId" in options.input) continuation = options.input;
+            },
+          });
+          await hydrationWork.finishMailboxHydration(next, continuation !== undefined, label, continuation);
+          return continuation;
+        };
+        expect(await turn("empty-arrival-and-deep")).toBeDefined();
+        // Stand in for a backfill page's committed envelope, without incremental foreground intent.
+        await sql`UPDATE mail.message_contents SET hydration_status = 'envelope' WHERE id = ${newest.id}::uuid`;
+        await hydrationWork.requestMailboxHydration(sql, fixture.mailboxId);
+        await turn("background-request");
+        expect(await hydrationState(newest.id)).toMatchObject({ hydration_status: "complete" });
+        expect(priorities).toEqual(continuationKind === "batch" ? ["background", "background"] : ["background"]);
+      } finally {
+        leases.mockRestore();
+        await startHydrationRuntime();
+      }
+    },
+  );
+
+  test("a retry batch with pending arrivals consumes only one attempt per body in its pass", async () => {
+    const fixture = await createSyncedMailbox("retry-once-with-arrivals");
+    await stopHydrationRuntime();
+    const failedIds: string[] = [];
+    try {
+      await deliver(fixture, 4);
+      const rows = await sql<{ id: string }[]>`UPDATE mail.message_contents SET hydration_status = 'failed', hydration_attempt = 1
+        WHERE mailbox_id = ${fixture.mailboxId}::uuid RETURNING id`;
+      for (const row of rows) {
+        failedIds.push(row.id);
+        broken.add(row.id);
+      }
+      let continuation: { probe?: HydrationProbe; retryBodies?: boolean; foregroundBodies?: boolean } | undefined = {
+        retryBodies: true,
+        probe: { retry: true, arrivals: {}, deepNext: true },
+      };
+      for (let delivery = 0; continuation && delivery < 4; delivery++) {
+        const input = { mailboxId: fixture.mailboxId, ...continuation };
+        continuation = undefined;
+        const result = await hydrateMessageBatch({
+          input,
+          heartbeat: noHeartbeat,
+          resubmit: (options) => {
+            if (options?.input && "mailboxId" in options.input) continuation = options.input;
+          },
+        });
+        expect(result.empty, "Ending a retry batch does not prove the pending backlog empty").not.toBe(true);
+      }
+      expect(continuation).toBeUndefined();
+      const states = await sql<{ hydration_attempt: number }[]>`SELECT hydration_attempt FROM mail.message_contents
+        WHERE mailbox_id = ${fixture.mailboxId}::uuid ORDER BY id`;
+      expect(states.map((row) => row.hydration_attempt)).toEqual([2, 2, 2, 2]);
+    } finally {
+      for (const id of failedIds) broken.delete(id);
+      await startHydrationRuntime();
+    }
+  });
+
   test.each(["unclaimed", "provider failure"] as const)(
     "a deep batch with %s still continues its pending arrival without a tick",
     async (failure) => {
