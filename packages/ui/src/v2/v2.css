@@ -838,6 +838,21 @@
 .k2-ui .k2-pane > .k2-scroll::-webkit-scrollbar {
   display: none;
 }
+/* A pane's foot (`Pane foot`): the buttons that end its form, the main one last, as in a dialog's foot (its height). On
+   a wide screen a bar at the end of the content, its buttons at the end of the form's one column (600 px, as its
+   fields), so the main action stands under the last field and not across the pane; as the column's last part it draws
+   no line under it. */
+.k2-ui .k2-pane > .k2-scroll > [data-slot="foot"] {
+  display: block;
+  flex: none;
+}
+.k2-ui .k2-pane > .k2-scroll > [data-slot="foot"] > .k2-bar {
+  justify-content: flex-end;
+  max-width: 600px;
+  box-sizing: border-box;
+  height: var(--k2-h-head);
+  border-bottom: 0;
+}
 /* While more content lies below, the end of a list or reader beside each other fades out over 40 px (the mockup's
    cue instead of a scroll bar; Valentin prefers a fade to a cut). A scroll-driven timeline sets the fade, so a column
    that does not scroll, or is scrolled to its end, shows none. Engines without scroll timelines show no fade. */
@@ -11709,17 +11724,66 @@
     --k2-stack-bar: calc(56px + 8px);
     --k2-stack-edge: env(safe-area-inset-bottom, 0px);
   }
-  .k2-ui .k2-ws:has(> .k2-fab):not(:has(.k2-selbar[data-on])) {
+  /* A pane's foot (`Pane foot`) is the bottom layer of the stack: it stands on the bottom of the window, its bar and
+     line 64 + 1 px above the safe area, so what floats stands 8 px above it (the stack starts 16 px up: 65 + 8 - 16).
+     It holds the page's main action, so the floating main action gives way, and with it its room. */
+  .k2-ui .k2-ws:has(.k2-pane > .k2-scroll > [data-slot="foot"]) {
+    --k2-stack-bar: calc(64px + 1px + 8px - 16px);
+    --k2-stack-edge: env(safe-area-inset-bottom, 0px);
+  }
+  .k2-ui .k2-ws:has(.k2-pane > .k2-scroll > [data-slot="foot"]) > .k2-fab {
+    display: none;
+  }
+  .k2-ui .k2-ws:has(> .k2-fab):not(:has(.k2-selbar[data-on], .k2-pane > .k2-scroll > [data-slot="foot"])) {
     --k2-stack-fab: calc(48px + 8px);
   }
   .k2-ui .k2-ws > .k2-fab {
     bottom: calc(16px + var(--k2-stack-bar, 0px) + var(--k2-stack-edge, 0px));
   }
+  /* The foot across the column, fixed at its bottom while the column scrolls, the surface under it and one line above:
+     a phone-sized dialog foot, whose buttons are 48 px high and whose main one (the last) takes the room the others
+     leave. Under the column's last part stand 24 px and the bar, so the bar covers nothing at the column's end; the
+     room between them grows where the content is short, so the bar always stands at the bottom. */
+  .k2-ui .k2-pane > .k2-scroll:has(> [data-slot="foot"])::before {
+    content: "";
+    order: 1;
+    flex: 1 0 24px;
+  }
+  .k2-ui .k2-pane > .k2-scroll > [data-slot="foot"] {
+    order: 2;
+    position: sticky;
+    bottom: 0;
+    z-index: 3;
+    background: var(--k2-surface);
+    border-top: var(--k2-hairline);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .k2-ui .k2-pane > .k2-scroll > [data-slot="foot"] > .k2-bar {
+    max-width: none;
+    height: 64px;
+    padding: 8px var(--k2-edge);
+  }
+  .k2-ui .k2-pane > .k2-scroll > [data-slot="foot"] .k2-bar-end {
+    flex: 1;
+    min-width: 0;
+  }
+  .k2-ui .k2-pane > .k2-scroll > [data-slot="foot"] .k2-bar-end > .k2-btn {
+    height: 48px;
+  }
+  .k2-ui .k2-pane > .k2-scroll > [data-slot="foot"] .k2-bar-end > .k2-btn:last-child {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
   /* the page leaves room under its end for the floating main action (16 + 48 + 16 px), so the last row stays readable
      when scrolled to the end: the outermost pane of a workspace with that action ends in a spacer, and so does the
      last pane of a split that stands in its place that the phone shows (the empty place of a detail is not there) */
-  .k2-ui .k2-ws:has(> .k2-fab) > .k2-ws-main > .k2-pane > .k2-scroll::after,
-  .k2-ui .k2-ws:has(> .k2-fab) > .k2-ws-main > .k2-split > .k2-pane:not([data-detail-empty], :has(~ .k2-pane:not([data-detail-empty]))) > .k2-scroll::after {
+  .k2-ui .k2-ws:has(> .k2-fab):not(:has(.k2-pane > .k2-scroll > [data-slot="foot"])) > .k2-ws-main > .k2-pane > .k2-scroll::after,
+  .k2-ui
+    .k2-ws:has(> .k2-fab):not(:has(.k2-pane > .k2-scroll > [data-slot="foot"]))
+    > .k2-ws-main
+    > .k2-split
+    > .k2-pane:not([data-detail-empty], :has(~ .k2-pane:not([data-detail-empty])))
+    > .k2-scroll::after {
     content: "";
     flex: none;
     height: 80px;

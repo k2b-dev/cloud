@@ -165,8 +165,10 @@ one `current`) and a `Pane detail` (head `Bar` with the name and actions,
 
 `Notice tone="warn"` for a conflict that blocks saving; `Band`s of `Field`s
 (`Field.Row` for fields side by side); a server error goes into the `error`
-of its field; `Choice` and `Check switch` for options; a `Bar` at the end
-with "Cancel" and the one primary "Save", disabled while the conflict lasts.
+of its field; `Choice` and `Check switch` for options; the pane's `foot`
+with "Cancel" and the one primary "Save", disabled while the conflict lasts:
+a bar at the end of the form on a wide screen, fixed at the bottom of the
+phone's window.
 
 - Validation and server answers live in the app's state; the primitives
   only show `error`.
@@ -184,10 +186,12 @@ Creating is the `Nav primary` "Neuer Termin" (no head: it only named the
 place); the open form is a `Pane detail` beside the list, so the list stays in view while it is
 filled in, with `Select`, `DateInput`, `Input`, `Choice` inside a `Field`, a
 multiline `Input`, and `Check`s, one of them `disabled` with the reason
-in its words. Its footer `Bar` saves with a default button.
+in its words. Its `foot` saves with the page's one primary, "Termin anlegen".
 
-- One primary per page: creating (`Nav primary`, floating on the phone as
-  `Workspace primary`) is it, so the form beside it never gets a second.
+- One primary per page: the `Nav primary` "+" is a quiet symbol, and while
+  the list is the page on the phone it floats as `Workspace primary`. The
+  open form's `foot` holds the page's primary; on the phone it stands fixed
+  at the bottom and the floating "Neuer Termin" gives way to it.
 - On the phone the form is the page; `back` leads to the list.
 - States: `errors`, `saving`.
 

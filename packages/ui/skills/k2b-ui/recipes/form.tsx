@@ -1,6 +1,7 @@
 // Recipe: a form with a required field, a range limit, an error from the server at its field, and a conflict that
 // blocks saving. The form state lives in the app; the primitives only show it. This form has a page of its own; a
-// form over the page is a `Dialog`.
+// form over the page is a `Dialog`. Its buttons are the pane's `foot`: a bar at its end on a wide screen, fixed at the
+// bottom of the phone's window, so "Speichern" stays in reach from every field.
 import { Band, Bar, Button, Check, Choice, Field, Input, Lookup, Notice, Pane, Select, Text, Workspace } from "@k2b/ui/v2";
 import type { LookupItem } from "@k2b/ui/v2/list-query";
 
@@ -34,7 +35,18 @@ export default function SourceForm(props: Props) {
   const conflict = props.conflict ?? true;
   return (
     <Workspace head={<Bar start={<Text type="body">Neue Quelle</Text>} />}>
-      <Pane label="Neue Quelle">
+      <Pane
+        label="Neue Quelle"
+        foot={
+          <>
+            <Button href="#">Abbrechen</Button>
+            {/* the one primary of the page: dimmed while the conflict lasts, turning while the save runs */}
+            <Button variant="primary" type="submit" disabled={conflict} busy={props.saving}>
+              Speichern
+            </Button>
+          </>
+        }
+      >
         {conflict && (
           <Notice tone="warn" title="Inzwischen geändert" actions={[{ label: "Neu laden", icon: "refresh" }]}>
             Ada Renz hat diese Quelle um 09:41 geändert. Lade neu, bevor du speicherst.
@@ -67,17 +79,6 @@ export default function SourceForm(props: Props) {
           <Choice name="notify" label="Benachrichtigen" options={["Bei jedem Fehler", "Einmal am Tag"]} value="Bei jedem Fehler" />
           <Check name="active" switch label="Sofort aktiv" checked />
         </Band>
-        <Bar
-          end={
-            <>
-              <Button href="#">Abbrechen</Button>
-              {/* the one primary of the page: dimmed while the conflict lasts, turning while the save runs */}
-              <Button variant="primary" type="submit" disabled={conflict} busy={props.saving}>
-                Speichern
-              </Button>
-            </>
-          }
-        />
       </Pane>
     </Workspace>
   );

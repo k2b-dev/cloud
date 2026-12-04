@@ -255,6 +255,18 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   centred. No line or
   box of its own; CSS
   alone, so the server's first render already stands there.
+- `foot`: the buttons that end a form with a page of its own, the main
+  one last ("Abbrechen", "Speichern"), as in a dialog's foot. On a wide
+  screen a bar at the end of the content, its buttons at the end of the
+  form's 600 px column. On the phone (under 768 px) it stands fixed at the
+  bottom across the whole width, above the safe area: its buttons 48 px
+  high, the main one taking the room the others leave. The column keeps
+  24 px and the bar free under its last part, so the bar covers nothing,
+  and a toast or a `ProgressTray` stands 8 px above it. Its main action is
+  the page's one: while a pane shows a foot, `Workspace primary` does not
+  float. The author decides: a form whose main action must stay in reach
+  takes a `foot`; there is no rule that counts fields. Recipes: `form.tsx`,
+  `form-detail.tsx`.
 - children: bands, sections, groups, lists, tables, notices, `Text`.
 
 ### Pane.Split

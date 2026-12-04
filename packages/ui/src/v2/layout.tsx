@@ -735,6 +735,16 @@ export type PaneProps = {
    * browser's menu do the same. One column of a page has it. It changes nothing on screen.
    */
   print?: boolean;
+  /**
+   * The buttons that end a form with a page of its own, the main one last, such as "Abbrechen" and "Speichern", as in
+   * a dialog's foot. On a wide screen they stand in a bar at the end of the content. On the phone (under 768 px) the bar
+   * stands fixed at the bottom of the column across its whole width, above the safe area, its buttons 48 px high and
+   * the main one taking the room the others leave; the column keeps 24 px and the bar free under its last part, so the
+   * bar covers nothing, and toasts and a `ProgressTray` stand above it. Its main action is the page's one: while a pane
+   * shows a foot, the `Workspace primary` does not float on the phone. The author decides: a form whose main action
+   * must stay in reach takes a foot; a short one may end in a plain `Bar`.
+   */
+  foot?: JSX.Element;
   /** Bands, rows, sections; the pane pads nothing. */
   children?: JSX.Element;
 };
@@ -807,6 +817,7 @@ export const Pane = (incoming: PaneProps) => {
       </PaneFloatContext.Provider>
     </ColumnsContext.Provider>
   ));
+  const foot = resolveChildren(() => props.foot);
   const status = resolveChildren(() => (
     <PaneFloatContext.Provider value={float}>
       <StatusToolbarContext.Provider value={setToolbars}>{props.status}</StatusToolbarContext.Provider>
@@ -962,6 +973,14 @@ export const Pane = (incoming: PaneProps) => {
         {/* a head that scrolls away stands first in the column, its status after it (`headScrolls`) */}
         <Show when={rolls()}>{slots()}</Show>
         {content()}
+        {/* the form's buttons, in the column after its content: on the phone it stays on the column's bottom (`foot`) */}
+        <Show when={foot()}>
+          <div class="k2-slot" data-slot="foot">
+            <div class="k2-bar">
+              <div class="k2-bar-end">{foot()}</div>
+            </div>
+          </div>
+        </Show>
       </div>
       {/* beside the column, not in it: the column's own order (its last part, a centred start) stays as it is */}
       <Show when={props.wideOnly}>
