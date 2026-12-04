@@ -5,11 +5,12 @@ import { unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { applyChange, dryRun, GridsBase, importBase, rebuildImport } from "./base";
+import { bootstrap, finaliseColumns, systemColumns } from "./ddl";
 import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
-import type { BaseSchema } from "./model";
+import type { BaseSchema, Field } from "./model";
 import { tablePage } from "./page";
 import { TABLE_FIELDS_MAX } from "./schema";
-import { recordRestore } from "./schema-change";
+import { applySchema, previewSchema, recordRestore } from "./schema-change";
 import { type BaseStore, GridsDbError, type Host } from "./store";
 
 const code = async (p: Promise<unknown>) =>
@@ -140,7 +141,7 @@ export function integritySuite(host: Host) {
       return new Uint8Array(db.serialize());
     };
 
-    test("one field beyond the limit is a schema refusal before create, import or restore publication", async () => {
+    test("one field beyond the limit is a schema refusal before create or upload import publication", async () => {
       const base = await GridsBase.create(
         host,
         `int${n++}`,
@@ -174,14 +175,143 @@ export function integritySuite(host: Host) {
       } finally {
         await unlink(input);
       }
-      await base.store.transaction([
-        { sql: "UPDATE grids_meta SET value = ? WHERE key = 'schema'", params: [json] },
-        { sql: "INSERT INTO grids_meta (key, value) VALUES ('retired', 'probe')" },
-      ]);
-      await expect(recordRestore(base.store, anna, { version: 2, before: 1, backup: "v1" })).rejects.toMatchObject(refusal);
-      expect(await base.store.query("SELECT value FROM grids_meta WHERE key = 'schema'")).toEqual([{ value: json }]);
-      expect(await base.store.query("SELECT value FROM grids_meta WHERE key = 'retired'")).toEqual([{ value: "probe" }]);
-      expect(await base.store.query("SELECT version FROM grids_migrations")).toEqual([]);
+    });
+
+    // Reproduce files created before the growth limit, using the same DDL those versions emitted.
+    const storedWide = async (count: number, finalise = false) => {
+      const schema: BaseSchema = {
+        version: 1,
+        tables: [
+          {
+            name: "wide",
+            label: "Wide",
+            fields: [
+              { name: "number", type: "sequence", prefix: "N-", width: 4 },
+              { name: "value", type: "text" },
+              ...Array.from({ length: count - 2 }, (_, i) => ({ name: `field_${i}`, type: "integer" as const })),
+            ],
+            rules: finalise ? { finalise: { sequenceField: "number" } } : {},
+          },
+        ],
+      };
+      const store = await host.create(`int${n++}`);
+      const statements = bootstrap(schema);
+      for (let at = 0; at < statements.length; at += 100) await store.transaction(statements.slice(at, at + 100));
+      return GridsBase.open(store, frozenClock());
+    };
+
+    test("stored wider schemas remain readable and restorable and can shrink without growing", async () => {
+      const base = await storedWide(256 - systemColumns.length);
+      const id = await base.insert(anna, "wide", { value: "42" });
+      const schema = base.schema;
+      const growing: BaseSchema = {
+        ...schema,
+        tables: schema.tables.map((t) => ({ ...t, fields: [...t.fields, { name: "extra", type: "integer" }] })),
+      };
+      await expect(previewSchema(base, growing)).rejects.toMatchObject({ code: "schema" });
+      const retyped: BaseSchema = {
+        ...schema,
+        tables: schema.tables.map((t) => ({
+          ...t,
+          fields: t.fields.map((f) => (f.name === "value" ? { name: f.name, type: "integer" } : f)),
+        })),
+      };
+      await expect(previewSchema(base, retyped)).rejects.toMatchObject({ code: "schema", message: expect.stringContaining("temporary") });
+      await expect(
+        dryRun(base, { op: "change_type", table: "wide", field: "value", to: { name: "value", type: "integer" } }),
+      ).rejects.toMatchObject({ code: "schema" });
+      const finalisable = { ...schema, tables: schema.tables.map((t) => ({ ...t, rules: { finalise: { sequenceField: "number" } } })) };
+      await expect(previewSchema(base, finalisable)).rejects.toMatchObject({ code: "schema" });
+      // Restoring an owned backup treats its verified schema as stored state, not an uploaded schema.
+      await base.store.transaction([{ sql: "INSERT INTO grids_meta (key, value) VALUES ('retired', 'probe')" }]);
+      await recordRestore(base.store, anna, { version: 2, before: 1, backup: "v1" });
+      const restored = await GridsBase.open(base.store, frozenClock());
+      expect((await restored.get("wide", id))?.value).toBe("42");
+      expect((await tablePage(restored, "wide", {})).rows[0]?.value).toBe("42");
+      const smaller = { ...restored.schema, tables: restored.schema.tables.map((t) => ({ ...t, fields: t.fields.slice(0, -1) })) };
+      await applySchema(restored, anna, smaller, { expectVersion: 2, backupName: "smaller" });
+      expect(restored.schema.tables[0]!.fields).toHaveLength(249);
+      expect((await restored.get("wide", id))?.value).toBe("42");
+    });
+
+    test("a finalisable table at the growth limit has room for a type conversion; a full legacy table is refused", async () => {
+      const base = await storedWide(TABLE_FIELDS_MAX, true);
+      const id = await base.insert(anna, "wide", { value: "42" });
+      const next: BaseSchema = {
+        ...base.schema,
+        tables: base.schema.tables.map((t) => ({
+          ...t,
+          fields: t.fields.map((f) => (f.name === "value" ? { name: f.name, type: "integer" } : f)),
+        })),
+      };
+      await applySchema(base, anna, next, { expectVersion: 1, backupName: "converted" });
+      expect((await base.get("wide", id))?.value).toBe(42);
+      await base.finalise(anna, "wide", id);
+      expect((await base.get("wide", id))?.state).toBe("final");
+      const full = await storedWide(256 - systemColumns.length - finaliseColumns.length, true);
+      const fullNext: BaseSchema = {
+        ...full.schema,
+        tables: full.schema.tables.map((t) => ({
+          ...t,
+          fields: t.fields.map((f) => (f.name === "value" ? { name: f.name, type: "integer" } : f)),
+        })),
+      };
+      await expect(previewSchema(full, fullNext)).rejects.toMatchObject({ code: "schema", message: expect.stringContaining("temporary") });
+    });
+
+    test("large trash snapshots use the same value budget through delete, list and restore", async () => {
+      const fields: Field[] = ["a", "b", "c"].map((name) => ({ name, type: "longtext" }));
+      const base = await GridsBase.create(
+        host,
+        `int${n++}`,
+        { version: 1, tables: [{ name: "notes", label: "Notes", fields, rules: {} }] },
+        frozenClock(),
+      );
+      const values = { a: "a".repeat(215 * 1024), b: "b".repeat(215 * 1024), c: "c".repeat(215 * 1024) };
+      const id = await base.insert(anna, "notes", values);
+      await base.delete(anna, "notes", id);
+      expect((await base.getTrashed("notes", id))?.record).toMatchObject(values);
+      expect((await base.listTrashed("notes"))[0]?.record).toMatchObject(values);
+      await base.restore(anna, "notes", id, { expectRevision: 1 });
+      expect(await base.get("notes", id)).toMatchObject(values);
+      expect(await base.listTrashed("notes")).toEqual([]);
+    });
+
+    test("refsum and read-time fields fit at the field limit in get and page", async () => {
+      const fields: Field[] = [
+        { name: "number", type: "sequence", prefix: "N-", width: 4 },
+        { name: "total", type: "refsum", table: "child", ref: "parent", of: "amount" },
+        { name: "twice", type: "decimal", scale: 0, formula: { op: "mul", args: [{ ref: "total" }, { const: "2" }] } },
+        ...Array.from({ length: TABLE_FIELDS_MAX - 3 }, (_, i) => ({ name: `field_${i}`, type: "integer" as const })),
+      ];
+      const base = await GridsBase.create(
+        host,
+        `int${n++}`,
+        {
+          version: 1,
+          tables: [
+            { name: "wide", label: "Wide", fields, rules: { finalise: { sequenceField: "number" } } },
+            {
+              name: "child",
+              label: "Child",
+              fields: [
+                { name: "parent", type: "reference", table: "wide" },
+                { name: "amount", type: "integer" },
+              ],
+              rules: {},
+            },
+          ],
+        },
+        frozenClock(),
+      );
+      const id = await base.insert(anna, "wide", {});
+      await base.insert(anna, "child", { parent: id, amount: 21 });
+      const row = await base.get("wide", id);
+      expect(row).toMatchObject({ total: 21, twice: 42 });
+      expect(Object.keys(row!)).toHaveLength(TABLE_FIELDS_MAX + systemColumns.length + finaliseColumns.length);
+      expect((await tablePage(base, "wide", {})).rows).toEqual([row!]);
+      await base.finalise(anna, "wide", id);
+      expect((await tablePage(base, "wide", {})).rows[0]).toMatchObject({ total: 21, twice: 42, state: "final" });
     });
 
     test("the file import rebuild returns a searchable file and closes both local handles before installation", async () => {

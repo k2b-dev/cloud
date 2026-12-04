@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { finaliseColumns, searchDdl, systemColumns, tableSupport, tableTriggers } from "./ddl";
+import { finaliseColumns, searchDdl, storedColumns, systemColumns, tableSupport, tableTriggers } from "./ddl";
 import { conditionSql, FormulaError } from "./formula";
-import type { BaseSchema, Condition, Field, Formula, ListField } from "./model";
+import type { BaseSchema, Condition, Field, Formula, ListField, Table } from "./model";
 import { GridsDbError } from "./store";
 
 /**
@@ -15,9 +15,12 @@ const scale = z.number().int().min(0).max(12);
 const rounding = z.enum(["half-up", "half-even", "toward-zero"]);
 const decimalText = z.string().regex(/^-?\d{1,15}(\.\d{1,12})?$/);
 const label = z.string().max(200);
-/** Reserve the actual system/finalise columns within rsql's SQLITE_LIMIT_COLUMN, including computed fields on read. */
+/** Reserve the actual system/finalise columns and the scratch column used by a type conversion. */
 const RSQL_COLUMN_MAX = 256;
-export const TABLE_FIELDS_MAX = RSQL_COLUMN_MAX - systemColumns.length - finaliseColumns.length;
+const TYPE_CHANGE_COLUMNS = 1;
+export const TABLE_FIELDS_MAX = RSQL_COLUMN_MAX - systemColumns.length - finaliseColumns.length - TYPE_CHANGE_COLUMNS;
+/** Transport ceiling also admits edits that shrink an older, wider table. Growth is checked against its stored schema. */
+export const STORED_TABLE_FIELDS_MAX = RSQL_COLUMN_MAX - systemColumns.length;
 
 const formula: z.ZodType<Formula> = z.lazy(() =>
   z.union([
@@ -154,7 +157,7 @@ const table = z
     name: name.refine((n) => !n.startsWith("grids_")),
     label,
     record: label.optional(),
-    fields: z.array(field).max(TABLE_FIELDS_MAX, `A table has at most ${TABLE_FIELDS_MAX} fields, including computed fields.`),
+    fields: z.array(field),
     rules: TableRulesSchema,
   })
   .strict();
@@ -170,6 +173,30 @@ export function parseSchema(input: unknown): BaseSchema {
   const issue = meaningIssue(parsed.data);
   if (issue) throw new GridsDbError(`invalid schema: ${issue}`, "schema");
   return parsed.data;
+}
+
+/** Limits guard growth, never opening or restoring a previously accepted schema. */
+export function checkSchemaGrowth(next: BaseSchema, current?: BaseSchema): void {
+  for (const table of next.tables) {
+    const old = current?.tables.find((t) => t.name === table.name);
+    if (table.fields.length > Math.max(TABLE_FIELDS_MAX, old?.fields.length ?? 0))
+      throw new GridsDbError(
+        `A table has at most ${TABLE_FIELDS_MAX} fields, including computed fields; ${table.name} cannot grow.`,
+        "schema",
+      );
+    if (
+      !old?.rules.finalise &&
+      table.rules.finalise &&
+      table.fields.length + systemColumns.length + finaliseColumns.length > RSQL_COLUMN_MAX
+    )
+      throw new GridsDbError(`${table.name} has too many fields to enable finalisation; remove fields first.`, "schema");
+  }
+}
+
+/** A legacy table can be read and shrunk even when a temporary conversion column no longer fits. */
+export function checkTypeChangeCapacity(table: Table, columns = storedColumns(table).length): void {
+  if (columns + TYPE_CHANGE_COLUMNS > RSQL_COLUMN_MAX)
+    throw new GridsDbError(`${table.name} has no room for a temporary type-conversion column; remove fields first.`, "schema");
 }
 
 const reserved = new Set([...systemColumns, "state", "finalised_at", "finalised_by", "rowid", "oid", "_rowid_"]);
