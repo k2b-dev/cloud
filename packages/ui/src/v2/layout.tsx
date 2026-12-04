@@ -669,7 +669,7 @@ export type PaneProps = {
    * The head scrolls away with the column: for a record's page whose `RecordHead` (the pane's `head`) is tall, with its
    * facts. The full head stands first in the column and scrolls like the rest; once no more of it is in sight than its
    * line, that line fades in over the pane's top (56 px; 44 px on the phone, in the place of the way back): its sign,
-   * its name (whole: the facts give way first), its problem's sign, its facts as far as they fit beside it (from the
+   * its name (whole: the facts give way first), its facts as far as they fit beside it (from the
    * first) and the same deeds. The head's `tabs`
    * stick under the line. Nothing changes its height, so nothing moves while it scrolls. The server draws the full head
    * and the line unseen and out of reach; while it shows, its deeds are there to press and to reach with the Tab key,
@@ -1142,7 +1142,8 @@ const SplitBody = (props: {
     `${split}::-webkit-scrollbar { display: none; } } ` +
     `@container ${own} (width < ${px}px) { ` +
     `${split} > .k2-pane, ${split} > .k2-seam + .k2-pane[data-width] { flex: 0 0 100%; width: auto; min-width: 0; min-height: auto; overflow: visible; } ` +
-    `${split} > .k2-pane > .k2-scroll { flex: none; overflow: visible; -webkit-mask-image: none; mask-image: none; animation: none; } ` +
+    // a column that follows its content measures no height of its own for a sticky drawing (`container-type`, v2.css)
+    `${split} > .k2-pane > .k2-scroll { flex: none; overflow: visible; container-type: normal; -webkit-mask-image: none; mask-image: none; animation: none; } ` +
     `${split} > .k2-seam { flex: 0 0 100%; width: auto; height: 1px; } ${split} > .k2-seam > .k2-grip { display: none; } ` +
     // the line across under the main column is the one line there: the last line inside the main column gives way
     `${split} > .k2-pane:first-child > .k2-scroll > :is(.k2-sec, .k2-row):last-child, ` +

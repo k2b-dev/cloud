@@ -52,6 +52,33 @@ describe("Spaces create controls", () => {
     }
   }, 60_000);
 
+  test("with templates the plus lays New and the templates side by side, each part under its heading with its sign", async () => {
+    const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=kanban&templates");
+    try {
+      await tab.getByRole("button", { name: "New task in “To do”", exact: true }).click();
+      const menu = tab.locator('.k2-menu[data-columns="2"]');
+      await menu.waitFor();
+      await settled(tab);
+      for (const name of ["New", "Templates"]) expect(await menu.getByRole("group", { name }).count()).toBe(1);
+      expect(await menu.locator(".k2-mh-tile").count()).toBe(2);
+      const tops = await menu
+        .locator(":scope > .k2-mgroup")
+        .evaluateAll((groups) => groups.map((group) => Math.round(group.getBoundingClientRect().top)));
+      expect(new Set(tops).size).toBe(1);
+      // the template's hint stands under its name, and Create template… is still there
+      const weekly = menu.getByRole("menuitem", { name: /Weekly report/ });
+      expect(await weekly.textContent()).toContain("checklist 3");
+      await menu.getByRole("menuitem", { name: "Create template…" }).waitFor();
+      // Right moves from New to the templates
+      await menu.getByRole("menuitem", { name: "Blank task" }).focus();
+      await tab.keyboard.press("ArrowRight");
+      expect(await weekly.evaluate((entry) => entry === document.activeElement)).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("a reader sees no column create control", async () => {
     const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=kanban&reader");
     try {

@@ -1,11 +1,15 @@
 import type { Page as Tab } from "playwright";
 import { GridsBase, type Row } from "../../../engine/base";
 import { MemoryHost } from "../../../engine/memory-store";
-import type { BaseSchema } from "../../../engine/model";
+import type { BaseSchema, TableRules } from "../../../engine/model";
 import { type PageQuery, tablePage } from "../../../engine/page";
+import { applySchema, previewSchema } from "../../../engine/schema-change";
 import { GridsDbError } from "../../../engine/store";
+import { checkFileRefs, fileOfRecord, readUpload, storeFile, type UploadClaims } from "../../../v2/files";
 import type { V2Person } from "../../../v2/people";
-import { personIds, readRecord } from "../../../v2/record-views";
+import { personIds, readChanges, readRecord } from "../../../v2/record-views";
+import { fieldsOfTable } from "../../../v2/schema-map";
+import type { TableConfig } from "../model";
 import { viewTable } from "../record-values";
 import { pageQueryOf, tableQuery } from "../table/query";
 import { CUSTOMERS, INVOICES } from "./rechnungen";
@@ -17,6 +21,26 @@ import { CUSTOMERS, INVOICES } from "./rechnungen";
  */
 
 export const BASE = "werkstatt";
+
+/** Upload claims in memory, as Valkey keeps them for the service (`v2/files.ts`). */
+export const memoryClaims = (): UploadClaims & { keys: Set<string> } => {
+  const keys = new Set<string>();
+  return {
+    keys,
+    grant: async (key) => {
+      keys.add(key);
+    },
+    held: async (wanted) => wanted.map((key) => keys.has(key)),
+    redeem: async (used) => {
+      for (const key of used) keys.delete(key);
+    },
+  };
+};
+/** The claim key of an upload, as the service writes it. */
+export const claimOf = (table: string, field: string, sha256: string, actor = "account:anna") =>
+  `grids:v2:upload:${BASE}:${actor}:${table}:${field}:${sha256}`;
+/** The largest file the fixture's base takes: 1 MiB, standing in for the admin setting `grids.max_file_size_mb`. */
+export const FIXTURE_FILE_LIMIT = 1024 * 1024;
 
 export const werkstattSchema: BaseSchema = {
   version: 1,
@@ -147,7 +171,9 @@ const LINES: Record<string, Row[]> = {
  * A fresh base with the customers and the invoices of the fixtures, oldest first, so the newest has the highest id.
  * `names` replaces the customers' names in turn (worst-case data, only in tests).
  */
-export async function werkstattEngine(options: { names?: string[] } = {}): Promise<{ engine: GridsBase; ids: Map<string, number> }> {
+export async function werkstattEngine(
+  options: { names?: string[] } = {},
+): Promise<{ engine: GridsBase; ids: Map<string, number>; at: (iso: string) => void }> {
   let now = "2026-11-01T08:00:00.000Z";
   const engine = await GridsBase.create(new MemoryHost(), BASE, werkstattSchema, () => now);
   const customers = new Map<string, number>();
@@ -179,7 +205,14 @@ export async function werkstattEngine(options: { names?: string[] } = {}): Promi
     if (paid) await engine.insert(anna, "zahlungen", { rechnung: id, betrag: paid });
   }
   for (let n = 0; n < 3; n++) await engine.insert(anna, "notizen", {});
-  return { engine, ids };
+  // the base's clock stays frozen; a test moves it to write at other moments
+  return {
+    engine,
+    ids,
+    at: (iso) => {
+      now = iso;
+    },
+  };
 }
 
 /** The props of the table page for an address, as `frontend/v2/table/page.tsx` renders them. */
@@ -214,16 +247,89 @@ export async function recordProps(engine: GridsBase, path: string) {
     : undefined;
 }
 
+/** The props of the tab "Regeln" of a table's configuration, as `frontend/v2/config/page.tsx` renders them. */
+export async function rulesProps(engine: GridsBase, path: string) {
+  const name = path.split("/")[5] ?? "";
+  const t = engine.schema.tables.find((x) => x.name === name);
+  if (!t) return undefined;
+  const [count] = await engine.store.query(`SELECT count(*) AS n FROM "${name}"`);
+  const config: TableConfig = {
+    id: t.name,
+    name: t.label ?? t.name,
+    recordName: t.record ?? t.label ?? t.name,
+    schemaVersion: engine.schema.version,
+    changed: { at: "26.11.", by: "Anna Roth" },
+    records: Number(count?.n ?? 0),
+    ...(t.rules.finalise
+      ? { finalised: Number((await engine.store.query(`SELECT count(*) AS n FROM "${name}" WHERE state = 'final'`))[0]?.n ?? 0) }
+      : {}),
+    size: 3_400_000,
+    rules: t.rules.checks?.length ?? 0,
+    fields: fieldsOfTable(engine.schema, t.name),
+    versions: [],
+  };
+  return { config, rules: t.rules, nextNumber: t.rules.finalise ? await engine.nextNumber(t.name) : null };
+}
+
+/** The rules API of a table, by the engine: a dry run, and the save as a new schema version (as `v2/tables.ts`). */
+export async function rulesAnswer(engine: GridsBase, method: string, table: string, preview: boolean, body: unknown) {
+  const { version, rules } = body as { version: number; rules: TableRules };
+  // as `v2/tables.ts`: a version the base has moved past is a conflict
+  if (version !== engine.schema.version) return { status: 409, json: { code: "CONFLICT", message: "changed" } };
+  const next: BaseSchema = { ...engine.schema, tables: engine.schema.tables.map((t) => (t.name === table ? { ...t, rules } : t)) };
+  try {
+    if (method === "POST" && preview) return { status: 200, json: await previewSchema(engine, next) };
+    if (method === "PUT") {
+      await applySchema(engine, anna, next, { expectVersion: version, backupName: "rules" });
+      const t = engine.schema.tables.find((x) => x.name === table)!;
+      return { status: 200, json: { id: table, schemaVersion: engine.schema.version, rules: t.rules } };
+    }
+  } catch (error) {
+    if (error instanceof GridsDbError) return { status: 400, json: { code: error.code.toUpperCase(), message: error.message } };
+    throw error;
+  }
+  return { status: 404, json: { message: "Not found" } };
+}
+
 /** What a request of the records API changes or answers, by the engine (the Read/Write checks are the service's). */
-async function answer(engine: GridsBase, method: string, path: string, search: URLSearchParams, body: unknown, writer = anna) {
+async function answer(
+  engine: GridsBase,
+  method: string,
+  path: string,
+  search: URLSearchParams,
+  body: unknown,
+  claims: UploadClaims,
+  writer = anna,
+) {
   const [table = "", , record, deed] = path.split("/").slice(7);
   const values = (body as { values?: Row })?.values ?? {};
   try {
     if (method === "POST" && record === "query")
       return { status: 200, json: { ...(await tablePage(engine, table, body as PageQuery)), people: PEOPLE } };
+    const t = engine.schema.tables.find((x) => x.name === table);
+    const refs =
+      t && ((method === "POST" && deed === undefined) || method === "PATCH")
+        ? await checkFileRefs(engine, t, values, {
+            baseId: BASE,
+            actor: writer.id,
+            claims,
+            ...(method === "PATCH" ? { current: () => engine.get(table, Number(record)) } : {}),
+          })
+        : undefined;
+    if (refs && !refs.ok) return { status: refs.error.status, json: { code: refs.error.code, message: refs.error.message } };
     if (method === "POST" && deed === undefined) {
       const id = await engine.insert(writer, table, values);
       return { status: 200, json: { record: await engine.get(table, id) } };
+    }
+    if (method === "GET" && deed === "changes") {
+      // the summaries of a page, newest first from the exclusive cursor `before`, as the service reads them
+      const before = search.get("before");
+      const page = await readChanges(engine, table, Number(record), {
+        limit: Number(search.get("limit") ?? 50),
+        ...(before ? { before: Number(before) } : {}),
+      });
+      const people = Object.fromEntries(page.entries.flatMap((entry) => (PEOPLE[entry.by] ? [[entry.by, PEOPLE[entry.by]]] : [])));
+      return { status: 200, json: { ...page, people } };
     }
     if (method === "GET" && record === "next-number") return { status: 200, json: { number: await engine.nextNumber(table) } };
     const revision = Number((body as { revision?: number })?.revision ?? search.get("revision"));
@@ -268,16 +374,26 @@ export async function serveWerkstatt(
   onView?: (path: string) => void,
   /** Who writes: Anna, who made every record, unless a test writes as someone the record does not name yet. */
   writer = anna,
+  /** Who may set which uploaded file, as Valkey holds it for the service. */
+  claims: UploadClaims = memoryClaims(),
 ) {
   await tab.route("**/__grids-view/**", async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname.slice("/__grids-view".length);
-    const props = path.split("/").length > 6 ? await recordProps(engine, path) : await tableProps(engine, path, url.search);
+    const props = path.includes("/konfiguration/regeln")
+      ? await rulesProps(engine, path)
+      : path.split("/").length > 6
+        ? await recordProps(engine, path)
+        : await tableProps(engine, path, url.search);
     onView?.(path);
     // `?live=1`: the page follows the base, as Cloud's pages do with the cursor their server read took
     const live = url.searchParams.has("live") ? { liveCursor: "0" } : {};
+    // `?as=read`: a table or record page as a reader of the base sees it (the rules tab carries no `table`)
+    if (props && "table" in props && url.searchParams.get("as") === "read") props.table = { ...props.table, canWrite: false };
     return props ? route.fulfill({ json: { ...props, ...live } }) : route.fulfill({ status: 404, json: { message: "Not found" } });
   });
+  // One route per part of the API, each with its own names: a route registered later answers first (Playwright), so the
+  // records' route comes first and the rules and files take their own addresses after it.
   await tab.route("**/api/grids/v2/bases/werkstatt/tables/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -286,7 +402,54 @@ export async function serveWerkstatt(
     const write = request.method() !== "GET" && !(request.method() === "POST" && url.pathname.endsWith("/query"));
     if (write) calls.push({ method: request.method(), path: url.pathname, body });
     if (write) await hold?.();
-    const { status, json } = await answer(engine, request.method(), url.pathname, url.searchParams, body, writer);
+    const { status, json } = await answer(engine, request.method(), url.pathname, url.searchParams, body, claims, writer);
     return route.fulfill({ status, json });
+  });
+  await tab.route("**/api/grids/v2/bases/werkstatt/tables/*/rules**", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const body = request.postData() ? JSON.parse(request.postData()!) : null;
+    const [table = "", , deed] = url.pathname.split("/").slice(7);
+    calls.push({ method: request.method(), path: url.pathname, body });
+    const { status, json } = await rulesAnswer(engine, request.method(), table, deed === "preview", body);
+    return route.fulfill({ status, json });
+  });
+  await tab.route("**/api/grids/v2/bases/werkstatt/tables/*/files**", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const [table = "", , record, field] = url.pathname.split("/").slice(7);
+    if (request.method() === "POST") {
+      // the body is the file, its field and name stand in the address, as in the service
+      const body = new Response(new Uint8Array(request.postDataBuffer() ?? [])).body;
+      const read = await readUpload(body, FIXTURE_FILE_LIMIT);
+      if (!read.ok) return route.fulfill({ status: read.error.status, json: { code: read.error.code, message: read.error.message } });
+      const name = url.searchParams.get("name") ?? "";
+      const fileField = url.searchParams.get("field") ?? "";
+      calls.push({ method: "POST", path: url.pathname, body: { field: fileField, name, size: read.data.bytes.byteLength } });
+      const stored = await storeFile(
+        engine,
+        {
+          table,
+          field: fileField,
+          name,
+          type: (request.headers()["content-type"] ?? "").split(";")[0]!,
+          ...read.data,
+          maxBytes: FIXTURE_FILE_LIMIT,
+        },
+        writer.id,
+      );
+      if (stored.ok) await claims.grant(claimOf(table, fileField, read.data.sha256, writer.id), 60);
+      return route.fulfill(
+        stored.ok
+          ? { json: stored.data }
+          : { status: stored.error.status, json: { code: stored.error.code, message: stored.error.message } },
+      );
+    }
+    const read = await fileOfRecord(engine, { table, record: record ?? "", field: field ?? "" });
+    if (!read.ok) return route.fulfill({ status: read.error.status, json: { message: read.error.message } });
+    return route.fulfill({
+      body: Buffer.from(await new Response(read.data.stream()).arrayBuffer()),
+      headers: { "content-type": read.data.type, "content-disposition": `attachment; filename="${read.data.name}"` },
+    });
   });
 }

@@ -15,6 +15,7 @@ import {
   tableConfig,
   tableRules,
 } from "../v2/tables";
+import v2FilesApi from "./v2-files";
 import v2RecordsApi from "./v2-records";
 import { v } from "./validator";
 
@@ -131,6 +132,7 @@ const PreviewSchema = z.object({
       steps: z.array(z.object({ kind: StepKind, table: z.string(), field: z.string().optional() })),
       destructive: z.boolean(),
       blocked: z.array(z.object({ table: z.string(), field: z.string().optional(), finalised: z.number() })),
+      trashed: z.array(z.object({ table: z.string(), records: z.number() })),
       conversions: z.array(
         z.object({
           table: z.string(),
@@ -310,6 +312,7 @@ const v2TablesApi = new Hono<AuthContext>()
       );
     },
   )
-  .route("/:table/records", v2RecordsApi);
+  .route("/:table/records", v2RecordsApi)
+  .route("/:table/files", v2FilesApi);
 
 export default v2TablesApi;

@@ -187,7 +187,7 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   page whose `RecordHead` is tall (its facts, its problem). The full head
   stands first in the column; once no more of it is in sight than its
   line, that line fades in over the pane's top (56 px; 44 px on the phone
-  in the place of the way back): the sign, the name, the problem's sign,
+  in the place of the way back): the sign, the name (no sign of a problem or a note beside it),
   the quiet line and the facts that fit (from the first; the rest goes
   whole), and the same deeds (on the phone their symbols). The name wins
   over the facts: they take only the room it leaves, and the name is cut
@@ -454,6 +454,11 @@ pane's scroll with `position: sticky`, such as the foot of a letter being
 written in a thread (Mail's reply band), which stays at the bottom of the
 view while the text runs below it. The drawing is still cut at its edges
 but is no scroll box of its own, and its column draws no fade at its end.
+A part that holds beside a long one, such as a record's details beside its
+members, takes `max-height: var(--k2-sticky-room)`: what the pane's column
+shows under what sticks at its top (a head's line). On a wide screen that
+is the column's own height, so a banner of the shell above the page takes
+nothing off its end; where the window scrolls (a phone), the window's.
 
 ### Cover
 
@@ -881,7 +886,11 @@ hours (`from`, `to`, `now` from the server, `spans` with `start`, `end`,
 - `Avatar`: a `Person`; the place sets the size. With `image` the picture
   lies over the initials: while it loads and when it fails the initials
   show, and nothing moves. Beside the name (`RecordHead`, a `Button`) the
-  avatar is decoration and says nothing a second time.
+  avatar is decoration and says nothing a second time. A `Row` of two or
+  three lines that a person leads gives the avatar 32 px by itself. Where no
+  v2 place sets its size, such as a ported table whose row has two lines on
+  the phone, `lines={2}` (or 3) says what it leads and takes those 32 px; the
+  port shows the avatar of the lines it has.
 - `Dot`: a small round dot of a state: an unread row, something new behind
   a switcher. `status` is a state, `app` (the app's colour) or `new`;
   `label` names it for assistive technology ("Ungelesen"). Without a label
@@ -1144,13 +1153,20 @@ screens. Compact buttons keep 28 px.
   runs asks nothing, and a rejection says "Die Dateien konnten nicht geladen
   werden." in place of the hint until the next choice (an app that can say
   more says it itself). `FileDropTarget`: the whole page takes files
-  (`label`, `onFiles`, `onReject`, `accept`, `disabled`), such as a note
+  (`label`, `onFiles`, `onReject`, `accept`, `disabled`, `folders`), such as a note
   that inserts them at the caret; only while files are dragged over the
   window its place (the nearest positioned part) shows a dashed edge with
   `label` in a pill. A drop a `FileDrop` took goes to no target; of two
   targets the innermost that may take it does; one that is disabled, inert
   or behind a modal dialog takes nothing. Escape, a drag that ends
-  elsewhere or leaves the window, and a hidden page end the edge.
+  elsewhere or leaves the window, and a hidden page end the edge. With
+  `folders: { maxEntries, onTooMany? }` it takes whole folders: their files
+  come to `onFiles` as a folder picked with the device's dialog gives them
+  (each with its path from the drop in `webkitRelativePath`), and its second
+  argument names every folder of the drop, the empty ones too, and the
+  entries the browser could not read. `maxEntries` (files and folders
+  together) comes from the app's own budget, such as what one upload may
+  hold; a drop with more takes nothing and calls `onTooMany`.
 - `Slider`: a number on a range: `value`, `onChange` (every step),
   `onCommit` (the drag or key press ended: save here), `min`, `max`,
   `step`, `format` (`Intl.NumberFormat` options, such as percent),
@@ -1678,7 +1694,9 @@ For a button whose only deed is its menu, use `Menu` with words or an
   each section an `icon`, put a key in `meta`; a line runs over the whole
   menu between rows of sections, Left and Right move to the entry at the
   same place in the section beside, and the phone's sheet stands the
-  sections under each other. The menu lines up with
+  sections under each other. Columns are for the frequent sections; the
+  rare ones become one entry each with a submenu (`items`) at the menu's
+  foot, so the menu stays at most about half the window high. The menu lines up with
   its button; there is no `align`. On the phone it is a sheet from the
   bottom with entries of 44 px; a submenu is the sheet's next step under
   its entry, which leads back, and a panel is a sheet of its own.
@@ -1748,6 +1766,24 @@ For a button whose only deed is its menu, use `Menu` with words or an
   actions, zoom and pages and its paging arrows, the PDF viewer's bar), so
   on a v2 page they wear this look and their v1 buttons its colours; on a
   v1 page they keep their glass.
+- `ProgressTray`: `title`, `icon`, `summary`, `progress` (0 to 1), `rows:
+  { key, label, mark?, state: "waiting" | "running" | "done" | "failed",
+  detail?, error?, onRetry? }[]`, `foot?`, `action?`, `onClose?`, `open`,
+  `onOpenChange`, `announce`. Work that runs on while the person goes on,
+  such as an upload: a floating card at the end of its pane with the work,
+  how far it is in words and as one line, the pieces worth a look (a failed
+  one says why and offers "Erneut", named after the piece), and a foot with
+  what is left and the deed for all of it ("Alle abbrechen"). Keep `rows`
+  short: what runs at once, the failures and the next few waiting; `foot`
+  counts the rest. It takes the surface with its edge and the float shadow,
+  concentric at the radius of a card; at the bottom right on a wide screen,
+  across the pane above the floating main action on the phone, and above the
+  `SelectionBar` while entries are chosen, never on it. It moves nothing in
+  the list. Escape in it folds the list; it takes no focus when it comes;
+  `announce` is the one polite sentence assistive technology hears, never
+  a row at a time. Put it in the `Pane` of the list, after the
+  `SelectionBar`, while the work runs; `onClose` lets the person close it
+  once the work is over.
   `readFloatingBars(page, parts)` from
   `@k2b/ui/v2/testing` checks one look, contrast and concentric corners in a
   browser test.

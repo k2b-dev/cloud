@@ -5,7 +5,7 @@ section: Operations
 order: 1125
 description: Choose Cloud applications and identify their infrastructure, secrets, feature dependencies, startup order, and verification checks.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-02
+updated: 2026-12-03
 ---
 
 # Deployment requirements
@@ -901,7 +901,7 @@ to Chromium. Scheduled chat routines are retired, and Studio RSQL
 capabilities for data access.
 
 Lasting Code can use its own lazy database through the shared application
-connection. Configure RSQL 1.1.0 through `rsql.url`, secret `rsql.api_token` and
+connection. Configure RSQL 1.3.0 through `rsql.url`, secret `rsql.api_token` and
 `rsql.allowed_targets`. Existing Code connection settings migrate automatically;
 see [Shared application databases](/en/docs/operations/runtime-configuration#shared-application-databases). No environment variable is needed.
 `core.code.database_bytes` limits each Code's storage. Keep the original RSQL
@@ -918,6 +918,31 @@ supplying data within that interval. RSQL also applies `max-import-bytes`
 `413 import_too_large`. The effective upload size limit is the smaller of this
 server limit and the target quota. Failed or cancelled uploads keep the
 candidate private until the application verifies or removes it.
+
+Grids v2 transfer jobs require the packaged SQLite rebuild subprocess under
+`dist/assets/`, Postgres artifact storage and NATS JetStream. Rebuilds run in
+a separate Bun process that shares the container memory limit with Grids.
+Cancellation and the rebuild deadline kill and reap that process before
+releasing the transfer slot. Provide writable, container-local,
+disk-backed temporary storage for the input, rebuilt output and SQLite work
+files; a memory-backed temporary directory counts toward container memory.
+Startup and minute recovery ticks sweep a bounded number of user-owned mode-0600 `grids-transfer-*`
+files whose modification time predates process start and is at least ten
+minutes old. The sweep tolerates container PID reuse and preserves fresh files
+and symlinks. A fast restart needs no container recreation: later ticks remove
+leftovers after the ten-minute grace period. Sweep failures are logged without
+blocking startup. `rebuild_timeout` and `rebuild_killed` leave a visible failure
+with retry; warning logs include the exit code, signal and final 4 KiB of stderr.
+Before enabling large imports, run the memory benchmark and provision its
+combined parent/child memory peak plus headroom for ordinary traffic and filesystem caching.
+Each requester can retain at most twice the
+configured base budget in transfer reservations. Exports reserve the source
+namespace quota; lowering `grids.v2_base_bytes` can prevent exporting an older
+base whose quota exceeds twice the new budget. Export retries must reserve
+the full quota again and can return 429 while retained artifacts occupy the
+remaining budget. See
+[Grids transfers](/en/docs/reference/grids-transfers#operate-transfer-jobs)
+for the benchmark, lease deadlines, recovery and artifact retention.
 
 Chat jobs share runner admission and execution budgets. Their fixed wall-clock
 budget includes queue and approval time; the JSON bridge also limits each file

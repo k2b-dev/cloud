@@ -266,7 +266,9 @@ export const TriggerFace = (props: {
       <span class="k2-btn-label" data-reserve={props.reserve ? "" : undefined}>
         {props.prefix && <span class="k2-hidden-text">{`${props.prefix}: `}</span>}
         {props.reserve ? <span>{props.label}</span> : props.label}
-        <For each={props.reserve}>{(words) => <span aria-hidden="true">{words}</span>}</For>
+        {/* drawn by the stylesheet (`content: attr(…)`), so no text of the page holds them: a fold, a name or a test reading
+            the button's words reads the shown value alone */}
+        <For each={props.reserve}>{(words) => <span aria-hidden="true" data-value={words} />}</For>
       </span>
     </Show>
     <Show when={props.chevron}>
@@ -694,8 +696,14 @@ const MenuRoot = (incoming: MenuRootProps) => {
   const reserve = () => {
     const shown = words();
     if (props.values || typeof shown !== "string") return props.values;
+    // the choice whose chosen option the words are: its value (or its label) is the section's `choice`
     for (const entry of props.items)
-      if (entry !== "separator" && isSection(entry) && entry.choice !== undefined && entry.items.some((item) => item.label === shown))
+      if (
+        entry !== "separator" &&
+        isSection(entry) &&
+        entry.choice !== undefined &&
+        entry.items.some((item) => (item.value ?? item.label) === entry.choice && item.label === shown)
+      )
         return entry.items.map((item) => item.label);
   };
   let trigger: HTMLElement | undefined;

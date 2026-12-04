@@ -568,13 +568,13 @@ div.pl-line .pl-words > b {
     overflow: visible;
     visibility: visible;
   }
-  /* the details stay beside the members while they scroll, under the head's line; taller than the room under it, they
-     scroll on their own (the room is the window less the line and the shell's frame: the pane's height is no CSS value) */
+  /* the details stay beside the members while they scroll, under the head's line; taller than the room the column
+     shows under it (`--k2-sticky-room` of the Canvas), they scroll on their own */
   .pl-grp > .pl-ctx {
     position: sticky;
     top: var(--k2-head-stick, 0px);
     align-self: start;
-    max-height: calc(100dvh - var(--k2-head-stick, 0px) - 24px);
+    max-height: var(--k2-sticky-room);
     overflow-y: auto;
   }
   /* the line between them runs the whole height: the members stretch to it, the details stand at their top */

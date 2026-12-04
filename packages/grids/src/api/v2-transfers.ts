@@ -24,10 +24,12 @@ const Part = Id.extend({ part: z.coerce.number().int().min(0).max(Number.MAX_SAF
 const responses = {
   200: jsonResponse(TransferSchema, "The durable transfer and its progress"),
   400: jsonResponse(ErrorResponseSchema, "Invalid input"),
+  401: jsonResponse(ErrorResponseSchema, "Authentication required"),
   403: jsonResponse(ErrorResponseSchema, "Forbidden"),
   404: jsonResponse(ErrorResponseSchema, "Not found"),
   409: jsonResponse(ErrorResponseSchema, "Transfer state changed"),
   413: jsonResponse(ErrorResponseSchema, "Storage budget exceeded"),
+  429: jsonResponse(ErrorResponseSchema, "Transfer budget full"),
 };
 
 /** Transfers use small JSON intents and resumable binary chunks; files never enter a NATS payload. */
@@ -42,7 +44,7 @@ const v2TransfersApi = new Hono<AuthContext>()
     describeRoute({
       tags: ["Grids v2:Transfer"],
       summary: "The caller's latest transfers, at most 100",
-      responses: { 200: jsonResponse(z.array(TransferSchema), "Transfers") },
+      responses: { 200: jsonResponse(z.array(TransferSchema), "Transfers"), 401: responses[401], 403: responses[403] },
     }),
     async (c) => respond(c, await listTransfers({ actor: c.get("actor"), accessSubject: c.get("accessSubject") })),
   )
@@ -70,6 +72,7 @@ const v2TransfersApi = new Hono<AuthContext>()
     describeRoute({
       tags: ["Grids v2:Transfer"],
       summary: "Upload one sequential chunk, at most 1 MiB; repeating identical bytes is safe",
+      requestBody: { required: true, content: { "application/octet-stream": { schema: { type: "string", format: "binary" } } } },
       responses,
     }),
     v("param", Part),

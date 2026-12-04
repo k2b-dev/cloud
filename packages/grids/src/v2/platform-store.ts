@@ -102,18 +102,25 @@ export class PlatformHost implements Host {
     return new PlatformBase(id, db, this);
   }
   /** Only the engine's rebuilt SQLite file reaches this fresh, private object. */
-  async importFile(id: string, file: Uint8Array): Promise<BaseStore> {
-    await this.create(id);
-    const db = await this.database(id, this.signal);
-    const body = new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.enqueue(file);
-        controller.close();
-      },
-    });
-    await transport(async () => unwrap(await db.import(body), "import"));
-    await transport(async () => unwrap(await db.configure(await this.bytes(), GRIDS_RSQL_BUDGETS.statementMs), "import"));
-    return this.open(id);
+  async importFile(id: string, file: Uint8Array | ReadableStream<Uint8Array>): Promise<BaseStore> {
+    const body =
+      file instanceof ReadableStream
+        ? file
+        : new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(file);
+              controller.close();
+            },
+          });
+    try {
+      await this.create(id);
+      const db = await this.database(id, this.signal);
+      await transport(async () => unwrap(await db.import(body), "import"));
+      await transport(async () => unwrap(await db.configure(await this.bytes(), GRIDS_RSQL_BUDGETS.statementMs), "import"));
+      return this.open(id);
+    } finally {
+      if (!body.locked) await body.cancel().catch(() => {});
+    }
   }
   /**
    * Every copy of a base (its backups and what an interrupted change or restore left), complete and in order: the
@@ -208,5 +215,16 @@ export class PlatformHost implements Host {
     const db = await this.database(id, opts.signal);
     const result = await transport(() => db.remove());
     if (!result.ok && result.status !== 404) unwrap(result, "unavailable");
+  }
+
+  /** One page of a committed base purge; the directory keeps its intent until every object has gone. */
+  async purgePage(id: string, signal: AbortSignal): Promise<boolean> {
+    const handle = connectRsql(GRIDS_RSQL_BUDGETS);
+    // Same page/batch budgets as ordinary backup cleanup, with no accumulation of all historical copies.
+    const copies = await transport(() => handle.objects(`${id}:`, { limit: 200, signal }));
+    for (const name of copies.slice(0, 20)) await this.remove(name, { backup: false, signal });
+    if (copies.length > 20) return false;
+    await this.remove(id, { backup: false, signal });
+    return true;
   }
 }
