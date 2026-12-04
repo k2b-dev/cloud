@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { applyChange, GridsBase, importBase, verify } from "./base";
-import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
+import { GridsBase, importBase, verify } from "./base";
+import { anna, ben, convertField, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
 import { type BaseSchema, type Field, stored, type Table } from "./model";
 import { tablePage } from "./page";
 import { applySchema, continueAuditAfter, previewSchema, RESTORE_HEAD_SQL, retire, schemaVersions, unretire } from "./schema-change";
@@ -703,7 +703,7 @@ export function schemaChangeSuite(host: Host) {
       expect(await imported.audit("customer", 1)).toEqual([]);
     });
 
-    test("audit changes continue above a restore floor when the direct conversion writes first", async () => {
+    test("audit changes continue above a restore floor when a schema conversion writes first", async () => {
       const base = await empty();
       await apply(
         base,
@@ -712,7 +712,7 @@ export function schemaChangeSuite(host: Host) {
       await base.insert(anna, "meter", { value: "12" });
       await base.insert(anna, "meter", { value: "34" });
       await continueAuditAfter(base.store, 50, 0);
-      await applyChange(
+      await convertField(
         base,
         anna,
         { op: "change_type", table: "meter", field: "value", to: { name: "value", type: "integer" } },

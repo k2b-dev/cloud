@@ -137,6 +137,22 @@ Background cleanup has no request caller and an installed guard still checks
 holds. A missing caller never bypasses an installed guard. When the retention
 module has not installed a guard, backup restoration and cleanup remain
 available; base and record purge remain refused.
+
+Schema changes that remove tables, fields or list columns, or convert stored
+field values, require an effective guard before taking a backup or
+changing data. Their target is
+`{ kind: "schema", baseId, version, tables: [{ table, tableId, fields }] }`.
+`fields: null` means the whole table; a list field covers its columns.
+Identities come from the engine catalog in one bounded query under the same
+base-row lock. Label edits and additions do not need this content-removal
+check. An absent or unavailable guard refuses destructive schema changes
+with `PURGE_GUARD_UNAVAILABLE` (503), leaving the schema, records and backups
+unchanged. The production `installSchemaHoldGuard` binding checks active base
+Holds and every affected table incarnation; a Hold returns `PURGE_HELD` (409).
+It is independent of the overall purge guard and does not change backup
+restore or cleanup behavior.
+Schema changes do not authorize erasing retained audit images or backups.
+
 It uses that transaction rather than opening a second connection. Hold
 mutations lock `grids.v2_bases` first and reject non-null `purge_started_at`.
 An initial purge checks the guard; a retry of the same committed base-purge

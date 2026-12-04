@@ -5,7 +5,7 @@ import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
 import { clearIdentityKeyCachesForTest, createIdentityPublicRoutes } from "@k2b/cloud/services/identity";
 import { invalidateIdentityRuntimeConfig } from "@k2b/cloud/services/identity/runtime-config";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
-import type { Result } from "@k2b/stdlib";
+import { ok, type Result } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { generateSpecs } from "hono-openapi";
 import { z } from "zod";
@@ -24,6 +24,7 @@ import { createBase, deleteBase, openEngine } from "./bases";
 import { createRecord, getRecord, updateRecord } from "./records";
 import { fieldsOfTable } from "./schema-map";
 import { changeRules, previewRules, tableRules } from "./tables";
+import { installSchemaHoldGuard } from "./trash-contracts";
 
 const rulesTest = testFor("database", "nats", "valkey", "rsql");
 const must = <T>(result: Result<T>): T => {
@@ -341,6 +342,8 @@ describe("Grids v2 table rules", () => {
         async ({ userId, readHeaders, writeHeaders }) => {
           clearProcessApplicationId();
           bindProcessApplicationId("grids");
+          // The field-reduction request below has an effective retention guard.
+          installSchemaHoldGuard(async () => ok());
           try {
             must(await grantBaseAccess({ baseId: id, principal: { type: "user", userId }, permission: "admin", caller: manager }));
             const call = (method: string, suffix: string, body?: unknown, headers = readHeaders) =>
@@ -405,6 +408,11 @@ describe("Grids v2 table rules", () => {
             await engine.store.transaction([
               { sql: "UPDATE grids_meta SET value = ? WHERE key = 'schema'", params: [JSON.stringify(stored)] },
             ]);
+            installSchemaHoldGuard();
+            const unguarded = await fieldsRequest(fields.slice(0, -1), 3);
+            expect(unguarded.status).toBe(503);
+            expect(await unguarded.json()).toMatchObject({ code: "PURGE_GUARD_UNAVAILABLE" });
+            installSchemaHoldGuard(async () => ok());
             const shrunk = await fieldsRequest(fields.slice(0, -1), 3);
             expect(shrunk.status).toBe(200);
             expect(z.object({ fields: z.array(z.unknown()) }).parse(await shrunk.json()).fields).toHaveLength(STORED_TABLE_FIELDS_MAX - 1);
@@ -419,6 +427,7 @@ describe("Grids v2 table rules", () => {
               await invalidateSettingsCache(["grids.v2_preview"]);
             }
           } finally {
+            installSchemaHoldGuard();
             clearProcessApplicationId();
             bindProcessApplicationId("core");
           }
