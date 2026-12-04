@@ -1579,8 +1579,10 @@ export type RecordHeadProps = {
    */
   actions?: JSX.Element;
   /**
-   * As a pane's `head`: at most four facts under the name, each its label over its value, side by side without boxes
-   * or lines (two by two on the phone). What sums the record up; the rest stands in the page's `Facts`.
+   * As a pane's `head`: the facts that sum the record up (usually up to four) under the name, each its label over its
+   * value, side by side without boxes or lines; more wrap to a second line, on the phone two by two. Every fact given
+   * shows; the rest of the record stands in the page's `Facts`. A head that scrolls away shows in its line the facts
+   * with a word or a number as far as they fit beside the name, whole, from the first.
    */
   facts?: readonly RecordFact[];
   /** As a pane's `head`: the record's one problem, a line in the waiting tone under the facts. */
@@ -1644,7 +1646,7 @@ export type RecordHeadProps = {
 /**
  * The identity of a record. As a pane's `head` it is the record's own head (look rule 5, the tinted head of the open
  * object): on a tint of the app, its sign of 40 px, the name in 18/600 with one quiet line under it, the deeds at the
- * end, up to four facts (label over value), its one problem or note, and its tabs as the last line on the head's bottom edge.
+ * end, the facts that sum it up (label over value, usually up to four; more wrap), its one problem or note, and its tabs as the last line on the head's bottom edge.
  * In the start of a head `Bar` it is the identity in the bar's line: avatar or mark, name, kinds, identifiers.
  */
 export const RecordHead = (props: RecordHeadProps) => (useContext(InBarStart) ? <RecordLine {...props} /> : <RecordBlock {...props} />);
@@ -1722,7 +1724,7 @@ const RecordHeadLine = (props: RecordHeadProps & { back?: Action }) => {
         <Show when={props.meta}>
           <span class="k2-ohead-line-fact k2-ohead-line-meta">{props.meta}</span>
         </Show>
-        <For each={props.facts?.slice(0, 4).filter((fact) => typeof fact.value === "string" || typeof fact.value === "number")}>
+        <For each={props.facts?.filter((fact) => typeof fact.value === "string" || typeof fact.value === "number")}>
           {(fact) => (
             <span class="k2-ohead-line-fact">
               <Show when={fact.status} fallback={<span class="k2-ohead-line-label">{fact.label}</span>}>
@@ -1767,7 +1769,7 @@ const RecordHeadBlock = (
       </div>
       <Show when={props.facts?.length}>
         <dl class="k2-ohead-facts">
-          <For each={props.facts?.slice(0, 4)}>
+          <For each={props.facts}>
             {(fact) => (
               <div class="k2-ohead-fact" data-wide-only={fact.wideOnly ? "" : undefined}>
                 <dt>{fact.label}</dt>

@@ -8362,8 +8362,8 @@
 }
 
 /* A record's own head (RecordHead as a pane's head; accounts-v2-mockup v4, v2-taste-parts "Detail"): on the app's
-   tint, the sign of 40 px, the name 18/600 with one quiet line, the deeds at the end; under them up to four facts,
-   label over value, 36 px apart, no box and no line; the one problem; the tabs as the last line on the head's bottom
+   tint, the sign of 40 px, the name 18/600 with one quiet line, the deeds at the end; under them its facts (usually
+   up to four; more wrap to a second line), label over value, 36 px apart, no box and no line; the one problem; the tabs as the last line on the head's bottom
    edge. Facts, problem and tabs start where the name starts. */
 .k2-ui .k2-ohead {
   display: flex;
