@@ -3705,6 +3705,9 @@ export const hydrateMessageBatch = async (
     work: async (assertJobLeaseActive, jobSignal) => {
       let probe: HydrationProbe = "mailboxId" in ctx.input ? (ctx.input.probe ?? { retry: false }) : { retry: false };
       let { cursor, arrivals } = hydrationProbeTurn(probe);
+      // An initial fresh pass is also an arrival turn. Saved deep progress must never
+      // consume the foreground request reserved for the next arrival batch.
+      let foregroundTurn = arrivals || ("mailboxId" in ctx.input && ctx.input.probe === undefined);
       let window: Awaited<ReturnType<typeof hydrationCandidatesQuery>> = [];
       if ("mailboxId" in ctx.input) {
         // Scan at most one existing reconciliation window (5,000 rows) per delivery, in
@@ -3726,12 +3729,16 @@ export const hydrateMessageBatch = async (
               // This new-arrival pass is covered; continue the saved deep scan within the same budget.
               probe = { retry: probe.retry, ...(probe.after ? { after: probe.after } : {}) };
               ({ cursor, arrivals } = hydrationProbeTurn(probe));
+              foregroundTurn = false;
             } else if (!cursor.retry && ctx.input.retryBodies !== false) {
               cursor = { retry: true };
+              foregroundTurn = false;
             } else if (probe.arrivals) {
-              // The deep pass finished. Its pending arrival pass becomes the next ordinary scan.
-              cursor = { retry: false, ...probe.arrivals };
-              probe = cursor;
+              // Keep the exhausted deep boundary while checking arrivals, so their fresh
+              // pass cannot start the same deep retry scan from the top again.
+              probe = { ...cursor, arrivals: probe.arrivals };
+              ({ cursor, arrivals } = hydrationProbeTurn(probe));
+              foregroundTurn = true;
             } else return { hydrated: false, ...(cursor.retry ? { empty: true } : {}) };
           }
           window = [];
@@ -3784,7 +3791,11 @@ export const hydrateMessageBatch = async (
         resource: message.remote_resource_id,
         waiter: `hydrate:${hydrationJobKey(ctx.input)}`,
         priority:
-          "messageId" in ctx.input ? "command" : ctx.input.foregroundBodies && message.hydration_attempt === 0 ? "sync" : "background",
+          "messageId" in ctx.input
+            ? "command"
+            : foregroundTurn && ctx.input.foregroundBodies && message.hydration_attempt === 0
+              ? "sync"
+              : "background",
         ttlMs: SYNC_LEASE_MS,
         ages: "mailboxId" in ctx.input,
       });
@@ -3966,6 +3977,19 @@ export const hydrateMessageBatch = async (
         });
       } catch (error) {
         await recordProviderFailure(message.remote_resource_id, error);
+        const code = normalizeSyncErrorCode(error);
+        if (
+          "mailboxId" in ctx.input &&
+          !arrivals &&
+          probe.arrivals &&
+          code !== "SYNC_JOB_LEASE_LOST" &&
+          code !== "SYNC_LEASE_LOST" &&
+          code !== "MAILBOX_TRANSPORT_CHANGED"
+        ) {
+          // A failed deep batch must still hand off its pending arrivals once. Arrival
+          // failures keep the existing backoff; lost leases never move durable progress.
+          ctx.resubmit({ delayMs: 0, input: { ...ctx.input, probe: advanceHydrationProbe(probe, cursor, false) } });
+        }
         throw error;
       } finally {
         const batchMs = performance.now() - batchStarted;
@@ -3992,18 +4016,21 @@ export const hydrateMessageBatch = async (
       // A fresh or interrupted batch continues behind waiting provider work. An arrival batch
       // returns to the saved deep scan even if its source was gone by the time it took the lease.
       // A retry-led batch ends the retry pass; any pending arrival scan can still continue.
-      if ("mailboxId" in ctx.input && candidate && (batch.settled > 0 || batch.stopped || arrivals) && (!cursor.retry || probe.arrivals)) {
+      if (
+        "mailboxId" in ctx.input &&
+        candidate &&
+        (batch.settled > 0 || batch.stopped || arrivals || probe.arrivals) &&
+        (!cursor.retry || probe.arrivals)
+      ) {
         // Arrival batches never consume the deep scan's retry intent. Alternating the two
         // cursors bounds latency for new mail while guaranteeing progress through unreadable rows.
-        const nextProbe = cursor.retry
-          ? { retry: false, ...probe.arrivals }
-          : advanceHydrationProbe(probe, { retry: false, after: hydrationPosition(candidate) }, arrivals);
+        const nextProbe = advanceHydrationProbe(probe, { retry: cursor.retry, after: hydrationPosition(candidate) }, arrivals);
         ctx.resubmit({
           delayMs: 0,
           input: {
             ...ctx.input,
             retryBodies: arrivals ? ctx.input.retryBodies : false,
-            foregroundBodies: false,
+            foregroundBodies: foregroundTurn ? false : ctx.input.foregroundBodies,
             probe: nextProbe,
           },
         });

@@ -89,6 +89,21 @@ suite("mail durable hydration wake", () => {
     await finishMailboxHydration(arrival!, false, "arrival");
   });
 
+  test("a background request during a deep batch preserves its pending foreground arrival", async () => {
+    const work = await requestMailboxHydration(sql, await mailbox(), { foreground: true });
+    expect(await beginMailboxHydration(work, "deep")).toMatchObject({ foregroundBodies: true });
+    await requestMailboxHydration(sql, work.mailbox_id);
+    await finishMailboxHydration(work, true, "deep", {
+      probe: { retry: true, arrivals: {} },
+      foregroundBodies: true,
+    });
+    const [next] = await sql<{ mailbox_id: string; job_id: string }[]>`SELECT mailbox_id, job_id FROM mail.hydration_work
+      WHERE mailbox_id = ${work.mailbox_id}::uuid`;
+    if (!next) throw new Error("pending foreground arrival missing");
+    expect(await beginMailboxHydration(next, "arrival")).toMatchObject({ foregroundBodies: true });
+    await finishMailboxHydration(next, false, "arrival");
+  });
+
   test("an expired delivery cannot retire the generation now owned by its redelivery", async () => {
     const work = await requestMailboxHydration(sql, await mailbox());
     await beginMailboxHydration(work, "expired");
