@@ -257,6 +257,29 @@ const open = async (state: string, width: number, height: number) => {
         entry: { name: at.split("/").at(-1), path: at, directory: false, size: 1, modified: "2026-12-02T10:00:00Z" },
       });
     }
+    // a row's deeds: rename, duplicate (a copy beside it), move to the trash
+    if (/^\/api\/filesv2\/bases\/[^/]+\/rename$/.test(path)) {
+      const body = JSON.parse(route.request().postData() ?? "{}") as { path: string; name: string };
+      calls.push(`rename:${body.path}>${body.name}`);
+      if (folders.folderEntries.some((entry) => entry.name === body.name))
+        return route.fulfill({
+          status: 409,
+          contentType: "application/json",
+          body: JSON.stringify({ code: "path_conflict", message: "Dieser Name ist schon vergeben" }),
+        });
+      const at = `${body.path.split("/").slice(0, -1).join("/")}/${body.name}`;
+      return json({ base: { id: "werkstatt" }, entry: { name: body.name, path: at, directory: false, size: 1, modified: "2026-12-02T10:00:00Z" } });
+    }
+    if (/^\/api\/filesv2\/bases\/[^/]+\/(copy|delete)$/.test(path)) {
+      const deed = path.endsWith("/copy") ? "copy" : "delete";
+      const body = JSON.parse(route.request().postData() ?? "{}") as { paths: string[] };
+      calls.push(`${deed}:${body.paths.join(",")}`);
+      return json({
+        base: { id: "werkstatt" },
+        results: body.paths.map((at) => ({ path: at, ok: true, entry: { name: at.split("/").at(-1), path: at, directory: false, size: 1, modified: "2026-12-02T10:00:00Z" } })),
+        entries: [],
+      });
+    }
     if (/^\/api\/filesv2\/bases\/[^/]+\/search$/.test(path)) {
       calls.push(`search?${url.searchParams}`);
       const after = url.searchParams.get("after");
@@ -772,6 +795,72 @@ test("an empty folder offers to upload into it", async () => {
     const choosing = page.waitForEvent("filechooser");
     await page.getByRole("button", { name: "Hochladen" }).filter({ visible: true }).click();
     expect((await choosing).isMultiple()).toBe(true);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+test("a row's deeds: its '…' and F2 rename it, Duplizieren copies it beside it, Entf moves it to the trash after asking", async () => {
+  const { page, context, errors } = await liveFolder("ordner");
+  try {
+    const name = "Angebot 2026-118.pdf";
+    const row = page.locator("table tbody tr").filter({ hasText: name });
+    await row.hover();
+    await row.locator("td[data-row-menu] > .k2-btn").click();
+    const menu = page.getByRole("menu").filter({ visible: true });
+    await menu.getByRole("menuitem", { name: "Umbenennen" }).waitFor();
+    // as in the mockup: open and download, then what changes it, the trash last
+    expect((await menu.getByRole("menuitem").allInnerTexts()).map((entry) => entry.replace(/\s+/g, " ").trim())).toEqual([
+      "Öffnen",
+      "Herunterladen",
+      "Umbenennen F2",
+      "Duplizieren",
+      "Verlauf",
+      "In den Papierkorb Entf",
+    ]);
+    await shoot(page, "page-zeilenmenue", 1440);
+    await menu.getByRole("menuitem", { name: "Umbenennen" }).click();
+    const dialog = page.getByRole("dialog", { name: "Umbenennen" });
+    const field = dialog.getByRole("textbox", { name: "Neuer Name" });
+    expect(await field.inputValue()).toBe(name);
+    // a name that is there: the dialog says so and stays
+    await field.fill("Materialliste.xlsx");
+    await dialog.getByRole("button", { name: "Umbenennen" }).click();
+    await dialog.getByText("Dieser Name ist schon vergeben").waitFor();
+    const relisted = page.waitForRequest((request) => new URL(request.url()).pathname.endsWith("/entries"));
+    await field.fill("Angebot 2026-118 final.pdf");
+    await field.press("Enter");
+    await dialog.waitFor({ state: "hidden" });
+    await relisted;
+    // F2 on the focused row renames it too; Escape leaves it as it was
+    await row.locator(".k2-row-open").focus();
+    await page.keyboard.press("F2");
+    await dialog.waitFor();
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    await row.hover();
+    await row.locator("td[data-row-menu] > .k2-btn").click();
+    await menu.getByRole("menuitem", { name: "Duplizieren" }).click();
+    await page.getByText(`„${name}“ dupliziert`).waitFor();
+    // Entf asks first; "no" leaves it
+    await row.locator(".k2-row-open").focus();
+    await page.keyboard.press("Delete");
+    const question = page.getByRole("alertdialog", { name: "In den Papierkorb verschieben" });
+    await question.waitFor();
+    await page.keyboard.press("Escape");
+    await question.waitFor({ state: "hidden" });
+    await row.locator(".k2-row-open").focus();
+    await page.keyboard.press("Delete");
+    await question.getByRole("button", { name: "In den Papierkorb" }).click();
+    await page.getByText(`„${name}“ in den Papierkorb verschoben`).waitFor();
+    const at = `${folders.folderPath}/${name}`;
+    expect(calls.filter((call) => /^(rename|copy|delete):/.test(call))).toEqual([
+      `rename:${at}>Materialliste.xlsx`,
+      `rename:${at}>Angebot 2026-118 final.pdf`,
+      `copy:${at}`,
+      `delete:${at}`,
+    ]);
     expect(errors).toEqual([]);
   } finally {
     await context.close();

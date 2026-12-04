@@ -39,6 +39,7 @@ import { entrySign, pictureOf } from "../v2/entry-sign";
 import { createAction, FilesNav } from "../v2/files-nav";
 import { storageIcon } from "../v2/files-places";
 import { createFolderCreate } from "./folder-create";
+import { createFolderDeeds } from "./folder-deeds";
 import { type FolderMessages, useFolderMessages } from "./folder-messages";
 import { type FilesFolderProps, type FolderLayout, keptLevels, TREE_RESTART } from "./folder-model";
 import { type FolderListState, folderQuery, folderSearch, folderSearchQuery, folderState, listState } from "./folder-query";
@@ -252,7 +253,7 @@ export default function FilesFolder(props: FilesFolderProps) {
   };
   /** Levels that started again after a stale continuation; a second one in a row stops the level, until a retry. */
   const restartedLevels = new Set<string>();
-  const loadChildren = async (entry: FileEntry, signal: AbortSignal, after?: string): Promise<void> => {
+  const loadChildren = async (entry: Pick<FileEntry, "path">, signal: AbortSignal, after?: string): Promise<void> => {
     // an open level the server could not read stands open without its things (`TREE_RESTART`): its first page loads
     // here, and a failure shows on its row of more with a retry
     const from = after === TREE_RESTART ? undefined : after;
@@ -354,6 +355,16 @@ export default function FilesFolder(props: FilesFolderProps) {
       known: () => entries().flatMap((entry) => (entry.directory ? [] : [entry.name])),
     }),
     () => void pages.refresh(),
+  );
+  // ── the deeds of a thing (image 05 right), its row's menu: what changes the folder loads the list again, or the open
+  // level the thing lies in ──
+  const deeds = createFolderDeeds(
+    () => ({ baseId: props.base.id }),
+    (entry) => {
+      const level = parentOf(entry.path);
+      if (level !== props.path && children().has(level)) void loadChildren({ path: level }, new AbortController().signal);
+      else void pages.refresh();
+    },
   );
   /** The person may create and upload here: a folder they may write in, not a search below it. */
   const uploads = () => Boolean(props.directory?.actions?.create) && !props.search && !props.missing;
@@ -525,6 +536,7 @@ export default function FilesFolder(props: FilesFolderProps) {
                 paging={continuation}
                 virtual={{ restoreKey: `filesv2.folder:${href(props.state)}`, lines: props.search ? 2 : 1 }}
                 open={(entry) => ({ href: openHref(entry) })}
+                menu={(entry) => deeds.menu(entry, openHref(entry))}
                 {...(layout() === "tree"
                   ? {
                       tree: {
@@ -561,6 +573,7 @@ export default function FilesFolder(props: FilesFolderProps) {
         </Show>
       </Pane.Split>
       {making.dialogs()}
+      {deeds.dialogs()}
     </Workspace>
   );
 }
