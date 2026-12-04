@@ -21,6 +21,7 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
         },
         v2_base: {
           title: "Grids-Base (v2)",
+          codeAccount: { name: "Code einer Grids-Base", description: "Dienstkonto einer Grids-Base" },
           description: "Eine Grids-v2-Base mit ihren Tabellen, solange v2 neben dem alten Grids entsteht.",
         },
         view: {

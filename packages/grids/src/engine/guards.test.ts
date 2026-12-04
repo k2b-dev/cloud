@@ -362,7 +362,7 @@ describe("hot paths have a fixed number of round trips", () => {
     expect(host.calls).toEqual({ transaction: 1, query: 0 });
   });
 
-  test("insert 1, read 1, update 2, finalise 2", async () => {
+  test("insert 1, read 1, update and unchanged update 2, finalise 2", async () => {
     const host = new CountingHost();
     const base = await GridsBase.create(host, "count", invoicesSchema, frozenClock());
     const customer = await base.insert(anna, "customer", { name: "Mia Lindqvist" });
@@ -379,6 +379,7 @@ describe("hot paths have a fixed number of round trips", () => {
       }),
     ).toBe(1);
     expect(await measure(() => base.get("invoice", id))).toBe(1);
+    expect(await measure(() => base.update(anna, "invoice", id, { order_ref: "PO-1" }))).toBe(2);
     expect(await measure(() => base.update(anna, "invoice", id, { order_ref: "PO-1" }))).toBe(2);
     expect(
       await measure(() =>

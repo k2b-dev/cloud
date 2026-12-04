@@ -564,6 +564,19 @@ values. Refusals keep the API's codes, such as `RECORD_CHANGED`,
 `NUMBER_CHANGED` and `LOCKED`. While the preview is switched off, every call
 finds no base.
 
+The v2 base can own Code under `grids.v2_base`. Its Code account has no
+automatic access to the base. A manager must explicitly grant it **Write** in
+the normal access dialog using its Code handle. That grant can be revoked;
+reactivating Code does not restore it. Each capability call checks the
+account's current access.
+
+Renaming the base updates its Code account's title and keeps its handle and
+grants. Moving the base to trash preserves its Code; the missing owner prevents
+runs while it is in trash. Code may be paused as "owner not found"; after
+restoring the base, someone must activate it again. Permanently purging the
+base reports deletion to Core, which removes its Code and account through the
+normal cleanup process.
+
 ### Control record changes
 
 The [Grids v2 trash contract](/en/docs/reference/grids-trash) describes the
