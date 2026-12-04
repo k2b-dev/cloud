@@ -6,7 +6,7 @@ thumbnail: form
 
 Fields people fill in and send. Every control has a name; a `Field` holds its question and feedback, an error stands at its field, a conflict blocks saving, and each page has one primary button.
 
-Long `Field` and `Setting` labels wrap to at most two lines, including a name without spaces. Longer names end in an ellipsis; the complete label still names the control. String labels supply their own title hint; for inline JSX, pass the plain text as `labelText`. Short labels keep their single 20 px line. In a form bar, `Text` beside a mark in `Inline` ends in an ellipsis on one line; pass the complete name as its `title`.
+Long `Field` and `Setting` labels wrap to at most two lines, including a name without spaces. Longer names end in an ellipsis; the complete label still names the control. String labels supply their own title hint; for inline JSX, pass the plain text as `labelText`. Short labels keep their single 20 px line. In a form bar, `Text` beside a mark in `Inline` ends in an ellipsis on one line; pass the complete name as its `title`. Picked things and the button that adds one, such as Cloud's people picker, stand in `Inline wrap`: in a narrow field the button wraps under the chips instead of running past the field's edge.
 
 Put `Field` and `Field.Row` directly in a `Section` when a detail form has a topic heading. Use `Band` for fields without a section title; the fields keep their labels, hints and errors in either container.
 

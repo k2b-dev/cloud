@@ -93,6 +93,41 @@ describe("Datensatz", () => {
     }
   }, 120_000);
 
+  test("a person field keeps its add button inside its column; on a narrow phone it wraps under the chips", async () => {
+    for (const view of [phone, { ...phone, width: 320, name: "320" }]) {
+      const { context, tab, errors } = await open(mia(), view);
+      try {
+        const value = tab.locator("dd[data-gv-field=zustaendig]");
+        await value.getByRole("button", { name: "Hinzufügen" }).waitFor();
+        await shoot(tab, `record-person-add-light-${view.name}`);
+        const parts = await value.evaluate((dd) => {
+          const box = (element: Element | null | undefined) => {
+            const rect = element?.getBoundingClientRect();
+            return rect ? { left: rect.left, right: rect.right, middle: rect.top + rect.height / 2 } : undefined;
+          };
+          return {
+            column: box(dd),
+            chip: box(dd.querySelector("[data-k2-part=Chip]")),
+            add: box([...dd.querySelectorAll("button")].find((button) => button.textContent?.includes("Hinzufügen"))),
+          };
+        });
+        const { column, chip, add } = parts;
+        expect(column && chip && add).toBeTruthy();
+        if (!column || !chip || !add) continue;
+        // whole inside the column, never cut at the screen's edge
+        expect(add.left).toBeGreaterThanOrEqual(column.left - 0.5);
+        expect(add.right).toBeLessThanOrEqual(column.right + 0.5);
+        // beside the chip where the line has room (390 px), under it where it has none (320 px)
+        if (view.width === 320) expect(add.middle).toBeGreaterThan(chip.middle + 8);
+        else expect(Math.abs(add.middle - chip.middle)).toBeLessThanOrEqual(1);
+        expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  });
+
   test("keeps the v2 rules and axe at 1440 and 390 px", async () => {
     for (const view of [wide, phone]) {
       const { context, tab, errors } = await open(mia(), view);
