@@ -501,6 +501,37 @@ export const useVirtualRows = (options: {
     sticky();
     if (mounted()) untrack(sync);
   });
+  // Rows that change while the list is out of sight change the window it keeps: from the heights it knows, around the
+  // place it shows again at, bounded as the engine's own, so it shows again with rows that exist. Its own scroller shows
+  // other content then and is not read.
+  createEffect(() => {
+    if (!mounted() || !enabled() || visible() || !drawn()) return;
+    const count = options.count();
+    const top = untrack(() => Math.max(0, (restore()?.offset ?? origin + view().top) - origin));
+    const bottom = top + untrack(view).height;
+    const starts: number[] = [];
+    let from = -1;
+    let to = -1;
+    let at = 0;
+    for (let index = 0; index < count && (to < 0 || index <= to + VIRTUAL_OVERSCAN); index++) {
+      starts.push(at);
+      const size = options.height(index);
+      if (from < 0 && at + size > top) from = index;
+      at += size;
+      if (from >= 0 && to < 0 && at >= bottom) to = index;
+    }
+    if (from < 0) from = to = count - 1;
+    else if (to < 0) to = count - 1;
+    const kept = new Set<number>();
+    for (let index = Math.max(0, from - VIRTUAL_OVERSCAN); index <= Math.min(count - 1, to + VIRTUAL_OVERSCAN); index++) kept.add(index);
+    const head = untrack(sticky);
+    if (head !== undefined && head < starts.length) kept.add(head);
+    untrack(() =>
+      setSnapshot(
+        [...kept].sort((a, b) => a - b).map((index) => ({ index, key: String(index), start: starts[index]!, size: options.height(index) })),
+      ),
+    );
+  });
   createEffect(() => {
     if (!mounted() || !visible()) return;
     const failed = options.failed?.();

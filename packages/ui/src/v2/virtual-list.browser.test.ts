@@ -1040,21 +1040,52 @@ for (const [details, renamed] of [
           };
           if (renamed) window.__virtual.name("entries");
           window.__virtual.hide(false);
-          const seen = [];
+          const early = [];
+          const painted = [];
           for (let frame = 0; frame < 6; frame++) {
             await new Promise((done) => requestAnimationFrame(done));
+            // at the frame's start, so a late timer cannot skip a frame
+            early.push(look());
             // once the frame's resize observers have run and it is painted
             await new Promise((done) => setTimeout(done, 0));
-            seen.push(look());
+            painted.push(look());
           }
-          return seen;
+          return { early, painted };
         }, renamed);
         await settled(page);
-        expect(frames).toEqual(frames.map(() => before));
+        // the first frame starts before its observer brought the scroller back to the list's place, with the rows drawn
+        expect(frames.early[0]!.rows).toBe(before.rows);
+        expect(frames.early.slice(1)).toEqual(frames.early.slice(1).map(() => before));
+        expect(frames.painted).toEqual(frames.painted.map(() => before));
         expect(await look()).toEqual(before);
       }
     });
   });
+
+// Rows that change while the list is out of sight: it keeps a window of rows that exist, and shows again with them.
+test("a list whose rows changed while it was out of sight shows again with rows in its first frame", async () => {
+  await withPage({ mode: "list", initial: 200, total: 200, hideable: true }, async (page) => {
+    await scroll(page, 600);
+    await page.evaluate(() => window.__virtual.hide(true, 4000));
+    await settled(page);
+    await page.evaluate(() => window.__virtual.replace(5));
+    await settled(page);
+    const frames = await page.evaluate(async () => {
+      // all-forms: the rows the list has drawn, seen or not yet
+      const rows = () => document.querySelectorAll(".k2-virtual-item").length;
+      window.__virtual.hide(false);
+      const seen = [];
+      for (let frame = 0; frame < 6; frame++) {
+        await new Promise((done) => requestAnimationFrame(done));
+        seen.push(rows());
+        await new Promise((done) => setTimeout(done, 0));
+        seen.push(rows());
+      }
+      return seen;
+    });
+    expect(frames).toEqual(frames.map(() => 5));
+  });
+});
 
 test("review 2: stacked contextual splits reselect their scrollport after resize", async () => {
   await withPage(
