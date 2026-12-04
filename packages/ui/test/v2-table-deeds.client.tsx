@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js";
+import { createSignal, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { Button, Dialog, Input, Pane, Table, Workspace } from "../src/v2";
 
@@ -8,7 +8,8 @@ import { Button, Dialog, Input, Pane, Table, Workspace } from "../src/v2";
 // lays them out in levels, where the row itself takes the focus, and `?plain` opens nothing, so the rows take the
 // focus. `?inner` puts a field in "Angebot"'s row (a rename in place) and a button in each row that opens a dialog;
 // `?nested` puts a table with deeds of its own in "Fotos"' row; `?virtual` shows 300 files in a virtual table.
-// `?scope` puts it all in a dark scope with an app colour. `__files` changes the rows while a test runs. The page has a key of its own, U, as Files' "Dateien hochladen", and
+// `?scope` puts it all in a dark scope with an app colour and counts who watches that scope. `__files` changes the
+// rows while a test runs and unmounts the page. The page has a key of its own, U, as Files' "Dateien hochladen", and
 // a field. What ran lands in `window.__deeds`.
 
 type File = { id: string; name: string; size: string; locked?: boolean; children?: File[] };
@@ -23,7 +24,10 @@ declare global {
       remove: (id: string) => void;
       rotate: () => void;
       finish: () => void;
+      unmount: () => void;
     };
+    /** With `?scope`: how many observers watch the scope now. */
+    __scopeWatchers?: () => number;
   }
 }
 
@@ -50,6 +54,23 @@ const start: File[] = virtual
       { id: "aufmass", name: "Aufmaß Küche Lindqvist.dxf", size: "1,8 MB" },
     ];
 const [files, setFiles] = createSignal(start);
+const [mounted, setMounted] = createSignal(true);
+if (scope) {
+  // counts the observers that watch the scope: a layer watches it only while a popup in it is open
+  const watching = new Set<MutationObserver>();
+  const Native = window.MutationObserver;
+  window.MutationObserver = class extends Native {
+    override observe(target: Node, options?: MutationObserverInit) {
+      if (target instanceof Element && target.hasAttribute("data-scope")) watching.add(this);
+      super.observe(target, options);
+    }
+    override disconnect() {
+      watching.delete(this);
+      super.disconnect();
+    }
+  };
+  window.__scopeWatchers = () => watching.size;
+}
 let trashing: (() => void)[] = [];
 window.__files = {
   rename: (id, name) => setFiles((all) => all.map((file) => (file.id === id ? { ...file, name } : file))),
@@ -60,6 +81,7 @@ window.__files = {
     for (const done of trashing) done();
     trashing = [];
   },
+  unmount: () => setMounted(false),
 };
 
 // the page's own key: U uploads, wherever the focus is but a field
@@ -162,10 +184,10 @@ render(() => {
   );
   return scope ? (
     <div class="k2-ui" data-scope="" data-theme="dark" style={{ "--k2-app": "#0f766e", display: "contents" }}>
-      {screen()}
+      <Show when={mounted()}>{screen()}</Show>
     </div>
   ) : (
-    screen()
+    <Show when={mounted()}>{screen()}</Show>
   );
 }, root);
 window.__k2Mounted = true;

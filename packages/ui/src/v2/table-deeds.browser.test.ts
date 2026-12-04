@@ -581,3 +581,91 @@ test("a row's menu takes the theme and the app colour of the table's scope, from
     );
   }
 });
+
+test("a layer watches its scope only while a popup in it is open: closed, after its row went, unmounted, and beside another layer", async () => {
+  await withPage(
+    async (page) => {
+      const watchers = () => page.evaluate(() => window.__scopeWatchers?.() ?? -1);
+      const none = () => page.waitForFunction(() => window.__scopeWatchers?.() === 0);
+      const scope = (theme: string, app: string) =>
+        page.evaluate(
+          ([theme, app]) => {
+            const element = document.querySelector<HTMLElement>("[data-scope]");
+            element?.setAttribute("data-theme", theme);
+            element?.style.setProperty("--k2-app", app);
+          },
+          [theme, app] as const,
+        );
+      /** The look of a layer: the open menu's, or the one marked `mark`. */
+      const look = (mark?: string) =>
+        page.evaluate((mark) => {
+          const layer = mark
+            ? document.querySelector<HTMLElement>("[" + mark + "]")
+            : document.querySelector('[role="menu"]:not([hidden])')?.closest<HTMLElement>(".k2-ui");
+          return { theme: layer?.getAttribute("data-theme"), app: layer?.style.getPropertyValue("--k2-app") };
+        }, mark);
+      const mark = (name: string) => menu(page).evaluate((element, name) => element.closest(".k2-ui")?.setAttribute(name, ""), name);
+      const close = async () => {
+        await page.keyboard.press("Escape");
+        await menu(page).waitFor({ state: "hidden" });
+        await none();
+      };
+      const dark = { theme: "dark", app: "#0f766e" };
+      const light = { theme: "light", app: "#b45309" };
+
+      // nothing open: nobody watches the scope
+      expect(await watchers()).toBe(0);
+      await row(page, "Angebot").click({ button: "right", position: { x: 300, y: 10 } });
+      await menu(page).getByRole("menuitem", { name: "Umbenennen" }).waitFor();
+      expect(await watchers()).toBe(1);
+      expect(await look()).toEqual(dark);
+      await mark("data-outer");
+      await close();
+
+      // closed: a new look of the scope is not copied, the layer keeps the last one
+      await scope("light", "#b45309");
+      await settled(page);
+      expect(await look("data-outer")).toEqual(dark);
+
+      // open again: the layer takes the scope's look at once
+      await row(page, "Aufmaß").click({ button: "right", position: { x: 300, y: 10 } });
+      await menu(page).getByRole("menuitem", { name: "Umbenennen" }).waitFor();
+      expect(await look()).toEqual(light);
+      expect(await look("data-outer")).toEqual(light);
+      expect(await watchers()).toBe(1);
+      await close();
+
+      // a second layer at the same scope (the table inside a row): one watcher at a time, its own look
+      await page.locator("table table tbody tr").filter({ hasText: "Innen.txt" }).click({ button: "right" });
+      await menu(page).getByRole("menuitem", { name: "Innen öffnen" }).waitFor();
+      expect(await look()).toEqual(light);
+      await mark("data-inner");
+      expect(await page.locator("[data-outer][data-inner]").count()).toBe(0);
+      expect(await watchers()).toBe(1);
+      await close();
+
+      // the menu's row went: the closed layer watches nothing and keeps its look; the next row's menu takes the new one
+      await row(page, "Aufmaß").click({ button: "right", position: { x: 300, y: 10 } });
+      await menu(page).getByRole("menuitem", { name: "Umbenennen" }).waitFor();
+      await page.evaluate(() => window.__files?.remove("aufmass"));
+      await menu(page).waitFor({ state: "hidden" });
+      await none();
+      await scope("dark", "#0f766e");
+      await settled(page);
+      expect(await look("data-outer")).toEqual(light);
+      await row(page, "Angebot").click({ button: "right", position: { x: 300, y: 10 } });
+      await menu(page).getByRole("menuitem", { name: "Umbenennen" }).waitFor();
+      expect(await look()).toEqual(dark);
+      await close();
+
+      // unmounted: the layers go, nobody watches, and a new look of the scope touches nothing
+      await page.evaluate(() => window.__files?.unmount());
+      await settled(page);
+      expect(await page.locator("[data-outer], [data-inner]").count()).toBe(0);
+      expect(await watchers()).toBe(0);
+      await scope("light", "#b45309");
+      await settled(page);
+    },
+    { search: "?scope&nested" },
+  );
+});
