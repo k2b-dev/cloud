@@ -197,8 +197,33 @@ describe("a schema from outside cannot change generated SQL", () => {
       },
       decimalMinTooPrecise: { version: 1, tables: [table("t", [{ name: "x", type: "decimal", scale: 2, min: "0.001" }])] },
       decimalMinTooLarge: { version: 1, tables: [table("t", [{ name: "x", type: "decimal", scale: 4, min: "-999999999999" }])] },
+      colourOutsidePalette: {
+        version: 1,
+        tables: [table("t", [{ name: "s", type: "select", options: ["a"], colors: { a: "#ff0000" } }])],
+      },
+      colourOfMissingOption: {
+        version: 1,
+        tables: [table("t", [{ name: "s", type: "select", options: ["a"], colors: { b: "blue" } }])],
+      },
+      // a list's choice column shows plain words: a colour there would be lost at the next save of the fields
+      colourInListColumn: {
+        version: 1,
+        tables: [
+          table("t", [
+            { name: "l", type: "list", maxItems: 10, fields: [{ name: "s", type: "select", options: ["a"], colors: { a: "blue" } }] },
+          ]),
+        ],
+      },
     };
     for (const [name, bad] of Object.entries(schemas)) expect(() => parseSchema(bad), name).toThrow(GridsDbError);
+  });
+  test("a choice field colours its options with names of the platform palette, and only options it offers", () => {
+    const field: Field = { name: "s", label: "S", type: "select", options: ["a", "b"], colors: { a: "blue", b: "rose" } };
+    const parsed = parseSchema({ version: 1, tables: [{ name: "t", label: "T", fields: [field], rules: {} }] });
+    expect(parsed.tables[0]!.fields[0]).toEqual(field);
+    // the same choice as a list's column, without colours, is a valid column (the refusal above is the colour)
+    const list = { name: "l", type: "list", maxItems: 10, fields: [{ name: "s", type: "select", options: ["a"] }] };
+    expect(() => parseSchema({ version: 1, tables: [{ name: "t", label: "T", fields: [list], rules: {} }] })).not.toThrow();
   });
   test("a base is created only from a valid schema", async () => {
     const bad = {
@@ -337,7 +362,7 @@ describe("hot paths have a fixed number of round trips", () => {
     expect(host.calls).toEqual({ transaction: 1, query: 0 });
   });
 
-  test("insert 1, read 1, update 2, finalise 2", async () => {
+  test("insert 1, read 1, update and unchanged update 2, finalise 2", async () => {
     const host = new CountingHost();
     const base = await GridsBase.create(host, "count", invoicesSchema, frozenClock());
     const customer = await base.insert(anna, "customer", { name: "Mia Lindqvist" });
@@ -354,6 +379,7 @@ describe("hot paths have a fixed number of round trips", () => {
       }),
     ).toBe(1);
     expect(await measure(() => base.get("invoice", id))).toBe(1);
+    expect(await measure(() => base.update(anna, "invoice", id, { order_ref: "PO-1" }))).toBe(2);
     expect(await measure(() => base.update(anna, "invoice", id, { order_ref: "PO-1" }))).toBe(2);
     expect(
       await measure(() =>

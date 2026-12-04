@@ -97,6 +97,8 @@ const customerFields: Field[] = [
   { id: "strasse", name: "Straße", type: "text", maxLength: 200 },
   { id: "plz", name: "PLZ", type: "text", maxLength: 20 },
   { id: "ort", name: "Ort", type: "text", maxLength: 100 },
+  // a choice whose options carry no colour yet: the field editor gives them one
+  { id: "zahlungsart", name: "Zahlungsart", type: "select", options: ["Überweisung", "Karte", "Bar"] },
 ];
 
 /** The settings of the two tables the mockups configure, by table id. */

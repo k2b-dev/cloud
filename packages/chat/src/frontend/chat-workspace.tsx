@@ -2640,6 +2640,10 @@ export function ChatWorkspaceView(
       );
     return undefined;
   };
+  // A row reads these in its handlers, outside any owner: the conditions are owned memos here, so a press makes none.
+  const noticeShown = createMemo(() => notice() !== undefined);
+  const replyAction = createMemo(() => (noticeShown() ? undefined : answer));
+  const quoteAction = createMemo(() => (noticeShown() ? undefined : quote));
   const placeholder = () => {
     const current = conversation();
     if (!current) return undefined;
@@ -2886,7 +2890,7 @@ export function ChatWorkspaceView(
                     }
                   : undefined
               }
-              onReply={notice() ? undefined : answer}
+              onReply={replyAction()}
               quotes={quotes().map((entry) => ({
                 id: entry.key,
                 author: entry.author,
@@ -2894,7 +2898,7 @@ export function ChatWorkspaceView(
                 onRemove: () => setQuotes((list) => list.filter((other) => other !== entry)),
                 onSelect: () => void jumpTo(current().id, entry.id, entry.text),
               }))}
-              onQuote={notice() ? undefined : quote}
+              onQuote={quoteAction()}
               replyHint={replyHint}
               unreadHint={unreadHint}
               listHref={listHref()}
