@@ -463,7 +463,7 @@ test("views: Enter saves the named view, but not the Enter that confirms an inpu
         input.dispatchEvent(event);
       }, safari);
     await page.waitForTimeout(100);
-    expect(await dialog.isVisible()).toBe(true);
+    await dialog.waitFor({ state: "visible" });
     expect(await page.evaluate(() => (window.__changes ?? []).filter((change) => change.startsWith("saved")))).toEqual([]);
     // the Enter after the composition saves
     await name.press("Enter");
