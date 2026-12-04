@@ -50,6 +50,50 @@ export function schemaChangeSuite(host: Host) {
       return { base, mia, tom };
     };
 
+    for (const field of ["paid_total", "open_total"]) {
+      test(`checks refuse the non-stored field ${field} before preview or schema publication`, async () => {
+        const base = await GridsBase.create(host, `sc${n++}`, invoicesSchema, frozenClock());
+        const current = base.schema;
+        const requested: BaseSchema = {
+          ...current,
+          tables: current.tables.map((t) =>
+            t.name === "invoice"
+              ? {
+                  ...t,
+                  rules: {
+                    ...t.rules,
+                    checks: [
+                      ...(t.rules.checks ?? []),
+                      {
+                        name: "positive_computed",
+                        message: "Total must be positive.",
+                        when: { op: "gt", args: [{ op: "add", args: [{ ref: field }, { const: "0" }] }, { const: "0" }] },
+                      },
+                    ],
+                  },
+                }
+              : t,
+          ),
+        };
+        const refusal = { code: "schema", message: expect.stringContaining(field) };
+        await expect(GridsBase.create(host, `sc${n++}`, requested, frozenClock())).rejects.toMatchObject(refusal);
+        await expect(apply(base, requested)).rejects.toMatchObject(refusal);
+        await expect(previewSchema(base, requested)).rejects.toMatchObject(refusal);
+        expect(base.schema).toEqual(current);
+        expect(await base.store.query("SELECT value FROM grids_meta WHERE key = 'schema'")).toEqual([{ value: JSON.stringify(current) }]);
+        expect(await base.store.query("SELECT version FROM grids_migrations")).toEqual([]);
+        const customer = await base.insert(anna, "customer", { name: "Mia" });
+        await expect(
+          base.insert(anna, "invoice", {
+            customer_id: customer,
+            issue_date: "2026-11-30",
+            kind: "invoice",
+            lines: sampleLines,
+          }),
+        ).resolves.toBeGreaterThan(0);
+      });
+    }
+
     test("own metadata writes use one guarded actor turn without record audit", async () => {
       const base = await empty();
       await apply(base, withTables(1, customers));

@@ -367,7 +367,10 @@ Rules use the same typed condition trees as the base schema, never SQL:
 
 Each condition tree has at most eight levels and 64 nodes, including numeric
 expressions inside comparisons. Unknown fields and invalid rule shapes
-return HTTP 400. Conditions support comparisons, `empty`, `and`, `or`, `not`
+return HTTP 400. Checks can reference only fields stored in the record, including
+stored formulas and list sums. Reference sums (`refsum`) and formulas calculated
+on read cannot be used in checks; preview and save refuse them with the field
+identifier in the error message. Conditions support comparisons, `empty`, `and`, `or`, `not`
 and `draft`; `draft` requires finalization to be configured. A condition must
 hold on every write path. As in SQLite CHECK constraints, an empty comparison
 result passes; use required fields or an explicit emptiness check to reject it.
