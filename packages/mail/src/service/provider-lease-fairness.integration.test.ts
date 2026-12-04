@@ -950,45 +950,19 @@ suite("mail provider lease fairness", () => {
       highestModseq: null,
       capabilities: { idle: true, condstore: true, qresync: false, notify: false },
     };
-    // Run before the worker-driven cases: there is no previous hydration backlog to resume.
+    // Run first so the hydration worker has no queued jobs from earlier cases.
     // Drain command workers too before the meter rebinds the process SQL pool.
     await stopCommandWorkers();
     const publish = hydrationWork.publishPendingHydrationWork;
-    let publication = Promise.resolve();
-    const publications = spyOn(hydrationWork, "publishPendingHydrationWork").mockImplementation((...args) => {
-      publication = publish(...args);
-      return publication;
-    });
-    const schedule = globalThis.setInterval;
-    let forcePublisherTick: (() => void) | undefined;
-    let publisherTicks = 0;
-    let publisherPaused = false;
-    // A proxy preserves the native timer's overloads and return value.
-    const timers = spyOn(globalThis, "setInterval").mockImplementation(
-      new Proxy(schedule, {
-        apply(target, receiver, args: unknown[]) {
-          const [handler, intervalMs, ...values] = args;
-          if (intervalMs !== 1_000 || typeof handler !== "function") return Reflect.apply(target, receiver, args);
-          expect(forcePublisherTick, "only the hydration publisher has a one-second timer here").toBeUndefined();
-          const tick = () => {
-            publisherTicks += 1;
-            if (!publisherPaused) handler(...values);
-          };
-          forcePublisherTick = tick;
-          return Reflect.apply(target, receiver, [tick, intervalMs]);
-        },
-      }),
+    const background = spyOn(hydrationWork, "publishPendingHydrationWork").mockImplementation((submit, mailboxId, stopped) =>
+      mailboxId === undefined ? Promise.resolve() : publish(submit, mailboxId, stopped),
     );
     try {
       await ensureHydrationRuntime();
-      timers.mockRestore();
-      // Gate only the timer, not the publisher function or any SQL from the push path.
-      publisherPaused = true;
-      await publication;
-      // Let the publisher clear its in-flight flag after the awaited startup pass.
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      const tick = forcePublisherTick;
-      if (!tick) throw new Error("Hydration publisher timer was not registered");
+      expect(
+        background.mock.calls.some(([, mailboxId]) => mailboxId === undefined),
+        "the background publisher was gated",
+      ).toBeTrue();
       const meter = await meterSql();
       try {
         const hints = Array.from({ length: 10 }, () => ({
@@ -999,12 +973,6 @@ suite("mail provider lease fairness", () => {
           modseq: null,
         }));
         const statements = await meter.during(async () => {
-          const ticksBefore = publisherTicks;
-          const passesBefore = publications.mock.calls.length;
-          tick();
-          await publication;
-          expect(publisherTicks).toBe(ticksBefore + 1);
-          expect(publications.mock.calls.length).toBe(passesBefore);
           await applyImapPushHints({
             expected: plan,
             hints,
@@ -1031,10 +999,9 @@ suite("mail provider lease fairness", () => {
         await meter.close();
       }
     } finally {
-      timers.mockRestore();
       await stopHydrationRuntime();
       hydrationStarted = false;
-      publications.mockRestore();
+      background.mockRestore();
       await startCommandWorkers();
     }
   });
@@ -1884,7 +1851,7 @@ suite("mail provider lease fairness", () => {
       console.info("IMAP_HYDRATION_READABLE_STATEMENTS", count, statements.length);
       // 11 fixed per turn + 26 per body (46 before bundled blob/projection writes).
       // Includes transport fencing, individual commits, conversation state and live invalidation.
-      expect(statements).toHaveLength(11 + 26 * count);
+      expect(statements, JSON.stringify(statements)).toHaveLength(11 + 26 * count);
     } finally {
       await meter.close();
     }
