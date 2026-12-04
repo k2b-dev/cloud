@@ -22,7 +22,14 @@ import { claimFence } from "./sync-runtime";
 
 const suite = suiteFor("database", "nats", "valkey");
 const at = new Date("2026-11-20T00:00:00Z");
-const initial: JmapSyncState = { version: 2, emailState: "Email:0", mailboxState: "Mailbox:0", scan: null };
+const initial: JmapSyncState = {
+  version: 4,
+  foldersRepairedAt: null,
+  foldersRepairCount: 0,
+  emailState: "Email:0",
+  mailboxState: "Mailbox:0",
+  scan: null,
+};
 // Measured in the gate, BEGIN and COMMIT included. A quiet commit is the transaction, four locks
 // (resource, binding, connection, mailbox), the checkpoint and the run. A page with changes adds
 // the refs, the folders, one batch statement for its kind, binding usage and the live invalidation.

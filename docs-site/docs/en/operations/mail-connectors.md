@@ -5,7 +5,7 @@ section: Operations
 order: 1163
 description: Check whether a mailbox server offers JMAP and which protocols Mail uses.
 tags: [mail, operations, protocols]
-updated: 2026-11-20
+updated: 2026-12-03
 ---
 
 # Mail connectors
@@ -13,6 +13,30 @@ updated: 2026-11-20
 Mail uses IMAP for mailboxes and SMTP for sending. No mailbox uses JMAP yet.
 Mail can internally apply each batch of JMAP account changes in one transaction
 and load a JMAP account's session for a sync run. Only tests call these paths.
+
+A JMAP account syncs in a background job, one bounded pass per turn under the
+same mailbox lease as IMAP work. A quiet account costs no sync run: Mail confirms
+it with one database statement and moves the last sync time at most once a
+minute. When the server limits requests (HTTP 429), every JMAP request of the
+account, body downloads included, waits as long as the server asks, up to
+15 minutes. A refused login (401) asks for a new login, and a refused account
+(403) asks for a new connection; neither repeats until the connection is checked
+again. Only tests queue this job. Without a queued account job, its worker
+makes no database queries or provider requests; startup still provisions its
+NATS consumer. The IMAP folder scheduler excludes JMAP folders.
+
+An unknown folder gets one account delta first, even during a repair or its
+pause, so a newly created folder can arrive normally. A repeated report during
+that window fails visibly with `JMAP_FOLDERS_UNRESOLVED` and degrades the
+account. A missing Valkey counter permits one delta; an unreadable counter
+counts as a repetition. The durable checkpoint prevents another full repair.
+
+After each full repair, the pause doubles from 15 minutes to 30, 60, 120 and
+then 240 minutes. A committed folder delta resets that backoff. The pause starts
+again when a long repair completes. IMAP folder requests, including mailbox
+refresh and reconciliation, exclude JMAP folders. A rate-limited quiet probe
+leaves no failed sync run. Repair history uses internal checkpoint version 4;
+older test checkpoints are unsupported. No production mailbox uses it yet.
 
 Each provider connection has an empty `jmap_origin` column for the JMAP server
 an operator approves later. Mail sends credentials only to that origin and

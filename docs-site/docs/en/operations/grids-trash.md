@@ -22,6 +22,10 @@ when opened. Installation blocks old writers until the generated guards are
 ready; an interrupted installation resumes on the next open. An ordinary
 open remains one storage read.
 
+If backup restoration returns a retryable failure, the `grids:v2-restore`
+warning records the base, requested versions and underlying engine error.
+Use those details to diagnose the failure; the response keeps its retry advice.
+
 Orphan collection and backup cleanup preserve trashed bases. Keep them in
 capacity planning and backups. SQLite exports include record trash and the
 base's attachment chunks; rebuilding an import keeps those records deleted.
