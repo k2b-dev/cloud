@@ -6,7 +6,7 @@ import { createComponent, type JSX } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
 import { accentStyle, pageAccent } from "./accent";
-import { appTint, colorStyle, contrast, safeColor, selectedTint } from "./colors";
+import { appTint, colorStyle, contrast, darkScopes, safeColor, selectedTint } from "./colors";
 
 // Data colours reach a style only when they are colours, and their foregrounds stay readable whatever the colour is.
 const root = mkdtempSync(resolve(tmpdir(), "k2-v2-colors-"));
@@ -257,6 +257,11 @@ describe("a page's accent", () => {
     expect(css).toContain(`--k2-blue-tint: ${hexOf(selectedTint.dark)};`);
     expect(css).toContain(`--k2-app-tint-mix: color-mix(in srgb, var(--k2-app) ${Math.round(appTint.light * 100)}%, var(--k2-surface));`);
     expect(css).toContain(`--k2-app-tint-mix: color-mix(in srgb, var(--k2-app) ${Math.round(appTint.dark * 100)}%, var(--k2-surface));`);
+  });
+
+  test("the dark scopes a page layer asks for are the ones the stylesheet turns dark", () => {
+    const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+    expect(css).toContain(`@media screen {\n  ${darkScopes} {\n    --k2-n50:`);
   });
 
   test("the server sends the workspace with its accent, so the first paint is final; a value that is no colour sends none", () => {
