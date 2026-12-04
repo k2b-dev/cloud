@@ -168,7 +168,7 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
         </Show>
         {props.children}
       </Workspace>
-      <CreateBaseDialog open={creating()} onOpenChange={setCreating} />
+      <CreateBaseDialog open={creating()} onOpenChange={setCreating} templates={[]} />
     </>
   );
 }

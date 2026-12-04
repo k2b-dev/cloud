@@ -27,8 +27,9 @@ export const basesApi = {
     if (!response.ok) throw failure(response, words);
     return response.json();
   },
-  create: async (name: string, words: FailureWords) => {
-    const response = await client.index.$post({ json: { name } });
+  /** Makes a base, empty or from a template with or without its examples; the caller manages it. */
+  create: async (name: string, words: FailureWords, from?: { template: string; examples: boolean }) => {
+    const response = await client.index.$post({ json: { name, ...from } });
     if (!response.ok) throw failure(response, words);
     return response.json();
   },

@@ -36,7 +36,7 @@ export const entryPage = ssr<AuthContext>(async (c) => {
   if (last) return c.redirect(v2Paths.base(last.id), 302);
   return () => (
     <Layout c={c} fullWidth ui="v2" title="Grids">
-      <FirstStart />
+      <FirstStart templates={[]} />
     </Layout>
   );
 });

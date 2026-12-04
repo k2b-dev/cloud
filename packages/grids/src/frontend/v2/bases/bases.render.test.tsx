@@ -7,6 +7,7 @@ const { default: BaseHome } = await import("./BaseHome.island.tsx");
 const { default: BaseSettings } = await import("./BaseSettings.island.tsx");
 const { default: FirstStart } = await import("./FirstStart.island.tsx");
 const { EMPTY_BASE, FIXTURE_NOW, FIXTURE_TIME_ZONE, SWITCHER, WERKSTATT_ACCESS, WERKSTATT_BASE } = await import("../_fixtures/bases");
+const { templatesFixture } = await import("../_fixtures/templates");
 const home = { bases: SWITCHER, members: 4, now: FIXTURE_NOW, timeZone: FIXTURE_TIME_ZONE };
 const { LocaleProvider } = await import("@k2b/ui");
 
@@ -76,6 +77,6 @@ describe("Grids v2 › bases on the server", () => {
   });
 
   test("the first start speaks English for an English reader", () => {
-    expect(render(() => createComponent(FirstStart, {}), "en")).toContain("Create your first base");
+    expect(render(() => createComponent(FirstStart, { templates: templatesFixture }), "en")).toContain("Create your first base");
   });
 });

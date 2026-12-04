@@ -1,36 +1,54 @@
 import { Button, Inline, Pane, Text, Tiles, useLocale, Workspace } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
-import { GRIDS_ACCENT, v2Paths } from "../paths";
+import { v2Paths } from "../paths";
 import { trashMessages } from "../trash/messages";
 import CreateBaseDialog from "./CreateBaseDialog";
+import { baseColor } from "./identity";
 import { basesMessages } from "./messages";
+import type { TemplateChoice } from "./templates";
 
 /**
- * Grids v2 for a person without a base, after the recipe `start.tsx` (state `grids`): no sidebar and no switcher, one
- * line in the middle and the blank way as a card that opens the dialog that makes it. Grids v2 has no templates yet,
- * so the blank way stands alone. There is no overview of bases (decided 29.11.): with a base, `/app/grids/v2` opens it.
+ * Grids v2 for a person without a base, after the recipe `start.tsx` (state `grids`) and mockup
+ * cloud-dev/grids-v2-templates-board v5, part 1: no sidebar and no switcher, one line in the middle and the ways to
+ * start as cards, the empty base first and then the templates, each in its colour with its tables. A card opens the
+ * dialog that makes the base, with its template chosen. There is no overview of bases (decided 29.11.): with a base,
+ * `/app/grids/v2` opens it.
  */
-export default function FirstStart() {
+export default function FirstStart(props: { templates: readonly TemplateChoice[] }) {
   const locale = useLocale();
   const t = () => basesMessages.resolve([locale()]).t;
   const [creating, setCreating] = createSignal(false);
+  const [template, setTemplate] = createSignal<string>();
+  const start = (id?: string) => {
+    setTemplate(id);
+    setCreating(true);
+  };
   return (
     <Workspace>
       <Pane label="Grids" center>
         <Text type="lead">{t().firstLine}</Text>
+        <Text>{t().firstHint}</Text>
         <Tiles
           variant="card"
           perRow={4}
           label={t().startWays}
           items={[
             {
+              // the empty base stays neutral, the templates carry their colours
               icon: "plus",
               title: t().blankBase,
               meta: t().noTablesYet,
-              color: GRIDS_ACCENT,
-              preview: { icon: "table" },
-              onOpen: () => setCreating(true),
+              preview: { icon: "plus" },
+              onOpen: () => start(),
             },
+            ...props.templates.map((entry) => ({
+              icon: entry.sign.icon,
+              title: entry.title,
+              meta: entry.tables.join(", "),
+              color: baseColor(entry.sign.color),
+              preview: { icon: entry.sign.icon },
+              onOpen: () => start(entry.id),
+            })),
           ]}
         />
         <Inline>
@@ -39,7 +57,7 @@ export default function FirstStart() {
           </Button>
         </Inline>
       </Pane>
-      <CreateBaseDialog open={creating()} onOpenChange={setCreating} />
+      <CreateBaseDialog open={creating()} onOpenChange={setCreating} templates={props.templates} template={template()} />
     </Workspace>
   );
 }

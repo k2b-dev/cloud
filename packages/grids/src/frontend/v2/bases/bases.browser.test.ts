@@ -311,4 +311,49 @@ describe("Grids v2 › bases", () => {
       await context.close();
     }
   }, 60_000);
+
+  test("a template's card opens the dialog with it chosen, says what it makes and asks for its examples", async () => {
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await openV2(view, "/app/grids/v2");
+      try {
+        const calls = await api(tab, () => ({ json: EMPTY_BASE }));
+        const cards = tab.getByRole("list", { name: "Wege zum Start" }).getByRole("button");
+        expect((await cards.allInnerTexts()).map((text) => text.split("\n")[0])).toEqual([
+          "Leere Base",
+          "Rechnungen",
+          "Inventar",
+          "Belege",
+          "Termine",
+          "Projekte",
+          "Kontakte und Deals",
+        ]);
+        await shoot(tab, `bases-start-templates-light-${view.name}`);
+        await tab.getByRole("button", { name: "Inventar" }).click();
+        const dialog = tab.getByRole("dialog", { name: "Neue Base" });
+        const choice = dialog.getByRole("radiogroup", { name: "Vorlage" });
+        expect(await choice.getByRole("radio", { name: /^Inventar/ }).isChecked()).toBe(true);
+        const examples = dialog.getByRole("switch", { name: "Mit Beispieldaten" });
+        expect(await examples.isChecked()).toBe(true);
+        expect(await dialog.innerText()).toContain("24 Gegenstände, 40 Bewegungen und 6 Ausleihen");
+        // the facts of what it makes stand on a computer; the phone's sheet keeps to the choice
+        expect(await dialog.getByText("Je Gegenstand nur eine offene Ausleihe").count()).toBe(view === wide ? 1 : 0);
+        await dialog.getByRole("textbox", { name: "Name" }).fill("Werkstatt-Lager");
+        await shoot(tab, `bases-new-template-light-${view.name}`);
+        // the empty base makes nothing, so it asks nothing
+        await choice.getByRole("radio", { name: /^Leere Base/ }).check();
+        expect(await examples.count()).toBe(0);
+        await choice.getByRole("radio", { name: /^Inventar/ }).check();
+        await dialog.getByText("Mit Beispieldaten").click();
+        expect(await examples.isChecked()).toBe(false);
+        await dialog.getByRole("button", { name: "Anlegen" }).click();
+        await tab.waitForURL(`${origin}${EMPTY}`);
+        expect(calls).toEqual([
+          { method: "POST", path: "/api/grids/v2/bases", body: { name: "Werkstatt-Lager", template: "inventar", examples: false } },
+        ]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 90_000);
 });
