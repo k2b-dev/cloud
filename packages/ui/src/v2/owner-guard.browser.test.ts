@@ -62,6 +62,12 @@ test("an app's harness bundle, built with a plain Bun.build, fails the test on a
   expect(await ownerless(await built({ conditions: ["browser"] }))).toBe(true);
 }, 20_000);
 
+// A harness that defines NODE_ENV as "production" makes Bun pick Solid's production build, which warns about nothing:
+// the functional harnesses leave it out (the size measurements keep it), so the guard sees what they render.
+test("a harness bundle that defines NODE_ENV as production stays silent, which is why the functional harnesses leave it out", async () => {
+  expect(await ownerless(await built({ conditions: ["browser"], define: { "process.env.NODE_ENV": '"production"' } }))).toBe(false);
+}, 20_000);
+
 test("a build that resolves Solid itself reports through resolveSolidDev, and says nothing with Solid's production modules", async () => {
   expect(await ownerless(await built({ plugins: [{ name: "own-solid", setup: (build) => resolveSolidDev(build) }] }))).toBe(true);
   expect(await ownerless(await built({ plugins: [{ name: "production-solid", setup: productionSolid }] }))).toBe(false);
