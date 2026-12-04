@@ -6,9 +6,10 @@ import { createComponent, type JSX } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
 
-// Which foot the server's markup fixes on the phone (`Pane foot`, `data-k2-foot-fixed`): the pane decides it from what
-// it knows while it renders, so the first picture is the live one and nothing moves when the page comes alive. The
-// browser keeps the mark right afterwards (pane-foot.browser.test.ts).
+// The marks of the server's markup from which v2.css alone chooses the phone's fixed foot (`Pane foot`): `data-fixable`
+// on a foot that may stand fixed, `data-foot` on a pane that holds one and on an open detail. The pane writes them from
+// what it and the panes inside it know while they render, so the first picture is the live one. Which foot stands fixed
+// then is the stylesheet's choice (pane-foot-ssr.browser.test.ts, before any script runs).
 
 const root = mkdtempSync(resolve(tmpdir(), "k2b-ui-pane-foot-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
@@ -17,28 +18,42 @@ process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { Button, Pane, UnsavedBar } = await import("./index");
 type Props = Parameters<typeof Pane>[0];
 const pane = (props: Props) => createComponent(Pane, props);
-/** The feet of the markup in its order, each with whether it is the fixed one. */
+const split = (children: () => JSX.Element[]) =>
+  createComponent(Pane.Split, {
+    get children() {
+      return children();
+    },
+  });
+/** The feet of the markup in its order, each with whether it may stand fixed. */
 const feet = (render: () => JSX.Element) =>
   [...renderToString(render).matchAll(/<div([^>]*data-slot="foot"[^>]*)>[\s\S]*?k2-btn-label[^>]*>([^<]+)/g)].map(
-    ([, attributes, label]) => ({ label, fixed: attributes?.includes("data-k2-foot-fixed") ?? false }),
+    ([, attributes, label]) => ({ label, fixable: attributes?.includes("data-fixable") ?? false }),
   );
-/** The value of each foot's mark, in the markup's order; `null` for a foot without one. */
-const marks = (render: () => JSX.Element) =>
+/** The value of each foot's `data-fixable`, in the markup's order; `null` for a foot without one. */
+const values = (render: () => JSX.Element) =>
   [...renderToString(render).matchAll(/<div([^>]*data-slot="foot"[^>]*)>/g)].map(
-    ([, attributes]) =>
-      attributes?.match(/data-k2-foot-fixed(?:="([^"]*)")?/)?.[1] ?? (attributes?.includes("data-k2-foot-fixed") ? "" : null),
+    ([, attributes]) => attributes?.match(/data-fixable(?:="([^"]*)")?/)?.[1] ?? (attributes?.includes("data-fixable") ? "" : null),
   );
+/** The panes of the markup in its order, each with whether it takes part in the choice (`data-foot`). */
+const panes = (render: () => JSX.Element) =>
+  [...renderToString(render).matchAll(/<section([^>]*class="k2-pane"[^>]*)>/g)].map(([, attributes]) => ({
+    label: attributes?.match(/aria-label="([^"]*)"/)?.[1],
+    foot: attributes?.includes("data-foot") ?? false,
+  }));
 const foot = (label: string) => createComponent(Button, { children: label });
 /** An UnsavedBar with one change, which shows from the server's picture on. */
 const unsaved = () => createComponent(UnsavedBar, { changes: { count: () => 1, discard: () => undefined, save: async () => undefined } });
 
-test("the server fixes the foot of a form's pane", () => {
-  expect(feet(() => pane({ label: "Neuer Lieferant", foot: foot("Speichern") }))).toEqual([{ label: "Speichern", fixed: true }]);
-  // a pane without a foot has none
+test("the foot of a form's pane may stand fixed, and its pane takes part", () => {
+  const form = () => pane({ label: "Neuer Lieferant", foot: foot("Speichern") });
+  expect(feet(form)).toEqual([{ label: "Speichern", fixable: true }]);
+  expect(panes(form)).toEqual([{ label: "Neuer Lieferant", foot: true }]);
+  // a pane without a foot has none and takes no part
   expect(feet(() => pane({ label: "Lieferanten" }))).toEqual([]);
+  expect(panes(() => pane({ label: "Lieferanten" }))).toEqual([{ label: "Lieferanten", foot: false }]);
 });
 
-test("the server fixes the outer foot of panes inside each other, and none of a task for a wide screen", () => {
+test("of panes inside each other only the outer foot may stand fixed, and none of a task for a wide screen", () => {
   const nested = () =>
     pane({
       label: "Neuer Lieferant",
@@ -48,15 +63,36 @@ test("the server fixes the outer foot of panes inside each other, and none of a 
       },
     });
   expect(feet(nested)).toEqual([
-    { label: "Kontakt speichern", fixed: false },
-    { label: "Speichern", fixed: true },
+    { label: "Kontakt speichern", fixable: false },
+    { label: "Speichern", fixable: true },
   ]);
-  expect(feet(() => pane({ label: "Tabelle einrichten", wideOnly: "Am Computer einrichten", foot: foot("Speichern") }))).toEqual([
-    { label: "Speichern", fixed: false },
-  ]);
+  const wide = () => pane({ label: "Tabelle einrichten", wideOnly: "Am Computer einrichten", foot: foot("Speichern") });
+  expect(feet(wide)).toEqual([{ label: "Speichern", fixable: false }]);
+  expect(panes(wide)).toEqual([{ label: "Tabelle einrichten", foot: false }]);
 });
 
-test("the server fixes the foot of a sheet over a page whose pane has a foot", () => {
+test("a pane without a foot that holds one takes part, so a pane beside it after it wins over it", () => {
+  // a form in a split inside a list, beside an open detail without a foot: list and detail take part, the detail last
+  const page = () =>
+    split(() => [
+      pane({
+        label: "Lieferanten",
+        get children() {
+          return split(() => [pane({ label: "Neuer Lieferant", foot: foot("Speichern") }), pane({ label: "Zuletzt" })]);
+        },
+      }),
+      pane({ label: "Holzhandel Brandt", detail: true, back: { label: "Lieferanten", href: "#" } }),
+    ]);
+  expect(panes(page)).toEqual([
+    { label: "Lieferanten", foot: true },
+    { label: "Neuer Lieferant", foot: true },
+    { label: "Zuletzt", foot: false },
+    { label: "Holzhandel Brandt", foot: true },
+  ]);
+  expect(feet(page)).toEqual([{ label: "Speichern", fixable: true }]);
+});
+
+test("a sheet's foot may stand fixed over a page whose pane has a foot, and the page's may not while the sheet is open", () => {
   const sheet = () =>
     pane({
       label: "Lieferanten",
@@ -71,14 +107,20 @@ test("the server fixes the foot of a sheet over a page whose pane has a foot", (
         });
       },
     });
-  // the page's pane does not know of the sheet when it marks its foot; the browser takes that mark (the page's foot
-  // stands under the sheet, so nothing on screen moves)
-  expect(feet(sheet).find((each) => each.label === "Speichern")).toEqual({ label: "Speichern", fixed: true });
+  expect(feet(sheet)).toEqual([
+    { label: "Speichern", fixable: true },
+    { label: "Liste speichern", fixable: false },
+  ]);
+  // the sheet takes part by its foot, not as an open detail: a sheet without one leaves the page's foot fixed
+  expect(panes(sheet)).toEqual([
+    { label: "Lieferanten", foot: true },
+    { label: "Neuer Lieferant", foot: true },
+  ]);
 });
 
-// The mark's value says whether an UnsavedBar of the fixed foot's own pane shows (`unsaved`): the stack then holds the
-// bar on the foot. The server knows it from the pane's float, which the bar holds while it is made.
-test("the server's mark is `unsaved` only while an UnsavedBar of the foot's own pane shows", () => {
+// The value says whether an UnsavedBar of the foot's own pane shows (`unsaved`): the stack then holds the bar on the
+// foot. The server knows it from the pane's float, which the bar holds while it is made.
+test("a foot's `data-fixable` is `unsaved` only while an UnsavedBar of its own pane shows", () => {
   const form = (bar: boolean) => () =>
     pane({
       label: "Neuer Lieferant",
@@ -87,22 +129,18 @@ test("the server's mark is `unsaved` only while an UnsavedBar of the foot's own 
         return bar ? unsaved() : undefined;
       },
     });
-  expect(marks(form(true))).toEqual(["unsaved"]);
-  expect(marks(form(false))).toEqual([""]);
+  expect(values(form(true))).toEqual(["unsaved"]);
+  expect(values(form(false))).toEqual([""]);
   // a bar of another pane, such as a list beside the form, stands on its own pane, not on this foot
   const beside = () =>
-    createComponent(Pane.Split, {
-      get children() {
-        return [
-          pane({
-            label: "Liste",
-            get children() {
-              return unsaved();
-            },
-          }),
-          pane({ label: "Neuer Lieferant", foot: foot("Speichern") }),
-        ];
-      },
-    });
-  expect(marks(beside)).toEqual([""]);
+    split(() => [
+      pane({
+        label: "Liste",
+        get children() {
+          return unsaved();
+        },
+      }),
+      pane({ label: "Neuer Lieferant", foot: foot("Speichern") }),
+    ]);
+  expect(values(beside)).toEqual([""]);
 });
