@@ -1,0 +1,267 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import type { Browser, Page } from "playwright";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { bundleV2Entry } from "../../test/v2-bundle";
+import type {} from "../../test/v2-table-expand.client";
+
+// A row of a long virtual table unfolds in place (`Table expand`): one at a time, the row and the rows above it stay
+// where they are, Escape closes and hands the focus back, and the table still makes only the rows in view.
+const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+let browser: Browser;
+let client: string;
+beforeAll(async () => {
+  [browser, client] = await Promise.all([launchBrowser(), bundleV2Entry("v2-table-expand.client.tsx", "dom")]);
+}, launchHookMs);
+afterAll(async () => browser?.close());
+
+const withPage = async (width: number, linked: boolean, run: (page: Page) => Promise<void>) => {
+  const page = await browser.newPage({ viewport: { width, height: 800 } });
+  page.setDefaultTimeout(3000);
+  const errors = pageErrors(page);
+  try {
+    await page.setContent(
+      `<!doctype html><html lang="en"><head><style>${css}html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+    );
+    await page.evaluate(
+      (config) => {
+        window.__expandTableConfig = config;
+        window.__observedInDelivery = [];
+        let delivering = false;
+        window.ResizeObserver = class extends window.ResizeObserver {
+          constructor(callback: ResizeObserverCallback) {
+            super((entries, observer) => {
+              delivering = true;
+              callback(entries, observer);
+              delivering = false;
+            });
+          }
+          override observe(target: Element, options?: ResizeObserverOptions) {
+            if (delivering) window.__observedInDelivery.push(target.className || target.tagName);
+            super.observe(target, options);
+          }
+        };
+      },
+      { linked },
+    );
+    await page.addScriptTag({ content: client });
+    await settled(page);
+    await page.evaluate(() => window.__expandTable.grow(10_000));
+    await settled(page);
+    await run(page);
+    // A box first observed inside a delivery can stay undelivered, which WebKit reports now and then as a loop error.
+    expect(await page.evaluate(() => window.__observedInDelivery)).toEqual([]);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+};
+
+for (const width of [1440, 390]) {
+  const phone = width === 390;
+  const root = phone ? ".k2-table-phone" : "tbody";
+  const rowSelector = phone ? ".k2-row" : "tr:not([data-detail])";
+  const scroller = phone ? ".k2-pane > .k2-scroll" : ".k2-table-scroll";
+  const chevron = (page: Page, id: string) => page.locator(`${root} .k2-row-expand[data-expand-key="${id}"]`);
+  const scrollTo = async (page: Page, top: number) => {
+    await page.locator(scroller).evaluate((element, top) => {
+      element.scrollTop = top;
+    }, top);
+    await settled(page);
+  };
+  /** Where the given rows stand on the screen, by their chevron's key. */
+  const tops = (page: Page, ids: string[]) =>
+    page.evaluate(
+      ({ root, ids }) =>
+        ids.map((id) => {
+          const row = document.querySelector(`${root} .k2-row-expand[data-expand-key="${id}"]`)?.closest("tr, .k2-row");
+          return row ? Math.round(row.getBoundingClientRect().top * 10) / 10 : null;
+        }),
+      { root, ids },
+    );
+  /** The keys of the rows in the middle of the view, from top to bottom. */
+  const inView = (page: Page) =>
+    page.evaluate(
+      ({ root, scroller }) => {
+        const view = document.querySelector(scroller)!.getBoundingClientRect();
+        return [...document.querySelectorAll<HTMLElement>(`${root} .k2-row-expand`)]
+          .filter((button) => {
+            const box = button.getBoundingClientRect();
+            return box.height > 0 && box.top > view.top + 120 && box.bottom < view.bottom - 240;
+          })
+          .map((button) => button.dataset.expandKey!);
+      },
+      { root, scroller },
+    );
+  const made = (page: Page) => page.locator(`${root} ${rowSelector}`).count();
+  /** The open details of this form: their region, and how they sit between their row and the next. */
+  const detail = (page: Page) =>
+    page.evaluate(
+      ({ root }) => {
+        const regions = [...document.querySelectorAll<HTMLElement>(`${root} .k2-row-detail`)];
+        const region = regions[0];
+        if (!region) return { count: 0 };
+        const item = region.closest("tr, .k2-row-detail-item")!;
+        // the row right before the details (on the phone in a virtual list, the row's item)
+        const row = item.previousElementSibling;
+        const chevron = row?.querySelector<HTMLElement>(".k2-row-expand");
+        const next = item.nextElementSibling;
+        return {
+          count: regions.length,
+          key: chevron?.dataset.expandKey,
+          labelledBy: document.getElementById(region.getAttribute("aria-labelledby") ?? "") === chevron,
+          controls: chevron?.getAttribute("aria-controls") === region.id,
+          expanded: chevron?.getAttribute("aria-expanded"),
+          role: region.getAttribute("role"),
+          text: region.textContent,
+          // the details stand on the text edge of the row: its first cell's words, or the phone row's title
+          edge: (() => {
+            const title = row?.querySelector(".k2-row-title");
+            const cell = row?.querySelector("td");
+            const text = title
+              ? title.getBoundingClientRect().left
+              : cell
+                ? cell.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(cell).paddingLeft)
+                : Number.NaN;
+            return Math.round(region.querySelector("dt")!.getBoundingClientRect().left) === Math.round(text);
+          })(),
+          underRow: Math.abs(item.getBoundingClientRect().top - (row?.getBoundingClientRect().bottom ?? Number.NaN)) < 1,
+          nextUnder:
+            next === null || !next.matches("tr, .k2-row, .k2-virtual-item")
+              ? true
+              : Math.abs(next.getBoundingClientRect().top - item.getBoundingClientRect().bottom) < 1,
+        };
+      },
+      { root },
+    );
+
+  test(`expandable Table at ${width}: opening a row keeps it and the rows above in place, its details stand under it`, async () => {
+    await withPage(width, false, async (page) => {
+      await scrollTo(page, 56 * 500);
+      const keys = await inView(page);
+      expect(keys.length).toBeGreaterThan(3);
+      const anchor = keys[3]!;
+      const watched = keys.slice(0, 4);
+      const before = await tops(page, watched);
+      expect(await chevron(page, anchor).getAttribute("aria-expanded")).toBe("false");
+      expect(await chevron(page, anchor).getAttribute("aria-controls")).toBeNull();
+      await chevron(page, anchor).click();
+      await settled(page);
+      expect(await tops(page, watched)).toEqual(before);
+      const open = await detail(page);
+      expect(open).toMatchObject({
+        count: 1,
+        key: anchor,
+        labelledBy: true,
+        controls: true,
+        expanded: "true",
+        role: "region",
+        edge: true,
+        underRow: true,
+        nextUnder: true,
+      });
+      expect(open.text).toContain("Warehouse 1");
+      // the details grow: the row stays, the rows after them move down with them
+      await page.evaluate((id) => window.__expandTable.places(id, 9), anchor);
+      await settled(page);
+      expect(await tops(page, watched)).toEqual(before);
+      expect(await detail(page)).toMatchObject({ count: 1, key: anchor, underRow: true, nextUnder: true });
+      await chevron(page, anchor).click();
+      await settled(page);
+      expect(await tops(page, watched)).toEqual(before);
+      expect(await detail(page)).toEqual({ count: 0 });
+      expect(await chevron(page, anchor).getAttribute("aria-expanded")).toBe("false");
+      expect(await page.evaluate(() => window.__expandTable.opened)).toEqual([anchor, undefined]);
+    });
+  });
+
+  test(`expandable Table at ${width}: one row is open at a time, a press on a row unfolds it, rows without details have no chevron`, async () => {
+    await withPage(width, false, async (page) => {
+      await chevron(page, "a2").click();
+      await settled(page);
+      // a press anywhere else on a row that opens nothing else unfolds it, and the other row folds
+      const row = page.locator(`${root} ${rowSelector}`).filter({ has: page.locator('.k2-row-expand[data-expand-key="a5"]') });
+      const box = await row.boundingBox();
+      if (!box) throw new Error("row a5 is missing");
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      await settled(page);
+      expect(await detail(page)).toMatchObject({ count: 1, key: "a5", underRow: true, nextUnder: true });
+      expect(await chevron(page, "a2").getAttribute("aria-expanded")).toBe("false");
+      // a press in the details is theirs
+      await page.locator(`${root} .k2-row-detail button`).click();
+      await settled(page);
+      expect(await detail(page)).toMatchObject({ count: 1, key: "a5" });
+      expect(await page.evaluate(() => window.__expandTable.opened)).toEqual(["a2", "a5"]);
+      expect(await chevron(page, "a9").count()).toBe(0);
+      expect(await chevron(page, "a8").count()).toBe(1);
+    });
+  });
+
+  test(`expandable Table at ${width}: Escape closes the details and hands the focus back to the row's chevron`, async () => {
+    await withPage(width, false, async (page) => {
+      await chevron(page, "a1").focus();
+      await page.keyboard.press("Enter");
+      await settled(page);
+      expect(await detail(page)).toMatchObject({ count: 1, key: "a1" });
+      await page.locator(`${root} .k2-row-detail button`).focus();
+      await page.keyboard.press("Escape");
+      await settled(page);
+      expect(await detail(page)).toEqual({ count: 0 });
+      expect(await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.expandKey)).toBe("a1");
+      // from the chevron itself as well
+      await page.keyboard.press("Space");
+      await settled(page);
+      expect(await detail(page)).toMatchObject({ count: 1, key: "a1" });
+      await page.keyboard.press("Escape");
+      await settled(page);
+      expect(await detail(page)).toEqual({ count: 0 });
+      expect(await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.expandKey)).toBe("a1");
+    });
+  });
+
+  test(`expandable Table at ${width}: 10,000 rows stay bounded, also open near the end`, async () => {
+    await withPage(width, false, async (page) => {
+      const first = await made(page);
+      expect(first).toBeLessThan(60);
+      await scrollTo(page, 10_000_000);
+      // the last row has no details; the one before it opens under it, in view, and the list end follows
+      expect(await chevron(page, "a9999").count()).toBe(0);
+      const before = await tops(page, ["a9998"]);
+      await chevron(page, "a9998").click();
+      await settled(page);
+      expect(await tops(page, ["a9998"])).toEqual(before);
+      expect(await detail(page)).toMatchObject({ count: 1, key: "a9998", underRow: true, nextUnder: true });
+      await scrollTo(page, 10_000_000);
+      const shown = await page.evaluate(
+        ({ root, scroller }) => {
+          const view = document.querySelector(scroller)!.getBoundingClientRect();
+          const item = document.querySelector(`${root} .k2-row-detail`)!.closest("tr, .k2-row-detail-item")!.getBoundingClientRect();
+          return item.top >= view.top && item.bottom <= view.bottom + 1;
+        },
+        { root, scroller },
+      );
+      expect(shown).toBe(true);
+      expect(await made(page)).toBeLessThan(60);
+    });
+  });
+
+  test(`expandable Table at ${width}: in a row that opens a page the chevron unfolds and does not follow the link`, async () => {
+    await withPage(width, true, async (page) => {
+      await chevron(page, "a3").click();
+      await settled(page);
+      expect(await detail(page)).toMatchObject({ count: 1, key: "a3" });
+      expect(await page.evaluate(() => location.hash)).toBe("");
+      await chevron(page, "a3").click();
+      await settled(page);
+      expect(await detail(page)).toEqual({ count: 0 });
+      // a press elsewhere on the row still opens its page
+      const row = page.locator(`${root} ${rowSelector}`).filter({ has: page.locator('.k2-row-expand[data-expand-key="a3"]') });
+      const box = await row.boundingBox();
+      if (!box) throw new Error("row a3 is missing");
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      await page.waitForFunction(() => location.hash === "#a3");
+      expect(await detail(page)).toEqual({ count: 0 });
+    });
+  });
+}

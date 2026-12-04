@@ -421,6 +421,24 @@ too); `empty` says "Keine offenen Rechnungen." in place of the table, and
 - The lead says the one thing; the rest are facts, which leave on the phone.
 - A deed per row is a `Button variant="text"` in its own last column.
 
+## table-expand.tsx: a table whose row unfolds
+
+![table with an open row at 1440 px](../images/table-expand-1440.png)
+![table with an open row at 390 px](../images/table-expand-390.png)
+
+Articles with their stock: `Table` with `rowKey`, `virtual` and `expand`.
+`expand.content(row)` shows the stock per warehouse under the open row as
+`Facts` with a `total`, and one deed (`Umbuchen`). The chevron at the start
+of the first cell opens and closes the row; on the phone it stands at the
+row's end. The rows open no page of their own, so a press anywhere on a row
+unfolds it too. One row is open at a time, Escape folds it, and the row and
+the rows above it stay where they are. `open` and `onOpenChange` keep the
+open row in the app's hands, so it can stand in the address.
+
+- Put into the details what belongs to the row but does not fit a column:
+  places, positions, a short history. A whole record opens as its own page.
+- Rows without details leave out their chevron with `when(row)`.
+
 ## filtered-table.tsx: a table people filter, sort and group
 
 ![filtered table at 1440 px](../images/filtered-table-1440.png)

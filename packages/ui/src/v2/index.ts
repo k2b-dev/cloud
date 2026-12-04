@@ -81,6 +81,7 @@ export {
   type RowLines,
   type RowProps,
   Table,
+  type TableExpand,
   type TableGroup,
   type TableProps,
   type TableTree,
