@@ -1,45 +1,17 @@
-import { render } from "solid-js/web";
-import { Button, List, menuKeys, Pane, Row, StatusRow, Workspace } from "../src/v2";
+import { hydrate } from "solid-js/web";
+import { Fixture } from "./v2-status-shortcuts.fixture";
 
-// A column of categories whose status row names the column's keys at its end, before a filter: ↑ ↓ choose, → ← open
-// and close a level, ⌘ ↵ (Strg + ↵ elsewhere) takes the chosen one.
+// The status row's shortcuts come alive on the server's markup (test/v2-status-shortcuts.fixture.tsx).
 
 declare global {
   interface Window {
-    __k2Mounted?: boolean;
+    __k2Hydrated?: boolean;
+    /** Set before the client runs: the page holds the long lead with figures. */
+    __k2ShortcutsLong?: boolean;
   }
 }
 
 const root = document.getElementById("root");
 if (!root) throw new Error("status-shortcuts: #root is missing");
-render(
-  () => (
-    <Workspace>
-      <Pane
-        label="Kategorien"
-        status={
-          <StatusRow
-            lead="15 Kategorien"
-            shortcuts={[
-              { keys: [menuKeys("arrowup"), menuKeys("arrowdown")], label: "Wählen" },
-              { keys: [menuKeys("arrowright"), menuKeys("arrowleft")], label: "Auf- und zuklappen" },
-              { keys: menuKeys("mod+enter"), label: "Übernehmen" },
-            ]}
-            filters={
-              <Button icon="filter" pressed={false}>
-                Leere
-              </Button>
-            }
-          />
-        }
-      >
-        <List>
-          <Row lines={["Holz"]} icon="package" />
-          <Row lines={["Beschläge"]} icon="package" />
-        </List>
-      </Pane>
-    </Workspace>
-  ),
-  root,
-);
-window.__k2Mounted = true;
+hydrate(() => <Fixture long={window.__k2ShortcutsLong === true} />, root);
+window.__k2Hydrated = true;

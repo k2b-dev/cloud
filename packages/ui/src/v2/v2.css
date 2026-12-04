@@ -8409,9 +8409,11 @@
    each up to its own width, so what one does not need goes to the other: a short lead leaves the figures all the rest
    (the row's room without filters); a long lead is cut with "…" while short figures keep their width; where both are
    long, the lead keeps 40 % and the later figures fold. In a row narrower than 600 px, where the controls fold, the
-   lead keeps 60 %, about a word beside two folded controls. */
+   lead keeps 60 %, about a word beside two folded controls. The weights are large (2000 and 3000, the same 2 : 3) so
+   the shortcuts with their weight of 1 take nothing from the lead and the figures until both have their whole width,
+   and then all that is left: weights, not factors below 1, which would hand out only that part of the room. */
 .k2-ui .k2-bar-start > .k2-status-lead {
-  flex: 2 1 0;
+  flex: 2000 1 0;
   min-width: 0;
   max-width: max-content;
   overflow: hidden;
@@ -8450,7 +8452,7 @@
 .k2-ui .k2-bar-start > .k2-status-facts {
   display: flex;
   flex-wrap: wrap;
-  flex: 3 1 0;
+  flex: 3000 1 0;
   max-width: max-content;
   column-gap: 8px;
   min-width: 0;
@@ -8488,8 +8490,9 @@
   margin-inline-end: -4px;
 }
 /* The shortcuts of a status row (`StatusRow shortcuts`): keycaps and a quiet word each, at the end of the start, before
-   the filters. They take only what the lead and the figures leave (a third where the lead is long too), on one line
-   that hides what wraps, so where not all fit the later ones go whole; the empty first item lets even the first go. */
+   the filters. They take only what the lead and the figures leave once both have their whole width (their weight of 1
+   beside 2000 and 3000), on one line that hides what wraps, so where not all fit the later ones go whole; the empty
+   first item lets even the first go. */
 .k2-ui .k2-bar-start > .k2-status-keys {
   display: flex;
   flex-wrap: wrap;
@@ -8520,10 +8523,10 @@
    folded controls */
 @container k2-status (max-width: 599px) {
   .k2-ui .k2-bar-start > .k2-status-lead {
-    flex-grow: 3;
+    flex-grow: 3000;
   }
   .k2-ui .k2-bar-start > .k2-status-facts {
-    flex-grow: 2;
+    flex-grow: 2000;
   }
 }
 .k2-ui .k2-bar[data-status-row] > .k2-bar-end {

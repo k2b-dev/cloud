@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import type axeCore from "axe-core";
 import type { Browser, Page } from "playwright";
@@ -8,9 +9,11 @@ import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-status-shortcuts.client";
 import { measureV2Layout } from "./testing";
 
-// A status row that names its column's keys (test/v2-status-shortcuts.client.tsx): keycaps and a quiet word each, at
-// the end of the statement and before the filter. They take only what the lead leaves, on one line, the later ones
-// giving way whole; a touch screen does not show them, and nothing else in the row moves for that.
+// A status row that names its column's keys (test/v2-status-shortcuts.fixture.tsx): keycaps and a quiet word each, at
+// the end of the statement and before the filter. They take only what the lead and the figures leave once both have
+// their whole width, on one line, the later ones giving way whole: a shortcut is in sight whole or not at all. A touch
+// screen does not show them, and nothing else in the row moves for that. The page is the server's markup brought to
+// life, and coming alive shows or hides no shortcut and moves nothing.
 
 declare global {
   interface Window {
@@ -20,81 +23,105 @@ declare global {
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", import.meta.dir), "utf8");
-const testCss =
-  "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; } .ti { display: inline-block; width: 1em; height: 1em; }";
+const testCss = (root: number | undefined) =>
+  `html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0 ${root ? "auto" : "0"} 0 0; ${root ? `width: ${root}px;` : ""} display: flex; } .ti { display: inline-block; width: 1em; height: 1em; }`;
 
 let browser: Browser;
 let client: string;
+let render: (long: boolean) => { html: string; script: string };
 beforeAll(async () => {
+  const server = resolve(mkdtempSync(resolve(tmpdir(), "k2-status-shortcuts-")), "_ssr/server.js");
+  await Bun.write(server, await bundleV2Entry("v2-status-shortcuts.server.tsx", "ssr"));
+  ({ render } = await import(server));
   [client, browser] = await Promise.all([bundleV2Entry("v2-status-shortcuts.client.tsx", "dom"), launchBrowser()]);
 }, launchHookMs);
 afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async <T>(width: number, touch: boolean, run: (page: Page) => Promise<T>): Promise<T> => {
-  const page = await browser.newPage({ viewport: { width, height: 800 }, hasTouch: touch });
+type Box = { left: number; right: number; top: number; bottom: number };
+type Place = "whole" | "gone" | "cut";
+
+/**
+ * The row's height and parts. Each shortcut and figure is `whole` (in sight, inside its one line and the row), `gone`
+ * (not drawn, or wrapped out of its line below it, whole) or `cut` (partly in sight: never right).
+ */
+const read = (page: Page) =>
+  page.evaluate(() => {
+    const row = document.querySelector<HTMLElement>("[data-k2-part='StatusRow']")!;
+    const edge = row.getBoundingClientRect();
+    const box = (element: Element | null | undefined): Box | null => {
+      if (!element) return null;
+      const r = element.getBoundingClientRect();
+      return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom) };
+    };
+    const place = (part: HTMLElement, line: HTMLElement): Place => {
+      if (!line.checkVisibility() || !part.checkVisibility()) return "gone";
+      const strip = line.getBoundingClientRect();
+      const r = part.getBoundingClientRect();
+      if (r.width === 0) return "gone";
+      const inside = (outer: DOMRect) =>
+        r.left >= outer.left - 0.5 && r.right <= outer.right + 0.5 && r.top >= outer.top - 0.5 && r.bottom <= outer.bottom + 0.5;
+      if (inside(strip) && inside(edge)) return "whole";
+      return r.top >= strip.bottom - 0.5 ? "gone" : "cut";
+    };
+    const lead = row.querySelector<HTMLElement>(".k2-status-lead")!;
+    const group = row.querySelector<HTMLElement>(".k2-status-keys")!;
+    const facts = row.querySelector<HTMLElement>(".k2-status-facts");
+    const label = group.querySelector<HTMLElement>(".k2-status-key");
+    return {
+      height: Math.round(edge.height),
+      row: box(row)!,
+      lead: { box: box(lead)!, cut: lead.scrollWidth > lead.clientWidth + 0.5 },
+      group: group.checkVisibility() ? box(group) : null,
+      end: box(row.querySelector(".k2-bar-end > .k2-btn")),
+      keys: [...group.querySelectorAll<HTMLElement>(":scope > .k2-status-key")].map((key) => ({
+        label: [...key.childNodes]
+          .filter((node) => node.nodeType === 3)
+          .map((node) => node.textContent)
+          .join(""),
+        place: place(key, group),
+      })),
+      facts: facts
+        ? [...facts.querySelectorAll<HTMLElement>(".k2-fact")].map((fact) => ({ box: box(fact)!, place: place(fact, facts) }))
+        : [],
+      colour: label ? getComputedStyle(label).color : "",
+    };
+  });
+type Picture = Awaited<ReturnType<typeof read>>;
+
+/**
+ * The server's markup at `width` (the root `root` px wide, else the window's), its picture read before the page comes
+ * alive, then brought to life; `run` gets the live page and the server's picture.
+ */
+const withPage = async <T>(
+  options: { width: number; touch?: boolean; long?: boolean; root?: number },
+  run: (page: Page, sent: Picture) => Promise<T>,
+): Promise<T> => {
+  const touch = options.touch === true;
+  const page = await browser.newPage({ viewport: { width: options.width, height: 800 }, hasTouch: touch });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
   try {
+    const sent = render(options.long === true);
     await page.setContent(
-      `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${sent.script}<style>${css}</style><style>${testCss(options.root)}</style></head><body class="k2-ui"><div id="root">${sent.html}</div></body></html>`,
     );
-    await page.addScriptTag({ content: client });
-    await page.waitForFunction(() => window.__k2Mounted === true);
-    await settled(page);
     // the page sees the pointer it was given
     expect(await page.evaluate(() => matchMedia("(hover: none) and (pointer: coarse)").matches)).toBe(touch);
-    const result = await run(page);
+    // settled: the server's picture before the page comes alive is the subject here
+    const server = await read(page);
+    await page.addScriptTag({ content: `window.__k2ShortcutsLong = ${options.long === true};` });
+    await page.addScriptTag({ content: client });
+    await page.waitForFunction(() => window.__k2Hydrated === true);
+    await settled(page);
+    const result = await run(page, server);
     expect(errors).toEqual([]);
     return result;
   } finally {
     await page.close();
   }
 };
-
-type Box = { left: number; right: number; top: number; bottom: number };
-
-/** The row's height and parts, and each shortcut: in sight and whole inside its group's one line, or not. */
-const read = (page: Page) =>
-  page.evaluate(() => {
-    const row = document.querySelector<HTMLElement>("[data-k2-part='StatusRow']")!;
-    const box = (element: Element | null | undefined): Box | null => {
-      if (!element) return null;
-      const r = element.getBoundingClientRect();
-      return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom) };
-    };
-    const lead = row.querySelector<HTMLElement>(".k2-status-lead")!;
-    const group = row.querySelector<HTMLElement>(".k2-status-keys")!;
-    const strip = group.getBoundingClientRect();
-    const keys = [...group.querySelectorAll<HTMLElement>(":scope > .k2-status-key")].map((key) => {
-      const r = key.getBoundingClientRect();
-      const shown =
-        group.checkVisibility() &&
-        r.width > 0 &&
-        r.left >= strip.left - 0.5 &&
-        r.right <= strip.right + 0.5 &&
-        r.top >= strip.top - 0.5 &&
-        r.bottom <= strip.bottom + 0.5;
-      return {
-        label: [...key.childNodes]
-          .filter((node) => node.nodeType === 3)
-          .map((node) => node.textContent)
-          .join(""),
-        shown,
-      };
-    });
-    const label = group.querySelector<HTMLElement>(".k2-status-key");
-    return {
-      height: Math.round(row.getBoundingClientRect().height),
-      row: box(row)!,
-      lead: { box: box(lead)!, cut: lead.scrollWidth > lead.clientWidth + 0.5 },
-      group: group.checkVisibility() ? box(group) : null,
-      end: box(row.querySelector(".k2-bar-end > .k2-btn")),
-      keys,
-      colour: label ? getComputedStyle(label).color : "",
-    };
-  });
 
 const axe = async (page: Page) => {
   await page.addScriptTag({ content: axeSource });
@@ -107,14 +134,16 @@ const axe = async (page: Page) => {
 };
 
 test("at 1440 the shortcuts stand whole at the end of the statement, before the filter, in a quiet colour", async () => {
-  await withPage(1440, false, async (page) => {
+  await withPage({ width: 1440 }, async (page, sent) => {
     const found = await read(page);
+    // coming alive shows or hides no shortcut and moves nothing
+    expect(found).toEqual(sent);
     expect(found.height).toBe(52);
     expect(found.lead.cut).toBe(false);
     expect(found.keys).toEqual([
-      { label: "Wählen", shown: true },
-      { label: "Auf- und zuklappen", shown: true },
-      { label: "Übernehmen", shown: true },
+      { label: "Wählen", place: "whole" },
+      { label: "Auf- und zuklappen", place: "whole" },
+      { label: "Übernehmen", place: "whole" },
     ]);
     // after the lead, right before the filter: the end of the start
     expect(found.group!.left).toBeGreaterThan(found.lead.box.right);
@@ -144,16 +173,71 @@ test("at 1440 the shortcuts stand whole at the end of the statement, before the 
   });
 });
 
+// A long lead and two figures in a column just 16 px wider than they need without shortcuts (found by measuring, so
+// the case does not hang on a font): the lead and the figures keep the width they have without shortcuts, whole, and
+// the shortcuts take only what is left: each stands whole or goes whole, none is cut.
+test("in a narrow column a long lead and its figures keep their whole width; the shortcuts take only what is left", async () => {
+  await withPage({ width: 1440, root: 1400, long: true }, async (page, sent) => {
+    expect(await read(page)).toEqual(sent);
+    const column = await page.evaluate(() => {
+      const root = document.getElementById("root")!;
+      const keys = document.querySelector<HTMLElement>(".k2-status-keys")!;
+      const lead = document.querySelector<HTMLElement>(".k2-status-lead")!;
+      const strip = document.querySelector<HTMLElement>(".k2-status-facts")!;
+      keys.style.setProperty("display", "none");
+      // the lead whole and every figure whole in its line, at a root this wide
+      const fits = (width: number) => {
+        root.style.width = `${width}px`;
+        const line = strip.getBoundingClientRect();
+        return (
+          lead.scrollWidth <= lead.clientWidth + 0.5 &&
+          [...strip.querySelectorAll(".k2-fact")].every((fact) => {
+            const r = fact.getBoundingClientRect();
+            return r.width > 0 && r.right <= line.right + 0.5 && r.bottom <= line.bottom + 0.5;
+          })
+        );
+      };
+      let low = 200;
+      let high = 1400;
+      while (high - low > 1) {
+        const middle = Math.floor((low + high) / 2);
+        if (fits(middle)) high = middle;
+        else low = middle;
+      }
+      keys.style.removeProperty("display");
+      root.style.width = `${high + 16}px`;
+      return high + 16;
+    });
+    // wide enough for the filter's words, so the case is not a phone's row
+    expect(column).toBeGreaterThan(600);
+    await settled(page);
+    const found = await read(page);
+    await page.evaluate(() => document.querySelector<HTMLElement>(".k2-status-keys")!.style.setProperty("display", "none"));
+    const alone = await read(page);
+    await page.evaluate(() => document.querySelector<HTMLElement>(".k2-status-keys")!.style.removeProperty("display"));
+    // without shortcuts the lead and both figures stand whole: the case this row is about
+    expect(alone.lead.cut).toBe(false);
+    expect(alone.facts.map((fact) => fact.place)).toEqual(["whole", "whole"]);
+    // with them, the lead and the figures stand exactly so
+    expect([found.lead, found.facts]).toEqual([alone.lead, alone.facts]);
+    expect(found.keys.map((key) => key.place)).not.toContain("cut");
+    expect(found.end!.right).toBeLessThanOrEqual(found.row.right);
+    expect((await measureV2Layout(page)).problems).toEqual([]);
+  });
+});
+
 test("at 390 with a mouse the lead keeps its words, the shortcuts take what is left and give way whole, the later first", async () => {
-  await withPage(390, false, async (page) => {
+  await withPage({ width: 390 }, async (page) => {
     const found = await read(page);
     expect(found.height).toBe(52);
     expect(found.lead.cut).toBe(false);
-    // the shortcuts in sight are the first ones, each whole; the later ones gave way whole
-    const seen = found.keys.map((key) => key.shown);
-    expect(seen).toEqual(seen.map((_, index) => index < seen.filter(Boolean).length));
-    expect(seen[0]).toBe(true);
-    expect(seen.at(-1)).toBe(false);
+    // each shortcut stands whole or is gone whole; the ones in sight are the first ones
+    const places = found.keys.map((key) => key.place);
+    expect(places).not.toContain("cut");
+    const seen = places.filter((place) => place === "whole").length;
+    expect(places).toEqual(places.map((_, index) => (index < seen ? "whole" : "gone")));
+    expect(places[0]).toBe("whole");
+    expect(places.at(-1)).toBe("gone");
     // between the lead and the filter, which stays whole in the row
     expect(found.group!.left).toBeGreaterThanOrEqual(found.lead.box.right);
     expect(found.group!.right).toBeLessThanOrEqual(found.end!.left);
@@ -165,9 +249,14 @@ test("at 390 with a mouse the lead keeps its words, the shortcuts take what is l
 
 for (const width of [1440, 390])
   test(`at ${width} a touch screen does not show the shortcuts, and the lead and the filter stand where they stand with a mouse`, async () => {
-    const mouse = await withPage(width, false, read);
-    const touch = await withPage(width, true, read);
+    const mouse = await withPage({ width }, read);
+    const touch = await withPage({ width, touch: true }, async (page, sent) => {
+      const found = await read(page);
+      // from the server's markup on: no shortcut comes or goes as the page comes alive
+      expect(sent.keys).toEqual(found.keys);
+      return found;
+    });
     expect(touch.group).toBeNull();
-    expect(touch.keys.every((key) => !key.shown)).toBe(true);
+    expect(touch.keys.every((key) => key.place === "gone")).toBe(true);
     expect([touch.height, touch.lead, touch.end]).toEqual([mouse.height, mouse.lead, mouse.end]);
   });
