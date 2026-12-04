@@ -1567,8 +1567,8 @@ screens. Compact buttons keep 28 px.
   missing `prev` or `next` a disabled step; ← and → page too, never in a
   field, dialog, menu or arrow-key part, never with a modifier or on a held
   key. The line of a head that scrolled away carries a copy; on the phone
-  only the two symbols stand, in the head (recipe `record-scroll`, state
-  `paged`).
+  only the two symbols stand, in the head or at the way back's end before
+  the deeds (recipe `record-scroll`, state `paged`).
   In a list with its detail, tabs that switch only the detail's views
   belong here, as `RecordHead tabs`, never in the head above the list:
   the list keeps its own head and does not change when the detail's view

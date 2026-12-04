@@ -5,7 +5,8 @@ import { Button, Field, Input, Menu, Pane, RecordHead, Tabs, Text, Workspace } f
 // A delivery opened from a filtered list of 17 (RecordHead pager): "‹ 3 von 17 ›" before its deeds, "3 von 17" leads
 // back to the list. A press on a link is taken in place here (no page loads): `__k2Pages` holds the addresses pressed,
 // and a step to another delivery moves the place; `__k2Place` sets it. A field in the record takes its own arrows.
-// With `__k2HeadScrolls` set before mounting, the head scrolls away (`Pane headScrolls`) over a long record.
+// With `__k2HeadScrolls` set before mounting, the head scrolls away (`Pane headScrolls`) over a long record, under a
+// way back to the list.
 
 declare global {
   interface Window {
@@ -43,6 +44,7 @@ render(
       <Pane
         detail
         headScrolls={scrolls}
+        back={scrolls ? { label: "Einlieferungen", href: "#liste" } : undefined}
         label={`Einlieferung ${index()}`}
         head={
           <RecordHead

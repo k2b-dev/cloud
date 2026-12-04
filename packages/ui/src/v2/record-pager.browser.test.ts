@@ -192,3 +192,34 @@ test("where the head scrolled away, its line carries the pager and the keys reac
     true,
   );
 }, 20_000);
+
+test("390 px, a head that scrolls away: the two symbols stand at the way back's end, before the deeds", async () => {
+  await withPage(
+    390,
+    async (page) => {
+      const found = await page.evaluate(() => {
+        const pager = document.querySelector<HTMLElement>(".k2-ohead-line .k2-pager")!;
+        const steps = [...pager.querySelectorAll<HTMLElement>(".k2-btn")];
+        const back = document.querySelector<HTMLElement>(".k2-pane-back")!;
+        const name = [...back.querySelectorAll<HTMLElement>("*")].reverse().find((part) => part.textContent === "Einlieferungen") ?? back;
+        return {
+          steps: steps.filter((step) => step.checkVisibility() && !step.closest("[inert]")).map((step) => step.getAttribute("aria-label")),
+          at: pager.querySelector<HTMLElement>(".k2-pager-at")!.checkVisibility(),
+          beforeDeeds:
+            pager.parentElement!.firstElementChild === pager &&
+            pager.getBoundingClientRect().right <= pager.nextElementSibling!.getBoundingClientRect().left,
+          // the way back's name ends before the pager
+          clear: name.getBoundingClientRect().right <= pager.getBoundingClientRect().left,
+          // the head's own pager gives way to this one, as its deeds do
+          headPager: document.querySelector<HTMLElement>(".k2-ohead-top .k2-pager")!.checkVisibility(),
+        };
+      });
+      expect(found).toEqual({ steps: ["Vorheriger", "Nächster"], at: false, beforeDeeds: true, clear: true, headPager: false });
+      await page.keyboard.press("ArrowRight");
+      expect(await pages(page)).toEqual(["#el-4"]);
+      await page.locator(".k2-ohead-line").getByRole("link", { name: "Nächster" }).click();
+      expect(await pages(page)).toEqual(["#el-5"]);
+    },
+    true,
+  );
+}, 20_000);
