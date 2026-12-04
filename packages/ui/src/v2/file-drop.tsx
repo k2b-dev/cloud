@@ -291,7 +291,7 @@ export type FileDropTargetProps = {
 type Target = { zone: HTMLElement; active: () => boolean; take: (files: File[], dropped?: DroppedFolders) => void };
 /** The page's targets that are in place, so a drop goes to one of them: the innermost that may take it. */
 const targets = new Set<Target>();
-/** Which target a drop went to, decided once per drop (every target listens to it): none when a FileDrop took it. */
+/** Which target a drop went to, decided once per drop (every target listens to it): none when a FileDrop takes it. */
 const decided = new WeakMap<Event, Target | null>();
 
 /** The place a target covers: its nearest positioned part, where its zone stands; the page without one. */
@@ -303,12 +303,12 @@ const placeOf = (zone: HTMLElement): HTMLElement => {
 const decide = (event: DragEvent): Target | null => {
   const known = decided.get(event);
   if (known !== undefined) return known;
-  // a FileDrop took it at its place, before the page heard it
-  if (event.defaultPrevented) {
+  const into = event.target instanceof Node ? event.target : document.body;
+  // a drop on a FileDrop is its own: it takes it at its place, right after the page heard it
+  if ((into instanceof Element ? into : into.parentElement)?.closest(".k2-file-drop-zone")) {
     decided.set(event, null);
     return null;
   }
-  const into = event.target instanceof Node ? event.target : document.body;
   const able = [...targets].filter((target) => target.active());
   const holding = able.filter((target) => placeOf(target.zone).contains(into));
   const innermost = (holding.length ? holding : able).reduce<Target | null>(
@@ -324,8 +324,9 @@ const decide = (event: DragEvent): Target | null => {
  * the window, its place (the nearest positioned part, a `Pane`) shows a dashed edge in the app's colour over a light
  * tint with `label` in a pill in its middle; a drop anywhere hands the files over. A target that is disabled, inert,
  * in a hidden place or behind a modal dialog (also a native one) takes nothing and shows nothing; of two that may take a drop, the
- * innermost place takes it. A drop that a `FileDrop` took goes to no target. A drag that leaves the window, ends
- * elsewhere, Escape or a hidden page ends the edge.
+ * innermost place takes it, before anything inside it hears the drop (an editor that would read the files as text). A
+ * drop on a `FileDrop` goes to no target. A drag that leaves the window, ends elsewhere, Escape or a hidden page ends
+ * the edge.
  */
 export const FileDropTarget = (incoming: FileDropTargetProps) => {
   const props = safeProps(incoming);
@@ -358,13 +359,15 @@ export const FileDropTarget = (incoming: FileDropTargetProps) => {
     const enter = (event: DragEvent) => {
       if (carriesFiles(event)) setDragging(active());
     };
-    // the drop goes to the innermost place that may take it; a drop a FileDrop took (it prevents the default) to none
+    // the drop goes to the innermost place that may take it, a drop on a FileDrop to none. Heard on its way down, before
+    // anything inside the place: an editor there that reads dropped files as text never sees them.
     const drop = (event: DragEvent) => {
       setDragging(false);
       if (!carriesFiles(event)) return;
       const to = decide(event);
-      // this page takes files: never let the browser open one and leave it
+      if (!to) return;
       event.preventDefault();
+      event.stopPropagation();
       if (to !== entry) return;
       const folders = props.folders;
       // the entries are only there while the drop is handled: taken now, read after
@@ -382,19 +385,22 @@ export const FileDropTarget = (incoming: FileDropTargetProps) => {
         entry.take(read.files, { folders: read.folders, unreadable: read.unreadable });
       });
     };
-    const over = (event: DragEvent) => {
+    // a file dragged over the page or dropped where no target takes it: never let the browser open it and leave
+    const guard = (event: DragEvent) => {
       if (carriesFiles(event)) event.preventDefault();
     };
     document.addEventListener("dragenter", enter);
-    document.addEventListener("dragover", over);
-    document.addEventListener("drop", drop);
+    document.addEventListener("dragover", guard);
+    document.addEventListener("drop", drop, true);
+    document.addEventListener("drop", guard);
     const ends = watchDragEnd(() => setDragging(false));
     onCleanup(() => {
       alive = false;
       targets.delete(entry);
       document.removeEventListener("dragenter", enter);
-      document.removeEventListener("dragover", over);
-      document.removeEventListener("drop", drop);
+      document.removeEventListener("dragover", guard);
+      document.removeEventListener("drop", drop, true);
+      document.removeEventListener("drop", guard);
       ends();
     });
   });

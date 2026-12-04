@@ -226,6 +226,12 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   side`, `width={{ min: 280, default: 320 }}`). It stands in two columns
   from 720 px of the detail (a window of ~1680 px beside a list of 640 px)
   and in reading order below that.
+- `wideOnly`: a task for a wide screen only, such as setting up a table,
+  which is done on a computer: on the phone the column shows this one
+  sentence (an `Empty` with a screen's sign) in place of its content, under
+  its head and its way back. Server and phone draw the same; the stylesheet
+  chooses, so nothing moves when the page comes alive. The deed that opens
+  such a task takes `Button wideOnly`.
 - `center`: the content stands in the middle of the column, across at its
   own measure (at most four cards of 240 px with their gaps) and in the
   middle of the height where it fits; taller content starts at the top and
@@ -1038,7 +1044,8 @@ screens. Compact buttons keep 28 px.
   `true` is on, its symbol and words in the one colour of pressed, `false`
   is off; not for links or the primary action), `type`, `keep`
   (deprecated: head actions stay on the phone by default), `floats` (the head's twin of `Workspace primary`:
-  it leaves the head on the phone, where the floating button stands for it), `title` (a hint under the pointer, for a button
+  it leaves the head on the phone, where the floating button stands for it), `wideOnly` (a deed for a wide screen
+  only, such as opening a table's settings: on the phone the button is not there, by the stylesheet alone), `title` (a hint under the pointer, for a button
   whose words give way to its symbol in a narrow place). Without children
   it needs `label`. With children, `label` is its name only where the
   words alone do not say enough, and it begins with the words.
@@ -1156,8 +1163,10 @@ screens. Compact buttons keep 28 px.
   (`label`, `onFiles`, `onReject`, `accept`, `disabled`, `folders`), such as a note
   that inserts them at the caret; only while files are dragged over the
   window its place (the nearest positioned part) shows a dashed edge with
-  `label` in a pill. A drop a `FileDrop` took goes to no target; of two
-  targets the innermost that may take it does; one that is disabled, inert
+  `label` in a pill. A drop on a `FileDrop` goes to no target; of two
+  targets the innermost that may take it does, before anything inside its
+  place hears the drop (an editor such as CodeMirror never reads the files
+  as text); one that is disabled, inert
   or behind a modal dialog takes nothing. Escape, a drag that ends
   elsewhere or leaves the window, and a hidden page end the edge. With
   `folders: { maxEntries, onTooMany? }` it takes whole folders: their files

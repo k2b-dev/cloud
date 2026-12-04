@@ -8089,7 +8089,7 @@
 }
 /* Notice deeds (approved Notebooks proposal A of 03.12.): up to four deeds on a line of their own under the words, on
    their edge, of one size (a small framed first, quiet text after it on its baseline), wrapping two to a line on a
-   phone; the band then has as much room above and below as at its side, and room before what follows. */
+   phone, side by side; the band then has as much room above and below as at its side, and room before what follows. */
 .k2-ui .k2-notice[data-deeds] {
   padding-block: var(--k2-edge);
   margin-bottom: 16px;
@@ -8135,11 +8135,12 @@
 .k2-ui .k2-notice[data-bare] > .k2-notice-deeds {
   grid-column: 1 / -1;
 }
-/* on a phone two to a line, in two columns, whatever the length of their names */
+/* on a phone two to a line, in two columns as wide as their deeds: the second stands one gap beside the first, as on
+   a wide screen, and two long names share the line, each as much as it needs */
 @media not all and (min-width: 768px) {
   .k2-ui .k2-notice > .k2-notice-deeds {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, max-content));
     justify-items: start;
     /* a deed of two lines makes its line taller; the deed beside it keeps its own height */
     align-items: start;
@@ -8550,6 +8551,29 @@
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
+  }
+}
+
+/* A task for a wide screen only (`Pane wideOnly`, `Button wideOnly`), such as setting up a table: on the phone the column
+   shows one sentence in place of its content, under its head, and such a deed is not there. Server and phone draw the
+   same; only this stylesheet chooses, so nothing moves when the page comes alive. */
+/* the sentence stands beside the column, so the column keeps its own order (its last part, a centred start) */
+.k2-ui .k2-pane > .k2-wide-note {
+  display: none;
+}
+@media not all and (min-width: 768px) {
+  /* the whole column gives way, its loose words too */
+  .k2-ui .k2-pane[data-wide-only] > .k2-scroll {
+    display: none;
+  }
+  .k2-ui .k2-pane[data-wide-only] > .k2-wide-note {
+    display: block;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .k2-ui .k2-btn[data-wide-only] {
+    display: none;
   }
 }
 
@@ -11142,6 +11166,16 @@
   }
   .k2-ui .k2-ws-main:has(> .k2-split > .k2-pane[data-detail]) > [data-slot="top"] {
     display: none;
+  }
+  /* ... and while a detail is the page, its own column scrolls again, as without a top: its way back stays, and its
+     head scrolls away with that column (`Pane headScrolls` watches it) */
+  .k2-ui .k2-ws-main:has(> .k2-slot:where([data-slot="top"])):has(> .k2-split > .k2-pane[data-detail]) {
+    overflow: hidden;
+  }
+  .k2-ui .k2-ws-main:has(> .k2-slot:where([data-slot="top"])):has(> .k2-split > .k2-pane[data-detail]) > .k2-split {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden auto;
   }
   .k2-ui .k2-split > .k2-seam {
     width: auto;
