@@ -1561,6 +1561,14 @@ screens. Compact buttons keep 28 px.
   the phone; `RecordNote`) and
   `tabs` (a `Tabs`, or a `Bar` of tabs and an end) as the head's last line
   on its bottom edge. Put no strip of figures under it.
+  `pager: { index, total, list, prev?, next? }` (`RecordPager`; each target
+  `{ href, onNavigate? }`) pages through the list the record was opened
+  from: "‹ 3 von 17 ›" before the deeds, "3 von 17" a link to the list, a
+  missing `prev` or `next` a disabled step; ← and → page too, never in a
+  field, dialog, menu or arrow-key part, never with a modifier or on a held
+  key. The line of a head that scrolled away carries a copy; on the phone
+  only the two symbols stand, in the head (recipe `record-scroll`, state
+  `paged`).
   In a list with its detail, tabs that switch only the detail's views
   belong here, as `RecordHead tabs`, never in the head above the list:
   the list keeps its own head and does not change when the detail's view

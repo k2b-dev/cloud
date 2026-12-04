@@ -8428,6 +8428,56 @@
   flex: none;
   margin-left: auto;
 }
+/* A record's pager (RecordHead pager): "‹ 3 von 17 ›" before the deeds, quiet ghost steps around the place, which
+   leads back to the list. The place of "3" is as wide as the largest place (`--k2-digits`), so paging moves nothing;
+   a first or last record keeps its step there, disabled. The line of a head that scrolled away carries a copy. On the
+   phone only the two symbols stand, and only in the head. */
+.k2-ui .k2-pager {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+.k2-ui .k2-pager:not(:last-child) {
+  margin-inline-end: 6px;
+}
+.k2-ui .k2-pager-step {
+  display: contents;
+}
+.k2-ui .k2-pager-at {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25em;
+  min-height: var(--k2-h-control-small);
+  padding-inline: 4px;
+  border-radius: var(--k2-r-control);
+  font: var(--k2-t-row);
+  font-variant-numeric: tabular-nums;
+  color: var(--k2-subtle);
+  white-space: nowrap;
+  text-decoration: none;
+}
+.k2-ui .k2-pager-at:hover {
+  color: var(--k2-text);
+  text-decoration: underline;
+}
+.k2-ui .k2-pager-at:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+}
+.k2-ui .k2-pager-index {
+  display: inline-block;
+  min-width: calc(var(--k2-digits, 0) * 1ch);
+  text-align: end;
+}
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-pager-at {
+    display: none;
+  }
+  /* the way back of a head that scrolled away keeps its room for the deeds: the pager scrolls away with the head */
+  .k2-ui .k2-ohead-line .k2-pager {
+    display: none;
+  }
+}
 /* Where the deeds do not fit beside the whole name, they fold into "…", the last first, as a bar's do (bar-fold.ts),
    in the head and in its line; only then does the name shorten. While measured, the name stands at its whole width
    (without its quiet line, which gives way by itself) and every deed at its own. */

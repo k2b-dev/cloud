@@ -1,0 +1,90 @@
+import { createSignal, For } from "solid-js";
+import { render } from "solid-js/web";
+import { Button, Field, Input, Menu, Pane, RecordHead, Tabs, Text, Workspace } from "../src/v2";
+
+// A delivery opened from a filtered list of 17 (RecordHead pager): "‹ 3 von 17 ›" before its deeds, "3 von 17" leads
+// back to the list. A press on a link is taken in place here (no page loads): `__k2Pages` holds the addresses pressed,
+// and a step to another delivery moves the place; `__k2Place` sets it. A field in the record takes its own arrows.
+// With `__k2HeadScrolls` set before mounting, the head scrolls away (`Pane headScrolls`) over a long record.
+
+declare global {
+  interface Window {
+    __k2Mounted?: boolean;
+    __k2HeadScrolls?: boolean;
+    __k2Pages?: string[];
+    __k2Place?: (index: number) => void;
+  }
+}
+
+const total = 17;
+const [index, setIndex] = createSignal(3);
+window.__k2Pages = [];
+window.__k2Place = setIndex;
+document.addEventListener(
+  "click",
+  (event) => {
+    const link = (event.target as Element).closest("a[href]");
+    if (!link) return;
+    event.preventDefault();
+    const href = link.getAttribute("href")!;
+    window.__k2Pages!.push(href);
+    const to = /^#el-(\d+)$/.exec(href);
+    if (to) setIndex(Number(to[1]));
+  },
+  true,
+);
+
+const scrolls = window.__k2HeadScrolls === true;
+const root = document.getElementById("root");
+if (!root) throw new Error("record-pager: #root is missing");
+render(
+  () => (
+    <Workspace>
+      <Pane
+        detail
+        headScrolls={scrolls}
+        label={`Einlieferung ${index()}`}
+        head={
+          <RecordHead
+            mark={{ icon: "package", color: "#0e7490" }}
+            name={`Einlieferung EL-2611-000${String(index()).padStart(2, "0")}`}
+            meta="Erika Brandl · Kundin 10482"
+            facts={[{ label: "Stand", value: "Teilweise im Verkauf" }]}
+            pager={{
+              index: index(),
+              total,
+              list: { href: "#liste" },
+              prev: index() > 1 ? { href: `#el-${index() - 1}` } : undefined,
+              next: index() < total ? { href: `#el-${index() + 1}` } : undefined,
+            }}
+            actions={
+              <>
+                <Button icon="printer">Laufzettel</Button>
+                <Menu label="Weitere Aktionen" items={[{ label: "Stornieren", icon: "x" }]} />
+              </>
+            }
+            tabs={
+              <Tabs
+                label="Bereiche"
+                items={[
+                  { label: "Übersicht", current: true },
+                  { label: "Artikel", count: 34 },
+                ]}
+              />
+            }
+          />
+        }
+      >
+        <Field name="note" label="Notiz">
+          <Input value="Kante prüfen" />
+        </Field>
+        <Text>Zwei Listen sind fertig, eine ist offen.</Text>
+        <For each={scrolls ? Array.from({ length: 60 }, (_, line) => line + 1) : []}>
+          {(line) => <Text>Artikel {line}: aufgenommen, ausgezeichnet, im Verkauf.</Text>}
+        </For>
+      </Pane>
+    </Workspace>
+  ),
+  root,
+);
+window.__k2Mounted = true;
