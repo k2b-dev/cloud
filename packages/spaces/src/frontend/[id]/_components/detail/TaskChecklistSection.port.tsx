@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import { Bar, Button, Check, Field, Input, Popover, useToast } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, Show } from "solid-js";
@@ -131,7 +132,7 @@ export default function TaskChecklistSection(props: Props) {
                             disabled={busy()}
                             onInput={(value) => setDraft((current) => ({ ...current, [entry.id]: value }))}
                             onKeyDown={(event) => {
-                              if (event.key === "Enter" && !event.isComposing) commitLabel(entry, draft()[entry.id] ?? entry.label);
+                              if (event.key === "Enter" && !isComposingKey(event)) commitLabel(entry, draft()[entry.id] ?? entry.label);
                             }}
                           />
                         </Field>
@@ -166,7 +167,7 @@ export default function TaskChecklistSection(props: Props) {
               disabled={createEntry.loading()}
               onInput={setNewLabel}
               onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.isComposing) add(newLabel());
+                if (event.key === "Enter" && !isComposingKey(event)) add(newLabel());
               }}
             />
           </div>

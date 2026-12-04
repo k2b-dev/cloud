@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import {
   batch,
   children,
@@ -1934,7 +1935,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
 
   const onAddSearchKeyDown = (event: KeyboardEvent) => {
     // Nothing chooses while an input method composes, as in the field.
-    if (event.isComposing || event.keyCode === 229 || addComposing) return;
+    if (isComposingKey(event) || addComposing) return;
     if (event.key === "Escape" && openingRun) {
       event.preventDefault();
       openingRun.controller.abort();
@@ -1952,7 +1953,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
 
   const onKeyDown = (event: KeyboardEvent) => {
     // WebKit ends the composition before the keydown of the Enter that confirms it; that keydown keeps keyCode 229.
-    if (event.isComposing || event.keyCode === 229 || composing()) return;
+    if (isComposingKey(event) || composing()) return;
     // Escape cancels a running `open` row, also once its list is gone because the draft moved to a new chat.
     if (event.key === "Escape" && openingRun) {
       event.preventDefault();
@@ -2017,7 +2018,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
       return;
     }
     const send = props.sendKey === "mod-enter" ? event.ctrlKey || event.metaKey : !event.shiftKey;
-    if (send && !event.isComposing) {
+    if (send && !isComposingKey(event)) {
       event.preventDefault();
       void submit();
     }

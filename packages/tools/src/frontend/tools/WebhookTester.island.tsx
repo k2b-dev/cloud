@@ -1,4 +1,5 @@
 import { listenPopState } from "@k2b/ssr/nav";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
@@ -111,7 +112,7 @@ const SearchInput = (props: { t: WebhookMessages; value: string; onSearch: (text
     placeholder={props.t.searchPlaceholder}
     value={props.value}
     onKeyDown={(event) => {
-      if (event.isComposing) return;
+      if (isComposingKey(event)) return;
       const input = event.currentTarget as HTMLInputElement;
       if (event.key === "Enter") props.onSearch(input.value);
       if (event.key === "Escape" && input.value) {
@@ -556,7 +557,7 @@ function Received(props: { data: WebhookTesterData }) {
               setNameError(undefined);
             }}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.isComposing) void submitCreate();
+              if (event.key === "Enter" && !isComposingKey(event)) void submitCreate();
             }}
           />
         </Field>

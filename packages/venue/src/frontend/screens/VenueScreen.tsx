@@ -1,7 +1,7 @@
 import V2WorkspaceNavigation from "@k2b/cloud/ssr/V2WorkspaceNavigation";
 import { documentNavigate, listenPopState, navigate, navigateTo } from "@k2b/ssr/nav";
 import { dates } from "@k2b/stdlib";
-import { cookies } from "@k2b/stdlib/browser";
+import { cookies, isComposingKey } from "@k2b/stdlib/browser";
 import { query } from "@k2b/stdlib/solid";
 import { Calendar, type CalendarEvent, Chart, useLocale } from "@k2b/ui";
 import {
@@ -625,7 +625,7 @@ function FeedbackSearch(props: VenueWorkspaceProps) {
       value={text()}
       onInput={setText}
       onKeyDown={(event) => {
-        if (event.key !== "Enter" || event.isComposing || isServer) return;
+        if (event.key !== "Enter" || isComposingKey(event) || isServer) return;
         const { query, state } = feedbackList(props, locale());
         navigateTo(feedbackHref(props.dashboard.venue.id, query, { ...state, search: text().trim() || undefined }));
       }}

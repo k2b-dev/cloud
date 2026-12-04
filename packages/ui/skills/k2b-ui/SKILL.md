@@ -146,7 +146,7 @@ place: [primitives](references/primitives.md).
 | the way of a thing (arrived → … → paid) | `Steps` | `record-groups.tsx` |
 | the newest few on a first page | `Digest` | `record.tsx` |
 | labels with values | `Facts` (`inline` for one line) | `record.tsx` |
-| something wrong, waiting, a person's note, an AI summary | `Notice` with `tone` (`bad`, `warn`, `note`, `ai`) | `list-detail.tsx` |
+| something wrong, waiting, a person's note, an internal note, an AI summary | `Notice` with `tone` (`bad`, `warn`, `note`, `neutral`, `ai`) | `list-detail.tsx` |
 | one statement that stands out in a column (not a message) | `Band tone` with `Text` | – |
 | something that needs this person | `Row yours` or `Chip yours` | `record-groups.tsx` |
 | a form | `Field` / `Field.Row` with `Input`, `Select`, `DateInput`, `TimeInput`, `DateTimeInput`, `Check`, `Choice` | `form.tsx` |
