@@ -56,6 +56,15 @@ describe("tableQuery", () => {
     expect(tableQuery("b", shown, "de").parse(new URLSearchParams("group=sorte")).state.group).toBe("sorte");
   });
 
+  test("a page without a search field takes no search from the address", () => {
+    const searching = viewTable({ ...table, rules: { search: ["sorte"] } }, [table], 1, true);
+    const address = new URLSearchParams("q=Mantel");
+    expect(tableQuery("b", searching, "de").parse(address).state.search).toBe("Mantel");
+    const hidden = tableQuery("b", searching, "de", {}, { search: false }).parse(address).state;
+    expect(hidden.search).toBeFalsy();
+    expect(pageQueryOf(searching, hidden).search).toBeUndefined();
+  });
+
   test("a field named like a page parameter is no filter, and the address's kind of view stays the page's", () => {
     const parsed = tableQuery("b", shown, "de").parse(new URLSearchParams("art=kacheln&group=art"));
     expect([parsed.state.filters, parsed.state.group, parsed.issues]).toEqual([{}, "art", []]);

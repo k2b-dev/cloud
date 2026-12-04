@@ -9,6 +9,7 @@ import * as files from "../skills/k2b-ui/recipes/files";
 import * as filteredTable from "../skills/k2b-ui/recipes/filtered-table";
 import * as form from "../skills/k2b-ui/recipes/form";
 import * as formDetail from "../skills/k2b-ui/recipes/form-detail";
+import * as formHeadAction from "../skills/k2b-ui/recipes/form-head-action";
 import * as frame from "../skills/k2b-ui/recipes/frame";
 import * as home from "../skills/k2b-ui/recipes/home";
 import * as illustratedStates from "../skills/k2b-ui/recipes/illustrated-states";
@@ -43,6 +44,7 @@ const recipes: Record<string, Recipe> = {
   "files.tsx": files,
   "filtered-table.tsx": filteredTable,
   "form-detail.tsx": formDetail,
+  "form-head-action.tsx": formHeadAction,
   "form.tsx": form,
   "frame.tsx": frame,
   "home.tsx": home,

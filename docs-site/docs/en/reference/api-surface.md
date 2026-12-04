@@ -56,7 +56,7 @@ and such changes are not treated as breaking until then.
 | `@k2b/stdlib` | Supported, portable | Headless utilities, including [exact quantities and money](/en/docs/data/exact-numbers) with `decimal` and `money` |
 | `@k2b/stdlib/solid` | Supported, SolidJS | Owner-local queries, mutations, and browser interaction primitives |
 | `@k2b/stdlib/finance` | Supported, portable; optional peers | DATEV booking batches, master data and account labels, DATEV XML, SEPA, CAMT and E-Invoices; [standalone finance contract](https://github.com/k2b-dev/cloud/blob/main/packages/stdlib/docs/finance.md#write-and-read-datev-master-data) |
-| `@k2b/cloud/ssr` | Supported, server-only | Authenticated, anonymous, minimal, panel, and admin layouts; runtime context; request path; URL filters; `hintOpen` and `markHintSeen` for [one-time hints](/en/docs/frontend/ssr-pages-and-routing#one-time-hints-for-moved-paths) |
+| `@k2b/cloud/ssr` | Supported, server-only | Authenticated, anonymous, minimal, panel, and admin layouts; runtime context; request path; URL filters; `hintOpen` and `markHintSeen` for [one-time hints](/en/docs/frontend/ssr-pages-and-routing#one-time-hints-for-moved-paths); `loadCodeOwnerPages` for [a resource's Code pages](/en/docs/platform/code-page#list-a-resources-code-pages) |
 | `@k2b/cloud/workflows` | Supported | Workflow definitions and authoring contracts |
 | `@k2b/cloud/ai` | Supported, server-only | AI APIs named by the AI guides |
 | `@k2b/cloud/code/events` | Preview, browser-safe | Catch-up and fake-only preview schemas for [Mail Code controls](/en/docs/platform/mail-code-automations#integrate-these-controls) |
@@ -297,6 +297,8 @@ The contracts barrel exports `CodeCheckedVersionManifestSchema`,
 `CodeCheckedVersionManifest`, `CodeAutomationTitleSchema`, `CodeVersionPermissionSchema`, `CODE_POLICY_ROWS`,
 `CodePolicyRowSchema` and `CodePolicyManifestSchema` for the checker and Core's
 version lifecycle. See [Code versions and approval](/en/docs/platform/code-versions).
+`codeOwnerPages`, `CodeOwnerPages` and `CODE_LIST_MAX_ITEMS` describe the bounded
+[owner-page navigation read](/en/docs/platform/code-page#list-a-resources-code-pages).
 The contracts barrel also exports `CodeVersionReadModelSchema`,
 `CodeRunReadModelSchema`, `CodeActivityReadModelSchema`, their inferred types and
 `codeReadModelContracts`. Core provides `loadCodeSourceTab`, `codeSourceTabContract`, `CodeSourceTab`, `loadCodeVersionReadModel`,

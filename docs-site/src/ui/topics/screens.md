@@ -70,6 +70,10 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 
 <Example recipe="form" height="640" default="Conflict" />
 
+## Form whose main action stands in the head
+
+<Example recipe="form-head-action" height="640" />
+
 ## Form beside a list
 
 <Example recipe="form-detail" height="640" default="Filled" />

@@ -135,3 +135,13 @@ test("a toggled outer foot leaves the inner form's mark as the app wrote it", ()
   setOuter(false);
   expect(read()).toEqual([{ label: "Speichern", fixed: "" }]);
 });
+
+// A foot for the phone only (`Pane footPhoneOnly`) carries its own sign in the server's markup, which the stylesheet reads
+// to leave it out on a wide screen, and may be the marked one as any foot: the first picture on the phone is the fixed foot.
+test("the server marks a foot for the phone only, which may stand fixed like any foot", () => {
+  const phoneOnly = () => pane({ label: "Artikel bearbeiten", foot: foot("Speichern"), footPhoneOnly: true, footFixed: true });
+  expect(renderToString(phoneOnly)).toMatch(/data-slot="foot"[^>]*data-phone-only=""/);
+  expect(feet(phoneOnly)).toEqual([{ label: "Speichern", fixed: "" }]);
+  // without it the foot has no such sign
+  expect(renderToString(() => pane({ label: "Neuer Lieferant", foot: foot("Speichern") }))).not.toContain("data-phone-only");
+});

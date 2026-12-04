@@ -37,6 +37,7 @@ import { linkOr } from "./link";
 import { Avatar, custom, Dot, Icon, Mark, type MarkProps } from "./marks";
 import { noMemo } from "./no-memo";
 import { carry } from "./row-drag";
+import { keepRowFocus, useRowFocusLeft } from "./row-focus";
 import { safeProps } from "./safe-props";
 import { Empty, type EmptyProps, Loading, LoadingStatus, PlaceholderRows, PlaceholderValue } from "./states";
 import type { TypeRole } from "./tokens";
@@ -485,9 +486,14 @@ export const List = (props: ListProps) => {
     else if (props.keys?.onAction) props.keys.onAction(step.open);
     else row.querySelector<HTMLElement>(":scope > .k2-row-open")?.click();
   };
+  const left = useRowFocusLeft();
   onMount(() => {
     if (!list) return;
     keepPlace(list);
+    // a table's phone rows are the table's to hand on: it knows its data and its empty state
+    const element = list;
+    if (!element.closest(".k2-table-phone"))
+      onCleanup(keepRowFocus(element, { rows: () => element.querySelectorAll<HTMLElement>(":scope > .k2-row"), left }));
     if (!walks) return;
     // The tab stop's row went (and the focus was elsewhere): the first chosen row, else the first row, takes its place,
     // so the Tab key still enters the list.
@@ -666,13 +672,20 @@ export const RowOpen = (props: {
     <Show
       when={props.href !== undefined}
       fallback={
-        <button type="button" class="k2-row-open" tabindex={props.rowFocus ? -1 : undefined} onClick={() => props.onOpen?.()}>
+        <button
+          type="button"
+          class="k2-row-open"
+          data-k2-slot="open"
+          tabindex={props.rowFocus ? -1 : undefined}
+          onClick={() => props.onOpen?.()}
+        >
           {props.children}
         </button>
       }
     >
       <Link
         class="k2-row-open"
+        data-k2-slot="open"
         href={props.href ?? ""}
         tabindex={props.rowFocus ? -1 : undefined}
         onNavigate={props.onNavigate}
@@ -888,6 +901,7 @@ export const Row = (incoming: RowProps) => {
               type="button"
               class="k2-row-open"
               tabindex={value() !== undefined ? -1 : undefined}
+              data-k2-slot="open"
               aria-labelledby={title}
               aria-describedby={whyNot()}
               draggable={props.drag ? false : undefined}
@@ -899,6 +913,7 @@ export const Row = (incoming: RowProps) => {
               inside this one. */}
           <Link
             class="k2-row-open"
+            data-k2-slot="open"
             draggable={props.drag ? false : undefined}
             tabindex={value() !== undefined ? -1 : undefined}
             href={props.href ?? ""}
@@ -912,6 +927,8 @@ export const Row = (incoming: RowProps) => {
       {/* biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: the click only notes Shift for the box inside, whose own keys arrive here as a click too */}
       <span
         class="k2-row-lead"
+        // the row's selection box stands here; row-focus.ts hands the focus on by this place (a tick names its own)
+        data-k2-slot="select"
         data-color={props.icon && props.iconColor ? "" : undefined}
         style={props.icon ? custom({ "--k2-c": props.iconColor }) : undefined}
         onClick={(event) => {
@@ -957,7 +974,7 @@ export const Row = (incoming: RowProps) => {
           {(tick) => (
             // the native box lies over the round face: Space, forms and assistive technology work as usual; the face
             // keeps its check, so ticking it off only fills it
-            <span class="k2-tick">
+            <span class="k2-tick" data-k2-slot="tick">
               <input
                 class="k2-mark-input"
                 type="checkbox"
@@ -1348,6 +1365,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     onCleanup(() => observer.disconnect());
   };
   const t = useTreeMessages();
+  const left = useRowFocusLeft();
   const said = useBehaviorMessages();
   const grid = () => selection() !== undefined || props.sticky === true;
   // A touch on the head gives its column grips a target of a fingertip until a touch or a click lands elsewhere; a tap
@@ -2104,9 +2122,72 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     </tr>
   );
 
+  // A row's focus goes to its neighbour when the row goes, on the desktop and on the phone. Watched from the element
+  // the table stands in, which outlives the table when it turns into its empty state; that state then takes the focus.
+  let frame: HTMLDivElement | undefined;
+  let emptied: HTMLElement | undefined;
+  type RowMark = { phone: boolean; order: TableItem<T>[]; index: number };
+  onMount(() => {
+    const scope = (frame ?? emptied)?.parentElement;
+    if (!scope) return;
+    // a row is its key, or without `rowKey` its object: a place would name another row once one before it went
+    const keyOf = (item: TableItem<T> | undefined): unknown =>
+      item && "row" in item ? (props.rowKey ? key(item.row, item.index) : item.row) : undefined;
+    onCleanup(
+      keepRowFocus<RowMark>(scope, {
+        rows: () => [
+          ...(body?.querySelectorAll<HTMLElement>(":scope > tr:not(.k2-virtual-gap, [data-loading], [data-more], [data-group])") ?? []),
+          ...(phoneBody?.querySelectorAll<HTMLElement>(":scope > .k2-list > :is(.k2-row, .k2-virtual-item)") ?? []),
+        ],
+        left,
+        home: (parent) => (emptied?.isConnected ? emptied : parent?.closest<HTMLElement>("table, .k2-list")),
+        // a windowed table keeps its focused row however far it scrolled: the neighbour comes from the data
+        data: {
+          mark: (row) => {
+            if (!virtualized()) return undefined;
+            const phone = row.classList.contains("k2-virtual-item");
+            const index = Number(row.dataset.virtualIndex);
+            return Number.isInteger(index) ? { phone, order: phone ? phoneItems() : items(), index } : undefined;
+          },
+          neighbour: ({ phone, order, index }) => {
+            const current = phone ? phoneItems() : items();
+            const now = new Map<unknown, number>();
+            current.forEach((item, at) => {
+              const each = keyOf(item);
+              if (each !== undefined) now.set(each, at);
+            });
+            // the data holds no row: the table says so
+            if (now.size === 0) return null;
+            const find = (from: number, step: 1 | -1) => {
+              for (let place = from; place >= 0 && place < order.length; place += step) {
+                const each = keyOf(order[place]);
+                const found = each === undefined ? undefined : now.get(each);
+                if (found !== undefined) return found;
+              }
+            };
+            // No row of before is left: the data came again as new objects (a refresh of a table without `rowKey`).
+            // The row at the same place takes the focus, and nothing is said, since rows remain.
+            const near = (from: number, step: 1 | -1) => {
+              for (let place = from; place >= 0 && place < current.length; place += step) {
+                const item = current[place];
+                if (item && "row" in item) return place;
+              }
+            };
+            const same = Math.min(index, current.length - 1);
+            const next = find(index + 1, 1) ?? find(index - 1, -1) ?? near(same, 1) ?? near(same, -1);
+            if (next === undefined) return null;
+            (phone ? phoneWindow : windowed).scrollToIndex(next);
+            return (phone ? phoneBody : body)?.querySelector<HTMLElement>(`[data-virtual-index="${next}"]`) ?? undefined;
+          },
+        },
+      }),
+    );
+  });
+
   const table = () => (
     <>
       <div
+        ref={frame}
         class="k2-table-scroll"
         data-k2-part="Table"
         data-k2-owner={props.color ? "" : undefined}
@@ -2367,7 +2448,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                               style={inTree ? custom({ "--k2-tree-level": String(at()?.level ?? 1) }) : undefined}
                             >
                               <Show when={selection()}>
-                                <td data-select="" data-sticky={props.sticky ? "" : undefined}>
+                                <td data-select="" data-k2-slot="select" data-sticky={props.sticky ? "" : undefined}>
                                   <MarkCheck
                                     label={selectLabel() ?? ""}
                                     checked={selected(current(), item.index)}
@@ -2639,7 +2720,11 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   };
   return (
     <Show when={empty()} fallback={table()}>
-      {(state) => <Empty {...state()} {...clearing(state())} />}
+      {(state) => {
+        const node = <Empty {...state()} {...clearing(state())} />;
+        if (!isServer && node instanceof HTMLElement) emptied = node;
+        return node;
+      }}
     </Show>
   );
 };

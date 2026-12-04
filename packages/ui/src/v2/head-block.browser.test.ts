@@ -456,3 +456,58 @@ describe("a row of one line keeps its height beside its deed", () => {
     });
   });
 });
+
+// Filters that are set take a row of their own under the head on every width (Valentin 28.11.); only a toolbar of state
+// joins the head's one row from 1080 px of pane. The head's tabs and end stay where the quiet head ("+ Filter" in its
+// row) has them, so setting the first filter or removing the last moves nothing in the head, only the list.
+describe("filters that are set keep a row of their own", () => {
+  const tabs = '.k2-pane > [data-slot="head"] .k2-tabs';
+  const block = '.k2-pane > [data-slot="head"]';
+  /** The place of the head's main action, found by its words. */
+  const primary = (page: Page) =>
+    page.evaluate(() => {
+      const button = [...document.querySelectorAll<HTMLElement>('.k2-pane > [data-slot="head"] .k2-bar-end .k2-btn')].find((element) =>
+        element.textContent?.includes("Ersatzteil"),
+      );
+      const box = button?.getBoundingClientRect();
+      return box ? { x: Math.round(box.x), y: Math.round(box.y) } : null;
+    });
+  /** Statements of the filters cut by the head block or by their own bar, which a row too low would do. */
+  const cut = (page: Page) =>
+    page.evaluate(() => {
+      const head = document.querySelector('.k2-pane > [data-slot="head"] > .k2-bar')!.getBoundingClientRect();
+      const bar = document.querySelector<HTMLElement>('.k2-pane > [data-slot="head"] .k2-fbar')!;
+      const own = bar.getBoundingClientRect();
+      const statements = [...bar.querySelectorAll<HTMLElement>(".k2-stmt")].map((statement) => statement.getBoundingClientRect());
+      return {
+        statements: statements.length,
+        cut: statements.filter((box) => box.top < Math.max(head.top, own.top) - 0.5 || box.bottom > Math.min(head.bottom, own.bottom) + 0.5)
+          .length,
+        overflow: bar.scrollHeight > bar.clientHeight + 1,
+      };
+    });
+
+  for (const live of [false, true])
+    for (const width of [1024, 1117, 1191, 1440, 1920])
+      test(`at ${width}px the set filters stand under the head, whole, and the head stays (${live ? "hydrated" : "server"})`, async () => {
+        let quiet: { tabs: Box | null; primary: { x: number; y: number } | null } | undefined;
+        await withPage(width, "filtersQuiet", live, async (page) => {
+          quiet = { tabs: await boxOf(page, tabs), primary: await primary(page) };
+          // nothing set: "+ Filter" stands in the head's own row
+          expect(await page.locator(block).getAttribute("data-block")).toBe("line");
+          expect(await linesOf(page)).toBe(1);
+        });
+        await withPage(width, "filtersSet", live, async (page) => {
+          expect(await page.locator(block).getAttribute("data-block")).toBe("");
+          const statement = await boxOf(page, '.k2-pane > [data-slot="head"] .k2-stmt');
+          // the filters' row lies under the head's row, never beside it
+          expect(middle(statement) - middle(await boxOf(page, tabs))).toBeGreaterThan(30);
+          expect(await cut(page)).toEqual({ statements: 2, cut: 0, overflow: false });
+          expect(await linesOf(page)).toBe(1);
+          // the head's tabs and its main action stand where they stood without a filter
+          expect(await boxOf(page, tabs)).toEqual(quiet!.tabs);
+          expect(await primary(page)).toEqual(quiet!.primary);
+          expect((await measureV2Layout(page, { root: "#root" })).problems).toEqual([]);
+        });
+      });
+});

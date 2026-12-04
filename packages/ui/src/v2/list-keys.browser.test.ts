@@ -341,6 +341,18 @@ test("a checklist: a press adds or removes a row, the arrows only move the focus
   });
 });
 
+test("when the focused row goes, the focus goes to the next row (keepRowFocus), which is then the only stop", async () => {
+  await withPage(async (page) => {
+    await row(page, "Farben", "blau").focus();
+    await page.evaluate(() => window.__listKeys.removeColour("blau"));
+    await settled(page);
+    expect(await focused(page)).toEqual({ list: "Farben", value: "gelb" });
+    expect((await rowsOf(page, "Farben")).filter((each) => each.tabindex === "0").map((each) => each.value)).toEqual(["gelb"]);
+    await page.keyboard.press("ArrowUp");
+    expect(await focused(page)).toEqual({ list: "Farben", value: "gruen" });
+  });
+});
+
 test("when the tab stop's row goes, another row of the list takes the stop", async () => {
   await withPage(async (page) => {
     await row(page, "Kategorien", "holz").focus();
