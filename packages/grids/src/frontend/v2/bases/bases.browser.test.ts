@@ -360,4 +360,43 @@ describe("Grids v2 › bases", () => {
       }
     }
   }, 90_000);
+
+  test("Anlegen while its request runs makes one base; a failed create keeps the dialog open with its error and a retry makes it", async () => {
+    const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+    try {
+      const posts: unknown[] = [];
+      let release = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await tab.route(`${origin}/api/grids/v2/bases**`, async (route) => {
+        posts.push(route.request().postDataJSON());
+        // the first create waits until the test lets it fail; the second one succeeds
+        if (posts.length === 1) {
+          await held;
+          return route.fulfill({ status: 500, json: { error: "failed" } });
+        }
+        return route.fulfill({ status: 200, json: EMPTY_BASE });
+      });
+      await tab.getByRole("button", { name: "Leere Base" }).click();
+      const dialog = tab.getByRole("dialog", { name: "Neue Base" });
+      await dialog.getByRole("textbox", { name: "Name" }).fill("Werkstatt");
+      const create = dialog.getByRole("button", { name: "Anlegen" });
+      await create.click();
+      // a second and a double press while the first request runs make no second base
+      await create.click({ force: true });
+      await create.dblclick({ force: true });
+      expect(posts).toHaveLength(1);
+      release();
+      await dialog.getByText("Die Base ließ sich nicht anlegen.").waitFor();
+      expect(await dialog.isVisible()).toBe(true);
+      expect(await dialog.getByRole("textbox", { name: "Name" }).inputValue()).toBe("Werkstatt");
+      await create.click();
+      await tab.waitForURL(`${origin}${EMPTY}`);
+      expect(posts).toEqual([{ name: "Werkstatt" }, { name: "Werkstatt" }]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
 });
