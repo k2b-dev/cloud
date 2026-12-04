@@ -140,15 +140,18 @@ suite("Mail hydration of text Postgres cannot store", () => {
         await sql`SELECT id FROM mail.message_search_chunks WHERE message_id = ${messageId}::uuid
         AND search_document @@ plainto_tsquery('simple', 'boundedneedle')`,
       ).toHaveLength(1);
-      console.info("BOUNDED_SEARCH_STATEMENTS", statements.length, chunks.length);
       const projection = () => sql`SELECT id, position, search_document FROM mail.message_search_chunks
         WHERE message_id = ${messageId}::uuid ORDER BY position`;
       const before = await projection();
+      const unrelatedMessageId = await pendingMessage("outside-search-batch-guard");
       // The first batch succeeds; rejecting a later one must roll back the preceding
       // delete and insert too, keeping the previous complete search projection intact.
-      await sql`ALTER TABLE mail.message_search_chunks ADD CONSTRAINT search_batch_failure
-        CHECK (source_kind <> 'body' OR position < 16) NOT VALID`;
+      // DDL needs a literal; messageId is the UUID returned by the fixture's database insert.
+      await sql.unsafe(`ALTER TABLE mail.message_search_chunks ADD CONSTRAINT search_batch_failure
+        CHECK (message_id <> '${messageId}'::uuid OR position < 16) NOT VALID`);
       try {
+        await sql`INSERT INTO mail.message_search_chunks (message_id, mailbox_id, position, search_document)
+          VALUES (${unrelatedMessageId}::uuid, ${mailboxId}::uuid, 16, to_tsvector('simple', 'unrelated'))`;
         await sql`UPDATE mail.message_contents SET hydration_status = 'headers' WHERE id = ${messageId}::uuid`;
         await expect(hydrateMessageFromSource({ messageId, source: Readable.from([source]) })).rejects.toMatchObject({ errno: "23514" });
         expect(await projection()).toEqual(before);
