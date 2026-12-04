@@ -1,6 +1,6 @@
 import { type FilterBarViews, ListOrder, useLocale, useToast } from "@k2b/ui/v2";
 import type { SavedListView, ViewStore } from "@k2b/ui/v2/list-query";
-import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import type { Row } from "../../../engine/base";
 import type { Table } from "../../../engine/model";
 import { cursorOf, PAGE_MAX, type PageCursor, type PageQuery } from "../../../engine/page";
@@ -11,7 +11,7 @@ import type { Base } from "../model";
 import { v2Paths } from "../paths";
 import type { ViewTable } from "../record-values";
 import { pageQueryOf, type TableListState, tableQuery } from "../table/query";
-import BoardScreen from "../tiles/BoardScreen";
+import type { BoardScreenProps } from "../tiles/BoardScreen.port";
 import TilesScreen from "../tiles/TilesScreen";
 import type { TileRecord } from "../tiles/tiles-model";
 import { ViewsApiError, viewsApi } from "./api";
@@ -418,35 +418,30 @@ export default function ViewScreen(props: ViewScreenProps) {
     newRecord: `${tablePath}/neu`,
     ...(props.writable ? { newView: () => void newView() } : {}),
   };
-  // drawn where TilesScreen places it, once while there is a board: it keeps its cards, its drag and its scroll while
-  // its columns change
+  // the board's data and deeds; TilesScreen draws it in its Canvas, once while there is a board
   const sums = () => context({}, {});
-  const boardView = () => (
-    <Show when={board()}>
-      {(shown) => (
-        <BoardScreen
-          board={shown()}
-          label={props.table.label}
-          field={(() => {
-            const field = props.table.fields.find((entry) => entry.name === shown().field);
-            return field ? field.label || field.name : shown().field;
-          })()}
-          sum={(column) => sumText(sums(), column.sum)}
-          direction={boardQuery(state())?.sort?.direction ?? "desc"}
-          marked={marked()}
-          loading={columnsLoading()}
-          newIn={
-            props.writable
-              ? (column) =>
-                  column.key === null ? paths.newRecord : `${paths.newRecord}?${new URLSearchParams({ [shown().field]: column.key })}`
-              : undefined
+  const boardProps = (): BoardScreenProps | undefined => {
+    const shown = board();
+    if (!shown) return undefined;
+    const field = props.table.fields.find((entry) => entry.name === shown.field);
+    return {
+      board: shown,
+      label: props.table.label,
+      field: field ? field.label || field.name : shown.field,
+      sum: (column) => sumText(sums(), column.sum),
+      direction: boardQuery(state())?.sort?.direction ?? "desc",
+      marked: marked(),
+      loading: columnsLoading(),
+      ...(props.writable
+        ? {
+            newIn: (column: BoardColumn) =>
+              column.key === null ? paths.newRecord : `${paths.newRecord}?${new URLSearchParams({ [shown.field]: column.key })}`,
+            onMove: (card: BoardCard, key: string | null) => void moveCard(card, key),
           }
-          onMove={props.writable ? (card, key) => void moveCard(card, key) : undefined}
-          onMore={(column) => void moreIn(column)}
-        />
-      )}
-    </Show>
-  );
+        : {}),
+      onMore: (column) => void moreIn(column),
+    };
+  };
   return (
     <GridsV2Frame
       base={props.base}
@@ -511,8 +506,7 @@ export default function ViewScreen(props: ViewScreenProps) {
           onQueryChange={change}
           views={views}
           tiles={tiles()}
-          boarded={board() !== undefined}
-          board={boardView()}
+          board={boardProps()}
           failed={(() => {
             const text = failed();
             return text === undefined ? undefined : { text, reading: reading(), onRetry: () => void load(state()) };

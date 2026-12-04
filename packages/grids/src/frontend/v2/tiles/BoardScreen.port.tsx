@@ -144,7 +144,7 @@ export default function BoardScreen(props: BoardScreenProps) {
   });
 
   return (
-    <div class="gb-wrap">
+    <div class="gb-wrap" data-port="">
       <div class="gb-strip" ref={strip} role="tablist" aria-label={t().columnsOf({ field: props.field })}>
         <For each={props.board.columns}>
           {(column, index) => (
@@ -154,7 +154,7 @@ export default function BoardScreen(props: BoardScreenProps) {
               data-column={index()}
               aria-selected={shown() === index()}
               classList={{ "gb-on": shown() === index() }}
-              style={{ "--gb-c": column.color }}
+              data-tone={column.tone}
               title={column.label}
               onClick={() => showColumn(index())}
             >
@@ -175,7 +175,7 @@ export default function BoardScreen(props: BoardScreenProps) {
                 board.droppable(element, () => ({ id: `column:${keyOf(column)}`, meta: { column: index() }, disabled: !props.onMove }))
               }
             >
-              <div class="gb-colh" classList={{ "gb-none": column.key === null }} style={{ "--gb-c": column.color }}>
+              <div class="gb-colh" classList={{ "gb-none": column.key === null }} data-tone={column.tone}>
                 <span class="gb-dot" aria-hidden="true" />
                 <span class="gb-cn" title={column.label}>
                   {column.label}

@@ -2,7 +2,7 @@ import type { Row } from "../../../engine/base";
 import type { Field } from "../../../engine/model";
 import { cursorOf, type Page, type PageCursor, type PageQuery } from "../../../engine/page";
 import { v2Paths } from "../paths";
-import { choiceColor, type RecordsContext, valueText } from "./view-records";
+import { CHOICE_COLORS, choiceColor, type RecordsContext, valueText } from "./view-records";
 
 /**
  * A board (mockup `cloud/grids-v2-templates-board` v5, parts 3 and 4): the tiles of a view in columns, one for each
@@ -39,7 +39,9 @@ export type BoardCard = {
 export type BoardColumn = {
   key: string | null;
   label: string;
+  /** Its option's colour (a menu's dot), and its place in the palette (`CHOICE_COLORS`) for the board's own dots; none is grey. */
   color: string;
+  tone?: number;
   count: number;
   /** The sum of the display's sum field over all records of the column, raw; absent without a sum field. */
   sum?: number;
@@ -132,6 +134,7 @@ export function boardOf(
         key,
         label: key ?? labels.without(field ? field.label || field.name : query.group),
         color: key === null || !options.includes(key) ? NO_COLOR : choiceColor(field, key),
+        ...(key !== null && options.includes(key) ? { tone: options.indexOf(key) % CHOICE_COLORS.length } : {}),
         count,
         ...(sumField ? { sum: group?.sums[sumField.name] ?? 0 } : {}),
         cards: own.map((entry) => entry.card),

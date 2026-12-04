@@ -5,6 +5,7 @@ import KindSwitch from "../views/KindSwitch";
 import { viewMessages } from "../views/messages";
 import { countWords, type ViewTools } from "../views/ViewBar";
 import ViewCount from "../views/ViewCount";
+import BoardScreen, { type BoardScreenProps } from "./BoardScreen.port";
 import TileGrid from "./TileGrid";
 import type { TileRecord } from "./tiles-model";
 
@@ -31,9 +32,8 @@ export type TilesScreenProps<F extends Record<string, ListQueryField>, S extends
    * read of the state that shows runs again (`reading`), placeholders stand there instead, so a retry is one read.
    */
   failed?: { text: string; onRetry: () => void; reading: boolean };
-  /** The tiles stand in columns of a choice: `board` (`BoardScreen`) in place of the grid, also with no record. */
-  boarded?: boolean;
-  board?: JSX.Element;
+  /** The tiles stand in columns of a choice: the board (`BoardScreen`) in place of the grid, also with no record. */
+  board?: BoardScreenProps;
   /** Saving the filters and order as the open view, or as a new one. */
   views?: FilterBarViews;
   current?: string;
@@ -107,7 +107,29 @@ export default function TilesScreen<F extends Record<string, ListQueryField>, S 
         when={props.failed}
         keyed
         fallback={
-          <Show when={!props.boarded} fallback={props.board}>
+          <Show
+            when={!props.board}
+            fallback={
+              <Show when={props.board}>
+                {(board) => (
+                  <Canvas label={props.table.name}>
+                    <BoardScreen
+                      board={board().board}
+                      label={board().label}
+                      field={board().field}
+                      sum={board().sum}
+                      direction={board().direction}
+                      marked={board().marked}
+                      loading={board().loading}
+                      newIn={board().newIn}
+                      onMove={board().onMove}
+                      onMore={board().onMore}
+                    />
+                  </Canvas>
+                )}
+              </Show>
+            }
+          >
             <Show
               when={props.tiles.length > 0}
               fallback={

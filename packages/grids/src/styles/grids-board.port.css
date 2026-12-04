@@ -9,7 +9,7 @@
    Token map: n950 → --k2-text, n800 → --k2-text-2, n700 → --k2-muted, n600 → --k2-n600, n500 → --k2-n500,
    n400 → --k2-n400, n300 → --k2-n300, line → --k2-line, edge → --k2-line-control, #fff → --k2-surface,
    primary → --k2-blue, primary-ink → --k2-blue-ink, tint2 (app 11 %) → --k2-app-tint, ink → --k2-app-text; the
-   column's colour comes from the data (`--gb-c`). */
+   column's colour comes from its option's place (`data-tone`, the calendar's palette). */
 
 .gb-wrap {
   container: gb / inline-size;
@@ -106,6 +106,34 @@
   border-radius: 50%;
   background: var(--gb-c, var(--k2-n400));
   flex: none;
+}
+/* the option's colour by its place, as the calendar's (`CHOICE_COLORS` in view-records.ts); a column without one is grey */
+.gb-wrap [data-tone="0"] {
+  --gb-c: #2563eb;
+}
+.gb-wrap [data-tone="1"] {
+  --gb-c: #008f4c;
+}
+.gb-wrap [data-tone="2"] {
+  --gb-c: #d97706;
+}
+.gb-wrap [data-tone="3"] {
+  --gb-c: #7c3aed;
+}
+.gb-wrap [data-tone="4"] {
+  --gb-c: #dc2626;
+}
+.gb-wrap [data-tone="5"] {
+  --gb-c: #0891b2;
+}
+.gb-wrap [data-tone="6"] {
+  --gb-c: #db2777;
+}
+.gb-wrap [data-tone="7"] {
+  --gb-c: #65a30d;
+}
+.gb-wrap [data-tone="8"] {
+  --gb-c: #71717a;
 }
 .gb-colh.gb-none {
   color: var(--k2-n600);
