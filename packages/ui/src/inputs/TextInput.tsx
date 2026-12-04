@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { createSignal, type JSX, Show, splitProps } from "solid-js";
 import { isServer } from "solid-js/web";
 import { createFieldMeta, Field, fieldControlAria, fieldDescribedBy } from "../internal/field";
@@ -111,7 +112,7 @@ export function TextInput(props: TextInputProps): JSX.Element {
   const input = (next: string) => local.onValueChange?.(next);
   const commit = (next: string) => local.onValueCommit?.(next);
   const submitOnEnter = (event: KeyboardEvent) => {
-    if (local.onSubmit && event.key === "Enter" && !event.shiftKey && !event.metaKey) {
+    if (local.onSubmit && event.key === "Enter" && !event.shiftKey && !event.metaKey && !isComposingKey(event)) {
       event.preventDefault();
       local.onSubmit();
     }

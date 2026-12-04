@@ -20,8 +20,9 @@ defines permissions, HTTP routes and services for recovery and purge.
 The v2 base sidebar opens **Trash** for deleted drafts. **Deleted bases**
 opens base recovery and remains reachable from the empty Grids start page.
 Restore requires Write for drafts and Manage for bases; removal from trash
-requires Manage and confirmation. A missing purge guard leaves the entry
-visible and returns 503; the UI offers a retry without claiming deletion.
+requires Manage and confirmation. A failed guard evaluation leaves the entry
+visible and returns `PURGE_GUARD_UNAVAILABLE` (503); the UI offers a retry
+without claiming deletion.
 
 Apply the Grids directory migration before starting code that reads the new
 deletion columns. Earlier v2 preview files receive the SQLite trash guards
@@ -45,27 +46,24 @@ Orphan collection and backup cleanup preserve trashed bases. Keep them in
 capacity planning and backups. SQLite exports include record trash and the
 base's attachment chunks; rebuilding an import keeps those records deleted.
 
-Removal from trash requires the retention/Hold module's startup guard. An
-absent or unreachable guard refuses deletion with `PURGE_GUARD_UNAVAILABLE`;
-there is no permissive default. Base removal commits a purge intent before
-touching storage. A failed removal retains `purgeStartedAt` in the trash:
+Record removal checks the table retention policy and active Holds. A failed
+evaluation returns `PURGE_GUARD_UNAVAILABLE` (503). Base removal commits a
+purge intent before touching storage. A failed removal retains
+`purgeStartedAt` in the trash:
 restore is then refused, and repeating purge with the same deletion UUID
 finishes cleanup. `PURGE_PENDING` (409) asks for another bounded cleanup turn;
 each turn removes at most 20 storage copies within five seconds.
-Hold mutations must reject a started purge under the same
-base-row lock. Audit metadata always remains. Historical contents and backups follow the
-table retention period; record removal alone does not erase them.
+Hold mutations reject a started purge under the same base-row lock.
+Audit metadata, historical contents and backups remain after record removal.
 History keeps the previous values and referenced files under ordinary Read
-access until the separate retention mechanism erases the images after the
-period, hold checks and administrator confirmation. That erasure is still
-an open retention slice.
+access. Removing a draft from trash and retention expiry preserve these images.
 
 New Grids bases enable RSQL's FTS overwriting at creation. Import candidates
 also enable it before publication. This storage setting does not authorize
 erasure or replace the retention checks. The storage-completion contract uses
-RSQL's bounded `purge()` operation; retained audit images and backups still
-need their separate authorized erasure path. Earlier bases may contain FTS
-residue from before this setting was enabled. Imported FTS contents have
+RSQL's bounded `purge()` operation; retained audit images and backups remain.
+Earlier bases may contain FTS residue from before this setting was enabled.
+Imported FTS contents have
 unverified protection history; storage completion refuses them with
 `fts_residue` until the affected derived indexes have been recreated under
 protection.
@@ -76,10 +74,28 @@ record revision to finish. Hold writers must reject pending affected intents
 under the base lock. Completion failures after rsql committed can be retried
 without a second removal event or audit.
 
-An installed guard checks holds for backup restoration and cleanup while the
-base lock is held, including cleanup without a request caller. Before the
-retention module installs a guard, those backup operations keep working;
-removal from trash remains refused. An installed guard that cannot answer
-preserves the backups. Trash lifecycle markers contain only
-record identity, revision and deletion stamps; historical record images have
-their separate retention contract.
+Grids installs the record-retention guard at runtime startup. Removing a draft
+requires a table retention period that has elapsed since its deletion and no
+active base or matching-table Hold. A missing or disabled policy returns
+`RETENTION_POLICY_REQUIRED` (409). A period that has not ended returns
+`RETENTION_PENDING` (409), and a Hold returns `PURGE_HELD` (409).
+Expiry never schedules removal.
+
+Backup restore checks active preservation holds while holding the base lock.
+It returns `PURGE_HELD` (409) while any Hold is active, including when the
+backup has a complete incarnation catalog. With no active Hold, restoration
+continues through its version and backup checks. This replaces the earlier
+`BACKUP_IDENTITY_UNKNOWN` (409) response for a table Hold combined with an
+incomplete backup catalog.
+
+Trash lifecycle markers contain only record identity, revision and deletion
+stamps; historical record images remain separately stored.
+
+Grids binds the schema Hold guard at runtime startup with the schema-content
+contract. Active base or affected table Holds refuse the schema change
+with `PURGE_HELD` (409).
+A failed guard evaluation when removing tables, fields or list columns or
+converting stored values returns `PURGE_GUARD_UNAVAILABLE` (503). Additions and
+label edits remain available. A refused change leaves data and backups intact.
+The guard checks base and affected table Holds under the same base lock as
+the change; it uses the supplied transaction rather than another connection.
