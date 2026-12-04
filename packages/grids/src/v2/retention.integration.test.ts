@@ -11,7 +11,7 @@ import { withPersonalApiKey } from "../../../../scripts/fixtures/admin-oauth";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { initializeTestPlatform, requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import v2BasesApi from "../api/v2-bases";
 import v2TrashApi from "../api/v2-trash";
 import { gridsCapabilities } from "../capabilities";
@@ -77,6 +77,7 @@ describe("Grids v2 retention foundations", () => {
   beforeAll(async () => {
     if (!testInfra.database || !testInfra.valkey || !testInfra.rsql) return;
     database = await useMigratedDatabase("grids_v2_retention");
+    await initializeTestPlatform("grids");
     clearProcessApplicationId();
     bindProcessApplicationId("grids");
     createAppEventTestHarness("grids", gridsCapabilities);
@@ -307,6 +308,95 @@ describe("Grids v2 retention foundations", () => {
     const protectedCopy = await opened.data.store.duplicate("after-hold");
     await cleanBaseBackups(id);
     expect(await host.copies(id)).toContain(protectedCopy.name);
+  });
+
+  retentionTest("a Hold writer waits for the restore guard transaction and preserves every earlier copy", async () => {
+    const id = await fixture();
+    expect((await createRecord(id, "entry", { body: "Before the backup" }, caller)).ok).toBe(true);
+    expect((await removeTable(id, "third", { version: 2 }, caller)).ok).toBe(true);
+    const later = await createRecord(id, "entry", { body: "After the backup" }, caller);
+    if (!later.ok) throw new Error(later.error.message);
+    const opened = await openBase(id, caller, "admin");
+    if (!opened.ok) throw new Error(opened.error.message);
+    const host = new PlatformHost(async () => 64 * 1024 * 1024);
+    const copies = await host.copies(id);
+    const [before] = await sql<{ generation: number; object: string | null }[]>`
+      SELECT generation, object FROM grids.v2_bases WHERE id=${id}::uuid`;
+    if (!before) throw new Error("Missing fixture base");
+    const checked: { pid: number; locked: boolean }[] = [];
+    installPurgeGuard(async (target, context) => {
+      if (target.kind === "base" && target.baseId === id && target.operation === "backup_restore") {
+        // A waiter alone would still pass if the guard moved before FOR UPDATE or used another connection.
+        // Pin the guard's own transaction, then identify the Hold writer blocked by that same backend below.
+        const [lock] = await context.tx<{ pid: number; locked: boolean }[]>`SELECT pg_backend_pid() AS pid, EXISTS (
+          SELECT 1 FROM pg_locks WHERE pid=pg_backend_pid() AND relation='grids.v2_bases'::regclass
+            AND mode='RowShareLock' AND granted
+        ) AS locked`;
+        if (lock) checked.push(lock);
+      }
+      return retentionBackupHoldGuard(target, context);
+    });
+    const paused = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const restoring = restoreBackup(id, { version: 3, before: 3 }, caller, {
+      started: async () => {
+        paused.resolve();
+        await resume.promise;
+      },
+    });
+    const hold = holdInput();
+    let holding: ReturnType<typeof createHold> | undefined;
+    try {
+      await Promise.race([
+        paused.promise,
+        restoring.then(() => {
+          throw new Error("Restore finished without reaching its started probe");
+        }),
+      ]);
+      expect(checked).toHaveLength(1);
+      expect(checked[0]!.locked).toBe(true);
+      let completed = false;
+      holding = createHold(id, hold, caller).finally(() => {
+        completed = true;
+      });
+      const end = AbortSignal.timeout(GRIDS_RSQL_BUDGETS.statementMs);
+      let waiting = false;
+      while (!completed && !waiting) {
+        end.throwIfAborted();
+        const [state] = await sql<{ waiting: boolean }[]>`SELECT EXISTS (
+          SELECT 1 FROM pg_stat_activity WHERE wait_event_type='Lock'
+            AND ${checked[0]!.pid}=ANY(pg_blocking_pids(pid)) AND query LIKE '%v2_bases%FOR UPDATE%'
+        ) AS waiting`;
+        waiting = state?.waiting === true;
+        if (!waiting) await Bun.sleep(20);
+      }
+      expect(waiting).toBe(true);
+      expect(completed).toBe(false);
+    } finally {
+      resume.resolve();
+      await Promise.allSettled([restoring, ...(holding ? [holding] : [])]);
+    }
+    expect(await restoring).toMatchObject({ ok: true, data: { schemaVersion: 4 } });
+    expect(await holding).toMatchObject({ ok: true, data: { id: hold.id, releasedAt: null } });
+    expect(await listHolds(id, { status: "active" }, caller)).toMatchObject({ ok: true, data: { entries: [{ id: hold.id }] } });
+    const restored = await openBase(id, caller, "admin");
+    if (!restored.ok) throw new Error(restored.error.message);
+    expect(await restored.data.get("entry", Number(later.data.record.id))).toBeNull();
+    // The already-authorized restore finishes before the Hold takes effect; every earlier copy stays readable.
+    expect(await opened.data.get("entry", Number(later.data.record.id))).toMatchObject({ body: "After the backup" });
+    const restoredCopies = await host.copies(id);
+    expect(restoredCopies).toEqual(expect.arrayContaining(copies));
+    await cleanBaseBackups(id);
+    expect(await host.copies(id)).toEqual(restoredCopies);
+    const [after] = await sql`SELECT generation, object FROM grids.v2_bases WHERE id=${id}::uuid`;
+    expect(after?.generation).toBe(before.generation + 1);
+    expect(after?.object).not.toBe(before.object ?? id);
+    expect(await restoreBackup(id, { version: 4, before: 4 }, caller)).toMatchObject({
+      ok: false,
+      error: { code: "PURGE_HELD", status: 409 },
+    });
+    expect((await sql`SELECT generation, object FROM grids.v2_bases WHERE id=${id}::uuid`)[0]).toEqual(after);
+    expect(await host.copies(id)).toEqual(restoredCopies);
   });
 
   retentionTest("the backup binding preserves record retention checks and refuses base purge", async () => {

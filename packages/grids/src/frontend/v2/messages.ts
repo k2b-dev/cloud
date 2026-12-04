@@ -417,7 +417,7 @@ export const v2Messages = i18n.define({
       changeFailed: "Die Felder ließen sich nicht ändern. Versuche es noch einmal.",
       baseRestoring: "Die Base wird gerade zurückgeholt. Versuche es gleich noch einmal.",
       fieldsHeld: "Eine Aufbewahrungssperre schützt diese Inhalte. Die Felder lassen sich nicht ändern.",
-      backupHeld: "Eine Aufbewahrung hält Tabellen dieser Basis; die Sicherung kann nicht zurückgespielt werden.",
+      backupHeld: "Eine Aufbewahrungssperre schützt Tabellen dieser Base. Die Sicherung lässt sich nicht zurückholen.",
       changedMeanwhile: "Die Felder wurden inzwischen geändert. Lade die Seite neu, um sie zu sehen.",
       fieldsNeedManage: "Um Felder zu ändern, musst du die Base verwalten.",
       rowsBreak: ({ count }: { count: string }) => `${count} Datensätze passen nicht zu den neuen Regeln.`,
