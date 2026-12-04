@@ -4662,9 +4662,10 @@ suite("mail sent message projection", () => {
       closeMeter = () => meter.close();
       const statements = await meter.during(() => processImportSnapshot(snapshot.id, async () => {}));
       // Complete one-source import, including MIME storage and BEGIN/COMMIT.
-      // A replacement without In-Reply-To cannot need a reply slot: retain
-      // the original count instead of reading its context a second time.
-      expect(statements.length, JSON.stringify(statements)).toBe(44);
+      // Single-chunk MIME storage now costs one statement instead of seven.
+      // A replacement without In-Reply-To cannot need a reply slot, so it
+      // does not read its context a second time.
+      expect(statements.length, JSON.stringify(statements)).toBe(38);
       expect(await mailboxDrafts(mailbox.mailboxId)).toEqual([
         expect.objectContaining({ id: draft.id, state: "draft", body: "External replacement", recoveries: 0 }),
       ]);
