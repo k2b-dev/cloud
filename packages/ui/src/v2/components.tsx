@@ -37,6 +37,7 @@ import type { NavTreeGroup } from "./nav-tree";
 import { noMemo } from "./no-memo";
 import { useOverlayMessages } from "./overlay-messages";
 import { PaneFloatContext, type StatusSelection } from "./pane-float";
+import { type RecordPager, RecordPagerControls } from "./record-pager";
 import { safeProps } from "./safe-props";
 import { useStatusToolbar } from "./status-toolbar";
 import { useStepsMessages } from "./steps-messages";
@@ -1506,9 +1507,11 @@ export type Step = {
   | {
       /**
        * Done (grey with a tick), the one running now (a blue ring), still to come (empty), or partly done (half
-       * filled, such as a part payment: say how much in `meta`, "312,00 von 412,00 €").
+       * filled, such as a part payment: say how much in `meta`, "312,00 von 412,00 €"). For a run of a workflow, where
+       * a step fails and the steps after it do not happen: failed (red with a cross) and skipped (a quiet dash, its
+       * words quiet).
        */
-      state: "done" | "now" | "next" | "partial";
+      state: "done" | "now" | "next" | "partial" | "failed" | "skipped";
       reason?: never;
     }
   | {
@@ -1528,13 +1531,18 @@ export type Step = {
 
 /**
  * A way of a few steps: done grey, running blue, next empty, partly done half filled, late amber and ended dark, both
- * with their reason in words.
+ * with their reason in words; in a run, failed red and skipped quiet.
  */
 export type StepsProps = {
   /** The steps in their order. */
   items: readonly Step[];
   /** The name of the way, such as "Weg der Einlieferung", for assistive technology. */
   label: string;
+  /**
+   * The way runs down at every width, each step's `meta` (a time, "2,3 s · Vorlage Rechnung") on a quiet line under
+   * its words: the steps of a run. Without it the way runs across and goes down on the phone.
+   */
+  vertical?: boolean;
 };
 
 export const Steps = (props: StepsProps) => {
@@ -1544,6 +1552,7 @@ export const Steps = (props: StepsProps) => {
       class="k2-steps"
       data-k2-part="Steps"
       data-k2-figure=""
+      data-vertical={props.vertical ? "" : undefined}
       aria-label={props.label}
       style={custom({ "--k2-steps": String(props.items.length) })}
     >
@@ -1557,6 +1566,12 @@ export const Steps = (props: StepsProps) => {
               </Show>
               <Show when={step.state === "late"}>
                 <Icon name="exclamation-mark" />
+              </Show>
+              <Show when={step.state === "failed"}>
+                <Icon name="x" />
+              </Show>
+              <Show when={step.state === "skipped"}>
+                <Icon name="minus" />
               </Show>
             </span>
             <span class="k2-step-label">{step.label}</span>
@@ -1646,6 +1661,14 @@ export type RecordHeadProps = {
   problem?: JSX.Element;
   /** As a pane's `head`: the record's one problem, or a fact to know first, with what follows from it and its deed. */
   note?: RecordNote;
+  /**
+   * As a pane's `head`: paging through the records of the list it was opened from, such as the next delivery of a
+   * filtered list. "‹ 3 von 17 ›" stands before the deeds at the end of the name's line; "3 von 17" leads back to the
+   * list (on the phone only "‹" and "›" stand). ← and → page too, but not in a field, a dialog or a menu, and not on a
+   * key that is held. A missing `prev` or `next` (the first or the last record) leaves its button there, disabled,
+   * so nothing moves from record to record.
+   */
+  pager?: RecordPager;
   /**
    * As a pane's `head`: the record's views as the last line of its head, standing on its bottom edge: a `Tabs`, or a
    * `Bar` with `Tabs` in its start and the views' own controls at its end.
@@ -1854,8 +1877,16 @@ const RecordHeadLine = (props: RecordHeadProps & { back?: Action }) => {
           )}
         </For>
       </span>
-      <Show when={actions()}>
+      <Show when={actions() || props.pager}>
         <span class="k2-ohead-line-end k2-ohead-end">
+          <Show when={props.pager}>
+            {(pager) => (
+              // a copy, as the deeds are: the keys stay with the head's own pager
+              <BarFold.Provider value={undefined}>
+                <RecordPagerControls pager={pager()} keys={false} />
+              </BarFold.Provider>
+            )}
+          </Show>
           {actions()}
           {head.more()}
         </span>
@@ -1895,8 +1926,16 @@ const RecordHeadBlock = (
           </Show>
         </div>
         <For each={props.kinds}>{(kind) => <Chip>{kind}</Chip>}</For>
-        <Show when={actions()}>
+        <Show when={actions() || props.pager}>
           <div class="k2-ohead-end">
+            <Show when={props.pager}>
+              {(pager) => (
+                // its steps are no deeds of the record: they never fold into its "…"
+                <BarFold.Provider value={undefined}>
+                  <RecordPagerControls pager={pager()} />
+                </BarFold.Provider>
+              )}
+            </Show>
             {actions()}
             {head.more()}
           </div>

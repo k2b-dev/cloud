@@ -554,4 +554,26 @@ describe("Tabelle", () => {
       }
     }
   }, 120_000);
+
+  test("back to an address with a search reads no search, as the page shows no search field", async () => {
+    // the server's first picture takes no `q` (a view's state, `resolveView`); back must not take it either
+    const { context, tab, errors } = await open(`${TABLE}?state=draft&q=gibt-es-nicht`);
+    try {
+      const asked: unknown[] = [];
+      tab.on("request", (request) => {
+        if (request.method() === "POST" && request.url().endsWith("/query")) asked.push(request.postDataJSON());
+      });
+      expect(await rows(tab).count()).toBe(3);
+      await tab.getByRole("button", { name: /^Filter .* entfernen$/ }).click();
+      await tab.waitForFunction(() => document.querySelectorAll("table.gv-tbl tbody tr:not(.gv-grp, .gv-more)").length === 100);
+      await tab.goBack();
+      await tab.waitForFunction(() => document.querySelectorAll("table.gv-tbl tbody tr:not(.gv-grp, .gv-more)").length === 3);
+      expect(new URLSearchParams(new URL(tab.url()).search).get("q")).toBe("gibt-es-nicht");
+      expect(asked.length).toBeGreaterThan(0);
+      for (const body of asked) expect(body).not.toHaveProperty("search");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
 });

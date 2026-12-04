@@ -2,7 +2,7 @@ import { Avatar, Bar, Button, Chip, Facts, Nav, Notice, Pane, RecordHead, Sectio
 import { createSignal } from "solid-js";
 
 // An agent's keys in Accounts, with the states of the primitives: a picture in the record head (and the initials
-// where a picture fails), heads that sort, a busy button, a disabled deed of a notice, and facts with a token. What
+// where a picture fails), heads that sort, a busy button, a disabled deed of a notice with its reason, and facts with a token. What
 // the person may read but not change is facts too, never a disabled form. An island, so the heads sort and the button
 // turns busy. On the phone the side column stands under the table, with one line between them.
 
@@ -67,7 +67,10 @@ export default function KeysScreen() {
     >
       <Pane.Split>
         <Pane label="Schlüssel" status={<StatusRow lead="3 Schlüssel" />}>
-          <Notice tone="warn" actions={[{ label: "Fortsetzen", disabled: true }]}>
+          <Notice
+            tone="warn"
+            actions={[{ label: "Fortsetzen", disabled: true, reason: "Nur eine Admin-Person kann den Agenten fortsetzen" }]}
+          >
             Der Agent ist pausiert; seine Schlüssel gelten erst wieder, wenn eine Admin-Person ihn fortsetzt.
           </Notice>
           <Table

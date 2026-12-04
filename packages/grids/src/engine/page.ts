@@ -23,7 +23,43 @@ export type PageQuery = {
   /** Records of the same value stand together, the groups in the order of their values. */
   group?: string;
   offset?: number;
+  /**
+   * The page after this record: its value in the sort field, its group's value when grouped, and its id, as the last
+   * row of the page before gave them. Records written in between do not move what comes next. Not with `offset`.
+   */
+  after?: PageCursor;
+  /**
+   * The page's own bound on a date field, beside the person's filters and not counted with them: from `from`
+   * (inclusive) until `until` (exclusive), such as the week a calendar shows.
+   */
+  window?: { field: string; from: string; until: string };
   limit?: number;
+};
+
+/**
+ * Where a page continues: the order it belongs to (sort field and direction, grouping) and the last record's place in
+ * it. A cursor of another order is refused, so it never skips records silently.
+ */
+export type PageCursor = {
+  field: string;
+  direction: "asc" | "desc";
+  groupField?: string;
+  sort: Scalar;
+  group?: Scalar;
+  id: number;
+};
+type Scalar = string | number | boolean | null;
+
+/** Where the next page begins after `row` of a page asked with `query`. */
+export const cursorOf = (query: Pick<PageQuery, "sort" | "group">, row: Row): PageCursor => {
+  const sort = query.sort ?? { field: "id", direction: "desc" as const };
+  return {
+    field: sort.field,
+    direction: sort.direction,
+    ...(query.group ? { groupField: query.group, group: (row[query.group] ?? null) as Scalar } : {}),
+    sort: (row[sort.field] ?? null) as Scalar,
+    id: Number(row.id),
+  };
 };
 
 export type PageGroup = { key: unknown; count: number; sums: Record<string, number> };
@@ -170,6 +206,12 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
     if (!ends.length) refuse("a range names a minimum or a maximum");
     return `(${ends.join(" AND ")})`;
   });
+  if (query.window !== undefined) {
+    const c = col(query.window.field);
+    if (c.kind !== "date") refuse(`${c.name} is no date`);
+    if (!query.window.from || !query.window.until || query.window.from > query.window.until) refuse("a window runs from before until");
+    where.push(`(${q(c.name)} >= ${bind(query.window.from)} AND ${q(c.name)} < ${bind(query.window.until)})`);
+  }
   if (query.search !== undefined) {
     if (!query.search || query.search.length > TEXT_MAX) refuse(`a search has 1 to ${TEXT_MAX} characters`);
     if (!t.rules.search?.length) refuse(`${table} has no search`);
@@ -188,15 +230,46 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
   const offset = Math.trunc(query.offset ?? 0);
   if (!Number.isSafeInteger(offset) || offset < 0 || offset > OFFSET_MAX) refuse(`an offset lies between 0 and ${OFFSET_MAX}`);
 
+  // Empty values stand last in either direction, in groups as in the order, so a cursor's place is always defined.
+  const keys: { expr: string; asc: boolean; value: Scalar }[] = [];
+  const after = query.after;
+  if (after !== undefined) {
+    if (query.offset) refuse("a page continues after a record or at an offset, not both");
+    if (!Number.isSafeInteger(after.id) || after.id < 1) refuse("a cursor names a record id");
+    if (after.field !== sortColumn.name || after.direction !== sort.direction || after.groupField !== group?.name)
+      refuse("a cursor continues the order it came from");
+    if (!!group !== (after.group !== undefined)) refuse("a cursor names its group exactly when the page is grouped");
+    const key = (column: string, asc: boolean, value: Scalar) => {
+      keys.push({ expr: `(${q(column)} IS NULL)`, asc: true, value: value === null ? 1 : 0 });
+      if (value !== null) keys.push({ expr: q(column), asc, value });
+    };
+    if (group) key(group.name, true, after.group ?? null);
+    key(sortColumn.name, direction === "ASC", after.sort);
+    keys.push({ expr: "id", asc: direction === "ASC", value: after.id });
+  }
+  const continues = keys.length
+    ? `(${keys
+        .map((k, i) =>
+          [...keys.slice(0, i).map((e) => `${e.expr} = ${bind(e.value)}`), `${k.expr} ${k.asc ? ">" : "<"} ${bind(k.value)}`].join(" AND "),
+        )
+        .join(" OR ")})`
+    : "";
+
   const numbers = [...cols.values()].filter((c) => c.kind === "number" && c.name !== "revision");
-  const order = [group ? `${q(group.name)} ASC` : "", `${q(sortColumn.name)} ${direction}`, `id ${direction}`].filter(Boolean).join(", ");
+  const order = [
+    group ? `(${q(group.name)} IS NULL), ${q(group.name)} ASC` : "",
+    `(${q(sortColumn.name)} IS NULL), ${q(sortColumn.name)} ${direction}`,
+    `id ${direction}`,
+  ]
+    .filter(Boolean)
+    .join(", ");
   const rowObject = [...cols.values()]
     .map((c) => `'${c.name.replace(/'/g, "''")}', ${c.kind === "json" ? `json(${q(c.name)})` : q(c.name)}`)
     .join(", ");
   const groups = group
     ? `json((SELECT json_group_array(json_object('key', g, 'count', n${numbers.map((c) => `, 's_${c.name}', ${q(`s_${c.name}`)}`).join("")}))
         FROM (SELECT ${q(group.name)} AS g, count(*) AS n${numbers.map((c) => `, coalesce(sum(${q(c.name)}), 0) AS ${q(`s_${c.name}`)}`).join("")}
-          FROM f GROUP BY g ORDER BY g)))`
+          FROM f GROUP BY g ORDER BY (g IS NULL), g)))`
     : "json('[]')";
   // Titles of the records the page points to, for every reference field whose table has a title: those of the page's
   // rows first, then those of a reference group's keys (all the filtered records name). They take what the rows and
@@ -225,7 +298,7 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
     : "";
   // rsql's SQLite drops the JSON mark of a value that comes out of a subquery; json(…) sets it again, so the parts nest.
   const sql = `WITH b AS (${base.selectSql(table)}), f AS (SELECT * FROM b${where.length ? ` WHERE ${where.join(" AND ")}` : ""}),
-    pg AS (SELECT * FROM f ORDER BY ${order} LIMIT ${bind(limit)} OFFSET ${bind(offset)}),
+    pg AS (SELECT * FROM f${continues ? ` WHERE ${continues}` : ""} ORDER BY ${order} LIMIT ${bind(limit)} OFFSET ${bind(offset)}),
     head AS (SELECT json_object(
       'total', (SELECT count(*) FROM ${q(table)}),
       'matching', (SELECT count(*) FROM f),
