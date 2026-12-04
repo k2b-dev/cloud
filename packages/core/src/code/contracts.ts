@@ -2,6 +2,7 @@ import {
   CAPABILITY_MAX_RESULT_BYTES,
   CloudResourceRefSchema,
   CODE_BRIDGE_REFUSAL_KINDS,
+  CODE_LIST_MAX_ITEMS,
   CodeOutputWindowSchema,
   CodePageLinksSchema,
 } from "@k2b/cloud/contracts";
@@ -216,7 +217,7 @@ export const CodeCallSchema = z
 export type CodeCall = z.infer<typeof CodeCallSchema>;
 const pageInput = {
   cursor: z.string().max(100).optional().describe("Previous page cursor."),
-  limit: z.number().int().min(1).max(50).default(20).describe("Page size."),
+  limit: z.number().int().min(1).max(CODE_LIST_MAX_ITEMS).default(20).describe("Page size."),
 };
 const page = { nextCursor: z.string().nullable() };
 const textChunkInput = {

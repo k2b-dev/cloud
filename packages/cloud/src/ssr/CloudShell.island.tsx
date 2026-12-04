@@ -119,6 +119,8 @@ function HeaderControls(props: {
               legalLinks={data.legalLinks}
               variant="title"
               label={props.title}
+              // a v2 page (`pageSearch`) hands its navigation to this bar on the phone (`data-k2-host-navigation`)
+              hostsNavigation={props.authenticated && props.pageSearch}
             />
           )}
         </div>

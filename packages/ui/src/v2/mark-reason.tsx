@@ -6,12 +6,15 @@ import { PageLayer } from "./page-layer";
  * Why a box cannot be chosen, as the tip of the box: on hover, on the keyboard focus of the box or of its row (the
  * opener of a `Row`, a row of a tree) and their Space, and on a press, so a touch reads it too. The box itself is
  * described by the same words (`MarkCheck`), so the tip only shows them. Loaded by the first box that has a reason.
+ * A disabled `Button` with its `reason` shows it the same way (`alone`).
  */
 export const MarkReason = (props: {
-  box: HTMLInputElement;
+  box: HTMLElement;
   reason: string;
   /** The box was pressed while this part was on its way: it opens at once. */
   asked: boolean;
+  /** A button's reason: only its own hover, focus and press show it, never its row's focus. */
+  alone?: boolean;
 }) => {
   // what asked before this part was there gets its answer now: a press, or the keyboard on the box (its row: below)
   const [open, setOpen] = createSignal(untrack(() => props.asked || props.box.matches(":focus-visible")));
@@ -25,6 +28,9 @@ export const MarkReason = (props: {
     onCleanup(() => props.box.removeEventListener("click", show));
   });
   createEffect(() => {
+    // a button shows its reason as its hint until this tip is there; now the tip says it, once
+    if (props.alone && props.reason) props.box.removeAttribute("title");
+    if (props.alone) return;
     const row = props.box.closest<HTMLElement>("[data-tree-row], .k2-row");
     const own = row?.matches("[data-tree-row]") ? row : row?.querySelector<HTMLElement>(":scope > .k2-row-open");
     if (!own) return;
