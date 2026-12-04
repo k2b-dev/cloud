@@ -9197,6 +9197,23 @@
 .k2-ui .k2-step:is([data-state="partial"], [data-state="ended"]) > .k2-step-label {
   color: var(--k2-text);
 }
+/* forced colours drop the fills these marks are drawn with: the half fill, the square and the running dot keep their
+   shapes in the system's text colour, so partly done, ended and running stay apart from a step still to come */
+@media (forced-colors: active) {
+  .k2-ui .k2-step:is([data-state="partial"], [data-state="ended"], [data-state="now"]) > .k2-step-mark {
+    forced-color-adjust: none;
+    border-color: CanvasText;
+  }
+  .k2-ui .k2-step[data-state="partial"] > .k2-step-mark {
+    background: linear-gradient(to right, CanvasText 50%, Canvas 50%);
+  }
+  .k2-ui .k2-step:is([data-state="ended"], [data-state="now"]) > .k2-step-mark {
+    background: Canvas;
+  }
+  .k2-ui .k2-step:is([data-state="ended"], [data-state="now"]) > .k2-step-mark::after {
+    background: CanvasText;
+  }
+}
 /* a step's quiet line as a link (`Step.href`), such as a document number: it keeps its line, as a link in words */
 .k2-ui .k2-step > a.k2-t-meta {
   width: fit-content;

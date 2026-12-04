@@ -102,6 +102,13 @@ for (const width of [1440, 390])
           current: null,
         });
         expect(found.link).toEqual({ text: "AB-2611-00004", href: "#ab-2611-00004", tag: "A" });
+        // each mark says its state: partly done never sounds like a step still to come
+        expect(
+          await page
+            .locator(".k2-step-mark")
+            .evaluateAll((marks) => marks.map((mark) => `${mark.getAttribute("role")} ${mark.getAttribute("aria-label")}`)),
+        ).toEqual(["img Erledigt", "img Erledigt", "img Teilweise erledigt", "img Kommt noch", "img Erledigt", "img Beendet"]);
+        expect(await page.getByRole("img", { name: "Teilweise erledigt" }).count()).toBe(1);
         expect(found.plain).toBe(4);
         expect((await measureV2Layout(page)).problems).toEqual([]);
         await page.getByRole("link", { name: "AB-2611-00004" }).click();
@@ -111,3 +118,50 @@ for (const width of [1440, 390])
         await page.close();
       }
     }, 20_000);
+
+// Forced colours drop the fills the marks are drawn with: partly done keeps its half fill and ended its square, both
+// in the system's text colour, so neither looks like a step still to come.
+test("forced colours: the half fill and the square stay drawn in the system's colours", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 800 } });
+  page.setDefaultTimeout(2000);
+  try {
+    await page.emulateMedia({ forcedColors: "active" });
+    await page.setContent(
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+    );
+    await page.addScriptTag({ content: client });
+    await page.waitForFunction(() => window.__k2Mounted === true);
+    await settled(page);
+    const found = await page.evaluate(() => {
+      const probe = (value: string) => {
+        const span = document.createElement("span");
+        span.style.color = value;
+        document.body.append(span);
+        const colour = getComputedStyle(span).color;
+        span.remove();
+        return colour;
+      };
+      const mark = (state: string) => document.querySelector<HTMLElement>(`.k2-step[data-state="${state}"] > .k2-step-mark`)!;
+      const square = getComputedStyle(mark("ended"), "::after");
+      return {
+        ink: probe("CanvasText"),
+        page: probe("Canvas"),
+        partial: getComputedStyle(mark("partial")).backgroundImage,
+        partialEdge: getComputedStyle(mark("partial")).borderTopColor,
+        square: `${square.width} ${square.height} ${square.backgroundColor}`,
+        endedEdge: getComputedStyle(mark("ended")).borderTopColor,
+        next: getComputedStyle(mark("next")).backgroundImage,
+      };
+    });
+    expect(found.partial).toContain(found.ink);
+    expect(found.partial).toContain(found.page);
+    expect(found.partial).toContain("50%");
+    expect(found.partialEdge).toBe(found.ink);
+    expect(found.square).toBe(`8px 8px ${found.ink}`);
+    expect(found.endedEdge).toBe(found.ink);
+    // a step still to come stays empty: the shapes tell the states apart
+    expect(found.next).toBe("none");
+  } finally {
+    await page.close();
+  }
+}, 20_000);

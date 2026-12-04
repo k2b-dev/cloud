@@ -38,6 +38,7 @@ import { useOverlayMessages } from "./overlay-messages";
 import { PaneFloatContext, type StatusSelection } from "./pane-float";
 import { safeProps } from "./safe-props";
 import { useStatusToolbar } from "./status-toolbar";
+import { useStepsMessages } from "./steps-messages";
 import type { Action, FourActions, OnNavigate, Person, Status, TwoActions } from "./types";
 
 // Layer 2: components made only of the primitives. They exist where a form must be the same everywhere.
@@ -1526,46 +1527,50 @@ export type StepsProps = {
   label: string;
 };
 
-export const Steps = (props: StepsProps) => (
-  <ol
-    class="k2-steps"
-    data-k2-part="Steps"
-    data-k2-figure=""
-    aria-label={props.label}
-    style={custom({ "--k2-steps": String(props.items.length) })}
-  >
-    <For each={props.items}>
-      {(step) => (
-        <li class="k2-step" data-state={step.state} aria-current={step.state === "now" ? "step" : undefined}>
-          <span class="k2-step-mark">
-            <Show when={step.state === "done"}>
-              <Icon name="check" />
+export const Steps = (props: StepsProps) => {
+  const t = useStepsMessages();
+  return (
+    <ol
+      class="k2-steps"
+      data-k2-part="Steps"
+      data-k2-figure=""
+      aria-label={props.label}
+      style={custom({ "--k2-steps": String(props.items.length) })}
+    >
+      <For each={props.items}>
+        {(step) => (
+          <li class="k2-step" data-state={step.state} aria-current={step.state === "now" ? "step" : undefined}>
+            {/* the state in words for assistive technology; the running step is aria-current as well */}
+            <span class="k2-step-mark" role="img" aria-label={t()[step.state]}>
+              <Show when={step.state === "done"}>
+                <Icon name="check" />
+              </Show>
+              <Show when={step.state === "late"}>
+                <Icon name="exclamation-mark" />
+              </Show>
+            </span>
+            <span class="k2-step-label">{step.label}</span>
+            <Show when={step.meta}>
+              {(meta) => (
+                <Dynamic
+                  component={linkOr(step.href, "span")}
+                  class={step.href === undefined ? "k2-t-meta" : "k2-t-meta k2-link"}
+                  href={step.href}
+                  onNavigate={step.onNavigate}
+                >
+                  {meta()}
+                </Dynamic>
+              )}
             </Show>
-            <Show when={step.state === "late"}>
-              <Icon name="exclamation-mark" />
+            <Show when={step.state === "late" || step.state === "ended" ? step.reason : undefined}>
+              {(reason) => <span class="k2-t-meta">{reason()}</span>}
             </Show>
-          </span>
-          <span class="k2-step-label">{step.label}</span>
-          <Show when={step.meta}>
-            {(meta) => (
-              <Dynamic
-                component={linkOr(step.href, "span")}
-                class={step.href === undefined ? "k2-t-meta" : "k2-t-meta k2-link"}
-                href={step.href}
-                onNavigate={step.onNavigate}
-              >
-                {meta()}
-              </Dynamic>
-            )}
-          </Show>
-          <Show when={step.state === "late" || step.state === "ended" ? step.reason : undefined}>
-            {(reason) => <span class="k2-t-meta">{reason()}</span>}
-          </Show>
-        </li>
-      )}
-    </For>
-  </ol>
-);
+          </li>
+        )}
+      </For>
+    </ol>
+  );
+};
 
 // ── RecordHead ───────────────────────────────────────────────────────────────────────────────────────────────────
 
