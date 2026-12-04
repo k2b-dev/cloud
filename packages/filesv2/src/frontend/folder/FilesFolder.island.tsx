@@ -30,6 +30,7 @@ import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { BaseSummary, FileEntry } from "../../contracts";
 import { baseLabel } from "../base-label";
+import { useBrowserMessages } from "../browser-messages";
 import { apiFailure, FilesApiError } from "../file-preview";
 import { NewsRow } from "../start/news-row.port";
 import { type StartMessages, useStartMessages } from "../start/start-messages";
@@ -41,6 +42,7 @@ import { createFolderCreate } from "./folder-create";
 import { type FolderMessages, useFolderMessages } from "./folder-messages";
 import { type FilesFolderProps, type FolderLayout, keptLevels, TREE_RESTART } from "./folder-model";
 import { type FolderListState, folderQuery, folderSearch, folderSearchQuery, folderState, listState } from "./folder-query";
+import { createFolderUpload } from "./folder-upload";
 
 const parentOf = (path: string) => path.split("/").slice(0, -1).join("/");
 
@@ -59,6 +61,7 @@ const staleCursor = (error: unknown) => error instanceof FilesApiError && error.
 export default function FilesFolder(props: FilesFolderProps) {
   const t = useFolderMessages();
   const s = useStartMessages();
+  const b = useBrowserMessages();
   const locale = useLocale();
   // the folder's list and a search below it read the same address; only a search orders by relevance
   const listQuery = createMemo(() => folderQuery(locale()));
@@ -308,7 +311,12 @@ export default function FilesFolder(props: FilesFolderProps) {
         }
       : props.state.filters.type
         ? { icon: "filter-off", text: t().emptyKind, action: { label: t().showAll, href: href(listState(listQuery().reset())) } }
-        : { illustration: <Illustration name="folder" />, title: t().emptyTitle, text: t().emptyText };
+        : {
+            illustration: <Illustration name="folder" />,
+            title: t().emptyTitle,
+            text: t().emptyText,
+            ...(uploads() ? { action: { label: b().upload, icon: "upload", onClick: uploading.pickFiles } } : {}),
+          };
   const missing = (): EmptyProps =>
     props.missing === "denied"
       ? {
@@ -337,8 +345,20 @@ export default function FilesFolder(props: FilesFolderProps) {
     name: pathItems().at(-1)!.label,
     editor: props.editor,
   }));
+  // ── uploads (images 05 and 06): picked in "Neu" or dropped on the folder; the list refreshes once they are through ──
+  const uploading = createFolderUpload(
+    () => ({
+      baseId: props.base.id,
+      path: props.path,
+      name: pathItems().at(-1)!.label,
+      known: () => entries().flatMap((entry) => (entry.directory ? [] : [entry.name])),
+    }),
+    () => void pages.refresh(),
+  );
+  /** The person may create and upload here: a folder they may write in, not a search below it. */
+  const uploads = () => Boolean(props.directory?.actions?.create) && !props.search && !props.missing;
   const create = (): Action | undefined =>
-    props.directory?.actions?.create && !props.search ? { label: s().create, icon: "plus", items: making.items() } : undefined;
+    uploads() ? { label: s().create, icon: "plus", items: [...uploading.items(), ...making.items()] } : undefined;
   /** No list stands there: the folder may not be read, is not there, or could not be loaded. */
   const nothing = () => Boolean(props.missing) || Boolean(pages.error() && !loaded());
   /** A storage that does not answer says so by its name; any other failure says what could not be loaded. */
@@ -506,6 +526,8 @@ export default function FilesFolder(props: FilesFolderProps) {
               />
             </Match>
           </Switch>
+          {uploading.targets(() => !uploads())}
+          {uploading.tray()}
         </Pane>
         <Show when={side()}>
           <Pane side label={t().about} width={{ min: 300, default: 384 }}>

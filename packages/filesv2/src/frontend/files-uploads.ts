@@ -37,8 +37,11 @@ export async function askReplace(
   return choice === undefined ? null : choice ? "overwrite" : "skip";
 }
 
+/** The question whether names that exist are replaced: the old workspace's prompt, or a page's own. */
+export type AskReplace = (name: string, count: number, total: number, signal: AbortSignal) => Promise<Exclude<ReplacePolicy, "ask"> | null>;
+
 /** The upload queue of the Files workspace: Cloud authorizes each file, the bytes go straight to Filegate. */
-export function createFilesUploads(): FilesUploads {
+export function createFilesUploads(ask?: AskReplace): FilesUploads {
   const b = useBrowserMessages();
   const t = useFilesMessages();
   const u = useUploadMessages();
@@ -75,7 +78,7 @@ export function createFilesUploads(): FilesUploads {
           if (group.policy === "ask") {
             onPhase(null);
             // A cancel or the workspace leaving closes the question with the upload.
-            const decided = await askReplace(b(), error.fileName, 1, group.total, signal);
+            const decided = await (ask ?? ((...question) => askReplace(b(), ...question)))(error.fileName, 1, group.total, signal);
             signal.throwIfAborted();
             if (!decided) return { status: "cancel" };
             group.policy = decided;
