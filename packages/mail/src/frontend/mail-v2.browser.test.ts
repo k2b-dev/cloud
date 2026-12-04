@@ -1076,6 +1076,48 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
+  // In a shared mailbox "Liest mit" always stands, "–" while nobody else reads along: a reader who comes or goes
+  // changes its value, never the head's size, so the thread does not move. The server counts this person too.
+  for (const width of [1440, 390])
+    test(`at ${width} px someone who starts or stops reading along never changes the head's size`, async () => {
+      const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, width);
+      try {
+        const head = page.locator('[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]');
+        await head.waitFor();
+        await settled(page);
+        const size = () => head.evaluate((element) => Math.round(element.getBoundingClientRect().height));
+        const person = (userId: string, displayName: string) => ({
+          userId,
+          displayName,
+          avatarHash: null,
+          mode: "viewing",
+          peerCount: 1,
+          joinedAt: "2026-12-04T08:00:00.000Z",
+        });
+        let others = [person("user-ada", "Ada Renz")];
+        await page.route("**/api/mail/mailboxes/Box001/conversations/Demo01/presence", (route) =>
+          route.fulfill({ json: { participants: [person("user-mira", "Mira Solberg"), ...others] } }),
+        );
+        // a heartbeat answers with who reads along now
+        const beat = async () => {
+          await Promise.all([
+            page.waitForResponse("**/conversations/Demo01/presence"),
+            page.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))),
+          ]);
+          await settled(page);
+        };
+        const alone = await size();
+        await beat();
+        expect(await size()).toBe(alone);
+        others = [];
+        await beat();
+        expect(await size()).toBe(alone);
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
   test("the reply rests as the mockup's composer and starts Mail's reply box on a click", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
     try {

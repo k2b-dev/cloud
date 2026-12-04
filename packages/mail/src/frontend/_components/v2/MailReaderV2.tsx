@@ -388,7 +388,11 @@ export default function MailReaderV2(props: {
   };
   const tags = () => data().conversationLocalTags?.tags ?? item()?.localTags ?? [];
   const assignees = () => data().collaborationState?.assignees ?? [];
-  const readers = () => c().presence().participants;
+  // who else reads along: the server counts this person too, so they leave out themselves, as v1's head does
+  const readers = () =>
+    c()
+      .presence()
+      .participants.filter((reader) => reader.userId !== props.session.currentUserId);
   const workStatus = () => c().selectedWorkStatus();
   const menus = createMailV2ReaderMenus({
     controller: c,
@@ -569,18 +573,20 @@ export default function MailReaderV2(props: {
             },
           ]
         : []),
-      ...(readers().length > 0
+      // in a shared mailbox who reads along always stands, "–" while nobody does: someone who starts or stops reading
+      // along changes its value, never the head's size, so the thread does not move
+      ...(c().sharedMailbox()
         ? [
             {
               label: props.text.factReading,
               wideOnly: true,
               value: (
-                <>
+                <Show when={readers().length > 0} fallback="–">
                   <For each={readers().slice(0, 3)}>{(reader) => <Avatar name={reader.displayName} />}</For>
                   {readers()
                     .map((reader) => reader.displayName)
                     .join(", ")}
-                </>
+                </Show>
               ),
             },
           ]
