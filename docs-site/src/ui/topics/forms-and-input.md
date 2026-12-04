@@ -24,7 +24,7 @@ A new appointment, opened from the Nav's "+" ("Neuer Termin") as a `Pane detail`
 
 ## A form in a dialog
 
-Sharing a file: "Öffentlich teilen" opens a dialog with a short form. `Field.Beside` sets its labels in one column of 132 px beside their controls, so the controls start on one edge and the form reads down it; a hint or an error stands under its control. The group decides by its own width, not by the window's: below 428 px, as in the phone's sheet, its labels stand over their controls as in every `Field`. What the link will allow stands quiet in the dialog's foot, beside its one primary. Switch the state: the dialog open, and open after the password was refused.
+Sharing a file: "Öffentlich teilen" opens a dialog with a short form. `Field.Beside` sets its labels in one column of 132 px beside their controls, so the controls start on one edge and the form reads down it; a hint or an error stands under its control. The group decides by its own width, not by the window's: below 428 px, as in the phone's sheet, its labels stand over their controls as in every `Field`. The dialog takes the label column's room by itself: 520 px instead of 480, so the five values of how long the link holds fit. What the link will allow stands quiet in the dialog's foot, beside its one primary. Switch the state: the dialog open, and open after the password was refused.
 
 <Example recipe="dialog-form" height="560" default="Folder" />
 

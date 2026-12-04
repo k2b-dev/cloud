@@ -65,7 +65,7 @@ const focusable =
 export { usePhone };
 
 /**
- * The one dialog: 480 px in the middle of the window (720 px `wide`); on the phone (below 768 px, where v2 lays out the phone) a sheet
+ * The one dialog: 480 px in the middle of the window (520 px around a `Field.Beside`, 720 px `wide`); on the phone (below 768 px, where v2 lays out the phone) a sheet
  * from the bottom, which a swipe down closes. Head, content and foot are parts of one thing, so only spacing separates
  * them (rule 9). While the content scrolls, a hairline shows at the edge behind which more content lies. Focus stays
  * inside, Escape and the close button close it, focus returns to what opened it.

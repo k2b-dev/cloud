@@ -15,7 +15,7 @@ export function Demo() {
             <Field label="Passwort" optional="optional" error="Mindestens 8 Zeichen.">
               <Input type="password" />
             </Field>
-            <Field label="Ansprechpartnerin vor Ort für die Montage" action={{ label: "Leeren" }}>
+            <Field label="Ansprechpartnerin vor Ort für die Montage" hint="Wer die Monteure einlässt." action={{ label: "Leeren" }}>
               <Input />
             </Field>
             <Field label="Notiz">

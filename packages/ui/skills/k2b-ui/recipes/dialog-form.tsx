@@ -11,7 +11,7 @@ const files: File[] = [
   { id: "f2", name: "Aufmaß Küche Lindqvist.dxf", meta: "1,8 MB · gestern", icon: "file" },
   { id: "f3", name: "Materialliste.xlsx", meta: "48 KB · 22.11.2026", icon: "file-spreadsheet" },
 ];
-const durations = ["1 Tag", "7 Tage", "30 Tage", "Ohne Ende"].map((label) => ({ value: label, label }));
+const durations = ["1 Tag", "7 Tage", "30 Tage", "90 Tage", "Ohne Ende"].map((label) => ({ value: label, label }));
 
 export default function ShareFile(props: { passwordError?: string }) {
   const toast = useToast();

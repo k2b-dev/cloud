@@ -1108,8 +1108,8 @@ screens. Compact buttons keep 28 px.
   and a hint or error stands under its control; a field's `action` stands
   under its label, a `Check` that names itself or a `Field.Row` on the
   controls' edge. It decides by its own width: below 428 px (the phone's
-  sheet) the labels stand over their controls. Never a label column of your
-  own. Labels of `Field`
+  sheet) the labels stand over their controls. A `Dialog` around it is
+  520 px wide by itself. Never a label column of your own. Labels of `Field`
   and `Setting` wrap to at most two lines, breaking a long token only when
   necessary, then end in an ellipsis. The complete label stays the control’s
   name through its native label or `aria-labelledby`. String labels supply

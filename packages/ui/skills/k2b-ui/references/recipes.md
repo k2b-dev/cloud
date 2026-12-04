@@ -489,7 +489,8 @@ the labels stand over their controls. `status` says in the foot what the
 link will allow, beside "Abbrechen" and the one primary.
 
 - One `Field.Beside` holds the dialog's fields; it switches by its own
-  width, never by the window's.
+  width, never by the window's. The dialog is 520 px wide by that alone,
+  so five short values of a `SegmentedControl` fit beside the labels.
 - "optional" marks the fields that may stay empty, as in every form.
 - States: `dialog` (open), `error` (open after the password was
   refused).

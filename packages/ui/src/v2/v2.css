@@ -6379,11 +6379,16 @@
    of a popover, so a selection's list or a date's picker opens as wide as its control. Narrower (a phone's sheet) the
    fields stack as everywhere. Container queries decide before the first paint: the server's markup lays out the same. */
 @container k2-fbeside (min-width: 428px) {
+  /* no gap between the rows: a label of two lines spans the control's and the message's row, so a hint or an error
+     keeps its 4 px under the control (its own margin) however tall the label is */
   .k2-ui .k2-fbeside > .k2-field:not([data-setting]) {
     grid-template-columns: 132px minmax(0, 1fr);
     grid-template-rows: none;
     align-items: start;
-    column-gap: 16px;
+    gap: 0 16px;
+  }
+  .k2-ui .k2-fbeside > .k2-field:not([data-setting]) > :is(.k2-field-message, .k2-field-action) {
+    margin-top: 4px;
   }
   .k2-ui .k2-fbeside > .k2-field:not([data-setting]) > * {
     grid-column: 2;
@@ -6391,7 +6396,7 @@
   /* the label's line stands in the middle of a 36 px control and wraps in its column; the mockup's label is a row's
      text, quieter than its value */
   .k2-ui .k2-fbeside > .k2-field:not([data-setting]) > .k2-field-label {
-    grid-row: 1;
+    grid-row: 1 / span 2;
     grid-column: 1;
     align-self: start;
     padding-block: 8px;
@@ -6404,14 +6409,16 @@
   }
   /* a field's one deed stands under its label */
   .k2-ui .k2-fbeside > .k2-field:not([data-setting]) > .k2-field-action {
-    grid-row: 2;
+    grid-row: 3;
     grid-column: 1;
   }
   .k2-ui .k2-fbeside > .k2-field:not([data-setting]) > .k2-field-action > .k2-btn {
-    margin: 0 0 0 -6px;
+    margin: 0;
+    margin-inline-start: -6px;
   }
-  /* what is no field (a Check that names itself, a row of fields) starts on the controls' edge */
-  .k2-ui .k2-fbeside > :not(.k2-field) {
+  /* what is no field (a Check that names itself, a row of fields) starts on the controls' edge; a group inside the
+     group is one more run of fields on the same edges */
+  .k2-ui .k2-fbeside > :not(.k2-field, .k2-fbeside) {
     margin-inline-start: 148px;
   }
 }
@@ -9413,6 +9420,12 @@
    keeps the phone's whole width */
 .k2-ui .k2-dialog[data-wide]:not([data-presentation="sheet"]) {
   width: 720px;
+}
+/* a dialog whose form puts its labels beside the controls (`Field.Beside`) is 520 px wide, as the Files share dialog:
+   the label column takes room from the controls, and these 40 px give a control the width a selection's five short
+   values need. No app chooses it; the sheet keeps the phone's width, and its fields stack. */
+.k2-ui .k2-dialog:has(.k2-fbeside):not([data-wide], [data-stage], [data-presentation="sheet"]) {
+  width: 520px;
 }
 /* A dialog that is a whole task in columns (choosing files: places, a folder, what is open beside it). One fixed size,
    so a folder that opens or a preview that loads moves nothing; the content lays out its columns and fills the body,

@@ -4,6 +4,8 @@ import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { demoBundle, serverMarkup } from "../../test/v2-behavior/harness";
+import { bundleV2Entry } from "../../test/v2-bundle";
+import type {} from "../../test/v2-field-beside-dialog.client";
 
 // Field.Beside: its labels stand in one column beside the controls while the group is wide enough, by its own width;
 // narrower its fields stack as a Field does. The server's markup lays out the same as the mounted island.
@@ -12,8 +14,14 @@ const testCss = "html, body { margin: 0; height: 100%; } #root { position: fixed
 let browser: Browser;
 let bundle: string;
 let markup: string;
+let dialogs: string;
 beforeAll(async () => {
-  [browser, bundle, markup] = await Promise.all([launchBrowser(), demoBundle("../v2-field-beside"), serverMarkup("../v2-field-beside")]);
+  [browser, bundle, markup, dialogs] = await Promise.all([
+    launchBrowser(),
+    demoBundle("../v2-field-beside"),
+    serverMarkup("../v2-field-beside"),
+    bundleV2Entry("v2-field-beside-dialog.client.tsx", "dom"),
+  ]);
 }, launchHookMs);
 afterAll(async () => {
   await browser?.close();
@@ -154,3 +162,163 @@ test("the group switches by its own width: 428 px of content stand beside, 427 p
     await page.close();
   }
 });
+
+test("a group inside the group is one more run of fields on the same edges, at 600 and at 428 px of content", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  try {
+    await open(page);
+    // the last two fields in a `Field.Beside` of their own, inside the first
+    await page.locator(".k2-fbeside").evaluate((group) => {
+      const inner = document.createElement("div");
+      inner.className = "k2-fbeside";
+      inner.dataset.k2Part = "Field.Beside";
+      const fields = group.querySelectorAll(":scope > .k2-field");
+      inner.append(fields[3]!, fields[4]!);
+      group.append(inner);
+    });
+    for (const content of [600, 428]) {
+      await page
+        .locator(".k2-fbeside")
+        .first()
+        .evaluate((group, content) => {
+          const style = getComputedStyle(group);
+          const padding = Number.parseFloat(style.paddingLeft) + Number.parseFloat(style.paddingRight);
+          (group as HTMLElement).style.width = `${content + padding}px`;
+        }, content);
+      await settled(page);
+      const edges = await page
+        .locator(".k2-fbeside")
+        .first()
+        .evaluate((group) => {
+          const left = group.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(group).paddingLeft);
+          const at = (field: Element) => ({
+            label: field.querySelector(":scope > .k2-field-label")!.getBoundingClientRect().left - left,
+            control:
+              [...field.children]
+                .find((child) => !child.matches(".k2-field-label, .k2-field-action, .k2-field-message"))!
+                .getBoundingClientRect().left - left,
+          });
+          return {
+            outer: [...group.querySelectorAll(":scope > .k2-field")].map(at),
+            inner: [...group.querySelectorAll(":scope > .k2-fbeside > .k2-field")].map(at),
+          };
+        });
+      expect(edges.inner.length).toBe(2);
+      for (const field of [...edges.outer, ...edges.inner]) {
+        near(field.label, 0);
+        near(field.control, 148);
+      }
+    }
+  } finally {
+    await page.close();
+  }
+});
+
+test("right to left: the labels stand on the right, a field's deed on the labels' edge", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  try {
+    await open(page);
+    await page.evaluate(() => document.documentElement.setAttribute("dir", "rtl"));
+    await settled(page);
+    const edges = await page.locator(".k2-fbeside").evaluate((group) => {
+      const right = group.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(group).paddingRight);
+      const field = [...group.querySelectorAll(":scope > .k2-field")].find((each) => each.querySelector(":scope > .k2-field-action"))!;
+      return {
+        label: right - field.querySelector(":scope > .k2-field-label")!.getBoundingClientRect().right,
+        control:
+          right -
+          [...field.children]
+            .find((child) => !child.matches(".k2-field-label, .k2-field-action, .k2-field-message"))!
+            .getBoundingClientRect().right,
+        button: right - field.querySelector(":scope > .k2-field-action > .k2-btn")!.getBoundingClientRect().right,
+      };
+    });
+    near(edges.label, 0);
+    near(edges.control, 148);
+    // the ghost button stands out by its padding at the start of the line, so its words stand on the labels' edge
+    near(edges.button, -6);
+  } finally {
+    await page.close();
+  }
+});
+
+// test/v2-field-beside-dialog.client.tsx: a dialog whose form puts its labels beside the controls is 520 px wide by that
+// alone, one of labels over controls keeps 480 px; the phone's sheet is the same for both, its fields stacked. Every
+// width the dialog has from its first frame on is its last: opening moves nothing.
+const openDialog = async (phone: boolean, name: string) => {
+  const context = await browser.newContext(
+    phone ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : { viewport: { width: 1440, height: 900 } },
+  );
+  const page = await context.newPage();
+  const errors = pageErrors(page);
+  try {
+    await page.setContent(
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+    );
+    await page.addScriptTag({ content: dialogs });
+    await page.waitForFunction(() => window.__k2Mounted === true);
+    await settled(page);
+    // every layout width the dialog takes, from the frame it enters the page on
+    await page.evaluate(() => {
+      const widths: number[] = [];
+      (window as unknown as { __widths: number[] }).__widths = widths;
+      const note = (dialog: HTMLElement) => {
+        if (dialog.offsetWidth > 0) widths.push(dialog.offsetWidth);
+      };
+      const resize = new ResizeObserver((entries) => {
+        for (const entry of entries) note(entry.target as HTMLElement);
+      });
+      new MutationObserver(() => {
+        for (const dialog of document.querySelectorAll<HTMLElement>(".k2-dialog")) {
+          note(dialog);
+          resize.observe(dialog);
+        }
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    await page.getByRole("button", { name, exact: true }).click();
+    await page.locator(".k2-dialog").waitFor();
+    await settled(page);
+    const opened = await page.evaluate(() => {
+      const dialog = document.querySelector<HTMLElement>(".k2-dialog")!;
+      const field = dialog.querySelector(".k2-field")!;
+      const label = field.querySelector(":scope > .k2-field-label")!.getBoundingClientRect();
+      const control = [...field.children]
+        .find((child) => !child.matches(".k2-field-label, .k2-field-action, .k2-field-message"))!
+        .getBoundingClientRect();
+      const seg = dialog.querySelector<HTMLElement>(".k2-seg");
+      return {
+        width: dialog.offsetWidth,
+        widths: (window as unknown as { __widths: number[] }).__widths,
+        beside: Math.abs(label.top - control.top) < 0.5 && control.left > label.right,
+        // every value whole in its segment, and the track inside its column
+        segFits: seg ? [...seg.children].every((item) => item.scrollWidth <= item.clientWidth) && seg.scrollWidth <= seg.clientWidth : null,
+        segItems: seg ? [...seg.children].map((item) => [item.clientWidth, item.scrollWidth]) : null,
+      };
+    });
+    expect(errors).toEqual([]);
+    expect(opened.widths.length).toBeGreaterThan(0);
+    for (const width of opened.widths) expect(width).toBe(opened.width);
+    return opened;
+  } finally {
+    await context.close();
+  }
+};
+
+for (const phone of [false, true]) {
+  test(`${phone ? 390 : 1440} px: a dialog of labels beside its controls is ${phone ? "the same sheet, stacked" : "520 px wide, one without 480"}, from its first frame on`, async () => {
+    const share = await openDialog(phone, "Teilen");
+    const rename = await openDialog(phone, "Umbenennen");
+    // all five values of a selection fit, beside the labels and on the phone
+    if (!share.segFits) console.info("segments", JSON.stringify(share.segItems));
+    expect(share.segFits).toBe(true);
+    expect(rename.beside).toBe(false);
+    if (phone) {
+      expect(share.width).toBe(rename.width);
+      expect(share.beside).toBe(false);
+    } else {
+      expect(share.width).toBe(520);
+      expect(rename.width).toBe(480);
+      expect(share.beside).toBe(true);
+    }
+  }, 30_000);
+}
