@@ -73,9 +73,7 @@ export default function CreateBaseDialog(props: {
       wide
       foot={
         <>
-          <Button variant="ghost" onClick={() => props.onOpenChange(false)}>
-            {t().cancel}
-          </Button>
+          <Button onClick={() => props.onOpenChange(false)}>{t().cancel}</Button>
           <Button variant="primary" busy={saving()} onClick={() => void create()}>
             {t().create}
           </Button>
