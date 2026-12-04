@@ -1,0 +1,6 @@
+### Take the reply slot before locking a provider draft
+
+- **What happened:** Importing an external copy of a scheduled or sending reply could deadlock with creating a reply in the same conversation. PostgreSQL reported `40P01`; either the import retried or reply creation failed.
+- **Root cause:** Provider import locked the linked draft row before acquiring the conversation's reply slot. Reply creation acquired the slot before locking its holder. A concurrent send could change the linked draft's state after import classification, exposing the reversed order.
+- **Error class:** Two transactions acquire the same locks in opposite orders after a lifecycle transition changes their path.
+- **Guard:** Real two-connection integration cases pause reply creation after its slot lock and import after classification, then require both paths to finish without a deadlock for scheduled and sending replies. An additional case changes the holder while import waits: import must roll back, reclassify on retry and retain the external content exactly once. Import observes state and conversation without a row lock, takes the required slot first, and rechecks under the row lock. A SQL-meter pin bounds the ordinary import's extra context read.
