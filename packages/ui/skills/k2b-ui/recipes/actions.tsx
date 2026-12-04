@@ -55,7 +55,7 @@ export default function OfferActions(props: Props) {
   };
   // The same deeds behind the row's "…" and on its right-click: one list, given to both.
   const deeds = (offer: Offer): MenuEntry[] => [
-    { label: "Duplizieren", icon: "copy", meta: "⌘ D" },
+    { label: "Duplizieren", icon: "copy", keys: "⌘ D" },
     { label: "Verschieben nach", icon: "folder", items: [{ label: "Werkstatt" }, { label: "Montage" }, { label: "Archiv" }] },
     { label: "Löschen", icon: "trash", danger: true, onClick: () => remove(offer) },
   ];

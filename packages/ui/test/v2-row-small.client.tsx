@@ -4,7 +4,7 @@ import { LocaleProvider } from "../src/intl/locale";
 import { Bar, Button, FilterBar, List, Menu, Pane, RecordHead, Row, Steps, Tabs, Text, VirtualList, Workspace } from "../src/v2";
 import { defineListQuery, field, type ListQueryStateOf } from "../src/v2/list-query";
 
-// Small reports of the Warenfluss team about Row, Steps, RecordHead and Tabs (src/v2/row-small.browser.test.ts), one
+// Small reports of a consuming app about Row, Steps, RecordHead and Tabs (src/v2/row-small.browser.test.ts), one
 // screen each (`__k2RowScene`, set before the script runs):
 // - "record": a record's head, its steps and its rows one under the other (their left edges); rows with "…" at the
 //   end, alone and after a second symbol (their fingers' areas at the row's edge and between them), rows whose title is

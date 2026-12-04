@@ -79,7 +79,7 @@ describe("the v2 + menu", () => {
             ],
       );
       const first = entries[0] as MenuItem;
-      expect(first.meta).toBe("N");
+      expect(first.keys).toBe("N");
       first.onClick?.();
       const section = entries.find((entry): entry is MenuSection => entry !== "separator" && "title" in entry)!;
       expect(section.items[0]!.icon).toBe(kind === "task" ? "report" : "calendar-event");

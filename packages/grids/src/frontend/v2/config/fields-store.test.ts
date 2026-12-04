@@ -53,7 +53,9 @@ describe("fields screen store", () => {
   for (const locale of ["de", "en"]) {
     test(`a preservation hold has its own ${locale} refusal, without a retry or stale-schema message`, async () => {
       const words = v2Messages.resolve([locale]).t;
-      const fetch = spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ code: "PURGE_HELD" }, { status: 409 }));
+      const fetch = spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(Response.json({ code: "PURGE_HELD" }, { status: 409 }))
+        .mockResolvedValueOnce(Response.json({ code: "PURGE_HELD" }, { status: 409 }));
       try {
         const store = apiFieldsStore(
           "base",
@@ -63,6 +65,8 @@ describe("fields screen store", () => {
         );
         expect(await store.save(7, stored.fields, [])).toEqual({ ok: false, reason: words.fieldsHeld });
         expect(words.fieldsHeld).not.toBe(words.changedMeanwhile);
+        expect(await store.restore(7, 7)).toEqual({ ok: false, reason: words.backupHeld });
+        expect(words.backupHeld).not.toBe(words.fieldsHeld);
       } finally {
         fetch.mockRestore();
       }

@@ -13,7 +13,7 @@ updated: 2026-12-04
 Grids v2 stores table retention policies and preservation holds separately
 from a base's SQLite file. Internal services manage these policies and holds;
 there are no retention HTTP routes or hold controls. Production guards protect
-destructive schema changes and removal of
+destructive schema changes, backup restore and cleanup, and removal of
 drafts from trash. Removal of a draft preserves its historical audit images.
 
 Policies and table holds use the engine's persistent table-incarnation UUID,
@@ -88,10 +88,24 @@ Grids installs `retentionSchemaHoldGuard` through `installSchemaHoldGuard`
 when its runtime starts. Removing a table, field or list column, or converting
 stored values, checks active base and affected table Holds in one Postgres
 statement using the caller's transaction and base lock. A Hold returns
-`PURGE_HELD` (409); a failed guard evaluation returns
+`PURGE_HELD` (409); a missing or unavailable schema guard returns
 `PURGE_GUARD_UNAVAILABLE` (503). Refusal preserves data, schema and backups.
 Label changes and additions remain available. Table Holds use incarnation
 UUIDs, so a Hold on another table does not block the change.
+
+The runtime also installs `retentionBackupHoldGuard` through `installPurgeGuard`.
+Holds cover restore and backup cleanup under the same base lock and transaction
+as Hold changes. An active base or table Hold refuses restoring the whole base.
+Cleanup checks the exact bounded removal selection against held incarnation
+UUIDs, including historical tables. A base Hold or a matching table Hold
+preserves the selection. Unknown attribution preserves it while a table Hold
+exists. Cleanup conservatively preserves the whole selected batch if any
+selected copy is held. Unrelated copies in that batch wait too; cleanup
+does not skip past a held copy to later candidates. An unbound or unavailable
+guard refuses restore with `PURGE_GUARD_UNAVAILABLE` (503) and preserves backups.
+Hold-free cleanup keeps its existing behavior; retention deadlines for backups
+follow separately. The backup binding does not authorize base purge or
+audit-image erasure; record retention keeps its separate binding.
 
 Grids installs `retentionPurgeGuard` through `installRecordPurgeGuard` at
 runtime startup, separately from the schema guard. It checks active base and

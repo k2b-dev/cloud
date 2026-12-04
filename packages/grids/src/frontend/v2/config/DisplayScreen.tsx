@@ -145,6 +145,14 @@ export default function DisplayScreen(props: DisplayScreenProps) {
                       onChange={(choice) => change({ ...settings(), tiles: { ...settings().tiles, choice: choice || null } })}
                     />
                   </SetRow>
+                  <SetRow label={t().columnSum} hint={t().columnSumHint}>
+                    <Select
+                      label={t().columnSum}
+                      options={options(fieldsOfType(fields(), "integer", "decimal", "money", "sum"), true)}
+                      value={settings().tiles.sum ?? ""}
+                      onChange={(sum) => change({ ...settings(), tiles: { ...settings().tiles, sum: sum || null } })}
+                    />
+                  </SetRow>
                 </section>
                 <section class="gs-sec" aria-labelledby={id("calendar")}>
                   <h2 id={id("calendar")}>{t().calendar}</h2>

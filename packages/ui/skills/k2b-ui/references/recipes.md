@@ -78,6 +78,25 @@ levels; the open file is `current`, so its folder starts open).
 - On the phone the sidebar is a drawer with the same tree, and the table
   shows its top level; a folder opens as its own page.
 
+## list-keys.tsx: a list the keyboard walks
+
+![a category picker at 1440 px](../images/list-keys-1440.png)
+![a category picker at 390 px](../images/list-keys-390.png)
+
+A `List` with `selection` (`createCollectionSelection`, one choice) and
+`onExpandedChange` holds categories in three levels: each `Row` has its
+`value`, its `level` and, when it opens a level, `expanded`; a quiet `meta`
+counts its articles. The chosen category opens beside it in a `Pane detail`
+with `Facts` and the picker's one deed ("Übernehmen").
+
+- One stop of the Tab key per list; the arrows move the choice, a row's
+  arrow or → and ← open and close a level. Rows hold no controls of their
+  own.
+- Keep the open levels and the choice in the address, so reload and back
+  show them again.
+- States: `none` (nothing chosen, all levels closed), `deep` (a category on
+  the third level).
+
 ## conversations.tsx: conversations in the sidebar and a chat thread
 
 ![conversations in the sidebar at 1440 px](../images/conversations-1440.png)
