@@ -68,7 +68,8 @@ test("a record gives its head's \"…\" to the phone bar from the server's first
 });
 
 // The shell shows its bar's "…" and a head lets its own go at one breakpoint, or at some width (a browser with a
-// smaller font) the page shows two or none: the three rules stand under the same media condition.
+// smaller font) the page shows two or none: both rules stand under the same media condition. `@k2b/ui` lets a hosted
+// "…" go wherever it stands, also from the base's canvas head, so Grids keeps no rule of its own.
 test('the shell\'s "…" and the heads that let theirs go share one breakpoint', () => {
   const condition = (file: string, selector: string) => {
     const css = readFileSync(resolve(import.meta.dir, file), "utf8");
@@ -84,11 +85,5 @@ test('the shell\'s "…" and the heads that let theirs go share one breakpoint',
     ".layout-shell-content[data-page-menu] .layout-header .layout-header-page-menu",
   );
   expect(shell).toBe("not all and (min-width: 48rem)");
-  expect(
-    condition(
-      "../../../../ui/src/v2/v2.css",
-      '.k2-ui[data-k2-host-menu] :is([data-slot="head"] > .k2-bar > .k2-bar-end, .k2-ohead-end, .k2-ohead-line-end) > [data-hosted]',
-    ),
-  ).toBe(shell);
-  expect(condition("../../styles/grids-v2-frame.port.css", "[data-k2-host-menu] .gp-acts2 > [data-hosted]")).toBe(shell);
+  expect(condition("../../../../ui/src/v2/v2.css", ".k2-ui[data-k2-host-menu] [data-hosted]")).toBe(shell);
 });

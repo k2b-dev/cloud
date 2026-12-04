@@ -289,7 +289,7 @@ test(`a hosted "…" that has left the head opens from the host's button with ev
     await settled(page);
     await page.getByRole("menuitem", { name: "Andere Zeit …" }).click();
     await settled(page);
-    expect(await page.getByText("Kalender").isVisible()).toBe(true);
+    await page.getByText("Kalender").waitFor({ state: "visible" });
     await closeAll(page);
     expect(await focusName(page)).toBe("Bar");
 
@@ -297,6 +297,7 @@ test(`a hosted "…" that has left the head opens from the host's button with ev
     const standing = deeds(top).at(-1);
     expect(standing).toBeDefined();
     await page.locator(".k2-ohead-top > .k2-ohead-end > .k2-btn", { hasText: standing! }).focus();
+    await settled(page);
     while (width > 320 && !(await row(page, ".k2-ohead-top")).folded.includes(standing!)) {
       width -= 20;
       await page.setViewportSize({ width, height: 800 });

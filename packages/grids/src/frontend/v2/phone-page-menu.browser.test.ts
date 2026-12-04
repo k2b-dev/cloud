@@ -83,7 +83,7 @@ for (const page of pages) {
     const { context, tab, errors } = await page.open(phone);
     try {
       expect(await dots(tab)).toEqual([`shell: ${page.label}`]);
-      await expect(tab.locator('.layout-header [aria-label="Apps öffnen"]').first().isVisible()).resolves.toBe(true);
+      await tab.locator('.layout-header [aria-label="Apps öffnen"]').first().waitFor({ state: "visible" });
       await shoot(tab, `phone-page-menu-${page.shot}-390`);
       await tab.locator(".layout-header").getByRole("button", { name: page.label, exact: true }).click();
       await tab.getByRole("menuitem").first().waitFor({ state: "visible" });
