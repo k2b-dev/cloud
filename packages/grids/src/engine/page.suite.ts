@@ -5,6 +5,9 @@ import type { BaseSchema } from "./model";
 import { listProducts, tablePage } from "./page";
 import { GridsDbError, type Host } from "./store";
 
+const STAMPS =
+  "(SELECT now FROM grids_context), (SELECT actor FROM grids_context), (SELECT now FROM grids_context), (SELECT actor FROM grids_context)";
+
 const code = async (p: Promise<unknown>) =>
   p.then(
     () => "ok",
@@ -162,5 +165,47 @@ export function pageSuite(host: Host) {
       for (let i = 0; i < 100; i++) await base.insert(anna, "invoice", draft);
       expect((await listProducts(base, "invoice", 2))[0]?.rows).toEqual([]);
     }, 60_000);
+
+    // Rows a Code page writes by SQL may lack a factor; the product then stays empty, and the row is no example of it.
+    const partial = async () => {
+      const column = (name: string) => ({ name, type: "integer" as const });
+      const product = (name: string, a: string, b: string) => ({
+        name,
+        type: "decimal" as const,
+        scale: 0,
+        formula: { op: "mul" as const, args: [{ ref: a }, { ref: b }] },
+      });
+      const items = {
+        name: "items",
+        type: "list" as const,
+        maxItems: 10,
+        fields: [column("a"), column("b"), column("c"), product("p", "a", "b"), product("s", "b", "c")],
+      };
+      const schema: BaseSchema = { version: 1, tables: [{ name: "jobs", label: "Aufträge", fields: [items], rules: {} }] };
+      const base = await GridsBase.create(host, `pg${n++}`, schema, frozenClock());
+      const sql = `INSERT INTO jobs (items, created_at, created_by, updated_at, updated_by) VALUES (json(?), ${STAMPS})`;
+      const write = (rows: object[]) => base.tx(anna, [{ sql, params: [JSON.stringify(rows)] }]);
+      return { base, write };
+    };
+
+    test("rows without both factors give no example and take no example's place", async () => {
+      const { base, write } = await partial();
+      await write([{}, {}, { a: 2, b: 3, p: 6 }]);
+      const [p, s] = await listProducts(base, "jobs", 2);
+      expect(p?.rows).toEqual([[2, 3]]);
+      expect(s?.rows).toEqual([]);
+    });
+
+    test("newer records without a product's factors do not hide older ones that hold them", async () => {
+      const { base, write } = await partial();
+      await base.insert(anna, "jobs", { items: [{ a: 5, b: 6, c: 1 }] });
+      for (let i = 0; i < 3; i++) await write([{ b: 2, c: 7, s: 14 }]);
+      const [p, s] = await listProducts(base, "jobs", 2);
+      expect(p?.rows).toEqual([[5, 6]]);
+      expect(s?.rows).toEqual([
+        [2, 7],
+        [2, 7],
+      ]);
+    });
   });
 }
