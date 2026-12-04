@@ -74,6 +74,11 @@ const MOVE_MS_PER_MESSAGE = 5;
 // 15-second connection timeout, before the attempt fails.
 const UNREACHABLE_TIMEOUT_MS = 5_000;
 
+// Both entry points share body hydration: 11 fixed statements per turn, then
+// 26 per body after #5522 bundled blob/projection writes (previously 46).
+// Includes transport fencing, individual commits, conversation state and live invalidation.
+const HYDRATION_SQL_STATEMENTS = { perTurn: 11, perBody: 26 };
+
 const connectTimeout = () => Object.assign(new Error("Failed to establish connection in required time"), { code: "CONNECT_TIMEOUT" });
 
 type StoredMessage = { messageId: string; subject: string; internalDate: Date };
@@ -1776,9 +1781,9 @@ suite("mail provider lease fairness", () => {
         ).toEqual({ hydrated: true });
       });
       console.info("IMAP_HYDRATION_READABLE_STATEMENTS", count, statements.length);
-      // 11 fixed per turn + 26 per body (46 before bundled blob/projection writes).
-      // Includes transport fencing, individual commits, conversation state and live invalidation.
-      expect(statements).toHaveLength(11 + 26 * count);
+      expect(statements, JSON.stringify(statements)).toHaveLength(
+        HYDRATION_SQL_STATEMENTS.perTurn + HYDRATION_SQL_STATEMENTS.perBody * count,
+      );
     } finally {
       await meter.close();
     }
@@ -1798,7 +1803,9 @@ suite("mail provider lease fairness", () => {
         });
       });
       console.info("IMAP_DIRECT_HYDRATION_STATEMENTS", count, statements.length);
-      expect(statements).toHaveLength(count === 1 ? 57 : 931);
+      expect(statements, JSON.stringify(statements)).toHaveLength(
+        HYDRATION_SQL_STATEMENTS.perTurn + HYDRATION_SQL_STATEMENTS.perBody * count,
+      );
       expect(consumedPerBatch.at(-1)?.count, "the direct request fills its bounded batch").toBe(count);
     } finally {
       await meter.close();
