@@ -528,7 +528,7 @@ test("a finger held on a table inside a row opens its menu alone", async () => {
   );
 });
 
-test("a row's menu takes the theme and the app colour of the table's scope, from a right-click and from its '…', in one layer", async () => {
+test("a row's menu takes the theme and the app colour of the table's scope, from a right-click and from its '…', in one layer, and follows the scope while it is open", async () => {
   const look = (page: Page) =>
     menu(page).evaluate((element) => {
       const scope = element.closest(".k2-ui");
@@ -557,9 +557,25 @@ test("a row's menu takes the theme and the app colour of the table's scope, from
         }
         await menu(page).getByRole("menuitem", { name: "Umbenennen" }).waitFor();
         expect(await look(page)).toEqual(dark);
-        if (width === 1440)
-          expect(await menu(page).evaluate((element) => element.closest(".k2-ui")?.hasAttribute("data-first"))).toBe(true);
         await shoot(page, "table-deeds-dark-scope-" + width);
+        if (width === 1440) {
+          expect(await menu(page).evaluate((element) => element.closest(".k2-ui")?.hasAttribute("data-first"))).toBe(true);
+          // the scope turns light and takes another colour while the menu stays open: the menu follows
+          await page.evaluate(() => {
+            const scope = document.querySelector<HTMLElement>("[data-scope]");
+            scope?.setAttribute("data-theme", "light");
+            scope?.style.setProperty("--k2-app", "#b45309");
+          });
+          await page.waitForFunction(() => {
+            const layer = document.querySelector('[role="menu"]')?.closest<HTMLElement>(".k2-ui");
+            return layer?.getAttribute("data-theme") === "light" && layer.style.getPropertyValue("--k2-app") === "#b45309";
+          });
+          await menu(page).waitFor({ state: "visible" });
+          await page.evaluate(() => document.querySelector<HTMLElement>("[data-scope]")?.setAttribute("data-theme", "dark"));
+          await page.waitForFunction(
+            () => document.querySelector('[role="menu"]')?.closest(".k2-ui")?.getAttribute("data-theme") === "dark",
+          );
+        }
       },
       { width, search: "?scope" },
     );

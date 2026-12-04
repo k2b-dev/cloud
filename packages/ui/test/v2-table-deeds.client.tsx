@@ -161,7 +161,7 @@ render(() => {
     </Workspace>
   );
   return scope ? (
-    <div class="k2-ui" data-theme="dark" style={{ "--k2-app": "#0f766e", display: "contents" }}>
+    <div class="k2-ui" data-scope="" data-theme="dark" style={{ "--k2-app": "#0f766e", display: "contents" }}>
       {screen()}
     </div>
   ) : (
