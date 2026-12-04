@@ -582,6 +582,33 @@ test("a row's menu takes the theme and the app colour of the table's scope, from
   }
 });
 
+test("an open row menu follows the theme the page gives its scope, as the system's theme switches it, and lets go when it closes", async () => {
+  await withPage(
+    async (page) => {
+      const theme = (name: string) =>
+        page.waitForFunction(
+          (name) => document.querySelector('[role="menu"]:not([hidden])')?.closest(".k2-ui")?.getAttribute("data-theme") === name,
+          name,
+        );
+      // the scope names no theme of its own: it has the page's, light
+      await page.evaluate(() => document.querySelector("[data-scope]")?.removeAttribute("data-theme"));
+      await row(page, "Angebot").click({ button: "right", position: { x: 300, y: 10 } });
+      await menu(page).getByRole("menuitem", { name: "Umbenennen" }).waitFor();
+      await theme("light");
+      // the page turns dark while the menu is open, and light again: the menu follows
+      await page.evaluate(() => document.documentElement.classList.add("dark"));
+      await theme("dark");
+      await page.evaluate(() => document.documentElement.classList.remove("dark"));
+      await theme("light");
+      // closed, the layer watches nothing: the scope and the page around it share one watcher
+      await page.keyboard.press("Escape");
+      await menu(page).waitFor({ state: "hidden" });
+      await page.waitForFunction(() => window.__scopeWatchers?.() === 0);
+    },
+    { search: "?scope" },
+  );
+});
+
 test("a layer watches its scope only while a popup in it is open: closed, after its row went, unmounted, and beside another layer", async () => {
   await withPage(
     async (page) => {
