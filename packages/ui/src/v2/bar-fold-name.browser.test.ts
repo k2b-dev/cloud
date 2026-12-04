@@ -72,6 +72,17 @@ test("a folded button's entry has the name the button has where it stands", asyn
     for (const [index, [what, name]] of cases.entries()) expect(folded[index], what).toBe(name);
     expect(folded).toHaveLength(cases.length);
     if (oracle) expect(folded).toEqual(oracle);
+    // a title and hidden words that change while the menu is open: the entries say the new names at once
+    await page.evaluate(() => {
+      window.__k2Rename?.("Entwurf speichern");
+      window.__k2Reveal?.();
+    });
+    await page.getByRole("menuitem", { name: "Entwurf speichern", exact: true }).waitFor({ state: "visible" });
+    expect((await page.locator('[role="menuitem"] .k2-mi-label').allTextContents()).filter((label) => label !== "Zuerst")).toEqual([
+      ...cases.slice(0, 3).map(([, name]) => name),
+      "Archivieren verborgen alle",
+      "Entwurf speichern",
+    ]);
     expect(errors).toEqual([]);
   } finally {
     await page.close();
