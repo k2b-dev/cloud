@@ -9774,10 +9774,14 @@
   padding-bottom: calc(12px + env(safe-area-inset-bottom));
   box-shadow: var(--k2-float-large);
 }
-/* a panel of swatches only (ColorInput custom={false}) is as wide as ten of them on its text edge and inside its line,
-   as many as a field's row holds: "no colour" and the nine colours of a palette stand in one row */
+/* a panel of swatches only (ColorInput custom={false}) is as wide as its row of swatches on its text edge, at least the
+   panel's 280 px and at most the screen; its title wraps in that width and never widens it */
 .k2-ui .k2-pop:where([data-presentation="popover"]):has(> .k2-pop-body > .k2-color[data-swatches-only]) {
-  width: calc(10 * 22px + 9 * 6px + 2 * var(--k2-edge) + 2px);
+  width: max-content;
+  min-width: 280px;
+}
+.k2-ui .k2-pop:where([data-presentation="popover"]):has(> .k2-pop-body > .k2-color[data-swatches-only]) > .k2-pop-title {
+  contain: inline-size;
 }
 .k2-ui .k2-pop-title {
   margin: 0;

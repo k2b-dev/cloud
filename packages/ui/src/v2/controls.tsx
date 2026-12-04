@@ -22,6 +22,7 @@ import { addressKey, scanAddresses } from "./addresses";
 import { useCode } from "./behavior/code";
 import { useRating } from "./behavior/controls";
 import { useFilePick } from "./behavior/files";
+import { useListbox } from "./behavior/lists";
 import { usePopover } from "./behavior/overlays";
 import { useColor, useRange } from "./behavior/pickers";
 import { type ChoiceItem, useCombobox } from "./behavior/select";
@@ -1388,8 +1389,52 @@ export type ColorInputProps = {
   disabled?: boolean;
 };
 
-/** What core holds for "no colour" (`ColorInput` `none`): transparent, a colour no opaque swatch is. */
-const NO_COLOUR = "#00000000";
+/** The key of "no colour" among the swatches (`ColorInput` `none`); a swatch is a colour, so none is this word. */
+const NO_COLOUR = "none";
+
+/**
+ * The swatches of a colour that may be none: "no colour" first, then the colours, one row with one Tab stop; the arrows
+ * move, Enter, Space or a press picks (core's listbox). No colour is this picker's choice, never a colour.
+ */
+const SwatchChoice = (props: {
+  swatches: readonly string[];
+  /** The colour now, "" for none. */
+  chosen: string;
+  onPick: (value: string) => void;
+  disabled?: boolean;
+  labelledby?: string;
+  label?: string;
+}) => {
+  const t = useControlMessages();
+  const selected = () =>
+    props.chosen ? (props.swatches.find((swatch) => swatch.toLowerCase() === props.chosen.toLowerCase()) ?? null) : NO_COLOUR;
+  const list = useListbox(() => ({
+    value: selected(),
+    onValueChange: (next) => {
+      if (typeof next === "string") props.onPick(next === NO_COLOUR ? "" : next);
+    },
+    orientation: "horizontal",
+    // moving does not pick: a pick may close the panel the swatches stand on
+    activation: "manual",
+    disabled: props.disabled,
+  }));
+  return (
+    <list.Root class="k2-color-swatches" aria-labelledby={props.labelledby} aria-label={props.label}>
+      <list.Item class="k2-color-preset" data-none="" value={NO_COLOUR} label={t().noColor} aria-label={t().noColor} title={t().noColor} />
+      <For each={props.swatches}>
+        {(swatch) => (
+          <list.Item
+            class="k2-color-preset"
+            value={swatch}
+            label={swatch}
+            aria-label={t().color({ value: swatch })}
+            style={{ "--color-picker-color": swatch }}
+          />
+        )}
+      </For>
+    </list.Root>
+  );
+};
 
 /**
  * A colour: its swatch and its code (any CSS colour typed in becomes `#rrggbb` on Enter), a surface of saturation and
@@ -1408,24 +1453,34 @@ export const ColorInput = (incoming: ColorInputProps) => {
   const picker = usePopover(() => ({}));
   // the code beside the swatch describes it: the swatch is named for its deed and says which colour it holds
   const code = field?.control ?? createUniqueId();
-  // "no colour" is a colour no swatch holds for core, so core chooses it, rings it and moves to it as to the others;
-  // the caller and the form get "" for it
-  const held = (value: string | undefined) => value || (props.none ? NO_COLOUR : "#000000");
-  const told = (next: string) => (props.none && next === NO_COLOUR ? "" : next);
+  // the colour now: the caller's while it holds it, else the picker's own; with `none`, "" is no colour, a state of this
+  // picker and never a colour of core's, so core always holds an opaque colour to edit from
   const [own, setOwn] = createSignal(props.value ?? "");
-  const none = () => props.none === true && !(props.onChange ? props.value : own());
+  const chosen = () => (props.onChange ? (props.value ?? "") : own());
+  const none = () => props.none === true && !chosen();
   const formName = () => props.name ?? field?.name;
   const color = useColor(() => ({
-    ...(props.onChange ? { value: held(props.value) } : { defaultValue: held(props.value) }),
+    ...(props.none
+      ? { value: chosen() || "#000000" }
+      : props.onChange
+        ? { value: props.value ?? "#000000" }
+        : { defaultValue: props.value ?? "#000000" }),
     onValueChange: (next: string) => {
-      setOwn(told(next));
-      props.onChange?.(told(next));
+      setOwn(next);
+      props.onChange?.(next);
     },
-    onValueCommit: (next: string) => props.onCommit?.(told(next)),
+    onValueCommit: (next: string) => props.onCommit?.(next),
     disabled: props.disabled,
-    // without a colour the form gets "" from the input below, not the colour that stands for none
+    // without a colour the form gets "" from the input below, not the colour core holds to edit from
     name: none() ? undefined : formName(),
   }));
+  const pick = (next: string) => {
+    setOwn(next);
+    props.onChange?.(next);
+    props.onCommit?.(next);
+  };
+  // the swatches alone are the control: the field's label names them (else the picker's own name)
+  const named = () => props.custom === false && field?.label && !props.label;
   return (
     <color.Root
       class="k2-color"
@@ -1462,22 +1517,32 @@ export const ColorInput = (incoming: ColorInputProps) => {
         <span class="k2-color-preview">{preview()}</span>
       </Show>
       <Show when={props.swatches?.length}>
-        <color.Swatches
-          class="k2-color-swatches"
-          // the swatches alone are the control: the field's label names them (else the picker's own name)
-          aria-labelledby={props.custom === false && field?.label && !props.label ? field.label : undefined}
-          aria-label={props.custom === false && field?.label && !props.label ? undefined : (props.label ?? t().colorCode)}
+        <Show
+          when={props.none}
+          fallback={
+            <color.Swatches
+              class="k2-color-swatches"
+              aria-labelledby={named() ? field?.label : undefined}
+              aria-label={named() ? undefined : (props.label ?? t().colorCode)}
+            >
+              <For each={props.swatches}>
+                {(swatch) => <color.SwatchItem class="k2-color-preset" value={swatch} aria-label={t().color({ value: swatch })} />}
+              </For>
+            </color.Swatches>
+          }
         >
-          <Show when={props.none}>
-            <color.SwatchItem class="k2-color-preset" data-none="" value={NO_COLOUR} aria-label={t().noColor} title={t().noColor} />
-          </Show>
-          <For each={props.swatches}>
-            {(swatch) => <color.SwatchItem class="k2-color-preset" value={swatch} aria-label={t().color({ value: swatch })} />}
-          </For>
-        </color.Swatches>
+          <SwatchChoice
+            swatches={props.swatches ?? []}
+            chosen={chosen()}
+            onPick={pick}
+            disabled={props.disabled}
+            labelledby={named() ? field?.label : undefined}
+            label={named() ? undefined : (props.label ?? t().colorCode)}
+          />
+        </Show>
       </Show>
       <color.HiddenInput />
-      <Show when={none() && formName()}>{(name) => <input type="hidden" name={name()} value="" />}</Show>
+      <Show when={none() && formName()}>{(name) => <input type="hidden" name={name()} value="" disabled={props.disabled} />}</Show>
     </color.Root>
   );
 };

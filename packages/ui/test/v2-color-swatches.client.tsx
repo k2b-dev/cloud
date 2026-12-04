@@ -11,6 +11,9 @@ declare global {
     __k2Mounted?: boolean;
     __k2Colour?: string;
     __k2Accent?: string;
+    __k2AccentCommits?: string[];
+    __k2SetAccent?: (value: string) => void;
+    __k2Background?: string[];
   }
 }
 
@@ -20,6 +23,11 @@ window.__k2Colour = colour();
 // a colour that may be none (`none`): no colour yet
 const [accent, setAccent] = createSignal("");
 window.__k2Accent = accent();
+window.__k2AccentCommits = [];
+window.__k2SetAccent = setAccent;
+// a colour that may be none and may be any colour (`none` with the picker of an own colour)
+const [background, setBackground] = createSignal("");
+window.__k2Background = [];
 
 const root = document.getElementById("root");
 if (!root) throw new Error("color-swatches: #root is missing");
@@ -40,19 +48,37 @@ render(
               }}
             />
           </Field>
-          <Field label="Akzent">
-            <ColorInput
-              custom={false}
-              none
-              name="akzent"
-              swatches={colours}
-              value={accent()}
-              onChange={(next) => {
-                setAccent(next);
-                window.__k2Accent = next;
-              }}
-            />
-          </Field>
+          <form id="colours">
+            <Field label="Akzent">
+              <ColorInput
+                custom={false}
+                none
+                name="akzent"
+                swatches={colours}
+                value={accent()}
+                onChange={(next) => {
+                  setAccent(next);
+                  window.__k2Accent = next;
+                }}
+                onCommit={(next) => window.__k2AccentCommits?.push(next)}
+              />
+            </Field>
+            <Field label="Hintergrund">
+              <ColorInput
+                none
+                name="hintergrund"
+                swatches={colours}
+                value={background()}
+                onChange={(next) => {
+                  setBackground(next);
+                  window.__k2Background?.push(next);
+                }}
+              />
+            </Field>
+            <Field label="Rahmen">
+              <ColorInput custom={false} none disabled name="rahmen" swatches={colours} value="" onChange={() => {}} />
+            </Field>
+          </form>
         </Section>
       </Pane>
     </Workspace>

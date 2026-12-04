@@ -57,7 +57,11 @@ export const labelOf = (field: { name: string; label?: string }) => field.label 
 
 /** The colour a choice of a select field shows in (its palette colour, light and dark); none for a plain choice. */
 export const choiceColor = (field: Field, value: unknown): string | undefined => {
-  const name = field.type === "select" && typeof value === "string" ? field.colors?.[value] : undefined;
+  // the option's own colour: an option named like a property of every object ("constructor") has none
+  const name =
+    field.type === "select" && typeof value === "string" && field.colors && Object.hasOwn(field.colors, value)
+      ? field.colors[value]
+      : undefined;
   return name ? optionColor(name) : undefined;
 };
 

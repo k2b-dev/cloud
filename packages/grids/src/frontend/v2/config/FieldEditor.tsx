@@ -152,7 +152,10 @@ export default function FieldEditor(props: FieldEditorProps) {
                     {(choice) => {
                       const [open, setOpen] = createSignal(false);
                       // the swatch as its hex, the chip as its tint for light and dark
-                      const named = () => of("select")()?.colors?.[choice];
+                      const named = () => {
+                        const colors = of("select")()?.colors;
+                        return colors && Object.hasOwn(colors, choice) ? colors[choice] : undefined;
+                      };
                       const color = () => {
                         const name = named();
                         return name ? BASE_COLOR_HEX[name] : undefined;

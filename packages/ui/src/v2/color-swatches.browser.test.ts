@@ -78,8 +78,9 @@ for (const width of [1440, 1024, 390])
         row.style.maxWidth = "";
       });
       // no code and no picker of an own colour
-      expect(await page.getByRole("textbox").count()).toBe(0);
-      expect(await page.locator(".k2-color-swatch").count()).toBe(0);
+      const space = page.locator(".k2-color").first();
+      expect(await space.getByRole("textbox").count()).toBe(0);
+      expect(await space.locator(".k2-color-swatch").count()).toBe(0);
       // the chosen one is selected, with its ring
       const chosen = list.locator("[aria-selected='true']");
       expect(await chosen.count()).toBe(1);
@@ -112,8 +113,12 @@ test('`none`: no colour is the first swatch, named, chosen while the value is em
     const list = page.getByRole("listbox", { name: "Akzent" });
     const options = list.getByRole("option");
     const none = list.getByRole("option", { name: "Keine Farbe" });
-    const sent = () =>
-      page.evaluate(() => [...document.querySelectorAll<HTMLInputElement>("input[name=akzent]")].map((input) => input.value));
+    const form = () =>
+      page.evaluate(() => {
+        const data = new FormData(document.getElementById("colours") as HTMLFormElement);
+        return { akzent: data.getAll("akzent"), rahmen: data.getAll("rahmen"), hintergrund: data.getAll("hintergrund") };
+      });
+    const state = () => page.evaluate(() => ({ value: window.__k2Accent, commits: window.__k2AccentCommits }));
     // eleven swatches in one row, "Keine Farbe" first, of the same size and shape, with its name as a tip
     expect(await options.count()).toBe(11);
     expect(await options.first().getAttribute("aria-label")).toBe("Keine Farbe");
@@ -130,33 +135,69 @@ test('`none`: no colour is the first swatch, named, chosen while the value is em
     expect(await list.locator("[aria-selected='true']").count()).toBe(1);
     expect(await none.getAttribute("aria-selected")).toBe("true");
     expect(await none.evaluate((item) => getComputedStyle(item).boxShadow)).toContain("0px 0px 0px 4px");
+    expect(await options.evaluateAll((items) => items.filter((item) => item.getAttribute("tabindex") === "0").length)).toBe(1);
     expect(await none.getAttribute("tabindex")).toBe("0");
-    expect(await sent()).toEqual([""]);
-    // the arrows move from it to the colours, Enter picks one; the form gets the colour
+    // a disabled control sends nothing, also without a colour
+    expect(await form()).toEqual({ akzent: [""], rahmen: [], hintergrund: [""] });
+    // the arrows move without picking; Enter picks; onChange and onCommit get the colour, and so does the form
     await none.focus();
     await page.keyboard.press("ArrowRight");
+    expect((await state()).value).toBe("");
     await page.keyboard.press("Enter");
     await settled(page);
-    expect(await page.evaluate(() => window.__k2Accent)).toBe("#2563eb");
+    expect(await state()).toEqual({ value: "#2563eb", commits: ["#2563eb"] });
     expect(await none.getAttribute("aria-selected")).toBe("false");
-    expect(await sent()).toEqual(["#2563eb"]);
-    // Home goes back to it and Enter takes the colour away; no colour keeps a ring then
+    expect((await form()).akzent).toEqual(["#2563eb"]);
+    // Home goes back to it and Enter takes the colour away: "" for both, and one ring, on it
     await page.keyboard.press("Home");
     expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Keine Farbe");
     await page.keyboard.press("Enter");
     await settled(page);
-    expect(await page.evaluate(() => window.__k2Accent)).toBe("");
+    expect(await state()).toEqual({ value: "", commits: ["#2563eb", ""] });
     expect(await none.getAttribute("aria-selected")).toBe("true");
     expect(await list.locator("[aria-selected='true']").count()).toBe(1);
-    const ringed = await options.evaluateAll((items) => items.filter((item) => getComputedStyle(item).boxShadow !== "none").length);
-    // the focused "Keine Farbe" alone
-    expect(ringed).toBe(1);
-    expect(await sent()).toEqual([""]);
-    // a press picks it too
+    expect((await form()).akzent).toEqual([""]);
+    // a press picks too
     await options.nth(3).click();
     await none.click();
     await settled(page);
-    expect(await page.evaluate(() => window.__k2Accent)).toBe("");
+    expect((await state()).value).toBe("");
+    // a transparent colour the caller holds is a colour, not none: no swatch is chosen, and the form sends it
+    await page.evaluate(() => window.__k2SetAccent?.("#00000000"));
+    await settled(page);
+    expect(await none.getAttribute("aria-selected")).toBe("false");
+    expect(await list.locator("[aria-selected='true']").count()).toBe(0);
+    expect((await form()).akzent).toEqual(["#00000000"]);
+    // ...and "Keine Farbe" still takes it away
+    await none.click();
+    await settled(page);
+    expect((await state()).value).toBe("");
+    expect((await form()).akzent).toEqual([""]);
     expect((await measureV2Layout(page)).problems).toEqual([]);
+  });
+}, 20_000);
+
+test("`none` with the picker of an own colour: editing starts from an opaque colour, never from none", async () => {
+  await withPage(1440, async (page) => {
+    // the one picker of an own colour on the page, the background's
+    await page.getByRole("button", { name: "Farbe wählen" }).click();
+    const surface = page.getByRole("slider", { name: "Sättigung und Helligkeit" });
+    await surface.focus();
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("ArrowRight");
+    await settled(page);
+    const picked = await page.evaluate(() => window.__k2Background ?? []);
+    expect(picked.length).toBeGreaterThan(0);
+    // every colour it sends is opaque (#rrggbb), so no edit ends in an invisible colour
+    expect(picked.every((value) => /^#[0-9a-f]{6}$/.test(value))).toBe(true);
+    await page.keyboard.press("Escape");
+    // the swatches show the edited colour as no swatch, and "Keine Farbe" takes it away again
+    // beside the picker the swatches carry the picker's own name
+    const none = page.getByRole("listbox", { name: "Farbcode" }).getByRole("option", { name: "Keine Farbe" });
+    expect(await none.getAttribute("aria-selected")).toBe("false");
+    await none.click();
+    await settled(page);
+    expect(await page.evaluate(() => window.__k2Background?.at(-1))).toBe("");
+    expect(await none.getAttribute("aria-selected")).toBe("true");
   });
 }, 20_000);
