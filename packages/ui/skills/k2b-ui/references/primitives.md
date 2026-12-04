@@ -1174,8 +1174,10 @@ screens. Compact buttons keep 28 px.
   (`label`, `onFiles`, `onReject`, `accept`, `disabled`, `folders`), such as a note
   that inserts them at the caret; only while files are dragged over the
   window its place (the nearest positioned part) shows a dashed edge with
-  `label` in a pill. A drop a `FileDrop` took goes to no target; of two
-  targets the innermost that may take it does; one that is disabled, inert
+  `label` in a pill. A drop on a `FileDrop` goes to no target; of two
+  targets the innermost that may take it does, before anything inside its
+  place hears the drop (an editor such as CodeMirror never reads the files
+  as text); one that is disabled, inert
   or behind a modal dialog takes nothing. Escape, a drag that ends
   elsewhere or leaves the window, and a hidden page end the edge. With
   `folders: { maxEntries, onTooMany? }` it takes whole folders: their files
@@ -1824,6 +1826,14 @@ For a button whose only deed is its menu, use `Menu` with words or an
   news and at least once a second, and said news leaves after five
   seconds; `assertive` only for news that cannot wait, such as a run that
   failed.
+- `usePhone()` and `phoneQuery`: whether the window is the v2 phone (below
+  768 px, `not all and (min-width: 768px)`, the one query v2.css lays out the
+  phone with). `usePhone()` is an accessor that follows the window, false on
+  the server; `phoneQuery` is for `matchMedia` in a handler. Use them for the
+  few deeds that differ on the phone (a dialog's focus, a deed that moves into
+  "…"), never for layout, which is v2.css's, and never copy the query. Where
+  the server's markup depends on it, read it only in what the server does not
+  draw (a dialog, a menu, a handler).
 
 ## States
 

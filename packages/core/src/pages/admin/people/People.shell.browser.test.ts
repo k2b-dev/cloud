@@ -483,16 +483,26 @@ describe("Personen in the Cloud shell", () => {
       // the last row of the first page comes again: someone moved while the list loaded
       page(rows.slice(99), null),
     );
+    const response = Promise.withResolvers<void>();
     try {
       const list = tab.getByRole("list", { name: "Personen" });
       // all-forms: the list mounts only what is in view, whatever its size
       expect(await list.getByRole("listitem").count()).toBeLessThan(40);
+      // Hold page two until the first scroll has sent its request: request arrival is not rendered data.
+      await tab.route("**/api/admin/core/people?after=cursor", async (route) => {
+        await response.promise;
+        await route.fulfill({ json: page(rows.slice(99), null) });
+      });
       const request = tab.waitForRequest((wanted) => wanted.url().includes("/api/admin/core/people?after=cursor"));
       await tab
         .locator(".k2-scroll")
         .first()
         .evaluate((element) => element.scrollTo(0, 3_600));
       await request;
+      expect(await list.getByRole("listitem").first().getAttribute("aria-setsize")).toBe("-1");
+      response.resolve();
+      // The final scroll needs the appended rows and their new height, not just a sent request.
+      await list.locator('[role="listitem"][aria-setsize="231"]').first().waitFor();
       await tab
         .locator(".k2-scroll")
         .first()
@@ -504,6 +514,7 @@ describe("Personen in the Cloud shell", () => {
       expect(await list.getByRole("listitem").count()).toBeLessThan(40);
       expect(errors).toEqual([]);
     } finally {
+      response.resolve();
       await context.close();
     }
   }, 60_000);

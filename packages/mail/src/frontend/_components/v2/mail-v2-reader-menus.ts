@@ -1,7 +1,7 @@
 import { importOnDemand } from "@k2b/cloud/browser/reload";
 import type { DateContext } from "@k2b/stdlib";
 import { announce, type DropdownAction, type DropdownItem, toast, useLocale } from "@k2b/ui";
-import { type MenuChoiceItem, type MenuEntry, type MenuItem, menuPanel } from "@k2b/ui/v2";
+import { type MenuChoiceItem, type MenuEntry, type MenuItem, menuPanel, phoneQuery } from "@k2b/ui/v2";
 import { createComponent, createMemo, createSignal, onCleanup } from "solid-js";
 import type { ConversationContentSummary } from "../../../service/conversation-summary";
 import type { MailboxController } from "../../mail-workspace";
@@ -262,7 +262,7 @@ export function createMailV2ReaderMenus(props: {
    * stays out of it. On the phone the head keeps only Erledigt and "…" at its way back (`Button wideOnly`): Archive and
    * Later stand in the reader's foot there, and Delete comes back into "…". Asked when the menu opens.
    */
-  const phone = () => typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches;
+  const phone = () => typeof window !== "undefined" && window.matchMedia(phoneQuery).matches;
   const headActionLabels = () =>
     new Set(phone() ? [mailActionLabel(t(), "archive")] : [mailActionLabel(t(), "archive"), mailActionLabel(t(), "trash")]);
 

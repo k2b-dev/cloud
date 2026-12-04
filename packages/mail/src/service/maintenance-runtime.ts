@@ -286,6 +286,7 @@ const executeMaintenanceWork = async (
       JOIN mail.remote_resources resource ON resource.id = folder.remote_resource_id
       JOIN mail.mailboxes mailbox ON mailbox.id = resource.mailbox_id
       WHERE resource.mailbox_id = ${command.mailbox_id}::uuid
+        AND resource.connector_kind = 'imap_smtp'
         AND folder.selected_for_sync = true
         AND folder.discovery_state = 'active'
         AND folder.sync_status <> 'excluded'
@@ -296,8 +297,8 @@ const executeMaintenanceWork = async (
   }
   if (command.kind === "sync_folder") {
     const { folderId } = folderTargetSchema.parse(target);
-    if (enqueueWork) await enqueueFolderSync(folderId, { trigger: "maintenance", awaited: true });
-    return { folderId, queued: enqueueWork };
+    const queued = enqueueWork && (await enqueueFolderSync(folderId, { trigger: "maintenance", awaited: true }));
+    return { folderId, queued };
   }
   if (command.kind === "rebuild_folder") {
     const { folderId } = folderTargetSchema.parse(target);
