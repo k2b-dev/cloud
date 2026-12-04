@@ -1565,8 +1565,9 @@ screens. Compact buttons keep 28 px.
   `{ href, onNavigate? }`) pages through the list the record was opened
   from: "‹ 3 von 17 ›" before the deeds, "3 von 17" a link to the list, a
   missing `prev` or `next` a disabled step; ← and → page too, never in a
-  field, dialog, menu or arrow-key part, never with a modifier or on a held
-  key. The line of a head that scrolled away carries a copy; on the phone
+  field, dialog, menu, listbox, tab, `SegmentedControl` or arrow-key part,
+  never with a modifier or on a held key, and only for the record whose pane
+  holds the focus. The line of a head that scrolled away carries a copy; on the phone
   only the two symbols stand, in the head or at the way back's end before
   the deeds (recipe `record-scroll`, state `paged`).
   In a list with its detail, tabs that switch only the detail's views
