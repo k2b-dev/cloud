@@ -245,7 +245,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
     if (!sameShape(old.rules, t.rules)) steps.push({ kind: "edit_rules", table: name });
     if (!sameShape({ ...old, fields: [], rules: {} }, { ...t, fields: [], rules: {} }) || !sameShape([...was.keys()], [...is.keys()]))
       steps.push({ kind: "edit_table", table: name });
-    recheck.push(t);
+    if (!sameShape(old.fields, t.fields) || !sameShape(old.rules, t.rules)) recheck.push(t);
   }
 
   // Generated objects: drop what differs or goes, create what differs or comes.
