@@ -5,6 +5,7 @@ import { toJSON } from "seroval";
 import { launchBrowser } from "../../../ui/test/browser";
 import { buildIslands } from "../../src/build";
 import { islandIdFromFile } from "../../src/island-id";
+import { TYPED_INPUT_SCRIPT } from "../../src/typed-fields";
 import { makeTempRoot } from "../temp-root";
 
 // A search field in the swapped column sends its words with Enter, and the next page renders the same field again. The
@@ -22,10 +23,13 @@ let searchId: string;
 /** While set, page fetches of the swap wait for it; `asked` resolves when one arrived. */
 let gate: ReturnType<typeof Promise.withResolvers<void>> | undefined;
 let asked = Promise.withResolvers<void>();
+/** Page fetches of the swap so far. */
+let swaps = 0;
 
 /**
  * The field each kind of page shows at the same place: the search (`q`), a field of another name (`form`), a password
- * under the same name (`secret`), the search with `autocomplete="off"` (`off`), and one without a name (`unnamed`).
+ * under the same name (`secret`), the search with `autocomplete="off"` (`off`), one without a name (`unnamed`), and
+ * a search that asks for its trimmed words on every key (`live`).
  */
 const FIELDS = {
   search: `type="search" name="q"`,
@@ -33,11 +37,12 @@ const FIELDS = {
   secret: `type="password" name="q"`,
   off: `type="search" name="q" autocomplete="off"`,
   unnamed: `type="search"`,
+  live: `type="search" name="q"`,
 };
 type Kind = keyof typeof FIELDS;
 const page = (query: string, kind: Kind, next: Kind) => {
   const props = `<!--ssr-props:${JSON.stringify(toJSON({ q: query, kind, next }))}-->`;
-  return `<!doctype html><html lang="en"><head><title>Results for ${query}</title></head><body>
+  return `<!doctype html><html lang="en"><head><title>Results for ${query}</title></head><body><script>${TYPED_INPUT_SCRIPT}</script>
     <div data-nav-shell="sig" data-nav-scope="/app"><solid-island data-id="${railId}"><!--ssr-props:${JSON.stringify(toJSON({}))}--></solid-island>
     <main data-nav-root><h1>Results for ${query}</h1>
     <solid-island data-id="${searchId}">${props}<form role="search"><input ${FIELDS[kind]} aria-label="Search" value="${kind === "form" ? "" : query}"></form></solid-island>
@@ -64,12 +69,16 @@ beforeAll(async () => {
     search,
     `import { createSignal } from "solid-js";
     import { swapPage } from ${nav};
-    const FIELDS = { search: { type: "search", name: "q" }, form: { type: "search", name: "name" }, secret: { type: "password", name: "q" }, off: { type: "search", name: "q", autocomplete: "off" }, unnamed: { type: "search" } };
+    const FIELDS = { search: { type: "search", name: "q" }, form: { type: "search", name: "name" }, secret: { type: "password", name: "q" }, off: { type: "search", name: "q", autocomplete: "off" }, unnamed: { type: "search" }, live: { type: "search", name: "q" } };
     export default function Search(props) {
       const [text, setText] = createSignal(props.kind === "form" ? "" : props.q);
       const send = (e) => { e.preventDefault(); void swapPage("/app/list?q=" + encodeURIComponent(text().trim()) + "&kind=" + props.next + "&next=" + props.next); };
       return <form role="search" data-mounted onSubmit={send}>
-        <input {...FIELDS[props.kind]} aria-label="Search" value={text()} onInput={(e) => { setText(e.currentTarget.value); document.documentElement.dataset.heard = e.currentTarget.value; }} />
+        <input {...FIELDS[props.kind]} aria-label="Search" value={text()} onInput={(e) => {
+          setText(e.currentTarget.value);
+          document.documentElement.dataset.heard = e.currentTarget.value;
+          if (props.kind === "live") void swapPage("/app/list?q=" + encodeURIComponent(text().trim()) + "&kind=live&next=live");
+        }} />
       </form>;
     }`,
   );
@@ -88,6 +97,7 @@ beforeAll(async () => {
           : new Response("missing", { status: 404 });
       }
       if (url.pathname !== "/app/list") return new Response("missing", { status: 404 });
+      if (request.headers.get("sec-fetch-dest") !== "document") swaps++;
       if (request.headers.get("sec-fetch-dest") !== "document" && gate) {
         asked.resolve();
         await gate.promise;
@@ -203,6 +213,73 @@ test("a link pressed in the page opens its page with the focus on the heading", 
     await tab.waitForFunction(() => document.querySelector("h1")?.textContent === "Results for other");
     expect(await field(tab)).toMatchObject({ focused: false, value: "other" });
     expect(await tab.evaluate(() => document.activeElement?.localName)).toBe("h1");
+  } finally {
+    await tab.close();
+  }
+});
+
+test("a link clicked from code while the search keeps focus opens its page with the focus on the heading", async () => {
+  const tab = await open("rechnung");
+  try {
+    await tab.keyboard.type("angebot");
+    // `anchor.click()` from code leaves the focus in the field; only `swapPage()` itself may carry a field
+    await tab.evaluate(() => document.getElementById("away")!.click());
+    await tab.waitForFunction(() => document.querySelector("h1")?.textContent === "Results for other");
+    expect(await field(tab)).toMatchObject({ focused: false, value: "other" });
+    expect(await tab.evaluate(() => document.activeElement?.localName)).toBe("h1");
+  } finally {
+    await tab.close();
+  }
+});
+
+test("a character the input method still builds holds the commit until it ends, then the field keeps it", async () => {
+  const tab = await open("rechnung");
+  try {
+    await tab.keyboard.type("angebot");
+    gate = Promise.withResolvers<void>();
+    await tab.keyboard.press("Enter");
+    await asked.promise;
+    // an input method starts a character after Enter; the field shows it unfinished
+    await tab.evaluate(() => {
+      const input = document.querySelector<HTMLInputElement>("main input")!;
+      input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      input.value = "angebot k";
+      input.setSelectionRange(9, 9);
+    });
+    const answered = tab.waitForEvent("requestfinished", (request) => new URL(request.url()).searchParams.get("q") === "angebot");
+    gate.resolve();
+    await answered;
+    await tab.waitForTimeout(300);
+    // the page's answer waits: the unfinished character stays in the field it is built in
+    expect(await tab.evaluate(() => document.querySelector("h1")?.textContent)).toBe("Results for rechnung");
+    await tab.evaluate(() => {
+      const input = document.querySelector<HTMLInputElement>("main input")!;
+      input.value = "angebot か";
+      input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "か" }));
+    });
+    await tab.waitForFunction(() => document.querySelector("h1")?.textContent === "Results for angebot");
+    expect(await field(tab)).toMatchObject({ focused: true, value: "angebot か", caret: [9, 9], heard: "angebot か" });
+  } finally {
+    await tab.close();
+  }
+});
+
+test("a live search shown with its trimmed words keeps the typed space and asks no more", async () => {
+  const tab = await open("", "live");
+  try {
+    await tab.keyboard.type("word ");
+    await tab.waitForFunction(() => {
+      const input = document.querySelector<HTMLInputElement>("main input");
+      return (
+        document.querySelector("h1")?.textContent === "Results for word" && input?.value === "word " && document.activeElement === input
+      );
+    });
+    // swaps the keys started may still arrive; then the count must stand
+    await tab.waitForTimeout(400);
+    const before = swaps;
+    await tab.waitForTimeout(400);
+    expect(swaps).toBe(before);
+    expect(await field(tab)).toMatchObject({ title: "Results for word", focused: true, value: "word ", caret: [5, 5] });
   } finally {
     await tab.close();
   }

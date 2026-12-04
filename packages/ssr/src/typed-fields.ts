@@ -96,7 +96,14 @@ const namesakes = (root: Element, type: string, name: string): HTMLInputElement[
   [...root.querySelectorAll("input")].filter((field) => field.type === type && field.name === name);
 
 /** The text and selection a page swap carries from the field that started it to its namesake on the next page. */
-export type SwapCarry = { type: string; name: string; value: string; selection: Selection };
+export type SwapCarry = {
+  type: string;
+  name: string;
+  value: string;
+  /** The person typed since the swap started: the text at the commit differs from the text at the start. */
+  typed: boolean;
+  selection: Selection;
+};
 
 /** The focused field of `root` when a page swap starts (Enter in a search), if a swap may carry it. */
 export const swapField = (root: Element): HTMLInputElement | undefined => {
@@ -105,12 +112,13 @@ export const swapField = (root: Element): HTMLInputElement | undefined => {
 };
 
 /** At the commit: the field's text and selection, when it is the only field of its type and name in `root`. */
-export const captureSwapField = (root: Element, field: HTMLInputElement): SwapCarry | undefined =>
+export const captureSwapField = (root: Element, field: HTMLInputElement, start: string): SwapCarry | undefined =>
   namesakes(root, field.type, field.name).length === 1
     ? {
         type: field.type,
         name: field.name,
         value: field.value,
+        typed: field.value !== start,
         selection: [field.selectionStart, field.selectionEnd, field.selectionDirection],
       }
     : undefined;
@@ -118,18 +126,25 @@ export const captureSwapField = (root: Element, field: HTMLInputElement): SwapCa
 /**
  * After the new page mounted: its only editable field of the same type and name takes the text and the selection. A
  * page without exactly one such field takes nothing; a field at the same place but of another name never does.
+ * `restored` is set when the field took words the page has not seen yet: the caller focuses the field, then lets the
+ * island hear them (`announceSwapField`).
  */
 export const restoreSwapField = (root: Element, carry: SwapCarry): Focus | undefined => {
   const found = namesakes(root, carry.type, carry.name);
   const field = found.length === 1 ? found[0] : undefined;
   if (!field || !carriable(field) || field.disabled || field.readOnly) return undefined;
-  const changed = field.value !== carry.value;
-  if (changed) {
-    field.value = carry.value;
-    // Like a browser's own replacement of the text, so the island hears it as it hears typing.
-    field.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertReplacementText" }));
-  }
-  return { field, selection: carry.selection, ...(changed ? { restored: carry.value } : {}) };
+  if (field.value === carry.value) return { field, selection: carry.selection };
+  field.value = carry.value;
+  // The page's own words written differently (a trimmed query, say) are no new intent: no event, so no new search.
+  return { field, selection: carry.selection, ...(carry.typed ? { restored: carry.value } : {}) };
+};
+
+/**
+ * Words typed while the page loaded, after their field has the focus: like a browser's own replacement of the text, so
+ * the island hears them as typing, and a swap it starts from them finds its field focused.
+ */
+export const announceSwapField = ({ field, restored }: Focus): void => {
+  if (restored !== undefined) field.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertReplacementText" }));
 };
 
 type Focus = { field: TextField; selection: Selection; restored?: string };
