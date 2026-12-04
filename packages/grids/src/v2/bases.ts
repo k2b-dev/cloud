@@ -106,6 +106,11 @@ const PAGE_MAX = 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const host = new PlatformHost(async () => Number(await app.settings.get("grids.v2_base_bytes")));
+/** One deadline spans every object page and all later table reads in the guard's inventory. */
+const contentsWithin =
+  (id: string, createdAt: string, signal = AbortSignal.timeout(GRIDS_RSQL_BUDGETS.statementMs)) =>
+  (page?: TrashPageInput) =>
+    host.contents(id, createdAt, page, signal);
 
 const fileSweepQuery = async <T>(query: PromiseLike<T> & { cancel(): unknown }, signal?: AbortSignal): Promise<T> => {
   signal?.throwIfAborted();
@@ -443,6 +448,7 @@ type TrashBaseRow = {
   icon: string;
   color: BaseColor;
   updated_at: Date;
+  created_at: Date;
   deleted_at: Date;
   deleted_by: string;
   deletion_id: string;
@@ -581,7 +587,16 @@ export const purgeBase = async (id: string, input: { deletionId: string }, calle
     if (row.deletion_id !== input.deletionId) return fail(err.conflict("The trash entry changed. Reload and try again."));
     // Hold writers must reject purge_started_at under this same lock. A retry continues the committed intent.
     if (!row.purge_started_at) {
-      const allowed = await checkPurge({ kind: "base", baseId: id }, tx, caller);
+      const allowed = await checkPurge(
+        {
+          kind: "base",
+          baseId: id,
+          deletion: trashBase(row, "admin").deletion,
+          contents: contentsWithin(id, row.created_at.toISOString()),
+        },
+        tx,
+        caller,
+      );
       if (!allowed.ok) return allowed;
       await tx`UPDATE grids.v2_bases SET purge_started_at = now(), purge_started_by = ${actorIdOf(caller.actor)} WHERE id = ${id}::uuid`;
       await auditBaseTrash(tx, caller, id, input.deletionId, "purge_started");
@@ -642,10 +657,22 @@ const CLEANUP_MS = 5_000;
 export const cleanBaseBackups = (id: string, paused?: () => Promise<void>, caller?: BaseCaller) =>
   sql
     .begin(async (tx) => {
-      const [row] = await tx`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid AND deleted_at IS NULL FOR UPDATE SKIP LOCKED`;
+      const [row] = await tx<
+        { created_at: Date }[]
+      >`SELECT created_at FROM grids.v2_bases WHERE id = ${id}::uuid AND deleted_at IS NULL FOR UPDATE SKIP LOCKED`;
       if (row) {
-        const allowed = await checkPurge({ kind: "base", baseId: id, operation: "backup_cleanup" }, tx, caller);
-        if (allowed.ok) await host.cleanBackups(id, () => placementOf(id, true), { signal: AbortSignal.timeout(CLEANUP_MS), paused });
+        const signal = AbortSignal.timeout(CLEANUP_MS);
+        const allowed = await checkPurge(
+          {
+            kind: "base",
+            baseId: id,
+            operation: "backup_cleanup",
+            contents: contentsWithin(id, row.created_at.toISOString(), signal),
+          },
+          tx,
+          caller,
+        );
+        if (allowed.ok) await host.cleanBackups(id, () => placementOf(id, true), { signal, paused });
       }
     })
     .catch(() => undefined);
@@ -713,15 +740,24 @@ export const restoreBackup = async (
   try {
     const restored = await sql.begin(async (tx): Promise<Result<{ schemaVersion: number }>> => {
       if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx))) return fail(err.forbidden("This needs Manage."));
-      const [row] = await tx<{ generation: number; object: string | null }[]>`
-        SELECT generation, object FROM grids.v2_bases WHERE id = ${id}::uuid AND deleted_at IS NULL FOR UPDATE`;
+      const [row] = await tx<{ generation: number; object: string | null; created_at: Date }[]>`
+        SELECT generation, object, created_at FROM grids.v2_bases WHERE id = ${id}::uuid AND deleted_at IS NULL FOR UPDATE`;
       const permission = row ? await basePermission(id, caller, tx) : "none";
       if (!row || permission === "none") return fail(err.notFound("Base"));
       if (!hasPermission(permission, "admin")) return fail(err.forbidden("This needs Manage."));
       const [purging] = await tx`SELECT 1 FROM grids.v2_record_purges
         WHERE base_id=${id}::uuid AND generation=${row.generation} AND completed_at IS NULL LIMIT 1`;
       if (purging) return fail(err.conflict("A record deletion is in progress. Retry it before restoring a backup."));
-      const allowed = await checkPurge({ kind: "base", baseId: id, operation: "backup_restore" }, tx, caller);
+      const allowed = await checkPurge(
+        {
+          kind: "base",
+          baseId: id,
+          operation: "backup_restore",
+          contents: contentsWithin(id, row.created_at.toISOString()),
+        },
+        tx,
+        caller,
+      );
       if (!allowed.ok) return allowed;
       const generation = row.generation;
       const current = await host.open(row.object ?? id);

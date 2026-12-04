@@ -7,6 +7,7 @@ import type { GridsBase, Row } from "../engine/base";
 import type { Table } from "../engine/model";
 import { type Page, type PageQuery, type TitleItem, type TitleQuery, tablePage, tableTitles } from "../engine/page";
 import { GridsDbError, type GridsErrorDetails } from "../engine/store";
+import { activeTableIdentity } from "../engine/table-lifetimes";
 import type { TrashedRow } from "../engine/trash";
 import { type BaseCaller, basePermission } from "./access";
 import { openBase, openEngine } from "./bases";
@@ -289,28 +290,6 @@ const AuditRow = z.object({
 /** How a page of a record's history is read: from the oldest on (`after`), or from the newest back (`before`). */
 export type HistoryQuery = { order?: "oldest" | "newest"; after?: number; before?: number; limit?: number };
 
-/**
- * A page of a record's history from the newest back, before an exclusive cursor: the record page's "Alle" lists the
- * latest writes first. One read of the base by its audit index on table, record and id, bounded as the engine's pages.
- */
-const newestAudit = (base: GridsBase, table: string, record: number, query: { before?: number; limit?: number }) => {
-  const limit = query.limit ?? 100;
-  if (
-    (query.before !== undefined && (!Number.isSafeInteger(query.before) || query.before < 1)) ||
-    !Number.isSafeInteger(limit) ||
-    limit < 1 ||
-    limit > 1000
-  )
-    throw new GridsDbError("invalid history page", "range");
-  const cursor = query.before === undefined ? "" : " AND id < ?";
-  return base.store.query(`SELECT * FROM grids_audit WHERE table_name = ? AND row_id = ?${cursor} ORDER BY id DESC LIMIT ?`, [
-    table,
-    record,
-    ...(query.before === undefined ? [] : [query.before]),
-    limit,
-  ]);
-};
-
 /** History stays readable after deletion. Read on the base is required; one name lookup covers the whole page. */
 export const recordHistory = async (
   baseId: string,
@@ -327,7 +306,7 @@ export const recordHistory = async (
   if (!opened.ok) return opened;
   try {
     const { base } = opened.data;
-    const read = query.order === "newest" ? newestAudit(base, table, Number(record), query) : base.audit(table, Number(record), query);
+    const read = base.audit(table, Number(record), query);
     const rows = z.array(AuditRow).parse(await read);
     const names = await people(rows.map((row) => row.actor));
     const snapshot = (value: string | null) => (value === null ? null : Snapshot.parse(JSON.parse(value)));
@@ -488,7 +467,19 @@ export const purgeRecord = async (
       if (!saved) return fail(err.notFound("Record"));
       if (saved.record.revision !== input.revision)
         return fail({ code: "RECORD_CHANGED", message: "The record changed meanwhile.", status: 409 });
-      const allowed = await checkPurge({ kind: "record", baseId, table, recordId: Number(record) }, tx, caller);
+      const allowed = await checkPurge(
+        {
+          kind: "record",
+          baseId,
+          table,
+          tableId: await activeTableIdentity(opened.data.store, table),
+          recordId: Number(record),
+          revision: Number(saved.record.revision),
+          deletion: saved.deletion,
+        },
+        tx,
+        caller,
+      );
       if (!allowed.ok) return allowed;
       await tx`INSERT INTO grids.v2_record_purges (base_id,generation,table_name,row_id,revision,deletion_id,started_by)
         VALUES (${baseId}::uuid,${directory!.generation},${table},${record}::bigint,${input.revision},
@@ -521,14 +512,29 @@ export const purgeRecord = async (
       if (!opened.ok) return opened;
       targetTable = tableOf(opened.data, table);
       // Only identity is needed here. Completion also works if a post-SQLite crash was followed by table removal.
-      const [saved] = await opened.data.store.query("SELECT revision,deletion_id FROM grids_trash WHERE table_name=? AND row_id=?", [
-        table,
-        Number(record),
-      ]);
+      const [saved] = await opened.data.store.query(
+        "SELECT revision,deletion_id,deleted_at,deleted_by FROM grids_trash WHERE table_name=? AND row_id=?",
+        [table, Number(record)],
+      );
       if (saved) {
         if (!targetTable) return fail(err.notFound("Table"));
         if (Number(saved.revision) !== input.revision || saved.deletion_id !== intent.deletion_id)
           return fail({ code: "RECORD_CHANGED", message: "The trash entry changed meanwhile.", status: 409 });
+        // A durable intent is idempotency, not continuing authority to bypass a later Hold.
+        const allowed = await checkPurge(
+          {
+            kind: "record",
+            baseId,
+            table,
+            tableId: await activeTableIdentity(opened.data.store, table),
+            recordId: Number(record),
+            revision: input.revision,
+            deletion: { deletionId: String(saved.deletion_id), deletedAt: String(saved.deleted_at), deletedBy: String(saved.deleted_by) },
+          },
+          tx,
+          caller,
+        );
+        if (!allowed.ok) return allowed;
         await opened.data.purge({ id: actorIdOf(caller.actor) }, table, Number(record), { expectRevision: input.revision });
       } // No tombstone: a previous attempt committed in SQLite before its PG completion failed.
       await tx`UPDATE grids.v2_record_purges SET completed_at=now()

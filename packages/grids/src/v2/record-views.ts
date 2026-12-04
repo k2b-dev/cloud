@@ -1,7 +1,7 @@
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { GridsBase, Row } from "../engine/base";
 import type { Table } from "../engine/model";
-import { type PageQuery, tablePage, titleField } from "../engine/page";
+import { type PageQuery, tablePage, titleSql } from "../engine/page";
 import { GridsDbError } from "../engine/store";
 import type { BaseCaller } from "./access";
 import { getBase, openBase, openEngine, type V2Base } from "./bases";
@@ -146,9 +146,11 @@ export async function readRecord(engine: GridsBase, t: Table, id: number): Promi
     t.fields.flatMap((f) => {
       if (f.type !== "reference" || typeof row[f.name] !== "number") return [];
       const target = engine.schema.tables.find((x) => x.name === f.table);
-      // the original a reversal cancels is named by its number, also where a text field comes first
-      const title = f.name === "reverses_id" && target?.rules.finalise ? target.rules.finalise.sequenceField : target && titleField(target);
-      return title ? [`'${f.name}', (SELECT ${q(title)} FROM ${q(f.table)} WHERE id = ${bind(row[f.name] as number)})`] : [];
+      // the original a reversal cancels is named by its number, also where a text field comes first; any other record by
+      // its title, a text cut to what a title holds (`titleSql`), so long titles never fill the answer
+      const title =
+        f.name === "reverses_id" && target?.rules.finalise ? q(target.rules.finalise.sequenceField) : target && titleSql(target, q);
+      return title ? [`'${f.name}', (SELECT ${title} FROM ${q(f.table)} WHERE id = ${bind(row[f.name] as number)})`] : [];
     });
   const table = t.name;
   const sql = `SELECT json_object(

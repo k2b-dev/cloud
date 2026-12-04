@@ -17,10 +17,12 @@ import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../
 import v2BasesApi from "../api/v2-bases";
 import { gridsCapabilities } from "../capabilities";
 import type { Table, TableRules } from "../engine/model";
+import { STORED_TABLE_FIELDS_MAX, TABLE_FIELDS_MAX } from "../engine/schema";
 import { applySchema, schemaVersions } from "../engine/schema-change";
 import { type BaseCaller, grantBaseAccess } from "./access";
 import { createBase, deleteBase, openEngine } from "./bases";
 import { createRecord, getRecord, updateRecord } from "./records";
+import { fieldsOfTable } from "./schema-map";
 import { changeRules, previewRules, tableRules } from "./tables";
 
 const rulesTest = testFor("database", "nats", "valkey", "rsql");
@@ -207,6 +209,57 @@ describe("Grids v2 table rules", () => {
     expect(must(await getRecord(id, "entries", String(record.id), reader)).record).toEqual(record);
   });
 
+  rulesTest("rule services refuse reference sums and read-time fields with a visible field identifier", async () => {
+    const id = await base();
+    const engine = must(await openEngine(id));
+    await applySchema(
+      engine,
+      { id: "account:fixture" },
+      {
+        version: 2,
+        tables: [
+          ...engine.schema.tables,
+          {
+            ...entries,
+            name: "totals",
+            fields: [
+              ...entries.fields,
+              { name: "total", type: "refsum", table: "children", ref: "entry", of: "amount" },
+              { name: "twice", type: "decimal", scale: 0, formula: { op: "mul", args: [{ ref: "total" }, { const: "2" }] } },
+            ],
+          },
+          {
+            name: "children",
+            label: "Children",
+            fields: [
+              { name: "entry", type: "reference", table: "totals" },
+              { name: "amount", type: "integer" },
+            ],
+            rules: {},
+          },
+        ],
+      },
+      { expectVersion: 2, backupName: "computed" },
+    );
+    for (const field of ["total", "twice"]) {
+      const change: { version: number; rules: TableRules } = {
+        version: 3,
+        rules: {
+          checks: [{ name: "positive", message: "Positive total.", when: { op: "gt", args: [{ ref: field }, { const: "0" }] } }],
+        },
+      };
+      for (const result of [await previewRules(id, "totals", change, manager), await changeRules(id, "totals", change, manager)])
+        expect(result.ok ? result : result.error).toMatchObject({
+          code: "BAD_INPUT",
+          status: 400,
+          message: expect.stringContaining(field),
+        });
+    }
+    expect(must(await tableRules(id, "totals", reader))).toEqual({ id: "totals", schemaVersion: 3, rules: {} });
+    const record = must(await createRecord(id, "totals", { amount: 2 }, writer)).record;
+    expect(record).toMatchObject({ total: 0, twice: 0 });
+  });
+
   rulesTest("numbered legacy drafts appear in the rule preview, while record refusals retain field and row details", async () => {
     const id = await base();
     const table: Table = {
@@ -268,6 +321,8 @@ describe("Grids v2 table rules", () => {
     const id = await base();
     const specification = await generateSpecs(router);
     expect(specification.paths?.["/api/grids/v2/bases/{id}/tables/{table}/rules"]?.put?.responses?.["200"]).toBeDefined();
+    const recordErrors = specification.paths?.["/api/grids/v2/bases/{id}/tables/{table}/records"]?.post?.responses?.["400"];
+    expect(JSON.stringify(recordErrors)).toMatch(/"row":\{[^}]*"maximum":1000000/);
     // The test authority owns signing; Grids owns every request and its RSQL placement.
     clearProcessApplicationId();
     bindProcessApplicationId("core");
@@ -318,6 +373,41 @@ describe("Grids v2 table rules", () => {
               message: "Amount must be positive.",
               details: { rule: "positive", fields: ["amount"] },
             });
+            const fieldsRequest = (fields: unknown[], version: number) =>
+              router.request(`/api/grids/v2/bases/${id}/tables/entries/fields`, {
+                method: "PUT",
+                headers: { ...writeHeaders, "content-type": "application/json", "x-forwarded-for": uniqueCallerAddress() },
+                body: JSON.stringify({ version, fields }),
+              });
+            const extras = Array.from({ length: STORED_TABLE_FIELDS_MAX - entries.fields.length }, (_, i) => ({
+              name: `extra_${i}`,
+              type: "integer" as const,
+            }));
+            const engine = must(await openEngine(id));
+            const fields = [...fieldsOfTable(engine.schema, "entries"), ...extras.map((f) => ({ id: f.name, name: f.name, type: f.type }))];
+            const growth = await fieldsRequest(fields.slice(0, TABLE_FIELDS_MAX + 1), 3);
+            expect(growth.status).toBe(400);
+            expect(await growth.json()).toMatchObject({
+              code: "BAD_INPUT",
+              message: expect.stringContaining(`at most ${TABLE_FIELDS_MAX}`),
+            });
+            const transport = await fieldsRequest([...fields, { id: "extra_last", name: "Extra last", type: "integer" }], 3);
+            expect(transport.status).toBe(400);
+            // A genuine stored 250-field table from before the growth limit, still within SQLite's physical budget.
+            for (let at = 0; at < extras.length; at += 100)
+              await engine.store.transaction(
+                extras.slice(at, at + 100).map((f) => ({ sql: `ALTER TABLE entries ADD COLUMN "${f.name}" INTEGER` })),
+              );
+            const stored = {
+              ...engine.schema,
+              tables: engine.schema.tables.map((t) => (t.name === "entries" ? { ...t, fields: [...t.fields, ...extras] } : t)),
+            };
+            await engine.store.transaction([
+              { sql: "UPDATE grids_meta SET value = ? WHERE key = 'schema'", params: [JSON.stringify(stored)] },
+            ]);
+            const shrunk = await fieldsRequest(fields.slice(0, -1), 3);
+            expect(shrunk.status).toBe(200);
+            expect(z.object({ fields: z.array(z.unknown()) }).parse(await shrunk.json()).fields).toHaveLength(STORED_TABLE_FIELDS_MAX - 1);
             await writeKey("grids.v2_preview", false);
             await invalidateSettingsCache(["grids.v2_preview"]);
             try {
