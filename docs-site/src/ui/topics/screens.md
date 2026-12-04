@@ -82,6 +82,10 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 
 <Example recipe="row-box" height="480" default="Positions" />
 
+## A form in a dialog
+
+<Example recipe="dialog-form" height="560" default="Folder" />
+
 ## Settings with more than text
 
 <Example recipe="settings" height="760" />
