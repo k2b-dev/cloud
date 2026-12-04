@@ -105,7 +105,12 @@ test("1440 px: the foot of a short form stands higher; the toast stands lifted a
     const on = await read(page, foot);
     const bare = await withoutLine(page, foot);
     expect({
-      clear: on.top !== null && on.bottom !== null && on.lineTop !== null && on.lineBottom !== null && (on.top >= on.lineBottom || on.bottom <= on.lineTop),
+      clear:
+        on.top !== null &&
+        on.bottom !== null &&
+        on.lineTop !== null &&
+        on.lineBottom !== null &&
+        (on.top >= on.lineBottom || on.bottom <= on.lineTop),
       lifted: on.bottom !== null && bare.bottom !== null && on.bottom < bare.bottom,
     }).toEqual({ clear: true, lifted: true });
   });
