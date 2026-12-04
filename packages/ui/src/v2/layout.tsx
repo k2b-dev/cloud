@@ -776,7 +776,7 @@ export type PaneProps = {
    * The foot is for the phone only (under 768 px): a wide screen does not draw it, so its action stands once, in the
    * head as a `Button wideOnly`, and on the phone once, in the foot (marked `footFixed`, it stands fixed there). Server
    * and phone draw the same; the stylesheet alone hides it, so nothing moves when the page comes alive or the window
-   * crosses 768 px.
+   * crosses 768 px. Read once, as the pane is made.
    */
   footPhoneOnly?: boolean;
   /** Bands, rows, sections; the pane pads nothing. */
@@ -846,6 +846,8 @@ export const Pane = (incoming: PaneProps) => {
   // the foot that stands fixed on the phone (`footFixed`): `unsaved` while an UnsavedBar of this pane shows and stands
   // on it; the bar holds the pane's float while it is made, before this foot, so the server writes the same
   const fixed = () => (props.footFixed && foot() ? (float.unsaved() ? "unsaved" : "") : undefined);
+  // a foot for the phone only (`footPhoneOnly`), read once as the pane is made: the stylesheet leaves it out on a wide screen
+  const phoneOnly = props.footPhoneOnly ? "" : undefined;
   // The content is made first, also on the server: its floating bars tell the pane which of them shows before the
   // status row (which may take what is chosen) is made, so the server's picture is the live one.
   const content = resolveChildren(() => (
@@ -1030,7 +1032,7 @@ export const Pane = (incoming: PaneProps) => {
         {/* the form's buttons, in the column after its content; on the phone the marked one stands on the window's
             bottom (`footFixed`, v2.css) */}
         <Show when={foot()}>
-          <div class="k2-slot" data-slot="foot" data-phone-only={props.footPhoneOnly ? "" : undefined} data-foot-fixed={fixed()}>
+          <div class="k2-slot" data-slot="foot" data-phone-only={phoneOnly} data-foot-fixed={fixed()}>
             <div class="k2-bar">
               <div class="k2-bar-end">{foot()}</div>
             </div>

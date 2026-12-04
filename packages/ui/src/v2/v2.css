@@ -885,9 +885,12 @@
   flex: none;
 }
 /* a foot for the phone only (`Pane footPhoneOnly`): a wide screen has the action in the head (`Button wideOnly`) */
-@media (min-width: 768px) {
+.k2-ui .k2-pane > .k2-scroll > [data-slot="foot"][data-phone-only] {
+  display: none;
+}
+@media not all and (min-width: 768px) {
   .k2-ui .k2-pane > .k2-scroll > [data-slot="foot"][data-phone-only] {
-    display: none;
+    display: block;
   }
 }
 .k2-ui .k2-pane > .k2-scroll > [data-slot="foot"] > .k2-bar {

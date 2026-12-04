@@ -124,7 +124,7 @@ test("across 768 px both ways each width shows the action once, from the first p
       [1440, "head", "static"],
     ] as const) {
       await page.setViewportSize({ width, height: 800 });
-      const first = await firstFrame(page);
+      const first = await firstFrame(page); // settled: the first frame after the resize is the subject
       expect(first.saves).toEqual([place]);
       if (place === "foot") expect(first.position).toBe(position);
       await settled(page);
