@@ -2,13 +2,11 @@ import { expect, test } from "bun:test";
 import { mkdtemp, rmdir, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { appRegistry, bindProcessSync, capabilityRegistry, sql, unbindProcessSync } from "@k2b/cloud";
+import { bindProcessSync, sql, unbindProcessSync } from "@k2b/cloud";
 import { formatAppKey } from "@k2b/cloud/app-key";
 import { CodeFileRefSchema } from "@k2b/cloud/code";
 import { RUNNER_PATHS } from "@k2b/cloud/code/runner";
 import { CapabilityStreamSchema } from "@k2b/cloud/contracts";
-import { AppAccessRuleSchema } from "@k2b/cloud/contracts/app-access";
-import { PlatformPermissionSchema } from "@k2b/cloud/contracts/outgoing-mail";
 import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
 import { type AuthContext, auth, userFromActor } from "@k2b/cloud/server";
 import { accounts, decryptSecret } from "@k2b/cloud/services";
@@ -23,7 +21,7 @@ import { Hono } from "hono";
 import { createLocalJWKSet } from "jose";
 import { z } from "zod";
 import { APP_KEY_FIXTURES } from "../../../scripts/fixtures/app-key-fixtures";
-import { type AcceptanceProviderSchema, acceptanceProvider } from "../../../scripts/fixtures/code-acceptance-provider";
+import { acceptanceProvider } from "../../../scripts/fixtures/code-acceptance-provider";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../scripts/fixtures/platform";
 import { connectTestNats, suiteFor, testSyncNamespace, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
 import { aiCapabilities } from "../src/capabilities";
@@ -37,6 +35,7 @@ import { codeJobOutbox, codeRunOutbox } from "../src/code/scheduling-runtime";
 import { CODE_SETTINGS, codeSettings } from "../src/code/settings";
 import { decideCodeVersion, startCodeVersionApprovals } from "../src/code/versions";
 import { app as coreApp } from "../src/config";
+import { publishProvider } from "./code-file-runtime.test-fixture";
 
 // Explicit opt-in probe: this needs Docker and the installed production AppArmor profile.
 // It is not part of the infrastructure-only Core integration suite.
@@ -50,31 +49,6 @@ const root = resolve(import.meta.dir, "../../..");
 const image = "cloud-runner:code-file-runtime-acceptance";
 const issuer = "https://cloud.example";
 registerSettings(toLegacySettingDefs(CODE_SETTINGS));
-
-const MetaSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  icon: z.string(),
-  description: z.string(),
-  routes: z.array(z.string()),
-  access: AppAccessRuleSchema,
-  platformPermissions: z.array(PlatformPermissionSchema).optional(),
-});
-async function publishProvider(
-  meta: z.infer<typeof MetaSchema>,
-  provider: { manifest: z.infer<typeof AcceptanceProviderSchema>["manifest"] },
-  baseUrl: string,
-) {
-  await capabilityRegistry().upsert({ key: `capabilities/${meta.id}`, value: { appId: meta.id, manifest: provider.manifest } });
-  await appRegistry().upsert({
-    key: `apps/${meta.id}`,
-    value: {
-      ...meta,
-      baseUrl,
-      capabilities: { protocolVersion: provider.manifest.protocolVersion, manifestHash: provider.manifest.manifestHash },
-    },
-  });
-}
 
 async function docker(...args: string[]) {
   const child = Bun.spawn(["docker", ...args], { cwd: root, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
@@ -182,7 +156,7 @@ suiteFor(
       server = Bun.serve({ hostname: gateway, port: 0, idleTimeout: 0, fetch: (request, server) => router.fetch(request, server) });
       process.env.CLOUD_CORE_INTERNAL_ORIGIN = `http://${gateway}:${server.port}`;
       invalidateIdentityRuntimeConfig();
-      await publishProvider(MetaSchema.parse(coreApp.meta), coreProvider, process.env.CLOUD_CORE_INTERNAL_ORIGIN);
+      await publishProvider(coreApp.meta, coreProvider, process.env.CLOUD_CORE_INTERNAL_ORIGIN);
       expect((await router.request(`http://core.test${RUNNER_PATHS.config}`, { method: "POST", body: "{}" })).status).toBe(401);
       container = await docker(
         "run",
