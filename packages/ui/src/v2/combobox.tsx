@@ -64,14 +64,18 @@ export const Combobox = (incoming: ComboboxProps) => {
   // goes back to without `allowCustom`
   const [chosen, setChosen] = createSignal<LookupItem>();
   let taken: { text: string; item?: LookupItem } = { text: props.value };
-  // the text this field last reported while typing; any other value the app sets is a value it holds, such as one it
-  // loaded, so a text no one chose goes back to that one
+  // the text this field last reported while typing, until the app answers with it; any other value the app sets is a
+  // value it holds, such as one it loaded (also one a person once typed), so a text no one chose goes back to that one
   let typed: string | undefined;
   createEffect(
     on(
       () => props.value,
       (value) => {
-        if (value === typed || value === taken.text) return;
+        if (value === typed) {
+          typed = undefined;
+          return;
+        }
+        if (value === taken.text) return;
         taken = { text: value };
         setChosen(undefined);
       },
@@ -114,6 +118,9 @@ export const Combobox = (incoming: ComboboxProps) => {
       // a closing list (Escape, Tab, a press outside) ends the search that waits or loads, its signal aborted, and
       // forgets what it had not found yet
       if (!next && (found.phase() === "waiting" || found.phase() === "loading")) found.reset();
+      // a list opened again (the arrows) after such an end loads for the text at once, so it opens
+      const text = props.value.trim();
+      if (next && found.phase() === "idle" && text.length >= (props.minChars ?? 1)) found.run(text);
       setOpen(next);
     },
     onQueryChange: (next: string, details: { reason: string }) => {
@@ -129,6 +136,7 @@ export const Combobox = (incoming: ComboboxProps) => {
       // a closing list keeps the typed text, unless only a suggestion counts
       if (custom()) return;
       found.stop();
+      typed = undefined;
       if (props.value !== taken.text || chosen() !== taken.item) {
         setChosen(taken.item);
         props.onChange(taken.text, taken.item);

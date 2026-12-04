@@ -207,7 +207,34 @@ test("without allowCustom a text no one chose goes back to the value the app hol
   });
 }, 20_000);
 
-test("Enter with nothing marked keeps the typed text; the arrows open a closed list and mark nothing on their own", async () => {
+test("without allowCustom a value the app sets later counts, also one a person once typed and that went back", async () => {
+  await withPage(1440, async (page) => {
+    const field = page.getByRole("combobox", { name: "Lieferant" });
+    await field.focus();
+    await field.fill("");
+    await field.pressSequentially("Spedition Haas");
+    await page.waitForFunction(() => window.__k2Loads!.includes("Spedition Haas"));
+    await settled(page);
+    await page.keyboard.press("Escape");
+    await settled(page);
+    // typed, not chosen: back to the supplier it began with
+    expect(await field.inputValue()).toBe("Spedition Kraus");
+    // the app then holds exactly the text that was typed: that is its value now, and a new text no one chose goes back to it
+    await page.evaluate(() => window.__k2SetSupplier!("Spedition Haas"));
+    await settled(page);
+    expect(await field.inputValue()).toBe("Spedition Haas");
+    await field.fill("");
+    await field.pressSequentially("Hamburg");
+    await page.waitForFunction(() => window.__k2Loads!.includes("Hamburg"));
+    await settled(page);
+    await page.keyboard.press("Escape");
+    await settled(page);
+    expect(await field.inputValue()).toBe("Spedition Haas");
+    expect((await changes(page)).at(-1)).toBe("Spedition Haas|");
+  });
+}, 20_000);
+
+test("Enter with nothing marked keeps the typed text; ↓ opens a closed list on its first suggestion, ↑ on its last", async () => {
   await withPage(1440, async (page) => {
     const field = brand(page);
     await field.focus();
@@ -227,12 +254,16 @@ test("Enter with nothing marked keeps the typed text; the arrows open a closed l
     await page.getByRole("listbox").waitFor({ state: "visible" });
     expect(await options(page)).toEqual(["Holzwerk BrandtMöbel", "HolzlandBaumarkt", "Hollandia"]);
     expect(await field.inputValue()).toBe("Hol");
+    // as in Lookup and Select (the shared combobox): ↓ opens the list on its first suggestion, marked, not taken
+    expect(await field.getAttribute("aria-activedescendant")).toBe(await page.getByRole("option").first().getAttribute("id"));
     await page.keyboard.press("Escape");
     await settled(page);
     await page.keyboard.press("ArrowUp");
     await settled(page);
     await page.getByRole("listbox").waitFor({ state: "visible" });
     expect(await field.inputValue()).toBe("Hol");
+    // ↑ opens it on its last suggestion
+    expect(await field.getAttribute("aria-activedescendant")).toBe(await page.getByRole("option").last().getAttribute("id"));
     // Enter on the closed list after Escape keeps the text as well
     await page.keyboard.press("Escape");
     await settled(page);
@@ -306,6 +337,49 @@ test("a list that closes while its search loads ends that search: Escape and Tab
       await settled(page);
       expect(await page.getByRole("listbox").count()).toBe(0);
       expect(await field.inputValue()).toBe("Kra");
+    }
+  });
+}, 20_000);
+
+test("a list closed while its search loaded opens again with the arrows and loads for the text", async () => {
+  await withPage(1440, async (page) => {
+    await page.evaluate((ms) => (window.__k2LoadMs = ms), lookupTiming.placeholder * 4);
+    const field = brand(page);
+    await field.focus();
+    await field.pressSequentially("Hol");
+    await page.waitForFunction(() => window.__k2Loads!.includes("Hol"));
+    await page.evaluate(() => (window.__k2Aborted!.length = 0));
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => window.__k2Aborted!.includes("Hol"));
+    await settled(page);
+    expect(await page.getByRole("listbox").count()).toBe(0);
+    for (const key of ["ArrowDown", "ArrowUp"]) {
+      await page.evaluate(() => {
+        window.__k2LoadMs = 20;
+        window.__k2Loads!.length = 0;
+      });
+      await page.keyboard.press(key);
+      await page.getByRole("option", { name: /Holzwerk Brandt/ }).waitFor({ state: "visible" });
+      expect({
+        key,
+        expanded: await field.getAttribute("aria-expanded"),
+        loads: await page.evaluate(() => [...window.__k2Loads!]),
+      }).toEqual({
+        key,
+        expanded: "true",
+        loads: ["Hol"],
+      });
+      expect(await field.inputValue()).toBe("Hol");
+      // closed again while it loads, for the next key
+      await page.evaluate((ms) => (window.__k2LoadMs = ms), lookupTiming.placeholder * 4);
+      await page.keyboard.press("Escape");
+      await settled(page);
+      await page.evaluate(() => (window.__k2Loads!.length = 0));
+      await field.fill("");
+      await field.pressSequentially("Hol");
+      await page.waitForFunction(() => window.__k2Loads!.includes("Hol"));
+      await page.keyboard.press("Escape");
+      await settled(page);
     }
   });
 }, 20_000);
