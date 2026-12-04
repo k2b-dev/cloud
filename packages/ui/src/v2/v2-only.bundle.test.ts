@@ -121,7 +121,13 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // Measured 04.12.2026 on main 1c9b169320 merged into #5565: 74 455 bytes, with it 75 282 (827 more: the reason's
 // attributes, the form stand-in and the tip's loader, which a failed load lets the next focus or press retry); the
 // reserve stays.
-const leanBudget = Math.ceil(64_453 * 1.1) + 305 /* head block, measured 28.11.2026 on 1574c0a269 */ + 1_601 + 683 + 457 + 56 + 827 + 500;
+// A table's rows share one menu (`Table menu`, #5514): every `Menu` binds a context area that keeps the browser's menu
+// while a row says so and leaves the open marks to the row (`behavior/menu`), and a page layer follows the theme and
+// colour of its thing's scope, and of the page around it, while a popup is open (`page-layer`). Measured 04.12.2026 on
+// main 5dfbb77f86: 75 282 bytes (the reserve of 500 is spent but 46), with #5514 merged 76 126 (844 more: 420 the
+// layer, 233 the menu, 191 its behaviour); the budget takes the tenth for growing on top.
+const leanBudget =
+  Math.ceil(64_453 * 1.1) + 305 /* head block, measured 28.11.2026 on 1574c0a269 */ + 1_601 + 683 + 457 + 56 + 827 + 500 + Math.ceil(844 * 1.1);
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);
