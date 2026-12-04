@@ -1,5 +1,5 @@
 ---
-title: Grids v2 retention groundwork
+title: Grids v2 retention
 navTitle: Grids retention
 section: Reference
 order: 549
@@ -8,12 +8,12 @@ tags: [grids, retention, holds]
 updated: 2026-12-04
 ---
 
-# Grids v2 retention groundwork
+# Grids v2 retention
 
 Grids v2 stores table retention policies and preservation holds separately
-from a base's SQLite file. This is groundwork for the engine integration:
-there are no mounted retention HTTP routes, hold controls or destruction
-jobs yet. Production guards protect destructive schema changes and removal of
+from a base's SQLite file. Internal services manage these policies and holds;
+there are no retention HTTP routes or hold controls. Production guards protect
+destructive schema changes and removal of
 drafts from trash. Removal of a draft preserves its historical audit images.
 
 Policies and table holds use the engine's persistent table-incarnation UUID,
@@ -22,9 +22,9 @@ and creating another with the same name gives the new table a new UUID; it
 inherits no policy or hold history. Backup restore and verified import retain
 the incarnation catalog. A restore selects the policy for the restored UUID;
 an import into another base does not copy that base's policies or holds.
-Use a base-wide hold for historical contents of removed tables once
-enforcement is integrated. Unknown historical provenance never permits
-destruction; see [Table incarnations](grids-table-incarnations.md).
+Table holds retain their original scope after a table is removed. Unknown
+historical provenance never permits destruction; see
+[Table incarnations](grids-table-incarnations.md).
 
 ## Store one period per table
 
@@ -45,16 +45,13 @@ mutation with 503.
 
 A backup cannot be restored while any preservation hold is active
 (`PURGE_HELD`, 409). The check and restore hold the same base lock.
-A base in the trash currently returns 404
-from these retention services; placing or changing holds there awaits the
-guard integration.
+A base in the trash returns 404 from these retention services.
 
-The engine integration must apply this single period to draft records from
-their authoritative deletion time, historical audit images from the event
-that superseded them, and backups from creation. A backup can qualify only
-after every included table qualifies and no hold applies. Expiry only makes
-contents selectable; an administrator must confirm the concrete destruction
-selection. Audit IDs, times, actors, actions, tables and record IDs remain.
+For a draft record, the period starts at its authoritative deletion time.
+Expiry makes the draft eligible for removal from trash; a manager must still
+confirm the removal with its current revision. Removal preserves historical
+audit images and their metadata, including IDs, times, actors, actions,
+tables and record IDs. Expiry erases nothing automatically.
 
 ## Keep preservation history
 
@@ -79,19 +76,19 @@ locking the base for every change. Grants follow `accessSubject`; stamps
 and audit identify `actor`, including delegated service accounts. Credential
 scopes and resource binding still cap access.
 
-## Integrate through the services
+## Authorization and guard checks
 
 The internal `v2/retention.ts` services own validation and authorization.
 Changes lock platform authority first, then `grids.v2_bases`, then their
-dependent rows. Future purge and content-destruction guards must use the
-same lock order and hold the base lock through their protected mutation.
-Failure to evaluate a guard must refuse destruction.
+dependent rows. Record-removal and schema Hold decisions use the caller's
+transaction and hold the base lock through the protected mutation.
+Failure to evaluate a guard refuses the operation.
 
 Grids installs `retentionSchemaHoldGuard` through `installSchemaHoldGuard`
 when its runtime starts. Removing a table, field or list column, or converting
 stored values, checks active base and affected table Holds in one Postgres
 statement using the caller's transaction and base lock. A Hold returns
-`PURGE_HELD` (409); a missing or unavailable schema guard returns
+`PURGE_HELD` (409); a failed guard evaluation returns
 `PURGE_GUARD_UNAVAILABLE` (503). Refusal preserves data, schema and backups.
 Label changes and additions remain available. Table Holds use incarnation
 UUIDs, so a Hold on another table does not block the change.
