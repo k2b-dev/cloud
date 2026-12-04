@@ -1,4 +1,4 @@
-import { type JSX, Show } from "solid-js";
+import { children, type JSX, Show } from "solid-js";
 
 export type ViewCountProps = {
   /** How many records the open view shows, of how many, already in the page's words; unknown for a state not read. */
@@ -15,6 +15,8 @@ export type ViewCountProps = {
  * the view's `Bar` or `FilterBar` places at its end, beside the kind switch (`KindSwitch`).
  */
 export default function ViewCount(props: ViewCountProps) {
+  // made once: the line after the count asks whether there is an order, the order itself stands after it
+  const order = children(() => props.order);
   return (
     <span class="gw-tool">
       <Show when={props.count}>
@@ -25,11 +27,13 @@ export default function ViewCount(props: ViewCountProps) {
                 <b>{count().shown}</b> {props.ofTotal(count().total)}
               </Show>
             </span>
-            <span class="gw-sep" aria-hidden="true" />
+            <Show when={order()}>
+              <span class="gw-sep" aria-hidden="true" />
+            </Show>
           </>
         )}
       </Show>
-      {props.order}
+      {order()}
     </span>
   );
 }

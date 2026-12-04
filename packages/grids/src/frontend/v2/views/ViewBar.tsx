@@ -84,7 +84,8 @@ export default function ViewBar(props: ViewBarProps) {
       end={
         <>
           {/* count and order, then the kind switch: the mockup's drawings (`ViewCount`, `KindSwitch`) */}
-          <Show when={props.count}>
+          {/* the order stays where the count is not known (a state that could not be read) */}
+          <Show when={props.count || props.order}>
             <Canvas label={t().count}>
               <ViewCount count={countWords(props.count, locale())} ofTotal={(total) => t().ofTotal({ total })} order={props.order} />
             </Canvas>
