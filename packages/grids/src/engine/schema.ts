@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { searchDdl, systemColumns, tableSupport, tableTriggers } from "./ddl";
+import { finaliseColumns, searchDdl, systemColumns, tableSupport, tableTriggers } from "./ddl";
 import { conditionSql, FormulaError } from "./formula";
 import type { BaseSchema, Condition, Field, Formula, ListField } from "./model";
 import { GridsDbError } from "./store";
@@ -15,6 +15,9 @@ const scale = z.number().int().min(0).max(12);
 const rounding = z.enum(["half-up", "half-even", "toward-zero"]);
 const decimalText = z.string().regex(/^-?\d{1,15}(\.\d{1,12})?$/);
 const label = z.string().max(200);
+/** Reserve the actual system/finalise columns within rsql's SQLITE_LIMIT_COLUMN, including computed fields on read. */
+const RSQL_COLUMN_MAX = 256;
+export const TABLE_FIELDS_MAX = RSQL_COLUMN_MAX - systemColumns.length - finaliseColumns.length;
 
 const formula: z.ZodType<Formula> = z.lazy(() =>
   z.union([
@@ -151,7 +154,7 @@ const table = z
     name: name.refine((n) => !n.startsWith("grids_")),
     label,
     record: label.optional(),
-    fields: z.array(field).max(500),
+    fields: z.array(field).max(TABLE_FIELDS_MAX, `A table has at most ${TABLE_FIELDS_MAX} fields, including computed fields.`),
     rules: TableRulesSchema,
   })
   .strict();

@@ -719,18 +719,25 @@ export class GridsBase {
     }
   }
 
-  /** Stored snapshots, oldest first; the cursor is exclusive. Uses grids_audit_row, bounded by the platform page cap. */
-  async audit(table: string, id: number, opts: { after?: number; limit?: number } = {}) {
-    const after = opts.after ?? 0;
+  /** Stored snapshots in either direction with an exclusive cursor, using grids_audit_row and the platform page cap. */
+  async audit(table: string, id: number, opts: { after?: number; before?: number; order?: "oldest" | "newest"; limit?: number } = {}) {
+    const newest = opts.order === "newest";
+    const cursor = newest ? opts.before : (opts.after ?? 0);
     const limit = opts.limit ?? PAGE;
-    if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > PAGE_MAX)
+    if (
+      (newest ? opts.after !== undefined : opts.before !== undefined) ||
+      (cursor !== undefined && (!Number.isSafeInteger(cursor) || cursor < (newest ? 1 : 0))) ||
+      !Number.isSafeInteger(limit) ||
+      limit < 1 ||
+      limit > PAGE_MAX
+    )
       throw new GridsDbError("invalid history page", "range");
-    return this.store.query(`SELECT * FROM grids_audit WHERE table_name = ? AND row_id = ? AND id > ? ORDER BY id LIMIT ?`, [
-      table,
-      id,
-      after,
-      limit,
-    ]);
+    const object = ["id", "at", "actor", "table_name", "row_id", "op", "before", "after"].map((name) => `'${name}', ${q(name)}`).join(", ");
+    const rows = await this.store.query(
+      `SELECT json_object(${object}) AS entry FROM grids_audit WHERE table_name = ? AND row_id = ?${cursor === undefined ? "" : ` AND id ${newest ? "<" : ">"} ?`} ORDER BY id ${newest ? "DESC" : "ASC"} LIMIT ?`,
+      [table, id, ...(cursor === undefined ? [] : [cursor]), limit],
+    );
+    return rows.map((row): Row => JSON.parse(String(row.entry)));
   }
 }
 

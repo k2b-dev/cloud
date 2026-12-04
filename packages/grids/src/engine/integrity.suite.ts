@@ -7,6 +7,9 @@ import { dirname, join } from "node:path";
 import { applyChange, dryRun, GridsBase, importBase, rebuildImport } from "./base";
 import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
 import type { BaseSchema } from "./model";
+import { tablePage } from "./page";
+import { recordRestore } from "./schema-change";
+import { TABLE_FIELDS_MAX } from "./schema";
 import { type BaseStore, GridsDbError, type Host } from "./store";
 
 const code = async (p: Promise<unknown>) =>
@@ -62,6 +65,71 @@ export function integritySuite(host: Host) {
       await base.update(anna, "wide", id, {}, { finalize: true, expectRevision: 0 });
       expect(await base.get("wide", id)).toMatchObject({ body, state: "final", number: "N-0001", revision: 1 });
     });
+
+    test("the field limit preserves nulls and nested values in reads, pages, history and finalisation", async () => {
+      const base = await GridsBase.create(
+        host,
+        `int${n++}`,
+        {
+          version: 1,
+          tables: [
+            {
+              name: "wide",
+              label: "Wide",
+              fields: [
+                { name: "number", type: "sequence", prefix: "N-", width: 4 },
+                ...Array.from({ length: TABLE_FIELDS_MAX - 3 }, (_, i) => ({ name: `field_${i}`, type: "integer" as const })),
+                { name: "flag", type: "boolean" },
+                { name: "items", type: "list", maxItems: 1, fields: [{ name: "value", type: "integer" }] },
+              ],
+              rules: { finalise: { sequenceField: "number" } },
+            },
+          ],
+        },
+        frozenClock(),
+      );
+      const id = await base.insert(anna, "wide", { field_0: 42, flag: true, items: [{ value: 7 }] });
+      const row = await base.get("wide", id);
+      expect(Object.keys(row!)).toHaveLength(TABLE_FIELDS_MAX + 9);
+      expect(row).toMatchObject({
+        field_0: 42,
+        [`field_${TABLE_FIELDS_MAX - 4}`]: null,
+        flag: true,
+        items: [{ value: 7 }],
+        finalised_at: null,
+      });
+      const page = await tablePage(base, "wide", { group: "state" });
+      expect(page.rows).toEqual([row!]);
+      expect(page.groups[0]!.sums[`field_${TABLE_FIELDS_MAX - 4}`]).toBe(0);
+      const [audit] = await base.audit("wide", id);
+      expect(JSON.parse(String(audit!.after))).toMatchObject({ [`field_${TABLE_FIELDS_MAX - 4}`]: null, flag: 1, items: '[{"value":7}]' });
+      await base.finalise(anna, "wide", id);
+      const final = await base.get("wide", id);
+      expect(final).toMatchObject({ state: "final", number: "N-0001" });
+      expect((await tablePage(base, "wide", {})).rows).toEqual([final!]);
+      const [last] = await base.audit("wide", id, { order: "newest", limit: 1 });
+      expect(JSON.parse(String(last!.after)).state).toBe("final");
+    });
+
+    test("history snapshots over 512 KiB can be read in both cursor directions", async () => {
+      const base = await GridsBase.create(
+        host,
+        `int${n++}`,
+        {
+          version: 1,
+          tables: [{ name: "notes", label: "Notes", fields: [{ name: "body", type: "longtext" }], rules: {} }],
+        },
+        frozenClock(),
+      );
+      const body = "x".repeat(540 * 1024);
+      const id = await base.insert(anna, "notes", { body });
+      await base.update(anna, "notes", id, { body: "short" });
+      const [first] = await base.audit("notes", id, { limit: 1 });
+      expect(JSON.parse(String(first!.after)).body).toBe(body);
+      const [last] = await base.audit("notes", id, { order: "newest", limit: 1 });
+      expect(JSON.parse(String(last!.before)).body).toBe(body);
+      expect((await base.audit("notes", id, { order: "newest", before: Number(last!.id), limit: 1 }))[0]).toEqual(first!);
+    });
     /** The exported file, changed the way someone with the file could change it. */
     const tampered = async (base: GridsBase, sql: string[]) => {
       const db = Database.deserialize(await base.store.exportFile());
@@ -71,6 +139,50 @@ export function integritySuite(host: Host) {
       for (const s of sql) db.run(s);
       return new Uint8Array(db.serialize());
     };
+
+    test("one field beyond the limit is a schema refusal before create, import or restore publication", async () => {
+      const base = await GridsBase.create(
+        host,
+        `int${n++}`,
+        {
+          version: 1,
+          tables: [{ name: "notes", label: "Notes", fields: [], rules: {} }],
+        },
+        frozenClock(),
+      );
+      const oversized: BaseSchema = {
+        version: 1,
+        tables: [
+          {
+            ...base.schema.tables[0]!,
+            fields: Array.from({ length: TABLE_FIELDS_MAX + 1 }, (_, i) => ({ name: `field_${i}`, type: "integer" })),
+          },
+        ],
+      };
+      const refusal = { code: "schema", message: expect.stringContaining(`at most ${TABLE_FIELDS_MAX} fields`) };
+      await expect(GridsBase.create(host, `int${n++}`, oversized, frozenClock())).rejects.toMatchObject(refusal);
+      const json = JSON.stringify(oversized);
+      const input = join(tmpdir(), `grids-schema-limit-${crypto.randomUUID()}.sqlite`);
+      const output = `${input}.rebuilt`;
+      await writeFile(input, await tampered(base, [`UPDATE grids_meta SET value = '${json.replaceAll("'", "''")}' WHERE key = 'schema'`]), {
+        flag: "wx",
+        mode: 0o600,
+      });
+      try {
+        await expect(rebuildImport({ input, output }, limits)).rejects.toMatchObject(refusal);
+        expect(await Bun.file(output).exists()).toBe(false);
+      } finally {
+        await unlink(input);
+      }
+      await base.store.transaction([
+        { sql: "UPDATE grids_meta SET value = ? WHERE key = 'schema'", params: [json] },
+        { sql: "INSERT INTO grids_meta (key, value) VALUES ('retired', 'probe')" },
+      ]);
+      await expect(recordRestore(base.store, anna, { version: 2, before: 1, backup: "v1" })).rejects.toMatchObject(refusal);
+      expect(await base.store.query("SELECT value FROM grids_meta WHERE key = 'schema'")).toEqual([{ value: json }]);
+      expect(await base.store.query("SELECT value FROM grids_meta WHERE key = 'retired'")).toEqual([{ value: "probe" }]);
+      expect(await base.store.query("SELECT version FROM grids_migrations")).toEqual([]);
+    });
 
     test("the file import rebuild returns a searchable file and closes both local handles before installation", async () => {
       const { base, customer } = await fresh();
