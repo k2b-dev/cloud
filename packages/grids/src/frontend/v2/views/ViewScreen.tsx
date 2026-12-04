@@ -168,6 +168,12 @@ export default function ViewScreen(props: ViewScreenProps) {
 
   // the tiles: a state's first page, the pages after it, and a live change reads again as many as show
   let loading: AbortController | undefined;
+  /** The view's life: what still runs when it goes (a read, a column's next cards, a move) is stopped and answers nothing. */
+  const life = new AbortController();
+  onCleanup(() => {
+    life.abort();
+    loading?.abort();
+  });
   const tilesQuery = (state: TableListState) => ({ ...pageQueryOf(props.shown, state), group: undefined });
   const readTiles = async (state: TableListState, opts: { wanted: number; after?: PageCursor; signal?: AbortSignal }) => {
     if (opts.wanted <= 0) return;
@@ -255,7 +261,8 @@ export default function ViewScreen(props: ViewScreenProps) {
     if (controller.signal.aborted) return;
     if (keep && (changes !== began || running.size > 0)) {
       if (tries <= 1) return;
-      await Promise.all(running);
+      // the wait ends with the read too: a newer read, another state or the view gone
+      await Promise.race([Promise.all(running), new Promise((stop) => controller.signal.addEventListener("abort", stop, { once: true }))]);
       return controller.signal.aborted ? undefined : readBoard(state, signal, true, tries - 1);
     }
     nextBoard();
@@ -277,6 +284,8 @@ export default function ViewScreen(props: ViewScreenProps) {
     if (!query || !read || columnsLoading().has(key)) return;
     const at = generation;
     const controller = new AbortController();
+    const stop = () => controller.abort();
+    life.signal.addEventListener("abort", stop, { once: true });
     columnReads.add(controller);
     setColumnsLoading((keys) => new Set([...keys, key]));
     const end = runs();
@@ -297,6 +306,7 @@ export default function ViewScreen(props: ViewScreenProps) {
       toast(error instanceof Error ? error.message : t().loadFailed, { status: "bad" });
     } finally {
       columnReads.delete(controller);
+      life.signal.removeEventListener("abort", stop);
       if (at === generation) setColumnsLoading((keys) => new Set([...keys].filter((entry) => entry !== key)));
       end();
     }
@@ -304,9 +314,10 @@ export default function ViewScreen(props: ViewScreenProps) {
   /**
    * A card moved to another column: the record changes through the same service as any edit, at the revision the board
    * read. It stands in its new column at once; a rule's refusal sends it back, marked, with the rule's words and the way
-   * to the record, at the place it stood; a change by someone else meanwhile reads the board again. When the board was
-   * read again while the change ran (a live change), its answer belongs to an older board: the board is read once more.
-   * A card moves once at a time: until its change answers it stays where it went and does not lift.
+   * to the record, at the place it stood; a change by someone else meanwhile sends it back too, and the board is read
+   * again. When the board shows another state since the change began, its answer belongs to an older board: the board
+   * is read once more. A card moves once at a time: until its change answers it stays where it went and does not lift.
+   * The change runs as long as the view: when it goes, the change is stopped and answers nothing.
    */
   let unmark: ReturnType<typeof setTimeout> | undefined;
   const moveCard = async (card: BoardCard, key: string | null) => {
@@ -323,7 +334,8 @@ export default function ViewScreen(props: ViewScreenProps) {
     changes++;
     setBoard((current) => current && moved(current, card, key, direction));
     try {
-      const record = await viewsApi.move(props.base.id, props.table.name, card.id, card.revision, { [shown.field]: key }, t().moveFailed);
+      const values = { [shown.field]: key };
+      const record = await viewsApi.move(props.base.id, props.table.name, card.id, card.revision, values, t().moveFailed, life.signal);
       if (at !== generation) return void refreshBoard();
       const revision = Number(record.revision);
       changes++;
@@ -338,12 +350,15 @@ export default function ViewScreen(props: ViewScreenProps) {
           },
       );
     } catch (error) {
+      // the view went: nothing is left to answer
+      if (life.signal.aborted) return;
       const changed = error instanceof ViewsApiError && error.code === "RECORD_CHANGED";
-      if (changed || at !== generation) void refreshBoard();
-      else {
+      // every refused move goes back at once, also a newer revision's: a read again only adds what changed elsewhere
+      if (at === generation) {
         changes++;
         setBoard((current) => current && returned(current, card, key, place));
       }
+      if (changed || at !== generation) void refreshBoard();
       if (changed) {
         toast(t().changedMeanwhile({ title: card.title }));
         return;

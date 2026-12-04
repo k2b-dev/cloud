@@ -76,11 +76,11 @@ export const viewsApi = {
     return (await response.json()).schemaVersion;
   },
   /** Changes fields of a record at the revision the screen saw; a rule's refusal comes back in its words. */
-  move: async (base: string, table: string, record: string, revision: number, values: Row, failed: string) => {
-    const response = await client[":id"].tables[":table"].records[":record"].$patch({
-      param: { id: base, table, record },
-      json: { revision, values },
-    });
+  move: async (base: string, table: string, record: string, revision: number, values: Row, failed: string, signal?: AbortSignal) => {
+    const response = await client[":id"].tables[":table"].records[":record"].$patch(
+      { param: { id: base, table, record }, json: { revision, values } },
+      { init: { signal } },
+    );
     if (!response.ok) throw await refusal(response, failed);
     return (await response.json()).record;
   },

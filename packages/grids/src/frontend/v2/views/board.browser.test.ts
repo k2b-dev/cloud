@@ -66,6 +66,24 @@ const holdOne = (which: (query: PageQuery) => boolean) => {
     },
   };
 };
+/** Holds every read that `which` picks, each until the test lets it go: `next()` waits for the next one and is its release. */
+const holdEach = (which: (query: PageQuery) => boolean) => {
+  const waiting: (() => void)[] = [];
+  let arrived = () => {};
+  return {
+    hold: (query: PageQuery) =>
+      which(query)
+        ? new Promise<void>((resolve) => {
+            waiting.push(resolve);
+            arrived();
+          })
+        : undefined,
+    next: async () => {
+      while (!waiting.length) await new Promise<void>((resolve) => (arrived = resolve));
+      return waiting.shift()!;
+    },
+  };
+};
 /** The board's first page (a read of the whole board), and a column's next cards ("N weitere"). */
 const firstPage = (query: PageQuery) => query.after === undefined && query.inGroup === undefined;
 const nextCards = (query: PageQuery) => query.after !== undefined && query.limit === 20;
@@ -499,6 +517,109 @@ describe("a board of tiles", () => {
       }
     }, 90_000);
   });
+
+  test("a move someone else changed meanwhile goes back at once, also when the board read again gives up", async () => {
+    const engine = await boardEngine("aufgaben");
+    const calls: { path: string; body: unknown }[] = [];
+    const refresh = holdEach(firstPage);
+    let reads: PageQuery[] = [];
+    const { context, tab, errors } = await open(wide, "/app/grids/v2/projekte/aufgaben/view-board", async (tab) => {
+      reads = (
+        await serveBoard(
+          tab,
+          engine,
+          "aufgaben",
+          calls,
+          async () => {
+            if (calls.at(-1)?.path.endsWith("/records/5")) await changeElsewhere(engine, "aufgaben", 5, { projekt: "Kundenportal" });
+          },
+          refresh.hold,
+        )
+      ).reads;
+    });
+    const idle = () => tab.waitForFunction(() => document.querySelector(".gb-card[aria-busy]") === null);
+    try {
+      await tab.locator(".gb-card").first().waitFor();
+      await drag(tab, "Navigation umbauen", "Prüfung");
+      await tab.getByText("„Navigation umbauen“ hat inzwischen jemand anderes geändert, das Board zeigt den neuen Stand.").waitFor();
+      // back at once, before the board read again answers
+      const first = await refresh.next();
+      await settled(tab);
+      expect(await titles(tab, "In Arbeit")).toContain("Navigation umbauen");
+      expect(await titles(tab, "Prüfung")).not.toContain("Navigation umbauen");
+      // a move during each read again makes both older than the board: the second leaves the board as it is
+      await drag(tab, "Hosting-Angebote vergleichen", "In Arbeit");
+      await sent(tab, calls, 2);
+      await idle();
+      first();
+      const second = await refresh.next();
+      await settled(tab);
+      await drag(tab, "Hosting-Angebote vergleichen", "Offen");
+      await sent(tab, calls, 3);
+      await idle();
+      second();
+      await settled(tab);
+      expect(reads.filter(firstPage)).toHaveLength(2);
+      expect(await titles(tab, "In Arbeit")).toContain("Navigation umbauen");
+      expect([await head(tab, "Offen"), await head(tab, "In Arbeit"), await head(tab, "Prüfung")]).toEqual([
+        "Offen 12",
+        "In Arbeit 5",
+        "Prüfung 3",
+      ]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 90_000);
+
+  test("a read again that waits for a move ends with the state it read: the live changes after it go on", async () => {
+    const engine = await boardEngine("aufgaben");
+    const live = liveSocket();
+    const asked = Promise.withResolvers<void>();
+    const answer = Promise.withResolvers<void>();
+    const calls: { path: string; body: unknown }[] = [];
+    let reads: PageQuery[] = [];
+    const { context, tab, errors } = await open(wide, "/app/grids/v2/projekte/aufgaben/view-board?live=1", async (tab) => {
+      await live.install(tab);
+      reads = (
+        await serveBoard(tab, engine, "aufgaben", calls, async () => {
+          asked.resolve();
+          await answer.promise;
+        })
+      ).reads;
+    });
+    try {
+      await live.ready;
+      await drag(tab, "Navigation umbauen", "Prüfung");
+      await asked.promise;
+      // a live change while the move runs: its read again answers and waits for the move
+      await changeElsewhere(engine, "aufgaben", 1, { titel: "Lastenheft abgestimmt" });
+      live.record("aufgaben", 1);
+      await sent(tab, reads, 1);
+      await settled(tab);
+      // another order is another state: its read stops the one that waits
+      await tab.evaluate(() => {
+        history.pushState(null, "", `${location.pathname}?group=status&sort=titel.asc`);
+        dispatchEvent(new PopStateEvent("popstate"));
+      });
+      await sent(tab, reads, 2);
+      await settled(tab);
+      const read = reads.length;
+      // the live client goes on with the next change while the move still runs
+      await changeElsewhere(engine, "aufgaben", 2, { titel: "Hosting gewählt" });
+      live.record("aufgaben", 2);
+      await sent(tab, reads, read + 1);
+      expect(calls).toHaveLength(1);
+      answer.resolve();
+      await tab.getByRole("link", { name: "Hosting gewählt", exact: true }).waitFor();
+      await settled(tab);
+      expect((await titles(tab, "Prüfung")).filter((title) => title === "Navigation umbauen")).toHaveLength(1);
+      expect((await engine.get("aufgaben", 5))?.status).toBe("Prüfung");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 90_000);
 
   test("next cards that come back after the order changed add nothing to the new board", async () => {
     const engine = await boardEngine("aufgaben");
