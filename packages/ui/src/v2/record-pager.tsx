@@ -37,15 +37,27 @@ const ownsArrows = (target: EventTarget | null) => {
   );
 };
 
+const paneOf = (element: Element | null | undefined) => element?.closest("[data-k2-part='Pane']") ?? null;
+
 /**
- * Whether a key pressed with the focus on `target` is this pager's: the focus is in the pane of its record, or on no
- * part at all (the page itself) while this is the page's only pager that takes keys. With two paged records side by
- * side, only the one a person works in moves.
+ * The record a key pressed on `target` belongs to: the nearest pane around it whose own head pages (a pager of a pane
+ * inside it is that inner pane's).
+ */
+const recordOf = (target: Element) => {
+  for (let pane = paneOf(target); pane; pane = paneOf(pane.parentElement))
+    if ([...pane.querySelectorAll(".k2-pager[data-keys]")].some((pager) => paneOf(pager) === pane)) return pane;
+  return null;
+};
+
+/**
+ * Whether a key pressed with the focus on `target` is this pager's: the focus is in its record, the nearest paged pane
+ * around the focus, or on no part at all (the page itself) while this is the page's only pager that takes keys. With
+ * two paged records side by side, or one inside the other, only the one a person works in moves.
  */
 const isMine = (pager: HTMLElement, target: EventTarget | null) => {
   if (target instanceof Element && target !== document.body && target !== document.documentElement) {
-    const pane = pager.closest("[data-k2-part='Pane']");
-    return !!pane && pane.contains(target);
+    const pane = paneOf(pager);
+    return !!pane && recordOf(target) === pane;
   }
   return document.querySelectorAll(".k2-pager[data-keys]").length === 1;
 };
@@ -71,6 +83,8 @@ export const RecordPagerControls = (props: { pager: RecordPager; keys?: boolean 
     if (props.keys === false) return;
     const keys = (event: KeyboardEvent) => {
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      // a key of an input method's composition belongs to the text being composed
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.repeat || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       if (!nav || !isMine(nav, event.target) || ownsArrows(event.target) || overlayOpen()) return;
       const step = event.key === "ArrowLeft" ? (props.pager.prev ? prev : undefined) : props.pager.next ? next : undefined;
@@ -81,7 +95,7 @@ export const RecordPagerControls = (props: { pager: RecordPager; keys?: boolean 
       const copies = [
         ...(step.closest("[data-slot='head']") ?? step.parentElement!).querySelectorAll<HTMLElement>(`[data-step="${way}"] .k2-btn`),
       ];
-      const reachable = copies.find((copy) => !copy.closest("[inert]") && copy.checkVisibility());
+      const reachable = copies.find((copy) => !copy.closest("[inert]") && copy.checkVisibility({ visibilityProperty: true }));
       if (!reachable) return;
       event.preventDefault();
       reachable.click();

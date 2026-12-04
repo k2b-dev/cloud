@@ -25,7 +25,13 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (width: number, run: (page: Page) => Promise<void>, scrolls = false, two = false) => {
+const withPage = async (
+  width: number,
+  run: (page: Page) => Promise<void>,
+  scrolls = false,
+  two = false,
+  nested?: "inner-late" | "outer-late",
+) => {
   const page = await browser.newPage({ viewport: { width, height: 800 } });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
@@ -35,6 +41,7 @@ const withPage = async (width: number, run: (page: Page) => Promise<void>, scrol
     );
     if (scrolls) await page.evaluate(() => (window.__k2HeadScrolls = true));
     if (two) await page.evaluate(() => (window.__k2TwoRecords = true));
+    if (nested) await page.evaluate((order) => (window.__k2Nested = order), nested);
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
     await settled(page);
@@ -165,7 +172,13 @@ test("arrows on a tab, a choice of addresses, a field or an open listbox never p
     await page.getByText("Zwei Listen sind fertig").click();
     await page.keyboard.press("ArrowRight");
     expect(await pages(page)).toEqual(["#el-4"]);
-    // a pager no person can reach (here hidden) takes no key: no hidden copy is pressed
+    // a pager no person can reach takes no key: no unseen copy is pressed, neither one hidden by `visibility` (it keeps
+    // its box) nor one without a box
+    const unseen = await page.addStyleTag({ content: ".k2-pager { visibility: hidden !important; }" });
+    await page.getByText("Zwei Listen sind fertig").click();
+    await page.keyboard.press("ArrowRight");
+    expect(await pages(page)).toEqual([]);
+    await unseen.evaluate((style) => style.remove());
     await page.addStyleTag({ content: ".k2-pager { display: none !important; }" });
     await page.getByText("Zwei Listen sind fertig").click();
     await page.keyboard.press("ArrowRight");
@@ -195,6 +208,47 @@ test("with two paged records, only the one in the focused pane moves", async () 
     false,
     true,
   );
+}, 20_000);
+
+// A paged record inside another (a position in a delivery's pane): the arrows page the nearest paged record around the
+// focus, whichever of the two pagers came first.
+for (const order of ["inner-late", "outer-late"] as const)
+  test(`with a paged record inside another (${order}), only the nearest one around the focus moves`, async () => {
+    await withPage(
+      1440,
+      async (page) => {
+        await page.evaluate(() => window.__k2MountLate!());
+        await settled(page);
+        expect(await page.locator(".k2-pager[data-keys]").count()).toBe(2);
+        await page.getByRole("link", { name: "5 von 12, zur Liste" }).focus();
+        await page.keyboard.press("ArrowRight");
+        expect(await pages(page)).toEqual(["#p-6"]);
+        await page.getByRole("link", { name: "3 von 17, zur Liste" }).focus();
+        await page.keyboard.press("ArrowLeft");
+        expect(await pages(page)).toEqual(["#el-2"]);
+      },
+      false,
+      false,
+      order,
+    );
+  }, 20_000);
+
+// A key of an input method's composition belongs to the text being composed, never to the pager.
+test("an arrow while an input method composes never pages", async () => {
+  await withPage(1440, async (page) => {
+    await page.getByRole("link", { name: "3 von 17, zur Liste" }).focus();
+    const press = (composing: boolean) =>
+      page.evaluate((isComposing) => {
+        document.activeElement!.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "ArrowRight", isComposing, bubbles: true, cancelable: true }),
+        );
+      }, composing);
+    await press(true);
+    expect(await pages(page)).toEqual([]);
+    // the same key without a composition pages
+    await press(false);
+    expect(await pages(page)).toEqual(["#el-4"]);
+  });
 }, 20_000);
 
 test("the first and the last record keep their step, disabled; nothing moves from 9 to 10", async () => {
