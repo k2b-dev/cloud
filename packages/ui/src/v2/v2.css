@@ -9237,10 +9237,21 @@
 .k2-ui .k2-dialog[data-stage] > [data-slot="foot"] {
   border-top: var(--k2-hairline);
 }
-/* The foot's status: one quiet line before the buttons, which give it the room they do not need. */
+/* The foot's status: one quiet line before the buttons, which give it the room they do not need. A status that does not
+   fit beside them in one line takes a line of its own above them, as wide as the foot, and wraps there; the buttons keep
+   their place at the end of the line under it. A foot whose status fits keeps the height of a head: its room above and
+   below is what the head leaves around a button. */
+.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar:has(> .k2-dialog-status) {
+  flex-wrap: wrap;
+  row-gap: 8px;
+  height: auto;
+  min-height: var(--k2-h-head);
+  padding-block: calc((var(--k2-h-head) - var(--k2-h-control)) / 2);
+}
 .k2-ui .k2-dialog-status {
-  flex: 1 1 auto;
+  flex: 1 0 auto;
   min-width: 0;
+  max-width: 100%;
   font: var(--k2-t-row);
   color: var(--k2-muted);
   overflow-wrap: anywhere;

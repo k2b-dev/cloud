@@ -1,0 +1,46 @@
+import { createSignal } from "solid-js";
+import { render } from "solid-js/web";
+import { Button, Dialog, Field, Input, Pane, Text, Workspace } from "../src/v2";
+
+// A dialog whose foot says what follows from the choice (Dialog status): a short status stands beside the buttons, a
+// long one (`__k2SetStatus`) takes a line of its own above them.
+
+declare global {
+  interface Window {
+    __k2Mounted?: boolean;
+    __k2SetStatus?: (status: string) => void;
+  }
+}
+
+const [status, setStatus] = createSignal("Restbetrag 0,00 €");
+window.__k2SetStatus = setStatus;
+
+const root = document.getElementById("root");
+if (!root) throw new Error("dialog-status: #root is missing");
+render(
+  () => (
+    <Workspace>
+      <Pane label="Rechnungen">
+        <Text>RE-2611-042 · Holzwerk Brandt</Text>
+      </Pane>
+      <Dialog
+        title="Zahlung erfassen"
+        open
+        onOpenChange={() => undefined}
+        status={status()}
+        foot={
+          <>
+            <Button>Abbrechen</Button>
+            <Button variant="primary">Erfassen</Button>
+          </>
+        }
+      >
+        <Field name="amount" label="Betrag">
+          <Input align="end" end="€" value="1.240,50" />
+        </Field>
+      </Dialog>
+    </Workspace>
+  ),
+  root,
+);
+window.__k2Mounted = true;
