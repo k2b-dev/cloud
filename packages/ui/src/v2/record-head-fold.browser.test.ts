@@ -190,6 +190,69 @@ test(`the head's own "…" with the focus hands it to the deed it held in the li
   );
 }, 30_000);
 
+// A host's bar holds the head's hosted "…" on the phone (Cloud's phone bar; here the page marks `data-k2-host-menu`
+// and stands in with a button of its own). The fold goes to that bar, read in the page's scope only, and only while the
+// "…" has left the head; a deed that folds while it has the focus hands it to the host's button.
+test(`a hosted "…" gives the host's bar its folded deeds only where it has left the head, and the focus goes there`, async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 800 } });
+  page.setDefaultTimeout(3000);
+  const errors = pageErrors(page);
+  try {
+    await page.setContent(
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:48px 0 0;display:flex}.ti{display:inline-block;width:1em;height:1em}</style></head><body class="k2-ui" data-k2-host-menu><button data-k2-host-menu-button aria-label="Bar">…</button><div id="other"></div><div id="root"></div></body></html>`,
+    );
+    await page.evaluate((name) => {
+      window.__foldName = name;
+      window.__foldHosted = true;
+    }, middle);
+    await page.addScriptTag({ content: client });
+    await page.waitForFunction(() => window.__k2Mounted === true);
+    await page.waitForFunction(() => document.querySelector(".k2-ohead-top[data-k2-fitted]") !== null);
+    await settled(page);
+    const given = () =>
+      page.evaluate(() => ({
+        page: window.__hostedFold?.(document.getElementById("root")!) ?? [],
+        other: window.__hostedFold?.(document.getElementById("other")!) ?? [],
+      }));
+    /** Narrows the window in steps from `from` until `done` holds of the head's row, and says the width it stopped at. */
+    const narrow = async (from: number, until: number, done: (top: Awaited<ReturnType<typeof row>>) => boolean) => {
+      let width = from;
+      await page.setViewportSize({ width, height: 800 });
+      await settled(page);
+      while (width > until && !done(await row(page, ".k2-ohead-top"))) {
+        width -= 10;
+        await page.setViewportSize({ width, height: 800 });
+        await settled(page);
+      }
+      return width;
+    };
+    // a wide screen: the "…" stands in the head and lists what folded itself; the bar gets nothing
+    await narrow(1440, 800, (top) => top.folded.length > 0);
+    expect((await row(page, ".k2-ohead-top")).folded.length).toBeGreaterThan(0);
+    expect(await given()).toEqual({ page: [], other: [] });
+    // the phone: the "…" has left the head; the bar gets every folded deed, the other scope none
+    const deeds = (top: Awaited<ReturnType<typeof row>>) => top.shown.filter((name) => !top.folded.includes(name));
+    let width = await narrow(760, 330, (top) => top.folded.length > 0 && deeds(top).length > 0);
+    const top = await row(page, ".k2-ohead-top");
+    expect(top.folded.length).toBeGreaterThan(0);
+    expect(await given()).toEqual({ page: top.folded, other: [] });
+    // the last deed that stands takes the focus, and folds as the window narrows: the focus goes to the host's button
+    const standing = deeds(top).at(-1);
+    expect(standing).toBeDefined();
+    await page.locator(".k2-ohead-top > .k2-ohead-end > .k2-btn", { hasText: standing! }).focus();
+    while (width > 320 && !(await row(page, ".k2-ohead-top")).folded.includes(standing!)) {
+      width -= 20;
+      await page.setViewportSize({ width, height: 800 });
+      await settled(page);
+    }
+    expect((await row(page, ".k2-ohead-top")).folded).toContain(standing!);
+    expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Bar");
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
 test("390: with a way back, the deeds stand at its end and nothing folds there: the app keeps more for a wide screen", async () => {
   await withPage(
     390,

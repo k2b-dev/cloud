@@ -1,5 +1,5 @@
 import { render } from "solid-js/web";
-import { Button, List, Menu, Pane, RecordHead, Row, Workspace } from "../src/v2";
+import { Button, hostedFold, List, Menu, Pane, RecordHead, Row, Workspace } from "../src/v2";
 
 declare global {
   interface Window {
@@ -10,8 +10,13 @@ declare global {
     __foldBack?: boolean;
     /** The deeds without a menu of their own: the head and its line each show a "…" of their own for what folds. */
     __foldNoMenu?: boolean;
+    /** The "…" is `Menu hosted`: a host's bar (the page marks `data-k2-host-menu`) holds it on the phone. */
+    __foldHosted?: boolean;
+    /** What the hosted "…" gives the host's bar, read in a scope (`hostedFold`). */
+    __hostedFold?: (scope: Element) => string[];
   }
 }
+window.__hostedFold = (scope) => hostedFold(scope).map((entry) => entry.label);
 
 // A record's head with more deeds than fit beside a long name (src/v2/record-head-fold.browser.test.ts), in a pane whose
 // head scrolls away, so its line folds as well.
@@ -37,7 +42,9 @@ render(
                 <Button icon="bell-off">Stummschalten</Button>
                 <Button icon="share">Teilen</Button>
                 <Button icon="pencil">Bearbeiten</Button>
-                {window.__foldNoMenu ? null : <Menu label="Weitere Aktionen" items={[{ label: "Löschen", icon: "trash" }]} />}
+                {window.__foldNoMenu ? null : (
+                  <Menu hosted={window.__foldHosted} label="Weitere Aktionen" items={[{ label: "Löschen", icon: "trash" }]} />
+                )}
               </>
             }
           />

@@ -318,7 +318,11 @@ the shell's search, leaving the head's width for its view tabs. The bar and
 the head use the same breakpoint, so at every width and browser font size
 exactly one of them shows the menu. The head's folded buttons go with it:
 when a long title leaves no room for the head's buttons, the bar's menu lists
-them first, then a line, then the page's own entries. On wider screens the
+them first, then a line, then the page's own entries, with their submenus,
+ticks, choices and in-place links. An entry that opens a panel, such as a
+date picker, shows dimmed there: the bar's menu cannot hold a panel. A button that
+folds while it has the focus hands the focus to the bar's menu. Only the
+page's own island gives the bar these buttons. On wider screens the
 menu stays in the head and takes the same folded buttons there. Layout
 reserves its place in the server render.
 

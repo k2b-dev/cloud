@@ -1,6 +1,6 @@
 import { type AppWorkspaceSidebarSwitcherProps, createNavigation, type NavigationItem } from "@k2b/ui";
 import { hostedFold, type MenuEntry, type NavGroup, type NavItem, type NavTree, type NavTreeNode, type OnNavigate } from "@k2b/ui/v2";
-import { type Accessor, createMemo, getOwner, runWithOwner } from "solid-js";
+import { type Accessor, createMemo, createSignal, getOwner, onMount, runWithOwner } from "solid-js";
 import { useShellData } from "./shell-data";
 import WorkspaceNavigationProvider from "./WorkspaceNavigationProvider";
 import { holdsCurrent, type PageMenu } from "./workspace-navigation";
@@ -195,16 +195,24 @@ export default function V2WorkspaceNavigation(props: V2WorkspaceNavigationProps)
     },
     onAction: (action) => tree().click.get(action)?.(),
   });
+  // the page's island, once this navigation is the one the shell shows: only its heads give the bar their folded deeds
+  const [island, setIsland] = createSignal<Element>();
   // the page's menu is a few entries: made with the page, apart from the navigation's tree, which waits for its menu
   const menu = createMemo((): PageMenu | undefined => {
     const own = props.menu;
     if (!own) return;
     const click = new Map<string, () => void>();
-    const deeds = menuDeeds(click);
-    const items = deeds(own.items, "page");
-    // the deeds the head folded into its hosted "…" while that stands in the bar: the bar lists them first
-    const folded = deeds(hostedFold(), "fold");
+    const items = menuDeeds(click)(own.items, "page");
+    // the deeds the head folded into its hosted "…" while that has left the head: the bar lists them first, as they are
+    const scope = island();
+    const folded = scope ? hostedFold(scope) : [];
     return { label: own.label, items, ...(folded.length ? { folded } : {}), run: (action) => click.get(action)?.() };
   });
-  return <WorkspaceNavigationProvider navigation={navigation} label={props.label} entries={SNAPSHOT_ENTRIES} menu={menu} />;
+  const provided = <WorkspaceNavigationProvider navigation={navigation} label={props.label} entries={SNAPSHOT_ENTRIES} menu={menu} />;
+  // after the provider's own mount, which tells the shell which navigation it shows
+  onMount(() => {
+    const shown = window.__cloudWorkspaceNavigation;
+    if (shown?.navigation === navigation) setIsland(shown.owner.closest("solid-island, solid-client") ?? document.body);
+  });
+  return provided;
 }

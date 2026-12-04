@@ -23,7 +23,8 @@ export const InBarStart = createContext(false);
  * leads where the link leads), so the button's deed, address and state stay the one truth.
  */
 
-export type FoldShow = (entries: MenuItem[], host: HTMLElement | undefined) => void;
+/** `away`: the host is a hosted "…" that has left the head for the host's own bar (`Menu hosted`). */
+export type FoldShow = (entries: MenuItem[], host: HTMLElement | undefined, away: boolean) => void;
 
 /**
  * Where a row's parts stand: its start (one part or several, such as a record's sign, name and kinds) and its end,
@@ -112,7 +113,7 @@ const entryOf = (control: HTMLElement): MenuItem => {
 };
 
 /** What one bar folds, the "…" that takes it, and the least of a quiet toolbar in its row (`--k2-quiet-least`). */
-type Found = { folded: HTMLElement[]; host: HTMLElement | undefined; least?: number };
+type Found = { folded: HTMLElement[]; host: HTMLElement | undefined; away?: boolean; least?: number };
 
 /**
  * The least a bar's start gives way to: its open tab with "Mehr" beside it (a start of tabs; "Mehr" as wide as it
@@ -288,7 +289,8 @@ const measure = (entry: Watched, tabsMore: number): Found => {
   // in the end's order, as the keyboard reads it
   folded.sort((a, b) => controls.indexOf(a) - controls.indexOf(b));
   // a "…" takes only what it lists: people who gave way alone leave it as it is
-  return { folded, host: folded.some(folds) ? host : undefined, least: quiet ? keep : undefined };
+  const listed = folded.some(folds);
+  return { folded, host: listed ? host : undefined, away: listed && host !== undefined && host === away, least: quiet ? keep : undefined };
 };
 
 /** Measures the given bars in one pass: all writes, then all reads, then all writes again. */
@@ -306,7 +308,7 @@ const fold = (bars: Iterable<Watched>) => {
   const found = list.map((entry, index) => measure(entry, mores[index] ?? 0));
   for (const entry of list) entry.bar.removeAttribute("data-k2-measuring");
   list.forEach((entry, index) => {
-    const { folded: next, host, least: quietLeast } = found[index]!;
+    const { folded: next, host, away = false, least: quietLeast } = found[index]!;
     // the quiet toolbar's least for its column (v2.css); without one the column keeps the symbol's room
     if (quietLeast === undefined) entry.bar.style.removeProperty("--k2-quiet-least");
     else entry.bar.style.setProperty("--k2-quiet-least", `${Math.ceil(quietLeast)}px`);
@@ -326,15 +328,18 @@ const fold = (bars: Iterable<Watched>) => {
     const entries = next.filter(folds).map(entryOf);
     const shown = JSON.stringify([
       host ? 1 : 0,
+      away ? 1 : 0,
       entries.map(({ label, icon, disabled, checked, href }) => [label, icon, disabled, checked, href]),
     ]);
     if (shown !== entry.shown) {
       entry.shown = shown;
-      entry.show(entries, host);
+      entry.show(entries, host, away);
     }
     // the menu that holds the folded buttons says so, for a twin of a folded button to find it (pane-head-scroll.ts)
     for (const offered of entry.hosts) offered.toggleAttribute("data-k2-fold-host", offered === host);
-    if (focused) (host ?? own()?.querySelector<HTMLElement>(".k2-btn"))?.focus();
+    // a "…" that has left the head takes no focus: the host's own "…" that stands for it does (`data-k2-host-menu-button`)
+    const takes = away ? document.querySelector<HTMLElement>("[data-k2-host-menu-button]") : host;
+    if (focused) (takes ?? own()?.querySelector<HTMLElement>(".k2-btn"))?.focus();
     // once the "…" is gone (it goes with the update that `show` starts), the focus would fall to the page
     if (leaving)
       queueMicrotask(() => {

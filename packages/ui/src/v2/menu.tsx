@@ -186,6 +186,7 @@ export type MenuProps = TriggerProps & {
    * (`data-k2-host-menu` on the v2 scope), the head lets it go under 48rem, where such a bar shows, so the head's start
    * keeps the room. Elsewhere it stays, and takes the head's folded buttons as any "…" does. Where it has left, it
    * still takes them, and the host lists them first in its own "…" (`hostedFold`): one "…" holds all at every width.
+   * A button that folds there while it has the focus hands it to the host's "…" (`data-k2-host-menu-button`).
    */
   hosted?: boolean;
   /**
@@ -727,7 +728,8 @@ const MenuRoot = (incoming: MenuRootProps) => {
     createEffect(() => {
       const own = trigger;
       if (!fold || !own) return;
-      const folded = fold.host() === own ? fold.entries() : [];
+      // only while it has left the head: where it stands, it lists them itself
+      const folded = fold.host() === own && fold.away() ? fold.entries() : [];
       setHostedFolds((all) => new Map(all).set(own, folded));
       onCleanup(() =>
         setHostedFolds((all) => {
@@ -886,18 +888,23 @@ const MenuRoot = (incoming: MenuRootProps) => {
 export type BarFoldHost = {
   offer: (trigger: HTMLElement) => () => void;
   host: Accessor<HTMLElement | undefined>;
+  /** The host is a hosted "…" that has left the head for the host's own bar (`Menu hosted`). */
+  away: Accessor<boolean>;
   entries: Accessor<readonly MenuItem[]>;
 };
 export const BarFold = createContext<BarFoldHost | undefined>();
 
-/** The deeds each hosted "…" holds of its head's fold (a record's head and its line each have one). */
+/** The deeds each hosted "…" holds of its head's fold while it has left the head (a record's head and its line each have one). */
 const [hostedFolds, setHostedFolds] = createSignal<ReadonlyMap<HTMLElement, readonly MenuItem[]>>(new Map());
 /**
- * The deeds a head folded into its `Menu hosted` while that "…" has left the head for the host's own bar (Cloud's
- * phone bar). The host lists them first, then a line, then the page's own entries, as the head's "…" does where it
- * stands: one "…" holds all at every width. Empty while nothing is folded.
+ * The deeds a head inside `scope` folded into its `Menu hosted` while that "…" has left the head for the host's own
+ * bar (Cloud's phone bar, which passes the page's island). The host lists them first, then a line, then the page's own
+ * entries, as the head's "…" does where it stands: one "…" holds all at every width. Empty while nothing is folded or
+ * the "…" stands in its head. The host marks its own "…" with `data-k2-host-menu-button`: a button that folds while it
+ * has the focus hands the focus there.
  */
-export const hostedFold = (): readonly MenuItem[] => [...hostedFolds().values()].find((items) => items.length > 0) ?? [];
+export const hostedFold = (scope: Element): readonly MenuItem[] =>
+  [...hostedFolds()].find(([trigger, items]) => items.length > 0 && scope.contains(trigger))?.[1] ?? [];
 
 /**
  * A tab that opens a menu of further views (internal to `Tabs`): it looks like a tab, with the chevron after its
