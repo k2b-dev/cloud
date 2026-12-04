@@ -79,18 +79,21 @@ const read = (page: Page) =>
       ".k2-figure > dt",
       ".k2-figure > dd",
     ];
+    // the system's grey, as forced colours resolve it
+    const probe = document.createElement("span");
+    probe.style.color = "GrayText";
+    document.body.append(probe);
+    const grey = getComputedStyle(probe).color;
+    probe.remove();
     return {
       boxes: parts.flatMap((selector) => [...document.querySelectorAll(selector)].map((element) => `${selector} ${box(element)}`)),
-      // the lines of every part, top and height: newer words may be wider or narrower, but no line comes or goes
-      rows: parts.flatMap((selector) =>
-        [...document.querySelectorAll(selector)].map((element) => {
-          const rect = element.getBoundingClientRect();
-          return `${selector} ${Math.round(rect.y * 2) / 2} ${Math.round(rect.height * 2) / 2}`;
-        }),
-      ),
       bars: [...document.querySelectorAll<HTMLElement>(".k2-skel")].map((bar) => ({
-        // forced colours keep the bar: its own grey, not dropped with the gradients
-        drawn: getComputedStyle(bar).backgroundImage.includes("gradient") && getComputedStyle(bar).forcedColorAdjust === "none",
+        // forced colours keep the bar: drawn in the system's grey, not dropped with the gradients
+        drawn: getComputedStyle(bar).backgroundImage.includes(grey) && getComputedStyle(bar).forcedColorAdjust === "none",
+        // the bar over a value that is there covers each of its lines
+        covers: bar.hasAttribute("data-over")
+          ? Math.round(bar.getBoundingClientRect().height) === Math.round(bar.parentElement!.getBoundingClientRect().height)
+          : true,
         part: bar.parentElement!.matches(".k2-figures-value")
           ? "main"
           : bar.parentElement!.matches(".k2-figures-meta")
@@ -185,23 +188,43 @@ for (const width of [1440, 390])
   }, 20_000);
 
 for (const width of [320, 390])
-  test(`${width} px: values that come, and newer ones, keep every line where it was`, async () => {
+  test(`${width} px: values come and change as text does; a refresh over them moves nothing`, async () => {
     await withPage(width, true, async (page) => {
-      const empty = await read(page);
+      // setting and clearing `loading` over the values that are there keeps every box, and each bar covers its lines
+      const refreshMovesNothing = async () => {
+        const shown = await read(page);
+        expect(shown.bars).toEqual([]);
+        await page.evaluate(() => window.__k2SetLoading!(true));
+        await settled(page);
+        const during = await read(page);
+        expect(during.boxes).toEqual(shown.boxes);
+        expect(during.bars.every((bar) => bar.over && bar.covers)).toBe(true);
+        await page.evaluate(() => window.__k2SetLoading!(false));
+        await settled(page);
+        expect((await read(page)).boxes).toEqual(shown.boxes);
+        expect((await measureV2Layout(page)).problems).toEqual([]);
+      };
+      // values that come may take more room than their bars, as any text; they are not measured against them
       await page.evaluate(() => window.__k2Fill!());
       await settled(page);
-      const filled = await read(page);
-      expect(filled.bars).toEqual([]);
-      expect(filled.rows).toEqual(empty.rows);
-      await page.evaluate(() => window.__k2Change!());
-      await settled(page);
-      expect((await read(page)).rows).toEqual(empty.rows);
-      expect((await measureV2Layout(page)).problems).toEqual([]);
-      // figures that came loading with the page were not said; a refresh after it is the first news
-      await page.evaluate(() => window.__k2SetLoading!(true));
+      // figures that came loading with the page were not said
+      expect(await page.evaluate(() => window.__k2News ?? [])).toEqual([]);
+      await refreshMovesNothing();
+      // the first news is the refresh after the page came
       const said = await news(page);
       expect(said).toHaveLength(1);
       expect(said[0]).toMatch(/: Wird geladen/);
+      // the longest values: a side figure's value of two lines (#5551) and a quiet line of several lines
+      await page.evaluate(() => window.__k2Change!());
+      await settled(page);
+      const lines = await page.evaluate(() =>
+        [".k2-figures-meta", ".k2-figure > dd > b"].map((selector) => {
+          const element = document.querySelectorAll<HTMLElement>(selector)[selector === ".k2-figures-meta" ? 0 : 1]!;
+          return Math.round(element.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(element).lineHeight));
+        }),
+      );
+      expect(lines.every((count) => count >= 2)).toBe(true);
+      await refreshMovesNothing();
     });
   }, 20_000);
 

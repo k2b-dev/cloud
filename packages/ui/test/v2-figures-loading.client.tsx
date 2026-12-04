@@ -5,7 +5,8 @@ import { Canvas, Figures, Pane, Section, Text, Workspace } from "../src/v2";
 // Figures on their way (Figures loading): the server errors with their history, three figures (one with a link, one
 // with a state) and a statement's own `Figures.List`, first with their values, then refreshing (`__k2SetLoading`), so a
 // test sees that nothing moves; `__k2FiguresFresh` set before the script shows values not there yet (empty), each a
-// short bar of its line, the quiet line too; `__k2Fill` then brings the values, and `__k2Change` newer ones.
+// short bar of its line, the quiet line too; `__k2Fill` then brings the values, and `__k2Change` newer ones: the
+// longest a side figure takes on the phone ("12.480 warten", as #5551) and a quiet line of several lines.
 
 declare global {
   interface Window {
@@ -43,7 +44,7 @@ render(
           value={value(311, "1.204")}
           href="#fehler"
           label="Serverfehler"
-          meta={`${value("0,68 % von 45.530 Anfragen", "2,41 % von 49.980 Anfragen")}`}
+          meta={`${value("0,68 % von 45.530 Anfragen", "2,41 % von 49.980 Anfragen in den letzten 24 Stunden, davon 312 aus dem Abgleich mit FreeIPA")}`}
           trend={{
             values: [2, 3, 1, 2, 4, 9, 18, 26, 9, 4, 5, 7],
             label: "Serverfehler je Stunde",
@@ -53,7 +54,7 @@ render(
           }}
           figures={[
             { label: "Apps online", value: value(10, 11), unit: "von 12" },
-            { label: "Anfragen", value: value("3 neu", "5 neu"), status: "warn", link: { label: "prüfen", href: "#anfragen" } },
+            { label: "Anfragen", value: value("3 neu", "12.480 warten"), status: "warn", link: { label: "prüfen", href: "#anfragen" } },
             { label: "Läufe", value: value("3.482", "3.519"), href: "#laeufe" },
           ]}
         />
