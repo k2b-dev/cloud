@@ -1780,11 +1780,15 @@
   .k2-ui .k2-figure {
     padding-inline: 10px;
   }
-  /* a unit that does not fit beside its value in a column goes under it, whole */
+  /* the unit and the quiet way stand under the value in a column, whole: the figure keeps its lines whatever the width
+     of a value that comes or changes, so nothing moves */
   .k2-ui .k2-figure > dd {
     flex-wrap: wrap;
     column-gap: 6px;
     row-gap: 0;
+  }
+  .k2-ui .k2-figure > dd > b {
+    flex-basis: 100%;
   }
 }
 
