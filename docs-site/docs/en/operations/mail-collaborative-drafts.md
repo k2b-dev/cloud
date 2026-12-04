@@ -41,34 +41,59 @@ peer edits. Device pauses no longer consume an editing deadline. Typing continue
 through the shared editor without this diff search.
 
 Mail bounds complex external edits by work: after trimming identical edges,
-search considers at most 128 inserted/deleted code points and at most the longer
-remaining text length plus 8,192 character comparisons. Pure insertions or
+search considers at most 400 inserted/deleted code points and at most the longer
+remaining text length plus 80,000 character comparisons. Pure insertions or
 deletions need no search. Both inputs retain the 2 Mi UTF-16 schema bound.
 If the search is exhausted, no body or header changes: the composer keeps the
-proposal for copying, discarding or retrying after reducing the change. It never
-falls back to replacing a broad shared span.
+proposal for copying, restoring or discarding. Copy the proposal before discarding
+it, then make the desired changes by hand in the current draft. Restoring retries
+the same proposal; waiting does not increase its work budget. Mail never falls
+back to replacing a broad shared span.
 
-To repeat the CPU and wall-clock measurements:
+To repeat the end-to-end CPU/wall measurements and the browser search profile:
 
 ```sh
 bun packages/mail/scripts/measure-draft-body-diff.ts
+bun packages/mail/scripts/measure-draft-body-diff.ts --search-profile
 ```
 
-Five warmed Bun 1.4.4 samples produced these medians (milliseconds):
+The search budget targets 100 ms for adversarial 8 Ki middles on a simulated slow
+phone: Chromium 158 with CDP CPU throttling at 6x. Five warmed samples of unmatched
+and repeated text gave these worst medians and maxima (milliseconds):
+
+| Step limit | Median | Maximum |
+| --- | --- | --- |
+| 128 | 8.3 | 10.8 |
+| 256 | 32.3 | 34.5 |
+| 400 | 77.1 | 81.2 |
+| 512 | 128.8 | 169.9 |
+| 1,024 | 475.8 | 481.7 |
+
+400 is the largest measured candidate below the search target and accepts a
+complete 200-character replacement. That replacement took 39.1 ms median;
+80 scattered character corrections took 13.5 ms. Initial code-point tokenization
+is outside these search measurements; jsdiff's internal array copies and result
+pieces are included. Increase the work budget only with new profile measurements.
+
+Five warmed Bun 1.4.4 samples with the 400-step budget produced these end-to-end
+medians (milliseconds):
 
 | Text size | Signature, wall / CPU | Disjoint small edits, wall / CPU | Refused replacement, wall / CPU |
 | --- | --- | --- | --- |
-| 4 Ki | 0.11 / 0.11 | 0.54 / 0.75 | 2.17 / 2.27 |
-| 64 Ki | 0.25 / 0.25 | 3.50 / 3.57 | 3.24 / 3.24 |
-| 2 Mi | 2.61 / 2.61 | 183.38 / 198.56 | 89.02 / 101.65 |
+| 4 Ki | 0.37 / 0.43 | 0.59 / 0.63 | 21.50 / 22.81 |
+| 64 Ki | 0.25 / 0.27 | 3.37 / 3.37 | 27.54 / 28.36 |
+| 2 Mi | 2.60 / 2.60 | 174.39 / 183.44 | 114.86 / 120.95 |
 
-The 128-step search left typical small inputs below one frame in this measurement;
-linear tokenization and reconstruction of distant edits at the schema maximum
-still block synchronously. The largest observed disjoint-edit sample was 202.33 ms;
-the former timed algorithm had a 133.34 ms median for that case. These are process
-measurements, including GC/JIT CPU, rather than a phone latency guarantee. A physical
-slow phone was not measured. The work bound makes acceptance independent of load;
-it does not guarantee completion within one frame on every device.
+Identical outer edges are excluded before tokenization. Distant edits still
+tokenize the entire middle because jsdiff takes eager arrays; making that lazy
+requires a different token adapter or search implementation and is outside this
+fix. Linear tokenization and reconstruction at the schema maximum still block
+synchronously: the largest disjoint-edit sample was 191.10 ms, versus a 130.44 ms
+median for the former timed algorithm. The pretokenized 2 Mi browser case took
+147.8 ms median at 6x slowdown, above the search-only target for 8 Ki middles.
+These are process measurements, including GC/JIT CPU, and a simulated browser
+profile, not a physical phone latency guarantee. The work bound makes acceptance
+independent of load; it does not guarantee completion within one frame.
 
 ## Upgrade and switch back to lock
 

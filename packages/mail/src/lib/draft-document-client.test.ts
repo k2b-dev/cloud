@@ -136,10 +136,33 @@ test("an exhausted external diff budget leaves every original text identity unto
   const doc = createDraftDocument(content);
   const original = Y.encodeStateAsUpdate(doc);
   try {
-    expect(() => spliceDraftText(doc.getText(DRAFT_BODY), "Ж".repeat(256))).toThrow("editing budget");
+    expect(() => spliceDraftText(doc.getText(DRAFT_BODY), "Ж".repeat(4096))).toThrow("editing budget");
     expect(Y.encodeStateAsUpdate(doc)).toEqual(original);
   } finally {
     doc.destroy();
+  }
+});
+
+test("a 200-character external replacement merges with a peer's retained text", () => {
+  const tail = "\nThe remaining project notes stay unchanged.\n".repeat(40);
+  const before = `Hello,\n${"a".repeat(200)}${tail}`;
+  const next = `Hello,\n${"b".repeat(200)}${tail}`;
+  const own = createDraftDocument({ ...content, body: before }),
+    peer = new Y.Doc();
+  try {
+    Y.applyUpdate(peer, Y.encodeStateAsUpdate(own));
+    const vector = Y.encodeStateVector(own);
+    peer.getText(DRAFT_BODY).insert(before.length, "Peer footer");
+    spliceDraftText(own.getText(DRAFT_BODY), next);
+    const ownUpdate = Y.encodeStateAsUpdate(own, vector),
+      peerUpdate = Y.encodeStateAsUpdate(peer, vector);
+    Y.applyUpdate(own, peerUpdate);
+    Y.applyUpdate(peer, ownUpdate);
+    expect(readDraftDocument(own).body).toBe(next + "Peer footer");
+    expect(readDraftDocument(peer)).toEqual(readDraftDocument(own));
+  } finally {
+    own.destroy();
+    peer.destroy();
   }
 });
 

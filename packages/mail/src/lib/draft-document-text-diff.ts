@@ -4,10 +4,11 @@ import { draftEditableContentInputSchema } from "../contracts";
 
 type TextChange = Pick<Change, "value" | "added" | "removed">;
 
-// 128 insert/delete steps visit at most ~8 Ki search diagonals. Comparisons have
-// a separate linear allowance for unchanged text, plus that same search budget.
-// Measured costs and the 2 Mi UTF-16 input bound: operations/mail-collaborative-drafts.
-const EDIT_STEPS = 128;
+// Target: <=100 ms search on 8 Ki adversarial middles in Chromium at 6x CPU
+// slowdown (simulated slow phone). 400 steps measured 77 ms median / 81 ms max;
+// 512 reached 129 / 170 ms. Linear input/result work at 2 Mi is separate.
+// Remeasure before growing this budget: operations/mail-collaborative-drafts.
+const EDIT_STEPS = 400;
 const SEARCH_WORK = (EDIT_STEPS * EDIT_STEPS) / 2;
 const exhausted = () => new Error("External draft body change exceeded its editing budget");
 const high = (unit: number) => unit >= 0xd800 && unit <= 0xdbff;
