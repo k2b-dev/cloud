@@ -442,13 +442,14 @@ A swap fetches the page, then loads its island modules, and only then disposes
 the old islands. It pushes history, replaces the column, sets the title and
 the declared attributes, mounts the new islands, scrolls to the top or to
 the hash, focuses the first rendered heading of the column, and announces the title in
-a polite live region. A `swapPage()` called while a single-line text field of
+a polite live region. If the person moved the focus while the page loaded to
+an element the swap keeps (a field of the shell, say), the focus stays there. A `swapPage()` called while a single-line text field of
 the column has focus (Enter in a search, say) keeps that field for the person
 when it still has focus at the commit: the only field of the new page with the
-same `type`, `name` and `aria-label` takes its text, selection and the focus
+same `type`, `name`, `aria-label` and `aria-labelledby` text takes its text, selection and the focus
 instead of the heading, so words typed while the page loaded stay. Its place
 never decides: without exactly one such field on each page, and for fields
-without a `name`, passwords, and fields whose `autocomplete` is `off` (their
+without a `name`, fields whose `aria-labelledby` names a missing element, passwords, and fields whose `autocomplete` is `off` (their
 own, or their form's), nothing is carried and the heading takes the focus. A link, Back and Forward, and a refresh never carry a
 field. While the field builds a character with an input method, the commit
 waits for `compositionend`. The island hears an `input` event only when the
