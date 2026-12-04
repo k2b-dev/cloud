@@ -8,6 +8,15 @@ export type TableLifetimePage = { complete: boolean; entries: TableLifetime[]; n
 const uuid =
   "lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2) || '-8' || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6)))";
 
+/** Schema changes from older replicas must not leave the incarnation catalog behind. */
+export const tableLifetimeSchemaGuard = `CREATE TRIGGER grids_table_lifetimes_schema BEFORE UPDATE OF value ON grids_meta
+    WHEN NEW.key = 'schema' AND (
+      EXISTS (SELECT 1 FROM json_each(NEW.value, '$.tables') t WHERE NOT EXISTS
+        (SELECT 1 FROM grids_table_lifetimes WHERE name = json_extract(t.value, '$.name') AND last_audit_id IS NULL))
+      OR EXISTS (SELECT 1 FROM grids_table_lifetimes l WHERE last_audit_id IS NULL AND NOT EXISTS
+        (SELECT 1 FROM json_each(NEW.value, '$.tables') t WHERE json_extract(t.value, '$.name') = l.name)))
+    BEGIN SELECT RAISE(ABORT, 'grids:table_identity'); END`;
+
 export const tableLifetimeDdl = [
   `CREATE TABLE grids_table_lifetimes (id TEXT PRIMARY KEY CHECK (length(id) = 36), name TEXT NOT NULL,
     first_audit_id INTEGER NOT NULL CHECK (first_audit_id > 0), last_audit_id INTEGER,
@@ -24,6 +33,7 @@ export const tableLifetimeDdl = [
     WHEN NEW.id IS NOT OLD.id OR NEW.name IS NOT OLD.name OR NEW.first_audit_id IS NOT OLD.first_audit_id
       OR OLD.last_audit_id IS NOT NULL OR NEW.last_audit_id IS NULL
     BEGIN SELECT RAISE(ABORT, 'grids:table_identity'); END`,
+  tableLifetimeSchemaGuard,
   `CREATE TRIGGER grids_context_identity_install BEFORE UPDATE ON grids_context
     WHEN NEW.actor IS NOT NULL AND EXISTS (SELECT 1 FROM grids_meta WHERE key = 'identity_install')
     BEGIN SELECT RAISE(ABORT, 'grids:unavailable'); END`,

@@ -69,38 +69,68 @@ export function tableLifetimesSuite(host: Host) {
       expect(await imported.store.query("SELECT key FROM grids_meta WHERE key IN ('snapshot_at', 'snapshot_of')")).toEqual([]);
     });
 
-    test("adding a table repairs an orphan incarnation left by an older replica's removal", async () => {
-      const base = await fresh();
-      const first = await activeTableIdentity(base.store, "entry");
-      const record = await base.insert(anna, "entry", { title: "Older replica" });
-      const [oldAudit] = await base.audit("entry", record);
-      const backup = await base.store.duplicate(`identity_old_replica${serial++}`);
-      // Run the real schema-removal transaction as the previous engine did: all of its
-      // DDL and migration stamps, but no knowledge of the newly installed catalog.
-      const transaction = base.store.transaction.bind(base.store);
-      const older = spyOn(base.store, "transaction").mockImplementation((statements) =>
-        transaction(statements.filter((statement) => !statement.sql.startsWith("UPDATE grids_table_lifetimes"))),
-      );
-      try {
-        await change(base, []);
-      } finally {
-        older.mockRestore();
+    test("older replicas cannot add or remove tables without updating the incarnation catalog", async () => {
+      for (const add of [false, true]) {
+        const base = await fresh();
+        const first = await activeTableIdentity(base.store, "entry");
+        const before = await tableLifetimes(base.store);
+        const transaction = base.store.transaction.bind(base.store);
+        const older = spyOn(base.store, "transaction").mockImplementation((statements) =>
+          transaction(statements.filter((statement) => !/^(?:UPDATE|INSERT INTO) grids_table_lifetimes/.test(statement.sql))),
+        );
+        try {
+          await expect(change(base, add ? [table, { ...table, name: "other" }] : [])).rejects.toMatchObject({ code: "table_identity" });
+        } finally {
+          older.mockRestore();
+        }
+        const reopened = await GridsBase.open(base.store, frozenClock());
+        expect(reopened.schema).toEqual({ version: 1, tables: [table] });
+        expect(await tableLifetimes(base.store)).toEqual(before);
+        expect(await activeTableIdentity(base.store, "entry")).toBe(first);
+        await reopened.insert(anna, "entry", { title: "Still usable" });
+        expect(await base.store.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'other'")).toEqual([]);
       }
-      expect(await activeTableIdentity(base.store, "entry")).toBe(first);
-      const current = await GridsBase.open(base.store, frozenClock());
-      expect(current.schema.tables).toEqual([]);
-      await change(current, [table]);
-      const second = await activeTableIdentity(current.store, "entry");
-      expect(second).not.toBe(first);
-      const next = await current.insert(anna, "entry", { title: "New replica" });
-      const [newAudit] = await current.audit("entry", next);
-      expect(await auditTableIdentity(current.store, "entry", Number(oldAudit!.id))).toBe(first);
-      expect(await auditTableIdentity(current.store, "entry", Number(newAudit!.id))).toBe(second);
-      const catalog = await tableLifetimes(current.store);
-      expect(catalog.entries.find((entry) => entry.id === first)?.lastAuditId).not.toBeNull();
-      expect(catalog.entries.filter((entry) => entry.lastAuditId === null).map((entry) => entry.id)).toEqual([second]);
-      expect(await activeTableIdentity(backup, "entry")).toBe(first);
     });
+
+    test("opening an existing catalog installs the schema fence without replacing identities", async () => {
+      const base = await fresh();
+      const before = await tableLifetimes(base.store);
+      await base.store.transaction([{ sql: "DROP TRIGGER grids_table_lifetimes_schema" }]);
+      await GridsBase.open(base.store, frozenClock());
+      expect(await tableLifetimes(base.store)).toEqual(before);
+      await expect(
+        base.store.transaction([{ sql: "UPDATE grids_meta SET value = json_set(value, '$.tables', json('[]')) WHERE key = 'schema'" }]),
+      ).rejects.toMatchObject({ code: "table_identity" });
+    });
+
+    for (const fence of ["trash_install", "file_install"]) {
+      test(`a stale opener rereads the schema after committing ${fence}`, async () => {
+        const base = await fresh();
+        const old = JSON.stringify(base.schema);
+        const changed = { ...table, fields: [...table.fields, { name: "attachment", type: "file" as const }] };
+        await change(base, [changed]);
+        const expected = await base.store.query("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' ORDER BY name");
+        await base.store.transaction([{ sql: "INSERT INTO grids_meta (key, value) VALUES (?, '1')", params: [fence] }]);
+        const query = base.store.query.bind(base.store);
+        let first = true;
+        const stale = spyOn(base.store, "query").mockImplementation(async (sql, params) => {
+          const rows = await query(sql, params);
+          if (first) {
+            first = false;
+            rows[0]!.value = old;
+          }
+          return rows;
+        });
+        try {
+          const opened = await GridsBase.open(base.store, frozenClock());
+          expect(opened.schema).toEqual(base.schema);
+          expect(await base.store.query("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' ORDER BY name")).toEqual(expected);
+          await opened.insert(anna, "entry", { title: "Current triggers" });
+        } finally {
+          stale.mockRestore();
+        }
+      });
+    }
 
     test("restoring an earlier incarnation preserves it and leaves the replaced generation attributable", async () => {
       const base = await fresh();
@@ -195,6 +225,7 @@ export function tableLifetimesSuite(host: Host) {
         const db = Database.deserialize(original);
         let file: Uint8Array;
         try {
+          db.run("DROP TRIGGER grids_table_lifetimes_schema");
           db.run("DROP TRIGGER grids_table_lifetimes_no_delete");
           db.run("DROP TRIGGER grids_table_lifetimes_close");
           for (const sql of statements) db.run(sql);
@@ -211,6 +242,7 @@ export function tableLifetimesSuite(host: Host) {
     test("interrupted catalog installation fences old writers and resumes without replacing identities", async () => {
       const base = await fresh();
       await base.store.transaction([
+        { sql: "DROP TRIGGER grids_table_lifetimes_schema" },
         { sql: "DROP TABLE grids_table_lifetimes" },
         { sql: "DELETE FROM grids_meta WHERE key = 'table_lifetimes'" },
       ]);
@@ -282,6 +314,7 @@ export function tableLifetimesSuite(host: Host) {
       const record = await base.insert(anna, "entry", { title: "Legacy" });
       const [oldAudit] = await base.audit("entry", record);
       await base.store.transaction([
+        { sql: "DROP TRIGGER grids_table_lifetimes_schema" },
         { sql: "DROP TABLE grids_table_lifetimes" },
         { sql: "DELETE FROM grids_meta WHERE key = 'table_lifetimes'" },
       ]);
@@ -304,6 +337,7 @@ export function tableLifetimesSuite(host: Host) {
       const previous = structuredClone(base.schema);
       await change(base, [table, { ...table, name: "later" }]);
       await base.store.transaction([
+        { sql: "DROP TRIGGER grids_table_lifetimes_schema" },
         { sql: "DROP TABLE grids_table_lifetimes" },
         { sql: "DELETE FROM grids_meta WHERE key = 'table_lifetimes'" },
       ]);

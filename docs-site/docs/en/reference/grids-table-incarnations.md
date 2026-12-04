@@ -15,10 +15,11 @@ table across deletion and recreation. The engine assigns each incarnation a
 UUID in its `grids_table_lifetimes` catalog. Removing a table closes that
 incarnation; adding the same name creates a new UUID. Changing its label or
 fields preserves its UUID. The UUID is engine metadata, not an editable field
-in the schema request. During a rolling deployment, an older replica may
-remove a table without closing its catalog entry. Adding that name through
-the new engine closes the orphan entry and creates a fresh UUID in the same
-schema transaction, while the service holds the base lock.
+in the schema request. A schema trigger requires the active catalog names
+to match the new schema in the same transaction. During a rolling deployment,
+an older replica that adds or removes a table without updating the catalog
+is refused with `table_identity`; no schema or data changes commit. Schema
+changes through the current service hold the base lock.
 
 Backups, generation restoration and checked uploads preserve the catalog's
 identities. An uploaded import always has `complete: false`, even if its file
