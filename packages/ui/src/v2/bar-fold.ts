@@ -94,35 +94,17 @@ const laidOut = (element: Element): HTMLElement[] =>
     return style.position === "absolute" || style.position === "fixed" ? [] : [child];
   });
 
-/**
- * The name a person hears for a button: its own words or label, and what `about` adds to it. Its keycaps are not
- * words of it: the entry shows them apart (`keys`).
- */
-const nameOf = (control: HTMLElement): string => {
-  const label = control.querySelector(":scope > .k2-btn-label");
-  const own = (label && wordsOf(label)) || control.getAttribute("aria-label") || "";
-  const about = (control.getAttribute("aria-labelledby") ?? "")
-    .split(/\s+/)
-    .filter((id) => id && id !== control.id)
-    .map((id) => {
-      const element = document.getElementById(id);
-      return element ? wordsOf(element) : "";
-    })
-    .filter(Boolean);
-  return [own || wordsOf(control), ...about].join(" ");
-};
-
 const entryOf = (control: HTMLElement): MenuItem => {
   const pressed = control.getAttribute("aria-pressed");
   // the symbol before the words, not the chevron of `forward` or `menu` after them
   const lead = control.firstElementChild?.matches(".k2-icon") ? control.firstElementChild.getAttribute("data-name") : null;
   // a disabled link is an anchor without an address (`Button`): it stays a link entry, which then leads nowhere
   const href = control instanceof HTMLAnchorElement ? (control.getAttribute("href") ?? "") : null;
-  // the button's keycaps at the entry's end: a copy holds both keyboards, and the page's keyboard shows one of them
-  const kbd = control.querySelector(".k2-kbd");
+  // the button's keycaps at the entry's end, copied when drawn from those it holds then: a copy holds both keyboards,
+  // and the page's keyboard shows one of them
   const entry: MenuItem = {
-    label: nameOf(control),
-    keys: kbd ? { Caps: () => kbd.cloneNode(true) } : undefined,
+    label: wordsOf(control),
+    keys: control.querySelector(".k2-kbd") ? { Caps: () => control.querySelector(".k2-kbd")?.cloneNode(true) } : undefined,
     icon: lead ?? undefined,
     disabled: control.matches(':disabled, [aria-disabled="true"], [aria-busy="true"]') || undefined,
     checked: pressed === null ? undefined : pressed === "true",
@@ -382,11 +364,19 @@ const fold = (bars: Iterable<Watched>) => {
       entry.kept = undefined;
     }
     entry.first = false;
-    // the words or the state of a button may have changed while it stayed folded
-    const entries = next.filter(folds).map(entryOf);
+    // the words, the keycaps or the state of a button may have changed while it stayed folded
+    const listed = next.filter(folds);
+    const entries = listed.map(entryOf);
     const shown = JSON.stringify([
       host ? 1 : 0,
-      entries.map(({ label, icon, disabled, checked, href }) => [label, icon, disabled, checked, href]),
+      entries.map(({ label, icon, disabled, checked, href }, at) => [
+        label,
+        icon,
+        disabled,
+        checked,
+        href,
+        listed[at]!.querySelector(".k2-kbd")?.textContent,
+      ]),
     ]);
     if (shown !== entry.shown) {
       entry.shown = shown;

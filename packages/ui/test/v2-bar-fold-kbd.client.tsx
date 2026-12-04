@@ -1,14 +1,16 @@
+import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import { LocaleProvider } from "../src/intl/locale";
 import { Bar, Button, Kbd, Pane, Text, Workspace } from "../src/v2";
 
 // A head whose actions fold into "…" in a narrow column, the last first: "Suchen", last, carries its shortcut as keycaps (`Kbd`), which hold
-// both keyboards. Every action writes its name to `window.__deeds`.
+// both keyboards. Every action writes its name to `window.__deeds`; `window.__k2Keys` changes its shortcut.
 
 declare global {
   interface Window {
     __k2Mounted?: boolean;
     __deeds?: string[];
+    __k2Keys?: (keys: string) => void;
   }
 }
 
@@ -18,6 +20,8 @@ const deed = (name: string) => () => {
 
 const root = document.getElementById("root");
 if (!root) throw new Error("bar fold kbd: #root is missing");
+const [keys, setKeys] = createSignal("mod+k");
+window.__k2Keys = setKeys;
 render(
   () => (
     <LocaleProvider locale="de">
@@ -37,7 +41,7 @@ render(
                   Exportieren
                 </Button>
                 <Button icon="search" onClick={deed("Suchen")}>
-                  Suchen <Kbd keys="mod+k" />
+                  Suchen <Kbd keys={keys()} />
                 </Button>
               </>
             }

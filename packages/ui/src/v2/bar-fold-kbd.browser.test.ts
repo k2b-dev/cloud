@@ -57,7 +57,20 @@ for (const scene of [
         [...item.querySelectorAll(".k2-kbd-name")].filter((name) => name.getClientRects().length > 0).map((name) => name.textContent),
       );
       expect(heard).toEqual([scene.heard]);
-      await entry.click();
+      // the shortcut changes while the menu is open: the entry shows and names the new keys
+      await page.evaluate(() => window.__k2Keys?.("mod+p"));
+      await page.waitForFunction(
+        (last) => document.querySelector('[role="menuitem"] .k2-kbd .k2-kbd-key:last-child')?.textContent === last,
+        "P",
+      );
+      const now = page.getByRole("menuitem", { name: /^Suchen/ });
+      expect(await now.locator(".k2-kbd-key:visible").allTextContents()).toEqual([scene.caps[0], "P"]);
+      expect(
+        await now.evaluate((item) =>
+          [...item.querySelectorAll(".k2-kbd-name")].filter((name) => name.getClientRects().length > 0).map((name) => name.textContent),
+        ),
+      ).toEqual([scene.heard.replace(/K$/, "P")]);
+      await now.click();
       expect(await page.evaluate(() => window.__deeds)).toEqual(["Suchen"]);
       expect(errors).toEqual([]);
     } finally {
