@@ -4,7 +4,7 @@ import type { Table } from "../engine/model";
 import { type PageQuery, tablePage, titleField } from "../engine/page";
 import { GridsDbError } from "../engine/store";
 import type { BaseCaller } from "./access";
-import { getBase, openEngine, type V2Base } from "./bases";
+import { getBase, openBase, openEngine, type V2Base } from "./bases";
 import { people, type V2Person } from "./people";
 import type { V2RecordPage } from "./records";
 
@@ -17,8 +17,62 @@ import type { V2RecordPage } from "./records";
 /** A table's page: the base for the frame and the permission, the table's schema, and the first page of its records. */
 export type V2TableView = { base: V2Base; table: Table; tables: Table[]; schemaVersion: number; page: V2RecordPage };
 
-/** One write of a record's Verlauf: who, when, what kind. */
-export type V2RecordChange = { at: string; by: string; op: "insert" | "update" | "delete" };
+/**
+ * One write of a record as its Verlauf shows it, never with its stored values: its audit id (the cursor), when, by
+ * whom, what kind, whether it finalised the record, and for a change the columns it changed (at most `CHANGED_SHOWN`
+ * by name, `more` counts the rest). What kind of write it was never depends on that cap. Small and bounded whatever
+ * the record's size.
+ */
+export type V2RecordChange = {
+  id: number;
+  at: string;
+  by: string;
+  op: "insert" | "update" | "delete";
+  finalised: boolean;
+  changed: string[];
+  more: number;
+};
+
+/** How many changed columns a write names; the others it counts ("und 12 weitere"). */
+export const CHANGED_SHOWN = 8;
+/** How many writes one page of the whole Verlauf holds at most. */
+export const CHANGES_PAGE_MAX = 100;
+
+/** Columns every write changes, and the state, which says `finalised`: they say nothing about what a person changed. */
+const BOOKKEEPING = ["id", "revision", "created_at", "created_by", "updated_at", "updated_by", "state", "finalised_at", "finalised_by"]
+  .map((name) => `'${name}'`)
+  .join(", ");
+/** The columns a write changed, as a JSON array, compared in the base from its stored values before and after. */
+const CHANGED = `(SELECT json_group_array(a.key) FROM json_each(after) a WHERE a.key NOT IN (${BOOKKEEPING}) AND a.value IS NOT (SELECT b.value FROM json_each(before) b WHERE b.key = a.key))`;
+/** A write as its summary: the values stay in the base, only names and a count leave it. */
+const SUMMARY = `json_object('id', id, 'at', at, 'by', actor, 'op', op,
+  'finalised', CASE WHEN op = 'update' AND json_extract(before, '$.state') IS NOT json_extract(after, '$.state') THEN json('true') ELSE json('false') END,
+  'changed', CASE WHEN op = 'update' THEN json((SELECT json_group_array(value) FROM json_each(${CHANGED}) WHERE key < ${CHANGED_SHOWN})) ELSE json('[]') END,
+  'more', CASE WHEN op = 'update' THEN max(0, json_array_length(${CHANGED}) - ${CHANGED_SHOWN}) ELSE 0 END)`;
+
+/**
+ * The summaries of a record's writes, newest first, before an exclusive cursor: one part of a statement, its values
+ * bound where it stands (the record page's latest writes, and a page of the whole Verlauf).
+ */
+const changesPart = (bind: (value: string | number) => string, table: string, id: number, page: { before?: number; limit: number }) =>
+  `json((SELECT json_group_array(${SUMMARY}) FROM (SELECT id, at, actor, op, before, after FROM grids_audit WHERE table_name = ${bind(table)} AND row_id = ${bind(id)}${page.before === undefined ? "" : ` AND id < ${bind(page.before)}`} ORDER BY id DESC LIMIT ${bind(page.limit)})))`;
+
+/** A page of a record's whole Verlauf as summaries, newest first; `next` is the cursor of the following page. */
+export async function readChanges(
+  engine: GridsBase,
+  table: string,
+  id: number,
+  page: { before?: number; limit: number },
+): Promise<{ entries: V2RecordChange[]; next: number | null }> {
+  const params: (string | number)[] = [];
+  const bind = (value: string | number) => {
+    params.push(value);
+    return "?";
+  };
+  const [raw] = (await engine.store.query(`SELECT ${changesPart(bind, table, id, page)} AS page`, params)).map((r) => r.page);
+  const entries = JSON.parse(String(raw ?? "[]")) as V2RecordChange[];
+  return { entries, next: entries.length === page.limit ? entries.at(-1)!.id : null };
+}
 
 /** A record's page; `record` is null for a new record, which only needs the table. */
 export type V2RecordView = {
@@ -31,14 +85,12 @@ export type V2RecordView = {
   /** Titles of the records the record's references point to, by field. */
   titles: Record<string, string>;
   people: Record<string, V2Person>;
-  /** The records above and below in the table's first order (newest first). */
-  neighbours: { previous?: number; next?: number };
   /** The latest writes of the record, newest first, and how many there are in all. */
   history: V2RecordChange[];
   changes: number;
 };
 
-/** Writes of a record its page shows; the full Verlauf comes with slice 7. */
+/** Writes of a record its page shows; "Alle N" pages through the rest (`recordChanges`). */
 const HISTORY = 5;
 const RECORD_ID = /^[1-9][0-9]{0,15}$/;
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
@@ -74,11 +126,11 @@ const frame = (open: { base: V2Base; engine: GridsBase; table: Table }) => ({
 });
 
 /** What a record's page shows from the base alone: everything but the names of the people. */
-export type RecordRead = Pick<V2RecordView, "titles" | "neighbours" | "history" | "changes"> & { record: Row };
+export type RecordRead = Pick<V2RecordView, "titles" | "history" | "changes"> & { record: Row };
 
 /**
  * A record with what its page shows beside its values, in two reads of the base: the record, then in one statement
- * the titles its references point to, its neighbours, its latest writes from the audit (by its index on table and
+ * the titles its references point to, its latest writes from the audit (by its index on table and
  * record) and their count. Null when the table has no such record.
  */
 export async function readRecord(engine: GridsBase, t: Table, id: number): Promise<RecordRead | null> {
@@ -94,21 +146,18 @@ export async function readRecord(engine: GridsBase, t: Table, id: number): Promi
     t.fields.flatMap((f) => {
       if (f.type !== "reference" || typeof row[f.name] !== "number") return [];
       const target = engine.schema.tables.find((x) => x.name === f.table);
-      const title = target && titleField(target);
+      // the original a reversal cancels is named by its number, also where a text field comes first
+      const title = f.name === "reverses_id" && target?.rules.finalise ? target.rules.finalise.sequenceField : target && titleField(target);
       return title ? [`'${f.name}', (SELECT ${q(title)} FROM ${q(f.table)} WHERE id = ${bind(row[f.name] as number)})`] : [];
     });
   const table = t.name;
   const sql = `SELECT json_object(
-    'previous', (SELECT min(id) FROM ${q(table)} WHERE id > ${bind(id)}),
-    'next', (SELECT max(id) FROM ${q(table)} WHERE id < ${bind(id)}),
-    'history', json((SELECT json_group_array(json_object('at', at, 'by', actor, 'op', op)) FROM (SELECT at, actor, op FROM grids_audit WHERE table_name = ${bind(table)} AND row_id = ${bind(id)} ORDER BY id DESC LIMIT ${bind(HISTORY)}))),
+    'history', ${changesPart(bind, table, id, { limit: HISTORY })},
     'changes', (SELECT count(*) FROM grids_audit WHERE table_name = ${bind(table)} AND row_id = ${bind(id)}),
     'titles', json_object(${titles().join(", ")})
   ) AS view`;
   const [raw] = (await engine.store.query(sql, params)).map((r) => r.view);
   const view = JSON.parse(String(raw)) as {
-    previous: number | null;
-    next: number | null;
     history: V2RecordChange[];
     changes: number;
     titles: Record<string, string | null>;
@@ -116,11 +165,47 @@ export async function readRecord(engine: GridsBase, t: Table, id: number): Promi
   return {
     record: row,
     titles: Object.fromEntries(Object.entries(view.titles).filter((entry): entry is [string, string] => typeof entry[1] === "string")),
-    neighbours: { ...(view.previous ? { previous: view.previous } : {}), ...(view.next ? { next: view.next } : {}) },
     history: view.history,
     changes: Number(view.changes),
   };
 }
+
+/** A page of a record's whole Verlauf: summaries, the names of who wrote them, and the cursor of the next page. */
+export type V2RecordChanges = { entries: V2RecordChange[]; people: Record<string, V2Person>; next: number | null };
+
+/**
+ * A page of a record's whole Verlauf, newest first, before the exclusive cursor `before`: summaries only, never the
+ * stored values, so a page stays small whatever the record holds. Read on the base is required; it stays readable
+ * after the record is deleted. The base opens without its home (`getBase` reads the latest activity with its titles,
+ * which may be large); one name lookup covers the page.
+ */
+export const recordChanges = async (
+  baseId: string,
+  table: string,
+  record: string,
+  query: { before?: number; limit?: number },
+  caller: BaseCaller,
+): Promise<Result<V2RecordChanges>> => {
+  if (!RECORD_ID.test(record)) return fail(err.notFound("Record"));
+  const limit = query.limit ?? 50;
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > CHANGES_PAGE_MAX)
+    return fail(err.badInput(`limit is 1 to ${CHANGES_PAGE_MAX}.`));
+  if (query.before !== undefined && (!Number.isSafeInteger(query.before) || query.before < 1))
+    return fail(err.badInput("before is a write's id."));
+  const engine = await openBase(baseId, caller, "read");
+  if (!engine.ok) return engine;
+  if (!engine.data.schema.tables.some((t) => t.name === table)) return fail(err.notFound("Table"));
+  try {
+    const page = await readChanges(engine.data, table, Number(record), {
+      limit,
+      ...(query.before === undefined ? {} : { before: query.before }),
+    });
+    const named = await people(page.entries.map((entry) => entry.by));
+    return ok({ ...page, people: Object.fromEntries(named) });
+  } catch (error) {
+    return refused(error);
+  }
+};
 
 /** Person ids a record or page names: its person fields and who made, changed and finalised it. */
 export const personIds = (t: Table, rows: Row[], more: string[] = []) => {
@@ -168,7 +253,7 @@ export const recordView = async (
   const open = await opened(baseId, table, caller);
   if (!open.ok) return open;
   const { engine, table: t } = open.data;
-  if (record === null) return ok({ ...frame(open.data), record: null, titles: {}, people: {}, neighbours: {}, history: [], changes: 0 });
+  if (record === null) return ok({ ...frame(open.data), record: null, titles: {}, people: {}, history: [], changes: 0 });
   try {
     const read = await readRecord(engine, t, Number(record));
     if (!read) return fail(err.notFound("Record"));

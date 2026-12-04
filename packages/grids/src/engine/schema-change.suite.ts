@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { applyChange, GridsBase } from "./base";
+import { applyChange, GridsBase, importBase } from "./base";
 import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
 import type { BaseSchema, Field, Table } from "./model";
-import { applySchema, continueAuditAfter, previewSchema, retire, schemaVersions, unretire } from "./schema-change";
+import { applySchema, continueAuditAfter, previewSchema, RESTORE_HEAD_SQL, retire, schemaVersions, unretire } from "./schema-change";
 import { type BaseStore, GridsDbError, type Host } from "./store";
 
 const code = async (p: Promise<unknown>) =>
@@ -49,6 +49,74 @@ export function schemaChangeSuite(host: Host) {
       await base.insert(anna, "orders", { customer_id: mia, note: "12" });
       return { base, mia, tom };
     };
+
+    test("own metadata writes use one guarded actor turn without record audit", async () => {
+      const base = await empty();
+      await apply(base, withTables(1, customers));
+      let writes = 0;
+      const store: BaseStore = {
+        name: base.store.name,
+        query: (sql, params) => base.store.query(sql, params),
+        transaction: (statements) => {
+          writes++;
+          return base.store.transaction(statements);
+        },
+        exportFile: () => base.store.exportFile(),
+        duplicate: (target) => base.store.duplicate(target),
+      };
+      const own = new GridsBase(store, base.schema, frozenClock());
+      const result = await own.writeOwn(ben, [
+        { kind: "view.create", table: "customer", name: "All", viewKind: "table", config: { visible: true } },
+        { kind: "display.set", table: "customer", value: {} },
+      ]);
+      expect(writes).toBe(1);
+      expect(result).toHaveLength(2);
+      expect(result[0]!.data![0]!.id).toBe(1);
+      expect(JSON.parse(String(result[0]!.data![0]!.config))).toEqual({ visible: true });
+      expect(await store.query("SELECT actor, now FROM grids_context")).toEqual([{ actor: null, now: null }]);
+      expect(await store.query("SELECT count(*) AS n FROM grids_meta WHERE key = 'expect'")).toEqual([{ n: 0 }]);
+      expect(await store.query("SELECT count(*) AS n FROM grids_audit")).toEqual([{ n: 0 }]);
+      await expect(
+        own.writeOwn(anna, [
+          { kind: "view.update", table: "customer", id: 1, name: "Changed", config: {} },
+          { kind: "display.set", table: "missing", value: {} },
+        ]),
+      ).rejects.toMatchObject({ code: "not_found", message: "unknown table missing" });
+      expect(await store.query("SELECT name FROM grids_views")).toEqual([{ name: "All" }]);
+    });
+
+    test("own metadata writes refuse stale schemas and retired generations before touching settings", async () => {
+      const base = await empty();
+      await apply(base, withTables(1, customers));
+      const stale = await GridsBase.open(base.store, frozenClock());
+      await apply(base, withTables(base.schema.version, { ...customers, label: "People" }));
+      const write: import("./own").OwnOperation[] = [{ kind: "display.set", table: "customer", value: {} }];
+      expect(await code(stale.writeOwn(anna, write))).toBe("schema_changed");
+      await retire(base.store, "settings-restore");
+      expect(await code(base.writeOwn(anna, write))).toBe("restoring");
+      expect(await base.store.query("SELECT key FROM grids_meta WHERE key IN ('display:customer', 'expect')")).toEqual([]);
+      expect(await base.store.query("SELECT actor, now FROM grids_context")).toEqual([{ actor: null, now: null }]);
+    });
+
+    test("removing a table clears its display and views without changing another table's settings", async () => {
+      const { base } = await seeded();
+      await base.writeOwn(anna, [
+        { kind: "display.set", table: "customer", value: {} },
+        { kind: "display.set", table: "orders", value: {} },
+        { kind: "view.create", table: "customer", name: "Customers", viewKind: "table", config: {} },
+        { kind: "view.create", table: "orders", name: "Orders", viewKind: "table", config: {} },
+      ]);
+      await base.store.transaction([{ sql: "INSERT INTO grids_meta (key, value) VALUES ('display:orders_archive', '{}')" }]);
+      await apply(base, withTables(base.schema.version, customers));
+      expect(await base.store.query("SELECT key FROM grids_meta WHERE key LIKE 'display:%' ORDER BY key")).toEqual([
+        { key: "display:customer" },
+        { key: "display:orders_archive" },
+      ]);
+      expect(await base.store.query("SELECT table_name FROM grids_views")).toEqual([{ table_name: "customer" }]);
+      await apply(base, withTables(base.schema.version, customers, orders));
+      expect(await base.store.query("SELECT value FROM grids_meta WHERE key = 'display:orders'")).toEqual([]);
+      expect(await base.store.query("SELECT id FROM grids_views WHERE table_name = 'orders'")).toEqual([]);
+    });
 
     test("schema rechecks read changed tables only in preview and commit", async () => {
       const { base } = await seeded();
@@ -357,11 +425,51 @@ export function schemaChangeSuite(host: Host) {
       await apply(base, withTables(base.schema.version, table));
       await base.insert(anna, "meter", { value: "12" });
       await base.insert(anna, "meter", { value: "34" });
-      await continueAuditAfter(base.store, 50);
+      await continueAuditAfter(base.store, 50, 0);
       await base.insert(anna, "meter", { value: "56" });
-      await continueAuditAfter(base.store, 100);
+      await continueAuditAfter(base.store, 100, 0);
       await apply(base, withTables(base.schema.version, withFields(table, [{ name: "value", type: "integer" }])));
       expect((await base.store.query("SELECT id FROM grids_audit ORDER BY id")).map((row) => row.id)).toEqual([1, 2, 51, 101, 102, 103]);
+    });
+
+    test("the restore head seeks audit table prefixes and record maxima through their index", async () => {
+      const { base } = await seeded();
+      await base.store.transaction([
+        {
+          sql: "INSERT INTO grids_audit (id, at, actor, table_name, row_id, op) VALUES (10, ?, ?, 'removed_a', 900, 'delete'), (11, ?, ?, 'removed_b', 700, 'delete')",
+          params: [frozenClock()(), anna.id, frozenClock()(), anna.id],
+        },
+      ]);
+      expect(await base.store.query(RESTORE_HEAD_SQL)).toEqual([{ id: 11, record_id: 900 }]);
+      // rsql's SELECT-only read route refuses EXPLAIN; its transaction query mode returns the plan.
+      const [explained] = await base.store.transaction([{ sql: `EXPLAIN QUERY PLAN ${RESTORE_HEAD_SQL}`, mode: "query" }]);
+      const plan = explained!.data!.map((row) => String(row.detail)).join("\n");
+      expect(plan).not.toMatch(/SCAN grids_audit\b/);
+      expect(plan).toContain("USING COVERING INDEX grids_audit_row (table_name>?)");
+      expect(plan).toContain("USING COVERING INDEX grids_audit_row (table_name=?)");
+    });
+
+    test("a restore carries the current record floor into a file without audit or a floor", async () => {
+      const current = await GridsBase.create(host, `sc${n++}`, withTables(1, customers), frozenClock());
+      const next = await GridsBase.create(host, `sc${n++}`, withTables(1, customers), frozenClock());
+      await continueAuditAfter(current.store, 50, 100);
+      expect(await next.store.query("SELECT id FROM grids_audit")).toEqual([]);
+      expect(await next.store.query("SELECT value FROM grids_meta WHERE key = 'record_floor'")).toEqual([]);
+      const [head] = await current.store.query(RESTORE_HEAD_SQL);
+      expect(head).toEqual({ id: 50, record_id: 100 });
+      await continueAuditAfter(next.store, Number(head!.id), Number(head!.record_id));
+      expect(await next.insert(anna, "customer", { name: "After restore" })).toBe(101);
+      expect(await next.store.query("SELECT id, row_id FROM grids_audit")).toEqual([{ id: 51, row_id: 101 }]);
+    });
+
+    test("record reservations survive lower restore floors and an exported file", async () => {
+      const base = await empty();
+      await apply(base, withTables(base.schema.version, customers));
+      await continueAuditAfter(base.store, 50, 100);
+      await continueAuditAfter(base.store, 50, 0);
+      const imported = await importBase(host, `sc${n++}`, await base.store.exportFile(), frozenClock(), { bytes: 64 * 1024 * 1024 });
+      expect(await imported.insert(anna, "customer", { name: "New identity" })).toBe(101);
+      expect(await imported.audit("customer", 1)).toEqual([]);
     });
 
     test("audit changes continue above a restore floor when the direct conversion writes first", async () => {
@@ -372,7 +480,7 @@ export function schemaChangeSuite(host: Host) {
       );
       await base.insert(anna, "meter", { value: "12" });
       await base.insert(anna, "meter", { value: "34" });
-      await continueAuditAfter(base.store, 50);
+      await continueAuditAfter(base.store, 50, 0);
       await applyChange(
         base,
         anna,

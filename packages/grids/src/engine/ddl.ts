@@ -1,6 +1,8 @@
+import { fileHashSql, fileIndexes, fileTables, fileTableTriggers, invalidFileNameSql } from "./files";
 import { conditionSql, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, stored, type Table } from "./model";
 import type { Statement } from "./store";
+import { DELETION_ID, restoreAllowed, tombstone, trashTables } from "./trash";
 
 /** Running numbers are never deleted by a write; only a schema change removing their table drops them (trusted). */
 export const SEQUENCES_KEEP =
@@ -55,11 +57,29 @@ export const metaTables: string[] = [
   `CREATE TRIGGER grids_audit_no_delete BEFORE DELETE ON grids_audit BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
   schemaGuard(),
   retiredGuard(),
+  ...fileTables,
+  ...trashTables(AUDIT_ID),
 ];
 
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
 const lit = (text: string) => `'${text.replace(/'/g, "''")}'`;
 const ctx = (col: string) => `(SELECT ${col} FROM grids_context WHERE id = 1)`;
+
+/** A restore reserves every retired record ID, including tables absent from the restored file. */
+export const recordIdFloor = (table: string) =>
+  `max(coalesce((SELECT max(row_id) FROM grids_audit WHERE table_name = ${lit(table)}), 0), coalesce((SELECT CAST(value AS INTEGER) FROM grids_meta WHERE key = 'record_floor'), 0))`;
+
+/**
+ * Caller SQL may choose a new ID, but never a historical one. For an omitted ID SQLite exposes -1 here; its
+ * automatic choice is max(live IDs) + 1. Refuse when that would reuse a retired ID, before any insert side effect.
+ */
+export function recordIdGuard(table: string, ifNotExists = "") {
+  const live = `(SELECT coalesce(max(id), 0) FROM ${q(table)})`;
+  return `CREATE TRIGGER ${ifNotExists}${q(`grids_${table}_record_id`)} BEFORE INSERT ON ${q(table)} WHEN
+    ((NEW.id > 0 AND NEW.id <= ${recordIdFloor(table)} AND NOT EXISTS (SELECT 1 FROM ${q(table)} WHERE id = NEW.id)) OR
+    (NEW.id = -1 AND (${live} < ${recordIdFloor(table)} OR ${live} = 9223372036854775807))) AND NOT ${restoreAllowed(table)}
+    BEGIN SELECT RAISE(ABORT, 'grids:record_id'); END`;
+}
 
 /** Columns every table has. `revision` counts writes, so a write based on an older read is refused. */
 export const systemColumns = ["id", "created_at", "created_by", "updated_at", "updated_by", "revision"];
@@ -250,6 +270,13 @@ export function importChecks(t: Table): { name: string; sql: string }[] {
       sql: `SELECT (SELECT count(*) FROM ${T} WHERE state = 'final') IS NOT (SELECT next - 1 FROM ${s}) OR EXISTS (SELECT 1 FROM ${T} r, ${s} g WHERE r.state = 'final' AND r.${seq} IS NOT g.prefix || printf('%0' || g.width || 'd', CAST(substr(r.${seq}, length(g.prefix) + 1) AS INTEGER)) OR CAST(substr(r.${seq}, length(g.prefix) + 1) AS INTEGER) NOT BETWEEN 1 AND g.next - 1) AS n`,
     });
   }
+  for (const f of t.fields.filter((f) => f.type === "file")) {
+    const hash = fileHashSql(`r.${q(f.name)}`);
+    out.push(
+      count(`${t.name}.${f.name} file`, `(${hash}) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM grids_files WHERE sha256 = (${hash}))`),
+      count(`${t.name}.${f.name} filename`, invalidFileNameSql(`r.${q(f.name)}`)),
+    );
+  }
   if (t.rules.reversal) out.push(count(`${t.name} reversals`, reversalBad(t, "r")));
   return out;
 }
@@ -279,10 +306,12 @@ export function tableTriggers(t: Table, schema: BaseSchema): { name: string; sql
   const actor = ctx("actor");
   const now = ctx("now");
 
+  out.push({ name: `grids_${t.name}_record_id`, sql: recordIdGuard(t.name) });
+
   // Who and when: every write path must declare its actor; stamps cannot be forged.
   add(
     "ins_stamp",
-    `CREATE TRIGGER $N BEFORE INSERT ON ${T} WHEN ${actor} IS NULL OR NEW.created_by IS NOT ${actor} OR NEW.updated_by IS NOT ${actor} OR NEW.created_at IS NOT ${now} OR NEW.updated_at IS NOT ${now} BEGIN SELECT RAISE(ABORT, 'grids:stamp'); END`,
+    `CREATE TRIGGER $N BEFORE INSERT ON ${T} WHEN ${actor} IS NULL OR NEW.updated_by IS NOT ${actor} OR NEW.updated_at IS NOT ${now} OR ((NEW.created_by IS NOT ${actor} OR NEW.created_at IS NOT ${now}) AND NOT ${restoreAllowed(t.name)}) BEGIN SELECT RAISE(ABORT, 'grids:stamp'); END`,
   );
   add(
     "upd_stamp",
@@ -360,7 +389,10 @@ export function tableTriggers(t: Table, schema: BaseSchema): { name: string; sql
     const expected = `(SELECT prefix || printf('%0' || width || 'd', next) FROM grids_sequences WHERE name = ${seqName})`;
     // Finalised records are locked: no update, no delete, on every write path.
     add("lock_upd", `CREATE TRIGGER $N BEFORE UPDATE ON ${T} WHEN OLD.state = 'final' BEGIN SELECT RAISE(ABORT, 'grids:locked'); END`);
-    add("lock_del", `CREATE TRIGGER $N BEFORE DELETE ON ${T} WHEN OLD.state = 'final' BEGIN SELECT RAISE(ABORT, 'grids:locked'); END`);
+    add(
+      "lock_del",
+      `CREATE TRIGGER $N BEFORE DELETE ON ${T} WHEN OLD.state = 'final' BEGIN SELECT RAISE(ABORT, 'grids:final_record'); END`,
+    );
     add(
       "ins_draft",
       `CREATE TRIGGER $N BEFORE INSERT ON ${T} WHEN NEW.state IS NOT 'draft' OR NEW.${seq} IS NOT NULL BEGIN SELECT RAISE(ABORT, 'grids:insert_final'); END`,
@@ -397,14 +429,32 @@ export function tableTriggers(t: Table, schema: BaseSchema): { name: string; sql
     );
   }
 
+  out.push(...fileTableTriggers(t));
+
   // Append-only audit with full before/after images, in the same transaction.
   const cols = storedColumns(t);
   const image = (row: "NEW" | "OLD") => `json_object(${cols.map((c) => `${lit(c)}, ${row}.${q(c)}`).join(", ")})`;
+  // Trash values retain their logical type even if the current schema later changes that column's type.
+  const saved = `json_object(${cols
+    .map((c) => {
+      const f = t.fields.find((field) => field.name === c);
+      const value = `OLD.${q(c)}`;
+      return `${lit(c)}, ${f?.type === "list" || (f?.type === "person" && f.multiple) ? `json(${value})` : f?.type === "boolean" ? `CASE WHEN ${value} IS NULL THEN NULL WHEN ${value} = 1 THEN json('true') ELSE json('false') END` : value}`;
+    })
+    .join(", ")})`;
   const audit = (op: string, before: string, after: string, row: "NEW" | "OLD") =>
     `INSERT INTO grids_audit (id, at, actor, table_name, row_id, op, before, after) VALUES (${AUDIT_ID}, ${now}, ${actor}, ${lit(t.name)}, ${row}.id, '${op}', ${before}, ${after});`;
-  add("audit_ins", `CREATE TRIGGER $N AFTER INSERT ON ${T} BEGIN ${audit("insert", "NULL", image("NEW"), "NEW")} END`);
+  const restored = `(SELECT ${tombstone("d")} FROM grids_trash d WHERE d.table_name = ${lit(t.name)} AND d.row_id = NEW.id AND d.deletion_id = (SELECT value FROM grids_meta WHERE key = 'trash_restore'))`;
+  add("audit_ins", `CREATE TRIGGER $N AFTER INSERT ON ${T} BEGIN ${audit("insert", restored, image("NEW"), "NEW")} END`);
   add("audit_upd", `CREATE TRIGGER $N AFTER UPDATE ON ${T} BEGIN ${audit("update", image("OLD"), image("NEW"), "NEW")} END`);
-  add("audit_del", `CREATE TRIGGER $N AFTER DELETE ON ${T} BEGIN ${audit("delete", image("OLD"), "NULL", "OLD")} END`);
+  const deleted = `(SELECT ${tombstone("d")} FROM grids_trash d WHERE d.table_name = ${lit(t.name)} AND d.row_id = OLD.id)`;
+  add(
+    "audit_del",
+    `CREATE TRIGGER $N AFTER DELETE ON ${T} BEGIN
+    INSERT INTO grids_trash (table_name, row_id, deletion_id, deleted_at, deleted_by, revision, record)
+    VALUES (${lit(t.name)}, OLD.id, ${DELETION_ID}, ${now}, ${actor}, OLD.revision + 1, json_set(${saved}, '$.revision', OLD.revision + 1));
+    ${audit("delete", image("OLD"), deleted, "OLD")} END`,
+  );
 
   // Search: one contentless FTS5 index per table, fed by triggers, including list text.
   const search = searchExpr(t);
@@ -451,6 +501,7 @@ export function storedColumns(t: Table): string[] {
  */
 export function tableIndexes(t: Table): string[] {
   return [
+    ...fileIndexes(t),
     `CREATE INDEX ${q(`grids_${t.name}_updated_at`)} ON ${q(t.name)} (updated_at)`,
     ...t.fields
       .filter((f) => f.type === "reference" && f.table !== t.name)
@@ -492,6 +543,9 @@ export function bootstrap(schema: BaseSchema): Statement[] {
     }
     for (const tr of tableTriggers(t, schema)) s.push({ sql: tr.sql });
   }
-  s.push({ sql: `INSERT INTO grids_meta (key, value) VALUES ('format', '1'), ('schema', ?)`, params: [JSON.stringify(schema)] });
+  s.push({
+    sql: `INSERT INTO grids_meta (key, value) VALUES ('format', '1'), ('files', '3'), ('trash', '3'), ('schema', ?)`,
+    params: [JSON.stringify(schema)],
+  });
   return s;
 }

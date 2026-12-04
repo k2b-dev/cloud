@@ -8,7 +8,8 @@ import { loadSystemChats, type SystemChatPage } from "./system-chats";
 /** Shared by the desktop sidebar and phone list; no browser request before hydration. */
 export function createSystemChatList() {
   const [page, setPage] = createSignal<SystemChatPage>();
-  const [status, setStatus] = createSignal<"loading" | "ready" | "failed">("loading");
+  // "idle" until it starts in the browser, so the server and the first render there show the same
+  const [status, setStatus] = createSignal<"idle" | "loading" | "ready" | "failed">("idle");
   const [more, setMore] = createSignal(false);
   let controller: AbortController | undefined;
   const load = async (append = false) => {

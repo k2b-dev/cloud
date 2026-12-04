@@ -2,6 +2,7 @@ import { afterAll } from "bun:test";
 import { createRsqlClient } from "@k2b/rsql";
 import { suiteFor, testInfra } from "../../../../scripts/fixtures/test-infra";
 import { automationSuite } from "./automation.suite";
+import { filesSuite } from "./files.suite";
 import { integritySuite } from "./integrity.suite";
 import { pageSuite } from "./page.suite";
 import { propertySuite } from "./property.suite";
@@ -10,6 +11,7 @@ import { RsqlHost } from "./rsql-store";
 import { rulesSuite } from "./rules.suite";
 import { schemaChangeSuite } from "./schema-change.suite";
 import { sumsSuite } from "./sums.suite";
+import { trashSuite } from "./trash.suite";
 import { writePathsSuite } from "./write-paths.suite";
 
 // The same suites as engine.test.ts, against released rsql (generated triggers, FTS5, ALTER, import).
@@ -33,6 +35,8 @@ suiteFor("rsql")("Grids engine on rsql", () => {
   recipeSuite(host);
   automationSuite(host);
   integritySuite(host);
+  filesSuite(host);
+  trashSuite(host);
   schemaChangeSuite(host);
   pageSuite(host);
   writePathsSuite(host);

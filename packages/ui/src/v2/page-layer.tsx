@@ -1,5 +1,6 @@
 import { createSignal, type JSX, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
+import { setLayerOrigin } from "./behavior/layer-origin";
 
 /**
  * Popups that belong to a thing rather than to a place: the context menu of a row, the tip of a button. Rendered
@@ -14,6 +15,7 @@ export const PageLayer = (props: { from: () => Element | undefined; children: JS
   const scope = (layer: HTMLDivElement) => {
     layer.className = "k2-ui";
     layer.style.display = "contents";
+    setLayerOrigin(layer, props.from);
     const source = props.from()?.closest(".k2-ui");
     if (!source) return;
     const theme = source.getAttribute("data-theme");

@@ -8,7 +8,9 @@ import { startRecordEventOutbox, stopRecordEventOutbox } from "./service/record-
 import { startExternalRecordOperationRetention, stopExternalRecordOperationRetention } from "./service/record-external-identity";
 import { startWorkflowRuntime, stopWorkflowRuntime } from "./service/workflow-runtime";
 import { startV2Changes, stopV2Changes } from "./v2/changes";
+import { startV2FileSweep, stopV2FileSweep } from "./v2/file-sweep";
 import { startV2OrphanSweep, stopV2OrphanSweep } from "./v2/orphan-sweep";
+import { startV2Transfers, stopV2Transfers } from "./v2/transfer-jobs";
 
 /** Background work only: maintenance quiesce stops and starts it while requests keep being answered. */
 const background = createRuntimeLifecycle({
@@ -21,6 +23,8 @@ const background = createRuntimeLifecycle({
     await startRecordEventOutbox();
     await startV2Changes();
     await startV2OrphanSweep();
+    await startV2FileSweep();
+    await startV2Transfers();
     startFieldIndexMaintenance();
   },
   stop: () =>
@@ -29,6 +33,8 @@ const background = createRuntimeLifecycle({
       stopRecordEventOutbox,
       stopV2Changes,
       stopV2OrphanSweep,
+      stopV2FileSweep,
+      stopV2Transfers,
       stopWorkflowRuntime,
       stopExternalRecordOperationRetention,
       stopControlledDestructionJobs,

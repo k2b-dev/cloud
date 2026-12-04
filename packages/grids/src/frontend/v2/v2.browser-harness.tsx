@@ -7,8 +7,10 @@ import { FORMULA_EXAMPLES, PEOPLE, TABLE_CONFIGS, WERKSTATT } from "./_fixtures/
 import BaseHome from "./bases/BaseHome";
 import BaseSettings from "./bases/BaseSettings";
 import FirstStart from "./bases/FirstStart";
+import ConfigPending from "./config/ConfigPending";
 import FieldsScreen from "./config/FieldsScreen";
 import { apiFieldsStore } from "./config/fields-store";
+import RulesScreen, { type RulesScreenProps } from "./config/RulesScreen";
 import { v2Messages } from "./messages";
 import { BASE_SETTINGS_TABS, GRIDS_V2_BASE } from "./paths";
 import RecordScreen, { type RecordScreenProps } from "./record/RecordScreen";
@@ -22,23 +24,28 @@ import TableScreen, { type TableScreenProps } from "./table/TableScreen";
 const host = document.getElementById("root");
 if (!host) throw new Error("Missing harness root");
 const params = new URLSearchParams(location.search);
-const [baseId, tableId, area] = location.pathname.slice(GRIDS_V2_BASE.length + 1).split("/");
+const [baseId, tableId, area, configTab] = location.pathname.slice(GRIDS_V2_BASE.length + 1).split("/");
 const stored = [WERKSTATT_BASE, EMPTY_BASE].find((base) => base.id === baseId);
 const base = stored && params.get("as") === "read" ? { ...stored, permission: "read" as const } : stored;
 const settingsTab = tableId === "einstellungen" ? BASE_SETTINGS_TABS.find((tab) => tab === (area ?? "allgemein")) : undefined;
 const config = baseId === WERKSTATT.id ? TABLE_CONFIGS[tableId ?? ""] : undefined;
 // The table and record pages read a real engine in the test (_fixtures/werkstatt-engine.ts): it serves their props.
 const records = baseId === WERKSTATT.id && tableId !== undefined && tableId !== "einstellungen" && area !== "konfiguration";
+// the tab "Regeln" reads the same engine's rules where a test serves them; else it stays the pending tab below
+const rulesTab = baseId === WERKSTATT.id && area === "konfiguration" && configTab === "regeln";
 // the table and record pages move between each other as in Cloud, with the shell's page swap installed
-if (records) installPageSwap();
-const view = records
-  ? await fetch(`/__grids-view${location.pathname}${location.search}`).then((response) => (response.ok ? response.json() : undefined))
-  : undefined;
+if (records || rulesTab) installPageSwap();
+const view =
+  records || rulesTab
+    ? await fetch(`/__grids-view${location.pathname}${location.search}`).then((response) => (response.ok ? response.json() : undefined))
+    : undefined;
 
 render(
   () => (
     <LocaleProvider locale="de">
-      {view && area === undefined ? (
+      {view && rulesTab ? (
+        <RulesScreen base={WERKSTATT} {...(view as Omit<RulesScreenProps, "base">)} />
+      ) : view && area === undefined ? (
         <TableScreen base={WERKSTATT} {...(view as Omit<TableScreenProps, "base">)} />
       ) : view ? (
         <RecordScreen base={WERKSTATT} timeZone="Europe/Berlin" {...(view as Omit<RecordScreenProps, "base" | "timeZone">)} />
@@ -62,6 +69,8 @@ render(
           tab={settingsTab}
           entries={WERKSTATT_ACCESS}
         />
+      ) : area === "konfiguration" && config && configTab === "regeln" ? (
+        <ConfigPending base={WERKSTATT} config={config} tab="regeln" />
       ) : area === "konfiguration" && config ? (
         <FieldsScreen
           liveCursor={params.has("live") ? "0" : undefined}

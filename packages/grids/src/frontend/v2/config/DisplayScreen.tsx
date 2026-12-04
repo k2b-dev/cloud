@@ -3,6 +3,7 @@ import { createSignal, Show } from "solid-js";
 import GridsV2Frame from "../_frame/GridsV2Frame";
 import { v2Messages } from "../messages";
 import type { Base, Field, TableConfig } from "../model";
+import { recordsMessages } from "../records-messages";
 import TileGrid from "../tiles/TileGrid";
 import type { TileRecord } from "../tiles/tiles-model";
 import { fileSize } from "../transfer/ExportDialog";
@@ -71,7 +72,8 @@ export default function DisplayScreen(props: DisplayScreenProps) {
 
   return (
     <GridsV2Frame base={props.base} current={props.config.id}>
-      <Pane label={title()} scrollKey="grids-config-darstellung">
+      {/* a table is set up on a computer: on the phone one sentence stands in place of the editor */}
+      <Pane label={title()} scrollKey="grids-config-darstellung" wideOnly={recordsMessages.resolve([locale()]).t.configOnDesktop}>
         <Canvas label={title()}>
           <div class="gv-cfg">
             <ConfigHead

@@ -187,9 +187,11 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   page whose `RecordHead` is tall (its facts, its problem). The full head
   stands first in the column; once no more of it is in sight than its
   line, that line fades in over the pane's top (56 px; 44 px on the phone
-  in the place of the way back): the sign, the name, the problem's sign,
+  in the place of the way back): the sign, the name (no sign of a problem or a note beside it),
   the quiet line and the facts that fit (from the first; the rest goes
-  whole), and the same deeds (on the phone their symbols). The head's
+  whole), and the same deeds (on the phone their symbols). The name wins
+  over the facts: they take only the room it leaves, and the name is cut
+  only when it is longer than the line beside its deeds. The head's
   `tabs` stick under the line. Nothing changes a height, so nothing jumps.
   The server draws the full head and the line unseen and `inert` (no Tab
   stop before any script). While the line shows, its deeds are there to
@@ -224,6 +226,12 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   side`, `width={{ min: 280, default: 320 }}`). It stands in two columns
   from 720 px of the detail (a window of ~1680 px beside a list of 640 px)
   and in reading order below that.
+- `wideOnly`: a task for a wide screen only, such as setting up a table,
+  which is done on a computer: on the phone the column shows this one
+  sentence (an `Empty` with a screen's sign) in place of its content, under
+  its head and its way back. Server and phone draw the same; the stylesheet
+  chooses, so nothing moves when the page comes alive. The deed that opens
+  such a task takes `Button wideOnly`.
 - `center`: the content stands in the middle of the column, across at its
   own measure (at most four cards of 240 px with their gaps) and in the
   middle of the height where it fits; taller content starts at the top and
@@ -243,7 +251,12 @@ A column that scrolls, with no padding: everything in it reaches both edges.
 ### Pane.Split
 
 Panes side by side (list | reader, main | side). One hairline between, a
-grip where a pane has `width`. A `Pane.Split` may stand inside a `Pane`
+grip where a pane has `width`. Between two panes that both have a
+`width={{ min, default }}`, the grip moves exactly those two: one grows as the
+other gives way, each within its limits, and the other panes keep their width;
+Enter or a double click puts both back to their defaults (and forgets both kept
+widths). Elsewhere the grip moves the one pane with a width against the
+flexible ones. A `Pane.Split` may stand inside a `Pane`
 under that pane's `Tabs` head, after content that spans both columns (see
 `record.tsx`).
 
@@ -442,6 +455,16 @@ asks for no height of its own (a chat column) takes the whole height, and
 what is taller (its history) scrolls inside it, the composer stays in sight.
 No absolute positioning is needed. A fill `Canvas` holds one child, the
 drawing: a second child stands in a row of its own under it and is cut away.
+`sticky` (only without `height`): parts of the drawing may hold on the
+pane's scroll with `position: sticky`, such as the foot of a letter being
+written in a thread (Mail's reply band), which stays at the bottom of the
+view while the text runs below it. The drawing is still cut at its edges
+but is no scroll box of its own, and its column draws no fade at its end.
+A part that holds beside a long one, such as a record's details beside its
+members, takes `max-height: var(--k2-sticky-room)`: what the pane's column
+shows under what sticks at its top (a head's line). On a wide screen that
+is the column's own height, so a banner of the shell above the page takes
+nothing off its end; where the window scrolls (a phone), the window's.
 
 ### Cover
 
@@ -658,8 +681,10 @@ Row keys must be unique. For a repeated key, the first row wins and development 
 
 Unbounded rows use `VirtualList` for a list, or `Table virtual={{ restoreKey, lines? }}` for a table. Both use the same
 ui-sdk virtualizer. `VirtualList` replaces `List`/`For`: `items` is the app's flattened rows, including the server page, `rowKey` is stable,
-`label` names it, `restoreKey` is stable within the URL, `lines` matches the child `Row` (and `marked` reserves its
-one-line mark/avatar; each row is exactly its slot, every line cut to one with "…"), `children(row, index)` makes only mounted rows. `group(row) => { key, label, count?, action? }` groups
+`label` names it, `restoreKey` names what it shows, `lines` matches the child `Row` (and `marked` reserves its
+one-line mark/avatar; each row is exactly its slot, every line cut to one with "…"). Rows come from `row={(item, index) => …}`
+(accessors; a row stays by its `rowKey` with its focus and an open menu, recommended for focus, menus and live data) or
+`children(row, index)` (made again for a new object or place); either makes only mounted rows. `group(row) => { key, label, count?, action? }` groups
 consecutive rows with sticky heads; `action` is one quiet text action at the end of the head's line, and a head follows a
 changed label, count or action. Every entry, a head too, is an item of the list and says where it stands among all of them. Ordinary `List` loads none of the virtualization code.
 
@@ -671,12 +696,13 @@ from `@k2b/stdlib/solid`. Use its query pattern; the UI owns no cursor or page s
 ```tsx
 const q = query.createInfinite({
   source: () => props.filter,
-  initial: { source: props.filter, pages: [props.firstPage] },
-  loadPage: (filter, { cursor, abortSignal }) => readRows({ filter, cursor, signal: abortSignal }),
+  initial: { source: props.filter, pages: [{ ...props.firstPage, filter: props.filter }] },
+  loadPage: async (filter, { cursor, abortSignal }) => ({ ...(await readRows({ filter, cursor, signal: abortSignal })), filter }),
   getNextCursor: (page) => page.nextCursor,
 });
 const rows = createMemo(() => q.pages().flatMap((page) => page.items));
-<Table rows={rows()} columns={columns} rowKey={(row) => row.id} virtual={{ restoreKey: "entries" }} paging={q} />
+const shown = () => q.pages()[0]?.filter ?? props.filter;
+<Table rows={rows()} columns={columns} rowKey={(row) => row.id} virtual={{ restoreKey: `entries:${shown()}` }} paging={q} />
 ```
 
 For `VirtualList`, pass the same rows as `items={rows()}` and the same `paging={q}`. The app owns deduplication and
@@ -688,7 +714,9 @@ SSR sends the first page; hydration keeps its visible elements. Four overscan ro
 one sticky head bound the mounted range. Fixed row shapes only: no wrapping or expanding content. Virtual `Row`
 titles stay on one line with “…”; their full text still names the row. Row indices and
 list positions describe the loaded sequence; unknown totals are -1. Arrow keys/Home/End reach recycled rows.
-Reload/back save only offset and loaded count under URL/restoreKey and re-request pages up to that count.
+Reload/back save only offset and loaded count under `restoreKey` alone (no address), so derive it from what changes the
+rows (route, folder, filter), taken from the pages shown (each page carries its source), not from the request; a new key
+keeps the old look and restores its own. Pages are re-requested up to that count.
 A failed page ends restoration at the loaded range with retry in view. Restore tree expansion through the route or `tree.expanded`. Browser find-in-page sees only mounted rows: offer server
 search/filtering. Export/print from the dataset, not the DOM. Measured budgets and the full contract live in
 [Lists and tables](/en/ui/v2/lists-and-tables#virtuallist).
@@ -864,7 +892,11 @@ hours (`from`, `to`, `now` from the server, `spans` with `start`, `end`,
 - `Avatar`: a `Person`; the place sets the size. With `image` the picture
   lies over the initials: while it loads and when it fails the initials
   show, and nothing moves. Beside the name (`RecordHead`, a `Button`) the
-  avatar is decoration and says nothing a second time.
+  avatar is decoration and says nothing a second time. A `Row` of two or
+  three lines that a person leads gives the avatar 32 px by itself. Where no
+  v2 place sets its size, such as a ported table whose row has two lines on
+  the phone, `lines={2}` (or 3) says what it leads and takes those 32 px; the
+  port shows the avatar of the lines it has.
 - `Dot`: a small round dot of a state: an unread row, something new behind
   a switcher. `status` is a state, `app` (the app's colour) or `new`;
   `label` names it for assistive technology ("Ungelesen"). Without a label
@@ -1012,7 +1044,8 @@ screens. Compact buttons keep 28 px.
   `true` is on, its symbol and words in the one colour of pressed, `false`
   is off; not for links or the primary action), `type`, `keep`
   (deprecated: head actions stay on the phone by default), `floats` (the head's twin of `Workspace primary`:
-  it leaves the head on the phone, where the floating button stands for it), `title` (a hint under the pointer, for a button
+  it leaves the head on the phone, where the floating button stands for it), `wideOnly` (a deed for a wide screen
+  only, such as opening a table's settings: on the phone the button is not there, by the stylesheet alone), `title` (a hint under the pointer, for a button
   whose words give way to its symbol in a narrow place). Without children
   it needs `label`. With children, `label` is its name only where the
   words alone do not say enough, and it begins with the words.
@@ -1120,14 +1153,27 @@ screens. Compact buttons keep 28 px.
   the text edges: "Dateien hierher ziehen" and "oder Dateien auswählen ·
   hint"; dragged files turn the edge whole in the app's colour and say
   "Zum Anhängen loslassen". On a touch screen it is the framed "Dateien
-  auswählen" and the hint. `FileDropTarget`: the whole page takes files
-  (`label`, `onFiles`, `onReject`, `accept`, `disabled`), such as a note
+  auswählen" and the hint. `choose` (an app's own chooser, such as Cloud's
+  `chooseFiles` for this device or another app) takes the place of the
+  device's file dialog: its files pass `accept`, `maxSize` and `single` as
+  picked ones do, a cancel (`[]`) changes nothing, a second press while it
+  runs asks nothing, and a rejection says "Die Dateien konnten nicht geladen
+  werden." in place of the hint until the next choice (an app that can say
+  more says it itself). `FileDropTarget`: the whole page takes files
+  (`label`, `onFiles`, `onReject`, `accept`, `disabled`, `folders`), such as a note
   that inserts them at the caret; only while files are dragged over the
   window its place (the nearest positioned part) shows a dashed edge with
   `label` in a pill. A drop a `FileDrop` took goes to no target; of two
   targets the innermost that may take it does; one that is disabled, inert
   or behind a modal dialog takes nothing. Escape, a drag that ends
-  elsewhere or leaves the window, and a hidden page end the edge.
+  elsewhere or leaves the window, and a hidden page end the edge. With
+  `folders: { maxEntries, onTooMany? }` it takes whole folders: their files
+  come to `onFiles` as a folder picked with the device's dialog gives them
+  (each with its path from the drop in `webkitRelativePath`), and its second
+  argument names every folder of the drop, the empty ones too, and the
+  entries the browser could not read. `maxEntries` (files and folders
+  together) comes from the app's own budget, such as what one upload may
+  hold; a drop with more takes nothing and calls `onTooMany`.
 - `Slider`: a number on a range: `value`, `onChange` (every step),
   `onCommit` (the drag or key press ended: save here), `min`, `max`,
   `step`, `format` (`Intl.NumberFormat` options, such as percent),
@@ -1402,7 +1448,11 @@ screens. Compact buttons keep 28 px.
   `actions` (≤ 2 text buttons; `disabled` on one that cannot be taken
   now, and the sentence says why), `primary` (the one thing to do, such as
   "Neu laden": a framed button after one quiet text button at most; it is
-  no primary of the page), children (the sentence and its
+  no primary of the page), or `deeds` (one to four, for a state with
+  several ways out, such as a device copy that could not be saved: on a
+  line of their own under the words, on their edge, all of one size, the
+  first framed and the others quiet; two to a line on a phone; the band
+  then has as much room above and below as at its side), children (the sentence and its
   consequence), `inset` (a card in a reading column: on the text edges,
   framed in its tone, rounded; such as "Kurz gesagt" or an internal note
   above a conversation; `icon={false}` drops the sign, its words then start
@@ -1598,7 +1648,14 @@ For a button whose only deed is its menu, use `Menu` with words or an
 - `Menu`: `items`, the button's look like `Button` (`label`, `icon`,
   `variant`, `disabled`; children are the words). Without words it is the
   quiet "…" (`dots`) named by `label` ("Weitere Aktionen" by default); in a
-  head it stays on the phone. `keepFocus`: the menu leaves the focus where
+  head it stays on the phone. With words, the words are its name and
+  `label` is not used; `name` says what they name before them ("Textstil"
+  with the words "Normal" gives "Textstil: Normal", the words stay in the
+  name). A menu named by a value keeps the width of the longest value it can
+  show, so a new value moves nothing beside it: by itself when its words are
+  the chosen option of one of its `choice` sections ("Monat ▾"), or with
+  `values` (every value it can show, such as "Normal", "H1" … "H6" while it
+  offers only H1 to H3). `keepFocus`: the menu leaves the focus where
   it is, such as a text style in an editor's toolbar: a press on its button
   or an entry takes no focus, so the caret stays in the text and a phone's
   keyboard stays open; it opens beside its button also on the phone (no
@@ -1628,7 +1685,8 @@ For a button whose only deed is its menu, use `Menu` with words or an
   submenu or panel, such as a reminder's time: at the end in the app's
   colour and part of the entry's name; it takes the place of `meta`); or
   `"separator"` between groups; or a section `{ title, items }` under a
-  quiet heading. A section with `choice` and `onChoose` is one choice
+  quiet heading, with an optional `icon` (a small tile in the app's colour
+  before the heading). A section with `choice` and `onChoose` is one choice
   (reply kind, sender, order): its entries are options (`value`, else
   `label`), the chosen one carries the tick, choosing another closes the
   menu and calls `onChoose`, choosing the ticked one only closes it. A
@@ -1637,7 +1695,15 @@ For a button whose only deed is its menu, use `Menu` with words or an
   `href`, `onNavigate`, `onClick`, `checked`, submenu or panel (the types
   refuse them): views that are pages are links in a plain section, the
   open one with `page`. Lines around sections and before the
-  first `danger` entry come by themselves. The menu lines up with
+  first `danger` entry come by themselves. `columns` (2 to 4) lays the sections side by
+  side, for a menu of three or more sections of a few entries each, such as
+  an order's or an article's "…" (approved look A, cloud/menu-fancy): give
+  each section an `icon`, put a key in `meta`; a line runs over the whole
+  menu between rows of sections, Left and Right move to the entry at the
+  same place in the section beside, and the phone's sheet stands the
+  sections under each other. Columns are for the frequent sections; the
+  rare ones become one entry each with a submenu (`items`) at the menu's
+  foot, so the menu stays at most about half the window high. The menu lines up with
   its button; there is no `align`. On the phone it is a sheet from the
   bottom with entries of 44 px; a submenu is the sheet's next step under
   its entry, which leads back, and a panel is a sheet of its own.
@@ -1683,9 +1749,11 @@ For a button whose only deed is its menu, use `Menu` with words or an
   `StatusRow selection` in a list.
 - The floating bars (`SelectionBar`, `UnsavedBar`, `ActionBar`) share one
   look: in light the app's colour with an edge a step darker, in dark a
-  light grey; their words, symbols and keys take the ink that reads on that
-  surface (white or black, 4.5:1 for any app colour), and the filled action
-  is that ink with the surface's colour as its words. Each is concentric:
+  light grey. In light their words, count, dot and text buttons are white:
+  the app's colour is darkened until white reads on it at 4.5:1 or more, and
+  a yellow, ochre or brown colour gives way to the neutral dark surface
+  (`--k2-n800`). In dark the ink is the darkest grey. The filled action is
+  the ink with the surface's colour as its words. Each is concentric:
   its radius is that of the button in its corner plus the room around it.
   An app's own floating toolbar (an editor's formatting pill) takes the
   same look with the class `k2-floatbar`: surface, edge, shadow and the
@@ -1705,6 +1773,24 @@ For a button whose only deed is its menu, use `Menu` with words or an
   actions, zoom and pages and its paging arrows, the PDF viewer's bar), so
   on a v2 page they wear this look and their v1 buttons its colours; on a
   v1 page they keep their glass.
+- `ProgressTray`: `title`, `icon`, `summary`, `progress` (0 to 1), `rows:
+  { key, label, mark?, state: "waiting" | "running" | "done" | "failed",
+  detail?, error?, onRetry? }[]`, `foot?`, `action?`, `onClose?`, `open`,
+  `onOpenChange`, `announce`. Work that runs on while the person goes on,
+  such as an upload: a floating card at the end of its pane with the work,
+  how far it is in words and as one line, the pieces worth a look (a failed
+  one says why and offers "Erneut", named after the piece), and a foot with
+  what is left and the deed for all of it ("Alle abbrechen"). Keep `rows`
+  short: what runs at once, the failures and the next few waiting; `foot`
+  counts the rest. It takes the surface with its edge and the float shadow,
+  concentric at the radius of a card; at the bottom right on a wide screen,
+  across the pane above the floating main action on the phone, and above the
+  `SelectionBar` while entries are chosen, never on it. It moves nothing in
+  the list. Escape in it folds the list; it takes no focus when it comes;
+  `announce` is the one polite sentence assistive technology hears, never
+  a row at a time. Put it in the `Pane` of the list, after the
+  `SelectionBar`, while the work runs; `onClose` lets the person close it
+  once the work is over.
   `readFloatingBars(page, parts)` from
   `@k2b/ui/v2/testing` checks one look, contrast and concentric corners in a
   browser test.

@@ -38,6 +38,8 @@ export type SchemaPreview = {
   destructive: boolean;
   /** Finalised records whose values the change would touch: the change cannot be made. */
   blocked: { table: string; field?: string; finalised: number }[];
+  /** Tables must keep their trash until it has been restored or explicitly purged. */
+  trashed: { table: string; records: number }[];
   /** A text field that becomes a number: how many values convert, and the first that do not. */
   conversions: {
     table: string;
@@ -136,6 +138,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
       { sql: "DELETE FROM grids_sequences WHERE name LIKE ? ESCAPE '\\'", params: [`${name.replace(/_/g, "\\_")}.%`] },
       { sql: SEQUENCES_KEEP },
       { sql: "DELETE FROM grids_views WHERE table_name = ?", params: [name] },
+      { sql: "DELETE FROM grids_meta WHERE key = 'display:' || ?", params: [name] },
     );
   }
 
@@ -360,6 +363,12 @@ const violationSql = (t: Table, draft = false) => {
 export async function previewSchema(base: GridsBase, requested: BaseSchema): Promise<SchemaPreview> {
   const plan = planSchemaChange(base.schema, requested);
   const blocked: SchemaPreview["blocked"] = [];
+  const trashed: SchemaPreview["trashed"] = [];
+  for (const step of plan.steps)
+    if (step.kind === "remove_table") {
+      const [row] = await read(base, "SELECT count(*) AS n FROM grids_trash WHERE table_name = ?", [step.table]);
+      if (Number(row!.n)) trashed.push({ table: step.table, records: Number(row!.n) });
+    }
   for (const { touch, sql } of finalisedTouches(base.schema, plan)) {
     const [row] = await read(base, `SELECT ${sql} AS n`);
     if ((row!.n as number) > 0) blocked.push({ ...touch, finalised: row!.n as number });
@@ -416,7 +425,16 @@ export async function previewSchema(base: GridsBase, requested: BaseSchema): Pro
       }
     }
   }
-  return { version: plan.next.version, steps: plan.steps, destructive: plan.destructive, blocked, conversions, violations, duplicates };
+  return {
+    version: plan.next.version,
+    steps: plan.steps,
+    destructive: plan.destructive,
+    blocked,
+    trashed,
+    conversions,
+    violations,
+    duplicates,
+  };
 }
 
 /**
@@ -438,6 +456,8 @@ export async function applySchema(
   base.schema = current;
   const plan = planSchemaChange(base.schema, requested);
   const preview = await previewSchema(base, requested);
+  if (preview.trashed.length)
+    throw new GridsDbError("Restore or permanently delete this table's trashed records before removing it.", "trash_schema");
   if (preview.blocked.length) throw new GridsDbError("finalised records hold values this change would touch", "blocked");
   if (!opts.clearFailing && preview.conversions.some((c) => c.failingCount > 0))
     throw new GridsDbError("values cannot be converted", "conversion");
@@ -538,11 +558,24 @@ export async function recordRestore(store: BaseStore, actor: Actor, opts: { vers
   ]);
 }
 
+/** One fenced head read: seek each historical table prefix instead of scanning its audit rows. */
+export const RESTORE_HEAD_SQL = `WITH RECURSIVE audited_tables(name) AS (
+  SELECT min(table_name) FROM grids_audit
+  UNION ALL
+  SELECT (SELECT min(table_name) FROM grids_audit WHERE table_name > t.name)
+  FROM audited_tables t WHERE t.name IS NOT NULL
+)
+SELECT max(coalesce((SELECT max(id) FROM grids_audit), 0),
+  coalesce((SELECT CAST(value AS INTEGER) FROM grids_meta WHERE key = 'audit_floor'), 0)) AS id,
+  max(coalesce((SELECT max((SELECT max(row_id) FROM grids_audit WHERE table_name = t.name))
+    FROM audited_tables t WHERE t.name IS NOT NULL), 0),
+    coalesce((SELECT CAST(value AS INTEGER) FROM grids_meta WHERE key = 'record_floor'), 0)) AS record_id`;
+
 /**
- * The still-private restored copy skips historical delivery and allocates its next audit id above the retired
- * generation. Reinstall its three audit triggers per table: an older backup may predate the floor-aware DDL.
+ * The still-private restored copy skips historical delivery and reserves audit and record identities above the
+ * retired generation. Reinstall its audit and record-ID triggers: an older backup may predate the floor-aware DDL.
  */
-export async function continueAuditAfter(store: BaseStore, floor: number): Promise<void> {
+export async function continueAuditAfter(store: BaseStore, floor: number, recordFloor: number): Promise<void> {
   const [row] = await store.query("SELECT value FROM grids_meta WHERE key = 'schema'");
   const schema = parseSchema(JSON.parse(String(row!.value)));
   const statements: Statement[] = [
@@ -550,9 +583,13 @@ export async function continueAuditAfter(store: BaseStore, floor: number): Promi
       sql: "INSERT INTO grids_meta (key, value) VALUES ('audit_floor', ?), ('events_sent', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
       params: [String(floor), String(floor)],
     },
+    {
+      sql: "INSERT INTO grids_meta (key, value) VALUES ('record_floor', ?) ON CONFLICT (key) DO UPDATE SET value = CAST(max(CAST(grids_meta.value AS INTEGER), CAST(excluded.value AS INTEGER)) AS TEXT)",
+      params: [String(recordFloor)],
+    },
     ...schema.tables.flatMap((table) =>
       tableTriggers(table, schema)
-        .filter((trigger) => trigger.sql.includes("INSERT INTO grids_audit"))
+        .filter((trigger) => trigger.sql.includes("INSERT INTO grids_audit") || trigger.name === `grids_${table.name}_record_id`)
         .flatMap((trigger) => [{ sql: `DROP TRIGGER IF EXISTS ${q(trigger.name)}` }, { sql: trigger.sql }]),
     ),
   ];

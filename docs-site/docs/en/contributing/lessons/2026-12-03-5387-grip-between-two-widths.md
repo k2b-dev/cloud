@@ -1,0 +1,6 @@
+### A grip between two columns with widths moved the wrong pair
+
+- **What happened:** In a `Pane.Split` with two columns that have a width beside a flexible one, the grip between the two changed the second column and the flexible column, not the two columns at the grip (#5387). The line moved, but a column away from it changed its width.
+- **Root cause:** A grip chose one column to move: the column on its right if it had a width, else the one on its left. The room it gave or took always came from the flexible columns, so two columns with widths could not trade width with each other. The server-markup path (`attach-live.tsx`) made the same choice.
+- **Error class:** A control that changes a shared quantity (here the room of a row) is modelled as changing one value, so the neighbour it visibly sits between does not follow.
+- **Guard:** Test: `grip-pair.browser.test.ts` drags the grip between two width columns at 1900 px in a hydrated island and in an attached server frame, in Chromium and WebKit. The two columns change by the same amount in opposite directions, the flexible column keeps its width, every pane and line edge stands on a whole pixel, both widths are kept for the next page, and a double click or Enter puts both back.

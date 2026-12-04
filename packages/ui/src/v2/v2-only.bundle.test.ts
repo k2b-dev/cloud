@@ -102,7 +102,14 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // The head block (look rule 30) is always on in every pane with a head and a toolbar, so its measured bytes count
 // exactly, without a reserve of their own: 294 in `Pane`/`Bar` and 11 in `status-toolbar` (#4537). The head search
 // adds nothing here: it comes with `HeadSearch` (see below).
-const leanBudget = Math.ceil(64_453 * 1.1) + 305; /* head block, measured 28.11.2026 on 1574c0a269 */
+// Menu columns (look A, which Valentin approved as Cloud's pattern for a wide menu of a record's deeds) live in every
+// `Menu`, not in a chunk of their own, so a menu in columns never shows first as one list: measured 03.12.2026 on main
+// 9334f06b3d, main 70 574 bytes (69 810 on 03.12. morning; it grew with #5398 and the head and filter fixes), with
+// columns 72 805; the budget takes that and keeps a reserve of 500.
+// A menu named by a value keeps the width of the longest value it can show, and `name` stands before its words: that
+// lives in every `Menu` too, so its button never changes width on the first choice. Measured 03.12.2026 on main
+// 88b9a7690f: 72 805 bytes, with it 73 488 (683 more); the reserve of 500 stays.
+const leanBudget = Math.ceil(64_453 * 1.1) + 305 /* head block, measured 28.11.2026 on 1574c0a269 */ + 1_601 + 683 + 500;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);
