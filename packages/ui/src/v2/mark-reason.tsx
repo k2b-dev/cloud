@@ -28,6 +28,8 @@ export const MarkReason = (props: {
     onCleanup(() => props.box.removeEventListener("click", show));
   });
   createEffect(() => {
+    // a button shows its reason as its hint until this tip is there; now the tip says it, once
+    if (props.alone && props.reason) props.box.removeAttribute("title");
     if (props.alone) return;
     const row = props.box.closest<HTMLElement>("[data-tree-row], .k2-row");
     const own = row?.matches("[data-tree-row]") ? row : row?.querySelector<HTMLElement>(":scope > .k2-row-open");
