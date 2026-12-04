@@ -111,6 +111,8 @@ describe("a board of tiles", () => {
         await column(tab, "Prüfung").locator(".gb-slot").waitFor();
         expect(await column(tab, "Prüfung").locator(":scope > .gb-slot + *").count()).toBe(0);
         expect(await tab.locator('body > .gb-card.gb-lift[aria-hidden="true"]').count()).toBe(1);
+        // the lifted card is whole, nothing of the cards under it shows through
+        expect(await tab.locator("body > .gb-card.gb-lift").evaluate((card) => getComputedStyle(card).opacity)).toBe("1");
         await shoot(tab, "grids-v2-board-aufgaben-drag-light-1440");
       });
       await tab.waitForFunction(() => document.querySelector('.gb-col[aria-label="Prüfung"] .gb-colh em')?.textContent === "4");
@@ -233,6 +235,12 @@ describe("a board of tiles", () => {
       // a chip leads to its column
       await tab.locator(".gb-strip [role=tab]", { hasText: "In Arbeit" }).click();
       await tab.waitForFunction(() => document.querySelector(".gb-strip [aria-selected=true]")?.textContent?.includes("In Arbeit"));
+      // the column comes to rest at the board's gutter, as the snap puts it
+      await tab.waitForFunction(() => {
+        const board = document.querySelector(".gb-board")?.getBoundingClientRect();
+        const column = document.querySelector('.gb-col[aria-label="In Arbeit"]')?.getBoundingClientRect();
+        return board && column && Math.abs(column.left - board.left - 16) < 1;
+      });
       const link = tab.getByRole("link", { name: "Navigation umbauen", exact: true });
       await link.focus();
       await tab.keyboard.press("Shift+F10");

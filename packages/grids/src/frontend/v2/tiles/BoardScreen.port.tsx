@@ -58,7 +58,10 @@ export default function BoardScreen(props: BoardScreenProps) {
       dropped = mode === "pointer";
       // the drag's picture is a copy of the card on the body, outside the page's v2 scope: it takes the scope, and the
       // lifted look of the mockup (`.lift`)
-      document.body.querySelector(':scope > .gb-card[aria-hidden="true"]')?.classList.add("k2-ui", "gb-lift");
+      const lifted = document.body.querySelector<HTMLElement>(':scope > .gb-card[aria-hidden="true"]');
+      lifted?.classList.add("k2-ui", "gb-lift");
+      // whole, as the mockup's lifted card, not see-through as the drag's copy comes
+      if (lifted) lifted.style.opacity = "1";
       setOver({ card: active.meta.card.id, column: props.board.columns.findIndex((column) => column.key === active.meta.card.key) });
     },
     onDragOver: ({ active, intent }) => setOver(intent === null ? undefined : { card: active.meta.card.id, column: intent }),
