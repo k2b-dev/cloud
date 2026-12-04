@@ -17,6 +17,7 @@ import {
 import { readCodeCheckLimits } from "../../../core/src/code/runner-jobs";
 import { CODE_SETTINGS, codeSettings } from "../../../core/src/code/settings";
 import { mailCapabilities } from "../../../mail/src/capabilities";
+import { buildCodeStdlib } from "../../scripts/code-check-stdlib";
 import { capabilityHash } from "../_internal/capability-schemas";
 import { compileCapabilityManifest } from "../capabilities/testing";
 import type { CloudCliContext } from "../cli";
@@ -51,9 +52,11 @@ beforeAll(async () => {
     ),
     worker: resolve(import.meta.dir, "../../scripts/code-check-worker.ts"),
     bun: process.execPath,
+    stdlib: join(directory, "image/code-stdlib"),
   };
   const image = join(directory, "image");
   await mkdir(join(image, "node_modules/@typescript"), { recursive: true });
+  await buildCodeStdlib(host.stdlib!);
   for (const [entry, outfile] of [
     ["code-check.ts", "checker.js"],
     ["code-check-worker.ts", "check-worker.js"],
@@ -99,6 +102,113 @@ const check = (source: string, extra: Partial<CodeCheckRequest> = {}) =>
   checkCode({ ...base, entry: "code.ts", files: { "code.ts": source }, ...extra }, host);
 const schedule = (body: string) =>
   `import { app, owner, work_shop } from "@sdk";\napp.schedule({ cron: "0 8 * * 1", name: "weekly" }, async () => {\n${body}\n});\nexport default app;`;
+
+test("the platform stdlib root is typed, bundled deterministically and charged to the bundle budget", async () => {
+  const source = `import { app } from "@sdk";
+import { money, decimal, encoding, dates } from "@k2b/stdlib";
+app.get("/", c => c.json({
+  tax: money.taxFromNet(money.fromMinor(10000, "EUR"), { percent: "19", rounding: "half-up" }),
+  exact: decimal.toDecimal(decimal.fromDecimal("1.005"), { scale: 2, rounding: "half-up" }),
+  bytes: encoding.toHex(new Uint8Array([0, 255])),
+  day: dates.formatDate("2030-01-02", { locale: "en", timeZone: "UTC" }),
+}));
+export default app;`;
+  const sdk = generateCodeSdk([], { mode: "personal" });
+  const first = await check(source, { sdk });
+  if (!first.ok) throw new Error(JSON.stringify(first.diagnostics));
+  const second = await check(source, { sdk });
+  if (!second.ok) throw new Error(JSON.stringify(second.diagnostics));
+  expect(second.bundle).toBe(first.bundle);
+  expect(second.manifest.hashes).toEqual(first.manifest.hashes);
+  expect(first.manifest.permissions).toEqual([]);
+  expect(first.bundle).not.toContain('from "@k2b/stdlib"');
+  expect(Buffer.byteLength(first.bundle)).toBeLessThan(CODE_CHECK_LIMITS.bundleBytes);
+  console.log(`Code stdlib root: ${Buffer.byteLength(first.bundle)} bundled bytes`);
+  const checked = await import(`data:text/javascript;base64,${Buffer.from(first.bundle).toString("base64")}`);
+  const response = await checked["route:GET:/"](
+    { codeId: "stdlib-test", method: "GET", path: "/", query: "", params: {}, contentType: "text/plain", body: "", user: null },
+    {
+      call: async () => {
+        throw new Error("Pure stdlib must not call the bridge");
+      },
+    },
+  );
+  expect(JSON.parse(response.body)).toMatchObject({ tax: { tax: { amount: 1900, currency: "EUR" } }, exact: "1.01", bytes: "00ff" });
+  expect(await check(source, { sdk, limits: { ...CODE_CHECK_LIMITS, bundleBytes: Buffer.byteLength(first.bundle) - 1 } })).toMatchObject({
+    ok: false,
+    diagnostics: [{ code: "code_bundle_limit" }],
+  });
+}, 60_000);
+
+test("stdlib finance runs with root money and includes the platform peer versions", async () => {
+  const sdk = generateCodeSdk([], { mode: "personal" });
+  const source = `import { app } from "@sdk";
+import { money } from "@k2b/stdlib";
+import { einvoice } from "@k2b/stdlib/finance";
+app.get("/", c => c.json({
+  tax: money.taxFromNet(money.fromMinor(10000, "EUR"), { percent: "19", rounding: "half-up" }),
+  invoice: einvoice.calculate([{ id: "1", name: "Service", quantity: "1", unitCode: "C62", unitPrice: "100.00", taxRate: "19" }]),
+})); export default app;`;
+  const first = await check(source, { sdk });
+  if (!first.ok) throw new Error(JSON.stringify(first.diagnostics));
+  const second = await check(source, { sdk });
+  if (!second.ok) throw new Error(JSON.stringify(second.diagnostics));
+  expect(second.bundle).toBe(first.bundle);
+  expect(second.manifest.hashes).toEqual(first.manifest.hashes);
+  const checked = await import(`data:text/javascript;base64,${Buffer.from(first.bundle).toString("base64")}`);
+  const response = await checked["route:GET:/"](
+    { codeId: "stdlib-test", method: "GET", path: "/", query: "", params: {}, contentType: "text/plain", body: "", user: null },
+    {
+      call: async () => {
+        throw new Error("No bridge expected");
+      },
+    },
+  );
+  expect(JSON.parse(response.body)).toMatchObject({
+    tax: { tax: { amount: 1900, currency: "EUR" } },
+    invoice: { ok: true, data: { netAmount: "100.00", taxAmount: "19.00", grossAmount: "119.00" } },
+  });
+  console.log(`Code stdlib with finance: ${Buffer.byteLength(first.bundle)} bundled bytes`);
+  // Measured on 2026-12-04. Library/SDK growth must be reviewed against the existing 1 MiB budget.
+  expect(Buffer.byteLength(first.bundle)).toBeLessThanOrEqual(968498);
+  const oversized = await check(source, { sdk, limits: { ...CODE_CHECK_LIMITS, bundleBytes: Buffer.byteLength(first.bundle) - 1 } });
+  expect(oversized.ok).toBe(false);
+  if (oversized.ok) throw new Error("Expected bundle limit refusal");
+  expect(oversized.diagnostics[0]).toMatchObject({ code: "code_bundle_limit" });
+  expect(oversized.diagnostics[0]?.message).toContain(`${Buffer.byteLength(first.bundle)} bytes`);
+  expect(oversized.diagnostics[0]?.message).toContain(`${Buffer.byteLength(first.bundle) - 1} bytes`);
+  expect(oversized.diagnostics[0]?.message).toContain("@k2b/stdlib/finance:");
+  expect(oversized.diagnostics[0]?.message).toContain("Remove unused imports or split");
+}, 60_000);
+
+test("stdlib declarations reject wrong argument types and missing exports", async () => {
+  const sdk = generateCodeSdk([], { mode: "personal" });
+  const invalid = await check(
+    'import { app } from "@sdk"; import { money } from "@k2b/stdlib"; app.get("/", c => c.json(money.fromMinor("100", "EUR"))); export default app;',
+    { sdk },
+  );
+  expect(invalid).toMatchObject({ ok: false, diagnostics: expect.arrayContaining([expect.objectContaining({ code: "TS2345" })]) });
+  const missing = await check(
+    'import { app } from "@sdk"; import { einvoice } from "@k2b/stdlib"; app.get("/", c => c.json(einvoice)); export default app;',
+    { sdk },
+  );
+  expect(missing).toMatchObject({ ok: false });
+});
+
+test("stdlib package subpaths and dynamic imports remain forbidden", async () => {
+  for (const suffix of ["browser", "solid", "bun", "finance/validate", "qr", "src/index"]) {
+    const result = await check(
+      `import { app } from "@sdk"; import * as forbidden from "@k2b/stdlib/${suffix}"; app.get("/", c => c.json(forbidden)); export default app;`,
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      diagnostics: expect.arrayContaining([expect.objectContaining({ code: "code_import_forbidden" })]),
+    });
+  }
+  expect(
+    await check('import { app } from "@sdk"; app.get("/", async c => c.json(await import("@k2b/stdlib"))); export default app;'),
+  ).toMatchObject({ ok: false, diagnostics: expect.arrayContaining([expect.objectContaining({ code: "code_import_forbidden" })]) });
+});
 
 test("Mail content names typecheck, retain distinct results and produce matching runtime evidence", async () => {
   const sdk = generateCodeSdk([compileCapabilityManifest("mail", mailCapabilities)], { mode: "personal" });
@@ -507,7 +617,13 @@ test("the built checker role runs with the exact image file layout and an empty 
     stdout: "pipe",
     stderr: "pipe",
   });
-  child.stdin.write(JSON.stringify({ ...base, entry: "code.ts", files: { "code.ts": schedule("await owner.stock.list({});") } }));
+  child.stdin.write(
+    JSON.stringify({
+      ...base,
+      entry: "code.ts",
+      files: { "code.ts": 'import { money } from "@k2b/stdlib";\n' + schedule('money.fromMinor(100, "EUR"); await owner.stock.list({});') },
+    }),
+  );
   child.stdin.end();
   const [exit, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
   expect({ exit, stderr }).toEqual({ exit: 0, stderr: "" });

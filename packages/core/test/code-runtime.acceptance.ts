@@ -10,6 +10,8 @@ import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
 import { accounts } from "@k2b/cloud/services";
 import { appKeys } from "@k2b/cloud/services/app-keys";
 import { initializeIdentityAuthority, listIdentityJwks } from "@k2b/cloud/services/identity/key-ring";
+import { connectRsql } from "@k2b/cloud/services/rsql";
+import { migrateRsqlSchema } from "@k2b/cloud/services/rsql-migration";
 import { set as setSetting } from "@k2b/cloud/services/settings";
 import { registerSettings, toLegacySettingDefs } from "@k2b/cloud/services/settings/defaults";
 import { createSync } from "@k2b/sync";
@@ -18,11 +20,12 @@ import { createLocalJWKSet } from "jose";
 import { z } from "zod";
 import { APP_KEY_FIXTURES } from "../../../scripts/fixtures/app-key-fixtures";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../scripts/fixtures/platform";
-import { connectTestNats, suiteFor, testSyncNamespace, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
+import { connectTestNats, requireInfraUrl, suiteFor, testSyncNamespace, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
 import { aiCapabilities } from "../src/capabilities";
 import type { CodeContext } from "../src/code/access";
 import { activateCodeVersion, processCodeActivation, readCodeActivation } from "../src/code/activation";
 import { codeAuthoringServices } from "../src/code/authoring";
+import { CODE_RSQL_BUDGETS, type CodeDatabaseClient, createCodeDatabaseClient } from "../src/code/database-client";
 import { codeRequestVersion, requestCodeRoute } from "../src/code/requests";
 import { createCodeBridgeRoutes, createCodeRunnerRoutes } from "../src/code/runner-routes";
 import { codeJobOutbox, codeRunOutbox } from "../src/code/scheduling-runtime";
@@ -33,7 +36,7 @@ import { decideCodeVersion, startCodeVersionApprovals } from "../src/code/versio
 // It is not part of the infrastructure-only Core integration suite.
 if (Bun.argv.includes("--help")) {
   console.log(
-    "Usage: bun test ./test/code-runtime.acceptance.ts\nRun from packages/core with CLOUD_TEST_DATABASE_URL, CLOUD_TEST_NATS_SERVERS and CLOUD_TEST_VALKEY_URL. Requires Docker and cloud-code-runner AppArmor in enforce mode.",
+    "Usage: bun test ./test/code-runtime.acceptance.ts\nRun from packages/core with CLOUD_TEST_DATABASE_URL, CLOUD_TEST_NATS_SERVERS, CLOUD_TEST_VALKEY_URL and CLOUD_TEST_RSQL_URL. Requires Docker and cloud-code-runner AppArmor in enforce mode.",
   );
   process.exit(0);
 }
@@ -53,6 +56,7 @@ suiteFor(
   "database",
   "nats",
   "valkey",
+  "rsql",
 )("compiled runner through real Core routes", () => {
   test("checks, activates and executes a page in the production sandbox, then drains", async () => {
     // Build the exact checkout; no mutable registry tag or prebuilt fixture bundle is accepted.
@@ -77,6 +81,7 @@ suiteFor(
     let container: string | undefined;
     let network: string | undefined;
     let phase = "setup";
+    let databaseClient: CodeDatabaseClient | undefined;
     const restoreApprovals = startCodeVersionApprovals();
     // Discovery is empty for this pure page; checker, authoring, scheduling and auth are real.
     const discovery = spyOn(catalog, "listCapabilityCatalog").mockResolvedValue({
@@ -88,6 +93,12 @@ suiteFor(
       createAppEventTestHarness("core", aiCapabilities);
       await setSetting("app.url", issuer);
       await setSetting("app.timezone", "UTC");
+      await sql.begin(migrateRsqlSchema);
+      const rsqlUrl = new URL(requireInfraUrl("rsql"));
+      await setSetting("rsql.url", rsqlUrl.toString());
+      await setSetting("rsql.allowed_targets", [rsqlUrl.hostname]);
+      await setSetting("rsql.api_token", process.env.RSQL_API_TOKEN ?? "cloud-code-test-token");
+      databaseClient = createCodeDatabaseClient(await connectRsql(CODE_RSQL_BUDGETS).snapshot());
       await initializeIdentityAuthority();
       const [person] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile,display_name,admin)
         VALUES('native-runner-owner','local','user','Runner owner',true) RETURNING id`;
@@ -176,13 +187,55 @@ suiteFor(
       phase = "init";
       const created = await codeAuthoringServices.init({ title: "Native runtime acceptance" }, context);
       const codeId = created.config.codeId;
+      for (const suffix of ["finance/validate", "browser"]) {
+        phase = `reject ${suffix}`;
+        const checked = await codeAuthoringServices.check(
+          {
+            codeId,
+            entry: "code.ts",
+            files: {
+              "code.ts": `import { app } from "@sdk"; import * as forbidden from "@k2b/stdlib/${suffix}"; app.get("/", c => c.json(forbidden)); export default app;`,
+            },
+          },
+          context,
+        );
+        expect(checked.result).toMatchObject({
+          ok: false,
+          diagnostics: expect.arrayContaining([
+            expect.objectContaining({
+              code: "code_import_forbidden",
+              message: expect.stringContaining("Only @sdk, @k2b/stdlib, @k2b/stdlib/finance"),
+            }),
+          ]),
+        });
+      }
+      const rootSource = `import { app, db } from "@sdk";
+import { money } from "@k2b/stdlib";
+app.get("/", async c => c.json({ tax: money.taxFromNet(money.fromMinor(10000, "EUR"), { percent: "19", rounding: "half-up" }), rows: await db.query("SELECT 42 AS answer") })); export default app;`;
+      const financeSource = rootSource
+        .replace("import { money }", 'import { einvoice } from "@k2b/stdlib/finance"; import { money }')
+        .replace(
+          "rows: await",
+          'invoice: einvoice.calculate([{ id: "1", name: "Service", quantity: "1", unitCode: "C62", unitPrice: "100.00", taxRate: "19" }]), rows: await',
+        );
+      const measured: Record<string, number> = {};
+      for (const [name, source] of [
+        ["root", rootSource],
+        ["finance", financeSource],
+      ]) {
+        phase = `check ${name}`;
+        const checked = await codeAuthoringServices.check({ codeId, entry: "code.ts", files: { "code.ts": source! } }, context);
+        if (!checked.result.ok) throw new Error(JSON.stringify(checked.result.diagnostics));
+        measured[name!] = Buffer.byteLength(checked.result.bundle);
+      }
+      console.log("Production checker bundle bytes", measured);
       phase = "submit";
       const submitted = await codeAuthoringServices.submit(
         {
           codeId,
           entry: "code.ts",
           baseVersionId: null,
-          files: { "code.ts": 'import { app } from "@sdk"; app.get("/", c => c.json({ answer: 42 })); export default app;' },
+          files: { "code.ts": financeSource },
         },
         context,
       );
@@ -204,10 +257,23 @@ suiteFor(
         signal: context.signal!,
         request: { codeId, method: "GET", path: "/", query: "", params: {}, contentType: "text/plain", body: "", user: null },
       });
-      expect(answer).toMatchObject({ kind: "json", status: 200, body: '{"answer":42}', reads: [] });
+      expect(answer).toMatchObject({ kind: "json", status: 200 });
+      if (answer.kind !== "json") throw new Error("Expected a JSON Code response");
+      expect(JSON.parse(answer.body)).toMatchObject({
+        tax: { tax: { amount: 1900, currency: "EUR" } },
+        invoice: { ok: true, data: { netAmount: "100.00", taxAmount: "19.00", grossAmount: "119.00" } },
+        rows: [{ answer: 42 }],
+      });
       expect(await sql`SELECT id FROM code.jobs WHERE state='succeeded' AND kind='check'`).not.toHaveLength(0);
       expect(await sql`SELECT id FROM code.runs WHERE code_id=${codeId} AND state='succeeded'`).toHaveLength(1);
-      for (const path of [RUNNER_PATHS.config, RUNNER_PATHS.fetch, RUNNER_PATHS.jobInput, RUNNER_PATHS.bundle, RUNNER_PATHS.complete])
+      for (const path of [
+        RUNNER_PATHS.config,
+        RUNNER_PATHS.fetch,
+        RUNNER_PATHS.jobInput,
+        RUNNER_PATHS.bundle,
+        RUNNER_PATHS.call,
+        RUNNER_PATHS.complete,
+      ])
         expect(seen.has(path)).toBe(true);
       await docker("stop", "--time", "10", container);
       expect(await docker("inspect", "--format", "{{.State.ExitCode}}", container)).toBe("0");
@@ -239,6 +305,11 @@ suiteFor(
         () => unbindProcessSync(),
         () => sync.drain(),
         () => connection.drain(),
+        async () => {
+          if (databaseClient)
+            for (const row of await sql<{ namespace: string }[]>`SELECT namespace FROM code.databases`)
+              await databaseClient.remove(row.namespace);
+        },
         () => clearProcessApplicationId(),
         () => database.drop(),
       ];
