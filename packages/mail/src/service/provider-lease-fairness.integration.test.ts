@@ -25,6 +25,7 @@ import { type ConnectorEnvelope, imapSmtpConnector, type RemoteMessageState } fr
 import { keepConversation } from "./conversation-keeps";
 import { createDraft } from "./drafts";
 import { getMailboxOperationalHealth } from "./health";
+import * as hydrationWork from "./hydration-work";
 import { applyImapPushHints, type ImapPushBindingPlan } from "./imap-push-runtime";
 import { createMailbox, updateMailbox } from "./mailboxes";
 import { runMaintenanceJob, startMaintenanceRuntime, stopMaintenanceRuntime, submitDueMaintenanceCommands } from "./maintenance-runtime";
@@ -938,6 +939,81 @@ suite("mail provider lease fairness", () => {
     if (userId) await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
   }, 30_000);
 
+  test("coalesced IMAP push submission uses its known resource without SQL", async () => {
+    const mailbox = await connect("push-no-sql");
+    const plan: ImapPushBindingPlan = {
+      bindingId: mailbox.bindingId,
+      remoteResourceId: mailbox.remoteResourceId,
+      folderId: mailbox.folderId(INBOX),
+      folderPath: INBOX,
+      // The hint only needs identity/fencing; no connection is opened in this guard.
+      mailboxId: mailbox.mailboxId,
+      connectionId: crypto.randomUUID(),
+      secretRevision: 1,
+      imapHost: "mail.example.invalid",
+      uidValidity: "1",
+      highestModseq: null,
+      capabilities: { idle: true, condstore: true, qresync: false, notify: false },
+    };
+    // Run first so the hydration worker has no queued jobs from earlier cases.
+    // Drain command workers too before the meter rebinds the process SQL pool.
+    await stopCommandWorkers();
+    const publish = hydrationWork.publishPendingHydrationWork;
+    const background = spyOn(hydrationWork, "publishPendingHydrationWork").mockImplementation((submit, mailboxId, stopped) =>
+      mailboxId === undefined ? Promise.resolve() : publish(submit, mailboxId, stopped),
+    );
+    try {
+      await ensureHydrationRuntime();
+      expect(
+        background.mock.calls.some(([, mailboxId]) => mailboxId === undefined),
+        "the background publisher was gated",
+      ).toBeTrue();
+      const meter = await meterSql();
+      try {
+        const hints = Array.from({ length: 10 }, () => ({
+          type: "folder_changed" as const,
+          cause: "exists" as const,
+          folderPath: INBOX,
+          uid: null,
+          modseq: null,
+        }));
+        const statements = await meter.during(async () => {
+          await applyImapPushHints({
+            expected: plan,
+            hints,
+            announced: true,
+            assertLeaseActive: async () => undefined,
+            loadPlan: async () => plan,
+            enqueueFolder: async (folderId, options) => {
+              await enqueueFolderSync(folderId, { ...options, trigger: "push" });
+            },
+            enqueueReconciliation: async () => {
+              throw new Error("ordinary arrivals need no reconciliation");
+            },
+            enqueueRediscovery: async () => {
+              throw new Error("ordinary arrivals need no discovery");
+            },
+            loadReconnectBudget: async () => {
+              throw new Error("ordinary arrivals need no budget read");
+            },
+          });
+        });
+        expect(statements, "one coalesced push submit must not look up the known IMAP resource").toEqual([]);
+        expect(await redis.get(`mail:sync-requested:${plan.folderId}`), "the guard really submitted").toBe("1");
+      } finally {
+        await meter.close();
+      }
+    } finally {
+      try {
+        await stopHydrationRuntime();
+      } finally {
+        hydrationStarted = false;
+        background.mockRestore();
+        await startCommandWorkers();
+      }
+    }
+  });
+
   test("a command gets a turn within two sync batches on a continuously syncing mailbox with many folders", async () => {
     const mailbox = await connect("many-folders", { extraFolders: 60 });
     const messages = await deliverAndSync(mailbox, 151, "many-folders");
@@ -1769,23 +1845,30 @@ suite("mail provider lease fairness", () => {
   test.each([1, 20])("a readable hydration batch of %s bodies keeps its SQL cost pinned", async (count) => {
     const mailbox = await connect(`hydration-sql-${count}`);
     await deliverAndSync(mailbox, count, `hydration-sql-${count}`);
-    const meter = await meterSql();
+    // Drain queued command deliveries before the meter rebinds the shared SQL
+    // pool: their idle/retry polls are unrelated to this hydration turn.
+    await stopCommandWorkers();
     try {
-      const statements = await meter.during(async () => {
-        expect(
-          await hydrateMessageBatch({
-            input: { mailboxId: mailbox.mailboxId, retryBodies: false },
-            heartbeat: async () => {},
-            resubmit: () => {},
-          }),
-        ).toEqual({ hydrated: true });
-      });
-      console.info("IMAP_HYDRATION_READABLE_STATEMENTS", count, statements.length);
-      expect(statements, JSON.stringify(statements)).toHaveLength(
-        HYDRATION_SQL_STATEMENTS.perTurn + HYDRATION_SQL_STATEMENTS.perBody * count,
-      );
+      const meter = await meterSql();
+      try {
+        const statements = await meter.during(async () => {
+          expect(
+            await hydrateMessageBatch({
+              input: { mailboxId: mailbox.mailboxId, retryBodies: false },
+              heartbeat: async () => {},
+              resubmit: () => {},
+            }),
+          ).toEqual({ hydrated: true });
+        });
+        console.info("IMAP_HYDRATION_READABLE_STATEMENTS", count, statements.length);
+        expect(statements, JSON.stringify(statements)).toHaveLength(
+          HYDRATION_SQL_STATEMENTS.perTurn + HYDRATION_SQL_STATEMENTS.perBody * count,
+        );
+      } finally {
+        await meter.close();
+      }
     } finally {
-      await meter.close();
+      await startCommandWorkers();
     }
   });
 
@@ -1795,20 +1878,26 @@ suite("mail provider lease fairness", () => {
     const [target] = await sql<{ id: string }[]>`SELECT id FROM mail.message_contents
       WHERE mailbox_id = ${mailbox.mailboxId}::uuid ORDER BY internal_date, id DESC LIMIT 1`;
     if (!target) throw new Error("Missing direct hydration target");
-    const meter = await meterSql();
+    // Direct requests use the same process-wide meter and need the same drain.
+    await stopCommandWorkers();
     try {
-      const statements = await meter.during(async () => {
-        expect(await hydrateMessageBatch({ input: { messageId: target.id }, heartbeat: async () => {}, resubmit: () => {} })).toEqual({
-          hydrated: true,
+      const meter = await meterSql();
+      try {
+        const statements = await meter.during(async () => {
+          expect(await hydrateMessageBatch({ input: { messageId: target.id }, heartbeat: async () => {}, resubmit: () => {} })).toEqual({
+            hydrated: true,
+          });
         });
-      });
-      console.info("IMAP_DIRECT_HYDRATION_STATEMENTS", count, statements.length);
-      expect(statements, JSON.stringify(statements)).toHaveLength(
-        HYDRATION_SQL_STATEMENTS.perTurn + HYDRATION_SQL_STATEMENTS.perBody * count,
-      );
-      expect(consumedPerBatch.at(-1)?.count, "the direct request fills its bounded batch").toBe(count);
+        console.info("IMAP_DIRECT_HYDRATION_STATEMENTS", count, statements.length);
+        expect(statements, JSON.stringify(statements)).toHaveLength(
+          HYDRATION_SQL_STATEMENTS.perTurn + HYDRATION_SQL_STATEMENTS.perBody * count,
+        );
+        expect(consumedPerBatch.at(-1)?.count, "the direct request fills its bounded batch").toBe(count);
+      } finally {
+        await meter.close();
+      }
     } finally {
-      await meter.close();
+      await startCommandWorkers();
     }
   });
 
@@ -2287,60 +2376,6 @@ suite("mail provider lease fairness", () => {
     });
     return parkedTurn(result, turnResult.next) ? "parked" : turnResult.next;
   };
-
-  test("coalesced IMAP push submission uses its known resource without SQL", async () => {
-    await ensureHydrationRuntime();
-    const mailbox = await connect("push-no-sql");
-    const plan: ImapPushBindingPlan = {
-      bindingId: mailbox.bindingId,
-      remoteResourceId: mailbox.remoteResourceId,
-      folderId: mailbox.folderId(INBOX),
-      folderPath: INBOX,
-      // The hint only needs identity/fencing; no connection is opened in this guard.
-      mailboxId: mailbox.mailboxId,
-      connectionId: crypto.randomUUID(),
-      secretRevision: 1,
-      imapHost: "mail.example.invalid",
-      uidValidity: "1",
-      highestModseq: null,
-      capabilities: { idle: true, condstore: true, qresync: false, notify: false },
-    };
-    const meter = await meterSql();
-    try {
-      const hints = Array.from({ length: 10 }, () => ({
-        type: "folder_changed" as const,
-        cause: "exists" as const,
-        folderPath: INBOX,
-        uid: null,
-        modseq: null,
-      }));
-      const statements = await meter.during(() =>
-        applyImapPushHints({
-          expected: plan,
-          hints,
-          announced: true,
-          assertLeaseActive: async () => undefined,
-          loadPlan: async () => plan,
-          enqueueFolder: async (folderId, options) => {
-            await enqueueFolderSync(folderId, { ...options, trigger: "push" });
-          },
-          enqueueReconciliation: async () => {
-            throw new Error("ordinary arrivals need no reconciliation");
-          },
-          enqueueRediscovery: async () => {
-            throw new Error("ordinary arrivals need no discovery");
-          },
-          loadReconnectBudget: async () => {
-            throw new Error("ordinary arrivals need no budget read");
-          },
-        }),
-      );
-      expect(statements, "one coalesced push submit must not look up the known IMAP resource").toEqual([]);
-      expect(await redis.get(`mail:sync-requested:${plan.folderId}`), "the guard really submitted").toBe("1");
-    } finally {
-      await meter.close();
-    }
-  });
 
   test("an Inbox sync the server pushed takes the next turn ahead of twenty waiting folder checks, and they go on after it", async () => {
     // The listener's job runs as the worker would; it needs the request markers of a running Mail.

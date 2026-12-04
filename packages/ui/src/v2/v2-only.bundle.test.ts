@@ -113,13 +113,10 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // (`pane-head-scroll.ts`, loaded with the page's head) keeps the deeds within reach and the focus on a deed while the
 // window turns, and a `Menu wideOnly` closes when the window turns to the phone. Measured 04.12.2026 on main
 // b9c439f4cb merged into #5418: 73 888 bytes, with it 74 345 (457 more: 319 the watch, 138 the menu); the reserve stays.
-// A table's rows share one menu (`Table menu`, #5514): every `Menu` binds a context area that keeps the browser's menu
-// while a row says so and leaves the open marks to the row (`behavior/menu`), and a page layer follows the theme and
-// colour of its thing's scope, and of the page around it, while a popup is open (`page-layer`). Measured 04.12.2026 on
-// main ddc668c488 and again on 30116f1730: 74 399 bytes (the reserve of 500 was spent by main), with #5514 merged
-// 75 241 (842 more: 418 the layer, 233 the menu, 191 its behaviour); the budget takes the tenth for growing on top.
-const leanBudget =
-  Math.ceil(64_453 * 1.1) + 305 /* head block, measured 28.11.2026 on 1574c0a269 */ + 1_601 + 683 + 457 + 500 + Math.ceil(842 * 1.1);
+// A foot for the phone only (`Pane footPhoneOnly`) is one attribute every `Pane` writes, read once as the pane is made
+// (as a reactive attribute it cost 132). Measured 04.12.2026 on main 36d124deaf: 74 399 bytes, with it 74 455 (56
+// more); the reserve stays.
+const leanBudget = Math.ceil(64_453 * 1.1) + 305 /* head block, measured 28.11.2026 on 1574c0a269 */ + 1_601 + 683 + 457 + 56 + 500;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);

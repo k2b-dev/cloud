@@ -78,8 +78,9 @@ for (const width of [1440, 1024, 390])
         row.style.maxWidth = "";
       });
       // no code and no picker of an own colour
-      expect(await page.getByRole("textbox").count()).toBe(0);
-      expect(await page.locator(".k2-color-swatch").count()).toBe(0);
+      const space = page.locator(".k2-color").first();
+      expect(await space.getByRole("textbox").count()).toBe(0);
+      expect(await space.locator(".k2-color-swatch").count()).toBe(0);
       // the chosen one is selected, with its ring
       const chosen = list.locator("[aria-selected='true']");
       expect(await chosen.count()).toBe(1);
@@ -106,3 +107,352 @@ for (const width of [1440, 1024, 390])
       expect((await measureV2Layout(page)).problems).toEqual([]);
     });
   }, 20_000);
+
+test('`none`: no colour is the first swatch, named, chosen while the value is empty, reached by the arrows and sent as ""', async () => {
+  await withPage(1440, async (page) => {
+    const list = page.getByRole("listbox", { name: "Akzent" });
+    const options = list.getByRole("option");
+    const none = list.getByRole("option", { name: "Keine Farbe" });
+    const form = () =>
+      page.evaluate(() => {
+        const data = new FormData(document.getElementById("colours") as HTMLFormElement);
+        return { akzent: data.getAll("akzent"), rahmen: data.getAll("rahmen"), hintergrund: data.getAll("hintergrund") };
+      });
+    const state = () => page.evaluate(() => ({ value: window.__k2Accent, commits: window.__k2AccentCommits }));
+    // eleven swatches in one row, "Keine Farbe" first, of the same size and shape, with its name as a tip
+    expect(await options.count()).toBe(11);
+    expect(await options.first().getAttribute("aria-label")).toBe("Keine Farbe");
+    expect(await none.getAttribute("title")).toBe("Keine Farbe");
+    const sizes = await options.evaluateAll((items) =>
+      items
+        .slice(0, 2)
+        .map(
+          (item) => `${item.getBoundingClientRect().width}x${item.getBoundingClientRect().height} ${getComputedStyle(item).borderRadius}`,
+        ),
+    );
+    expect(sizes).toEqual(["22x22 7px", "22x22 7px"]);
+    // while there is no colour it is the chosen one, with the ring, the one Tab stop, and the form gets ""
+    expect(await list.locator("[aria-selected='true']").count()).toBe(1);
+    expect(await none.getAttribute("aria-selected")).toBe("true");
+    expect(await none.evaluate((item) => getComputedStyle(item).boxShadow)).toContain("0px 0px 0px 4px");
+    expect(await options.evaluateAll((items) => items.filter((item) => item.getAttribute("tabindex") === "0").length)).toBe(1);
+    expect(await none.getAttribute("tabindex")).toBe("0");
+    // a disabled control sends nothing, also without a colour
+    expect(await form()).toEqual({ akzent: [""], rahmen: [], hintergrund: [""] });
+    // the arrows move without picking; Enter picks; onChange and onCommit get the colour, and so does the form
+    await none.focus();
+    await page.keyboard.press("ArrowRight");
+    expect((await state()).value).toBe("");
+    await page.keyboard.press("Enter");
+    await settled(page);
+    expect(await state()).toEqual({ value: "#2563eb", commits: ["#2563eb"] });
+    expect(await none.getAttribute("aria-selected")).toBe("false");
+    expect((await form()).akzent).toEqual(["#2563eb"]);
+    // Home goes back to it and Enter takes the colour away: "" for both, and one ring, on it
+    await page.keyboard.press("Home");
+    expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Keine Farbe");
+    await page.keyboard.press("Enter");
+    await settled(page);
+    expect(await state()).toEqual({ value: "", commits: ["#2563eb", ""] });
+    expect(await none.getAttribute("aria-selected")).toBe("true");
+    expect(await list.locator("[aria-selected='true']").count()).toBe(1);
+    expect((await form()).akzent).toEqual([""]);
+    // a press picks too
+    await options.nth(3).click();
+    await none.click();
+    await settled(page);
+    expect((await state()).value).toBe("");
+    // a transparent colour the caller holds is a colour, not none: no swatch is chosen, and the form sends it
+    await page.evaluate(() => window.__k2SetAccent?.("#00000000"));
+    await settled(page);
+    expect(await none.getAttribute("aria-selected")).toBe("false");
+    expect(await list.locator("[aria-selected='true']").count()).toBe(0);
+    expect((await form()).akzent).toEqual(["#00000000"]);
+    // ...and "Keine Farbe" still takes it away
+    await none.click();
+    await settled(page);
+    expect((await state()).value).toBe("");
+    expect((await form()).akzent).toEqual([""]);
+    expect((await measureV2Layout(page)).problems).toEqual([]);
+  });
+}, 20_000);
+
+test("`none` with the picker of an own colour: editing starts from an opaque colour, never from none", async () => {
+  await withPage(1440, async (page) => {
+    // the one picker of an own colour on the page, the background's
+    await page.getByRole("button", { name: "Farbe wählen" }).first().click();
+    const surface = page.getByRole("slider", { name: "Sättigung und Helligkeit" });
+    await surface.focus();
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("ArrowRight");
+    await settled(page);
+    const picked = await page.evaluate(() => window.__k2Background ?? []);
+    expect(picked.length).toBeGreaterThan(0);
+    // every colour it sends is opaque (#rrggbb), so no edit ends in an invisible colour
+    expect(picked.every((value) => /^#[0-9a-f]{6}$/.test(value))).toBe(true);
+    await page.keyboard.press("Escape");
+    // the swatches show the edited colour as no swatch, and "Keine Farbe" takes it away again
+    // beside the picker the swatches carry the picker's own name
+    const none = page.getByRole("listbox", { name: "Farbcode" }).first().getByRole("option", { name: "Keine Farbe" });
+    expect(await none.getAttribute("aria-selected")).toBe("false");
+    await none.click();
+    await settled(page);
+    expect(await page.evaluate(() => window.__k2Background?.at(-1))).toBe("");
+    expect(await none.getAttribute("aria-selected")).toBe("true");
+  });
+}, 20_000);
+
+test("`none` with the picker of an own colour: a typed colour equal to the one core edits from is a colour, not none", async () => {
+  await withPage(1440, async (page) => {
+    // the palette has no black, and core edits from black while there is no colour
+    const code = page.getByRole("textbox", { name: "Farbcode" }).first();
+    const none = page.getByRole("listbox", { name: "Farbcode" }).first().getByRole("option", { name: "Keine Farbe" });
+    const sent = () => page.evaluate(() => new FormData(document.getElementById("colours") as HTMLFormElement).getAll("hintergrund"));
+    // passing through the code picks nothing
+    await code.focus();
+    await page.keyboard.press("Tab");
+    await settled(page);
+    expect(await page.evaluate(() => window.__k2Background)).toEqual([]);
+    expect(await none.getAttribute("aria-selected")).toBe("true");
+    // typing #000000 and Enter takes it
+    await code.fill("#000000");
+    await page.keyboard.press("Enter");
+    await settled(page);
+    expect(await page.evaluate(() => window.__k2Background)).toEqual(["#000000"]);
+    expect(await none.getAttribute("aria-selected")).toBe("false");
+    expect(await sent()).toEqual(["#000000"]);
+    // back to none, then "black" and leaving the field takes it too
+    await none.click();
+    await settled(page);
+    expect(await sent()).toEqual([""]);
+    await code.fill("black");
+    await code.blur();
+    await settled(page);
+    expect(await page.evaluate(() => window.__k2Background?.at(-1))).toBe("#000000");
+    expect(await none.getAttribute("aria-selected")).toBe("false");
+    expect(await sent()).toEqual(["#000000"]);
+  });
+}, 20_000);
+
+test("`none` the picker keeps itself: a form's reset brings back none, or the colour it began with", async () => {
+  await withPage(1440, async (page) => {
+    const sent = () =>
+      page.evaluate(() => {
+        const data = new FormData(document.getElementById("own") as HTMLFormElement);
+        return { schatten: data.getAll("schatten"), linie: data.getAll("linie") };
+      });
+    const selected = (name: string) => page.getByRole("listbox", { name }).locator("[aria-selected='true']").getAttribute("aria-label");
+    expect(await sent()).toEqual({ schatten: [""], linie: ["#dc2626"] });
+    // none → a colour, a colour → none
+    await page.getByRole("listbox", { name: "Schatten" }).getByRole("option").nth(1).click();
+    await page.getByRole("listbox", { name: "Linie" }).getByRole("option", { name: "Keine Farbe" }).click();
+    await settled(page);
+    expect(await sent()).toEqual({ schatten: ["#2563eb"], linie: [""] });
+    await page.evaluate(() => (document.getElementById("own") as HTMLFormElement).reset());
+    await settled(page);
+    expect(await sent()).toEqual({ schatten: [""], linie: ["#dc2626"] });
+    expect(await selected("Schatten")).toBe("Keine Farbe");
+    // a tone of the data palette is named by its colour
+    expect(await selected("Linie")).toBe("Rot");
+  });
+}, 20_000);
+
+test("`none` in a disabled fieldset: the swatches are disabled with it, also when it is switched later", async () => {
+  await withPage(1440, async (page) => {
+    const list = page.getByRole("listbox", { name: "Kante" });
+    const sent = () => page.evaluate(() => new FormData(document.getElementById("own") as HTMLFormElement).getAll("kante"));
+    const switchTo = (disabled: boolean) =>
+      page.evaluate((off) => {
+        (document.getElementById("gesperrt") as HTMLFieldSetElement).disabled = off;
+      }, disabled);
+    await switchTo(true);
+    await settled(page);
+    // disabled as a listbox, out of the Tab order, and a press picks nothing
+    expect(await list.getAttribute("aria-disabled")).toBe("true");
+    expect(
+      await list.getByRole("option").evaluateAll((items) => items.filter((item) => item.getAttribute("tabindex") === "0").length),
+    ).toBe(0);
+    await list.getByRole("option").nth(1).click({ force: true });
+    await list.getByRole("option").first().dispatchEvent("keydown", { key: "Enter" });
+    await settled(page);
+    expect(await page.evaluate(() => window.__k2Edge)).toEqual([]);
+    expect(await sent()).toEqual([]);
+    // enabled again, it picks
+    await switchTo(false);
+    await settled(page);
+    expect(await list.getAttribute("aria-disabled")).toBeNull();
+    await list.getByRole("option").nth(1).click();
+    await settled(page);
+    expect(await page.evaluate(() => window.__k2Edge)).toEqual(["#2563eb"]);
+    expect(await sent()).toEqual(["#2563eb"]);
+  });
+}, 20_000);
+
+test("`none` with the picker of an own colour: without a colour the code is empty and the swatch shows the slash", async () => {
+  await withPage(1440, async (page) => {
+    const head = page
+      .locator(".k2-color")
+      .filter({ has: page.getByRole("button", { name: "Farbe wählen" }) })
+      .first();
+    const code = head.getByRole("textbox", { name: "Farbcode" });
+    const none = head.getByRole("listbox", { name: "Farbcode" }).getByRole("option", { name: "Keine Farbe" });
+    const fill = head.locator(".k2-color-fill");
+    const swatch = () =>
+      fill.evaluate((element) => ({
+        none: element.hasAttribute("data-none"),
+        image: getComputedStyle(element).backgroundImage.startsWith("linear-gradient"),
+        colour: getComputedStyle(element).backgroundColor,
+      }));
+    // no colour: an empty code with the format as its hint, and the slash, never black
+    expect(await code.inputValue()).toBe("");
+    expect(await code.getAttribute("placeholder")).toBe("#rrggbb");
+    expect(await swatch()).toEqual({ none: true, image: true, colour: "rgba(0, 0, 0, 0)" });
+    // a typed code becomes the colour: the code and the swatch show it, and the focus stays in the code
+    await code.fill("#0f766e");
+    await page.keyboard.press("Enter");
+    await settled(page);
+    expect(await code.inputValue()).toBe("#0f766e");
+    expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Farbcode");
+    expect(await swatch()).toEqual({ none: false, image: false, colour: "rgb(15, 118, 110)" });
+    expect(await page.evaluate(() => window.__k2Background)).toEqual(["#0f766e"]);
+    // "Keine Farbe" again: empty code and the slash
+    await none.click();
+    await settled(page);
+    expect(await code.inputValue()).toBe("");
+    expect(await swatch()).toEqual({ none: true, image: true, colour: "rgba(0, 0, 0, 0)" });
+    // text that is no colour empties the field and picks nothing
+    await code.fill("keine");
+    await code.blur();
+    await settled(page);
+    expect(await code.inputValue()).toBe("");
+    expect(await page.evaluate(() => window.__k2Background?.at(-1))).toBe("");
+  });
+}, 20_000);
+
+test("`none` code without a colour: Enter keeps the caret and the selection in the field that follows", async () => {
+  await withPage(1440, async (page) => {
+    const code = page.getByRole("textbox", { name: "Farbcode" }).first();
+    await code.fill("#0f766e");
+    await code.evaluate((input: HTMLInputElement) => input.setSelectionRange(1, 4, "backward"));
+    await page.keyboard.press("Enter");
+    await settled(page);
+    expect(await page.evaluate(() => window.__k2Background)).toEqual(["#0f766e"]);
+    expect(
+      await page.evaluate(() => {
+        const input = document.activeElement as HTMLInputElement;
+        return [input.getAttribute("aria-label"), input.value, input.selectionStart, input.selectionEnd, input.selectionDirection];
+      }),
+    ).toEqual(["Farbcode", "#0f766e", 1, 4, "backward"]);
+  });
+}, 20_000);
+
+test("`none` code without a colour: an IME's Enter belongs to the composition and takes nothing", async () => {
+  await withPage(1440, async (page) => {
+    const code = page.getByRole("textbox", { name: "Farbcode" }).first();
+    for (const text of ["#0f766e", "あか"]) {
+      await code.fill(text);
+      await code.evaluate((input: HTMLInputElement) => {
+        input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+        input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true, cancelable: true }));
+        // some IMEs report the composition only as key code 229
+        const legacy = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+        Object.defineProperty(legacy, "keyCode", { value: 229 });
+        input.dispatchEvent(legacy);
+        input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      });
+      await settled(page);
+      // the text stays, in the same field, and nothing is picked
+      expect(await code.inputValue()).toBe(text);
+      expect(await page.evaluate(() => window.__k2Background)).toEqual([]);
+    }
+  });
+}, 20_000);
+
+test("`none` code without a colour: a control disabled after typing takes nothing when the field is left", async () => {
+  await withPage(1440, async (page) => {
+    const code = page.getByRole("textbox", { name: "Farbcode" }).first();
+    await code.fill("#0f766e");
+    await page.evaluate(() => {
+      (document.getElementById("grund") as HTMLFieldSetElement).disabled = true;
+    });
+    await code.evaluate((input: HTMLInputElement) => {
+      input.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+      input.blur();
+    });
+    await settled(page);
+    expect(await page.evaluate(() => window.__k2Background)).toEqual([]);
+  });
+}, 20_000);
+
+test("`none` code without a colour: a caller that keeps none gets each edit once", async () => {
+  await withPage(1440, async (page) => {
+    const code = page.getByRole("textbox", { name: "Farbcode" }).nth(1);
+    const heard = () => page.evaluate(() => window.__k2Declined);
+    await code.fill("#0f766e");
+    await page.keyboard.press("Enter");
+    await settled(page);
+    expect(await heard()).toEqual(["change #0f766e", "commit #0f766e"]);
+    // the caller keeps none: the text stays, and leaving the field or Enter again sends nothing more
+    expect(await code.inputValue()).toBe("#0f766e");
+    await page.keyboard.press("Enter");
+    await code.blur();
+    await settled(page);
+    expect(await heard()).toEqual(["change #0f766e", "commit #0f766e"]);
+    // a new edit is sent once
+    await code.fill("#0f766f");
+    await code.blur();
+    await settled(page);
+    expect(await heard()).toEqual(["change #0f766e", "commit #0f766e", "change #0f766f", "commit #0f766f"]);
+  });
+}, 20_000);
+
+test("`none` code without a colour in a dialog: Escape first cancels the edit, then closes the dialog", async () => {
+  await withPage(1440, async (page) => {
+    await page.evaluate(() => window.__k2OpenDialog?.());
+    const dialog = page.getByRole("dialog", { name: "Farbe im Dialog" });
+    const code = dialog.getByRole("textbox", { name: "Farbcode" });
+    await code.fill("#0f766e");
+    await page.keyboard.press("Escape");
+    await settled(page);
+    // the edit is gone, the dialog stays, the focus stays in the code
+    expect(await code.inputValue()).toBe("");
+    expect(await page.evaluate(() => window.__k2DialogOpen?.())).toBe(true);
+    expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Farbcode");
+    // Escape on the empty code is the dialog's
+    await page.keyboard.press("Escape");
+    await settled(page);
+    expect(await page.evaluate(() => window.__k2DialogOpen?.())).toBe(false);
+  });
+}, 20_000);
+
+test("`none` code without a colour: a colour written another way puts the caret at the end of its code", async () => {
+  await withPage(1440, async (page) => {
+    const code = page.getByRole("textbox", { name: "Farbcode" }).first();
+    await code.fill("red");
+    await page.keyboard.press("Enter");
+    await settled(page);
+    expect(
+      await page.evaluate(() => {
+        const input = document.activeElement as HTMLInputElement;
+        return [input.value, input.selectionStart, input.selectionEnd];
+      }),
+    ).toEqual(["#ff0000", 7, 7]);
+  });
+}, 20_000);
+
+// `COLOR_SWATCHES_SHOTS=<dir>` saves the field without a colour and with a typed one, light, at 390 and 1440 px.
+const shots = process.env.COLOR_SWATCHES_SHOTS;
+if (shots)
+  for (const width of [390, 1440])
+    test(`${width} px: pictures of the code without a colour and with a typed one`, async () => {
+      await withPage(width, async (page) => {
+        const field = page.locator("#grund");
+        await field.screenshot({ path: `${shots}/color-none-empty-light-${width}.png` });
+        const code = page.getByRole("textbox", { name: "Farbcode" }).first();
+        await code.fill("#0f766e");
+        await page.keyboard.press("Enter");
+        await code.blur();
+        await settled(page);
+        await field.screenshot({ path: `${shots}/color-none-typed-light-${width}.png` });
+      });
+    }, 20_000);
